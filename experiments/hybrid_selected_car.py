@@ -128,6 +128,7 @@ def draw_sample(frame: np.ndarray, sample: HybridTrackSample) -> None:
         "initialized": (66, 194, 114),
         "tracked": (66, 194, 114),
         "reacquired": (0, 215, 255),
+        "candidate": (0, 215, 255),
         "predicted": (87, 95, 232),
     }
     colour = colours[sample.state]
@@ -241,7 +242,7 @@ def main() -> None:
     print(f"Background setup: {setup_seconds:.3f}s")
     print(f"Tracking: {tracking_seconds:.3f}s ({max(0, len(rows)-1) / tracking_seconds:.2f} FPS)")
     print(f"End to end: {total_seconds:.3f}s ({len(rows) / total_seconds:.2f} FPS)")
-    print(f"Reacquired on frames: {tracker.reacquisition_frames}")
+    print(f"Reacquisition attempts: {tracker.reacquisition_attempt_frames}")
     print(f"CSV: {args.csv}")
     if writer is not None:
         print(f"Video: {args.output}")

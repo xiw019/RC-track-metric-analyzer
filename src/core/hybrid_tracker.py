@@ -38,7 +38,7 @@ class HybridTrackSample:
 
     @property
     def observed(self) -> bool:
-        return self.state != "predicted"
+        return self.state in {"initialized", "tracked", "reacquired"}
 
 
 def _appearance_bins(frame: np.ndarray) -> np.ndarray:
@@ -214,7 +214,8 @@ class HybridSingleObjectTracker:
         self._history: list[tuple[int, float, float]] = [(0, *point)]
         self._frame_idx = 0
         self._lost_since: Optional[int] = None
-        self.reacquisition_frames: list[int] = []
+        self._pending_reacquisition: Optional[tuple[int, Point, BBox, int]] = None
+        self.reacquisition_attempt_frames: list[int] = []
 
     @property
     def initial_sample(self) -> HybridTrackSample:
@@ -261,17 +262,40 @@ class HybridSingleObjectTracker:
                 x, y, width, height = map(float, box)
                 point = (x + width / 2.0, y + height / 2.0)
                 expected_speed = math.hypot(*velocity)
-                last_point = (self._history[-1][1], self._history[-1][2])
-                measured_speed = math.dist(point, last_point)
-                residual_limit = 20.0 if expected_speed > 5.0 else 35.0
-                plausible_motion = (
-                    expected_speed <= 5.0 or measured_speed >= expected_speed * 0.25
-                )
-                if plausible_motion and math.dist(point, predicted) <= residual_limit:
+                if self._pending_reacquisition is not None:
+                    pending_frame, pending_point, _, _ = self._pending_reacquisition
+                    measured_speed = math.dist(point, pending_point) / max(
+                        1, frame_idx - pending_frame
+                    )
+                    plausible_motion = (
+                        expected_speed <= 5.0
+                        or measured_speed >= expected_speed * 0.25
+                    )
+                    accepted = plausible_motion and math.dist(point, pending_point) <= 100.0
+                else:
+                    last_point = (self._history[-1][1], self._history[-1][2])
+                    measured_speed = math.dist(point, last_point)
+                    residual_limit = 20.0 if expected_speed > 5.0 else 35.0
+                    plausible_motion = (
+                        expected_speed <= 5.0
+                        or measured_speed >= expected_speed * 0.25
+                    )
+                    accepted = (
+                        plausible_motion and math.dist(point, predicted) <= residual_limit
+                    )
+                if accepted:
+                    if self._pending_reacquisition is not None:
+                        pending_frame, pending_point, _, _ = self._pending_reacquisition
+                        self._history.append((pending_frame, *pending_point))
                     self._bbox = (x, y, width, height)
                     self._history.append((frame_idx, *point))
+                    self._pending_reacquisition = None
                     return HybridTrackSample(frame_idx, point, self._bbox, "tracked")
-            self._lost_since = frame_idx
+            if self._pending_reacquisition is not None:
+                self._lost_since = self._pending_reacquisition[3]
+                self._pending_reacquisition = None
+            else:
+                self._lost_since = frame_idx
 
         predicted, velocity = self._predict(frame_idx)
         lost_frames = frame_idx - self._lost_since + 1
@@ -290,11 +314,16 @@ class HybridSingleObjectTracker:
                 y = min(max(0.0, candidate.point[1] - height / 2.0), frame.shape[0] - height)
                 self._bbox = (x, y, width, height)
                 self._tracker = self._new_tracker(frame, self._bbox)
-                self._history.append((frame_idx, *candidate.point))
+                self._pending_reacquisition = (
+                    frame_idx,
+                    candidate.point,
+                    self._bbox,
+                    self._lost_since,
+                )
                 self._lost_since = None
-                self.reacquisition_frames.append(frame_idx)
+                self.reacquisition_attempt_frames.append(frame_idx)
                 return HybridTrackSample(
-                    frame_idx, candidate.point, self._bbox, "reacquired"
+                    frame_idx, candidate.point, self._bbox, "candidate"
                 )
 
         _, _, width, height = self._bbox

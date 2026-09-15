@@ -38,7 +38,7 @@ frames with one positive prompt and mask retention disabled:
 | Pipeline | End-to-end tracking | Per-frame core | GPU allocation | Result |
 | --- | ---: | ---: | ---: | --- |
 | SAM2.1 Hiera Tiny | 13.39 FPS | about 21.2 FPS propagation | 3.94 GiB peak | 261/262 trajectory points |
-| Selected-car hybrid | 43.5 FPS including setup and JPEG loading | 48.2 FPS tracking | none | 98.5% within 30px of SAM2; 100% within 50px |
+| Selected-car hybrid | 41.4 FPS including setup and JPEG loading | 45.6 FPS tracking | none | 99.2% within 30px of SAM2; 100% within 50px |
 | Fixed-camera baseline | about 85 FPS including background setup | 106 FPS including annotated MP4 encoding | none | fast, but fragmented by false motion tracks |
 
 These are not equivalent outputs.  SAM2 produces a full object mask and is much
@@ -72,12 +72,14 @@ pipeline.  Supply its frame rate with `--fps` so an annotated video has the
 correct timing.
 
 On the same 262 extracted frames used by the SAM2 benchmark, the hybrid tracker
-processed 48.2 FPS after a 0.61-second background setup, or 43.5 FPS including
-setup and JPEG loading.  Against the SAM2 mask-centroid trajectory, 257/261
-frames (98.5%) were within 30 pixels and all 261 reference frames were within 50
+processed 45.6 FPS after a 0.61-second background setup, or 41.4 FPS including
+setup and JPEG loading.  Against the SAM2 mask-centroid trajectory, 259/261
+frames (99.2%) were within 30 pixels and all 261 reference frames were within 50
 pixels.  It recovered after the foreground safety tape fully hid the car and
-again after later fast turns.  This is agreement with SAM2 rather than manually
-labelled ground truth, and the clip contains only one car.
+again after later fast turns.  Direct MOV decoding produced 98.9% within 30
+pixels and 100% within 50 pixels at 46.0 FPS end to end.  These are agreements
+with SAM2 rather than manually labelled ground truth, and the clip contains only
+one car.
 
 ## Current limitations
 
