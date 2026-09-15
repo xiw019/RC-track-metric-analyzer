@@ -30,6 +30,22 @@ On the repository sample `IMG_5493.MOV` (262 frames, 1920x1080, 60.07 FPS), the
 default pipeline processed 106 FPS including annotated MP4 output on the current
 development machine.  It averaged 1.6 motion candidates per frame.
 
+## Same-video SAM2 comparison
+
+The existing SAM2.1 Hiera Tiny path was measured on the same 262 extracted
+frames with one positive prompt and mask retention disabled:
+
+| Pipeline | End-to-end tracking | Per-frame core | GPU allocation | Result |
+| --- | ---: | ---: | ---: | --- |
+| SAM2.1 Hiera Tiny | 12.96 FPS | about 21.8 FPS propagation | 3.94 GiB peak | 261/262 trajectory points |
+| Fixed-camera baseline | about 85 FPS including background setup | 106 FPS including annotated MP4 encoding | none | fast, but fragmented by false motion tracks |
+
+These are not equivalent outputs.  SAM2 produces a full object mask and is much
+more reliable for the selected car in this clip.  The fixed-camera experiment
+produces inexpensive motion observations and currently lacks a learned vehicle
+detector and strong ReID model.  Its value is the throughput ceiling and the
+detector-agnostic MOT plumbing, not current tracking quality.
+
 ## Current limitations
 
 - Camera micro-movement creates short false tracks along high-contrast track
