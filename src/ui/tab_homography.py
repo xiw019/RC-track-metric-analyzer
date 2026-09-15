@@ -12,6 +12,7 @@ import cv2
 import gradio as gr
 
 from ..core.homography import RectangleSpec
+from ..core.calibration_store import calibration_path, video_fingerprint
 from ..core.trajectory import TrajectoryProcessor
 from . import helpers
 
@@ -173,8 +174,14 @@ class HomographyHandlers:
         s = self.app._get_session(username)
         if not s or s.homography.point_count < 4:
             return "Need at least 4 points to save"
+        if not s.video_path or not os.path.exists(s.video_path):
+            return "Load a video before saving calibration"
 
         data = {
+            "video": {
+                "name": os.path.basename(s.video_path),
+                "fingerprint": video_fingerprint(s.video_path),
+            },
             "image_points": s.homography.image_points,
             "settings": {
                 "rect1_width": r1w, "rect1_height": r1h,
@@ -186,7 +193,8 @@ class HomographyHandlers:
             "start_finish_line": s.start_finish_line,
         }
 
-        save_path = os.path.join(s.exports_dir, "homography.json")
+        save_path = calibration_path(s.exports_dir, s.video_path)
+        save_path.parent.mkdir(parents=True, exist_ok=True)
         with open(save_path, "w") as f:
             json.dump(data, f, indent=2)
 
@@ -199,12 +207,15 @@ class HomographyHandlers:
         if not s:
             return (helpers.create_placeholder_image(),
                     "Not logged in", "", *defaults)
+        if not s.video_path or not os.path.exists(s.video_path):
+            return (helpers.create_placeholder_image("Load a video first"),
+                    "Load a video before loading calibration", "", *defaults)
 
-        load_path = os.path.join(s.exports_dir, "homography.json")
+        load_path = calibration_path(s.exports_dir, s.video_path)
         if not os.path.exists(load_path):
             img = (helpers.get_annotated_frame(s) if s.video_ready
                    else helpers.create_placeholder_image())
-            return (img, "No saved homography found", "", *defaults)
+            return (img, "No saved calibration for this video", "", *defaults)
 
         with open(load_path, "r") as f:
             data = json.load(f)

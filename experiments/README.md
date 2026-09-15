@@ -5,6 +5,11 @@ SAM2 UI.  The shared association layer lives in `src/core/mot.py` and accepts
 observations from background subtraction, a learned detector, a keypoint model,
 ReID embeddings, or fiducial markers.
 
+"Fixed camera" means fixed only within one recording.  Every uploaded recording
+gets its own background model, scene ROI, and homography.  Calibration files are
+keyed by video content so a calibration from a previous camera placement cannot
+be silently reused.
+
 ## Fixed-camera baseline
 
 `fixed_camera_mot.py` uses a median background, a dark-track region prior, HSV
@@ -35,6 +40,8 @@ development machine.  It averaged 1.6 motion candidates per frame.
 - Pixel-space constant velocity is only an initial baseline.  The next tracker
   should predict position, speed, heading, and turn rate in calibrated ground
   coordinates.
+- The automatic dark-region ROI is rebuilt for every video.  The production ROI
+  should come from that recording's calibration or visible world markers.
 
 ## Next experiment
 
