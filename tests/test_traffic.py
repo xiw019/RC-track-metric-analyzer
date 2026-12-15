@@ -39,7 +39,7 @@ class TrafficTests(unittest.TestCase):
             mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
             foreground.extract(image)
             np.testing.assert_array_equal(foreground.gain, cv2.subtract(gray, road))
-            np.testing.assert_array_equal(foreground.mask, mask)
+            np.testing.assert_array_equal(foreground.buffers[2], mask)
             np.testing.assert_array_equal(foreground.road, road)
 
     def test_require_visible_targets_and_neighbors(self):

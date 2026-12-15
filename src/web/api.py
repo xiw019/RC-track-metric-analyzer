@@ -728,10 +728,15 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 result['corrected_frame'] = request.frame
             offset = .66 if request.rf_detr else .85 if request.bidirectional else 1.
             # TrafficTracker keeps measurements, so the decoder can reuse its images.
-            with tracking_frames(path, first_index+1, last, job['_cancel'],
-                                 prefetch=isinstance(joint, TrafficTracker)) as frames:
-                for index, image in frames:
+            # Its foreground step needs no tracker state: prepare the next frame
+            # in the decode threads while the tracker works.
+            traffic = isinstance(joint, TrafficTracker)
+            with tracking_frames(path, first_index+1, last, job['_cancel'], prefetch=traffic,
+                                 prepare=joint.foreground.prepare if traffic else None) as frames:
+                for index, image, *prepared in frames:
                     kwargs = {'allowed': lambda p, i=index: allowed(p, i)} if allowed else {}
+                    if prepared:
+                        kwargs['prepared'] = prepared[0]
                     elapsed = index-request.frame
                     rows = joint.update(image, elapsed, **kwargs) if joint else [tracker.update(image, elapsed, **kwargs)]
                     for i, earlier in getattr(joint, 'revisions', {}).items():

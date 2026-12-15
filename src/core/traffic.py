@@ -57,24 +57,38 @@ class _Foreground:
     """Reuse the same three work images for the lifetime of one tracker."""
     def __init__(self, background):
         self.road = cv2.cvtColor(background, cv2.COLOR_BGR2GRAY)
-        self.gray = np.empty_like(self.road)
-        self.gain = np.empty_like(self.road)
-        self.mask = np.empty_like(self.road)
+        self.buffers = tuple(np.empty_like(self.road) for _ in range(3))
+        self.gain = self.buffers[1]
         self.kernel = np.ones((3, 3), np.uint8)
 
-    def extract(self, image):
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY, dst=self.gray)
-        cv2.subtract(gray, self.road, dst=self.gain)
+    def images(self, image, out=None):
+        """Gray, gain and mask of one frame. Without out, new images are made."""
+        gray, gain, mask = out or (None, None, None)
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY, dst=gray)
+        gain = cv2.subtract(gray, self.road, dst=gain)
         # A white car also darkens some squares on a checkered grid. Include
         # both signs for shape, but use only brighter pixels for body paint.
-        mask = self.mask
-        cv2.absdiff(gray, self.road, dst=mask)
+        mask = cv2.absdiff(gray, self.road, dst=mask)
         cv2.threshold(mask, 32, 255, cv2.THRESH_BINARY, dst=mask)
         # Opening followed by closing shares two consecutive dilations.
         cv2.erode(mask, self.kernel, dst=mask)
         cv2.dilate(mask, self.kernel, iterations=2, dst=mask)
         cv2.erode(mask, self.kernel, dst=mask)
-        return _regions(image, self.road, gray, self.gain, mask)
+        return gray, gain, mask
+
+    def prepare(self, image, images=None):
+        """Gain and regions of one frame. This uses no tracker state, so the
+        decode thread can prepare the next frame while the tracker works.
+        images can come from the GPU path."""
+        gray, gain, mask = images if images is not None else self.images(image)
+        return gain, _regions(image, self.road, gray, gain, mask)
+
+    def extract(self, image, prepared=None):
+        """Regions of one frame, from prepare() for this image if given."""
+        if prepared is None:
+            prepared = self.prepare(image, self.images(image, self.buffers))
+        self.gain, regions = prepared
+        return regions
 
 
 def _regions(image, road, gray, gain, mask):
@@ -591,14 +605,14 @@ class TrafficTracker:
                         costs[i, j] = math.inf
                         break
 
-    def update(self, image, t, *, allowed=None):
+    def update(self, image, t, *, allowed=None, prepared=None):
         if t <= self.t:
             raise ValueError("Frame indices must increase.")
         self.t = t
         self.reid_hits.clear()
         for car in self.cars:
             car.project(t)
-        regions = self.foreground.extract(image)
+        regions = self.foreground.extract(image, prepared)
         gain = self.foreground.gain
         regions = [r for r in self._separate(regions, image, gain) if not allowed or allowed(r.point)]
         before, self.previous = self.previous, regions

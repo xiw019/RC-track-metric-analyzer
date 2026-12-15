@@ -56,6 +56,27 @@ class FrameReaderTests(unittest.TestCase):
         self.assertEqual(self.cap.read.call_count, 8)
         self.cap.release.assert_called_once()
 
+    def test_prepare_runs_ahead_in_order_with_own_images(self):
+        prepared = lambda image: int(image[0, 0, 0]) * 10
+        for prefetch in (True, False):
+            with self.subTest(prefetch=prefetch):
+                self.cap.read.reset_mock()
+                with tracking_frames(self.path, 3, 9, self.cancel, prefetch=prefetch, prepare=prepared) as frames:
+                    items = list(frames)
+                self.assertEqual([i for i, _, _ in items], list(range(3, 10)))
+                # Every image is still its own frame after all frames were read.
+                self.assertEqual([int(im[0, 0, 0]) for _, im, _ in items], list(range(1, 8)))
+                self.assertEqual([p for _, _, p in items], [10*k for k in range(1, 8)])
+                self.assertEqual(self.cap.read.call_count, 7)
+
+    def test_stop_with_prepare_waits_for_reads_in_flight(self):
+        with tracking_frames(self.path, 1, 25, self.cancel, prefetch=True, prepare=lambda im: 0) as frames:
+            next(frames)
+            self.cancel.set()
+            self.assertEqual(list(frames), [])
+        self.assertLessEqual(self.cap.read.call_count, 5)
+        self.cap.release.assert_called_once()
+
     def test_synchronous_consumer_can_retain_images(self):
         with tracking_frames(self.path, 1, 5, self.cancel, prefetch=False) as frames:
             images = [image for _, image in frames]
