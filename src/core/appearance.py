@@ -1,0 +1,208 @@
+"""Learn what each car in one recording looks like, without labels.
+
+While tracking runs, foreground bodies are joined into short, unambiguous
+tracklets. Two views from one tracklet show the same car. Two tracklets in
+the same frame show different cars. A small numpy network learns from these
+constraints to map the handcrafted ``describe`` vector to an embedding in
+which the cars of this recording separate.
+
+Nothing is stored outside the run. The model is a few hundred kilobytes and
+trains in one to three seconds on the CPU. A self-check refuses a model that
+does not separate its own constraints.
+"""
+from __future__ import annotations
+
+import math
+import numpy as np
+
+from .reid import describe
+
+# Fit once after this much video, and again with more data later.
+FIT_SECONDS = (5., 40.)
+MIN_TRACKLETS = 8
+MIN_PAIRS = 20
+
+
+class AppearanceHead:
+    """Two-layer network from a describe() vector to a unit embedding."""
+
+    def __init__(self, dim, hidden=128, out=32, seed=0):
+        rng = np.random.default_rng(seed)
+        self.W1 = rng.normal(0, math.sqrt(2/dim), (dim, hidden)).astype(np.float32)
+        self.b1 = np.zeros(hidden, np.float32)
+        self.W2 = rng.normal(0, math.sqrt(1/hidden), (hidden, out)).astype(np.float32)
+        self.b2 = np.zeros(out, np.float32)
+        self.mu = np.zeros(dim, np.float32)
+        self.sd = np.ones(dim, np.float32)
+        self.rng = rng
+
+    def __call__(self, x):
+        h = np.maximum(0, ((np.asarray(x, np.float32) - self.mu) / self.sd) @ self.W1 + self.b1)
+        z = h @ self.W2 + self.b2
+        return z / np.maximum(1e-8, np.linalg.norm(z, axis=-1, keepdims=True))
+
+    def fit(self, X, spans, steps=1500, batch=24, views=4, tau=.1, lr=2e-3, decay=1e-3, drop=.2,
+            done=None, every=300):
+        """X: one (n, dim) array per tracklet. spans: first and last frame per tracklet.
+        done(head) is checked every few hundred steps. Training stops when it is true.
+
+        Contrastive loss: positives are views of one tracklet, negatives are
+        tracklets that share a frame. Pairs with no constraint do not count.
+        """
+        rng = self.rng
+        stacked = np.concatenate(X)
+        self.mu = stacked.mean(0).astype(np.float32)
+        self.sd = (stacked.std(0) + 1e-6).astype(np.float32)
+        Xn = [((x - self.mu) / self.sd).astype(np.float32) for x in X]
+        n = len(Xn)
+        s = np.asarray(spans)
+        overlap = (s[:, None, 0] <= s[None, :, 1]) & (s[None, :, 0] <= s[:, None, 1]) & ~np.eye(n, dtype=bool)
+        params = [self.W1, self.b1, self.W2, self.b2]
+        m1 = [np.zeros_like(p) for p in params]
+        m2 = [np.zeros_like(p) for p in params]
+        lo, hi = int(s[:, 0].min()), int(s[:, 1].max())
+        for step in range(1, steps+1):
+            # Start the batch at one frame so it holds known-different pairs.
+            t = rng.integers(lo, hi+1)
+            alive = np.flatnonzero((s[:, 0] <= t) & (t <= s[:, 1]))
+            rest = rng.permutation(np.setdiff1d(np.arange(n), alive))
+            ids = np.concatenate([alive, rest])[:batch]
+            x = np.concatenate([Xn[k][rng.integers(0, len(Xn[k]), views)] for k in ids])
+            x = x * ((rng.random(x.shape) >= drop) / (1-drop)).astype(np.float32)
+            a = x @ self.W1 + self.b1
+            h = np.maximum(0, a)
+            z = h @ self.W2 + self.b2
+            norm = np.linalg.norm(z, axis=1, keepdims=True) + 1e-8
+            zn = z / norm
+            owner = np.repeat(ids, views)
+            same = owner[:, None] == owner[None]
+            diff = overlap[owner][:, owner]
+            eye = np.eye(len(z), dtype=bool)
+            rows = diff.any(1)
+            if not rows.any():
+                continue
+            pos = same & ~eye
+            logits = np.where((same | diff) & ~eye, zn @ zn.T / tau, -np.inf)
+            logits -= logits.max(1, keepdims=True)
+            p = np.exp(logits)
+            p /= p.sum(1, keepdims=True)
+            g = (p - pos / pos.sum(1, keepdims=True)) * rows[:, None] / rows.sum()
+            dzn = (g + g.T) @ zn / tau
+            dz = (dzn - zn * (dzn*zn).sum(1, keepdims=True)) / norm
+            da = (dz @ self.W2.T) * (a > 0)
+            grads = [x.T @ da, da.sum(0), h.T @ dz, dz.sum(0)]
+            for i, (param, grad) in enumerate(zip(params, grads)):
+                if param.ndim == 2:
+                    param *= 1 - lr*decay
+                m1[i] = .9*m1[i] + .1*grad
+                m2[i] = .999*m2[i] + .001*grad*grad
+                param -= (lr * (m1[i]/(1-.9**step)) / (np.sqrt(m2[i]/(1-.999**step)) + 1e-8)).astype(np.float32)
+            if done is not None and step % every == 0 and done(self):
+                self.trusted = True
+                return self
+        self.trusted = done is None or done(self)
+        return self
+
+
+class _Chain:
+    __slots__ = ('start', 'last', 'velocity', 'size', 'area', 'end', 'views', 'path')
+
+    def __init__(self, t, region):
+        self.start = self.end = t
+        self.last, self.size, self.area = region.point, region.size, region.area
+        self.velocity = (0., 0.)
+        self.views, self.path = [], [region.point]
+
+
+def link_unique(chains, regions, t, width):
+    """Extend each chain by the only region in its gate. Return the regions left over.
+
+    A region wanted by two chains ends both: bodies that touch are ambiguous.
+    """
+    claims = {}
+    for a, chain in enumerate(chains):
+        if chain.end != t-1:
+            continue
+        guess = (chain.last[0]+chain.velocity[0], chain.last[1]+chain.velocity[1])
+        gate = max(6., .8*chain.size, 1.2*math.hypot(*chain.velocity), width/210.)
+        near = [b for b, r in enumerate(regions)
+                if math.dist(guess, r.point) <= gate and .6 <= r.size/chain.size <= 1.6
+                and .45 <= r.area/max(1, chain.area) <= 2.2]
+        if len(near) == 1:
+            claims.setdefault(near[0], []).append(a)
+    joined = {}
+    for b, owners in claims.items():
+        if len(owners) == 1:
+            joined[owners[0]] = b
+    for a, b in joined.items():
+        chain, region = chains[a], regions[b]
+        chain.velocity = tuple(.6*(p-q) + .4*v for p, q, v in zip(region.point, chain.last, chain.velocity))
+        chain.last, chain.end = region.point, t
+        chain.size = .75*chain.size + .25*region.size
+        chain.area = .8*chain.area + .2*region.area
+        chain.path.append(region.point)
+    return joined, set(claims)
+
+
+class Learner:
+    """Collect unambiguous tracklets while tracking runs, then fit a head.
+
+    observe() is called once per frame with the regions the tracker found,
+    so learning needs no extra decoding or foreground pass.
+    """
+
+    def __init__(self, width, seed=0):
+        self.width, self.seed = width, seed
+        self.chains, self.done = [], []
+
+    def observe(self, t, regions, image, gain):
+        regions = [r for r in regions if not r.split and r.contrast >= 45 and r.size <= .09*self.width]
+        live = [c for c in self.chains if c.end == t-1]
+        self.done += [c for c in self.chains if c.end != t-1 and len(c.path) >= 12]
+        joined, claimed = link_unique(live, regions, t, self.width)
+        for a, b in joined.items():
+            # Keep small crops only. Describe them later, for kept chains.
+            x, y, w, h = regions[b].box
+            views = live[a].views
+            views.append((image[y:y+h, x:x+w].copy(), gain[y:y+h, x:x+w] > 20))
+            if len(views) >= 64:
+                del views[::2]
+        self.chains = live + [_Chain(t, r) for b, r in enumerate(regions) if b not in claimed]
+
+    def fit(self):
+        """Return an AppearanceHead, or None with too few constraints."""
+        keep = [c for c in self.done + self.chains if len(c.path) >= 12 and len(c.views) >= 6 and
+                max(math.dist(c.path[0], p) for p in c.path) >= 3*c.size]
+        spans = np.array([(c.start, c.end) for c in keep]).reshape(-1, 2)
+        pairs = int(((spans[:, None, 0] <= spans[None, :, 1]) &
+                     (spans[None, :, 0] <= spans[:, None, 1])).sum() - len(keep)) // 2
+        if len(keep) < MIN_TRACKLETS or pairs < MIN_PAIRS:
+            return None
+        X = [np.stack([describe(*c.views[i]) for i in
+                       np.linspace(0, len(c.views)-1, min(16, len(c.views)), dtype=int)]).astype(np.float32)
+             for c in keep]
+        head = AppearanceHead(X[0].shape[1], seed=self.seed).fit(
+            X, spans, steps=2400, done=lambda h: trustworthy(h, X, spans))
+        return head if head.trusted else None
+
+
+def trustworthy(head, X, spans, floor=.75):
+    """Refuse a head that does not separate its own constraints.
+
+    The two halves of one tracklet must match above the floor. Tracklets in
+    the same frame, which are different cars, must stay below it.
+    """
+    halves = [(x[:len(x)//2], x[len(x)//2:]) for x in X if len(x) >= 4]
+    same = [float(_mean_unit(head(a)) @ _mean_unit(head(b))) for a, b in halves]
+    means = np.stack([_mean_unit(head(x)) for x in X])
+    s = np.asarray(spans)
+    overlap = np.triu((s[:, None, 0] <= s[None, :, 1]) & (s[None, :, 0] <= s[:, None, 1]), 1)
+    diff = (means @ means.T)[overlap]
+    if not same or not len(diff):
+        return False
+    return float(np.mean(np.asarray(same) >= floor)) >= .9 and float(np.mean(diff >= floor)) <= .02
+
+
+def _mean_unit(e):
+    m = e.mean(0)
+    return m / max(1e-8, float(np.linalg.norm(m)))

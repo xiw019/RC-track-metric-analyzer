@@ -77,6 +77,7 @@ class TrackRequest(AnalysisOptions):
     cars: list[Car] = Field(min_length=1, max_length=6)
     rf_detr: bool = False
     keep_prefix: bool = False
+    learn_appearance: bool = True
 
 class TimingLine(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
@@ -696,7 +697,8 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             if allowed and any(not allowed((x+w/2,y+h/2), request.frame) for x,y,w,h in boxes):
                 raise ValueError('A selected car is outside the track limits. Edit the limits or the selection.')
             joint = TrafficTracker.try_create(first, boxes, background, meta['fps'],
-                                              (lambda p: allowed(p, first_index)) if allowed else None)
+                                              (lambda p: allowed(p, first_index)) if allowed else None,
+                                              request.learn_appearance)
             if joint is None and len(boxes) > 1:
                 joint = JointTracker(first, boxes, background, meta['fps'])
             motion = None if joint else MotionLock.try_create(first, boxes[0], background, meta['fps'])
@@ -734,6 +736,16 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                     kwargs = {'allowed': lambda p, i=index: allowed(p, i)} if allowed else {}
                     elapsed = index-request.frame
                     rows = joint.update(image, elapsed, **kwargs) if joint else [tracker.update(image, elapsed, **kwargs)]
+                    for i, earlier in getattr(joint, 'revisions', {}).items():
+                        # A car identified on appearance: its body was already in
+                        # view for a few frames. Fill those frames in.
+                        samples = result['cars'][i]['samples']
+                        base = len(samples) - elapsed      # samples[base+e] is elapsed frame e
+                        for row in earlier:
+                            if 0 < row.frame_idx < elapsed and not samples[base+row.frame_idx]['observed']:
+                                samples[base+row.frame_idx] = sample(row, request.frame+row.frame_idx)
+                    if getattr(joint, 'revisions', None):
+                        joint.revisions.clear()
                     for i, (car, row) in enumerate(zip(result['cars'], rows)):
                         if motion and motion.confirmed is not None:
                             car['samples'][-1] = sample(motion.confirmed, index-1)
@@ -749,6 +761,10 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 result['association'] = dict(high=joint.high_matches, low=joint.low_matches)
                 if joint.reid_stats:
                     result['association']['reid'] = joint.reid_stats
+                if getattr(joint, 'appearance', None) is not None:
+                    result['association']['appearance_returns'] = joint.returns
+                if isinstance(joint, TrafficTracker):
+                    result['association']['merges'] = [joint.merges, joint.releases]
             publish(job, username, video_id, path, result, request, offset, allowed, request.frame)
         except Exception as exc:
             job.update(status='error', message=str(exc))

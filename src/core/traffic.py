@@ -14,6 +14,7 @@ import numpy as np
 
 from .hybrid_tracker import BBox, HybridTrackSample, Point
 from .joint_tracker import _assign
+from .appearance import FIT_SECONDS, Learner, _Chain, link_unique
 from .reid import IdentityGallery, describe
 
 
@@ -149,6 +150,11 @@ class _Car:
         self.size, self.area, self.contrast = seed.size, seed.area, seed.contrast
         self.paint = self.initial = self.anchor = seed.paint
         self.doubt = 0
+        self.evidence = 0.
+        # Frame at which another body joined this one, or None.
+        self.merged = None
+        self.undecided = 0
+        self.blocked_until = -1
         self.last, self.box = seed.point, seed.box
         self.velocity = (0., 0.)
         self.last_t = self.streak = 0
@@ -234,6 +240,14 @@ class _Car:
             self.last, self.velocity, dt = previous[1].point, (0., 0.), 1
 
         self.pending = None
+        if self.merged is not None:
+            # Two bodies in one region: follow it, but learn no identity from
+            # it. Size still follows slowly, as the view distance changes.
+            self.velocity = tuple(.4*(p-q)/dt + .6*v for p, q, v in zip(region.point, self.last, self.velocity))
+            self.last, self.last_t, self.box, self.streak = region.point, t, region.box, 0
+            self.size = .9*self.size + .1*region.size
+            self.area = .9*self.area + .1*region.area
+            return HybridTrackSample(t, self.last, self.box, "tracked" if self.gap == 1 else "reacquired")
         # A gantry can hide most of the body. Give a fragment less influence
         # on velocity and never teach the identity model from a merged view.
         alpha = .32 if region.area < .50*self.area else .60
@@ -268,7 +282,7 @@ class _Car:
 class TrafficTracker:
     """Associate one or more selections with a shared field of bright vehicles."""
     @classmethod
-    def try_create(cls, image, boxes, background, fps, allowed=None):
+    def try_create(cls, image, boxes, background, fps, allowed=None, learn_appearance=False):
         foreground = _Foreground(background)
         road = foreground.road
         regions = foreground.extract(image)
@@ -290,9 +304,9 @@ class TrafficTracker:
         if not any(sum(.35*s.area <= r.area <= 2.8*s.area and
                        math.dist(s.point, r.point) < 12*s.size for r in plausible) >= 3 for s in seeds):
             return None
-        return cls(image, boxes, foreground, fps, seeds, plausible)
+        return cls(image, boxes, foreground, fps, seeds, plausible, learn_appearance)
 
-    def __init__(self, first, boxes, foreground, fps, seeds, regions):
+    def __init__(self, first, boxes, foreground, fps, seeds, regions, learn_appearance=False):
         self.foreground, self.previous = foreground, regions
         self.cars = [_Car(seed, foreground.road.shape, fps) for seed in seeds]
         self.initial_samples = [HybridTrackSample(0, (x+w/2, y+h/2), (x, y, w, h), "initialized")
@@ -301,6 +315,19 @@ class TrafficTracker:
                         if len(seeds) > 1 else None)
         self.t = self.high_matches = self.low_matches = self.reidentified = 0
         self.reid_hits = set()
+        # Optional per-recording embedding (see appearance.py), learned while
+        # tracking. With it, a car that the motion gates cannot recover may
+        # return on appearance alone.
+        self.appearance = None
+        self.learner = Learner(foreground.road.shape[1]) if learn_appearance and len(seeds) > 1 else None
+        self.fit_at = [max(2, round(s*fps)) for s in FIT_SECONDS]
+        self.seed_vectors = [s.embedding(first, foreground.gain) for s in seeds]
+        self.revisions = {}
+        self.strays = []
+        self.returns = self.merges = self.releases = 0
+        self.current = [[] for _ in seeds]
+        self.runs = [[] for _ in seeds]
+        self.memory = None
 
     @property
     def reid_stats(self):
@@ -367,27 +394,93 @@ class TrafficTracker:
                     # can reset the position and shrink the expected body size.
                     elif car.gap > 1 and region.area < _CLEAR_AREA_FRACTION*car.area and not match.supports(i):
                         costs[i, j] = math.inf
-                    # A strong vote for another selection must not be overruled
-                    # by proximity, as in the joint tracker.
-                    # Small, distant bodies give no reliable identity vote.
-                    if (crowded[i] and min(region.size, self.cars[i].size) >= .011*image.shape[1]
-                            and match.margin[i] < -.20 and match.similarity.max() >= .84
-                            and match.similarity.max() - match.similarity[i] > .035):
-                        costs[i, j] = math.inf
                 if (len(possible) > 1 or any(self.cars[i].gap > 1 or crowded[i] for i in possible)):
                     costs[:, j] -= .16*np.clip(match.margin, -.6, .6)
         self._abstain_on_rival_returns(costs, regions)
-        self._doubt_after_split(costs, regions)
+        self._resolve_split(costs, regions, image, gain)
+        self._doubt_after_split(costs, regions, image, gain)
         return _assign(costs, 1.08), views
 
-    def _doubt_after_split(self, costs, regions):
+    def _resolve_split(self, costs, regions, image, gain):
+        """After two bodies merged, take one of the parts only on clear evidence.
+
+        Evidence is the colour from before the merge or, when available,
+        the learned appearance. Without it, take neither part. If the car
+        stays undecided for several frames, release it: the appearance
+        channel can return it later from a confirmed tracklet.
+        """
+        for i, car in enumerate(self.cars):
+            if car.blocked_until >= self.t:
+                costs[i] = math.inf
+                continue
+            if car.merged is None:
+                continue
+            if self.t - car.merged > 1.5*car.fps and car.gap == 1:
+                car.merged = None       # one body for a long time: accept it
+                continue
+            near = [j for j in np.flatnonzero(costs[i] < 3.) if not regions[j].split]
+            if len(near) < 2:
+                continue
+            colour = {j: math.dist(regions[j].paint, car.anchor) for j in near}
+            by_colour = sorted(near, key=colour.get)
+            colour_pick = (by_colour[0] if colour[by_colour[1]] - colour[by_colour[0]]
+                           > 3. + .15*math.hypot(*car.anchor) else None)
+            pick = colour_pick
+            if self.appearance is not None and self.memory is not None:
+                look = {j: self._similarity(i, self.appearance(regions[j].embedding(image, gain))) for j in near}
+                by_look = sorted(near, key=look.get, reverse=True)
+                look_pick = by_look[0] if look[by_look[0]] >= .75 and look[by_look[0]] - look[by_look[1]] >= .1 else None
+                if look_pick is not None:
+                    pick = look_pick if colour_pick in (None, look_pick) else None
+                elif colour_pick is not None and look[colour_pick] < look[by_look[0]] - .05:
+                    pick = None         # colour and appearance disagree
+            if pick is not None:
+                for j in near:
+                    if j != pick:
+                        costs[i, j] = math.inf
+                car.merged, car.undecided = None, 0
+                continue
+            costs[i, near] = math.inf
+            car.undecided += 1
+            if car.undecided >= 6:
+                self.releases += 1
+                car.merged, car.undecided = None, 0
+                car.blocked_until = self.t + round(car.fps)
+
+    def _detect_merges(self, pairs, regions, before):
+        """Mark a car whose region swallowed a body that was next to it."""
+        for i, j in pairs:
+            car, region = self.cars[i], regions[j]
+            if car.merged is not None or car.gap != 1:
+                continue
+            # The joined region must be larger, and one body fewer must be
+            # in the neighbourhood than in the previous frame.
+            if region.area < 1.25*car.area and region.size < 1.15*car.size:
+                continue
+            around = lambda found: sum(math.dist(r.point, car.last) < 2.2*car.size for r in found)
+            if around(regions) >= around(before):
+                continue
+            for p in before:
+                d = math.dist(p.point, car.last)
+                if d < .5*car.size or d > 1.6*car.size or p.size < .6*car.size or p.contrast < 45:
+                    continue
+                nearest = min(regions, key=lambda r: math.dist(r.point, p.point))
+                if nearest is region and math.dist(region.point, p.point) < 1.2*region.size:
+                    car.merged = self.t
+                    self.merges += 1
+                    break
+
+    def _doubt_after_split(self, costs, regions, image, gain):
         """Release a car that follows the wrong body after two bodies part.
 
         While two cars touch, the merged colour is learned slowly. When they
         part, motion picks the nearer body. If for several frames another
         body in reach matches the colour from before the merge clearly
         better, stop following the nearer one. A gap is safer than a swap.
+        With a learned appearance model, a clearly better match to the car's
+        memory counts as the same evidence.
         """
+        embedded = {}
         for i, car in enumerate(self.cars):
             reach = np.flatnonzero(np.isfinite(costs[i]))
             if car.gap != 1 or len(reach) < 2:
@@ -396,11 +489,27 @@ class TrafficTracker:
             nearest = reach[np.argmin(costs[i, reach])]
             colour = {j: math.dist(regions[j].paint, car.anchor) for j in reach}
             best = min(colour, key=colour.get)
-            if best != nearest and colour[nearest] - colour[best] > 3. + .15*math.hypot(*car.anchor):
+            worse = best != nearest and colour[nearest] - colour[best] > 3. + .15*math.hypot(*car.anchor)
+            if worse:
                 car.doubt += 1
             else:
                 car.doubt = max(0, car.doubt-1)
-            if car.doubt >= 3:
+            # Appearance: compare only with bodies next to the followed one.
+            # The evidence decays, so a few clear frames are enough and noise
+            # in single frames is not.
+            near = [j for j in reach if costs[i, j] < 3. and not regions[j].split
+                    and regions[j].size >= .5*car.size]
+            if self.appearance is not None and nearest in near and len(near) > 1:
+                for j in near:
+                    if j not in embedded:
+                        embedded[j] = self.appearance(regions[j].embedding(image, gain))
+                look = {j: self._similarity(i, embedded[j]) for j in near}
+                other = max((j for j in near if j != nearest), key=look.get)
+                gain_ = look[other] - look[nearest] if look[other] >= .75 else 0.
+                car.evidence = .7*car.evidence + max(0., gain_)
+            else:
+                car.evidence *= .7
+            if car.doubt >= 3 or car.evidence > .5:
                 costs[i, nearest] = math.inf
                 car.paint = car.anchor
 
@@ -443,8 +552,9 @@ class TrafficTracker:
         regions = self.foreground.extract(image)
         gain = self.foreground.gain
         regions = [r for r in self._separate(regions, image, gain) if not allowed or allowed(r.point)]
-        self.previous = regions
+        before, self.previous = self.previous, regions
         pairs, views = self._associate(regions, image, gain)
+        self._detect_merges(pairs, regions, before)
         output = [None] * len(self.cars)
         for i, j in pairs:
             car, region = self.cars[i], regions[j]
@@ -465,4 +575,117 @@ class TrafficTracker:
                         and all(r is region or math.dist(r.point, region.point) > 1.6*car.size
                                 for r in regions)):
                     self.gallery.learn(i, vector, match)
+        if self.learner is not None or self.appearance is not None:
+            self._remember(output, pairs, regions, image, gain, t)
+        if self.learner is not None:
+            self._learn(regions, image, gain, t)
+        if self.appearance is not None:
+            self._reacquire(output, pairs, regions, image, gain, t)
         return [row or car.miss(t) for car, row in zip(self.cars, output)]
+
+    # Appearance memory and returns -------------------------------------------------
+
+    def _learn(self, regions, image, gain, t):
+        self.learner.observe(t, regions, image, gain)
+        if t not in self.fit_at:
+            return
+        head = self.learner.fit()
+        if t == self.fit_at[-1]:
+            self.learner = None
+        if head is not None:
+            # A refit changes the space. Embed the stored views again.
+            self.appearance = head
+            self.memory = [self._embed_runs(i) for i in range(len(self.cars))]
+
+    def _unit_mean(self, vectors):
+        e = np.mean(self.appearance(np.asarray(vectors)), axis=0)
+        return e / max(1e-8, float(np.linalg.norm(e)))
+
+    def _embed_runs(self, i):
+        return [self.appearance(self.seed_vectors[i])] + [self._unit_mean(r) for r in self.runs[i]]
+
+    def _remember(self, output, pairs, regions, image, gain, t):
+        """Keep the describe() vectors of clear, isolated views, one list per continuous run."""
+        for i, j in pairs:
+            car, region, row = self.cars[i], regions[j], output[i]
+            if (row is None or car.merged is not None or car.streak < 3 or t % 3 or region.split
+                    or not .55 <= region.area/car.area <= 1.8
+                    or any(r is not region and math.dist(r.point, region.point) <= 2.5*car.size
+                           for r in regions)):
+                continue
+            vector = region.embedding(image, gain)
+            # Never learn a view that the model says is another car.
+            if self.appearance is not None and self.memory is not None:
+                e = self.appearance(vector)
+                if max(float(v @ e) for v in self.memory[i]) < .6:
+                    continue
+            self.current[i].append(vector)
+        for i, row in enumerate(output):
+            if row is None and self.current[i]:
+                self.runs[i] = (self.runs[i] + [self.current[i]])[-10:]
+                self.current[i] = []
+                if self.appearance is not None:
+                    self.memory[i] = self._embed_runs(i)
+
+    def _similarity(self, i, e):
+        views = list(self.memory[i])
+        if self.current[i]:
+            views.append(self._unit_mean(self.current[i][-12:]))
+        return max(float(v @ e) for v in views)
+
+    def _reacquire(self, output, pairs, regions, image, gain, t, *, views=4, floor=.75, margin=.10):
+        """Return a missing car on a new body that clearly looks like it.
+
+        Free bodies are joined into short unambiguous chains. After several
+        views, a chain joins the missing car whose memory it matches, if the
+        match is above the floor and clearly better than for every other
+        selection, tracked or missing. A chain that started while the car was
+        still observed is another car. Paint and size must also agree.
+        """
+        missing = [i for i, row in enumerate(output) if row is None and t - self.cars[i].last_t >= 2]
+        if not missing:
+            self.strays = []
+            return
+        taken = {j for i, j in pairs if output[i] is not None}
+        free = [r for j, r in enumerate(regions) if j not in taken and not r.split and r.contrast >= 45]
+        live = [c for c in self.strays if c.end == t-1]
+        joined, claimed = link_unique(live, free, t, image.shape[1])
+        sizes = [self.cars[i].size for i in missing]
+        lo, hi = .4*min(sizes), 2.5*max(sizes)
+        for a, b in joined.items():
+            region = free[b]
+            if lo <= region.size <= hi:
+                live[a].views.append((t, region, self.appearance(region.embedding(image, gain))))
+        self.strays = [c for c in live if c.end == t] + [_Chain(t, r) for b, r in enumerate(free) if b not in claimed]
+        for chain in list(self.strays):
+            if len(chain.views) < views or max(math.dist(chain.path[0], p) for p in chain.path) < chain.size:
+                continue
+            e = np.mean([v[2] for v in chain.views[-8:]], axis=0)
+            e /= max(1e-8, float(np.linalg.norm(e)))
+            score = np.array([self._similarity(i, e) for i in range(len(self.cars))])
+            order = np.argsort(score)[::-1]
+            best = int(order[0])
+            second = float(score[order[1]]) if len(order) > 1 else -1.
+            if best not in missing or score[best] < floor or score[best] - second < margin:
+                continue
+            car = self.cars[best]
+            paint = np.median([v[1].paint for v in chain.views], axis=0)
+            gap = chain.start - car.last_t
+            if (gap < 1 or math.dist(paint, car.anchor) > 10. + .5*math.hypot(*car.anchor)
+                    or not .5 <= chain.size/car.size <= 2.
+                    or math.dist(car.last, chain.path[0]) > 2*car.size + 1.5*car.size*car.stride*gap):
+                continue
+            region = chain.views[-1][1]
+            self.revisions[best] = [HybridTrackSample(vt, r.point, r.box, "reacquired")
+                                    for vt, r, _ in chain.views[:-1]]
+            car.last, car.last_t, car.box = region.point, t, region.box
+            car.velocity, car.size, car.area = chain.velocity, chain.size, chain.area
+            car.paint, car.streak, car.pending, car.doubt, car.evidence = car.anchor, 0, None, 0, 0.
+            output[best] = HybridTrackSample(t, region.point, region.box, "reacquired")
+            self.reidentified += 1
+            self.returns += 1
+            self.reid_hits.add(best)
+            self.strays.remove(chain)
+            missing.remove(best)
+            if not missing:
+                break
