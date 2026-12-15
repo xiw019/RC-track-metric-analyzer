@@ -356,9 +356,14 @@ class StudioTests(unittest.TestCase):
             result = self.wait_for_result(self.client.post(url, json=request))
             self.assertEqual(result['engine'], 'traffic')
             self.assertEqual('reid' in result['association'], count > 1)
+            self.assertEqual(result['association'].get('appearance_status'), 'short' if count > 1 else None)
             self.assertEqual([c['id'] for c in result['cars']], [4, 2][:count])
             self.assertEqual(result['cars'][0]['samples'][-1]['frame'], 30)
             self.assertAlmostEqual(result['cars'][0]['samples'][-1]['x'], 220, delta=2)
+        request['learn_appearance'] = False
+        result = self.wait_for_result(self.client.post(url, json=request))
+        self.assertEqual(result['association']['appearance_status'], 'off')
+        self.assertNotIn('appearance_returns', result['association'])
 
     def test_names_persist_without_retracking_or_reordering_cars(self):
         url = f'/api/videos/{self.id}'

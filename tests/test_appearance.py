@@ -4,8 +4,8 @@ import unittest
 import cv2
 import numpy as np
 
-from src.core.appearance import AppearanceHead, Learner, trustworthy
-from src.core.traffic import TrafficTracker
+from src.core.appearance import AppearanceHead, Learner, _Chain, trustworthy
+from src.core.traffic import TrafficTracker, _Region
 
 
 def synthetic_tracklets(seed=0, cars=5, dim=40, per=10):
@@ -66,6 +66,79 @@ class AppearanceHeadTests(unittest.TestCase):
             regions = foreground.extract(image)
             learner.observe(t, regions, image, foreground.gain)
         self.assertIsNone(learner.fit())
+
+
+class AppearanceReturnTests(unittest.TestCase):
+    def setUp(self):
+        self.road = np.full((200, 400, 3), 45, np.uint8)
+        self.image = self.road.copy()
+        for x, paint in [(80, (146, 140, 245)), (145, (130, 235, 126)), (200, (220, 220, 220))]:
+            self.image[80:90, x:x+18] = paint
+        self.boxes = [(80, 80, 18, 10), (145, 80, 18, 10)]
+        self.tracker = self.make_tracker(600)
+        self.car = self.tracker.cars[0]
+        # Use perfectly separated vectors to exercise the return guards alone.
+        self.tracker.appearance = lambda x: x
+        self.tracker.memory = [[np.array([1., 0.])], [np.array([0., 1.])]]
+
+    def make_tracker(self, frames):
+        return TrafficTracker.try_create(self.image, self.boxes, self.road, 60.,
+                                         learn_appearance=True, frame_count=frames)
+
+    def test_collection_stops_after_last_usable_fit(self):
+        short = self.make_tracker(301)
+        self.assertIsNone(short.learner)
+        self.assertEqual(short.appearance_status, 'short')
+        normal = self.make_tracker(900)
+        self.assertEqual(normal.fit_at, [300])
+        normal._learn([], self.image, None, 300)
+        self.assertIsNone(normal.learner)
+        self.assertEqual(normal.appearance_status, 'fallback')
+        self.assertEqual(self.make_tracker(3000).fit_at, [300, 2400])
+
+    def return_at(self, t, size=18, existed=False):
+        point = (89 + 6*t, 85)
+        region = _Region(point, (point[0]-9, 80, size, 10), 180, 100., self.car.anchor,
+                         vector=np.array([1., 0.]))
+        if t == 2:
+            self.body = _Chain(t, region)
+            if existed:
+                self.body.start = 0
+                self.body.path[:0] = [(130, 85), (116, 85)]
+        else:
+            self.body.path.append(point)
+            self.body.end = t
+        self.tracker.body_of = [self.body]
+        output = [None, object()]
+        self.tracker._reacquire(output, [], [region], self.image, None, t)
+        return output[0]
+
+    def test_clear_views_restore_the_current_location_and_only_the_confirmed_frames(self):
+        for t in range(2, 6):
+            self.assertIsNone(self.return_at(t))
+        sample = self.return_at(6)
+        self.assertEqual((sample.frame_idx, sample.point), (6, (125, 85)))
+        self.assertEqual([r.frame_idx for r in self.tracker.revisions[0]], [3, 4, 5])
+        self.assertEqual(self.tracker.returns, 1)
+
+    def test_return_cannot_reuse_a_body_present_before_the_gap(self):
+        for t in range(2, 25):
+            self.assertIsNone(self.return_at(t, existed=True))
+        self.assertLessEqual(len(self.tracker.strays[self.body].views), 8)
+
+    def test_blocked_identity_cannot_be_recovered_by_appearance(self):
+        self.car.blocked_until = 8
+        for t in range(2, 10):
+            self.assertIsNone(self.return_at(t))
+        self.assertFalse(self.tracker.revisions)
+
+    def test_invalid_current_size_cannot_reuse_a_previous_position(self):
+        self.tracker.memory.reverse()
+        for t in range(2, 7):
+            self.assertIsNone(self.return_at(t))
+        self.tracker.memory.reverse()
+        self.assertIsNone(self.return_at(7, size=60))
+        self.assertFalse(self.tracker.revisions)
 
 
 class MergeTests(unittest.TestCase):

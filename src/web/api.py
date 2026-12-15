@@ -697,7 +697,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 raise ValueError('A selected car is outside the track limits. Edit the limits or the selection.')
             joint = TrafficTracker.try_create(first, boxes, background, meta['fps'],
                                               (lambda p: allowed(p, first_index)) if allowed else None,
-                                              request.learn_appearance)
+                                              request.learn_appearance, frame_count=count)
             if joint is None and len(boxes) > 1:
                 joint = JointTracker(first, boxes, background, meta['fps'])
             motion = None if joint else MotionLock.try_create(first, boxes[0], background, meta['fps'])
@@ -765,8 +765,11 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 result['association'] = dict(high=joint.high_matches, low=joint.low_matches)
                 if joint.reid_stats:
                     result['association']['reid'] = joint.reid_stats
-                if getattr(joint, 'appearance', None) is not None:
-                    result['association']['appearance_returns'] = joint.returns
+                if len(boxes) > 1:
+                    status = joint.appearance_status if traffic else ('unavailable' if request.learn_appearance else 'off')
+                    result['association']['appearance_status'] = status
+                    if status == 'active':
+                        result['association']['appearance_returns'] = joint.returns
                 if isinstance(joint, TrafficTracker):
                     result['association']['merges'] = [joint.merges, joint.releases]
             publish(job, username, video_id, path, result, request, offset, allowed, request.frame)

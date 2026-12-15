@@ -38,6 +38,9 @@ def make_server():
         sys.path.insert(0, str(ROOT / "runtime"))
     os.environ['HF_HUB_OFFLINE'] = '1'
     os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
+    # The appearance model uses small matrices. Match the packaged defaults
+    # without overriding a local choice of BLAS settings.
+    os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
     import uvicorn
     import cv2
     from src.web.api import create_api

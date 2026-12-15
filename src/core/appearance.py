@@ -21,6 +21,9 @@ from .reid import describe
 FIT_SECONDS = (5., 40.)
 MIN_TRACKLETS = 8
 MIN_PAIRS = 20
+# Bound retained crops and the square matrix of simultaneous tracklets when
+# a busy background produces many short chains.
+MAX_TRACKLETS = 256
 
 
 class AppearanceHead:
@@ -53,40 +56,48 @@ class AppearanceHead:
         stacked = np.concatenate(X)
         self.mu = stacked.mean(0).astype(np.float32)
         self.sd = (stacked.std(0) + 1e-6).astype(np.float32)
-        Xn = [((x - self.mu) / self.sd).astype(np.float32) for x in X]
-        n = len(Xn)
+        # Pack variable length tracklets once. A single draw can now sample
+        # all views of a batch without building a list of small arrays.
+        normalized = ((stacked - self.mu) / self.sd).astype(np.float32, copy=False)
+        lengths = np.array([len(x) for x in X], dtype=np.int64)
+        starts = lengths.cumsum() - lengths
+        n = len(X)
         s = np.asarray(spans)
         overlap = (s[:, None, 0] <= s[None, :, 1]) & (s[None, :, 0] <= s[:, None, 1]) & ~np.eye(n, dtype=bool)
         params = [self.W1, self.b1, self.W2, self.b2]
         m1 = [np.zeros_like(p) for p in params]
         m2 = [np.zeros_like(p) for p in params]
         lo, hi = int(s[:, 0].min()), int(s[:, 1].max())
+        # Every sampled identity occupies one contiguous block of views.
+        # Their positions in the batch are fixed even as the identities vary.
+        groups = np.repeat(np.arange(min(batch, n)), views)
+        same = groups[:, None] == groups[None]
+        pos = same & ~np.eye(len(groups), dtype=bool)
+        target = pos / pos.sum(1, keepdims=True)
         for step in range(1, steps+1):
             # Start the batch at one frame so it holds known-different pairs.
             t = rng.integers(lo, hi+1)
-            alive = np.flatnonzero((s[:, 0] <= t) & (t <= s[:, 1]))
-            rest = rng.permutation(np.setdiff1d(np.arange(n), alive))
-            ids = np.concatenate([alive, rest])[:batch]
-            x = np.concatenate([Xn[k][rng.integers(0, len(Xn[k]), views)] for k in ids])
-            x = x * ((rng.random(x.shape) >= drop) / (1-drop)).astype(np.float32)
+            alive = (s[:, 0] <= t) & (t <= s[:, 1])
+            rest = rng.permutation(np.flatnonzero(~alive))
+            ids = np.concatenate([np.flatnonzero(alive), rest])[:batch]
+            offsets = rng.integers(0, lengths[ids, None], size=(len(ids), views))
+            x = normalized[(starts[ids, None] + offsets).ravel()]
+            x *= ((rng.random(x.shape) >= drop) / (1-drop)).astype(np.float32)
             a = x @ self.W1 + self.b1
             h = np.maximum(0, a)
             z = h @ self.W2 + self.b2
             norm = np.linalg.norm(z, axis=1, keepdims=True) + 1e-8
             zn = z / norm
             owner = np.repeat(ids, views)
-            same = owner[:, None] == owner[None]
-            diff = overlap[owner][:, owner]
-            eye = np.eye(len(z), dtype=bool)
+            diff = overlap[owner[:, None], owner]
             rows = diff.any(1)
             if not rows.any():
                 continue
-            pos = same & ~eye
-            logits = np.where((same | diff) & ~eye, zn @ zn.T / tau, -np.inf)
+            logits = np.where(pos | diff, zn @ zn.T / tau, -np.inf)
             logits -= logits.max(1, keepdims=True)
             p = np.exp(logits)
             p /= p.sum(1, keepdims=True)
-            g = (p - pos / pos.sum(1, keepdims=True)) * rows[:, None] / rows.sum()
+            g = (p - target) * rows[:, None] / rows.sum()
             dzn = (g + g.T) @ zn / tau
             dz = (dzn - zn * (dzn*zn).sum(1, keepdims=True)) / norm
             da = (dz @ self.W2.T) * (a > 0)
@@ -189,17 +200,27 @@ class Learner:
             if len(tracklet.views) >= 64:
                 del tracklet.views[::2]
             active[chain] = tracklet
-        self.done += [c for key, c in self.active.items() if key not in active and len(c.path) >= 12]
+        for key, tracklet in self.active.items():
+            if key not in active and self._usable(tracklet):
+                self.done.append(tracklet)
+        if len(self.done) > MAX_TRACKLETS:
+            del self.done[:-MAX_TRACKLETS]
         self.active = active
+
+    @staticmethod
+    def _usable(tracklet):
+        return (len(tracklet.path) >= 12 and len(tracklet.views) >= 6 and
+                any(math.dist(tracklet.path[0], p) >= 3*tracklet.size for p in tracklet.path))
 
     def fit(self):
         """Return an AppearanceHead, or None with too few constraints."""
-        keep = [c for c in self.done + list(self.active.values()) if len(c.path) >= 12 and len(c.views) >= 6 and
-                max(math.dist(c.path[0], p) for p in c.path) >= 3*c.size]
+        keep = (self.done + [c for c in self.active.values() if self._usable(c)])[-MAX_TRACKLETS:]
+        if len(keep) < MIN_TRACKLETS:
+            return None
         spans = np.array([(c.start, c.end) for c in keep]).reshape(-1, 2)
         pairs = int(((spans[:, None, 0] <= spans[None, :, 1]) &
                      (spans[None, :, 0] <= spans[:, None, 1])).sum() - len(keep)) // 2
-        if len(keep) < MIN_TRACKLETS or pairs < MIN_PAIRS:
+        if pairs < MIN_PAIRS:
             return None
         X = [np.stack([describe(*c.views[i]) for i in
                        np.linspace(0, len(c.views)-1, min(16, len(c.views)), dtype=int)]).astype(np.float32)

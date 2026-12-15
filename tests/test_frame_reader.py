@@ -6,7 +6,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from src.core.frame_reader import median_background, tracking_frames
+from src.core.frame_reader import median_background, read_frames, tracking_frames
 
 
 class BackgroundTests(unittest.TestCase):
@@ -41,6 +41,24 @@ class FrameReaderTests(unittest.TestCase):
             dst.fill(self.cap.read.call_count)
             return True, dst
         self.cap.read.side_effect = read
+
+    def test_background_sampling_skips_near_frames_and_seeks_over_long_gaps(self):
+        images = read_frames(self.path, [0, 3, 400])
+        self.assertEqual([image[0, 0, 0] for image in images], [1, 2, 3])
+        self.assertEqual(self.cap.grab.call_count, 2)
+        self.cap.set.assert_called_once_with(cv2.CAP_PROP_POS_FRAMES, 400)
+        self.cap.release.assert_called_once()
+
+    def test_cancel_during_background_sampling_stops_between_grabs(self):
+        def stop():
+            self.cancel.set()
+            return True
+
+        self.cap.grab.side_effect = stop
+        images = read_frames(self.path, [0, 200], self.cancel)
+        self.assertEqual(len(images), 1)
+        self.cap.grab.assert_called_once()
+        self.cap.release.assert_called_once()
 
     def test_prefetch_alternates_buffers_and_stops_at_last_frame(self):
         slots = []

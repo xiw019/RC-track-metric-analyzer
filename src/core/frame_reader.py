@@ -43,6 +43,8 @@ def read_frames(path: Path, indices, cancel: Event | None = None, *, forward: in
                     raise ValueError('Cannot seek to the requested frame.')
                 position = index
             while position < index:
+                if cancel is not None and cancel.is_set():
+                    return images
                 if not cap.grab():
                     raise ValueError(f'Cannot decode frame {position}.')
                 position += 1
