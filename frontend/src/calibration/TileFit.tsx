@@ -17,6 +17,8 @@ import {
 import type { Cal, Point, Video, GridInspection } from "../types";
 import { api } from "../api";
 import GridInspector from "./GridInspector";
+import { cornersOf, moveIssue, withMarks } from "./pointEdits";
+import { usePointDrag } from "./usePointDrag";
 import "./tile-fit.css";
 
 type Tie = [number, number, number, number];
@@ -382,6 +384,26 @@ export function TileEditor({
     [zoom, setZoom] = useState(1);
   const [u, v, x, y] = rows[active],
     frozen = locked || saving || scanning || checking;
+  const { drag, bind } = usePointDrag(
+    video,
+    frozen || moving
+      ? undefined
+      : (index, point) => {
+          const problem = moveIssue(rows, index, point);
+          if (problem) {
+            setError(problem);
+            return;
+          }
+          const updated = rows.slice();
+          updated[index] = [...point, rows[index][2], rows[index][3]];
+          change(updated, index);
+        },
+  );
+  const corners = useMemo(() => cornersOf(rows), [rows]);
+  const currentMap = useMemo(
+    () => tileMap({ ...cal, points: corners }, video) ?? map,
+    [corners, cal, video, map],
+  );
   const { ties, error: issue } = useMemo(
     () => checkRows(rows, video),
     [rows, video],
@@ -447,7 +469,7 @@ export function TileEditor({
       setError("Remove an intersection before adding another.");
       return;
     }
-    const inferred = map.infer(px, py);
+    const inferred = currentMap.infer(px, py);
     const next: Entry = [
       px,
       py,
@@ -463,7 +485,7 @@ export function TileEditor({
     try {
       const result = await requestGrid<{ points: Tie[] }>(
         video,
-        { ...cal, tile_points: null, use_grid: false },
+        { ...cal, points: corners, tile_points: null, use_grid: false },
         "detect",
       );
       const combined = rows.slice();
@@ -504,7 +526,7 @@ export function TileEditor({
       setPreview(
         await requestGrid<GridInspection>(
           video,
-          { ...cal, use_grid: false, tile_points: ties },
+          withMarks(cal, ties),
           "inspect",
         ),
       );
@@ -519,7 +541,7 @@ export function TileEditor({
     setError("");
     setSaving(true);
     try {
-      await onApply({ ...cal, use_grid: false, tile_points: ties });
+      await onApply(withMarks(cal, ties));
       close();
     } catch (e) {
       setError(
@@ -547,6 +569,20 @@ export function TileEditor({
           <GridInspector
             data={preview}
             video={video}
+            correction={{
+              cal: withMarks(cal, ties),
+              label: "Keep changes",
+              apply: (value) =>
+                change(
+                  value.tile_points!.map(([a, b, c, r]) => [
+                    a,
+                    b,
+                    String(c),
+                    String(r),
+                  ]),
+                  active,
+                ),
+            }}
             onClose={() => setPreview(null)}
           />
         )}
@@ -636,7 +672,7 @@ export function TileEditor({
                   >
                     {guide && (
                       <path
-                        d={map.lines}
+                        d={currentMap.lines}
                         fill="none"
                         stroke="#9deefa"
                         strokeOpacity={0.56}
@@ -645,42 +681,52 @@ export function TileEditor({
                       />
                     )}
                     <polygon
-                      points={map.base.map(([a, b]) => a + "," + b).join(" ")}
+                      points={corners
+                        .map(([a, b], i) =>
+                          (drag?.index === i ? drag.point : [a, b]).join(","),
+                        )
+                        .join(" ")}
                       fill="none"
                       stroke="var(--cyan)"
                       strokeWidth="1.5"
                       vectorEffect="non-scaling-stroke"
                     />
                   </svg>
-                  {rows.map(([a, b], i) => (
-                    <button
-                      type="button"
-                      key={i}
-                      className={"tf-dot" + (i < 4 ? " tf-corner" : "")}
-                      aria-pressed={active === i}
-                      aria-label={"Select point " + (i + 1)}
-                      disabled={frozen}
-                      style={{
-                        pointerEvents: moving ? "none" : "auto",
-                        left: (100 * a) / video.width + "%",
-                        top: (100 * b) / video.height + "%",
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        select(i);
-                      }}
-                    >
-                      <b
+                  {rows.map(([px, py], i) => {
+                    const dragging = drag?.index === i;
+                    const [a, b] = dragging ? drag.point : [px, py];
+                    return (
+                      <button
+                        type="button"
+                        key={i}
+                        className={"tf-dot" + (i < 4 ? " tf-corner" : "")}
+                        aria-pressed={active === i}
+                        aria-label={"Select point " + (i + 1)}
+                        disabled={frozen}
+                        data-dragging={dragging}
+                        {...bind(i, px, py)}
                         style={{
-                          left: a / video.width > 0.94 ? "auto" : 10,
-                          right: a / video.width > 0.94 ? 10 : "auto",
-                          top: b / video.height < 0.08 ? 11 : -12,
+                          pointerEvents: moving ? "none" : "auto",
+                          left: (100 * a) / video.width + "%",
+                          top: (100 * b) / video.height + "%",
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          select(i);
                         }}
                       >
-                        {i + 1}
-                      </b>
-                    </button>
-                  ))}
+                        <b
+                          style={{
+                            left: a / video.width > 0.94 ? "auto" : 10,
+                            right: a / video.width > 0.94 ? 10 : "auto",
+                            top: b / video.height < 0.08 ? 11 : -12,
+                          }}
+                        >
+                          {i + 1}
+                        </b>
+                      </button>
+                    );
+                  })}
                 </>
               )}
             </div>
@@ -700,7 +746,7 @@ export function TileEditor({
               ? "Click the new position. The tile coordinates stay the same."
               : fromGrid
                 ? "Four blue corners come from the saved grid. Applying a new fit updates the manual scale. The original grid remains available."
-                : "Start with four blue corners, then find seams automatically or mark them by hand. Check at least 12 points. The dashed grid is a guide."}
+                : "Drag any mark to a seam or click an empty spot to add one. Check at least 12 points. The dashed grid is a guide."}
           </p>
           <div className="tf-tools">
             <button
@@ -740,7 +786,7 @@ export function TileEditor({
               type="button"
               disabled={frozen || rows.length <= 4}
               title="Keep only the four scale corners"
-              onClick={() => change(map.base, 0)}
+              onClick={() => change(rows.slice(0, 4), 0)}
             >
               <RotateCcw size={14} />
               Reset
@@ -808,7 +854,7 @@ export function TileEditor({
                 </button>
               </div>
             ) : (
-              <small>The first four corners come from your scale.</small>
+              <small>Drag a blue corner to adjust the scale rectangle.</small>
             )}
           </div>
           <div

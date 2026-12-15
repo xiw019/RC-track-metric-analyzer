@@ -39,9 +39,12 @@ a separate browser session. Keep the files together.
     video from both sides. Unconfirmed matches stay out of telemetry.
 
 2   Studio searches for 50 cm tiles while you select cars. Choose Review
-    grid and check that one square covers exactly one tile. Use Edit points
-    to adjust the marks. Choose Save calibration to apply the fit or
-    Discard to mark the corners yourself.
+    grid and check that one square covers exactly one tile. Drag a mark to
+    a seam crossing and release it to update the fit. Zoom in for precision.
+    Press Esc during a drag to cancel it or choose Undo move afterward.
+    Choose Save calibration to apply the fit or Discard to mark the
+    corners yourself. You can adjust a saved custom grid later in
+    Inspect calibration.
 
     If Studio cannot find a reliable grid, try another frame or follow
     the prompts to mark a rectangle clockwise from the upper left. Enter

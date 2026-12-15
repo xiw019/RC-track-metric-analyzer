@@ -10,6 +10,9 @@ import {
   ZoomOut,
 } from "lucide-react";
 import type { Cal, GridInspection, Video } from "../types";
+import { useGridEdits, type GridEdits } from "./useGridEdits";
+import { usePointDrag } from "./usePointDrag";
+import GridMoves from "./GridMoves";
 import "./grid-inspector.css";
 
 type Props = {
@@ -17,10 +20,15 @@ type Props = {
   data: GridInspection;
   onClose: () => void;
   proposal?: {
-    cal: Cal;
+    edits: GridEdits;
     edit?: () => void;
     discard: () => void;
-    apply: () => Promise<void>;
+    apply: (cal: Cal) => Promise<void>;
+  };
+  correction?: {
+    cal: Cal;
+    apply: (cal: Cal) => void | Promise<void>;
+    label?: string;
   };
 };
 const cm = (n?: number | null) =>
@@ -31,10 +39,19 @@ const methods = {
   board: "Perspective + checkerboard lens correction",
 };
 
-export default function GridInspector({ video, data, onClose, proposal }: Props) {
+export default function GridInspector({
+  video,
+  data: original,
+  onClose,
+  proposal,
+  correction,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLDivElement>(null);
+  const local = useGridEdits(video, correction?.cal, correction && original);
+  const edits = proposal?.edits ?? local;
+  const data = edits?.data ?? original;
   const { points, fit, error_cm, projected } = data;
   const excluded = new Set(data.rejected ?? fit.rejected ?? []);
   let worst = -1;
@@ -50,6 +67,16 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
   const [status, setStatus] = useState("loading");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
+  const { drag, bind } = usePointDrag(
+    video,
+    edits && !saving && !edits.pending
+      ? (index, position) => {
+          select(index);
+          setProblem("");
+          void edits.move(index, position);
+        }
+      : undefined,
+  );
   const [u, v, col, row] = points[selected] ?? [];
   const projection = projected[selected];
   const ratio = video.width / video.height;
@@ -61,23 +88,27 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
     modal.showModal();
     return () => modal.close();
   }, []);
-  useEffect(() => {
+  function center(i: number) {
     const view = viewport.current,
       plane = image.current;
-    if (!view || !plane || u == null || v == null) return;
+    if (!view || !plane || !points[i]) return;
+    const [x, y] = points[i];
     view.scrollTo(
       plane.offsetLeft +
-        (u / video.width) * plane.clientWidth -
+        (x / video.width) * plane.clientWidth -
         view.clientWidth / 2,
       plane.offsetTop +
-        (v / video.height) * plane.clientHeight -
+        (y / video.height) * plane.clientHeight -
         view.clientHeight / 2,
     );
-  }, [zoom, u, v, video.width, video.height]);
+  }
+  // Keep the viewport still while dragging a mark or receiving a new fit.
+  useEffect(() => center(selected), [zoom]);
 
   function inspect(i: number) {
     setMarks(true);
     select(i);
+    center(i);
   }
   const toggle = (
     label: string,
@@ -110,7 +141,8 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
     >
       <header className="gi-header">
         <h2 id="gi-title">
-          <Grid3X3 size={18} /> {proposal ? "Review detected tiles" : "Calibration inspection"}
+          <Grid3X3 size={18} />{" "}
+          {proposal ? "Review detected tiles" : "Calibration inspection"}
         </h2>
         <small>Reference frame {data.reference} · 50 cm tiles</small>
         <button
@@ -136,6 +168,7 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
                 setOffsets,
               )}
             </div>
+            {edits && <GridMoves edits={edits} locked={saving} />}
             <div className="gi-zoom">
               <button
                 type="button"
@@ -244,7 +277,9 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
                         ),
                     )}
                   {marks &&
-                    points.map(([x, y, c, r], i) => {
+                    points.map(([px, py, c, r], i) => {
+                      const active = drag?.index === i;
+                      const [x, y] = active ? drag.point : [px, py];
                       const tip =
                         "Point " +
                         (i + 1) +
@@ -262,6 +297,9 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
                           title={tip}
                           aria-label={tip}
                           aria-pressed={selected === i}
+                          data-draggable={!!edits && !edits.pending && !saving}
+                          data-dragging={active}
+                          {...bind(i, px, py)}
                           className={
                             "gi-mark" + (excluded.has(i) ? " gi-excluded" : "")
                           }
@@ -269,7 +307,7 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
                             left: (100 * x) / video.width + "%",
                             top: (100 * y) / video.height + "%",
                           }}
-                          onClick={() => inspect(i)}
+                          onClick={() => select(i)}
                         >
                           {selected === i && (
                             <span
@@ -411,8 +449,9 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
                 </div>
               </dl>
               <p>
-                Click a seam to inspect its offset from the final fitted grid.
-                Zoom in to compare it with the image.
+                {edits
+                  ? "Drag a mark to adjust its position. Its column and row stay fixed. Zoom in for finer control."
+                  : "Click a seam to inspect its offset from the final fitted grid. Zoom in to compare it with the image."}
               </p>
               {worst >= 0 && (
                 <button
@@ -430,33 +469,52 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
           )}
         </aside>
       </div>
-      {proposal && (
+      {edits && (proposal || correction) && (
         <footer className="gi-decision">
           <div>
             <strong>
-              Draft · {proposal.cal.width * 2} × {proposal.cal.height * 2} tiles
-              {" "}· {proposal.cal.width} × {proposal.cal.height} m
+              {proposal || edits.changed ? "Draft · " : ""}
+              {edits.cal.width * 2} × {edits.cal.height * 2} tiles ·{" "}
+              {edits.cal.width} × {edits.cal.height} m
             </strong>
             <p>Check that each grid square covers one 50 cm tile.</p>
-            {proposal.cal.drive_mask && <p>Changing the scale clears saved track limits.</p>}
+            {edits.cal.drive_mask && (
+              <p>Changing the scale clears saved track limits.</p>
+            )}
             {problem && <p role="alert">{problem}</p>}
           </div>
           <div className="gi-buttons">
-            <button type="button" disabled={saving} onClick={proposal.discard}>Discard</button>
-            {proposal.edit && (
-              <button type="button" disabled={saving} onClick={proposal.edit}>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={proposal?.discard ?? onClose}
+            >
+              {proposal || edits.changed ? "Discard" : "Close"}
+            </button>
+            {proposal?.edit && (
+              <button
+                type="button"
+                disabled={saving || edits.pending}
+                onClick={proposal.edit}
+              >
                 Edit points
               </button>
             )}
             <button
               type="button"
               className="cta"
-              disabled={saving || status !== "ready"}
+              disabled={
+                saving ||
+                edits.pending ||
+                !!drag ||
+                status !== "ready" ||
+                (!proposal && !edits.changed)
+              }
               onClick={async () => {
                 setSaving(true);
                 setProblem("");
                 try {
-                  await proposal.apply();
+                  await (proposal ?? correction)?.apply(edits.cal);
                   onClose();
                 } catch (err) {
                   setProblem((err as Error).message);
@@ -464,7 +522,7 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
                 }
               }}
             >
-              {saving ? "Saving…" : "Save calibration"}
+              {saving ? "Saving…" : (correction?.label ?? "Save calibration")}
             </button>
           </div>
         </footer>

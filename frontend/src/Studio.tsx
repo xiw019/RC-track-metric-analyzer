@@ -134,7 +134,7 @@ const helpSteps = [
   ],
   [
     "Calibrate the track",
-    "Studio looks for the track grid while you choose cars. Select Review grid and check that each square matches a 50 cm tile before saving. Use Edit points to adjust the marks. If the seams are unclear, mark a rectangle clockwise from the top left and enter the dimensions.",
+    "Studio looks for the track grid while you choose cars. Select Review grid and check that each square matches a 50 cm tile. Drag a mark to a seam crossing and release it to update the fit before saving. If the seams are unclear, mark a rectangle clockwise from the top left and enter the dimensions.",
   ],
   [
     "Compare both views",
@@ -551,7 +551,7 @@ function Workspace({
     [cal, setCal] = useState(draft?.cal ?? saved);
   const trackGrid = useTrackGrid(v, cal, tiles, start, !!job || external);
   const autoScale = mode === "scale" && trackGrid.state.kind !== "manual";
-  const previewGrid = trackGrid.state.kind === "ready" ? trackGrid.state.found : undefined;
+  const previewGrid = trackGrid.edits?.data;
   useEffect(() => {
     const next = captureDraft(v, result, saved, {
       start, end, cars, active, correcting, tiles, cal, mode, returnTo: calibrationReturn.current,
@@ -1041,6 +1041,9 @@ function Workspace({
         <GridInspector
           video={v}
           data={inspection}
+          correction={cal.finish.length !== 1 && !(mode === "review" && updated)
+            ? { cal: mode === "review" ? saved : cal, apply: applyTiles }
+            : undefined}
           onClose={() => setInspection(null)}
         />
       )}
@@ -1156,7 +1159,7 @@ function Workspace({
         </div>
       )}
       {mode === "review" && !result?.bird && !calibrated && !result?.bird_error && !job && (
-        <GridShortcut state={trackGrid.state} open={openGridSetup} disabled={locked} count={cal.points.length} />
+        <GridShortcut search={trackGrid} open={openGridSetup} disabled={locked} count={cal.points.length} />
       )}
       {mode === "review" && !result?.bird && (calibrated || result?.bird_error) && (
         <div
@@ -1178,7 +1181,7 @@ function Workspace({
         }
       >
         <RacePlayer
-          gridPreview={autoScale && !playing && previewGrid?.reference === frame ? previewGrid.inspection : undefined}
+          gridPreview={autoScale && !locked && !playing && previewGrid?.reference === frame ? trackGrid.edits : undefined}
           suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
           range={mode === "select" ? { start, end, change: changeRange } : undefined}
           lap={selectedLap}
@@ -1239,7 +1242,7 @@ function Workspace({
         ) : mode === "select" ? (
           <fieldset disabled={locked} className="pane tools">
             {!calibrated && !job && (
-              <GridShortcut state={trackGrid.state} open={openGridSetup} disabled={locked} count={cal.points.length} />
+              <GridShortcut search={trackGrid} open={openGridSetup} disabled={locked} count={cal.points.length} />
             )}
             <div className="line">
               <h2>
