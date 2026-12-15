@@ -24,6 +24,37 @@ def median_background(images: list[np.ndarray]) -> np.ndarray:
     return background
 
 
+def read_frames(path: Path, indices, cancel: Event | None = None, *, forward: int = 300) -> list[np.ndarray]:
+    """Read frames in increasing order with one capture.
+
+    A seek decodes again from the preceding key frame, and recordings from
+    small cameras have few key frames. Move forward with grab(), which skips
+    the color conversion, unless the next frame is far away.
+    """
+    cap = cv2.VideoCapture(str(path))
+    try:
+        images, position = [], 0
+        for index in map(int, indices):
+            if cancel is not None and cancel.is_set():
+                return images
+            if index < position or index - position > forward:
+                if not cap.set(cv2.CAP_PROP_POS_FRAMES, index):
+                    raise ValueError('Cannot seek to the requested frame.')
+                position = index
+            while position < index:
+                if not cap.grab():
+                    raise ValueError(f'Cannot decode frame {position}.')
+                position += 1
+            ok, image = cap.read()
+            if not ok:
+                raise ValueError(f'Cannot decode frame {index}.')
+            images.append(image)
+            position += 1
+        return images
+    finally:
+        cap.release()
+
+
 @contextmanager
 def tracking_frames(path: Path, first: int, last: int, cancel: Event, *, prefetch: bool):
     """Read through last inclusively. With prefetch, each image is borrowed

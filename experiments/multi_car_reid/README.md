@@ -32,13 +32,25 @@ cars. A second copy of the clip was made at 1920x1080 with bicubic upscale.
 | 0.3.3 | 720p | on | .811 | .376 | 374 | 4.4 |
 | 0.3.2 | 1080p | on | .9956 | .853 | 16 | 10.9 |
 | 0.3.3 | 1080p | on | .9956 | .853 | 16 | 9.7 |
-| This branch | 720p | off | .9967 | .984 | 14 | 5.7 |
-| This branch | 1080p | off | .9969 | .977 | 13 | 11.2 |
+| This branch, first version | 720p | off | .9967 | .984 | 14 | 5.7 |
+| This branch, first version | 1080p | off | .9969 | .977 | 13 | 11.2 |
+| This branch, current | 720p | off | .9979 | .984 | 9 | 4.2 |
+| This branch, current | 1080p | off | .9969 | .977 | 13 | 8.5 |
 
-Without bidirectional refinement, 0.3.3 needs 4.1 s on the 720p clip and
-8.4 s on the 1080p clip. Thus, at 720p, this branch adds approximately 1.6 s.
-On this branch, the bidirectional pass adds 0.4 s to 0.6 s. The table gives
-this branch without the bidirectional pass.
+The time is the full API job time from one run, so it changes by
+approximately 0.5 s between runs. Without bidirectional refinement, 0.3.3
+needs 4.1 s on the 720p clip and 8.4 s on the 1080p clip. On this branch, the
+bidirectional pass adds 0.4 s to 0.6 s. The table gives this branch without
+the bidirectional pass.
+
+The tracker alone, without decode, gives more stable times. Each value is
+the minimum of three runs on 4 CPU threads, with no GPU:
+
+| Version | 720p (s) | 1080p (s) |
+| --- | ---: | ---: |
+| 0.3.3 | 3.21 | 7.17 |
+| This branch, first version | 5.19 | 9.39 |
+| This branch, current | 3.65 | 7.34 |
 
 At 720p, 0.3.3 loses the identity of most cars. Its gates are set for 1080p,
 and the clip is 720p at 30 FPS. This branch scales the gates to the width
@@ -85,9 +97,30 @@ When a car comes back on appearance, the earlier frames of the accepted
 chain are written back into the track. Thus the track does not have a gap
 for the frames that the chain needed.
 
+### Turned-over cars
+
+Every body gets a short, unambiguous chain. While a car is missing, it
+cannot continue on a body whose chain was already a separate body at the
+last frame that the car was seen. That body is a different car. A car that
+comes back from behind something starts a new chain, so this rule does not
+stop it.
+
+The unit test `FlipTests` makes a car turn over in place: its shape, angle
+and visible paint change for 11 frames. At the same time, a second car
+drives past at 20 px. Without this rule, the track moves to the second car
+when it has the same paint, and stays on it. With this rule, the track has
+no wrong frames, and it continues on the correct car after it lands. On the
+720p test clip, the rule also decreases the wrong frames from 14 to 9.
+
 ### Speed
 
-Three changes decrease the time of the tracker:
+The software must operate on a computer with no GPU. All of the changes
+below are for the CPU:
+
+- The background step reads its nine frames in one forward pass with `grab()`. Before, each frame opened the video again and decoded from the preceding key frame. At 1080p this step goes from 1.23 s to 0.43 s, with the same frames.
+- Region color and contrast come from `cv2.mean` with a mask. The values are the same to 1e-13. Region extraction is 38 % faster.
+- Regions that no car can take are not given to the Hungarian step.
+- A body chain that can be a returning car is embedded only when a missing car passes the time, paint, size and reach checks. The crops of the frames where the chain was seen are kept for this.
 
 - Each region keeps its `describe()` vector and its embedding, so the tracker calculates each value one time only.
 - Tracklet linking is vectorized with numpy.
@@ -147,7 +180,7 @@ The 13 to 14 wrong frames are in three groups:
 ## Limits
 
 - One clip only. The 1080p clip is an upscale of the 720p clip, not a real 1080p recording. A 1080p 60 FPS source recording is necessary to measure the real target case.
-- The clip has no car that turns over. The memory guard and the merge rules can apply to a car that turns over, but no result for that case is available.
+- The clip has no car that turns over. The only result for that case is the synthetic test `FlipTests`.
 - The appearance model needs at least 8 tracklets and 20 same-frame pairs. A recording with one or two cars does not give enough constraints, and the tracker then uses motion and the color anchor only.
 
 ## How to repeat the measurement

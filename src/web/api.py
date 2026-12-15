@@ -37,7 +37,7 @@ from ..core.rf_recovery.search import reference_frames
 from ..core.acceleration import probe_device
 from ..core.drivable import DriveMask, drive_guard, mask_origin
 from ..core.joint_tracker import JointTracker
-from ..core.frame_reader import median_background, tracking_frames
+from ..core.frame_reader import median_background, read_frames, tracking_frames
 from ..core.traffic import TrafficTracker
 from ..core.refinement import find_cars, review_gaps
 from .preview import make_preview, preview_ready
@@ -682,13 +682,11 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             first_index, last = request.frame, request.end_frame
             count = last - first_index + 1
             job.update(status='running', message='Learning the background of the selected range', progress=0.01)
-            images = []
             indices = np.linspace(first_index, last, min(9, count), dtype=int)
-            for n, idx in enumerate(indices):
-                if job['_cancel'].is_set():
-                    job.update(status='cancelled', message='Tracking cancelled'); return
-                images.append(read_frame(path, int(idx)))
-                job['progress'] = .02 + .08*(n+1)/len(indices)
+            images = read_frames(path, indices, job['_cancel'])
+            if job['_cancel'].is_set():
+                job.update(status='cancelled', message='Tracking cancelled'); return
+            job['progress'] = .1
             background = median_background(images)
             first = images[0]
             del images
