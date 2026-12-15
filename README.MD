@@ -2,9 +2,9 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.4.2 runs on Macs with Apple silicon running macOS 14 or later. Version 0.3.6 runs on Windows 10 and 11 for x64 PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.4.2 supports Windows 10 and 11 on x64 PCs and macOS 14 or later on Macs with Apple silicon.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
-[Download for Windows x64](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/RC-Track-Studio-0.3.6-Windows-x64-Setup.exe) · [Download for Mac with Apple silicon](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.2-macos/RC-Track-Studio-0.4.2-macOS-arm64.dmg)
+[Download for Windows x64](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.2/RC-Track-Studio-0.4.2-Windows-x64-Setup.exe) · [Download for Mac with Apple silicon](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.2-macos/RC-Track-Studio-0.4.2-macOS-arm64.dmg)
 
 Support for **Linux** is on the roadmap.
 
@@ -13,6 +13,8 @@ Support for **Linux** is on the roadmap.
 *On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
 ## What's new in 0.4.2
+
+**Windows replay controls.** Select a sector to jump to its first frame. Drag on either chart in **Compare** to see the speeds of both cars at the same point. If every lap includes an estimated crossing, Studio offers to move the finish line so you can time the laps again using existing paths.
 
 **Fewer lost cars.** When Studio loses a car for more than a few frames, for example while it slows through a hairpin or blurs along a straight, it now keeps looking for it through the whole gap. It searches only where the car could have driven, and accepts a car that is moving, not already taken by another car, and similar in colour to the car it lost. On a 13-second iPhone clip of one Mini-Z, the car was seen in 73% of frames instead of 49%. It is part of **Find cars again after a gap** in Settings, which is on by default.
 
@@ -40,8 +42,6 @@ Support for **Linux** is on the roadmap.
 Laps more than 7% slower than the car's median lap count as mistakes and stay out of the average and the consistency score. **More data** keeps the car cameras, telemetry, tracking coverage and frame data.
 
 **Settings.** One page groups the track settings for this video, car tracking options and experimental features. Interlocking foam mats and technical details such as grid error and frame numbers are off by default.
-
-Version 0.4.2 is available for macOS. Windows users can stay on 0.3.6 until the Windows build is updated.
 
 ### New in 0.3.7
 
@@ -98,20 +98,20 @@ Existing results remain available. Export any records you want to keep before ru
 
 ## Install on Windows
 
-[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/RC-Track-Studio-0.3.6-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.6)
+[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.2/RC-Track-Studio-0.4.2-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.2)
 
-Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/SHA256SUMS.txt) before running it.
+Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.2/SHA256SUMS.txt) before running it.
 
 | Choose | Setup |
 | --- | --- |
-| **CPU** | Run `RC-Track-Studio-0.3.6-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
+| **CPU** | Run `RC-Track-Studio-0.4.2-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
 | **NVIDIA GPU** | Setup recommends the optional pack when it detects the NVIDIA driver. Select **Download NVIDIA GPU pack from GitHub** and allow 10 GB of free space. Setup downloads 3.03 GB and verifies the combined SHA256 hash before unpacking. If the download fails, choose **Install** to continue on CPU or select the pack again to retry. |
-| **Offline GPU install** | Version 0.3.6 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
-| **Portable** | Run `RC-Track-Studio-0.3.6-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
+| **Offline GPU install** | Version 0.4.2 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
+| **Portable** | Run `RC-Track-Studio-0.4.2-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
 
 ### Choose the inference device
 
-Leave **Auto** selected to test the graphics adapter and use CUDA when available. Studio runs a small calculation in a separate process and caches the result for the session. Choose **GPU** or **CPU** to override Auto. The GPU option requires the NVIDIA pack and a successful CUDA test.
+Open **Settings** and find **Processing**. Leave **Automatic** selected to test the graphics adapter and use CUDA when available. Studio runs a small calculation in a separate process and caches the result for the session. Choose **Graphics chip** or **Processor only** to override this setting. The GPU option requires the NVIDIA pack and a successful CUDA test.
 
 Acceleration applies to **Find cars** and RF-DETR gap review. If a GPU gap scan fails, Studio retries on the CPU. Decoding, OpenCV tracking and telemetry run on the CPU. On one RTX 5090 system the initial device check took about 10 seconds and the first model load took about 20 seconds. Startup times vary.
 
