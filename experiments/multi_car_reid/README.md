@@ -56,8 +56,8 @@ the minimum of five runs, with the process on 8 CPU cores and no GPU:
 
 | Version | 720p (s) | 1080p (s) |
 | --- | ---: | ---: |
-| 0.3.3 | 2.90 | 4.96 |
-| This branch, current | 3.22 | 4.66 |
+| 0.3.3 | 2.93 | 4.96 |
+| This branch, current | 3.27 | 4.81 |
 
 At 720p, 0.3.3 does less work because it loses most cars early. Thus the
 720p times do not compare the same work.
@@ -224,7 +224,7 @@ the RF-DETR path.
 | Train the appearance model in a background thread, and use it 3 s of video later | 1080p recall .997 → .979, no time gain | The model must be in use early. Training takes approximately 0.7 s per recording. |
 | Same, with the snapshot at 2 s | 720p recall .893 | Too few tracklets at 2 s. |
 
-At 720p the tracker is approximately 0.3 s slower than 0.3.3. Most of this
+At 720p the tracker is approximately 0.35 s slower than 0.3.3. Most of this
 time is the appearance learner, which costs approximately 0.7 s for one
 recording and does not increase with the length of the recording after 40 s.
 In return, the 720p recall goes from .376 to .997.
