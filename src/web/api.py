@@ -526,7 +526,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             raise HTTPException(422, 'Could not detect tile seams. Try a larger rectangle.')
 
     @app.post('/api/videos/{video_id}/calibration/auto')
-    def auto_calibration(video_id: str, reference: int = 0, username=Depends(user)):
+    def auto_calibration(video_id: str, reference: int = 0, dotted: bool = False, username=Depends(user)):
         """Propose a tile calibration with no marks from the user. Nothing is saved."""
         path = video(username, video_id)
         meta = video_metadata(path)
@@ -537,7 +537,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             lens = read_optional(artifact(username, video_id, 'lens.json'))
             for image in grid_views(path, reference, meta['frames']):
                 try:
-                    found = detect_grid(image)
+                    found = detect_grid(image, dotted=dotted)
                     if found is None:
                         continue
                     preview = inspect_tiles(found['tile_points'], size, reference, lens)

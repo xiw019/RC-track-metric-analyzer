@@ -112,6 +112,39 @@ def _weak_edges(gray):
     return np.column_stack((x, y)).astype(np.float64), angle, scale
 
 
+def _dotted_seams(gray):
+    """Points on thin dark dotted lines and the line angle at each point.
+
+    Interlocking mats join with teeth. In a camera image the joint is a row of
+    dark dots, not an edge, and `_weak_edges` does not find it. Smooth the dark
+    spots into a ridge and keep the ridge crest.
+    """
+    scale = min(1., _WORK / max(gray.shape))
+    if scale < 1:
+        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    spots = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT,
+                             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))).astype(np.float32)
+    # Rails, walls and people give wide strong responses.
+    strong = cv2.dilate((cv2.GaussianBlur(spots, (0, 0), 2.) > 9).astype(np.uint8), np.ones((9, 9), np.uint8))
+    ridge = cv2.GaussianBlur(np.minimum(spots, 10.), (0, 0), 4.)
+    xx = cv2.Sobel(ridge, cv2.CV_32F, 2, 0, ksize=5)
+    yy = cv2.Sobel(ridge, cv2.CV_32F, 0, 2, ksize=5)
+    xy = cv2.Sobel(ridge, cv2.CV_32F, 1, 1, ksize=5)
+    mean, spread = (xx + yy) / 2, np.sqrt(np.maximum(((xx - yy) / 2)**2 + xy**2, 0))
+    across, along = mean - spread, mean + spread
+    # The ridge runs along the direction of least curvature.
+    angle = .5 * np.arctan2(2*xy, xx - yy)
+    nx, ny = -np.sin(angle), np.cos(angle)
+    h, w = ridge.shape
+    gy, gx = np.mgrid[0:h, 0:w].astype(np.float32)
+    one = cv2.remap(ridge, gx + 2*nx, gy + 2*ny, cv2.INTER_LINEAR)
+    two = cv2.remap(ridge, gx - 2*nx, gy - 2*ny, cv2.INTER_LINEAR)
+    crest = ((ridge > one) & (ridge > two) & (-across > np.percentile(-across, 60))
+             & (-across > np.abs(along)) & (strong == 0))
+    y, x = np.nonzero(crest)
+    return np.column_stack((x, y)).astype(np.float64), angle[y, x] % np.pi, scale
+
+
 def _cross(a, b):
     """Intersection of two lines given as (point, unit direction)."""
     (p, d), (q, e) = a, b
@@ -124,7 +157,9 @@ def _cross(a, b):
 
 def _window_lines(points, angle, corner, window):
     """Seam lines through one window as (point, direction, strength)."""
-    inside = np.flatnonzero(np.all((points >= corner) & (points < corner + window), axis=1))
+    x, y = points.T
+    left, top = corner
+    inside = np.flatnonzero((x >= left) & (x < left + window) & (y >= top) & (y < top + window))
     if len(inside) < 60:
         return []
     # Two dominant directions in a 6 degree circular histogram.
@@ -273,11 +308,21 @@ def _crossing(gray, matrix, index, floor):
     """Offset of the seam crossing near an index, in tiles, or None.
 
     The same test as seam_detection, but a rail, sticker or car in the patch
-    hides only the rows it covers and not the whole crossing.
+    hides only the rows it covers and not the whole crossing. Dotted seams
+    use the local shade in each quadrant to account for uneven lighting.
     """
     patch = _patches(gray, matrix, np.float64([index]))[0].astype(np.float32)
     gx, gy = cv2.Sobel(patch, cv2.CV_32F, 1, 0) / 8, cv2.Sobel(patch, cv2.CV_32F, 0, 1) / 8
-    hidden = (np.hypot(gx, gy) > 22) | (np.abs(patch - floor) > 50) | (patch <= 0)
+    if floor is None:
+        shade = np.empty_like(patch)
+        half = patch.shape[0] // 2
+        for rows in (slice(0, half), slice(half, None)):
+            for cols in (slice(0, half), slice(half, None)):
+                part = patch[rows, cols]
+                shade[rows, cols] = np.median(part[part > 0]) if (part > 0).any() else 0
+        hidden = (np.hypot(gx, gy) > 22) | (np.abs(patch - shade) > 40) | (patch <= 0) | (shade > 215)
+    else:
+        hidden = (np.hypot(gx, gy) > 22) | (np.abs(patch - floor) > 50) | (patch <= 0)
     usable = cv2.dilate(hidden.astype(np.uint8), np.ones((7, 7), np.uint8)) == 0
     if usable.mean() < .4:
         return None
@@ -403,7 +448,7 @@ def _whole_tiles(gray, known, floor):
         rare = int(odd.mean() < .5)
         # Lines of one parity are almost empty: the real tile is larger.
         # A rail edge or a sticker gives a few crossings there, not half of them.
-        if (odd == rare).mean() < .25:
+        if (odd == rare).mean() < (.34 if floor is None else .25):
             keep = 1 - rare
             known = {((i - keep)//2, j) if axis == 0 else (i, (j - keep)//2): p
                      for (i, j), p in known.items() if (i, j)[axis] % 2 == keep}
@@ -511,7 +556,13 @@ def _consistent(known, size):
         lens = _lens(size, _solve(uv[inside], xy[inside], size))
         flat = _correct(uv, lens)
         fitted = cv2.findHomography(flat[inside], xy[inside], 0)[0]
-        keep = _error(flat, xy, fitted) < .1
+        error = _error(flat, xy, fitted)
+        # A clear grid can expose outliers well inside the 10 cm limit.
+        # Use a robust spread with a 3 cm floor for sampling noise.
+        center = np.median(error[inside])
+        mad = np.median(np.abs(error[inside] - center))
+        cutoff = np.clip(center + 6 * mad, .03, .1)
+        keep = error < cutoff
     except (ValueError, cv2.error):
         keep = inside
     return {k: known[k] for k, ok in zip(keys, keep) if ok}
@@ -591,7 +642,7 @@ def _winner(results):
     return best
 
 
-def detect_grid(frame, attempts=40):
+def detect_grid(frame, attempts=40, *, dotted=False):
     """Return a tile calibration for a frame, or None when the floor is unclear.
 
     The result has four clockwise corners of a measured rectangle (`points`),
@@ -600,7 +651,8 @@ def detect_grid(frame, attempts=40):
     corners. The caller must show the result to the user before it is saved.
     """
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
-    edges, angle, scale = _weak_edges(gray)
+    # Run the more expensive dotted search only when the driver asks for it.
+    edges, angle, scale = _dotted_seams(gray) if dotted else _weak_edges(gray)
     quads = _proposals(edges, angle, (round(gray.shape[0]*scale), round(gray.shape[1]*scale)))
     if not quads:
         return None
@@ -612,7 +664,7 @@ def detect_grid(frame, attempts=40):
             continue
         matrix = cv2.getPerspectiveTransform(seeds, quad)
         try:
-            floor = float(np.median(_patches(gray, matrix, seeds)))
+            floor = None if dotted else float(np.median(_patches(gray, matrix, seeds)))
         except cv2.error:
             continue
         near = np.float64([[i, j] for i in range(-1, 3) for j in range(-1, 3)])

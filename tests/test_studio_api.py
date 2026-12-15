@@ -171,6 +171,10 @@ class StudioTests(unittest.TestCase):
         found = dict(points=[t[:2] for t in tiles[:4]], cols=6, rows=4, tile_points=tiles, found=len(tiles))
         with patch('src.web.api.detect_grid',return_value=found) as detect:
             result = self.client.post(url+'/calibration/auto?reference=4')
+            self.assertFalse(detect.call_args.kwargs['dotted'])
+            retry = self.client.post(url+'/calibration/auto?reference=4&dotted=true')
+            self.assertTrue(detect.call_args.kwargs['dotted'])
+            self.assertEqual(retry.json(), result.json())
         self.assertEqual(result.status_code,200,result.text)
         self.assertEqual(detect.call_args.args[0].shape,(100,160,3))
         draft = result.json()

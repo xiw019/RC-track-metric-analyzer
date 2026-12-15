@@ -10,6 +10,10 @@ Support for **macOS** and **Linux** is on the roadmap.
 
 *On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
+## Source preview
+
+If the usual tile search fails or you discard its proposal, choose **Try dotted seams on interlocking mats**. This optional search looks for rows of dark dots along the joints and accounts for differences in lighting across the floor. It can take longer. The feature is available from the development branch after version 0.3.5.
+
 ## What's new in 0.3.5
 
 **Find the tile grid.** On tracks with 50 cm tiles, Studio can start calibration without manual corners. Inspect the proposed grid over the camera image. Adjust individual points or discard the draft before saving.
