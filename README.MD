@@ -2,7 +2,7 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.3.5 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs and on Macs with Apple silicon running macOS 14 or later.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.3.5 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs. Version 0.3.6 runs on Macs with Apple silicon and macOS 14 or later.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
 Support for **Linux** is on the roadmap.
 
@@ -18,7 +18,7 @@ In **Replay**, check **Appearance model** under **Tracking coverage**. An active
 
 **Automatic track calibration.** When you open a recording without a scale, Studio looks for a grid of 50 cm tiles while you select cars. It tries straight seams first, then dotted joints on interlocking mats if the first pass finds no reliable fit. Choose **Review grid** to inspect the result. Nothing changes until you save. Studio skips the search when a recording already has a calibration, a preset grid or manual scale marks.
 
-If the grid is unclear, choose **Mark corners**. Follow the four prompts, enter the tile counts and select **Find seams from corners** to look for more intersections. You can also save just the four corners. Track limits and the finish line are separate steps. This workflow is available in the development branch after version 0.3.5.
+If the grid is unclear, choose **Mark corners**. Follow the four prompts, enter the tile counts and select **Find seams from corners** to look for more intersections. You can also save just the four corners. Track limits and the finish line are separate steps. This workflow is available in the Mac version 0.3.6 and in the development branch after version 0.3.5.
 
 ## What's new in 0.3.5
 
@@ -78,7 +78,7 @@ Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a se
 
 ## Install on macOS
 
-Use a Mac with Apple silicon and macOS 14 or later. Download [RC-Track-Studio-0.3.5-macOS-arm64.dmg](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.5-macos/RC-Track-Studio-0.3.5-macOS-arm64.dmg) from the [Mac release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.5-macos), open it and drag **RC Track Studio** to Applications. You can also build the app yourself (see [Building the Mac app](#building-the-mac-app)).
+Use a Mac with Apple silicon and macOS 14 or later. Download [RC-Track-Studio-0.3.6-macOS-arm64.dmg](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6-macos/RC-Track-Studio-0.3.6-macOS-arm64.dmg) from the [Mac release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.6-macos), open it and drag **RC Track Studio** to Applications. You can also build the app yourself (see [Building the Mac app](#building-the-mac-app)).
 
 The Mac app is a native window around the same local engine and interface as the Windows app. All processing stays on your Mac. OpenCV tracking, calibration and telemetry work the same as on Windows.
 

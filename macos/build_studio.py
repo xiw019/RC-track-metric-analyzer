@@ -24,7 +24,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 BUILD = ROOT / "local_data" / "mac-build"
-VERSION = "0.3.5"
+VERSION = "0.3.6"
 ARCH = platform.machine()
 APP = BUILD / "RC Track Studio.app"
 RESOURCES = APP / "Contents/Resources"

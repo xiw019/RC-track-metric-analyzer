@@ -1,4 +1,4 @@
-RC TRACK STUDIO     /     macOS     /     0.3.5
+RC TRACK STUDIO     /     macOS     /     0.3.6
 
 Drag RC Track Studio to Applications, then open it. The app includes its own
 analysis and video runtimes. It needs no Python, Node.js or browser session.
@@ -43,14 +43,16 @@ Security > Open Anyway. Only do this for a copy from someone you trust.
     skip the GPU. Bidirectional tracking checks missing frames using video
     from both sides. Unconfirmed matches stay out of telemetry.
 
-2   Open Calibrate and choose Find tiles automatically. Check that one
-    square in the proposed grid covers exactly one 50 cm tile. Choose
-    Edit points to adjust the marks, Discard to keep the previous setup
-    or Save calibration to apply the fit.
+2   Studio searches for 50 cm tiles while you select cars. Choose Review
+    grid and check that one square covers exactly one tile. Use Edit points
+    to adjust the marks. Choose Save calibration to apply the fit or
+    Discard to mark the corners yourself.
 
-    If Studio cannot find a reliable grid, try another frame or mark a
-    large rectangle clockwise from the upper left. Enter the tile counts
-    across and down. Use Custom size for other surfaces.
+    If Studio cannot find a reliable grid, try another frame or follow
+    the prompts to mark a rectangle clockwise from the upper left. Enter
+    the tile counts across and down. Choose Find seams from corners to
+    check more intersections, or save just the four corners. For other
+    surfaces, choose Custom size and enter measurements in meters.
 
     After saving calibration, use Track limits to outline the racing surface.
     Close the shape, draw exclusions for obstacles and save. Start a new
