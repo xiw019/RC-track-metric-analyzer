@@ -36,22 +36,26 @@ cars. A second copy of the clip was made at 1920x1080 with bicubic upscale.
 | 0.3.3 | 1080p | on | .9956 | .853 | 16 | 9.7 |
 | This branch, first version | 720p | off | .9967 | .984 | 14 | 5.7 |
 | This branch, first version | 1080p | off | .9969 | .977 | 13 | 11.2 |
-| This branch, current | 720p | off | .9979 | .984 | 9 | 3.8 |
-| This branch, current | 1080p | off | .9969 | .977 | 13 | 6.7 |
+| This branch, current | 720p | off | .9979 | .984 | 9 | 3.9 |
+| This branch, current | 1080p | off | .9969 | .977 | 13 | 7.0 |
+| **This branch, current** | **720p** | **on** | **.9977** | **.997** | **10** | **4.1** |
+| **This branch, current** | **1080p** | **on** | **.997** | **.997** | **13** | **7.1** |
+
+Bidirectional refinement is on by default. On this branch it increases
+recall from .984 to .997 at 720p and from .977 to .997 at 1080p. Precision
+does not change, and the refinement adds only 0.1 s to 0.4 s.
 
 The time is the full API job time from one run, so it changes by
 approximately 0.5 s between runs. Without bidirectional refinement, 0.3.3
-needs 4.1 s on the 720p clip and 8.4 s on the 1080p clip. On this branch, the
-bidirectional pass adds 0.4 s to 0.6 s. The table gives this branch without
-the bidirectional pass.
+needs 4.1 s on the 720p clip and 8.4 s on the 1080p clip.
 
 The tracker alone, without decode, gives more stable times. Each value is
 the minimum of five runs, with the process on 8 CPU cores and no GPU:
 
 | Version | 720p (s) | 1080p (s) |
 | --- | ---: | ---: |
-| 0.3.3 | 2.93 | 4.94 |
-| This branch, current | 3.23 | 4.87 |
+| 0.3.3 | 2.90 | 4.96 |
+| This branch, current | 3.22 | 4.66 |
 
 At 720p, 0.3.3 does less work because it loses most cars early. Thus the
 720p times do not compare the same work.
@@ -115,6 +119,18 @@ drives past at 20 px. Without this rule, the track moves to the second car
 when it has the same paint, and stays on it. With this rule, the track has
 no wrong frames, and it continues on the correct car after it lands. On the
 720p test clip, the rule also decreases the wrong frames from 14 to 9.
+
+### One chain layer per frame
+
+The tracker links the bodies of each frame into short, unambiguous chains
+one time. Three parts use these chains:
+
+- The rule for turned-over cars.
+- The appearance learner. Its tracklets are the parts of body chains in which every region is a clear, unsplit body.
+- The return on appearance. Its candidates are the parts of body chains in which the body is free.
+
+Before, each part linked the same regions again. The identity results did
+not change by more than one frame.
 
 ### Speed
 
