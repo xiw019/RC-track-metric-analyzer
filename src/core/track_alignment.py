@@ -86,11 +86,14 @@ def _register(base, gray, seeds):
     return transform
 
 
-def align_frames(path: str | Path, reference: int, anchor_points: list, stop=None):
+def align_frames(path: str | Path, reference: int, anchor_points: list, stop=None,
+                 *, frame_range: tuple[int, int] | None = None, finish_frame: int | None = None):
     """Return per-frame native-pixel homographies to reference and a validity mask.
 
     anchor_points are track-plane image coordinates in the reference frame.
     Unreliable entries are identity placeholders, not valid measurements.
+    Only register the inclusive analysis range and any separate finish reference.
+    Keep source indices so calibration points never need a time offset.
     stop may be a threading.Event or a callable. Cancellation raises InterruptedError.
     """
     cap = cv2.VideoCapture(str(path))
@@ -101,8 +104,11 @@ def align_frames(path: str | Path, reference: int, anchor_points: list, stop=Non
         n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         if not cap.isOpened() or not 0 <= reference < n:
             raise ValueError("Invalid recording or reference frame")
-        if reference:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, reference)
+        first, last = frame_range if frame_range is not None else (0, n - 1)
+        if not 0 <= first <= last < n or (finish_frame is not None and not 0 <= finish_frame < n):
+            raise ValueError("Invalid alignment range or finish frame")
+        if reference and not cap.set(cv2.CAP_PROP_POS_FRAMES, reference):
+            raise ValueError("Cannot seek to the reference frame")
         ok, image = cap.read()
         if not ok:
             raise ValueError("Cannot decode reference frame")
@@ -121,24 +127,35 @@ def align_frames(path: str | Path, reference: int, anchor_points: list, stop=Non
         reliable[reference] = True
         if seeds is None or len(seeds) < 12:
             return transforms, reliable
-        if reference:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-        # Direct registration avoids accumulating error over successive laps.
-        for i in range(0 if reference else 1, n):
+
+        def register(i):
             if cancelled is not None and cancelled():
                 raise InterruptedError("Frame alignment cancelled")
-            if i == reference:
-                cap.grab()
-                continue
             ok, image = cap.read()
             if not ok:
-                break
+                return False
             gray = cv2.cvtColor(_small(image), cv2.COLOR_BGR2GRAY)
             transform = _register(base, gray, seeds)
             if transform is not None:
                 native = up @ transform @ down
                 transforms[i] = native / native[2, 2]
                 reliable[i] = True
+            return True
+
+        # Direct registration avoids accumulating error over successive laps.
+        begin = first + 1 if reference == first else first
+        if begin <= last and begin != reference + 1 and not cap.set(cv2.CAP_PROP_POS_FRAMES, begin):
+            raise ValueError("Cannot seek to the alignment range")
+        for i in range(begin, last + 1):
+            if i == reference:
+                cap.grab()
+                continue
+            if not register(i):
+                break
+        if (finish_frame is not None and finish_frame != reference
+                and not first <= finish_frame <= last):
+            if cap.set(cv2.CAP_PROP_POS_FRAMES, finish_frame):
+                register(finish_frame)
         return transforms, reliable
     finally:
         cap.release()

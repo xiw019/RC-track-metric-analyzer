@@ -44,6 +44,16 @@ class PausedSearchTests(unittest.TestCase):
             self.assertEqual(frame.shape[:2], gray.shape)
             self.assertEqual(gray.shape, refs[0].shape)
 
+    def test_discovery_preserves_nearby_cars_and_removes_repeat_hits(self):
+        detector = Mock(return_value=[hit(230, 108, .99), hit(260, 108, .97), hit(232, 108)])
+        cars = search(self.frame, [self.bg], detector)
+        self.assertEqual([car["x"] for car in cars], [230, 260])
+
+    def test_track_limits_apply_before_the_six_car_limit(self):
+        detector = Mock(return_value=[hit(x, 108, .99 - x/10000) for x in range(50, 401, 50)])
+        cars = search(self.frame, [self.bg], detector, allowed=lambda point: point[0] > 100)
+        self.assertEqual([car["x"] for car in cars], list(range(150, 401, 50)))
+
     def test_scale_back_clip_and_limit_work(self):
         frame = np.full((1440, 2560, 3), 240, np.uint8)
         guesses = [hit(2, 3, .999)] + [hit(x, 120) for x in range(50, 800, 68)]

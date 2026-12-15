@@ -8,7 +8,7 @@ import {
   ScanSearch,
 } from "lucide-react";
 import type { Video, Result } from "./types";
-import RacePlayer from "./RacePlayer";
+import RacePlayer, { carColor } from "./RacePlayer";
 import RaceCharts from "./RaceCharts";
 import BirdView from "./BirdView";
 import GMeter from "./GMeter";
@@ -139,7 +139,7 @@ function Review() {
                 <Activity size={18} /> Telemetry
               </h2>
               <div className="car-choose">
-                <i />
+                <i style={{ background: carColor(car.id) }} />
                 <select
                   aria-label="Select car for telemetry"
                   value={active}

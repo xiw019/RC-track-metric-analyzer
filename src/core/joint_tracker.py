@@ -17,6 +17,7 @@ from .hybrid_tracker import (
 )
 from .mot import _hungarian
 from .motion_lock import MotionLock
+from .reid import Comparison, IdentityGallery, describe
 
 
 def _variances(size, fps):
@@ -173,7 +174,9 @@ class _Detection:
     look: _Look
     area: int
     score: float
+    embedding: np.ndarray
     bright: bool = False
+    match: Comparison | None = None
 
 
 def _describe(image, background, point, box, motion, bright=False) -> _Detection:
@@ -182,6 +185,7 @@ def _describe(image, background, point, box, motion, bright=False) -> _Detection
     patch = image[roi]
     diff = cv2.absdiff(patch, background[roi]).max(axis=2)
     mask = diff >= 16
+    embedding = describe(patch, mask)
     area = int(mask.sum())
     fill = area / mask.size
     contrast = float(diff[mask].mean()) if area else 0.
@@ -213,7 +217,7 @@ def _describe(image, background, point, box, motion, bright=False) -> _Detection
     pixels[~mask] = 0
     tile = cv2.resize(pixels, (6, 6), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.
     look = _Look(np.sqrt(hist / hist.sum()), np.stack([np.rot90(tile, i) for i in range(4)]))
-    return _Detection(point, box, look, area, score, bright)
+    return _Detection(point, box, look, area, score, embedding, bright)
 
 
 def _same_box(a: _Detection, b: _Detection) -> bool:
@@ -262,6 +266,7 @@ class _Car:
         reference = _describe(image, background, first.point, first.bbox, False,
                               isinstance(self.local, MotionLock))
         self.initial = reference.look
+        self.seed = reference.embedding
         self.online = _Look(reference.look.hist.copy(), reference.look.pattern.copy())
         self.parked = reference.area < .04 * box[2] * box[3]
         self.area = max(reference.area, .16 * box[2] * box[3])
@@ -271,6 +276,7 @@ class _Car:
         self.last_t = 0
         self.motion = MotionIMM(first.point, self.size, fps)
         self.pending = None
+        self.streak = 0
 
     def seed_tracker(self, image, box, t):
         if isinstance(self.local, MotionLock):
@@ -315,7 +321,7 @@ class _Car:
 
         return self.local.update(image, t-self.offset, allowed=in_reach)
 
-    def cost(self, box: _Detection, t: int, strong: bool) -> float:
+    def cost(self, box: _Detection, t: int, strong: bool, identity: int) -> float:
         gap = t - self.last_t
         gate = self.gate
         light = isinstance(self.local, MotionLock)
@@ -325,23 +331,48 @@ class _Car:
         if self.return_radius is not None and math.dist(self.last, box.point) > self.return_radius:
             return math.inf
         distance = math.dist(box.point, self.center) / gate
-        if distance > 1.:
-            return math.inf
         size_ratio = max(box.bbox[2:]) / self.size
-        if not .24 <= size_ratio <= (3.5 if box.bright else 2.0):
+        if not .24 <= size_ratio <= (3.5 if box.bright else 2.3):
             return math.inf
+        match = box.match
+        distinct = match.distinct(identity)
+        # A strong vote for another car must not steal its ID even when the
+        # motion prediction lands exactly on the other car after a crossing.
+        if (match.margin[identity] < (-.32 if gap == 1 else -.20) and match.similarity.max() >= .84
+                and match.similarity.max() - match.similarity[identity] > .035):
+            return math.inf
+        returning = gap > max(5, self.fps * .2)
         appearance = .55 * self.initial.similarity(box.look) + .45 * self.online.similarity(box.look)
+        if math.dist(box.point, self.center) > self.gate:
+            # Outside the local gate there are people and moving objects too.
+            # Demand independent agreement with the original paint and scale.
+            if not (returning and strong and distinct and box.score >= .70
+                    and .50 <= size_ratio <= 1.95 and match.similarity[identity] >= .92
+                    and self.initial.similarity(box.look) >= .80):
+                return math.inf
+            # No reliable heading remains. Admit a distinctive car beyond the
+            # local gate if the elapsed time permits reaching this location.
+            reach = gap * max(16. * self.background.shape[1] / 1280.,
+                              1.35*self.size, 1.8*math.hypot(*self.motion.velocity))
+            if math.dist(self.last, box.point) > reach:
+                return math.inf
+            distance = .68 + .25 * math.dist(self.last, box.point) / reach
         if light and box.bright:
             # Auto-exposure and motion blur change the value histogram of
             # a white car. Keep its two-frame motion cue in the score.
             appearance = .68 + .32 * appearance
-        elif light and (appearance < .79 or distance > .65):
+        elif light and (appearance < .79 or distance > .65) and not distinct:
             return math.inf
+        if distinct:
+            appearance = max(appearance, float(match.similarity[identity]))
         if appearance < (.68 if gap > 2 else .49 if strong else .62):
             return math.inf
         if not box.bright and box.area < max(5, .13 * self.area) and not (self.parked and appearance > .82):
             return math.inf
-        return (.73 * distance + 1.25 * (1. - appearance)
+        identity_cost = -.20 * float(np.clip(match.margin[identity], -.6, .6))
+        if returning and not distinct and (distance > .45 or appearance < .77):
+            return math.inf
+        return (.73 * distance + 1.25 * (1. - appearance) + identity_cost
                 + .17 * abs(math.log(size_ratio)) + .16 * (1. - box.score))
 
     def accept(self, image, t, detection, local, strong):
@@ -349,12 +380,16 @@ class _Car:
         point = detection.point
         # Require a second consistent high-confidence hit on long re-entries.
         if gap > max(5, self.fps * .2):
-            prev, self.pending = self.pending, (t, point)
-            if not prev or prev[0] != t - 1 or math.dist(prev[1], point) > max(2.2*self.size, 64.):
+            prev, self.pending = self.pending, (t, point, detection.embedding)
+            if (not prev or prev[0] != t - 1 or math.dist(prev[1], point) > max(2.2*self.size, 64.)
+                    or (math.dist(point, self.center) > self.gate
+                        and math.dist(prev[1], point) < max(1.5, .1*self.size))
+                    or prev[2] @ detection.embedding < .72):
                 return HybridTrackSample(t, point, detection.bbox, "candidate")
             self.motion = MotionIMM(prev[1], self.size, self.fps)
             self.motion.predict()
         self.pending = None
+        self.streak = self.streak + 1 if gap == 1 and strong else 0
         self.motion.correct(point)
         self.last, self.last_t, self.box = point, t, detection.bbox
         if strong and gap == 1 and .45 < detection.area/self.area < 1.8:
@@ -368,6 +403,7 @@ class _Car:
 
     def miss(self, t):
         self.pending = None
+        self.streak = 0
         h, w = self.background.shape[:2]
         x, y = self.center
         point = max(0., min(x, w-1.)), max(0., min(y, h-1.))
@@ -381,12 +417,20 @@ class JointTracker:
     """Preserve selection order and assign each visible object at most once."""
     def __init__(self, first_frame, boxes, background, fps):
         self.cars = [_Car(first_frame, box, background, fps) for box in boxes]
+        self.identities = IdentityGallery([car.seed for car in self.cars])
+        self.reidentified = 0
+        self.reid_hits = set()
         self.initial_samples = [car.local.initial_sample for car in self.cars]
         self.detector = BackgroundMotionDetector(background, threshold=26, min_area=10,
                                                  max_area=int(max(5000, 4*max(c.area for c in self.cars))))
         self.t = 0
         self.high_matches = 0
         self.low_matches = 0
+
+    @property
+    def reid_stats(self):
+        return dict(model="kernel_ridge", views=[len(v) for v in self.identities.views],
+                    reidentified=self.reidentified)
 
     def _detections(self, frame, local, allowed):
         proposals = []
@@ -397,14 +441,15 @@ class JointTracker:
             if 0 <= x < frame.shape[1] and 0 <= y < frame.shape[0]:
                 proposals.append(_describe(frame, self.detector.background, sample.point, sample.bbox,
                                            False, isinstance(car.local, MotionLock)))
-        if (len(proposals) == len(self.cars) and all(d.bright for d in proposals)
+        lost = [car for car in self.cars if self.t - car.last_t > max(5, car.fps * .2)]
+        if (not lost and len(proposals) == len(self.cars) and all(d.bright for d in proposals)
                 and not any(_same_box(d, e) for i, d in enumerate(proposals) for e in proposals[:i])):
             return proposals
         for obj in self.detector.detect(frame):
             point = obj.point
             nearby = [car for car in self.cars if math.dist(point, car.center) <= car.gate]
             if not any(.32 <= max(obj.bbox[2:]) / car.size <= 2.3 and
-                       .12 * car.area <= obj.area <= 3.5 * car.area for car in nearby):
+                       .12 * car.area <= obj.area <= 3.5 * car.area for car in nearby + lost):
                 continue
             # A merged foreground region cannot describe either car's centre.
             x, y, w, h = obj.bbox
@@ -429,6 +474,9 @@ class JointTracker:
             local.append(car.propose(image, t, allowed))
         self.t = t
         detections = self._detections(image, local, allowed)
+        self.reid_hits = set()
+        for detection in detections:
+            detection.match = self.identities.compare(detection.embedding)
         output = [None] * len(self.cars)
         for strong in (True, False):
             ids = [i for i, car in enumerate(self.cars)
@@ -436,10 +484,22 @@ class JointTracker:
             boxes = [d for d in detections if (d.score >= .60) == strong]
             if not ids or not boxes:
                 continue
-            cost = np.array([[self.cars[i].cost(d, t, strong) for d in boxes] for i in ids])
+            cost = np.array([[self.cars[i].cost(d, t, strong, i) for d in boxes] for i in ids])
             for row, col in _assign(cost, 1.04 if strong else .82):
                 i = ids[row]
-                output[i] = self.cars[i].accept(image, t, boxes[col], local[i], strong)
+                car, box = self.cars[i], boxes[col]
+                gap = t - car.last_t
+                output[i] = car.accept(image, t, box, local[i], strong)
+                if not output[i].observed:
+                    continue
+                if gap > max(5, car.fps * .2) and box.match.distinct(i):
+                    self.reidentified += 1
+                    self.reid_hits.add(i)
+                if (strong and car.streak >= 3 and t % 3 == 0 and box.score >= .72
+                        and .55 <= box.area/car.area <= 1.8
+                        and all(other is car or math.dist(other.center, box.point) > 1.6*car.size
+                                for other in self.cars)):
+                    self.identities.learn(i, box.embedding, box.match)
                 if strong:
                     self.high_matches += 1
                 else:

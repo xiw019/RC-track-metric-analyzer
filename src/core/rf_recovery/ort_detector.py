@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .gating import SIDE, select, window
+from .gating import SIDE, predictions, window
 
 MODEL = Path(__file__).resolve().parents[3] / "models" / "rf-detr-small" / "mini-z.onnx"
 _MEAN = np.array([.485, .456, .406], dtype=np.float32)
@@ -38,15 +38,11 @@ def load_detector():
     options.add_session_config_entry("session.intra_op.allow_spinning", "0")
     session = ort.InferenceSession(str(MODEL), options, providers=["CPUExecutionProvider"])
 
-    def predict(frame, prior, gray, backgrounds):
+    def predict(frame, prior, gray, backgrounds, *, multiple=False):
         patch, (x0, y0, width, height) = window(frame, prior, min(SIDE, *frame.shape[:2]))
         boxes, scores = session.run(["boxes", "scores"], {"pixel_values": _pixels(patch)})
         boxes = boxes * np.array([width, height, width, height], dtype=np.float32)
         boxes[:, :2] += (x0, y0)
-        idx = select(boxes, scores, prior, gray, backgrounds)
-        if idx is None:
-            return None
-        cx, cy, w, h = map(float, boxes[idx])
-        return dict(x=cx, y=cy, bbox=[cx-w/2, cy-h/2, w, h], score=float(scores[idx]))
+        return predictions(boxes, scores, prior, gray, backgrounds, multiple)
 
     return predict

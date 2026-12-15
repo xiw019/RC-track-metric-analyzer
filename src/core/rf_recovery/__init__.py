@@ -58,7 +58,7 @@ def recover(video_path: Path, result: dict, cancel: Event,
     total = sum(map(len, gaps.values()))
     accepted = []
     if gaps:
-        start = min(car["samples"][0]["frame"] for car in cars if car["samples"])
+        start = max(start_at, min(car["samples"][0]["frame"] for car in cars if car["samples"]))
         measured = defaultdict(list)
         for car in cars:
             for row in car["samples"]:
@@ -82,7 +82,9 @@ def recover(video_path: Path, result: dict, cancel: Event,
             backgrounds = []
             attempted = 0
             # Decode once for all cars. Retrieve only background and gap frames.
-            for i in range(max(gaps) + 1):
+            if start and not cap.set(cv2.CAP_PROP_POS_FRAMES, start):
+                raise ValueError("Cannot seek to the start of the RF-DETR scan.")
+            for i in range(start, max(gaps) + 1):
                 if cancel.is_set():
                     return result
                 if not cap.grab():

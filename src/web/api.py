@@ -46,10 +46,13 @@ class Credentials(BaseModel):
     username: str = Field(min_length=1, max_length=20)
     password: str = Field(min_length=1, max_length=256)
 
-class Car(BaseModel):
-    model_config = ConfigDict(allow_inf_nan=False)
+class CarName(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, allow_inf_nan=False)
+    name: str = Field(min_length=1, max_length=40, pattern=r'^[^\x00-\x1f\x7f]+$')
+
+
+class Car(CarName):
     id: int = Field(ge=1, le=99)
-    name: str = Field(min_length=1, max_length=40)
     bbox: tuple[float, float, float, float]
 
 class AnalysisOptions(BaseModel):
@@ -59,7 +62,9 @@ class AnalysisOptions(BaseModel):
 
 
 class TrackRequest(AnalysisOptions):
-    frame: int = Field(ge=0)
+    frame: int = Field(ge=0, strict=True)
+    # Inclusive source frame numbers keep playback and exported times in sync.
+    end_frame: int | None = Field(default=None, ge=1, strict=True)
     cars: list[Car] = Field(min_length=1, max_length=6)
     rf_detr: bool = False
     keep_prefix: bool = False
@@ -91,10 +96,17 @@ def video_metadata(path: Path) -> dict:
         cap.release()
 
 
+def tracked_range(result: dict) -> tuple[int, int]:
+    # Older results may only have the bounds on the samples themselves.
+    rows = result['cars'][0]['samples']
+    return result.get('start_frame', rows[0]['frame']), result.get('end_frame', rows[-1]['frame'])
+
+
 def read_frame(path: Path, index: int) -> np.ndarray:
     cap = cv2.VideoCapture(str(path))
     try:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, index)
+        if index and not cap.set(cv2.CAP_PROP_POS_FRAMES, index):
+            raise ValueError('Cannot seek to the requested frame.')
         ok, frame = cap.read()
         if not ok:
             raise ValueError('Frame could not be decoded.')
@@ -478,34 +490,36 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
     def public_job(job):
         return {k:v for k,v in job.items() if not k.startswith('_')}
 
-    def tracking_guard(username, video_id, path):
+    def tracking_guard(username, video_id, path, frame_range):
         cal = calibration(username, video_id)
         if not cal or not cal.drive_mask:
             return None
         with projection_lock:
             plane = TrackPlane(path, artifact(username, video_id, 'calibration.json').parent,
-                               cal, matrix_for(cal))
+                               cal, matrix_for(cal), frame_range=frame_range)
         return drive_guard(plane, cal.drive_mask)
 
     @app.post('/api/videos/{video_id}/find')
     def suggest(video_id: str, frame: int, device: Literal["auto","cpu","cuda"] = "auto",
+                start_frame: int = 0, end_frame: int | None = None,
                 username=Depends(user)):
         path = video(username, video_id)
         if not available():
             raise HTTPException(422, 'RF-DETR is unavailable.')
         meta = video_metadata(path)
-        if not 0 <= frame < meta['frames']-1:
-            raise HTTPException(422, 'Choose a frame before the end of the video.')
+        last = meta['frames'] - 1 if end_frame is None else end_frame
+        if not 0 <= start_frame <= frame < last < meta['frames']:
+            raise HTTPException(422, 'Choose a frame before the end of the analysis range.')
 
         def locate():
             image = read_frame(path, frame)
             offsets = (.4, -.4, 1, -1)
-            indices = sorted({min(max(frame+round(t*meta['fps']), 0), meta['frames']-1)
+            indices = sorted({min(max(frame+round(t*meta['fps']), start_frame), last)
                               for t in offsets} - {frame})
-            if len(indices) < 2 and meta['frames'] > 2:
-                indices = sorted(set(indices + [meta['frames']//2, 0]) - {frame})
+            if len(indices) < 2:
+                indices = sorted(set(indices + [start_frame, (start_frame+last)//2, last]) - {frame})
             backgrounds = [cv2.cvtColor(read_frame(path, idx), cv2.COLOR_BGR2GRAY) for idx in indices]
-            allowed = tracking_guard(username, video_id, path)
+            allowed = tracking_guard(username, video_id, path, (frame, frame))
             return find_cars(image, backgrounds, device,
                              (lambda point: allowed(point, frame)) if allowed else None)
 
@@ -526,8 +540,9 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             raise HTTPException(422, 'Calibrate the track first.')
         try:
             with projection_lock:
+                # Only the calibration image is needed to draw the track boundary.
                 plane = TrackPlane(video(username, video_id), artifact(username, video_id, 'calibration.json').parent,
-                                   cal, matrix_for(cal))
+                                   cal, matrix_for(cal), frame_range=(cal.reference, cal.reference))
                 data = dict(cars=[])
                 plane.render(data, video_id)
                 return dict(data['bird'], maskOrigin=mask_origin(plane, data['bird']))
@@ -554,7 +569,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             path = video(username, video_id)
             result = json.loads(artifact(username, video_id, 'tracks.json').read_text(encoding='utf-8'))
             publish(job, username, video_id, path, result, options, 0,
-                    tracking_guard(username, video_id, path))
+                    tracking_guard(username, video_id, path, tracked_range(result)))
         except Exception as exc:
             job.update(status='error', message=str(exc))
 
@@ -563,24 +578,27 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         try:
             path = video(username, video_id)
             meta = video_metadata(path)
-            job.update(status='running', message='Learning the background of this recording', progress=0.01)
+            first_index, last = request.frame, request.end_frame
+            count = last - first_index + 1
+            job.update(status='running', message='Learning the background of the selected range', progress=0.01)
             images = []
-            for n, idx in enumerate(np.linspace(0, meta['frames']-1, min(9, meta['frames']), dtype=int)):
+            indices = np.linspace(first_index, last, min(9, count), dtype=int)
+            for n, idx in enumerate(indices):
                 if job['_cancel'].is_set():
                     job.update(status='cancelled', message='Tracking cancelled'); return
                 images.append(read_frame(path, int(idx)))
-                job['progress'] = .02 + .08*(n+1)/9
+                job['progress'] = .02 + .08*(n+1)/len(indices)
             background = np.median(np.stack(images), axis=0).astype(np.uint8)
+            first = images[0]
             del images
-            first = read_frame(path, request.frame)
-            allowed = tracking_guard(username, video_id, path)
+            allowed = tracking_guard(username, video_id, path, (first_index, last))
             boxes = [car.bbox for car in request.cars]
             if allowed and any(not allowed((x+w/2,y+h/2), request.frame) for x,y,w,h in boxes):
                 raise ValueError('A selected car is outside the track limits. Edit the limits or the selection.')
             joint = JointTracker(first, boxes, background, meta['fps']) if len(boxes) > 1 else None
             motion = None if joint else MotionLock.try_create(first, boxes[0], background, meta['fps'])
             tracker = None if joint else (motion or HybridSingleObjectTracker(first, boxes[0], background))
-            result = dict(video=dict(id=video_id, **meta), start_frame=request.frame,
+            result = dict(video=dict(id=video_id, **meta), start_frame=first_index, end_frame=last,
                           engine='joint' if joint else 'motion-lock' if motion else 'hybrid',
                           limits_applied=allowed is not None, cars=[])
             def sample(row, index):
@@ -591,7 +609,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             if request.keep_prefix:
                 old = json.loads(artifact(username, video_id,'tracks.json').read_text(encoding='utf-8'))
                 if (len(old['cars']) != 1 or len(result['cars']) != 1 or
-                        not old['start_frame'] < request.frame < meta['frames'] or
+                        not old['start_frame'] < request.frame < tracked_range(old)[1] or
                         old['video']['id'] != video_id or old['video']['frames'] != meta['frames']):
                     raise ValueError('To resume tracking, select one car in the same video.')
                 old_car = old['cars'][0]
@@ -606,8 +624,9 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 result['corrected_frame'] = request.frame
             offset = .66 if request.rf_detr else .85 if request.bidirectional else 1.
             cap = cv2.VideoCapture(str(path))
-            cap.set(cv2.CAP_PROP_POS_FRAMES, request.frame+1)
-            for index in range(request.frame+1, meta['frames']):
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES, first_index+1):
+                raise ValueError('Cannot seek to the selected start frame.')
+            for index in range(first_index+1, last+1):
                 if job['_cancel'].is_set():
                     job.update(status='cancelled', message='Tracking cancelled'); return
                 ok, image = cap.read()
@@ -616,14 +635,17 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 kwargs = {'allowed': lambda p, i=index: allowed(p, i)} if allowed else {}
                 elapsed = index-request.frame
                 rows = joint.update(image, elapsed, **kwargs) if joint else [tracker.update(image, elapsed, **kwargs)]
-                for car, row in zip(result['cars'], rows):
+                for i, (car, row) in enumerate(zip(result['cars'], rows)):
                     if motion and motion.confirmed is not None:
                         car['samples'][-1] = sample(motion.confirmed, index-1)
                     car['samples'].append(sample(row,index))
-                job.update(progress=.1+(offset-.1)*elapsed/max(1,meta['frames']-request.frame-1), message=f'Tracking frame {index+1} / {meta["frames"]}')
+                    if joint and i in joint.reid_hits:
+                        car['samples'][-1]['reidentified'] = True
+                job.update(progress=.1+(offset-.1)*elapsed/(count-1),
+                           message=f'Tracking {elapsed+1} / {count} frames · F{index}')
             cap.release()
             if joint:
-                result['association'] = dict(high=joint.high_matches, low=joint.low_matches)
+                result['association'] = dict(high=joint.high_matches, low=joint.low_matches, reid=joint.reid_stats)
             publish(job, username, video_id, path, result, request, offset, allowed, request.frame)
         except Exception as exc:
             job.update(status='error', message=str(exc))
@@ -634,16 +656,31 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
     @app.post('/api/videos/{video_id}/track')
     def track(video_id: str, body: TrackRequest, username=Depends(user)):
         meta = video_metadata(video(username, video_id))
-        if body.keep_prefix and (len(body.cars)!=1 or not artifact(username,video_id,'tracks.json').exists()):
-            raise HTTPException(422, 'Save a track for a single car before resuming.')
         if body.frame >= meta['frames'] - 1:
             raise HTTPException(422, 'Choose an earlier frame and select the car again. Tracking needs at least two frames; the final frame cannot be a starting point.')
+        last = meta['frames'] - 1
+        if body.keep_prefix:
+            saved = read_optional(artifact(username, video_id, 'tracks.json'))
+            if not saved or len(body.cars) != 1 or len(saved['cars']) != 1:
+                raise HTTPException(422, 'Save a track for a single car before resuming.')
+            first, last = tracked_range(saved)
+            if not first < body.frame < last or body.end_frame not in (None, last):
+                raise HTTPException(422, 'Resume within the saved range or start a new analysis.')
+        if body.end_frame is None:
+            body.end_frame = last
+        if not body.frame < body.end_frame < meta['frames']:
+            raise HTTPException(422, 'End on a frame after the start and within the recording.')
         if len(set(c.id for c in body.cars)) != len(body.cars):
             raise HTTPException(422, 'Car IDs must be unique.')
+        centers = []
         for car in body.cars:
             x,y,w,h = car.bbox
             if w < 4 or h < 4 or x < 0 or y < 0 or x+w > meta['width'] or y+h > meta['height']:
                 raise HTTPException(422, 'Each selection box must fit inside the recording and be at least 4 pixels wide and high.')
+            center = (x+w/2, y+h/2)
+            if any(math.dist(center, point) < 1 for point in centers):
+                raise HTTPException(422, 'Select each car only once. Choose a frame where the cars are separate.')
+            centers.append(center)
         return enqueue(username, video_id, body)
 
     @app.post('/api/videos/{video_id}/recover')
@@ -703,7 +740,8 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             return analyse(raw, None)
         with projection_lock:
             try:
-                plane = TrackPlane(video(username, video_id), path.parent, cal, matrix_for(cal))
+                plane = TrackPlane(video(username, video_id), path.parent, cal, matrix_for(cal),
+                                   frame_range=tracked_range(raw))
                 result = analyse(raw, cal, plane)
                 plane.render(result, video_id)
                 result["bird"]["maskOrigin"] = mask_origin(plane, result["bird"])
@@ -717,6 +755,23 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
     def results(video_id: str, username=Depends(user)):
         return result_for(username, video_id)
 
+    @app.patch('/api/videos/{video_id}/cars/{car_id}')
+    def rename_car(video_id: str, car_id: int, body: CarName, username=Depends(user)):
+        path = artifact(username, video_id, 'tracks.json')
+        with lock:
+            if any(j['_user'] == username and j['video_id'] == video_id and j['status'] in ('queued', 'running')
+                   for j in jobs.values()):
+                raise HTTPException(409, 'Wait for tracking to finish before renaming a car.')
+            saved = read_optional(path)
+            if not saved:
+                raise HTTPException(404, 'Track the recording first.')
+            car = next((c for c in saved['cars'] if c['id'] == car_id), None)
+            if car is None:
+                raise HTTPException(404, 'This car is no longer in the saved results.')
+            car['name'] = body.name
+            atomic_json(path, saved)
+            return dict(id=car_id, name=body.name)
+
     @app.get('/api/videos/{video_id}/export/{format}')
     def export(video_id: str, format: str, username=Depends(user)):
         result = result_for(username, video_id)
@@ -728,8 +783,13 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         writer = csv.writer(buffer)
         writer.writerow(['car_id','frame','time_s','x_px','y_px','state','observed','x_m','y_m','speed_kmh',
                          'rf_x_px','rf_y_px','rf_score','rf_x_m','rf_y_m','accel_m_s2','phase',
-                         'g_long','g_lat','g_total','turn_rate_dps','lap_number','lap_time_s','lap_has_gaps','lap_estimated'])
+                         'g_long','g_lat','g_total','turn_rate_dps','lap_number','lap_time_s','lap_has_gaps','lap_estimated',
+                         'car_name','reidentified'])
         for car in result['cars']:
+            name = car.get('name', '')
+            # Keep the display name as text in spreadsheet applications.
+            if name.lstrip().startswith(('=', '+', '-', '@')):
+                name = "'" + name
             # Each crossing starts the next lap. Partial laps are left blank.
             remaining = iter(car['laps'])
             lap = next(remaining, None)
@@ -743,7 +803,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 writer.writerow([car['id'], row['frame'], row['frame']/result['video']['fps'], *xy,row['state'],int(row['observed']),*(row['world'] or ['', '']),row['speed'],
                                  hit.get('x'),hit.get('y'),hit.get('score'),*(hit.get('world') or ['', '']),
                                  row['accel'],row['phase'],row['g_long'],row['g_lat'],row['g_total'],row['turn_rate_dps'],
-                                 *timing])
+                                 *timing,name,int(row.get('reidentified', False))])
         return Response(buffer.getvalue(), media_type='text/csv', headers={'Content-Disposition':'attachment; filename="trajectory.csv"'})
 
     dist = Path(frontend_dir or ROOT / 'frontend/dist')

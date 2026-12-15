@@ -43,8 +43,8 @@ def atomic_bytes(path, data):
         tmp.unlink(missing_ok=True)
 
 
-def motion(path, folder, reference, anchors):
-    tag = _key([CACHE_VERSION, file_key(path), reference, anchors])
+def motion(path, folder, reference, anchors, frame_range, finish_frame):
+    tag = _key([CACHE_VERSION, file_key(path), reference, anchors, frame_range, finish_frame])
     cache = folder / 'alignment.npz'
     if cache.exists():
         try:
@@ -53,7 +53,7 @@ def motion(path, folder, reference, anchors):
                     return f['matrices'], f['ok']
         except (OSError, KeyError, ValueError):
             pass
-    matrices, ok = align_frames(path, reference, anchors)
+    matrices, ok = align_frames(path, reference, anchors, frame_range=frame_range, finish_frame=finish_frame)
     with tempfile.NamedTemporaryFile(dir=folder, delete=False) as handle:
         tmp = Path(handle.name)
         np.savez_compressed(handle, key=tag, matrices=matrices, ok=ok)
@@ -77,13 +77,16 @@ def _rectify(points, lens):
 
 
 class TrackPlane:
-    def __init__(self, video, folder, cal, manual_matrix):
+    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None):
         self.video, self.folder = video, folder
         self.lens = read_optional(folder / 'lens.json')
         grid = read_optional(folder / 'floor.json') if cal.use_grid else None
         self.grid = grid if grid and grid['file'] == file_key(video) else None
         self.reference = 0 if self.grid else cal.reference
-        self.transforms, self.ok = motion(video, folder, self.reference, cal.points)
+        self.transforms, self.ok = motion(video, folder, self.reference, cal.points, frame_range,
+                                          cal.finish_reference if cal.finish else None)
+        self.first, self.last = frame_range or (0, len(self.ok)-1)
+        self.in_range = self.ok[self.first:self.last+1]
         self.fixed = len(self.ok) > 1 and int(self.ok.sum()) == 1
         # In a textureless, fixed-camera clip only the original calibration is available.
         # Never replace isolated registration failures with identity transforms.
@@ -160,7 +163,9 @@ class TrackPlane:
     def _background(self, start, ppm, dims):
         # Robust middle of three widely separated, registered real frames.
         # A moving car should not appear twice under the live position marker.
-        available = np.flatnonzero(self.ok)
+        available = np.flatnonzero(self.in_range) + self.first
+        if not len(available):
+            available = [self.reference]
         frames = sorted({self.reference, *(int(available[int(f * (len(available)-1))]) for f in (.38, .81))})
         cap = cv2.VideoCapture(str(self.video))
         stack = []
@@ -222,7 +227,7 @@ class TrackPlane:
                               gridOrigin=px([0., 0.] if self.grid or self.fit else self.corners[0]),
                               fit=self.fit,
                               ppm=ppm, finish=[px(p) for p in self.finish], reference=self.reference,
-                              aligned=int(self.ok.sum()), total=len(self.ok), source=source, fixed=self.fixed,
+                              aligned=int(self.in_range.sum()), total=len(self.in_range), source=source, fixed=self.fixed,
                               rectified=bool(self.lens), threshold=THRESHOLD)
 
 

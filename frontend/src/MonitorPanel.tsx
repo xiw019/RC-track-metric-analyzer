@@ -9,6 +9,7 @@ import {
   Flag,
   Focus,
   Gauge,
+  Pencil,
   RotateCcw,
   Route,
   ScanSearch,
@@ -17,6 +18,7 @@ import {
   Ruler,
 } from "lucide-react";
 import type { Result, ResultCar, Sample } from "./types";
+import { carColor } from "./RacePlayer";
 import GMeter from "./GMeter";
 
 interface Props {
@@ -26,6 +28,7 @@ interface Props {
   fps: number;
   seek: (frame: number) => void;
   onCar: (n: number) => void;
+  rename: () => void;
   rf: boolean;
   locked: boolean;
   calibrate: () => void;
@@ -39,6 +42,7 @@ const number = (n?: number | null, digits = 1) =>
 function status(s?: Sample) {
   if (!s) return "Out of range";
   if (s.state === "corrected") return "Corrected";
+  if (s.reidentified) return "ReID match";
   if (s.state === "rf-confirmed") return "RF confirmed";
   if (s.state === "bidirectional") return "Bidirectional";
   if (s.state === "lost" && !s.recovery) return "Lost";
@@ -56,9 +60,11 @@ function status(s?: Sample) {
 }
 function summarize(samples: Sample[]) {
   const gaps: { from: number; to: number }[] = [];
+  const matches: number[] = [];
   let missing = 0,
     candidates = 0;
   for (const s of samples) {
+    if (s.reidentified) matches.push(s.frame);
     if (s.observed) continue;
     missing++;
     if (s.recovery) candidates++;
@@ -66,7 +72,7 @@ function summarize(samples: Sample[]) {
     if (prev && prev.to + 1 === s.frame) prev.to = s.frame;
     else gaps.push({ from: s.frame, to: s.frame });
   }
-  return { gaps, missing, candidates };
+  return { gaps, missing, candidates, matches };
 }
 function readout(
   label: string,
@@ -98,6 +104,7 @@ export default function MonitorPanel({
   fps,
   seek,
   onCar,
+  rename,
   locked,
   rf,
   calibrate,
@@ -108,12 +115,13 @@ export default function MonitorPanel({
 }: Props) {
   const [details, setDetails] = useState(false);
   const { stats, samples } = car;
-  const { gaps, missing, candidates } = useMemo(
+  const { gaps, missing, candidates, matches } = useMemo(
     () => summarize(samples),
     [samples],
   );
   const idx = frame - (samples[0]?.frame ?? 0),
     s = samples[idx];
+  const nextMatch = matches.find(n => n > frame) ?? matches[0];
   const speed = s?.observed ? s.speed : null;
   const max = stats.top_speed ? Math.ceil(stats.top_speed / 5) * 5 : 0;
   const fraction = max && speed != null ? Math.min(speed / max, 1) : 0;
@@ -164,20 +172,27 @@ export default function MonitorPanel({
             </>
           )}
         </h2>
-        <div className="car-choose">
-          <i />
-          <select
-            aria-label="Select car for telemetry"
-            value={car.id}
-            onChange={(e) => onCar(+e.target.value)}
-          >
-            {result.cars.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={14} />
+        <div className="car-controls">
+          <div className="car-choose">
+            <i style={{ background: carColor(car.id) }} />
+            <select
+              aria-label="Select car for telemetry"
+              title={car.name}
+              value={car.id}
+              onChange={(e) => onCar(+e.target.value)}
+            >
+              {result.cars.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} />
+          </div>
+          <button type="button" className="icon-btn" title="Rename car"
+            aria-label="Rename car" onClick={rename} disabled={locked}>
+            <Pencil size={15} />
+          </button>
         </div>
       </div>
       {details ? (
@@ -337,6 +352,16 @@ export default function MonitorPanel({
             </button>
           </div>
         </div>
+        {matches.length > 0 && (
+          <div className="line">
+            <span>{matches.length} ReID {matches.length === 1 ? "match" : "matches"}</span>
+            <button className="gap-jump" aria-label="Review ReID match"
+              title="Jump to the next frame where this car was identified after a gap"
+              onClick={() => seek(nextMatch)}>
+              Review F{nextMatch} <ArrowRight size={13} />
+            </button>
+          </div>
+        )}
         {showRepair && target && (
           <div className="repair">
             <div className="line">

@@ -45,18 +45,33 @@ Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a se
 1. **Import video.** Drop in an MP4, MOV, AVI, MKV or WebM file up to 512 MB. A fixed camera with a clear view of the finish line works best.
 2. **Calibrate.** Mark a large rectangle on the floor, clockwise from the upper left. Enter the number of 50 cm tiles across and down, or use custom dimensions in meters. Draw a finish line across one lane and save. Use **Auto-detect seams** to refine the projection.
 3. **Set track limits** to exclude obstacles and movement outside the course. Save the drivable area before tracking.
-4. **Track.** Pause on a clear frame and choose **Find cars**. Click a dashed suggestion or draw a box. Select up to six cars on the same frame and start tracking.
-5. **Replay.** Choose a lap or the fastest time to play that interval. Select **Full session** to return to the recording. Click the overhead path or a telemetry chart to seek. The camera, overhead view and charts share one playhead.
+4. **Track.** Pause where the cars are clearly separated. Choose **Find cars** and click a dashed suggestion, or draw your own box. Use **Add car** for each additional vehicle. Select up to six cars on the same frame and start tracking.
+5. **Replay.** Choose a lap or the fastest time to play that interval. Select **Full session** to return to the analyzed portion of the recording. Click the overhead path or a telemetry chart to seek. The camera, overhead view and charts share one playhead.
 6. **Customize and export.** In **Overlays**, toggle the car path, tracking boxes, frame number, mini map, speed, acceleration, G meter, lap clock and fastest lap. Save the overhead map as PNG or export frame data as CSV or JSON.
 
 ![Find cars with a suggested Mini-Z, Auto using an RTX 5090 and bidirectional tracking enabled](docs/studio-tracking.png)
 
 *Select the dashed box to accept the suggestion. The 99% score applies to this detection in the paused frame. The device selector shows which processor will run RF-DETR.*
 
+### Analyze a short interval in the development build
+
+In **Track**, move the playhead to the first frame you want. Choose **10 s**, **30 s** or **1 min** to try a short run. For precise control, press **I** at the start and **O** at the end, or type a time such as `01:15.500`, seconds such as `75.5` or a frame number such as `F120`. The highlighted interval includes both endpoints. **Full video** clears the interval.
+
+Pick your cars on the first frame. **Find cars at start** returns there for you. Replay and gap review stay within the analyzed interval, and exports keep the original timestamps and frame numbers. The recording and its calibration stay intact. Each video has one current result, so export any tracks you want to keep before starting another run. To correct a single car while keeping earlier measurements, choose **Reselect car** in Replay and resume within the saved interval.
+
+### Name cars and review identity in the development build
+
+Select a car in **Track** and choose **Rename car**. You can use a driver name, a number or a nickname of up to 40 characters. In **Replay**, click the pencil beside the vehicle selector to rename a saved car without running the analysis again. Names appear on the video, in Telemetry and in both JSON and CSV exports. Each car keeps its original numeric ID and color.
+
+When you select several cars, Studio learns to tell them apart from their colors and the layout of their markings. A kernel ridge classifier starts with your selections and learns from clear, isolated views as it tracks. Each car keeps up to eight examples in memory for that run. After a long gap, a distant match needs distinctive paint, a plausible size and consistent movement across consecutive frames.
+
+In **Replay**, select a car in **Telemetry**. If it has any ReID matches, click **Review** beside the count to jump to each return. Check that the box stays on the same car. Identical liveries, motion blur and long obstructions can still cause missed matches or swapped identities.
+
 ## How tracking works
 
+With several selected cars, Studio pools foreground detections and local tracker proposals. It combines two Kalman motion models with appearance matching. Hungarian assignment gives each detection to at most one car. A second pass can maintain an active track using weaker evidence.
+
 - **Find cars** runs RF-DETR on the paused frame. It checks up to 72 overlapping image crops, filters static objects using other frames and proposes up to six boxes. Click a suggestion or draw a box. A stationary or heavily occluded car may need manual selection.
-- **Identity matching.** With several selected cars, Studio pools foreground and local tracker proposals. It uses ByteTrack-style two-stage assignment, Hungarian matching, an interacting multiple model (IMM) filter with two Kalman motion models and an online color and template descriptor for re-identification. The appearance model is learned from this clip. Cars with similar paint can still swap identities.
 - **Track limits** appears after calibration. Outline the drivable surface in the overhead view and add exclusion areas. Save and start tracking again. Camera registration maps detections onto that plane. Unaligned frames skip this test. Changing floor geometry or the lens profile resets the limits.
 - **RF-DETR gap detection** searches up to ten frames after a camera observation. Only a visually detected, motion-consistent sequence between two observations can become an RF-confirmed measurement. **Bidirectional tracking** checks bounded gaps using optical flow in both directions. Positions with insufficient evidence stay missing. A manual correction after a gap can anchor the lap clock.
 - **Manual correction** lets you reselect a single car when it returns. Resuming keeps earlier observations and starts a new speed window. Rerunning a multi-car session replaces previous results.

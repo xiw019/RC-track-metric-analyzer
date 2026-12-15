@@ -26,6 +26,7 @@ import type {
   Video,
 } from "./types";
 import "./race-player.css";
+import AnalysisRange, { stamp, type RangeEditor } from "./AnalysisRange";
 import {
   CameraHud,
   lapElapsed,
@@ -50,6 +51,7 @@ type Props = {
   cars: Car[];
   suggestions?: Car["bbox"][];
   start: number;
+  range?: RangeEditor;
   cal: Cal;
   click: (p: Point) => void;
   onBox?: (bbox: Car["bbox"]) => void;
@@ -67,16 +69,6 @@ const shades = [
 const clamp = (n: number, low: number, high: number) =>
   Math.max(low, Math.min(high, n));
 const pad = (n: number, size = 2) => String(n).padStart(size, "0");
-function stamp(seconds: number) {
-  const ms = Math.round(seconds * 1000);
-  return (
-    pad(Math.floor(ms / 60000)) +
-    ":" +
-    pad(Math.floor(ms / 1000) % 60) +
-    "." +
-    pad(ms % 1000, 3)
-  );
-}
 function traces(samples: Sample[]) {
   const segments: string[] = [],
     dots: string[] = [],
@@ -107,10 +99,9 @@ function traces(samples: Sample[]) {
   }
   return { d: segments.join(" "), dots: dots.join(" "), holes };
 }
-// Keep lime reserved for the active car and swap its former color onto the first car.
-function carColor(i: number, selected: number) {
-  if (selected < 0) return shades[(i + 1) % shades.length];
-  return shades[i === selected ? 0 : i || selected];
+// Preserve identity when focus changes or a different car is removed.
+export function carColor(id: number) {
+  return shades[Math.max(0, id - 1) % shades.length];
 }
 function boxBetween(a: Point, b: Point): Car["bbox"] {
   return [
@@ -138,7 +129,20 @@ function Box({
   highlight?: boolean;
 }) {
   const [x, y, w, h] = box;
-  const labelWidth = Math.min(width, (name.length * 6.9 + 14) * unit);
+  // Allow room for wider glyphs and keep long names clear of nearby cars.
+  const limit = Math.min(144, width / unit - 14);
+  let label = "", size = 0;
+  for (const char of name) {
+    const advance = char.codePointAt(0)! > 255 ? 12 : 6.9;
+    if (size + advance > limit - 12) {
+      label += "…";
+      size += 12;
+      break;
+    }
+    label += char;
+    size += advance;
+  }
+  const labelWidth = Math.min(width, (size + 14) * unit);
   const lx = clamp(x, 0, width - labelWidth),
     ly = y > 27 * unit ? y - 25 * unit : y + h + 4 * unit;
   return (
@@ -182,7 +186,7 @@ function Box({
         fontFamily="var(--mono)"
         fill="#0d1012"
       >
-        {name}
+        {label}
       </text>
     </g>
   );
@@ -212,6 +216,7 @@ export default function RacePlayer({
   cars,
   suggestions,
   start,
+  range,
   cal,
   click,
   onBox,
@@ -246,8 +251,9 @@ export default function RacePlayer({
       lap.end_frame > lap.start_frame
         ? lap
         : undefined,
-    first = clip?.start_frame ?? 0,
-    last = clip?.end_frame ?? v.frames - 1,
+    first = clip?.start_frame ?? (review ? result?.start_frame ?? 0 : 0),
+    last = clip?.end_frame ?? (review ? result?.end_frame ?? v.frames - 1 : v.frames - 1),
+    bounded = !!clip || first > 0 || last < v.frames - 1,
     frameCount = last - first + 1;
   const samples = useMemo(() => {
     if (!focus) return [];
@@ -268,10 +274,6 @@ export default function RacePlayer({
       )),
     [holes, first, frameCount],
   );
-  const selectedIndex =
-    (review ? result?.cars : cars)?.findIndex(
-      (c) => c.id === (review ? focus?.id : active),
-    ) ?? -1;
   const sample = focus?.samples[frame - (focus.samples[0]?.frame ?? 0)];
   const center =
     sample?.observed ? sample : sample?.recovery ?? (sample?.state === "lost" ? undefined : sample);
@@ -306,11 +308,10 @@ export default function RacePlayer({
         !el.current.seeking &&
         Math.floor(el.current.currentTime * v.fps) === frame
       : loaded === frame;
-  // A lap selection also constrains frame changes initiated by other panels.
-  // A parent may explicitly clear the selection on a full-session seek.
+  // Keep the original timebase, even when replay is limited to a range or lap.
   useEffect(() => {
-    if (clip && (frame < first || frame > last)) seek(first);
-  }, [frame, first, last, clip]);
+    if (bounded && (frame < first || frame > last)) seek(first);
+  }, [frame, first, last, bounded]);
   useEffect(() => {
     const resize = new ResizeObserver(([entry]) => {
       if (entry.contentRect.width) setDisplayWidth(entry.contentRect.width);
@@ -344,14 +345,14 @@ export default function RacePlayer({
     video.playbackRate = rate;
     // Choosing an already playing lap again sets only the playhead. Keep
     // that restart distinct from ordinary frame notifications during play.
-    const restarting = !!clip && frame === first;
+    const restarting = bounded && frame === first;
     if (!playing || restarting) {
       if (!playing) video.pause();
       const time = (frame + 0.2) / v.fps;
       if (Math.abs(video.currentTime - time) > (playing ? 1 : 0.13) / v.fps)
         video.currentTime = time;
     }
-  }, [frame, playing, rate, preview, v.fps, first, !!clip]);
+  }, [frame, playing, rate, preview, v.fps, first, bounded]);
   useEffect(() => {
     const video = el.current;
     if (!video || !preview || !playing) return;
@@ -360,7 +361,7 @@ export default function RacePlayer({
     // Seek on a new play interval as the parent can change both lap and play
     // state in one render. Do not seek on every reported playback frame.
     if (
-      clip &&
+      bounded &&
       (frame < first ||
         frame >= last ||
         Math.abs(video.currentTime * v.fps - frame) > 1)
@@ -371,7 +372,7 @@ export default function RacePlayer({
     }
     const report = (index: number) => {
       if (stopped || video.seeking) return;
-      if (clip && index >= last) {
+      if (bounded && index >= last) {
         if (loop) {
           video.currentTime = (first + 0.2) / v.fps;
           setFrame(first);
@@ -409,7 +410,7 @@ export default function RacePlayer({
       if (timer) clearInterval(timer);
       else video.cancelVideoFrameCallback(handle);
     };
-  }, [preview, playing, v.fps, first, last, !!clip, loop]);
+  }, [preview, playing, v.fps, first, last, bounded, loop]);
   useEffect(() => {
     if (!fallback || !playing || loaded !== frame) return;
     const step = Math.max(1, Math.round((v.fps * rate) / 12));
@@ -445,11 +446,18 @@ export default function RacePlayer({
         e.defaultPrevented ||
         drag ||
         (e.target as HTMLElement)?.closest(
-          "input,select,textarea,a,[contenteditable=true],[role=dialog]",
+          "input:not([type=range]),select,textarea,a,[contenteditable=true],[role=dialog]",
         ) ||
         document.querySelector("dialog[open],[aria-modal=true]")
       )
         return;
+      if (range && !disabled && !e.repeat) {
+        if (e.key.toLowerCase() === "i" && frame < range.end)
+          range.change(frame, range.end, frame);
+        if (e.key.toLowerCase() === "o" && frame > range.start)
+          range.change(range.start, frame, frame);
+      }
+      if ((e.target as HTMLElement)?.closest("input[type=range]")) return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
         seek(clamp(frame + (e.key === "ArrowRight" ? 1 : -1), first, last));
@@ -558,7 +566,7 @@ export default function RacePlayer({
   const error = (!preview && failed === frame) || (previewUrl && fallback);
   const indexLength = Math.max(3, String(v.frames - 1).length);
   const played = clip ? lapElapsed(clip, frame, v.fps) : frame / v.fps;
-  const duration = clip?.lap_time ?? v.duration;
+  const duration = clip?.lap_time ?? (bounded ? last / v.fps : v.duration);
   const toggleFullscreen = full || theater ? "Exit fullscreen" : "Fullscreen";
   return (
     <section
@@ -570,7 +578,7 @@ export default function RacePlayer({
         <div className={"rp-heading" + (clip ? " rp-scoped" : "")}>
           <h3>Camera</h3>
           <div className="rp-heading-data">
-            <span>{focus.name}</span>
+            <span style={{ color: carColor(focus.id) }} title={focus.name}>{focus.name}</span>
             {!layers.speed && (
               <strong>
                 {sample?.observed && sample.speed != null
@@ -641,10 +649,10 @@ export default function RacePlayer({
                 preload="auto"
                 playsInline
                 muted
-                loop={loop && !clip}
+                loop={loop && !bounded}
                 onLoadedData={() => setReady(true)}
                 onEnded={() => {
-                  if (clip && loop && el.current && playing) {
+                  if (bounded && loop && el.current && playing) {
                     el.current.currentTime = (first + 0.2) / v.fps;
                     setFrame(first);
                     el.current.play().catch(() => setPlaying(false));
@@ -719,7 +727,7 @@ export default function RacePlayer({
                   />
                   <path
                     d={d}
-                    stroke={shades[0]}
+                    stroke={carColor(focus?.id ?? 1)}
                     strokeLinejoin="round"
                     strokeLinecap="round"
                     strokeWidth={2.15 * unit}
@@ -738,13 +746,14 @@ export default function RacePlayer({
               )}
               {review &&
                 layers.boxes &&
-                result?.cars.map((car, i) => {
+                result?.cars.map((car) => {
                   const row = car.samples[frame - result.start_frame];
                   if (!row || (row.state === "lost" && !row.recovery))
                     return null;
                   const hit = row.observed ? undefined : row.recovery,
                     highlighted = car.id === focus?.id;
-                  const shade = carColor(i, selectedIndex);
+                  const shade = carColor(car.id);
+                  const suffix = result.cars.length > 1 ? " · " + car.name : "";
                   return (
                     <Box
                       key={car.id}
@@ -760,8 +769,8 @@ export default function RacePlayer({
                         row.observed
                           ? car.name
                           : hit
-                            ? "RF " + (hit.score * 100).toFixed(0) + "%"
-                            : "PRED"
+                            ? "RF " + (hit.score * 100).toFixed(0) + "%" + suffix
+                            : "PRED" + suffix
                       }
                     />
                   );
@@ -771,14 +780,14 @@ export default function RacePlayer({
                   color="var(--cyan)" name={"RF " + (i + 1)} />)}
               {mode === "select" &&
                 frame === start &&
-                cars.map((car, i) => (
+                cars.map((car) => (
                   <Box
                     key={car.id}
                     unit={unit}
                     width={v.width}
                     box={car.bbox}
                     name={car.name}
-                    color={carColor(i, selectedIndex)}
+                    color={carColor(car.id)}
                     highlight={car.id === active}
                   />
                 ))}
@@ -886,7 +895,7 @@ export default function RacePlayer({
         )}
       </div>
       <div className="rp-deck">
-        <div className="rp-timeline">
+        <div className={"rp-timeline" + (range && (range.start > 0 || range.end < last) ? " ar-marked" : "")}>
           <div className="rp-rail">
             <div
               style={{
@@ -898,6 +907,12 @@ export default function RacePlayer({
             />
             {review && gapMarkers}
           </div>
+          {range && v.frames > 1 && (
+            <div className="ar-window" aria-hidden="true" style={{
+              left: (range.start / (v.frames - 1)) * 100 + "%",
+              right: (1 - range.end / (v.frames - 1)) * 100 + "%",
+            }} />
+          )}
           <input
             aria-label={
               review && result?.bird
@@ -929,7 +944,7 @@ export default function RacePlayer({
             title={
               clip
                 ? "Lap time · Recording " + stamp(frame / v.fps)
-                : "Recording time"
+                : bounded ? "Recording time · Analysis starts at " + stamp(first / v.fps) : "Recording time"
             }
           >
             <span>{stamp(played)}</span>
@@ -991,7 +1006,7 @@ export default function RacePlayer({
               type="button"
               className="rp-loop"
               aria-label="Loop"
-              title={clip ? "Loop lap " + clip.lap_number : "Loop replay"}
+              title={clip ? "Loop lap " + clip.lap_number : bounded ? "Loop analysis range" : "Loop replay"}
               aria-pressed={loop}
               onClick={() => setLoop(!loop)}
             >
@@ -1026,6 +1041,8 @@ export default function RacePlayer({
             </button>
           </div>
         </div>
+        {range && <AnalysisRange range={range} frame={frame} frames={v.frames}
+          fps={v.fps} disabled={disabled} />}
       </div>
     </section>
   );

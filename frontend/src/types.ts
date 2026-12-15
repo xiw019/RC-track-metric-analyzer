@@ -79,6 +79,7 @@ export type Sample = {
   bbox: number[];
   state: string;
   observed: boolean;
+  reidentified?: boolean;
   recovery?: {
     x: number;
     y: number;
@@ -123,9 +124,14 @@ export type Result = {
   recovery?: { model: string; attempted: number; accepted: number; confirmed?: number; device?: "cuda" | "cpu" | null; fallback?: boolean };
   bidirectional?: { accepted: number; attempted: number };
   limits_applied?: boolean;
-  association?: { high: number; low: number };
+  association?: {
+    high: number;
+    low: number;
+    reid?: { model: string; views: number[]; reidentified: number };
+  };
   cars: ResultCar[];
   start_frame: number;
+  end_frame?: number;
   calibration: Cal | null;
 };
 export type Job = {

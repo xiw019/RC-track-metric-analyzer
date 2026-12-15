@@ -9,6 +9,7 @@ import {
   Ruler,
   Flag,
   Plus,
+  Pencil,
   Trash2,
   LogOut,
   RotateCcw,
@@ -46,7 +47,8 @@ import type {
   Library,
   GridInspection,
 } from "./types";
-import RacePlayer, { type Mode } from "./RacePlayer";
+import RacePlayer, { carColor, type Mode } from "./RacePlayer";
+import { stamp } from "./AnalysisRange";
 import RaceCharts from "./RaceCharts";
 import BirdView from "./BirdView";
 import LensPanel from "./LensPanel";
@@ -56,6 +58,7 @@ import type { BirdProjection } from "./types";
 import TileFit from "./TileFit";
 import GridInspector from "./GridInspector";
 import MonitorPanel from "./MonitorPanel";
+import CarNameDialog from "./CarNameDialog";
 import LapTiming from "./LapTiming";
 import type { Lap } from "./types";
 import "./pit.css";
@@ -65,18 +68,13 @@ type Suggestion = { bbox: Car["bbox"]; score: number; x: number; y: number };
 type SearchResult = { candidates: Suggestion[]; device: "cpu" | "cuda"; fallback: boolean };
 type Session = { video: Video; result: Result | null; job?: Job };
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
-const palette = [
-  "var(--accent)",
-  "var(--cyan)",
-  "#c4a4ff",
-  "#ffb35b",
-  "#fa8aa4",
-  "#88a6ff",
-];
 const cleanName = (name: string) => name.replace(/^[a-f0-9]{8}_/, "");
 const mb = (size: number) => (size / 1048576).toFixed(1) + " MB";
 const savedBoxes = (result: Result) =>
   result.cars.map(({ id, name, bbox }) => ({ id, name, bbox }));
+function sameCenter([x,y,w,h]: Car["bbox"], [u,v,a,b]: Car["bbox"]) {
+  return Math.hypot(x + w/2 - u - a/2, y + h/2 - v - b/2) < 1;
+}
 
 // Open on a real observation, never a prediction. Prefer the first stable
 // stretch and fall back to the longest one if the clip is very short.
@@ -126,8 +124,8 @@ const helpSteps = [
     "Drop a video into the workspace or select Import video. A fixed camera works best. Each recording keeps its own calibration and results.",
   ],
   [
-    "Select a car and start frame",
-    "Pause on a clear frame. Click the center of the car or draw a box around it. Use Add car to track up to six cars from the same frame.",
+    "Choose the analysis range and cars",
+    "Pause where you want to start. Pick 10 s, 30 s or 1 min, or mark the first and last frames with Set start (I) and Set end (O). You can also enter times or frame numbers. Select up to six cars on the first frame. Full video resets the range.",
   ],
   [
     "Find cars and restore gaps",
@@ -622,7 +620,13 @@ function Workspace({
     result ? savedBoxes(result) : [],
   );
   const [start, setStart] = useState(result?.start_frame ?? 0),
+    [end, setEnd] = useState(result?.end_frame ?? v.frames - 1),
+    [correcting, setCorrecting] = useState(false),
     [active, setActive] = useState(cars[0]?.id ?? 0);
+  const savedEnd = result?.end_frame ?? v.frames - 1;
+  const ranged = start > 0 || end < v.frames - 1;
+  const awayFromStart = frame !== start && (ranged || cars.length > 0);
+  const resume = correcting && cars.length === 1 && end === savedEnd && start > (result?.start_frame ?? 0);
   const [saved, setSaved] = useState(v.calibration || emptyCal),
     [cal, setCal] = useState(saved);
   const [search, setSearch] = useState<(SearchResult & { frame: number }) | null>(null);
@@ -654,6 +658,28 @@ function Workspace({
     }
   }, []);
   const editing = cars.find((c) => c.id === active);
+  const [renaming, setRenaming] = useState(false);
+  const nameTarget = mode === "review" ? focus : editing;
+  const original = result?.cars.find(c => c.id === nameTarget?.id);
+  // A new interval may reuse the same slot for a completely different car.
+  const sameSelection = !!original && cars.some(c =>
+    c.id === original.id && (correcting ||
+      (start === result?.start_frame && c.bbox.every((v, i) => v === original.bbox[i]))));
+  const savedName = mode === "review" || sameSelection;
+  function openName() {
+    setPlaying(false);
+    setRenaming(true);
+  }
+  async function saveName(name: string) {
+    if (!nameTarget) return;
+    const id = nameTarget.id;
+    if (savedName && result) {
+      await api(base + "/cars/" + id, { method: "PATCH", body: JSON.stringify({ name }) });
+      setResult({ ...result, cars: result.cars.map(c => c.id === id ? { ...c, name } : c) });
+    }
+    if (mode === "select" || sameSelection)
+      setCars(current => current.map(c => c.id === id ? { ...c, name } : c));
+  }
   const seek = (n: number) => {
     if (selectedLap && (n < selectedLap.start_frame || n > selectedLap.end_frame)) setLap(undefined);
     setPlaying(false);
@@ -686,12 +712,17 @@ function Workspace({
           setActive(res.cars[0].id);
           setCars(savedBoxes(res));
           setStart(res.start_frame);
+          setEnd(res.end_frame ?? v.frames - 1);
+          setCorrecting(false);
+          setSearch(null);
+          setLap(undefined);
           const hits = res.recovery;
           setNotice([
             "Tracking complete.",
+            res.association?.reid && `ReID matches · ${res.association.reid.reidentified}`,
             hits?.device && `RF-DETR · ${hits.device === "cuda" ? "GPU" : hits.fallback ? "CPU fallback" : "CPU"} · ${hits.confirmed ?? 0} confirmed`,
             res.bidirectional && `Bidirectional · ${res.bidirectional.accepted} recovered`,
-          ].filter(Boolean).join("  "));
+          ].filter(Boolean).join("  /  "));
           seek(res.corrected_frame ?? reviewFrame(res, v.fps));
           setJob(undefined);
         } else if (update.status === "error" || update.status === "cancelled") {
@@ -737,12 +768,30 @@ function Workspace({
     if (next === "scale" && cal.points.length) seek(cal.reference ?? 0);
     if (next === "finish" && cal.finish.length) seek(cal.finish_reference ?? 0);
     if (next === "select") {
-      if (cars.length) seek(start);
+      if (cars.length || ranged) seek(start);
       setActive(cars.find((c) => c.id === active)?.id ?? cars[0]?.id ?? 0);
     }
     if (next === "review") {
       setActive(focus?.id ?? 0);
+      if (result && (frame < result.start_frame || frame > savedEnd)) seek(result.start_frame);
     }
+  }
+  function changeRange(first: number, last: number, seekTo: number) {
+    if (locked || first < 0 || first >= last || last >= v.frames) return;
+    if (first !== start && cars.length) {
+      if (!window.confirm("Moving the start clears the current car boxes. Select cars again on the new start frame? Saved results will stay intact.")) return;
+      setCars([]);
+      setActive(0);
+    }
+    setError("");
+    setNotice("");
+    if (first !== start || last !== end) {
+      setSearch(null);
+      setCorrecting(false);
+    }
+    setStart(first);
+    setEnd(last);
+    seek(seekTo);
   }
   function click([x, y]: Point) {
     setError("");
@@ -778,33 +827,36 @@ function Workspace({
     if (mode !== "select" || locked || playing) return;
     setError("");
     setNotice("");
-    if (frame === v.frames - 1) {
-      setError("Choose an earlier frame to start tracking.");
+    if (frame >= end) {
+      setError("Choose a frame before the end of the range or extend the range.");
       return;
     }
     if (
       start !== frame &&
-      cars.length > 0 &&
+      (cars.length > 0 || ranged) &&
       !window.confirm(
-        "Changing the start frame clears your selection. Select cars on this frame instead?",
+        cars.length
+          ? "Changing the start frame clears your selection. Select cars on this frame instead?"
+          : "Move the start of the analysis range to this frame and select a car here?",
       )
     )
       return;
 
     const existing = start === frame ? cars : [];
     const picked = existing.find((c) => c.id === active);
+    const prior = correcting && start === frame && !existing.length ? result?.cars[0] : undefined;
     if (!picked && existing.length >= 6) {
       setError("You can select up to six cars.");
       return;
     }
     const id =
-      picked?.id ??
+      picked?.id ?? prior?.id ??
       [1, 2, 3, 4, 5, 6].find((n) => !existing.some((c) => c.id === n))!;
     const w = Math.min(picked?.bbox[2] ?? 40, v.width),
       h = Math.min(picked?.bbox[3] ?? 28, v.height);
     const b: Car = {
       id,
-      name: picked?.name ?? "Car " + String(id).padStart(2, "0"),
+      name: picked?.name ?? prior?.name ?? "Car " + String(id).padStart(2, "0"),
       bbox: box ?? [
         Math.max(0, Math.min(x - w / 2, v.width - w)),
         Math.max(0, Math.min(y - h / 2, v.height - h)),
@@ -812,9 +864,14 @@ function Workspace({
         h,
       ],
     };
+    if (existing.some(c => c.id !== id && sameCenter(c.bbox, b.bbox))) {
+      setError("This car is already selected. Pick another car or choose a frame where they are separate.");
+      return;
+    }
     setCars(
       [...existing.filter((c) => c.id !== id), b].sort((a, b) => a.id - b.id),
     );
+    if (start !== frame) setCorrecting(false);
     setStart(frame);
     setActive(id);
   }
@@ -831,10 +888,11 @@ function Workspace({
     setCars(cars.map((c) => (c.id === active ? { ...c, bbox } : c)));
   }
   function reselect() {
-    if (!result || locked || frame >= v.frames - 1) return;
+    if (!result || locked || frame >= savedEnd) return;
     const edited =
       cars.length &&
       (start !== result.start_frame ||
+        end !== savedEnd ||
         JSON.stringify(cars) !== JSON.stringify(savedBoxes(result)));
     if (
       edited &&
@@ -847,16 +905,24 @@ function Workspace({
     setError("");
     setNotice("");
     setStart(frame);
+    setEnd(savedEnd);
+    setCorrecting(result.cars.length === 1);
+    setSearch(null);
     setCars([]);
     setActive(0);
     setMode("select");
   }
   const findCars = () => task(async () => {
+    const target = ranged ? start : frame;
+    if (target !== frame) seek(target);
     setSearch(null);
     setFinding(true);
     try {
-      const found = await api<SearchResult>(base + "/find?frame=" + frame + "&device=" + analysis.device, { method: "POST" });
-      setSearch({ ...found, frame });
+      const params = new URLSearchParams({
+        frame: String(target), start_frame: String(start), end_frame: String(end), device: analysis.device,
+      });
+      const found = await api<SearchResult>(base + "/find?" + params, { method: "POST" });
+      setSearch({ ...found, frame: target });
       if (!found.candidates.length) setNotice("No confident match. Try another frame or draw a box.");
     } finally { setFinding(false); }
   });
@@ -866,20 +932,16 @@ function Workspace({
       const retry = action === "retry" && result;
       const selected = retry ? savedBoxes(retry) : cars;
       const first = retry ? retry.start_frame : start;
-      const keep = !!(
-        action === "track" &&
-        result &&
-        result.cars.length === 1 &&
-        selected.length === 1 &&
-        first > result.start_frame
-      );
+      const last = retry ? savedEnd : end;
+      // Only an explicit correction from Replay may prepend existing samples.
+      const keep = action === "track" && resume;
       if (
         !gaps &&
         result &&
         !window.confirm(
           keep
-            ? `Resume from F${first}? This will replace tracking from this frame onward and keep earlier frames.`
-            : `Track ${selected.length} ${selected.length === 1 ? "car" : "cars"} from F${first} using ${retry ? "the saved boxes" : "your selection"}? This replaces all tracks for this video${first > result.start_frame ? ", including earlier frames" : ""}. The video and calibration will stay intact.`,
+            ? `Resume from F${first} through F${last}? This keeps earlier frames in the saved range.`
+            : `Track ${selected.length} ${selected.length === 1 ? "car" : "cars"} from F${first} through F${last} using ${retry ? "the saved boxes" : "your selection"}? This replaces the saved tracks for this video. The video and calibration will stay intact.`,
         )
       )
         return;
@@ -890,6 +952,7 @@ function Workspace({
             ? JSON.stringify(analysis)
             : JSON.stringify({
                 frame: first,
+                end_frame: last,
                 cars: selected,
                 ...analysis,
                 keep_prefix: keep,
@@ -971,6 +1034,10 @@ function Workspace({
   const updated = JSON.stringify(cal) !== JSON.stringify(saved);
   return (
     <>
+      {renaming && nameTarget && (
+        <CarNameDialog car={nameTarget} saved={savedName} save={saveName}
+          close={() => setRenaming(false)} />
+      )}
       {limitsView && (
         <DriveMask view={limitsView} value={saved.drive_mask}
           onClose={() => setLimitsView(null)}
@@ -1040,7 +1107,9 @@ function Workspace({
           <i />
           {v.fps.toFixed(2)} fps
           <i />
-          {v.frames} frames
+          {mode === "review" && result && (result.start_frame > 0 || savedEnd < v.frames - 1)
+            ? `F${result.start_frame} to F${savedEnd}`
+            : v.frames + " frames"}
         </div>
         {result && (
           <Popup
@@ -1122,6 +1191,7 @@ function Workspace({
       >
         <RacePlayer
           suggestions={suggestions.map(s => s.bbox)}
+          range={mode === "select" ? { start, end, change: changeRange } : undefined}
           lap={selectedLap}
           onExitLap={() => selectLap()}
           {...{
@@ -1169,11 +1239,12 @@ function Workspace({
             car={focus}
             result={result}
             onCar={(id) => { setLap(undefined); setActive(id); }}
+            rename={openName}
             calibrate={() => switchMode("scale")}
             recover={() => startJob("recover")}
             retry={() => checking ? setNotice("Wait for the hardware check to finish.") : startJob("retry")}
             reselect={reselect}
-            canReselect={frame < v.frames - 1}
+            canReselect={frame < savedEnd}
           />
         ) : mode === "select" ? (
           <fieldset disabled={locked} className="pane tools">
@@ -1187,6 +1258,8 @@ function Workspace({
             <p>
               {playing
                 ? "Pause on a clear view of the car."
+                : awayFromStart && ranged
+                  ? "Return to the start to select cars, or choose a new range at the playhead."
                 : frame === v.frames - 1
                   ? "Move back from the final frame to select a car."
                   : cars.length && frame !== start
@@ -1194,17 +1267,19 @@ function Workspace({
                     : "Click the car’s center or drag a box around it. Use the magnifier for a closer look."}
             </p>
             <div className="rf-find">
-              <button className="cal-state" title="Scan this frame with RF-DETR"
-                disabled={checking || !device?.rf_detr || playing || frame >= v.frames - 1}
+              <button className="cal-state" title="Scan the selection frame with RF-DETR"
+                disabled={checking || !device?.rf_detr || playing || (ranged ? start : frame) >= end}
                 onClick={findCars}>
-                <ScanSearch size={16}/> {finding ? "Finding cars…" : "Find cars"}
+                <ScanSearch size={16}/> {finding ? "Finding cars…" : ranged && awayFromStart ? "Find cars at start" : "Find cars"}
                 <small>{analysis.device === "cpu" || device?.recommended !== "cuda" ? "CPU" : "GPU"}</small>
               </button>
               {suggestions.length > 0 && <>
                 <p>Choose a match for {editing && start === frame ? editing.name : "a new car"}. Use Add car for another.{search?.fallback ? " CPU fallback." : ""}</p>
                 <div className="rf-options">
                   {suggestions.map((s,i) => (
-                    <button key={i} className="text-btn" onClick={() => place(s.x,s.y,s.bbox)}>
+                    <button key={i} className="text-btn"
+                      disabled={frame === start && cars.some(c => c.id !== active && sameCenter(c.bbox, s.bbox))}
+                      onClick={() => place(s.x,s.y,s.bbox)}>
                       RF {i+1} · {Math.round(s.score*100)}%
                     </button>
                   ))}
@@ -1218,16 +1293,16 @@ function Workspace({
                 <button
                   className="frame-link"
                   title="Go to start frame"
-                  disabled={!cars.length}
+                  disabled={!ranged && !cars.length}
                   onClick={() => seek(start)}
                 >
-                  F{String(cars.length ? start : frame).padStart(3, "0")}{" "}
+                  {awayFromStart && "Go to "}F{String(cars.length || ranged ? start : frame).padStart(3, "0")}{" "}
                   <RotateCcw size={13} />
                 </button>
               </div>
               {cars.length > 0 ? (
                 <div className="chips">
-                  {cars.map((c, i) => (
+                  {cars.map((c) => (
                     <button
                       key={c.id}
                       aria-pressed={active === c.id}
@@ -1236,8 +1311,8 @@ function Workspace({
                         seek(start);
                       }}
                     >
-                      <i style={{ background: palette[i] }} />
-                      {c.name}
+                      <i style={{ background: carColor(c.id) }} />
+                      <span title={c.name}>{c.name}</span>
                     </button>
                   ))}
                   <button
@@ -1254,12 +1329,19 @@ function Workspace({
               ) : (
                 <div className="empty-selection">
                   <BoxSelect size={29} strokeWidth={1.5} />
-                  <span>Select a car in the video</span>
+                  {ranged && awayFromStart ? (
+                    <button className="text-btn" onClick={() => seek(start)}>
+                      Go to start · {stamp(start / v.fps)}
+                    </button>
+                  ) : <span>Select a car in the video</span>}
                   {result && (
                     <button
                       className="text-btn"
                       onClick={() => {
                         setStart(result.start_frame);
+                        setEnd(savedEnd);
+                        setCorrecting(false);
+                        setSearch(null);
                         setCars(savedBoxes(result));
                         setActive(result.cars[0].id);
                         seek(result.start_frame);
@@ -1293,23 +1375,31 @@ function Workspace({
                       </label>
                     ))}
                   </div>
-                  <button
-                    className="text-btn remove"
-                    onClick={() => {
-                      const rest = cars.filter((c) => c.id !== active);
-                      setCars(rest);
-                      setActive(rest[0]?.id ?? 0);
-                    }}
-                  >
-                    <Trash2 size={14} />
-                    Remove {editing.name}
-                  </button>
+                  <div className="line">
+                    <button className="text-btn" onClick={openName}>
+                      <Pencil size={14} /> Rename car
+                    </button>
+                    <button
+                      className="text-btn remove"
+                      aria-label={"Remove " + editing.name}
+                      onClick={() => {
+                        const rest = cars.filter((c) => c.id !== active);
+                        setCars(rest);
+                        setActive(rest[0]?.id ?? 0);
+                      }}
+                    >
+                      <Trash2 size={14} /> Remove car
+                    </button>
+                  </div>
                 </>
               ) : (
                 cars.length > 0 && <p>Select another car on this frame.</p>
               )}
             </div>
             <div className="flex-end">
+              {cars.length > 1 && (
+                <p><strong>Vehicle ReID</strong> learns from clear views of each selected car. Check the boxes after close passes.</p>
+              )}
               <EnginePanel info={device} options={options} disabled={locked} error={probeError}
                 onChange={next => {
                   setOptions(next);
@@ -1317,16 +1407,14 @@ function Workspace({
                 }} />
               <button
                 className="cta fill"
-                disabled={!cars.length || start >= v.frames - 1 || checking}
+                disabled={!cars.length || start >= end || checking}
                 onClick={() => startJob("track")}
               >
                 <Play fill="currentColor" size={15} />
-                {cars.length === 1 &&
-                result?.cars.length === 1 &&
-                start > result.start_frame
+                {resume
                   ? "Resume from F" + start
                   : cars.length
-                    ? "Track from F" + start
+                    ? `Track F${start} to F${end}`
                     : "Start tracking"}
               </button>
               <button className="cal-state" onClick={() => switchMode("scale")}>
@@ -1656,14 +1744,18 @@ function Workspace({
           {mode === "review"
             ? result?.bird
               ? [
-                  result?.engine === "joint" ? "Multi-car · Kalman + Re-ID" : "",
+                  result?.association?.reid
+                    ? `Vehicle ReID matches · ${result.association.reid.reidentified}`
+                    : result?.engine === "joint" ? "Multiple cars" : "",
                   result?.recovery?.device && `RF-DETR · ${result.recovery.device === "cuda" ? "GPU" : result.recovery.fallback ? "CPU fallback" : "CPU"} · ${result.recovery.confirmed ?? 0} confirmed`,
                   result?.bidirectional && `Bidirectional · ${result.bidirectional.accepted} recovered`,
                   result?.limits_applied && "Limits applied",
                 ].filter(Boolean).join("   /   ") || "Gray marks insufficient speed data. Gaps indicate missing positions."
-              : "Speed and distance use consecutive observations only."
+              : result?.association?.reid
+                ? `Vehicle ReID matches · ${result.association.reid.reidentified}`
+                : "Speed and distance use consecutive observations only."
             : mode === "select"
-              ? "Multiple cars use shared detections, motion prediction and appearance matching."
+              ? "Choose a duration from the playhead or use I and O to mark the first and last frames."
               : v.lens
                 ? "Checkerboard lens correction is active."
                 : "Use a checkerboard video to correct lens distortion."}

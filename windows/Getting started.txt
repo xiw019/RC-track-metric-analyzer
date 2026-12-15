@@ -5,10 +5,17 @@ Evergreen Runtime and .NET Framework 4.8. The app includes its own analysis
 and video runtimes. It does not require an Anaconda environment, Node.js or
 a separate browser session. Keep the files together.
 
-1   Import a video. In Track, pause on a clear frame. Choose Find cars and
-    click a dashed RF-DETR match, or draw your own box. Use Add car for
-    another vehicle. Studio follows up to six cars and matches
-    positions and paint patterns to maintain each car's identity.
+1   Import a video. In Track, pause where you want to start. To try a short
+    interval, choose 10 s, 30 s or 1 min. Press I and O to mark the first
+    and last frames yourself. Full video resets the selection.
+
+    Choose Find cars on the first frame and click a dashed suggestion, or
+    draw a box. Use Add car for up to six vehicles. Choose Rename car to
+    label each one. The pencil in Replay also lets you change a saved name
+    without running the analysis again. Studio learns the paint
+    patterns of the selected cars during each run. Check ReID matches in
+    Replay, especially when cars look alike. Export results you want to
+    keep before analyzing a different part of the same recording.
 
     Auto tests your NVIDIA GPU when the CUDA pack is installed. With a
     successful test, RF-DETR gap detection uses the GPU. Choose CPU to run
