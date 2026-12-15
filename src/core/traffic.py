@@ -6,7 +6,7 @@ when the reference frame does not separate the cars from the track.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 
 import cv2
@@ -29,15 +29,19 @@ class _Region:
     contrast: float
     paint: Point
     split: bool = False
+    vector: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     @property
     def size(self):
         return max(self.box[2:])
 
     def embedding(self, image, gain):
-        x, y, w, h = self.box
-        roi = np.s_[y:y+h, x:x+w]
-        return describe(image[roi], gain[roi] > 20)
+        # A region lives for one frame. Several rules may ask for its vector.
+        if self.vector is None:
+            x, y, w, h = self.box
+            roi = np.s_[y:y+h, x:x+w]
+            self.vector = describe(image[roi], gain[roi] > 20)
+        return self.vector
 
 
 def _measure(point, box, colors, gains, split=False):
@@ -370,17 +374,13 @@ class TrafficTracker:
         if not self.gallery and self.cars[0].occluded:
             return [], views
         if self.gallery:
-            # A car with two bodies in reach may be leaving a merge with an
-            # untracked selection. Motion alone then picks the nearer one.
-            crowded = np.isfinite(costs).sum(axis=1) > 1
             # Evaluate the learned classifier for conflicts, returns and
             # occasional clear training views. Never train on a split.
             for j, region in enumerate(regions):
                 possible = np.flatnonzero(costs[:, j] < 1.2)
                 if region.split or not len(possible):
                     continue
-                if (len(possible) == 1 and self.t % 3 and self.cars[possible[0]].gap == 1
-                        and not crowded[possible[0]]):
+                if len(possible) == 1 and self.t % 3 and self.cars[possible[0]].gap == 1:
                     continue
                 vector = region.embedding(image, gain)
                 match = self.gallery.compare(vector)
@@ -394,7 +394,7 @@ class TrafficTracker:
                     # can reset the position and shrink the expected body size.
                     elif car.gap > 1 and region.area < _CLEAR_AREA_FRACTION*car.area and not match.supports(i):
                         costs[i, j] = math.inf
-                if (len(possible) > 1 or any(self.cars[i].gap > 1 or crowded[i] for i in possible)):
+                if len(possible) > 1 or any(self.cars[i].gap > 1 for i in possible):
                     costs[:, j] -= .16*np.clip(match.margin, -.6, .6)
         self._abstain_on_rival_returns(costs, regions)
         self._resolve_split(costs, regions, image, gain)
