@@ -55,14 +55,17 @@ def _foreground(image, road):
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
     regions = []
+    # The pixel limits were set on 1920 px recordings. In a smaller copy of
+    # the same scene a distant car covers fewer pixels, so scale them.
+    scale = min(1., gray.shape[1] / 1920.)
     for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
         x, y, w, h = box = cv2.boundingRect(contour)
-        if (w < 4 or h < 3 or w*h < 40 or max(w, h) > .14*gray.shape[1]
+        if (w < 4*scale or h < 3*scale or w*h < 40*scale**2 or max(w, h) > .14*gray.shape[1]
                 or w > 7*h or h > 3*w):
             continue
         roi = np.s_[y:y+h, x:x+w]
         body = (gain[roi] > 20) & (gray[roi] > 78)
-        if body.sum() < max(10, .1*w*h) or road[roi][body].mean() > 143:
+        if body.sum() < max(10*scale**2, .1*w*h) or road[roi][body].mean() > 143:
             continue
         regions.append(_measure((x+w/2, y+h/2), box, image[roi][body], gain[roi][body]))
     return regions, gain
@@ -99,12 +102,21 @@ class _Car:
     def __init__(self, seed, shape, fps):
         self.height, self.width = shape
         self.fps = fps
+        # Per-frame distances were set on 60 fps recordings. At a lower frame
+        # rate a car covers proportionally more pixels between two frames.
+        self.stride = max(1., 60. / fps)
         self.size, self.area, self.contrast = seed.size, seed.area, seed.contrast
-        self.paint = self.initial = seed.paint
+        self.paint = self.initial = self.anchor = seed.paint
+        self.doubt = 0
         self.last, self.box = seed.point, seed.box
         self.velocity = (0., 0.)
         self.last_t = self.streak = 0
         self.pending = None
+
+    def presence(self, point):
+        """Relative density of this missing car at a point, uniform within its reach."""
+        reach = 2.*self.size + .9*self.size*self.stride*self.gap
+        return 0. if math.dist(self.last, point) > reach else 1. / reach**2
 
     def edge(self, point):
         x, y = point
@@ -112,7 +124,7 @@ class _Car:
 
     def project(self, t):
         self.gap = t - self.last_t
-        self.returning = self.gap > 3 and self.edge(self.last) < .65*self.size
+        self.returning = self.gap*self.stride > 3 and self.edge(self.last) < .65*self.size
         self.occluded = not self.returning and self.gap > max(5, round(.18*self.fps))
         self.center = tuple(p + v*min(6, self.gap) for p, v in zip(self.last, self.velocity))
         step = max(6., self.width/210., .8*self.size, math.hypot(*self.velocity))
@@ -137,7 +149,7 @@ class _Car:
             return math.inf
 
         if self.returning:
-            reach = self.size + max(self.width/128, .62*self.size)*self.gap
+            reach = self.size + max(self.width/128, .62*self.size)*self.gap*self.stride
             if (self.edge(region.point) > self.size or math.dist(self.last, region.point) > reach
                     or self.gap > .6*self.fps or paint > 7 + .36*saturation or region.split):
                 return math.inf
@@ -157,7 +169,7 @@ class _Car:
         return (.8*distance + .095*abs(math.log(size)) + .09*abs(math.log(area))
                 + .38*paint/(12 + .43*saturation) + .16*abs(math.log(light)))
 
-    def accept(self, t, region):
+    def accept(self, t, region, isolated=False):
         dt = self.gap
         if self.returning or self.occluded:
             # A car already driving along the edge can pass a missing car.
@@ -167,7 +179,7 @@ class _Car:
             clipped = min(x, self.width-x-w, y, self.height-y-h) <= max(2., .09*self.size)
             self.pending = (t, region) if clipped or self.occluded else None
             if (not previous or previous[0] != t-1 or
-                    not 1.5 <= math.dist(previous[1].point, region.point) <= self.size):
+                    not 1.5 <= math.dist(previous[1].point, region.point) <= self.size*self.stride):
                 return None
             if self.returning and self.edge(region.point) < self.edge(previous[1].point) + 1.5:
                 return None
@@ -181,12 +193,18 @@ class _Car:
                               for p, q, v in zip(region.point, self.last, self.velocity))
         self.last, self.last_t, self.box = region.point, t, region.box
         clear = not region.split and region.area >= .44*self.area
+        if clear and isolated and math.dist(region.paint, self.anchor) <= 6. + .25*math.hypot(*self.anchor):
+            # Slow colour memory, taught only when no other body is near.
+            self.anchor = tuple(.9*a+.1*b for a, b in zip(self.anchor, region.paint))
         self.streak = self.streak+1 if clear and self.gap == 1 else 0
         if clear:
             self.size = .75*self.size + .25*region.size
             self.area = .8*self.area + .2*region.area
             self.contrast = .8*self.contrast + .2*region.contrast
-            self.paint = tuple(.74*a+.26*b for a, b in zip(self.paint, region.paint))
+            # A sudden colour change is another body touching this one. Keep
+            # the colour from before, so the car is recognisable when they part.
+            if math.dist(region.paint, self.paint) <= 6. + .25*math.hypot(*self.paint):
+                self.paint = tuple(.74*a+.26*b for a, b in zip(self.paint, region.paint))
         state = "tracked" if self.gap == 1 else "reacquired"
         return HybridTrackSample(t, self.last, self.box, state)
 
@@ -264,13 +282,17 @@ class TrafficTracker:
         if not self.gallery and self.cars[0].occluded:
             return [], views
         if self.gallery:
+            # A car with two bodies in reach may be leaving a merge with an
+            # untracked selection. Motion alone then picks the nearer one.
+            crowded = np.isfinite(costs).sum(axis=1) > 1
             # Evaluate the learned classifier for conflicts, returns and
             # occasional clear training views. Never train on a split.
             for j, region in enumerate(regions):
                 possible = np.flatnonzero(costs[:, j] < 1.2)
                 if region.split or not len(possible):
                     continue
-                if len(possible) == 1 and self.t % 3 and self.cars[possible[0]].gap == 1:
+                if (len(possible) == 1 and self.t % 3 and self.cars[possible[0]].gap == 1
+                        and not crowded[possible[0]]):
                     continue
                 vector = region.embedding(image, gain)
                 match = self.gallery.compare(vector)
@@ -278,9 +300,71 @@ class TrafficTracker:
                 for i in possible:
                     if self.cars[i].occluded and (not match.distinct(i) or match.similarity[i] < .92):
                         costs[i, j] = math.inf
-                if len(possible) > 1 or any(self.cars[i].gap > 1 for i in possible):
+                    # A strong vote for another selection must not be overruled
+                    # by proximity, as in the joint tracker.
+                    # Small, distant bodies give no reliable identity vote.
+                    if (crowded[i] and min(region.size, self.cars[i].size) >= .011*image.shape[1]
+                            and match.margin[i] < -.20 and match.similarity.max() >= .84
+                            and match.similarity.max() - match.similarity[i] > .035):
+                        costs[i, j] = math.inf
+                if (len(possible) > 1 or any(self.cars[i].gap > 1 or crowded[i] for i in possible)):
                     costs[:, j] -= .16*np.clip(match.margin, -.6, .6)
+        self._abstain_on_rival_returns(costs, regions)
+        self._doubt_after_split(costs, regions)
         return _assign(costs, 1.08), views
+
+    def _doubt_after_split(self, costs, regions):
+        """Release a car that follows the wrong body after two bodies part.
+
+        While two cars touch, the merged colour is learned slowly. When they
+        part, motion picks the nearer body. If for several frames another
+        body in reach matches the colour from before the merge clearly
+        better, stop following the nearer one. A gap is safer than a swap.
+        """
+        for i, car in enumerate(self.cars):
+            reach = np.flatnonzero(np.isfinite(costs[i]))
+            if car.gap != 1 or len(reach) < 2:
+                car.doubt = max(0, car.doubt-1)
+                continue
+            nearest = reach[np.argmin(costs[i, reach])]
+            colour = {j: math.dist(regions[j].paint, car.anchor) for j in reach}
+            best = min(colour, key=colour.get)
+            if best != nearest and colour[nearest] - colour[best] > 3. + .15*math.hypot(*car.anchor):
+                car.doubt += 1
+            else:
+                car.doubt = max(0, car.doubt-1)
+            if car.doubt >= 3:
+                costs[i, nearest] = math.inf
+                car.paint = car.anchor
+
+    def _abstain_on_rival_returns(self, costs, regions):
+        """A car returning from an occlusion or the image edge may not take a
+        body that another missing selection explains about as well.
+
+        Two missing cars of similar paint can both reappear anywhere. Without
+        a motion prior, the identity model alone is not enough to tell which
+        one this is. Leave both cars missing rather than risk a swap.
+        """
+        missing = [i for i, car in enumerate(self.cars) if car.gap > 1]
+        if len(missing) < 2:
+            return
+        for j, region in enumerate(regions):
+            for i in missing:
+                car = self.cars[i]
+                if not (car.occluded or car.returning) or not math.isfinite(costs[i, j]):
+                    continue
+                own = math.dist(region.paint, car.paint)
+                mine = car.presence(region.point)
+                for k in missing:
+                    rival = self.cars[k]
+                    if k == i or math.dist(region.paint, rival.paint) > own + 6. + .15*own:
+                        continue
+                    # A car missing for a long time could be anywhere on the
+                    # course, so it is a weak explanation of this position. Keep
+                    # the return only if it is clearly more likely for this car.
+                    if rival.presence(region.point) * 4. > mine:
+                        costs[i, j] = math.inf
+                        break
 
     def update(self, image, t, *, allowed=None):
         if t <= self.t:
@@ -296,7 +380,8 @@ class TrafficTracker:
         output = [None] * len(self.cars)
         for i, j in pairs:
             car, region = self.cars[i], regions[j]
-            output[i] = car.accept(t, region)
+            isolated = all(r is region or math.dist(r.point, region.point) > 2.5*car.size for r in regions)
+            output[i] = car.accept(t, region, isolated)
             if output[i] is None:
                 continue
             if region.split:
