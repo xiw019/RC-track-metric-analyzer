@@ -70,6 +70,10 @@ changing your recording.
 
 5   Replay
 
+    Try the example in Guide. Select Straight, then Hairpin. Drag across
+    the speed chart or use the arrow keys. The white dot on the map shows
+    where the car slows down. The drawing uses example speeds.
+
     Open Laps and select a bar. Watch the car through one turn. Use the
     camera cards to check which car carries each name. Exit the lap using
     the X beside its number in the camera header.
