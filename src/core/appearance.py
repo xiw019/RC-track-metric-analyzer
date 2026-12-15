@@ -155,31 +155,46 @@ def link_unique(chains, regions, t, width):
 class Learner:
     """Collect unambiguous tracklets while tracking runs, then fit a head.
 
-    observe() is called once per frame with the regions the tracker found,
-    so learning needs no extra decoding or foreground pass.
+    observe() is called once per frame with the regions the tracker found and,
+    if available, the tracker's body chain of each region. The learner then
+    does not link the bodies again. A tracklet is the part of a body chain in
+    which every region is a clear, unsplit body.
     """
 
     def __init__(self, width, seed=0):
         self.width, self.seed = width, seed
-        self.chains, self.done = [], []
+        self.done = []
+        self.active = {}                # body chain -> tracklet
+        self.bodies = []                # own body chains, only without the tracker's
 
-    def observe(self, t, regions, image, gain):
-        regions = [r for r in regions if not r.split and r.contrast >= 45 and r.size <= .09*self.width]
-        live = [c for c in self.chains if c.end == t-1]
-        self.done += [c for c in self.chains if c.end != t-1 and len(c.path) >= 12]
-        joined, claimed = link_unique(live, regions, t, self.width)
-        for a, b in joined.items():
-            # Keep small crops only. Describe them later, for kept chains.
-            x, y, w, h = regions[b].box
-            views = live[a].views
-            views.append((image[y:y+h, x:x+w].copy(), gain[y:y+h, x:x+w] > 20))
-            if len(views) >= 64:
-                del views[::2]
-        self.chains = live + [_Chain(t, r) for b, r in enumerate(regions) if b not in claimed]
+    def observe(self, t, regions, image, gain, chains=None):
+        if chains is None:
+            live = [c for c in self.bodies if c.end == t-1]
+            joined, _ = link_unique(live, regions, t, self.width)
+            by_region = {b: live[a] for a, b in joined.items()}
+            chains = self.bodies = [by_region.get(b) or _Chain(t, r) for b, r in enumerate(regions)]
+        active = {}
+        for region, chain in zip(regions, chains):
+            if region.split or region.contrast < 45 or region.size > .09*self.width:
+                continue
+            tracklet = self.active.get(chain) if chain.start < t else None
+            if tracklet is None:
+                active[chain] = _Chain(t, region)
+                continue
+            tracklet.end, tracklet.size, tracklet.area = t, chain.size, chain.area
+            tracklet.path.append(region.point)
+            # Keep small crops only. Describe them later, for kept tracklets.
+            x, y, w, h = region.box
+            tracklet.views.append((image[y:y+h, x:x+w].copy(), gain[y:y+h, x:x+w] > 20))
+            if len(tracklet.views) >= 64:
+                del tracklet.views[::2]
+            active[chain] = tracklet
+        self.done += [c for key, c in self.active.items() if key not in active and len(c.path) >= 12]
+        self.active = active
 
     def fit(self):
         """Return an AppearanceHead, or None with too few constraints."""
-        keep = [c for c in self.done + self.chains if len(c.path) >= 12 and len(c.views) >= 6 and
+        keep = [c for c in self.done + list(self.active.values()) if len(c.path) >= 12 and len(c.views) >= 6 and
                 max(math.dist(c.path[0], p) for p in c.path) >= 3*c.size]
         spans = np.array([(c.start, c.end) for c in keep]).reshape(-1, 2)
         pairs = int(((spans[:, None, 0] <= spans[None, :, 1]) &

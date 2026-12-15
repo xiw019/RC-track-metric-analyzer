@@ -347,7 +347,7 @@ class TrafficTracker:
         self.fit_at = [max(2, round(s*fps)) for s in FIT_SECONDS]
         self.seed_vectors = [s.embedding(first, foreground.gain) for s in seeds]
         self.revisions = {}
-        self.strays = []
+        self.strays = {}
         self.returns = self.merges = self.releases = 0
         self.current = [[] for _ in seeds]
         self.runs = [[] for _ in seeds]
@@ -666,7 +666,7 @@ class TrafficTracker:
     # Appearance memory and returns -------------------------------------------------
 
     def _learn(self, regions, image, gain, t):
-        self.learner.observe(t, regions, image, gain)
+        self.learner.observe(t, regions, image, gain, self.body_of)
         if t not in self.fit_at:
             return
         head = self.learner.fit()
@@ -732,26 +732,35 @@ class TrafficTracker:
         """
         missing = [i for i, row in enumerate(output) if row is None and t - self.cars[i].last_t >= 2]
         if not missing:
-            self.strays = []
+            self.strays = {}
             return
         taken = {j for i, j in pairs if output[i] is not None}
-        free = [r for j, r in enumerate(regions) if j not in taken and not r.split and r.contrast >= 45]
-        live = [c for c in self.strays if c.end == t-1]
-        joined, claimed = link_unique(live, free, t, image.shape[1])
         sizes = [self.cars[i].size for i in missing]
         lo, hi = .4*min(sizes), 2.5*max(sizes)
-        for a, b in joined.items():
-            region = free[b]
+        # A stray is the part of a body chain in which the body is free. The
+        # body chains of this frame give the links: no second linking pass.
+        strays = {}
+        for j, region in enumerate(regions):
+            if j in taken or region.split or region.contrast < 45:
+                continue
+            body = self.body_of[j]
+            stray = self.strays.get(body) if body.start < t else None
+            if stray is None:
+                strays[body] = _Chain(t, region)
+                continue
+            stray.end, stray.velocity, stray.size, stray.area = t, body.velocity, body.size, body.area
+            stray.path.append(region.point)
             if lo <= region.size <= hi:
                 # Embed later, only for a chain that a missing car can take.
                 # Keep the small crop of this frame for that.
                 x, y, w, h = region.box
                 crop = None if region.vector is not None else (image[y:y+h, x:x+w].copy(), gain[y:y+h, x:x+w] > 20)
-                live[a].views.append([t, region, crop])
-                if len(live[a].views) > 8:
-                    live[a].views[-9][2] = None     # only the last eight are embedded
-        self.strays = [c for c in live if c.end == t] + [_Chain(t, r) for b, r in enumerate(free) if b not in claimed]
-        for chain in list(self.strays):
+                stray.views.append([t, region, crop])
+                if len(stray.views) > 8:
+                    stray.views[-9][2] = None     # only the last eight are embedded
+            strays[body] = stray
+        self.strays = strays
+        for body, chain in list(strays.items()):
             if len(chain.views) < views or max(math.dist(chain.path[0], p) for p in chain.path) < chain.size:
                 continue
             paint = np.median([v[1].paint for v in chain.views], axis=0)
@@ -781,7 +790,7 @@ class TrafficTracker:
             self.reidentified += 1
             self.returns += 1
             self.reid_hits.add(best)
-            self.strays.remove(chain)
+            del self.strays[body]
             missing.remove(best)
             if not missing:
                 break
