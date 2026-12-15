@@ -34,8 +34,8 @@ cars. A second copy of the clip was made at 1920x1080 with bicubic upscale.
 | 0.3.3 | 1080p | on | .9956 | .853 | 16 | 9.7 |
 | This branch, first version | 720p | off | .9967 | .984 | 14 | 5.7 |
 | This branch, first version | 1080p | off | .9969 | .977 | 13 | 11.2 |
-| This branch, current | 720p | off | .9979 | .984 | 9 | 4.2 |
-| This branch, current | 1080p | off | .9969 | .977 | 13 | 8.5 |
+| This branch, current | 720p | off | .9979 | .984 | 9 | 3.8 |
+| This branch, current | 1080p | off | .9969 | .977 | 13 | 6.7 |
 
 The time is the full API job time from one run, so it changes by
 approximately 0.5 s between runs. Without bidirectional refinement, 0.3.3
@@ -44,13 +44,15 @@ bidirectional pass adds 0.4 s to 0.6 s. The table gives this branch without
 the bidirectional pass.
 
 The tracker alone, without decode, gives more stable times. Each value is
-the minimum of three runs on 4 CPU threads, with no GPU:
+the minimum of five runs, with the process on 8 CPU cores and no GPU:
 
 | Version | 720p (s) | 1080p (s) |
 | --- | ---: | ---: |
-| 0.3.3 | 3.21 | 7.17 |
-| This branch, first version | 5.19 | 9.39 |
-| This branch, current | 3.65 | 7.34 |
+| 0.3.3 | 2.93 | 4.94 |
+| This branch, current | 3.23 | 4.87 |
+
+At 720p, 0.3.3 does less work because it loses most cars early. Thus the
+720p times do not compare the same work.
 
 At 720p, 0.3.3 loses the identity of most cars. Its gates are set for 1080p,
 and the clip is 720p at 30 FPS. This branch scales the gates to the width
@@ -121,6 +123,15 @@ below are for the CPU:
 - Region color and contrast come from `cv2.mean` with a mask. The values are the same to 1e-13. Region extraction is 38 % faster.
 - Regions that no car can take are not given to the Hungarian step.
 - A body chain that can be a returning car is embedded only when a missing car passes the time, paint, size and reach checks. The crops of the frames where the chain was seen are kept for this.
+- The foreground images and the regions of a frame use no tracker state. The decode thread reads ahead, and a second thread prepares the regions of the next frames while the tracker works on the current frame. The tracks are byte-identical.
+- The `describe()` color histogram makes its eight corner weights as an outer product. The output is bit-identical and 37 % faster.
+- The cost matrix checks the scale and contrast limits for all pairs with numpy. `cost()` runs only for the other pairs.
+
+A CUDA version of the foreground step was also made with torch. Its output
+was identical to OpenCV, but it was not faster than the CPU pipeline. The
+Python association in the main thread is the limit, and a GPU cannot do that
+work. Thus the CUDA version is not in the branch. The GPU stays in use for
+the RF-DETR path.
 
 - Each region keeps its `describe()` vector and its embedding, so the tracker calculates each value one time only.
 - Tracklet linking is vectorized with numpy.
