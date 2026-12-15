@@ -33,9 +33,9 @@ export default function GuideTrack({ view }: { view: View }) {
     return (
       <>
         <Picture name="cars" />
-        <Selection x={92} y={141} name="White" color="#eef3fa" />
-        <Selection x={340} y={108} name="Red" color="#fc786f" />
-        <Selection x={212} y={67} />
+        <Selection x={95} y={151} name="White" color="#eef3fa" />
+        <Selection x={345} y={125} name="Red" color="#fc786f" />
+        <Selection x={204} y={70} />
       </>
     );
   if (view === "Replay")
@@ -90,7 +90,8 @@ export default function GuideTrack({ view }: { view: View }) {
 }
 
 function FinishLine() {
-  const ends = [tilePoint(4.12, 1.74, true), tilePoint(4.12, 3.46, true)];
+  // The walls lie on tile seams and the lane is two tiles wide.
+  const ends = [tilePoint(4, 2, true), tilePoint(4, 4, true)];
   return (
     <g textAnchor="middle" fontSize="13" fontWeight="700">
       <path

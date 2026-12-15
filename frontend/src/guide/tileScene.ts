@@ -23,7 +23,7 @@ export function onCrossing([x, y]: Point) {
 
 export function tileGrid(overhead: boolean) {
   const p = (x: number, y: number) => tilePoint(x, y, overhead);
-  const [left, right, top, bottom] = overhead ? [-1, 9, -1, 5] : [-5, 16, -7, 5];
+  const [left, right, top, bottom] = overhead ? [-1, 9, -1, 5] : [-5, 16, -8, 5];
   let lines = "";
   for (let x = left; x <= right; x++) lines += `M${p(x, top)}L${p(x, bottom)}`;
   for (let y = top; y <= bottom; y++) lines += `M${p(left, y)}L${p(right, y)}`;
