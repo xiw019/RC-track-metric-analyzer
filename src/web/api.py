@@ -71,14 +71,28 @@ class TrackRequest(AnalysisOptions):
     rf_detr: bool = False
     keep_prefix: bool = False
 
-class Calibration(BaseModel):
+class TimingLine(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
+    finish: list[tuple[float, float]] = Field(max_length=2)
+    finish_reference: int = Field(default=0, ge=0)
+
+    def validate_line(self, meta):
+        if self.finish_reference >= meta['frames']:
+            raise HTTPException(422, 'The finish frame is outside the video range.')
+        if len(self.finish) not in (0, 2):
+            raise HTTPException(422, 'A finish line needs two endpoints.')
+        if any(not (0 <= x < meta['width'] and 0 <= y < meta['height']) for x, y in self.finish):
+            raise HTTPException(422, 'Points must be inside the video.')
+        if self.finish and math.dist(*self.finish) < 2:
+            raise HTTPException(422, 'Finish line endpoints must be distinct.')
+
+
+class Calibration(TimingLine):
     points: list[tuple[float, float]] = Field(min_length=4, max_length=4)
     width: float = Field(gt=0, le=1000)
     height: float = Field(gt=0, le=1000)
     finish: list[tuple[float, float]] = Field(default_factory=list, max_length=2)
     reference: int = Field(default=0, ge=0)
-    finish_reference: int = Field(default=0, ge=0)
     use_grid: bool = True
     drive_mask: DriveMask | None = None
     tile_points: list[tuple[float,float,int,int]] | None = Field(default=None, min_length=12, max_length=96)
@@ -129,11 +143,16 @@ def matrix_for(cal: Calibration) -> np.ndarray:
     return transform.matrix
 
 
-def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = None) -> dict:
+def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = None,
+            *, timing: TimingLine | None = None) -> dict:
     """Estimate speed only across contiguous measured samples; never bridge occlusion."""
     output = json.loads(json.dumps(result))
     fps = result['video']['fps']
     matrix = matrix_for(cal) if cal else None
+    line = cal or timing
+    finish = plane.finish if plane else line.finish if line else []
+    if timing and not cal:
+        output['timing'] = timing.model_dump()
     def project(row, frame):
         if plane:
             return plane.world((row['x'], row['y']), frame)
@@ -173,7 +192,6 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = No
                     measured_window = []
         laps = []
         acceleration(car['samples'], fps)
-        finish = plane.finish if plane else cal.finish if cal else []
         if len(finish) == 2:
             detector = LapDetector(*finish)
             laps = detector.detect_session_laps(car['samples'], fps, world=plane is not None)
@@ -268,6 +286,10 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         path = artifact(username, video_id, 'calibration.json')
         return Calibration.model_validate_json(path.read_text()) if path.exists() else None
 
+    def timing_line(username, video_id):
+        path = artifact(username, video_id, 'timing.json')
+        return TimingLine.model_validate_json(path.read_text()) if path.exists() else None
+
     @app.post('/api/login')
     def login(body: Credentials, response: Response):
         if manager is None:
@@ -337,8 +359,10 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             raise HTTPException(422, str(exc))
         cal = calibration(username, video_id)
         folder = artifact(username, video_id, 'tracks.json').parent
+        timing = None if cal else timing_line(username, video_id)
         grid = read_optional(folder/'floor.json')
         return dict(id=video_id, name=path.name, **meta, calibration=cal.model_dump() if cal else None,
+                    timing=timing.model_dump() if timing else None,
                     grid=grid['shape'] if grid and grid.get('file') == file_key(path) else None,
                     lens=read_optional(folder/'lens.json'),
                     tracked=artifact(username, video_id, 'tracks.json').exists(), camera=camera_info(path))
@@ -454,17 +478,23 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         except (cv2.error, np.linalg.LinAlgError):
             raise HTTPException(422, 'Could not detect tile seams. Try a larger rectangle.')
 
+    @app.put('/api/videos/{video_id}/timing')
+    def save_timing(video_id: str, body: TimingLine, username=Depends(user)):
+        body.validate_line(video_metadata(video(username, video_id)))
+        with lock:
+            if calibration(username, video_id):
+                raise HTTPException(409, 'Edit the finish line in the saved calibration.')
+            atomic_json(artifact(username, video_id, 'timing.json'), body.model_dump())
+        return body
+
     @app.put('/api/videos/{video_id}/calibration')
     def save_calibration(video_id: str, body: Calibration, username=Depends(user)):
         meta = video_metadata(video(username, video_id))
-        if max(body.reference, body.finish_reference) >= meta['frames']:
+        body.validate_line(meta)
+        if body.reference >= meta['frames']:
             raise HTTPException(422, 'The calibration frame is outside the video range.')
-        if len(body.finish) not in (0, 2):
-            raise HTTPException(422, 'A finish line needs two endpoints.')
-        if any(not (0 <= x < meta['width'] and 0 <= y < meta['height']) for x,y in body.points + body.finish):
+        if any(not (0 <= x < meta['width'] and 0 <= y < meta['height']) for x,y in body.points):
             raise HTTPException(422, 'Points must be inside the video.')
-        if len(body.finish) == 2 and math.dist(*body.finish) < 2:
-            raise HTTPException(422, 'Finish line endpoints must be distinct.')
         try:
             matrix_for(body)
             if body.tile_points is not None:
@@ -741,7 +771,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         raw = json.loads(path.read_text(encoding='utf-8'))
         cal = calibration(username, video_id)
         if not cal:
-            return analyse(raw, None)
+            return analyse(raw, None, timing=timing_line(username, video_id))
         with projection_lock:
             try:
                 plane = TrackPlane(video(username, video_id), path.parent, cal, matrix_for(cal),

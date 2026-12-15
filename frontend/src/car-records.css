@@ -1,0 +1,150 @@
+.car-records {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.desk + .car-records {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  margin-block: 18px;
+}
+.cr-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+.inspector .cr-grid {
+  max-height: 480px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.cr-title,
+.cr-head,
+.cr-row,
+.cr-summary,
+.cr-foot,
+.car-records button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cr-title {
+  margin-bottom: 10px;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.cr-title strong {
+  margin-right: auto;
+}
+.cr-title button,
+.cr-foot button {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.cr-foot {
+  flex-wrap: wrap;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cr-foot button {
+  margin-right: auto;
+}
+.car-records button {
+  border-radius: 5px;
+  min-height: 26px;
+}
+.car-records button:hover {
+  background: #ffffff10;
+}
+.car-records button:focus-visible {
+  outline-offset: -2px;
+}
+.cr-car {
+  min-width: 0;
+  padding: 10px;
+  background: #101419;
+  border-radius: 10px;
+  border: 1px solid #303741;
+}
+.cr-car[data-focus="true"] {
+  border-color: color-mix(in srgb, var(--car) 60%, #101419);
+}
+.cr-driver {
+  flex: 1;
+}
+.cr-driver b {
+  font: 700 12px var(--mono);
+  padding: 2px 5px;
+  color: #0b1015;
+  background: var(--car);
+  border-radius: 4px;
+}
+.cr-driver strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cr-download,
+.cr-row button:last-child {
+  flex: none;
+  padding-inline: 6px;
+  color: #c1cbd6;
+  font-size: 12px;
+}
+.cr-summary {
+  gap: 12px;
+  margin: 4px 0 8px;
+}
+.cr-summary svg[role="img"] {
+  width: 36%;
+  height: 60px;
+  background: #191f26;
+  border-radius: 6px;
+  stroke-linejoin: round;
+}
+.cr-summary small {
+  color: #b6c2cf;
+  font-size: 12px;
+}
+.cr-fast {
+  color: var(--car);
+  font-size: 12px;
+  font-weight: 650;
+}
+.cr-laps {
+  max-height: 162px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.cr-row {
+  border-top: 1px solid var(--line);
+  gap: 2px;
+}
+.cr-row button:first-child {
+  flex: 1;
+  font: 13px var(--mono);
+  color: #bdc6d2;
+  padding: 7px 3px;
+}
+.cr-row strong {
+  color: var(--text);
+  padding-left: 5px;
+}
+.cr-row small {
+  color: var(--amber);
+  margin-left: auto;
+  font:
+    11px "Segoe UI",
+    sans-serif;
+}
+.cr-row[data-current="true"] button:first-child {
+  color: var(--car);
+  background: color-mix(in srgb, var(--car) 9%, transparent);
+}
+.cr-row button[aria-pressed="true"] strong {
+  color: var(--car);
+}

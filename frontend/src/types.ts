@@ -52,6 +52,7 @@ export type Cal = {
   finish: Point[];
 };
 export type Video = {
+  timing?: Pick<Cal, "finish" | "finish_reference"> | null;
   grid?: Point | null;
   lens?: { rms: number; views: number; K: number[][]; D: number[] } | null;
   id: string;
@@ -117,6 +118,7 @@ export type ResultCar = Car & {
   };
 };
 export type Result = {
+  timing?: Pick<Cal, "finish" | "finish_reference"> | null;
   bird?: BirdProjection;
   bird_error?: string;
   engine?: string;

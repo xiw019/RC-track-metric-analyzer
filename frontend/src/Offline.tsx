@@ -7,7 +7,8 @@ import {
   Film,
   ScanSearch,
 } from "lucide-react";
-import type { Video, Result } from "./types";
+import type { Video, Result, Lap } from "./types";
+import CarRecords from "./CarRecords";
 import RacePlayer, { carColor } from "./RacePlayer";
 import RaceCharts from "./RaceCharts";
 import BirdView from "./BirdView";
@@ -59,9 +60,32 @@ function Review() {
     [playing, setPlaying] = useState(false),
     [active, setActive] = useState(result.cars[0].id);
   const car = result.cars.find((c) => c.id === active) ?? result.cars[0];
+  const [lap, setLap] = useState<Lap>();
+  function focusCar(id: number) {
+    if (id === active) return;
+    setLap(undefined);
+    setActive(id);
+  }
+  function selectLap(next?: Lap) {
+    setLap(next);
+    if (next) setFrame(next.start_frame);
+    setPlaying(!!next);
+  }
+  const records = (
+    <CarRecords
+      video={video}
+      result={result}
+      frame={frame}
+      focus={car}
+      selected={lap}
+      onCar={focusCar}
+      onLap={selectLap}
+    />
+  );
   const sample = car.samples[frame - result.start_frame];
   const candidate = car.samples.find((s) => s.recovery);
   function seek(n: number) {
+    if (lap && (n < lap.start_frame || n > lap.end_frame)) setLap(undefined);
     setPlaying(false);
     setFrame(Math.max(0, Math.min(n, video.frames - 1)));
   }
@@ -114,6 +138,9 @@ function Review() {
           <RacePlayer
             {...{ video, frame, setFrame, playing, setPlaying, seek, result }}
             focus={car}
+            onCar={focusCar}
+            lap={lap}
+            onExitLap={() => selectLap()}
             mode="review"
             previewUrl={media}
             cars={result.cars}
@@ -131,7 +158,7 @@ function Review() {
             disabled={false}
           />
           {overhead && (
-            <BirdView view={overhead} {...{ car, frame, fps, seek }} />
+            <BirdView view={overhead} {...{ car, frame, fps, seek, lap }} />
           )}
           <aside className="pane inspector">
             <div className="line">
@@ -143,7 +170,7 @@ function Review() {
                 <select
                   aria-label="Select car for telemetry"
                   value={active}
-                  onChange={(e) => setActive(+e.target.value)}
+                  onChange={(e) => focusCar(+e.target.value)}
                 >
                   {result.cars.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -154,32 +181,44 @@ function Review() {
                 <ChevronDown size={14} />
               </div>
             </div>
-            <div className="readout">
-              <p>Current speed</p>
-              <div className="speed">
-                <strong>
-                  {sample?.observed ? (sample.speed?.toFixed(1) ?? "—") : "—"}
-                </strong>
-                <em>km/h</em>
-              </div>
-            </div>
-            {overhead && (
-              <GMeter samples={car.samples} frame={frame} fps={fps} />
+            {!result.calibration ? (
+              records
+            ) : (
+              <>
+                <div className="readout">
+                  <p>Current speed</p>
+                  <div className="speed">
+                    <strong>
+                      {sample?.observed
+                        ? (sample.speed?.toFixed(1) ?? "—")
+                        : "—"}
+                    </strong>
+                    <em>km/h</em>
+                  </div>
+                </div>
+                {overhead && (
+                  <GMeter samples={car.samples} frame={frame} fps={fps} />
+                )}
+                <div className="metrics">
+                  {entry(
+                    "Distance",
+                    metrics.measured_distance?.toFixed(2) ?? "—",
+                    "m",
+                  )}
+                  {entry(
+                    "Avg. speed",
+                    metrics.average_speed?.toFixed(1) ?? "—",
+                    "km/h",
+                  )}
+                  {entry(
+                    "Top speed",
+                    metrics.top_speed?.toFixed(1) ?? "—",
+                    "km/h",
+                  )}
+                  {entry("Full laps", String(car.laps.length), "")}
+                </div>
+              </>
             )}
-            <div className="metrics">
-              {entry(
-                "Distance",
-                metrics.measured_distance?.toFixed(2) ?? "—",
-                "m",
-              )}
-              {entry(
-                "Avg. speed",
-                metrics.average_speed?.toFixed(1) ?? "—",
-                "km/h",
-              )}
-              {entry("Top speed", metrics.top_speed?.toFixed(1) ?? "—", "km/h")}
-              {entry("Full laps", String(car.laps.length), "")}
-            </div>
             <div className="quality">
               <div className="line">
                 <b>Tracking coverage</b>
@@ -202,7 +241,8 @@ function Review() {
             </div>
           </aside>
         </div>
-        <RaceCharts {...{ car, frame, fps, seek }} />
+        {result.calibration && records}
+        <RaceCharts {...{ car, frame, fps, seek, lap }} onLap={selectLap} />
         <footer className="foot">
           <span>{video.camera?.lens ?? "RC Track Studio"}</span>
           <span>Read-only replay · No connection required</span>

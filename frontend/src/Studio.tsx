@@ -60,6 +60,7 @@ import GridInspector from "./GridInspector";
 import MonitorPanel from "./MonitorPanel";
 import CarNameDialog from "./CarNameDialog";
 import LapTiming from "./LapTiming";
+import CarRecords from "./CarRecords";
 import type { Lap } from "./types";
 import "./pit.css";
 
@@ -68,6 +69,8 @@ type Suggestion = { bbox: Car["bbox"]; score: number; x: number; y: number };
 type SearchResult = { candidates: Suggestion[]; device: "cpu" | "cuda"; fallback: boolean };
 type Session = { video: Video; result: Result | null; job?: Job };
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
+const recordingCal = (video: Video): Cal =>
+  video.calibration ?? { ...emptyCal, ...video.timing };
 const cleanName = (name: string) => name.replace(/^[a-f0-9]{8}_/, "");
 const mb = (size: number) => (size / 1048576).toFixed(1) + " MB";
 const savedBoxes = (result: Result) =>
@@ -141,11 +144,11 @@ const helpSteps = [
   ],
   [
     "Time and replay a lap",
-    "Draw the finish line across one lane in Calibrate. Select a lap or the fastest time to replay it. Estimated means the car crossed the line during a gap. Timing assumes constant speed between the last and next observed positions. Gaps stay blank in telemetry.",
+    "Under Calibrate, draw a finish line across one lane. A fixed camera can time laps without a scale. Select a time in Car records to replay that lap or download the car's path as CSV. An estimated crossing assumes constant speed through a gap.",
   ],
   [
     "Choose overlays and telemetry",
-    "Use Overlays in Camera to choose the on-screen instruments. Switch the graph between speed, acceleration, G forces and turn rate, then click it to seek.",
+    "When you track several cars, select a camera card to switch cars at the current frame. A gap hides the closeup until tracking resumes. Choose Car cameras in Overlays to hide or show the row. Click a telemetry graph to seek.",
   ],
   [
     "Read the G meter",
@@ -627,7 +630,7 @@ function Workspace({
   const ranged = start > 0 || end < v.frames - 1;
   const awayFromStart = frame !== start && (ranged || cars.length > 0);
   const resume = correcting && cars.length === 1 && end === savedEnd && start > (result?.start_frame ?? 0);
-  const [saved, setSaved] = useState(v.calibration || emptyCal),
+  const [saved, setSaved] = useState(() => recordingCal(v)),
     [cal, setCal] = useState(saved);
   const [search, setSearch] = useState<(SearchResult & { frame: number }) | null>(null);
   const [finding, setFinding] = useState(false);
@@ -648,6 +651,11 @@ function Workspace({
   const focus = result?.cars.find((c) => c.id === active) ?? result?.cars[0];
   const [lap, setLap] = useState<Lap | undefined>(undefined);
   const selectedLap = mode === "review" && lap && focus?.laps.includes(lap) ? lap : undefined;
+  function focusCar(id: number) {
+    if (id === focus?.id) return;
+    setLap(undefined);
+    setActive(id);
+  }
   const selectLap = useCallback((next?: Lap) => {
     setLap(next);
     if (next) {
@@ -981,7 +989,21 @@ function Workspace({
     switchMode(result ? "review" : "select");
     setNotice("Calibration saved.");
   };
-  const save = () => task(() => applyCalibration(cal));
+  const lineOnly = mode === "finish" && !saved.points.length && !cal.points.length;
+  const save = () => task(async () => {
+    if (!lineOnly) return applyCalibration(cal);
+    const { finish, finish_reference } = cal;
+    const timing = await api<NonNullable<Video["timing"]>>(base + "/timing", {
+      method: "PUT",
+      body: JSON.stringify({ finish, finish_reference }),
+    });
+    const value = { ...saved, ...timing };
+    setSaved(value);
+    setCal(value);
+    if (result) setResult(await api<Result>(base + "/results"));
+    switchMode(result ? "review" : "select");
+    setNotice(finish.length ? "Finish line saved." : "Finish line cleared.");
+  });
   const inspect = (candidate: Cal) =>
     task(async () => {
       setInspection(
@@ -1019,7 +1041,7 @@ function Workspace({
     const fresh = await api<Video>(base);
     setVideo(fresh);
     setSearch(null);
-    setSaved(fresh.calibration ?? emptyCal);
+    setSaved(recordingCal(fresh));
     setCal(old => ({ ...old, drive_mask: null }));
     if (result) setResult(await api<Result>(base + "/results"));
   };
@@ -1032,6 +1054,13 @@ function Workspace({
       : ["Top left", "Top right", "Bottom right", "Bottom left"];
   const full = cal[k].length === calNames.length;
   const updated = JSON.stringify(cal) !== JSON.stringify(saved);
+  const records = mode === "review" && focus && result && (
+    <CarRecords
+      result={result} video={v} frame={frame} focus={focus} selected={selectedLap}
+      onCar={focusCar} onLap={selectLap}
+      onFinish={locked ? undefined : () => switchMode("finish")}
+    />
+  );
   return (
     <>
       {renaming && nameTarget && (
@@ -1193,6 +1222,7 @@ function Workspace({
           suggestions={suggestions.map(s => s.bbox)}
           range={mode === "select" ? { start, end, change: changeRange } : undefined}
           lap={selectedLap}
+          onCar={focusCar}
           onExitLap={() => selectLap()}
           {...{
             frame,
@@ -1238,9 +1268,9 @@ function Workspace({
             fps={v.fps}
             car={focus}
             result={result}
-            onCar={(id) => { setLap(undefined); setActive(id); }}
+            onCar={focusCar}
             rename={openName}
-            calibrate={() => switchMode("scale")}
+            records={records}
             recover={() => startJob("recover")}
             retry={() => checking ? setNotice("Wait for the hardware check to finish.") : startJob("retry")}
             reselect={reselect}
@@ -1441,7 +1471,7 @@ function Workspace({
                 Calibrate
               </h2>
               <small>
-                {updated ? "Unsaved" : calibrated ? "Saved" : "Not set"}
+                {updated ? "Unsaved" : calibrated || saved.finish.length ? "Saved" : "Not set"}
               </small>
             </div>
             <div className="segments">
@@ -1484,7 +1514,7 @@ function Workspace({
                   : tiles
                     ? "Mark the four corners of a large rectangle of tiles on one frame. Enter its column and row counts."
                     : "Mark the corners of a rectangle on the track and enter its actual dimensions."
-                : "Mark both ends of the finish line. Two consecutive crossings in the same direction count as a lap."}
+                : "Mark a line across one lane. Two passes in the same direction define a lap. With a fixed camera you can save this line without setting a scale."}
             </p>
             <div className="steps">
               {calNames.map((name, i) => (
@@ -1595,7 +1625,7 @@ function Workspace({
                   className="text-btn"
                   onClick={() => switchMode("scale")}
                 >
-                  Set the scale first <ArrowRight size={14} />
+                  {lineOnly ? "Add a scale for speed" : "Complete the scale"} <ArrowRight size={14} />
                 </button>
               )
             )}
@@ -1692,7 +1722,7 @@ function Workspace({
                 className="cta fill"
                 disabled={
                   !updated ||
-                  cal.points.length !== 4 ||
+                  (!lineOnly && cal.points.length !== 4) ||
                   cal.finish.length === 1 ||
                   cal.width <= 0 ||
                   cal.height <= 0
@@ -1700,12 +1730,13 @@ function Workspace({
                 onClick={save}
               >
                 <Check size={18} />
-                Save calibration
+                {lineOnly ? "Save finish line" : "Save calibration"}
               </button>
             </div>
           </fieldset>
         )}
       </div>
+      {result?.calibration && records}
       {mode === "review" && focus && (
         <RaceCharts
           lap={selectedLap}

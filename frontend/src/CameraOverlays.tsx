@@ -2,11 +2,15 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, Layers, RotateCcw, X } from "lucide-react";
 import type { BirdProjection, Lap, ResultCar, Sample } from "./types";
 import GMeter from "./GMeter";
+import { fastest, lapAt, lapElapsed } from "./records";
 import "./camera-overlays.css";
 
 const defaults = {
   path: true,
   boxes: true,
+  cameras: true,
+  trails: false,
+  gate: true,
   frame: true,
   map: false,
   speed: true,
@@ -48,6 +52,8 @@ type ChooserProps = {
   layers: LayersState;
   change: (next: LayersState) => void;
   calibrated: boolean;
+  multi: boolean;
+  hasGate: boolean;
   overhead: boolean;
   timed: boolean;
 };
@@ -55,6 +61,8 @@ export function OverlayChooser({
   layers,
   change,
   calibrated,
+  multi,
+  hasGate,
   overhead,
   timed,
 }: ChooserProps) {
@@ -136,6 +144,9 @@ export function OverlayChooser({
               <legend>Tracking</legend>
               {toggle("path", "Car path")}
               {toggle("boxes", "Tracking boxes")}
+              {multi && toggle("cameras", "Car cameras")}
+              {multi && toggle("trails", "All car trails")}
+              {hasGate && toggle("gate", "Finish line")}
               {toggle("frame", "Frame number")}
               {toggle("map", "Mini map", overhead)}
             </fieldset>
@@ -175,13 +186,6 @@ export function OverlayChooser({
       )}
     </div>
   );
-}
-
-export function lapElapsed(lap: Lap, frame: number, fps: number) {
-  if (frame <= lap.start_frame) return 0;
-  if (frame >= lap.end_frame) return lap.lap_time;
-  const start = lap.start_time ?? lap.start_frame / fps;
-  return Math.min(lap.lap_time, Math.max(0, frame / fps - start));
 }
 
 function MiniMap({
@@ -271,20 +275,8 @@ export function CameraHud({
   lap,
   layers,
 }: HudProps) {
-  const best = useMemo(
-    () =>
-      car.laps.reduce<Lap | undefined>(
-        (prev, l) => (!prev || l.lap_time < prev.lap_time ? l : prev),
-        undefined,
-      ),
-    [car.laps],
-  );
-  // At a shared gate frame, the full replay starts the next lap. Lap-only
-  // playback holds the selected lap's final, interpolated time instead.
-  const current =
-    lap ??
-    car.laps.find((l) => frame >= l.start_frame && frame < l.end_frame) ??
-    car.laps.find((l) => frame === l.end_frame);
+  const best = useMemo(() => fastest(car), [car]);
+  const current = lapAt(car, frame, lap);
   const speed = sample?.observed ? sample.speed : null;
   const accel = sample?.observed ? sample.accel : null;
   const timingNote = (l: Lap) =>

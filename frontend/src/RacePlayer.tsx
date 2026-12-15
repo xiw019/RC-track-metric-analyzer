@@ -26,10 +26,12 @@ import type {
   Video,
 } from "./types";
 import "./race-player.css";
+import CarCamera from "./CarCamera";
+import { cameraTags, type Tag } from "./tracking";
+import { lapElapsed } from "./records";
 import AnalysisRange, { stamp, type RangeEditor } from "./AnalysisRange";
 import {
   CameraHud,
-  lapElapsed,
   OverlayChooser,
   useCameraOverlays,
 } from "./CameraOverlays";
@@ -46,6 +48,7 @@ type Props = {
   mode: Mode;
   result: Result | null;
   focus?: ResultCar;
+  onCar: (id: number) => void;
   lap?: Lap;
   onExitLap?: () => void;
   cars: Car[];
@@ -69,7 +72,7 @@ const shades = [
 const clamp = (n: number, low: number, high: number) =>
   Math.max(low, Math.min(high, n));
 const pad = (n: number, size = 2) => String(n).padStart(size, "0");
-function traces(samples: Sample[]) {
+export function traces(samples: Sample[]) {
   const segments: string[] = [],
     dots: string[] = [],
     holes: { start: number; end: number }[] = [];
@@ -113,6 +116,7 @@ function boxBetween(a: Point, b: Point): Car["bbox"] {
 }
 function Box({
   box,
+  tag,
   color,
   name,
   unit,
@@ -121,6 +125,7 @@ function Box({
   highlight = true,
 }: {
   box: number[];
+  tag?: Tag;
   color: string;
   name: string;
   unit: number;
@@ -142,17 +147,23 @@ function Box({
     label += char;
     size += advance;
   }
-  const labelWidth = Math.min(width, (size + 14) * unit);
-  const lx = clamp(x, 0, width - labelWidth),
-    ly = y > 27 * unit ? y - 25 * unit : y + h + 4 * unit;
+  const labelWidth = tag ? 24 * unit : Math.min(width, (size + 14) * unit);
+  const lx = tag ? tag.x - labelWidth / 2 : clamp(x, 0, width - labelWidth),
+    ly = tag ? tag.y - 10 * unit : y > 27 * unit ? y - 25 * unit : y + h + 4 * unit;
+  const corner = Math.min(6 * unit, w / 2, h / 2);
+  const corners = tag
+    ? [corner, w - 2 * corner, 2 * corner, h - 2 * corner,
+        2 * corner, w - 2 * corner, 2 * corner, h - 2 * corner, corner].join(" ")
+    : undefined;
   return (
-    <g opacity={highlight ? 1 : 0.78}>
+    <g opacity={highlight || tag ? 1 : 0.78}>
       <rect
         x={x}
         y={y}
         width={w}
         height={h}
-        rx={2 * unit}
+        rx={tag ? 0 : 2 * unit}
+        strokeDasharray={corners}
         fill="none"
         stroke="#090e10"
         strokeOpacity=".8"
@@ -163,12 +174,18 @@ function Box({
         y={y}
         width={w}
         height={h}
-        rx={2 * unit}
+        rx={tag ? 0 : 2 * unit}
         fill="none"
         stroke={color}
         strokeWidth={2 * unit}
-        strokeDasharray={dashed ? [4 * unit, 3 * unit].join(" ") : undefined}
+        strokeDasharray={dashed ? [4 * unit, 3 * unit].join(" ") : corners}
       />
+      {tag && (
+        <line
+          x1={tag.fromX} y1={tag.fromY} x2={tag.x} y2={tag.y}
+          stroke={color} strokeWidth={1.5 * unit}
+        />
+      )}
       <rect
         x={lx}
         y={ly}
@@ -176,6 +193,8 @@ function Box({
         height={20 * unit}
         rx={4 * unit}
         fill={color}
+        stroke={tag ? "#10151d" : undefined}
+        strokeWidth={unit}
       />
       <text
         x={lx + labelWidth / 2}
@@ -211,6 +230,7 @@ export default function RacePlayer({
   mode,
   result,
   focus,
+  onCar,
   lap,
   onExitLap,
   cars,
@@ -281,16 +301,30 @@ export default function RacePlayer({
   const unit = v.width / displayWidth / scale;
   const pan = (value: number, size: number) =>
     clamp(50 - ((scale * value) / size) * 100, 100 - 100 * scale, 0);
+  const panX = center && scale > 1 ? pan(center.x, v.width) : 0;
+  const panY = center && scale > 1 ? pan(center.y, v.height) : 0;
   const transform =
     center && scale > 1
       ? "translate(" +
-        pan(center.x, v.width) +
+        panX +
         "%," +
-        pan(center.y, v.height) +
+        panY +
         "%) scale(" +
         scale +
         ")"
       : "none";
+  const cameras = review && layers.cameras && result && result.cars.length > 1;
+  const timed = !!result?.cars.some((car) => car.laps.length > 0);
+  const gate = result?.timing?.finish ??
+    (!result?.bird || result.bird.fixed ? result?.calibration?.finish : undefined);
+  const tags = cameras && layers.boxes
+    ? cameraTags(result.cars, frame, unit, {
+        left: (-panX * v.width) / (100 * scale),
+        top: (-panY * v.height) / (100 * scale),
+        right: ((100 - panX) * v.width) / (100 * scale),
+        bottom: ((100 - panY) * v.height) / (100 * scale),
+      })
+    : undefined;
   const preview = ready && !fallback,
     canPlay = preview || (fallback && !previewUrl && failed !== frame);
   const draft =
@@ -616,8 +650,10 @@ export default function RacePlayer({
               layers={layers}
               change={changeLayers}
               calibrated={!!result?.calibration}
+              multi={(result?.cars.length ?? 0) > 1}
+              hasGate={gate?.length === 2}
               overhead={!!result?.bird}
-              timed={focus.laps.length > 0}
+              timed={timed}
             />
             <button
               type="button"
@@ -630,6 +666,27 @@ export default function RacePlayer({
               <span>Follow</span>
             </button>
           </div>
+        </div>
+      )}
+      {cameras && (
+        <div className="car-cameras" role="group" aria-label="Car cameras">
+          {result.cars.map((car) => (
+            <CarCamera
+              key={car.id}
+              car={car}
+              color={carColor(car.id)}
+              selected={car.id === focus?.id}
+              onCar={onCar}
+              video={v}
+              frame={frame}
+              playing={playing}
+              source={preview ? el : loaded === frame && failed !== frame ? still : null}
+              showSpeed={layers.speed && !!result.calibration}
+              showClock={layers.clock && timed}
+              showBest={layers.best}
+              lap={car.id === focus?.id ? clip : undefined}
+            />
+          ))}
         </div>
       )}
       <div className="rp-screen">
@@ -716,6 +773,17 @@ export default function RacePlayer({
                 if (review || playing) play();
               }}
             >
+              {review && layers.gate && gate?.length === 2 && (
+                <g aria-label="Finish line">
+                  {[false, true].map((dash) => (
+                    <line key={String(dash)}
+                      x1={gate[0][0]} y1={gate[0][1]} x2={gate[1][0]} y2={gate[1][1]}
+                      stroke={dash ? "white" : "#11151a"} strokeOpacity={0.85}
+                      strokeWidth={2.5 * unit} strokeDasharray={dash ? 5 * unit : undefined}
+                    />
+                  ))}
+                </g>
+              )}
               {review && layers.path && (
                 <>
                   <path
@@ -744,6 +812,14 @@ export default function RacePlayer({
                   )}
                 </>
               )}
+              {review && layers.trails && result && result.cars.length > 1 &&
+                result.cars.map((car) => {
+                  const from = Math.max(first, frame - Math.round(v.fps * 1.2));
+                  const tail = car.samples.slice(from - result.start_frame, frame - result.start_frame + 1);
+                  return <path key={car.id} className="rp-trail" d={traces(tail).d}
+                    stroke={carColor(car.id)} strokeWidth={2.4 * unit}
+                    fill="none" strokeLinejoin="round" strokeLinecap="round" />;
+                })}
               {review &&
                 layers.boxes &&
                 result?.cars.map((car) => {
@@ -753,13 +829,15 @@ export default function RacePlayer({
                   const hit = row.observed ? undefined : row.recovery,
                     highlighted = car.id === focus?.id;
                   const shade = carColor(car.id);
-                  const suffix = result.cars.length > 1 ? " · " + car.name : "";
+                  const label = cameras ? pad(car.id) : car.name;
+                  const suffix = result.cars.length > 1 ? " · " + label : "";
                   return (
                     <Box
                       key={car.id}
                       unit={unit}
                       width={v.width}
                       box={hit?.bbox ?? row.bbox}
+                      tag={tags?.get(car.id)}
                       dashed={!row.observed}
                       highlight={highlighted}
                       color={
@@ -767,7 +845,7 @@ export default function RacePlayer({
                       }
                       name={
                         row.observed
-                          ? car.name
+                          ? label
                           : hit
                             ? "RF " + (hit.score * 100).toFixed(0) + "%" + suffix
                             : "PRED" + suffix

@@ -80,6 +80,16 @@ Record identity changes separately from missing frames. A box can stay visible t
 
 ### Name cars and review identity
 
+**Car cameras in the development build.** Open **Replay** after tracking two to six cars. Each card shows the car at the current frame. Match its number and color to the marker on the track. Select a card to switch Telemetry and Follow without moving the playhead. Switching cars during a lap returns to the full analyzed interval.
+
+A **Gap** clears the image until tracking resumes. Calibrated recordings can also show speed. To hide the row and restore names on the track, turn off **Car cameras** in **Overlays**. Previously saved runs work without another analysis.
+
+**Car records in the development build.** For a fixed camera, choose **Calibrate → Finish line** and mark both ends of a line across one lane. **Save finish line** times each car independently without requiring a distance scale. Use a clear section where the cars stay visible. For a moving camera, calibrate the track first.
+
+Select any lap time or a personal best in **Car records** to play that interval. **All car trails** in **Overlays** shows the most recent 1.2 seconds of each path. Breaks in a path mark missing observations or a manual reset. An estimated time means a crossing fell inside a gap.
+
+**Laps CSV** lists the completed laps for all cars. **Path** saves the entire trajectory for one car. The download icon beside a time exports that lap with its closing frame. In the full trajectory, a shared crossing belongs to the next lap. Unconfirmed coordinates stay blank. Pixel positions use the original video frame. Speed and distance require a scale.
+
 Select a car in **Track** and choose **Rename car**. You can use a driver name, a number or a nickname of up to 40 characters. In **Replay**, click the pencil beside the vehicle selector to rename a saved car without running the analysis again. Names appear on the video, in Telemetry and in both JSON and CSV exports. Each car keeps its original numeric ID and color.
 
 When you select several cars, Studio learns to tell them apart from their colors and the layout of their markings. A kernel ridge classifier starts with your selections and learns from clear, isolated views as it tracks. Each car keeps up to eight examples in memory for that run. After a long gap, a distant match needs distinctive paint, a plausible size and consistent movement across consecutive frames.

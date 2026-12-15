@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -15,10 +15,10 @@ import {
   ScanSearch,
   TableProperties,
   Timer,
-  Ruler,
 } from "lucide-react";
 import type { Result, ResultCar, Sample } from "./types";
 import { carColor } from "./RacePlayer";
+import { trackingStatus } from "./tracking";
 import GMeter from "./GMeter";
 
 interface Props {
@@ -31,7 +31,7 @@ interface Props {
   rename: () => void;
   rf: boolean;
   locked: boolean;
-  calibrate: () => void;
+  records: ReactNode;
   recover: () => void;
   retry: () => void;
   reselect: () => void;
@@ -39,25 +39,6 @@ interface Props {
 }
 const number = (n?: number | null, digits = 1) =>
   n == null ? "—" : n.toFixed(digits);
-function status(s?: Sample) {
-  if (!s) return "Out of range";
-  if (s.state === "corrected") return "Corrected";
-  if (s.reidentified) return "ReID match";
-  if (s.state === "rf-confirmed") return "RF confirmed";
-  if (s.state === "bidirectional") return "Bidirectional";
-  if (s.state === "lost" && !s.recovery) return "Lost";
-  if (!s.observed)
-    return s.recovery
-      ? "RF candidate"
-      : s.state === "candidate"
-        ? "Candidate"
-        : "Predicted";
-  return s.state === "initialized"
-    ? "Start"
-    : s.state === "reacquired"
-      ? "Reacquired"
-      : "Observed";
-}
 function summarize(samples: Sample[]) {
   const gaps: { from: number; to: number }[] = [];
   const matches: number[] = [];
@@ -107,7 +88,7 @@ export default function MonitorPanel({
   rename,
   locked,
   rf,
-  calibrate,
+  records,
   recover,
   retry,
   reselect,
@@ -189,8 +170,14 @@ export default function MonitorPanel({
             </select>
             <ChevronDown size={14} />
           </div>
-          <button type="button" className="icon-btn" title="Rename car"
-            aria-label="Rename car" onClick={rename} disabled={locked}>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Rename car"
+            aria-label="Rename car"
+            onClick={rename}
+            disabled={locked}
+          >
             <Pencil size={15} />
           </button>
         </div>
@@ -209,7 +196,11 @@ export default function MonitorPanel({
           {xy("Ground · m", s?.world?.[0], s?.world?.[1], 2)}
           {s?.recovery && (
             <div className="candidate">
-              {xy(s.state === "rf-confirmed" ? "RF match · px" : "Candidate · px", s.recovery.x, s.recovery.y)}
+              {xy(
+                s.state === "rf-confirmed" ? "RF match · px" : "Candidate · px",
+                s.recovery.x,
+                s.recovery.y,
+              )}
             </div>
           )}
           <div className="frame-table">
@@ -227,7 +218,7 @@ export default function MonitorPanel({
                 onClick={() => seek(row.frame)}
               >
                 <span>{row.frame}</span>
-                <span>{status(row)}</span>
+                <span>{trackingStatus(row)}</span>
                 <span>
                   {row.recovery ? number(row.recovery.score * 100) + "%" : "—"}
                 </span>
@@ -236,6 +227,17 @@ export default function MonitorPanel({
             ))}
           </div>
         </div>
+      ) : !result.calibration ? (
+        <>
+          <div className="line">
+            <span className={"observed" + (!s?.observed ? " pending" : "")}>
+              <i />
+              {trackingStatus(s)}
+            </span>
+            <small>F{frame}</small>
+          </div>
+          {records}
+        </>
       ) : (
         <>
           <div className="readout">
@@ -243,65 +245,50 @@ export default function MonitorPanel({
               <span>Current speed</span>
               <span className={"observed" + (!s?.observed ? " pending" : "")}>
                 <i />
-                {status(s)}
+                {trackingStatus(s)}
               </span>
             </div>
             <div className="speed">
               <strong>{number(speed)}</strong>
               <em>km/h</em>
-              {result.calibration && (
-                <span
-                  className="tangent"
-                  data-phase={s?.phase}
-                  title="Tangential acceleration estimated from consecutive track positions"
-                >
-                  {s?.phase === "accel"
-                    ? "Accelerating"
-                    : s?.phase === "decel"
-                      ? "Slowing"
-                      : s?.phase === "steady"
-                        ? "Steady"
-                        : "No trend"}
-                  <b>
-                    {s?.accel != null && s.accel > 0 ? "+" : ""}
-                    {number(s?.accel)} m/s²
-                  </b>
-                </span>
-              )}
-            </div>
-            {result.calibration ? (
-              <>
-                <div aria-hidden="true" className="tach">
-                  {Array.from({ length: 44 }, (_, i) => (
-                    <i
-                      key={i}
-                      className={i < Math.round(44 * fraction) ? "lit" : ""}
-                    />
-                  ))}
-                </div>
-                {max > 0 ? (
-                  <div className="ticks">
-                    {[0, 0.25, 0.5, 0.75, 1].map((v) => (
-                      <span key={v}>{+(max * v).toFixed(2)}</span>
-                    ))}
-                  </div>
-                ) : (
-                  <p>
-                    {stats.top_speed == null
-                      ? "No speed data yet."
-                      : "No movement detected."}
-                  </p>
-                )}
-              </>
-            ) : (
-              <button
-                className="set-scale"
-                disabled={locked}
-                onClick={calibrate}
+              <span
+                className="tangent"
+                data-phase={s?.phase}
+                title="Tangential acceleration estimated from consecutive track positions"
               >
-                <Ruler size={15} />
-                Calibrate to see speed <ArrowRight size={14} />
-              </button>
+                {s?.phase === "accel"
+                  ? "Accelerating"
+                  : s?.phase === "decel"
+                    ? "Slowing"
+                    : s?.phase === "steady"
+                      ? "Steady"
+                      : "No trend"}
+                <b>
+                  {s?.accel != null && s.accel > 0 ? "+" : ""}
+                  {number(s?.accel)} m/s²
+                </b>
+              </span>
+            </div>
+            <div aria-hidden="true" className="tach">
+              {Array.from({ length: 44 }, (_, i) => (
+                <i
+                  key={i}
+                  className={i < Math.round(44 * fraction) ? "lit" : ""}
+                />
+              ))}
+            </div>
+            {max > 0 ? (
+              <div className="ticks">
+                {[0, 0.25, 0.5, 0.75, 1].map((v) => (
+                  <span key={v}>{+(max * v).toFixed(2)}</span>
+                ))}
+              </div>
+            ) : (
+              <p>
+                {stats.top_speed == null
+                  ? "No speed data yet."
+                  : "No movement detected."}
+              </p>
             )}
           </div>
           {result.bird && <GMeter samples={samples} frame={frame} fps={fps} />}
@@ -354,10 +341,15 @@ export default function MonitorPanel({
         </div>
         {matches.length > 0 && (
           <div className="line">
-            <span>{matches.length} ReID {matches.length === 1 ? "match" : "matches"}</span>
-            <button className="gap-jump" aria-label="Review ReID match"
+            <span>
+              {matches.length} ReID {matches.length === 1 ? "match" : "matches"}
+            </span>
+            <button
+              className="gap-jump"
+              aria-label="Review ReID match"
               title="Jump to the next frame where this car was identified after a gap"
-              onClick={() => seek(nextMatch)}>
+              onClick={() => seek(nextMatch)}
+            >
               Review F{nextMatch} <ArrowRight size={13} />
             </button>
           </div>
