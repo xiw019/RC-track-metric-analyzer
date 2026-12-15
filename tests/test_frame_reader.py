@@ -6,7 +6,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from src.core.frame_reader import median_background, tracking_frames
+from src.core.frame_reader import median_background, read_frames, tracking_frames
 
 
 class BackgroundTests(unittest.TestCase):
@@ -42,6 +42,24 @@ class FrameReaderTests(unittest.TestCase):
             return True, dst
         self.cap.read.side_effect = read
 
+    def test_background_sampling_skips_near_frames_and_seeks_over_long_gaps(self):
+        images = read_frames(self.path, [0, 3, 400])
+        self.assertEqual([image[0, 0, 0] for image in images], [1, 2, 3])
+        self.assertEqual(self.cap.grab.call_count, 2)
+        self.cap.set.assert_called_once_with(cv2.CAP_PROP_POS_FRAMES, 400)
+        self.cap.release.assert_called_once()
+
+    def test_cancel_during_background_sampling_stops_between_grabs(self):
+        def stop():
+            self.cancel.set()
+            return True
+
+        self.cap.grab.side_effect = stop
+        images = read_frames(self.path, [0, 200], self.cancel)
+        self.assertEqual(len(images), 1)
+        self.cap.grab.assert_called_once()
+        self.cap.release.assert_called_once()
+
     def test_prefetch_alternates_buffers_and_stops_at_last_frame(self):
         slots = []
         with tracking_frames(self.path, 11, 18, self.cancel, prefetch=True) as frames:
@@ -54,6 +72,27 @@ class FrameReaderTests(unittest.TestCase):
         self.assertEqual(slots, slots[:2] * 4)
         self.cap.set.assert_called_once_with(cv2.CAP_PROP_POS_FRAMES, 11)
         self.assertEqual(self.cap.read.call_count, 8)
+        self.cap.release.assert_called_once()
+
+    def test_prepare_runs_ahead_in_order_with_own_images(self):
+        prepared = lambda image: int(image[0, 0, 0]) * 10
+        for prefetch in (True, False):
+            with self.subTest(prefetch=prefetch):
+                self.cap.read.reset_mock()
+                with tracking_frames(self.path, 3, 9, self.cancel, prefetch=prefetch, prepare=prepared) as frames:
+                    items = list(frames)
+                self.assertEqual([i for i, _, _ in items], list(range(3, 10)))
+                # Every image is still its own frame after all frames were read.
+                self.assertEqual([int(im[0, 0, 0]) for _, im, _ in items], list(range(1, 8)))
+                self.assertEqual([p for _, _, p in items], [10*k for k in range(1, 8)])
+                self.assertEqual(self.cap.read.call_count, 7)
+
+    def test_stop_with_prepare_waits_for_reads_in_flight(self):
+        with tracking_frames(self.path, 1, 25, self.cancel, prefetch=True, prepare=lambda im: 0) as frames:
+            next(frames)
+            self.cancel.set()
+            self.assertEqual(list(frames), [])
+        self.assertLessEqual(self.cap.read.call_count, 5)
         self.cap.release.assert_called_once()
 
     def test_synchronous_consumer_can_retain_images(self):

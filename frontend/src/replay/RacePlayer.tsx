@@ -18,6 +18,7 @@ import {
 import type {
   Car,
   Cal,
+  GridInspection,
   Lap,
   Point,
   Result,
@@ -56,6 +57,7 @@ type Props = {
   start: number;
   range?: RangeEditor;
   cal: Cal;
+  gridPreview?: GridInspection;
   click: (p: Point) => void;
   onBox?: (bbox: Car["bbox"]) => void;
   active: number;
@@ -196,6 +198,7 @@ export default function RacePlayer({
   start,
   range,
   cal,
+  gridPreview,
   click,
   onBox,
   active,
@@ -850,7 +853,19 @@ export default function RacePlayer({
                   strokeWidth={1.5 * unit}
                 />
               )}
-              {(mode === "scale" || mode === "finish") && (
+              {gridPreview && (
+                <g className="rp-grid-preview" pointerEvents="none" fill="none">
+                  {gridPreview.lines.map((line, i) => (
+                    <polyline key={i} points={line.map(p => p.join(",")).join(" ")}
+                      stroke="var(--cyan)" opacity=".85" strokeWidth={1.35 * unit} />
+                  ))}
+                  {gridPreview.points.map(([x, y], i) => gridPreview.rejected?.includes(i) ? null : (
+                    <circle key={i} cx={x} cy={y} r={3 * unit}
+                      fill="var(--accent)" stroke="#14201d" strokeWidth={unit} />
+                  ))}
+                </g>
+              )}
+              {!gridPreview && (mode === "scale" || mode === "finish") && (
                 <>
                   <polygon
                     points={cal.points.map((p) => p.join(",")).join(" ")}

@@ -1,5 +1,6 @@
 """Local authenticated API for the React workspace (one process / one worker)."""
 from __future__ import annotations
+import asyncio
 import csv
 import hashlib
 import io
@@ -30,14 +31,14 @@ from ..core.lap_detector import LapDetector
 from ..core.bird import TrackPlane, acceleration, file_key, read_optional
 from ..core.tile_fit import fit_tiles, inspect_tiles
 from ..core.seam_detection import detect_seams
-from ..core.grid_detection import detect_grid, grid_views
+from ..core.grid_detection import detect_grid, grid_attempts, grid_views
 from ..core.lens_calibration import calibrate_video
 from ..core.rf_recovery import available
 from ..core.rf_recovery.search import reference_frames
 from ..core.acceleration import probe_device
 from ..core.drivable import DriveMask, drive_guard, mask_origin
 from ..core.joint_tracker import JointTracker
-from ..core.frame_reader import median_background, tracking_frames
+from ..core.frame_reader import median_background, read_frames, tracking_frames
 from ..core.traffic import TrafficTracker
 from ..core.refinement import find_cars, review_gaps
 from .preview import make_preview, preview_ready
@@ -77,6 +78,7 @@ class TrackRequest(AnalysisOptions):
     cars: list[Car] = Field(min_length=1, max_length=6)
     rf_detr: bool = False
     keep_prefix: bool = False
+    learn_appearance: bool = True
 
 class TimingLine(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
@@ -525,9 +527,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         except (cv2.error, np.linalg.LinAlgError):
             raise HTTPException(422, 'Could not detect tile seams. Try a larger rectangle.')
 
-    @app.post('/api/videos/{video_id}/calibration/auto')
-    def auto_calibration(video_id: str, reference: int = 0, username=Depends(user)):
-        """Propose a tile calibration with no marks from the user. Nothing is saved."""
+    def propose_grid(username, video_id, reference, dotted, cancel):
         path = video(username, video_id)
         meta = video_metadata(path)
         if not 0 <= reference < meta['frames']:
@@ -535,9 +535,10 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         try:
             size = (meta['width'], meta['height'])
             lens = read_optional(artifact(username, video_id, 'lens.json'))
-            for image in grid_views(path, reference, meta['frames']):
+            views = grid_views(path, reference, meta['frames'], cancel=cancel)
+            for image, pattern in grid_attempts(views, dotted, cancel=cancel):
                 try:
-                    found = detect_grid(image)
+                    found = detect_grid(image, dotted=pattern, cancel=cancel)
                     if found is None:
                         continue
                     preview = inspect_tiles(found['tile_points'], size, reference, lens)
@@ -550,7 +551,32 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             raise HTTPException(422, str(exc))
         except (cv2.error, np.linalg.LinAlgError):
             pass
-        raise HTTPException(422, 'Could not find the tile grid. Try another frame or mark four corners.')
+        if cancel.is_set():
+            return Response(status_code=204)
+        raise HTTPException(422, 'No reliable grid found. Mark four corners or try another frame.')
+
+    @app.post('/api/videos/{video_id}/calibration/auto')
+    async def auto_calibration(request: Request, video_id: str, reference: int = 0,
+                               dotted: bool | None = None, username=Depends(user)):
+        """Return a draft only. Stop the search when the driver switches to manual setup."""
+        cancel = threading.Event()
+
+        # This route has no body. Wait for the disconnect through the middleware
+        # while OpenCV works, since an immediate poll can miss a queued event.
+        async def watch_connection():
+            while True:
+                message = await request.receive()
+                if message['type'] == 'http.disconnect':
+                    cancel.set()
+                    return
+
+        watcher = asyncio.create_task(watch_connection())
+        try:
+            return await asyncio.to_thread(propose_grid, username, video_id, reference, dotted, cancel)
+        finally:
+            cancel.set()
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
 
     @app.put('/api/videos/{video_id}/timing')
     def save_timing(video_id: str, body: TimingLine, username=Depends(user)):
@@ -682,13 +708,11 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             first_index, last = request.frame, request.end_frame
             count = last - first_index + 1
             job.update(status='running', message='Learning the background of the selected range', progress=0.01)
-            images = []
             indices = np.linspace(first_index, last, min(9, count), dtype=int)
-            for n, idx in enumerate(indices):
-                if job['_cancel'].is_set():
-                    job.update(status='cancelled', message='Tracking cancelled'); return
-                images.append(read_frame(path, int(idx)))
-                job['progress'] = .02 + .08*(n+1)/len(indices)
+            images = read_frames(path, indices, job['_cancel'])
+            if job['_cancel'].is_set():
+                job.update(status='cancelled', message='Tracking cancelled'); return
+            job['progress'] = .1
             background = median_background(images)
             first = images[0]
             del images
@@ -697,7 +721,8 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             if allowed and any(not allowed((x+w/2,y+h/2), request.frame) for x,y,w,h in boxes):
                 raise ValueError('A selected car is outside the track limits. Edit the limits or the selection.')
             joint = TrafficTracker.try_create(first, boxes, background, meta['fps'],
-                                              (lambda p: allowed(p, first_index)) if allowed else None)
+                                              (lambda p: allowed(p, first_index)) if allowed else None,
+                                              request.learn_appearance, frame_count=count)
             if joint is None and len(boxes) > 1:
                 joint = JointTracker(first, boxes, background, meta['fps'])
             motion = None if joint else MotionLock.try_create(first, boxes[0], background, meta['fps'])
@@ -729,12 +754,27 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 result['corrected_frame'] = request.frame
             offset = .66 if request.rf_detr else .85 if request.bidirectional else 1.
             # TrafficTracker keeps measurements, so the decoder can reuse its images.
-            with tracking_frames(path, first_index+1, last, job['_cancel'],
-                                 prefetch=isinstance(joint, TrafficTracker)) as frames:
-                for index, image in frames:
+            # Its foreground step needs no tracker state: prepare the next frame
+            # in the decode threads while the tracker works.
+            traffic = isinstance(joint, TrafficTracker)
+            with tracking_frames(path, first_index+1, last, job['_cancel'], prefetch=traffic,
+                                 prepare=joint.foreground.prepare if traffic else None) as frames:
+                for index, image, *prepared in frames:
                     kwargs = {'allowed': lambda p, i=index: allowed(p, i)} if allowed else {}
+                    if prepared:
+                        kwargs['prepared'] = prepared[0]
                     elapsed = index-request.frame
                     rows = joint.update(image, elapsed, **kwargs) if joint else [tracker.update(image, elapsed, **kwargs)]
+                    for i, earlier in getattr(joint, 'revisions', {}).items():
+                        # A car identified on appearance: its body was already in
+                        # view for a few frames. Fill those frames in.
+                        samples = result['cars'][i]['samples']
+                        base = len(samples) - elapsed      # samples[base+e] is elapsed frame e
+                        for row in earlier:
+                            if 0 < row.frame_idx < elapsed and not samples[base+row.frame_idx]['observed']:
+                                samples[base+row.frame_idx] = sample(row, request.frame+row.frame_idx)
+                    if getattr(joint, 'revisions', None):
+                        joint.revisions.clear()
                     for i, (car, row) in enumerate(zip(result['cars'], rows)):
                         if motion and motion.confirmed is not None:
                             car['samples'][-1] = sample(motion.confirmed, index-1)
@@ -750,6 +790,13 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 result['association'] = dict(high=joint.high_matches, low=joint.low_matches)
                 if joint.reid_stats:
                     result['association']['reid'] = joint.reid_stats
+                if len(boxes) > 1:
+                    status = joint.appearance_status if traffic else ('unavailable' if request.learn_appearance else 'off')
+                    result['association']['appearance_status'] = status
+                    if status == 'active':
+                        result['association']['appearance_returns'] = joint.returns
+                if isinstance(joint, TrafficTracker):
+                    result['association']['merges'] = [joint.merges, joint.releases]
             publish(job, username, video_id, path, result, request, offset, allowed, request.frame)
         except Exception as exc:
             job.update(status='error', message=str(exc))

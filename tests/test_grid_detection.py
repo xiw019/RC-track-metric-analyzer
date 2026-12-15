@@ -1,10 +1,11 @@
 import unittest
+from threading import Event
 
 import cv2
 import numpy as np
 
 from unittest.mock import patch
-from src.core.grid_detection import _winner, detect_grid, grid_views, stack_frames
+from src.core.grid_detection import _winner, detect_grid, grid_attempts, grid_views, stack_frames
 from src.core.tile_fit import fit_tiles
 
 PITCH = 64
@@ -25,6 +26,31 @@ def floor(columns=14, rows=10, seed=3, rails=False, plain=False):
             for j in range(3):
                 if (i + j) % 2:
                     cv2.rectangle(image, (500 + 9*i, 400 + 9*j), (508 + 9*i, 408 + 9*j), (230, 230, 230), -1)
+    return image
+
+
+def mats(columns=14, rows=10, seed=5):
+    """Interlocking mats in two shades with dotted seams and light from one side."""
+    rng = np.random.default_rng(seed)
+    blocks = np.where(rng.random((rows//2 + 1, columns//2 + 1)) < .5, 55., 85.)
+    image = np.kron(blocks.repeat(2, 0).repeat(2, 1)[:rows, :columns], np.ones((PITCH, PITCH)))
+    for k in range(1, columns):
+        for y in range(4, rows*PITCH, 9):
+            cv2.circle(image, (k*PITCH + (1 if (y//9) % 2 else -1), y), 2, 25., -1)
+    for k in range(1, rows):
+        for x in range(4, columns*PITCH, 9):
+            cv2.circle(image, (x, k*PITCH + (1 if (x//9) % 2 else -1)), 2, 25., -1)
+    image *= np.linspace(.7, 2.2, columns*PITCH)[None, :]
+    image += rng.normal(0, 1.2, image.shape)
+    return cv2.cvtColor(np.clip(image, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+
+
+def thick_rails(image):
+    """Raised track borders, gray and red, about 12 cm wide, with a wide red corner."""
+    h, w = image.shape[:2]
+    cv2.line(image, (30, 3*PITCH + 20), (w - 40, 3*PITCH + 50), (200, 200, 200), 16)
+    cv2.line(image, (5*PITCH + 10, 20), (5*PITCH + 40, h - 20), (140, 110, 235), 16)
+    cv2.ellipse(image, (9*PITCH, 6*PITCH), (2*PITCH, 2*PITCH), 0, 0, 200, (140, 110, 235), 20)
     return image
 
 
@@ -89,6 +115,23 @@ class GridDetectionTests(unittest.TestCase):
         np.testing.assert_allclose(design @ np.linalg.lstsq(design, np.rint(true), rcond=None)[0],
                                    np.rint(true), atol=1e-6)
 
+    def test_mats_with_dotted_joints_under_uneven_light(self):
+        view, to_floor = camera(mats())
+        with patch('src.core.grid_detection._weak_edges', side_effect=AssertionError):
+            self.check(detect_grid(view, dotted=True), to_floor, least=30)
+
+    def test_dotted_seams_are_optional_and_reject_a_blank_frame(self):
+        blank = np.zeros((180, 320), np.uint8)
+        with patch('src.core.grid_detection._dotted_seams', side_effect=AssertionError):
+            self.assertIsNone(detect_grid(blank))
+        self.assertIsNone(detect_grid(blank, dotted=True))
+
+    def test_thick_gray_and_red_rails_hide_crossings_but_add_none(self):
+        for name, image in (('foam', floor()), ('mats', mats())):
+            with self.subTest(name):
+                view, to_floor = camera(thick_rails(image))
+                self.check(detect_grid(view, dotted=name == 'mats'), to_floor, least=30)
+
     def test_oblique_floor_needs_no_seed(self):
         view, to_floor = camera(floor())
         found = detect_grid(view)
@@ -123,6 +166,20 @@ class GridDetectionTests(unittest.TestCase):
 
 
 class StackFramesTests(unittest.TestCase):
+    def test_search_reuses_views_in_order_and_stops_on_manual_takeover(self):
+        frames = [np.full((10, 12, 3), n, np.uint8) for n in (12, 36)]
+        self.assertEqual([(int(image.mean()), dots) for image, dots in grid_attempts(iter(frames))],
+                         [(12, False), (36, False), (12, True), (36, True)])
+        stop = Event()
+        views = iter(frames)
+        attempts = grid_attempts(views, cancel=stop)
+        self.assertIs(next(attempts)[0], frames[0])
+        stop.set()
+        self.assertEqual(list(attempts), [])
+        self.assertIs(next(views), frames[1])
+        with patch('src.core.grid_detection._dotted_seams', side_effect=AssertionError):
+            self.assertIsNone(detect_grid(frames[0], dotted=True, cancel=stop))
+
     def test_local_stack_is_lazy_and_identical_fallback_is_not_repeated(self):
         frame = np.zeros((20, 24, 3), np.uint8)
         with patch('src.core.grid_detection.cv2.VideoCapture') as opened, \

@@ -19,6 +19,7 @@ type Props = {
   proposal?: {
     cal: Cal;
     edit?: () => void;
+    discard: () => void;
     apply: () => Promise<void>;
   };
 };
@@ -441,7 +442,7 @@ export default function GridInspector({ video, data, onClose, proposal }: Props)
             {problem && <p role="alert">{problem}</p>}
           </div>
           <div className="gi-buttons">
-            <button type="button" disabled={saving} onClick={onClose}>Discard</button>
+            <button type="button" disabled={saving} onClick={proposal.discard}>Discard</button>
             {proposal.edit && (
               <button type="button" disabled={saving} onClick={proposal.edit}>
                 Edit points

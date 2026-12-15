@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 import os
@@ -171,6 +172,11 @@ class StudioTests(unittest.TestCase):
         found = dict(points=[t[:2] for t in tiles[:4]], cols=6, rows=4, tile_points=tiles, found=len(tiles))
         with patch('src.web.api.detect_grid',return_value=found) as detect:
             result = self.client.post(url+'/calibration/auto?reference=4')
+            self.assertEqual(detect.call_count, 1)
+            self.assertFalse(detect.call_args.kwargs['dotted'])
+            retry = self.client.post(url+'/calibration/auto?reference=4&dotted=true')
+            self.assertTrue(detect.call_args.kwargs['dotted'])
+            self.assertEqual(retry.json(), result.json())
         self.assertEqual(result.status_code,200,result.text)
         self.assertEqual(detect.call_args.args[0].shape,(100,160,3))
         draft = result.json()
@@ -183,6 +189,18 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(preview['fit'], draft['fit'])
         self.assertTrue(preview['lines'])
         self.assertEqual(len(preview['projected']), len(tiles))
+        # A failed fit must not prevent a search for a different seam pattern.
+        views = [np.zeros((100, 160, 3), np.uint8), np.ones((100, 160, 3), np.uint8)]
+        with patch('src.web.api.grid_views', return_value=iter(views)) as read, \
+                patch('src.web.api.detect_grid', side_effect=[None, found | dict(tile_points=tiles[:8]), found]) as detect:
+            retry = self.client.post(url+'/calibration/auto?reference=4')
+            self.assertEqual(retry.json(), draft)
+            read.assert_called_once()
+            self.assertEqual([call.kwargs['dotted'] for call in detect.call_args_list], [False, False, True])
+        with patch('src.web.api.detect_grid', return_value=None) as detect:
+            self.assertEqual(self.client.post(url+'/calibration/auto?dotted=false').status_code, 422)
+            self.assertTrue(detect.called)
+            self.assertFalse(any(call.kwargs['dotted'] for call in detect.call_args_list))
         self.assertIsNone(self.client.get(url).json()['calibration'])
         # The draft is a valid calibration when the user saves it.
         body = {k: draft[k] for k in ('points','width','height','reference','tile_points')} | dict(use_grid=False)
@@ -194,6 +212,37 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.post(url+'/calibration/auto?reference=12').status_code,422)
         self.login('bobby')
         self.assertEqual(self.client.post(url+'/calibration/auto').status_code,404)
+
+    def test_leaving_automatic_calibration_stops_the_decoder(self):
+        # Simulate the browser dropping a live request through the real middleware.
+        url = f'/api/videos/{self.id}'
+        request = self.client.build_request('POST', url + '/calibration/auto')
+        scope = dict(type='http', method='POST', path=request.url.path, query_string=b'',
+                     headers=[(k.lower(), v) for k, v in request.headers.raw], scheme='http', http_version='1.1')
+        started = threading.Event()
+        stopped = threading.Event()
+        events = [{'type': 'http.request', 'body': b''}]
+
+        def views(*args, cancel):
+            started.set()
+            if cancel.wait(3):
+                stopped.set()
+            return []
+
+        async def receive():
+            if events:
+                return events.pop()
+            await asyncio.to_thread(started.wait, 3)
+            return {'type': 'http.disconnect'}
+
+        async def send(message):
+            pass
+
+        with patch('src.web.api.grid_views', side_effect=views):
+            asyncio.run(self.client.app(scope, receive, send))
+        self.assertTrue(started.is_set())
+        self.assertTrue(stopped.is_set())
+        self.assertIsNone(self.client.get(url).json()['calibration'])
 
     def test_final_frame_cannot_start_tracking(self):
         body={'frame':11,'cars':[{'id':1,'name':'Car','bbox':[40,40,20,15]}]}
@@ -256,7 +305,7 @@ class StudioTests(unittest.TestCase):
         return self.client.get(f'/api/videos/{self.id}/results').json()
 
     def test_analysis_range_is_inclusive_and_keeps_source_times(self):
-        from src.web.api import read_frame
+        from src.web.api import read_frames
         url = f'/api/videos/{self.id}'
         car = dict(id=1, name="A", bbox=[26,40,20,15])
         body = dict(frame=3, end_frame=8, cars=[car])
@@ -266,9 +315,9 @@ class StudioTests(unittest.TestCase):
         cal = dict(points=[[0,0],[100,0],[100,80],[0,80]], width=1, height=.8,
                    reference=0, finish=[[10,30],[10,70]], finish_reference=10)
         self.assertEqual(self.client.put(url+'/calibration', json=cal).status_code, 200)
-        with patch('src.web.api.read_frame', wraps=read_frame) as read:
+        with patch('src.web.api.read_frames', wraps=read_frames) as read:
             result = self.wait_for_result(self.client.post(url+'/track', json=body))
-        self.assertEqual([c.args[1] for c in read.call_args_list], list(range(3,9)))
+        self.assertEqual([list(map(int, c.args[1])) for c in read.call_args_list], [list(range(3,9))])
         self.assertEqual((result['start_frame'], result['end_frame']), (3,8))
         self.assertEqual(result['video']['frames'], 12)
         self.assertEqual(result['bird']['total'], 6)
@@ -352,9 +401,14 @@ class StudioTests(unittest.TestCase):
             result = self.wait_for_result(self.client.post(url, json=request))
             self.assertEqual(result['engine'], 'traffic')
             self.assertEqual('reid' in result['association'], count > 1)
+            self.assertEqual(result['association'].get('appearance_status'), 'short' if count > 1 else None)
             self.assertEqual([c['id'] for c in result['cars']], [4, 2][:count])
             self.assertEqual(result['cars'][0]['samples'][-1]['frame'], 30)
             self.assertAlmostEqual(result['cars'][0]['samples'][-1]['x'], 220, delta=2)
+        request['learn_appearance'] = False
+        result = self.wait_for_result(self.client.post(url, json=request))
+        self.assertEqual(result['association']['appearance_status'], 'off')
+        self.assertNotIn('appearance_returns', result['association'])
 
     def test_names_persist_without_retracking_or_reordering_cars(self):
         url = f'/api/videos/{self.id}'

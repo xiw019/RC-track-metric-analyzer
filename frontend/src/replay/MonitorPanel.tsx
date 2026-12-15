@@ -17,6 +17,7 @@ import {
   Timer,
 } from "lucide-react";
 import type { Result, ResultCar } from "../types";
+import { appearanceSummary } from "../analysis/engine";
 import { bySamples, carColor } from "./paths";
 import { trackingStatus } from "./tracking";
 import GMeter from "./GMeter";
@@ -114,6 +115,7 @@ export default function MonitorPanel({
   const showRepair = details || !!firstLongGap || stats.observed_fraction < 0.8;
   const target =
     inside || gap?.from === frame + 1 ? gap : (firstLongGap ?? gaps[0]);
+  const appearance = appearanceSummary(result.association);
   const lastGood = target && Math.max(result.start_frame, target.from - 1);
   const from = Math.max(0, Math.min(idx - 3, samples.length - 7));
   const coverage = number(stats.observed_fraction * 100);
@@ -336,6 +338,12 @@ export default function MonitorPanel({
             </button>
           </div>
         </div>
+        {appearance && (
+          <div className="line">
+            <span>Appearance model</span>
+            <strong>{appearance}</strong>
+          </div>
+        )}
         {matches.length > 0 && (
           <div className="line">
             <span>

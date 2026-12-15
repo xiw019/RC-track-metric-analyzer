@@ -2,17 +2,13 @@ import {
   ArrowLeftRight,
   CircuitBoard,
   Cpu,
+  Fingerprint,
   LoaderCircle,
   ScanSearch,
   Zap,
 } from "lucide-react";
+import type { EngineOptions } from "./engine";
 import "./engine-panel.css";
-
-export type EngineOptions = {
-  device: "auto" | "cuda" | "cpu";
-  rf_detr: boolean;
-  bidirectional: boolean;
-};
 
 export type DeviceInfo = {
   gpu_name: string | null;
@@ -27,6 +23,8 @@ export type DeviceInfo = {
 type Props = {
   info: DeviceInfo | null;
   options: EngineOptions;
+  multiple: boolean;
+  shortClip: boolean;
   onChange: (next: EngineOptions) => void;
   disabled?: boolean;
   error?: string;
@@ -41,6 +39,8 @@ const devices = [
 export default function EnginePanel({
   info,
   options,
+  multiple,
+  shortClip,
   onChange,
   disabled,
   error,
@@ -150,6 +150,30 @@ export default function EnginePanel({
             }
           />
         </label>
+        {multiple && (
+          <div className="ep-appearance">
+            <label className="toggle">
+              <Fingerprint size={16} />
+              Learn car appearance
+              <input
+                type="checkbox"
+                aria-describedby="appearance-help"
+                checked={options.learn_appearance && !shortClip}
+                disabled={disabled || shortClip}
+                onChange={(e) =>
+                  onChange({ ...options, learn_appearance: e.target.checked })
+                }
+              />
+            </label>
+            <p id="appearance-help">
+              {shortClip
+                ? "Select more than 5 seconds to learn car appearance."
+                : options.learn_appearance
+                  ? "Uses the CPU to learn from clear views in this clip. The model stays in memory during tracking."
+                  : "Uses standard tracking without training on this clip."}
+            </p>
+          </div>
+        )}
       </section>
     </details>
   );

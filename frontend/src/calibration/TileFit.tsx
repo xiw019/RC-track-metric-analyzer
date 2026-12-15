@@ -273,6 +273,9 @@ export default function TileFit({
     () => tileMap(editing ?? cal, video),
     [editing, cal, video],
   );
+  // The seam detector accepts up to 64 whole tiles on each side.
+  const searchFromCorners =
+    !!map && !cal.tile_points?.length && cal.width <= 32 && cal.height <= 32;
   async function open() {
     if (!fromGrid) {
       setEditing(cal);
@@ -306,7 +309,7 @@ export default function TileFit({
       >
         {loading ? (
           <LoaderCircle className="spin" size={16} />
-        ) : fromGrid ? (
+        ) : fromGrid || searchFromCorners ? (
           <ScanSearch size={16} />
         ) : (
           <Grid3X3 size={16} />
@@ -315,7 +318,9 @@ export default function TileFit({
           ? "Auto-detect seams"
           : cal.tile_points?.length
             ? "Edit tile fit"
-            : "Refine with 50 cm tiles"}
+            : searchFromCorners
+              ? "Find seams from corners"
+              : "Refine with 50 cm tiles"}
         {cal.tile_points?.length ? (
           <small>{cal.tile_points.length} points</small>
         ) : null}
@@ -327,6 +332,7 @@ export default function TileFit({
         createPortal(
           <TileEditor
             {...{ map, video, onApply, locked, fromGrid }}
+            autoDetect={fromGrid || searchFromCorners}
             cal={editing}
             close={() => setEditing(null)}
           />,
@@ -338,6 +344,7 @@ export default function TileFit({
 export function TileEditor({
   map,
   fromGrid,
+  autoDetect,
   video,
   cal,
   onApply,
@@ -345,6 +352,7 @@ export function TileEditor({
   close,
 }: Props & {
   map: NonNullable<ReturnType<typeof tileMap>>;
+  autoDetect?: boolean;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
@@ -484,11 +492,11 @@ export function TileEditor({
     }
   }
   useEffect(() => {
-    if (fromGrid && ready && !started.current) {
+    if (autoDetect && ready && !started.current) {
       started.current = true;
       void detect();
     }
-  }, [fromGrid, ready]);
+  }, [autoDetect, ready]);
   async function inspect() {
     setChecking(true);
     setError("");

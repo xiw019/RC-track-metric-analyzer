@@ -55,11 +55,13 @@ import { sameCenter, selectionTarget, type Suggestion } from "./analysis/selecti
 import RaceCharts from "./replay/RaceCharts";
 import BirdView from "./replay/BirdView";
 import LensPanel from "./calibration/LensPanel";
-import EnginePanel, { type DeviceInfo, type EngineOptions } from "./analysis/EnginePanel";
+import EnginePanel, { type DeviceInfo } from "./analysis/EnginePanel";
+import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
 import DriveMask from "./calibration/DriveMask";
 import type { BirdProjection } from "./types";
 import TileFit from "./calibration/TileFit";
-import AutoTiles from "./calibration/AutoTiles";
+import AutoTiles, { GridShortcut } from "./calibration/AutoTiles";
+import { useTrackGrid } from "./calibration/useTrackGrid";
 import GridInspector from "./calibration/GridInspector";
 import MonitorPanel from "./replay/MonitorPanel";
 import CarNameDialog from "./analysis/CarNameDialog";
@@ -132,7 +134,7 @@ const helpSteps = [
   ],
   [
     "Calibrate the track",
-    "Choose Find tiles automatically. Check that one grid square matches one 50 cm tile before saving. Use Edit points to adjust the marks. If the seams are unclear, mark a rectangle clockwise from the top left and enter the dimensions.",
+    "Studio looks for the track grid while you choose cars. Select Review grid and check that each square matches a 50 cm tile before saving. Use Edit points to adjust the marks. If the seams are unclear, mark a rectangle clockwise from the top left and enter the dimensions.",
   ],
   [
     "Compare both views",
@@ -218,16 +220,6 @@ function uploadFile(f: File, progress: (n: number) => void) {
     form.append("file", f);
     xhr.send(form);
   });
-}
-const engineKey = "studio.engine.3";
-function enginePreferences(): EngineOptions {
-  const defaults: EngineOptions = { device: "auto", rf_detr: true, bidirectional: true };
-  try {
-    const obj = JSON.parse(localStorage.getItem(engineKey) ?? "null");
-    if (obj && ["auto", "cuda", "cpu"].includes(obj.device))
-      return {device: obj.device, rf_detr: obj.rf_detr !== false, bidirectional: obj.bidirectional !== false};
-  } catch { /* Keep the defaults when settings are unavailable. */ }
-  return defaults;
 }
 
 function App() {
@@ -557,6 +549,9 @@ function Workspace({
   const resume = correcting && cars.length === 1 && end === savedEnd && start > (result?.start_frame ?? 0);
   const [saved, setSaved] = useState(() => recordingCal(v)),
     [cal, setCal] = useState(draft?.cal ?? saved);
+  const trackGrid = useTrackGrid(v, cal, tiles, start, !!job || external);
+  const autoScale = mode === "scale" && trackGrid.state.kind !== "manual";
+  const previewGrid = trackGrid.state.kind === "ready" ? trackGrid.state.found : undefined;
   useEffect(() => {
     const next = captureDraft(v, result, saved, {
       start, end, cars, active, correcting, tiles, cal, mode, returnTo: calibrationReturn.current,
@@ -570,10 +565,10 @@ function Workspace({
   const matches = suggestions.map(s => frame === start ? selectionTarget(cars, active, s.bbox) : undefined);
   const scanFrame = ranged || cars.length ? start : frame;
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
-  const [options, setOptions] = useState<EngineOptions>(enginePreferences);
+  const [options, setOptions] = useState(enginePreferences);
   const checking = !device && !probeError;
   const analysis = {
-    ...options,
+    bidirectional: options.bidirectional,
     device: options.device === "cuda" && !device?.cuda_available ? "auto" : options.device,
     rf_detr: options.rf_detr && !!device?.rf_detr,
   };
@@ -709,7 +704,8 @@ function Workspace({
     setNotice("");
     setPlaying(false);
     setMode(next);
-    if (next === "scale" && cal.points.length) seek(cal.reference ?? 0);
+    if (next === "scale" && previewGrid) seek(previewGrid.reference);
+    else if (next === "scale" && cal.points.length) seek(cal.reference ?? 0);
     if (next === "finish" && cal.finish.length) seek(cal.finish_reference ?? 0);
     if (next === "select") {
       if (cars.length || ranged) seek(start);
@@ -719,6 +715,11 @@ function Workspace({
       setActive(focus?.id ?? 0);
       if (result && (frame < result.start_frame || frame > savedEnd)) seek(result.start_frame);
     }
+  }
+  function openGridSetup() {
+    switchMode("scale");
+    if (previewGrid && cal.finish.length !== 1) trackGrid.review();
+    else if (trackGrid.state.kind === "searching") trackGrid.manual();
   }
   function changeRange(first: number, last: number, seekTo: number) {
     if (locked || first < 0 || first >= last || last >= v.frames) return;
@@ -738,6 +739,7 @@ function Workspace({
     seek(seekTo);
   }
   function click([x, y]: Point) {
+    if (autoScale) return;
     setError("");
     setNotice("");
     if (mode === "scale" || mode === "finish") {
@@ -910,6 +912,7 @@ function Workspace({
                 end_frame: last,
                 cars: selected,
                 ...analysis,
+                learn_appearance: selected.length > 1 && options.learn_appearance,
                 keep_prefix: keep,
               }),
         }),
@@ -922,6 +925,7 @@ function Workspace({
     });
     setSaved(value);
     setCal(value);
+    trackGrid.manual();
     setSearch(null);
     if (result) {
       const refreshed = await api<Result>(base + "/results");
@@ -988,6 +992,7 @@ function Workspace({
   const reloadLens = async () => {
     const fresh = await api<Video>(base);
     setVideo(fresh);
+    trackGrid.manual();
     setSearch(null);
     setSaved(recordingCal(fresh));
     setCal(old => ({ ...old, drive_mask: null }));
@@ -1150,7 +1155,10 @@ function Workspace({
           </button>
         </div>
       )}
-      {mode === "review" && !result?.bird && (
+      {mode === "review" && !result?.bird && !calibrated && !result?.bird_error && !job && (
+        <GridShortcut state={trackGrid.state} open={openGridSetup} disabled={locked} count={cal.points.length} />
+      )}
+      {mode === "review" && !result?.bird && (calibrated || result?.bird_error) && (
         <div
           className={"banner" + (result?.bird_error ? " warn" : "")}
           role="status"
@@ -1170,6 +1178,7 @@ function Workspace({
         }
       >
         <RacePlayer
+          gridPreview={autoScale && !playing && previewGrid?.reference === frame ? previewGrid.inspection : undefined}
           suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
           range={mode === "select" ? { start, end, change: changeRange } : undefined}
           lap={selectedLap}
@@ -1191,7 +1200,7 @@ function Workspace({
             active,
           }}
           onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
-          disabled={locked}
+          disabled={locked || autoScale}
           video={v}
         />
         {mode === "review" && focus && result?.bird && (
@@ -1229,6 +1238,9 @@ function Workspace({
           />
         ) : mode === "select" ? (
           <fieldset disabled={locked} className="pane tools">
+            {!calibrated && !job && (
+              <GridShortcut state={trackGrid.state} open={openGridSetup} disabled={locked} count={cal.points.length} />
+            )}
             <div className="line">
               <h2>
                 <Crosshair size={18} />
@@ -1378,9 +1390,10 @@ function Workspace({
                 <p>Check identities in Replay after close passes.</p>
               )}
               <EnginePanel info={device} options={options} disabled={locked} error={probeError}
+                multiple={cars.length > 1} shortClip={end - start <= Math.round(5 * v.fps)}
                 onChange={next => {
                   setOptions(next);
-                  try { localStorage.setItem(engineKey, JSON.stringify(next)); } catch { /* Session only. */ }
+                  saveEnginePreferences(next);
                 }} />
               <button
                 className="cta fill"
@@ -1417,7 +1430,11 @@ function Workspace({
                 Calibrate
               </h2>
               <small>
-                {updated ? "Unsaved" : calibrated || saved.finish.length ? "Saved" : "Not set"}
+                {autoScale && previewGrid
+                  ? "Preview"
+                  : updated
+                    ? "Unsaved"
+                    : calibrated || saved.finish.length ? "Saved" : "Not set"}
               </small>
             </div>
             <div className="segments">
@@ -1437,251 +1454,271 @@ function Workspace({
               </button>
             </div>
             {mode === "scale" && (
-              <AutoTiles video={v} cal={cal} frame={frame} task={task} onApply={applyTiles} />
-            )}
-            {mode === "scale" && v.grid && (
-              <label className="toggle mini-grid">
-                <TrackMap size={15} />
-                Track grid · {v.grid[0]} × {v.grid[1]} tiles
-                <input
-                  type="checkbox"
-                  checked={grid}
-                  onChange={(e) =>
-                    setCal({
-                      ...cal,
-                      use_grid: e.target.checked,
-                      tile_points: null,
-                    })
-                  }
-                />
-              </label>
-            )}
-            <p>
-              {mode === "scale"
-                ? grid
-                  ? "Uses 50 cm tile seams across the track. Switch off to use the four corners or mark your own grid."
-                  : tiles
-                    ? "To set the scale by hand, mark four corners in order and enter the tile counts."
-                    : "Mark the corners of a rectangle on the track and enter its actual dimensions."
-                : "Mark a line across one lane. Two passes in the same direction define a lap. With a fixed camera you can save this line without setting a scale."}
-            </p>
-            <div className="steps">
-              {calNames.map((name, i) => (
-                <div
-                  key={name}
-                  data-step={
-                    i < cal[k].length
-                      ? "done"
-                      : i === cal[k].length
-                        ? "target"
-                        : "wait"
-                  }
-                >
-                  <b>{i < cal[k].length ? <Check size={14} /> : i + 1}</b>
-                  {name}
-                </div>
-              ))}
-            </div>
-            <div className="actions">
-              <button
-                disabled={!cal[k].length}
-                onClick={() =>
-                  setCal({
-                    ...cal,
-                    [k]: cal[k].slice(0, -1),
-                    ...(k === "points"
-                      ? { use_grid: false, tile_points: null }
-                      : {}),
-                  })
-                }
-              >
-                <Undo2 size={14} />
-                Undo
-              </button>
-              <button
-                disabled={!cal[k].length}
-                onClick={() =>
-                  setCal({
-                    ...cal,
-                    [k]: [],
-                    ...(k === "points"
-                      ? { use_grid: false, tile_points: null }
-                      : {}),
-                  })
-                }
-              >
-                <Trash2 size={14} />
-                {mode === "scale" ? "Clear corners" : "Clear line"}
-              </button>
-            </div>
-            {mode === "scale" ? (
-              <>
-                <div className="segments dimension-mode">
-                  <button aria-pressed={tiles} onClick={() => setTiles(true)}>
-                    Mini-Z · 50 cm
-                  </button>
-                  <button aria-pressed={!tiles} onClick={() => setTiles(false)}>
-                    Custom size
-                  </button>
-                </div>
-                <div className="pair">
-                  {(["width", "height"] as const).map((key) => (
-                    <label key={key}>
-                      {tiles
-                        ? key === "width"
-                          ? "Columns"
-                          : "Rows"
-                        : key === "width"
-                          ? "Width"
-                          : "Height"}
-                      <div>
-                        <input
-                          type="number"
-                          min={tiles ? 1 : 0.001}
-                          step={tiles ? 1 : 0.01}
-                          value={cal[key] ? cal[key] * (tiles ? 2 : 1) : ""}
-                          onChange={(e) =>
-                            setCal({
-                              ...cal,
-                              use_grid: false,
-                              tile_points: null,
-                              [key]: +e.target.value / (tiles ? 2 : 1),
-                            })
-                          }
-                        />
-                        <small>{tiles ? "tiles" : "m"}</small>
-                      </div>
-                    </label>
-                  ))}
-                </div>
-                {tiles && (
-                  <small className="tile-size">
-                    {grid && v.grid
-                      ? "Track ≈ " +
-                        v.grid[0] / 2 +
-                        " × " +
-                        v.grid[1] / 2 +
-                        " m · "
-                      : ""}
-                    Selection {+cal.width.toFixed(3)} × {+cal.height.toFixed(3)}{" "}
-                    m
-                  </small>
-                )}
-              </>
-            ) : (
-              cal.points.length !== 4 && (
-                <button
-                  className="text-btn"
-                  onClick={() => switchMode("scale")}
-                >
-                  {lineOnly ? "Add a scale for speed" : "Complete the scale"} <ArrowRight size={14} />
-                </button>
-              )
-            )}
-            {mode === "scale" && (grid || cal.tile_points?.length) && full && (
-              <button
-                type="button"
-                className="tf-open"
-                disabled={locked}
-                onClick={() => inspect(cal)}
-              >
-                <TrackMap size={16} /> Inspect calibration{" "}
-                <ChevronRight size={15} />
-              </button>
-            )}
-            {mode === "scale" && grid && full && (
-              <TileFit
-                fromGrid
+              <AutoTiles
                 video={v}
                 cal={cal}
+                frame={frame}
+                search={trackGrid}
+                pause={() => setPlaying(false)}
+                seek={seek}
                 onApply={applyTiles}
-                locked={locked || cal.finish.length === 1}
               />
             )}
-            {mode === "scale" && fit && !updated && (
-              <div className="fit-report">
-                <div className="line">
-                  <b>{fitMode}</b>
-                  <span>
-                    {fit.used}/{fit.points} points
-                  </span>
-                </div>
-                <p>
-                  {fit.method === "radial" ? (
-                    <>
-                      Radial correction reduced the grid error from{" "}
-                      {fit.flat_rms_cm.toFixed(2)} to{" "}
-                      <b>{fit.rms_cm.toFixed(2)} cm</b>.
-                    </>
-                  ) : (
-                    <>
-                      Grid error <b>{fit.rms_cm.toFixed(2)} cm</b>.{" "}
-                      {fit.method === "grid"
-                        ? "Extra lens correction did not reliably improve the fit."
-                        : "Using the uploaded lens profile."}
-                    </>
-                  )}
-                </p>
-                <small>
-                  Leave-one-out RMS on tile seams, independent of car tracking.
-                </small>
-              </div>
-            )}
-            {mode === "scale" && tiles && !grid && full && (
+            {!autoScale && (
               <>
-                <TileFit
-                  video={v}
-                  cal={cal}
-                  onApply={applyTiles}
-                  locked={locked || cal.finish.length === 1}
-                />
-                {cal.tile_points && (
+                {mode === "scale" && v.grid && (
+                  <label className="toggle mini-grid">
+                    <TrackMap size={15} />
+                    Track grid · {v.grid[0]} × {v.grid[1]} tiles
+                    <input
+                      type="checkbox"
+                      checked={grid}
+                      onChange={(e) =>
+                        setCal({
+                          ...cal,
+                          use_grid: e.target.checked,
+                          tile_points: null,
+                        })
+                      }
+                    />
+                  </label>
+                )}
+                <p>
+                  {mode === "scale"
+                    ? grid
+                      ? "Uses 50 cm tile seams across the track. Switch off to use the four corners or mark your own grid."
+                      : tiles
+                        ? full
+                          ? "Check the tile counts across and down before saving."
+                          : "Mark a rectangle clockwise from the top left. Count the 50 cm tiles along each side."
+                        : "Mark the corners of a rectangle on the track and enter its actual dimensions."
+                    : "Mark a line across one lane. Two passes in the same direction define a lap. With a fixed camera you can save this line without setting a scale."}
+                </p>
+                {mode === "scale" && !full && (
+                  <div className="grid-next" role="status">
+                    <b>{cal.points.length + 1} / 4</b>
+                    Click the {calNames[cal.points.length].toLowerCase()} corner
+                  </div>
+                )}
+                <div className="steps">
+                  {calNames.map((name, i) => (
+                    <div
+                      key={name}
+                      data-step={
+                        i < cal[k].length
+                          ? "done"
+                          : i === cal[k].length
+                            ? "target"
+                            : "wait"
+                      }
+                    >
+                      <b>{i < cal[k].length ? <Check size={14} /> : i + 1}</b>
+                      {name}
+                    </div>
+                  ))}
+                </div>
+                <div className="actions">
                   <button
-                    className="text-btn"
-                    onClick={() => setCal({ ...cal, tile_points: null })}
+                    disabled={!cal[k].length}
+                    onClick={() =>
+                      setCal({
+                        ...cal,
+                        [k]: cal[k].slice(0, -1),
+                        ...(k === "points"
+                          ? { use_grid: false, tile_points: null }
+                          : {}),
+                      })
+                    }
                   >
-                    <RotateCcw size={14} />
-                    Use four corners only
+                    <Undo2 size={14} />
+                    Undo
+                  </button>
+                  <button
+                    disabled={!cal[k].length}
+                    onClick={() =>
+                      setCal({
+                        ...cal,
+                        [k]: [],
+                        ...(k === "points"
+                          ? { use_grid: false, tile_points: null }
+                          : {}),
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                    {mode === "scale" ? "Clear corners" : "Clear line"}
+                  </button>
+                </div>
+                {mode === "scale" ? (
+                  <>
+                    <div className="segments dimension-mode">
+                      <button aria-pressed={tiles} onClick={() => setTiles(true)}>
+                        Mini-Z · 50 cm
+                      </button>
+                      <button aria-pressed={!tiles} onClick={() => setTiles(false)}>
+                        Custom size
+                      </button>
+                    </div>
+                    <div className="pair">
+                      {(["width", "height"] as const).map((key) => (
+                        <label key={key}>
+                          {tiles
+                            ? key === "width"
+                              ? "Columns"
+                              : "Rows"
+                            : key === "width"
+                              ? "Width"
+                              : "Height"}
+                          <div>
+                            <input
+                              type="number"
+                              min={tiles ? 1 : 0.001}
+                              step={tiles ? 1 : 0.01}
+                              value={cal[key] ? cal[key] * (tiles ? 2 : 1) : ""}
+                              onChange={(e) =>
+                                setCal({
+                                  ...cal,
+                                  use_grid: false,
+                                  tile_points: null,
+                                  [key]: +e.target.value / (tiles ? 2 : 1),
+                                })
+                              }
+                            />
+                            <small>{tiles ? "tiles" : "m"}</small>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                    {tiles && (
+                      <small className="tile-size">
+                        {grid && v.grid
+                          ? "Track ≈ " +
+                            v.grid[0] / 2 +
+                            " × " +
+                            v.grid[1] / 2 +
+                            " m · "
+                          : ""}
+                        Selection {+cal.width.toFixed(3)} × {+cal.height.toFixed(3)}{" "}
+                        m
+                      </small>
+                    )}
+                  </>
+                ) : (
+                  cal.points.length !== 4 && (
+                    <button
+                      className="text-btn"
+                      onClick={() => switchMode("scale")}
+                    >
+                      {lineOnly ? "Add a scale for speed" : "Complete the scale"} <ArrowRight size={14} />
+                    </button>
+                  )
+                )}
+                {mode === "scale" && (grid || cal.tile_points?.length) && full && (
+                  <button
+                    type="button"
+                    className="tf-open"
+                    disabled={locked}
+                    onClick={() => inspect(cal)}
+                  >
+                    <TrackMap size={16} /> Inspect calibration{" "}
+                    <ChevronRight size={15} />
                   </button>
                 )}
+                {mode === "scale" && grid && full && (
+                  <TileFit
+                    fromGrid
+                    video={v}
+                    cal={cal}
+                    onApply={applyTiles}
+                    locked={locked || cal.finish.length === 1}
+                  />
+                )}
+                {mode === "scale" && fit && !updated && (
+                  <div className="fit-report">
+                    <div className="line">
+                      <b>{fitMode}</b>
+                      <span>
+                        {fit.used}/{fit.points} points
+                      </span>
+                    </div>
+                    <p>
+                      {fit.method === "radial" ? (
+                        <>
+                          Radial correction reduced the grid error from{" "}
+                          {fit.flat_rms_cm.toFixed(2)} to{" "}
+                          <b>{fit.rms_cm.toFixed(2)} cm</b>.
+                        </>
+                      ) : (
+                        <>
+                          Grid error <b>{fit.rms_cm.toFixed(2)} cm</b>.{" "}
+                          {fit.method === "grid"
+                            ? "Extra lens correction did not reliably improve the fit."
+                            : "Using the uploaded lens profile."}
+                        </>
+                      )}
+                    </p>
+                    <small>
+                      Leave-one-out RMS on tile seams, independent of car tracking.
+                    </small>
+                  </div>
+                )}
+                {mode === "scale" && tiles && !grid && full && (
+                  <>
+                    <TileFit
+                      video={v}
+                      cal={cal}
+                      onApply={applyTiles}
+                      locked={locked || cal.finish.length === 1}
+                    />
+                    {cal.tile_points && (
+                      <button
+                        className="text-btn"
+                        onClick={() => setCal({ ...cal, tile_points: null })}
+                      >
+                        <RotateCcw size={14} />
+                        Use four corners only
+                      </button>
+                    )}
+                  </>
+                )}
+                {full && !grid && !cal.tile_points && (
+                  <p>
+                    Click the video to start a new{" "}
+                    {mode === "scale" ? "rectangle" : "finish line"}.
+                  </p>
+                )}
+                <LensPanel video={v} task={task} reload={reloadLens} />
+                <div className="flex-end">
+                  <div className="line">
+                    <small>
+                      Corners {cal.points.length}/4 · Line {cal.finish.length}/2
+                    </small>
+                    <button
+                      className="text-btn"
+                      disabled={!updated}
+                      onClick={() => setCal(saved)}
+                    >
+                      <RotateCcw size={14} />
+                      Reset
+                    </button>
+                  </div>
+                  <button
+                    className="cta fill"
+                    disabled={
+                      !updated ||
+                      (!lineOnly && cal.points.length !== 4) ||
+                      cal.finish.length === 1 ||
+                      cal.width <= 0 ||
+                      cal.height <= 0
+                    }
+                    onClick={save}
+                  >
+                    <Check size={18} />
+                    {lineOnly ? "Save finish line" : "Save calibration"}
+                  </button>
+                </div>
               </>
             )}
-            {full && !grid && !cal.tile_points && (
-              <p>
-                Click the video to start a new{" "}
-                {mode === "scale" ? "rectangle" : "finish line"}.
-              </p>
-            )}
-            <LensPanel video={v} task={task} reload={reloadLens} />
-            <div className="flex-end">
-              <div className="line">
-                <small>
-                  Corners {cal.points.length}/4 · Line {cal.finish.length}/2
-                </small>
-                <button
-                  className="text-btn"
-                  disabled={!updated}
-                  onClick={() => setCal(saved)}
-                >
-                  <RotateCcw size={14} />
-                  Reset
-                </button>
-              </div>
-              <button
-                className="cta fill"
-                disabled={
-                  !updated ||
-                  (!lineOnly && cal.points.length !== 4) ||
-                  cal.finish.length === 1 ||
-                  cal.width <= 0 ||
-                  cal.height <= 0
-                }
-                onClick={save}
-              >
-                <Check size={18} />
-                {lineOnly ? "Save finish line" : "Save calibration"}
-              </button>
-            </div>
           </fieldset>
         )}
       </div>
@@ -1736,9 +1773,15 @@ function Workspace({
                 : "Speed and distance use consecutive observations only."
             : mode === "select"
               ? "Choose a duration from the playhead or use I and O to mark the first and last frames."
-              : v.lens
-                ? "Checkerboard lens correction is active."
-                : "Use a checkerboard video to correct lens distortion."}
+              : mode === "scale"
+                ? trackGrid.state.kind === "searching"
+                  ? "Select Mark corners instead to stop the search and set the scale by hand."
+                  : previewGrid
+                    ? "Review the detected grid or choose manual corners."
+                    : "Use four corners of a measured rectangle on the same frame."
+                : v.lens
+                  ? "Checkerboard lens correction is active."
+                  : "Use a checkerboard video to correct lens distortion."}
         </span>
       </footer>
     </>

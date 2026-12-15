@@ -3,7 +3,7 @@ import unittest
 import cv2
 import numpy as np
 
-from src.core.traffic import TrafficTracker, _Foreground
+from src.core.traffic import TrafficTracker, _Foreground, _Region
 
 
 class TrafficTests(unittest.TestCase):
@@ -39,8 +39,59 @@ class TrafficTests(unittest.TestCase):
             mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
             foreground.extract(image)
             np.testing.assert_array_equal(foreground.gain, cv2.subtract(gray, road))
-            np.testing.assert_array_equal(foreground.mask, mask)
+            np.testing.assert_array_equal(foreground.buffers[2], mask)
             np.testing.assert_array_equal(foreground.road, road)
+
+    def test_preparation_retains_only_the_gain_of_each_individual_frame(self):
+        foreground = _Foreground(self.road)
+        first = self.frame((80, 80, self.green))
+        gain, regions = foreground.prepare(first)
+        blank, other = foreground.prepare(self.road)
+        self.assertFalse(np.shares_memory(gain, blank))
+        self.assertTrue(gain[80, 80] > 0)
+        self.assertFalse(blank.any())
+        self.assertEqual([r.point for r in regions], [(80., 80.)])
+        self.assertEqual(other, [])
+
+    def test_distant_colour_match_cannot_displace_a_close_match(self):
+        tracker = self.tracker([(90, 80, self.red), (160, 80, self.green),
+                                (125, 140, self.white)], [0])
+        car = tracker.cars[0]
+        car.project(1)
+        near = _Region((91, 80), self.box(91, 80), 180, car.contrast, (0., 50.))
+        far = _Region((320, 80), self.box(320, 80), 180, car.contrast, car.anchor)
+        for _ in range(4):
+            costs = np.array([[.25, 12.]])
+            tracker._doubt_after_split(costs, [near, far], None, None)
+            self.assertEqual(costs[0, 0], .25)
+        self.assertEqual(car.doubt, 0)
+
+    def test_small_trailing_patch_cannot_stop_a_fast_car(self):
+        tracker = self.tracker([(90, 80, self.red), (160, 80, self.green),
+                                (125, 140, self.white)], [0])
+        car = tracker.cars[0]
+        car.velocity = (18., 0.)
+        image = self.road.copy()
+        image[75:85, 86:97] = self.red
+        self.assertFalse(tracker.update(image, 1)[0].observed)
+        row, = tracker.update(self.frame((126, 80, self.red)), 2)
+        self.assertTrue(row.observed)
+        self.assertEqual(row.point, (126., 80.))
+
+    def test_recent_paint_can_recover_when_a_clear_run_matches_the_anchor(self):
+        tracker = self.tracker([(90, 80, self.green), (160, 80, self.red),
+                                (125, 140, self.white)], [0])
+        car = tracker.cars[0]
+        car.initial = car.anchor = (-15., -28.)
+        car.paint = (-6., -17.)
+        car.streak = 4
+        for t, paint in enumerate([(-20., -35.), (-21., -38.), (-23., -41.)], 1):
+            car.project(t)
+            region = _Region(car.last, car.box, car.area, car.contrast, paint)
+            self.assertLess(car.cost(region), 1.)
+            car.accept(t, region, isolated=False)
+        self.assertLess(abs(car.paint[1] - car.anchor[1]), 3.)
+        self.assertEqual(car.anchor, car.initial)
 
     def test_require_visible_targets_and_neighbors(self):
         cars = [(100, 70, self.white), (150, 80, self.green), (190, 90, self.red)]
