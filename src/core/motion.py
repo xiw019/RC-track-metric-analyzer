@@ -31,7 +31,8 @@ def _kernels(lo, hi, radius, fps):
     offsets = np.arange(lo, hi + 1)
     w = _weights(offsets, radius)
     # A short run has too few points for a cubic. Two points give a chord.
-    order = max(1, min(_ORDER, len(offsets) - 2))
+    # A one-sided cubic follows the jitter, so the ends of a run use a parabola.
+    order = max(1, min(_ORDER if -lo == hi else 2, len(offsets) - 2))
     design = np.vander(offsets / fps, order + 1, increasing=True) * w[:, None]
     solve = np.linalg.pinv(design) * w[None, :]
     return solve[0], solve[1], 2 * solve[2] if order > 1 else None
@@ -86,7 +87,9 @@ def _noise(tracks, fps):
     rest = np.concatenate(rest)
     kp = _kernels(-radius, radius, radius, fps)[0]
     # The fit takes away a part of the noise too. kp[radius] is that part.
-    return 1.4826 * float(np.median(np.abs(rest))) / math.sqrt(max(1e-6, 1 - kp[radius]))
+    # The 90th percentile, not the median: the occasional jump of a tracked box
+    # hurts the acceleration most, and the window must be long enough for it.
+    return float(np.percentile(np.abs(rest), 90)) / 1.6449 / math.sqrt(max(1e-6, 1 - kp[radius]))
 
 
 def half_window(noise, fps):

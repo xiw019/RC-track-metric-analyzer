@@ -186,13 +186,15 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = No
         # One centered fit per sample gives speed, acceleration and G. It never bridges a gap.
         distance, _ = measure(car['samples'], fps)
         speeds = [row['speed'] for row in car['samples'] if row['speed'] is not None]
+        # A window with samples on both sides gives the steadier speed for the top value.
+        centred = [row['speed'] for row in car['samples'] if row['accel'] is not None]
         laps = []
         if len(finish) == 2:
             detector = LapDetector(*finish)
             laps = detector.detect_session_laps(car['samples'], fps, world=plane is not None)
         best = min(laps, key=lambda lap: lap.lap_time, default=None)
         car['laps'] = [asdict(lap) for lap in laps]
-        car['stats'] = dict(top_speed=max(speeds) if speeds else None,
+        car['stats'] = dict(top_speed=max(centred or speeds) if speeds else None,
                             best_lap_number=best.lap_number if best else None,
                             best_lap_time=best.lap_time if best else None,
                             best_lap_estimated=best.estimated if best else None,
