@@ -39,7 +39,7 @@ from ..core.joint_tracker import JointTracker
 from ..core.frame_reader import median_background, tracking_frames
 from ..core.traffic import TrafficTracker
 from ..core.refinement import find_cars, review_gaps
-from .preview import make_preview
+from .preview import make_preview, preview_ready
 from .camera import camera_info
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,6 +52,11 @@ class Credentials(BaseModel):
 class CarName(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, allow_inf_nan=False)
     name: str = Field(min_length=1, max_length=40, pattern=r'^[^\x00-\x1f\x7f]+$')
+
+
+class RecordingFolder(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
+    name: str = Field(max_length=60, pattern=r'^[^\x00-\x1f\x7f/\\]*$')
 
 
 class Car(CarName):
@@ -325,9 +330,41 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         response.delete_cookie('rc_session')
         return {'ok': True}
 
+    def recording_folders(path):
+        # A damaged index must neither hide recordings nor be overwritten.
+        try:
+            names = read_optional(path) if path.exists() else {}
+        except (OSError, ValueError):
+            return None
+        if isinstance(names, dict) and all(isinstance(v, str) for v in names.values()):
+            return names
+        return None
+
     @app.get('/api/videos')
     def list_videos(username=Depends(user)):
-        return [dict(id=k, name=p.name, size=p.stat().st_size) for k,p in sorted(listing(username).items(), key=lambda item: item[1].stat().st_mtime, reverse=True)]
+        with lock:
+            folders = recording_folders(videos_dir(username).parent / 'folders.json') or {}
+        rows = [(key, path.name, path.stat()) for key, path in listing(username).items()]
+        rows.sort(key=lambda row: row[2].st_mtime, reverse=True)
+        return [dict(id=key, name=name, size=stat.st_size, folder=folders.get(key, ''))
+                for key, name, stat in rows]
+
+    @app.put('/api/videos/{video_id}/folder')
+    def set_recording_folder(video_id: str, body: RecordingFolder, username=Depends(user)):
+        # Names are display labels. Moving a video would invalidate its saved analysis.
+        video(username, video_id)
+        path = videos_dir(username).parent / 'folders.json'
+        name = '' if body.name.casefold() == 'ungrouped' else body.name
+        with lock:
+            folders = recording_folders(path)
+            if folders is None:
+                raise HTTPException(409, 'Check folders.json before changing recording folders.')
+            if name:
+                folders[video_id] = name
+            else:
+                folders.pop(video_id, None)
+            atomic_json(path, folders)
+        return {'id': video_id, 'folder': name}
 
     @app.post('/api/videos')
     def upload(file: UploadFile, username=Depends(user)):
@@ -423,7 +460,11 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
     def preview(video_id: str, username=Depends(user)):
         path = video(username, video_id)
         try:
-            out = make_preview(path, artifact(username, video_id, 'preview.mp4'), video_metadata(path))
+            out = artifact(username, video_id, 'preview.mp4')
+            # Only a completed encode is published at this path. A range request
+            # can read it while the encoder is busy with a different recording.
+            if not preview_ready(path, out):
+                make_preview(path, out, video_metadata(path))
         except (OSError, ValueError) as exc:
             raise HTTPException(422, 'Use the original frame preview.') from exc
         return FileResponse(out, media_type='video/mp4', headers={'Cache-Control':'private, max-age=3600'})

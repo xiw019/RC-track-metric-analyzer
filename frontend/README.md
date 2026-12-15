@@ -4,6 +4,7 @@ The desktop application and local server load `src/Studio.tsx`. The standalone r
 
 * `analysis` contains the range editor, engine controls and car names.
 * `calibration` handles the lens, driving mask, grid and tile fit.
+* `library` groups local recordings and lets users find them by folder or file name.
 * `replay` draws the video overlays, camera views and charts. It also owns lap timing and CSV export.
 * `legacy` keeps the earlier interface separate from both current entries.
 

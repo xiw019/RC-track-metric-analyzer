@@ -63,6 +63,12 @@ Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a se
 
 *Select the dashed box to accept the suggestion. The 99% score applies to this detection in the paused frame. The device selector shows which processor will run RF-DETR.*
 
+### Organize recordings
+
+Open the recording menu beside the Studio logo. Choose the folder icon next to a recording, type a name or pick an existing folder, then choose **Save folder**. Search by recording or folder name. Select **Ungrouped** to remove a recording from its folder.
+
+Studio saves folder assignments in each user's library. Videos, calibration points, finish lines and tracking results stay in place. A folder disappears when its last recording leaves it.
+
 ### Analyze a short interval
 
 In **Track**, move the playhead to the first frame you want. Choose **10 s**, **30 s** or **1 min** to try a short run. For precise control, press **I** at the start and **O** at the end, or type a time such as `01:15.500`, seconds such as `75.5` or a frame number such as `F120`. The highlighted interval includes both endpoints. **Full video** clears the interval.

@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
-  Film,
   Upload,
   Download,
   Focus,
@@ -16,7 +15,6 @@ import {
   Pentagon,
   ScanSearch,
   Zap,
-  ChevronDown,
   Check,
   LoaderCircle,
   X,
@@ -31,12 +29,13 @@ import {
   CheckCircle2,
   ChevronRight,
   AlertCircle,
-  FileVideo,
   BoxSelect,
   Map as TrackMap,
   ArrowRight,
 } from "lucide-react";
 import { api } from "./api";
+import Popup from "./Popup";
+import Recordings from "./library/Recordings";
 import type {
   Video,
   Cal,
@@ -72,8 +71,6 @@ type Session = { video: Video; result: Result | null; job?: Job };
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
 const recordingCal = (video: Video): Cal =>
   video.calibration ?? { ...emptyCal, ...video.timing };
-const cleanName = (name: string) => name.replace(/^[a-f0-9]{8}_/, "");
-const mb = (size: number) => (size / 1048576).toFixed(1) + " MB";
 const savedBoxes = (result: Result) =>
   result.cars.map(({ id, name, bbox }) => ({ id, name, bbox }));
 function sameCenter([x,y,w,h]: Car["bbox"], [u,v,a,b]: Car["bbox"]) {
@@ -125,7 +122,7 @@ const logo = (
 const helpSteps = [
   [
     "Import a recording",
-    "Drop a video into the workspace or select Import video. A fixed camera works best. Each recording keeps its own calibration and results.",
+    "Drop a video into the workspace or select Import video. Open the recording menu to search by name or use the folder icon to group races. Each recording keeps its calibration and results.",
   ],
   [
     "Choose the analysis range and cars",
@@ -196,63 +193,6 @@ function Help({ close }: { close: () => void }) {
         </div>
       </article>
     </dialog>
-  );
-}
-function Popup({
-  label,
-  children,
-  name,
-  disabled = false,
-}: {
-  label: ReactNode;
-  children: ReactNode;
-  name: string;
-  disabled?: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [open, toggle] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) toggle(false);
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        toggle(false);
-        ref.current?.querySelector("button")?.focus();
-      }
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  return (
-    <div
-      ref={ref}
-      className={"pop " + name}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) toggle(false);
-      }}
-    >
-      <button
-        className="pop-btn"
-        type="button"
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={() => toggle(!open)}
-      >
-        {label}
-        <ChevronDown size={15} />
-      </button>
-      {open && (
-        <div className="menu" onClick={() => toggle(false)}>
-          {children}
-        </div>
-      )}
-    </div>
   );
 }
 function uploadFile(f: File, progress: (n: number) => void) {
@@ -453,34 +393,15 @@ function App() {
         <div className="shell mast-inner">
           {logo}
           <div className="divider" />
-          <Popup
-            name="recordings"
-            disabled={disabled || !library.length}
-            label={
-              <>
-                <Film size={17} />
-                <strong>{v ? cleanName(v.name) : "Choose video"}</strong>
-              </>
-            }
-          >
-            <div className="menu-label">
-              Local recordings <span>{library.length}</span>
-            </div>
-            {library.map((item) => (
-              <button
-                key={item.id}
-                aria-current={v?.id === item.id}
-                onClick={() => {
-                  if (item.id !== v?.id) void run(() => load(item.id));
-                }}
-              >
-                <FileVideo size={16} />
-                <span>{cleanName(item.name)}</span>
-                <small>{mb(item.size)}</small>
-                {v?.id === item.id && <Check size={16} />}
-              </button>
-            ))}
-          </Popup>
+          <Recordings
+            library={library}
+            current={v}
+            disabled={disabled}
+            select={(id) => { if (id !== v?.id) void run(() => load(id)); }}
+            moved={(id, folder) => setLibrary((items) =>
+              items.map((item) => item.id === id ? { ...item, folder } : item)
+            )}
+          />
           <div className="push" />
           <span className="local-status" title={device ? [device.gpu_name,device.reason].filter(Boolean).join(" · ") : probeError || "Checking GPU support…"}>
             {device?.recommended === "cuda" ? <><Zap size={14}/> GPU recommended</> : probeError ? "CPU mode" : device ? "CPU ready" : "Checking GPU…"}

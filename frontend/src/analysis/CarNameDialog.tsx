@@ -21,7 +21,7 @@ export default function CarNameDialog({ car, saved, save, close }: {
     dialog.current?.querySelector("input")?.select();
   }, []);
   return (
-    <dialog className="guide car-name" aria-labelledby="rename-heading" ref={dialog}
+    <dialog className="guide name-editor car-name" aria-labelledby="rename-heading" ref={dialog}
       onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
       <form onSubmit={async e => {
         e.preventDefault();

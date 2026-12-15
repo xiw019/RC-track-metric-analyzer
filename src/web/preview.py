@@ -23,9 +23,14 @@ def encoder():
         return str(next(folder.glob('ffmpeg-*.exe'), 'ffmpeg'))
 
 
+def preview_ready(source: Path, out: Path) -> bool:
+    return out.is_file() and out.stat().st_mtime_ns >= source.stat().st_mtime_ns
+
+
 def make_preview(source: Path, out: Path, meta: dict):
     with _build:
-        if out.exists() and out.stat().st_mtime_ns >= source.stat().st_mtime_ns:
+        # Another request may have finished encoding while we waited.
+        if preview_ready(source, out):
             return out
         part = out.with_suffix('.building.mp4')
         fps = meta['fps']

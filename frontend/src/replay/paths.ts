@@ -13,7 +13,8 @@ export function bySamples<T>(build: (samples: Sample[]) => T) {
 // A portable review may omit missing frames. Search ordered frame numbers
 // instead of assuming that array offsets always equal elapsed frames.
 function lowerBound(rows: Sample[], frame: number) {
-  let lo = 0, hi = rows.length;
+  let lo = 0,
+    hi = rows.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
     if (rows[mid].frame < frame) lo = mid + 1;

@@ -1151,19 +1151,19 @@ h2 .text-btn {
 .guide h2 {
   font-size: 19px;
 }
-.guide.car-name {
+.guide.name-editor {
   width: min(92vw, 400px);
 }
-.car-name form {
+.name-editor form {
   display: grid;
   gap: 16px;
   padding: 24px;
 }
-.car-name label {
+.name-editor label {
   font-weight: 600;
   font-size: 13px;
 }
-.car-name input {
+.name-editor input {
   width: 100%;
   height: 40px;
   font-size: 15px;
@@ -1174,7 +1174,7 @@ h2 .text-btn {
   background: #101216;
   user-select: text;
 }
-.car-name [role=alert] {
+.name-editor [role=alert] {
   color: var(--amber);
 }
 .instruction {

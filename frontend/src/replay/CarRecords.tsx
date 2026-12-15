@@ -29,7 +29,13 @@ function download(file: string, csv: string) {
 }
 
 const LapRows = memo(function LapRows({
-  car, current, lap, file, fps, onCar, onLap,
+  car,
+  current,
+  lap,
+  file,
+  fps,
+  onCar,
+  onLap,
 }: Pick<Props, "onCar" | "onLap"> & {
   car: ResultCar;
   current?: Lap;
@@ -70,10 +76,7 @@ const LapRows = memo(function LapRows({
               aria-label={"Download " + name + " trajectory CSV"}
               title="Download this lap as CSV"
               onClick={() =>
-                download(
-                  file + "_L" + l.lap_number,
-                  carPathTable(car, fps, l),
-                )
+                download(file + "_L" + l.lap_number, carPathTable(car, fps, l))
               }
             >
               <Download size={13} />
@@ -101,7 +104,9 @@ function Record({
   const current = lapAt(car, frame, lap);
   const full = sessionTrace(car.samples).d;
   const segment = useMemo(
-    () => lap && sessionTrace(frameRange(car.samples, lap.start_frame, lap.end_frame)).d,
+    () =>
+      lap &&
+      sessionTrace(frameRange(car.samples, lap.start_frame, lap.end_frame)).d,
     [car.samples, lap],
   );
   const number = String(car.id).padStart(2, "0");
@@ -193,8 +198,13 @@ function Record({
       </div>
       {car.laps.length > 0 && (
         <LapRows
-          car={car} current={current} lap={lap} file={file}
-          fps={video.fps} onCar={onCar} onLap={onLap}
+          car={car}
+          current={current}
+          lap={lap}
+          file={file}
+          fps={video.fps}
+          onCar={onCar}
+          onLap={onLap}
         />
       )}
     </article>

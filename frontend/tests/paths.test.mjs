@@ -49,7 +49,10 @@ test("Missing frames, corrections and recovery dots stay separate", () => {
 
 test("Chart builders cache empty results and keep their settings independent", () => {
   let builds = 0;
-  const empty = bySamples(() => { builds++; return null; });
+  const empty = bySamples(() => {
+    builds++;
+    return null;
+  });
   const other = bySamples(() => 32);
   const rows = [];
   assert.equal(empty(rows), null);

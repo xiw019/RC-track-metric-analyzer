@@ -1,5 +1,6 @@
 import csv
 import io
+import os
 import tempfile
 import time
 import unittest
@@ -47,6 +48,53 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.get(f'/api/videos/{self.id}').status_code,404)
         self.client.post('/api/logout')
         self.assertEqual(self.client.get('/api/videos').status_code,401)
+
+    def test_recording_folders_preserve_files_and_stay_private(self):
+        url = f'/api/videos/{self.id}/folder'
+        original, = self.client.get('/api/videos').json()
+        self.assertEqual(original['folder'], '')
+        folder = '香港 2023'
+        result = self.client.put(url, json={'name': f'  {folder}  '})
+        self.assertEqual(result.json(), {'id': self.id, 'folder': folder})
+        self.assertEqual(self.client.get('/api/videos').json(), [dict(original, folder=folder)])
+        source = self.root/'users'/'alice'/'videos'/original['name']
+        self.assertEqual(source.read_bytes(), self.payload)
+        self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code, 200)
+        self.login('bobby')
+        self.assertEqual(self.client.put(url, json={'name': 'Other'}).status_code, 404)
+        self.login('alice')
+        self.assertEqual(self.client.get('/api/videos').json()[0]['folder'], folder)
+        self.assertEqual(self.client.put(url, json={'name': ''}).status_code, 200)
+        self.assertEqual(self.client.get('/api/videos').json(), [original])
+        self.assertEqual(self.client.put(url, json={'name': 'Ungrouped'}).json()['folder'], '')
+
+    def test_folder_names_and_corrupt_index(self):
+        url = f'/api/videos/{self.id}/folder'
+        for invalid in ('../race', 'a\\b', 'a\nb', 'x' * 61, None):
+            self.assertEqual(self.client.put(url, json={'name': invalid}).status_code, 422)
+        path = self.root/'users'/'alice'/'folders.json'
+        path.write_text('{', encoding='utf8')
+        self.assertEqual(self.client.get('/api/videos').json()[0]['id'], self.id)
+        self.assertEqual(self.client.put(url, json={'name': 'Race'}).status_code, 409)
+        self.assertEqual(path.read_text(encoding='utf8'), '{')
+
+    def test_preview_range_skips_busy_encoder_but_refreshes_stale_file(self):
+        url = f'/api/videos/{self.id}/preview'
+        folder = self.root/'users'/'alice'/'studio'/self.id
+        folder.mkdir(parents=True, exist_ok=True)
+        preview = folder/'preview.mp4'
+        preview.write_bytes(b'ready preview')
+        with patch('src.web.api.make_preview') as encode, patch('src.web.api.video_metadata') as probe:
+            response = self.client.get(url, headers={'Range': 'bytes=0-4'})
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.content, b'ready')
+            encode.assert_not_called()
+            probe.assert_not_called()
+            os.utime(preview, (10, 10))
+            encode.side_effect = ValueError('encoding failed')
+            self.assertEqual(self.client.get(url).status_code, 422)
+            probe.assert_called_once()
+            encode.assert_called_once()
 
     def test_invalid_inputs_and_cross_origin_are_rejected(self):
         self.assertEqual(self.client.post('/api/logout',headers={'Origin':'https://example.com'}).status_code,403)
