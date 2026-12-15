@@ -59,6 +59,17 @@ In **Track**, move the playhead to the first frame you want. Choose **10 s**, **
 
 Pick your cars on the first frame. **Find cars at start** returns there for you. Replay and gap review stay within the analyzed interval, and exports keep the original timestamps and frame numbers. The recording and its calibration stay intact. Each video has one current result, so export any tracks you want to keep before starting another run. To correct a single car while keeping earlier measurements, choose **Reselect car** in Replay and resume within the saved interval.
 
+### Reproduce a crowded race start
+
+Watch [M.A.R.A Auto’s recording of the 2023 Kyosho Mini Z Cup in Hong Kong](https://www.youtube.com/watch?v=twyn-rsIvxg&t=26s) from `00:26.18` to `00:53.06`. This is the first leg of the Wide Touring A Main. The [original channel](https://www.youtube.com/@maraauto) hosts the footage. This repository contains the instructions only.
+
+1. Open a local copy you have permission to use in the development build. For the full 1920 × 1080 recording at 60 fps, set **Analysis range** to `F1571` through `F3183`, inclusive. If your copy starts at a different time, begin about one second before the cars move.
+2. In **Track**, draw a box around the white car with dark windows in the upper row of the starting grid. Its center is near (1487, 583), measured in pixels from the upper left. Leave track limits unset and turn off gap detection and **Bidirectional tracking** for the first run.
+3. Start tracking and inspect **Replay**. Watch the white car cross the checkered grid, pass under the gantry and briefly leave the picture at the left edge around `00:28`. Check which car the box follows when it returns. Export the result before the next run if you want to compare both.
+4. Repeat with the same white car. Use **Add car** for the pink and white car near (1540, 704), the green car near (1281, 769) and the red and white car near (1701, 624). Name each one by its paint. Around `00:34`, the pink and green cars run side by side near the far rail. Step through the pass and check that each name stays with its car.
+
+Record identity changes separately from missing frames. A box can stay visible through a whole lap while following the wrong car.
+
 ### Name cars and review identity in the development build
 
 Select a car in **Track** and choose **Rename car**. You can use a driver name, a number or a nickname of up to 40 characters. In **Replay**, click the pencil beside the vehicle selector to rename a saved car without running the analysis again. Names appear on the video, in Telemetry and in both JSON and CSV exports. Each car keeps its original numeric ID and color.
