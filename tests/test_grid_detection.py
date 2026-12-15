@@ -1,10 +1,11 @@
 import unittest
+from threading import Event
 
 import cv2
 import numpy as np
 
 from unittest.mock import patch
-from src.core.grid_detection import _winner, detect_grid, grid_views, stack_frames
+from src.core.grid_detection import _winner, detect_grid, grid_attempts, grid_views, stack_frames
 from src.core.tile_fit import fit_tiles
 
 PITCH = 64
@@ -165,6 +166,20 @@ class GridDetectionTests(unittest.TestCase):
 
 
 class StackFramesTests(unittest.TestCase):
+    def test_search_reuses_views_in_order_and_stops_on_manual_takeover(self):
+        frames = [np.full((10, 12, 3), n, np.uint8) for n in (12, 36)]
+        self.assertEqual([(int(image.mean()), dots) for image, dots in grid_attempts(iter(frames))],
+                         [(12, False), (36, False), (12, True), (36, True)])
+        stop = Event()
+        views = iter(frames)
+        attempts = grid_attempts(views, cancel=stop)
+        self.assertIs(next(attempts)[0], frames[0])
+        stop.set()
+        self.assertEqual(list(attempts), [])
+        self.assertIs(next(views), frames[1])
+        with patch('src.core.grid_detection._dotted_seams', side_effect=AssertionError):
+            self.assertIsNone(detect_grid(frames[0], dotted=True, cancel=stop))
+
     def test_local_stack_is_lazy_and_identical_fallback_is_not_repeated(self):
         frame = np.zeros((20, 24, 3), np.uint8)
         with patch('src.core.grid_detection.cv2.VideoCapture') as opened, \

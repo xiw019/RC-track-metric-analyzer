@@ -1,0 +1,66 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import type { Cal, Video } from "../types";
+import {
+  initialGridSearch,
+  type Detection,
+  type GridSearch,
+} from "./gridSearch";
+
+// Workspace is keyed by recording. Scrubbing, selecting cars and changing
+// tabs must not trigger another scan or move its reference frame.
+export function useTrackGrid(
+  video: Video,
+  cal: Cal,
+  tiles: boolean,
+  start: number,
+  paused: boolean,
+) {
+  const [state, setState] = useState<GridSearch>(() =>
+    initialGridSearch(video, cal, tiles, start),
+  );
+  const [reviewing, setReviewing] = useState(false);
+  useEffect(() => {
+    if (state.kind !== "searching" || paused) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ reference: String(state.frame) });
+    if (state.dotted) query.set("dotted", "true");
+    function finish(next: GridSearch) {
+      if (!controller.signal.aborted)
+        setState((current) => (current === state ? next : current));
+    }
+    // Avoid opening the decoder for recordings passed over in the library.
+    const timer = window.setTimeout(async () => {
+      try {
+        const found = await api<Detection>(
+          `/videos/${video.id}/calibration/auto?${query}`,
+          { method: "POST", signal: controller.signal },
+        );
+        finish({ kind: "ready", found });
+      } catch (error) {
+        finish({ kind: "manual", message: (error as Error).message });
+      }
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [video.id, state, paused]);
+
+  function manual(discarded = false) {
+    setReviewing(false);
+    setState({ kind: "manual", discarded });
+  }
+
+  return {
+    state,
+    reviewing,
+    manual,
+    review: () => setReviewing(true),
+    closeReview: () => setReviewing(false),
+    scan: (frame: number, dotted = false) => {
+      setReviewing(false);
+      setState({ kind: "searching", frame, dotted });
+    },
+  };
+}

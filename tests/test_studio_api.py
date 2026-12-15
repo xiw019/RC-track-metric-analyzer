@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 import os
@@ -171,6 +172,7 @@ class StudioTests(unittest.TestCase):
         found = dict(points=[t[:2] for t in tiles[:4]], cols=6, rows=4, tile_points=tiles, found=len(tiles))
         with patch('src.web.api.detect_grid',return_value=found) as detect:
             result = self.client.post(url+'/calibration/auto?reference=4')
+            self.assertEqual(detect.call_count, 1)
             self.assertFalse(detect.call_args.kwargs['dotted'])
             retry = self.client.post(url+'/calibration/auto?reference=4&dotted=true')
             self.assertTrue(detect.call_args.kwargs['dotted'])
@@ -187,6 +189,18 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(preview['fit'], draft['fit'])
         self.assertTrue(preview['lines'])
         self.assertEqual(len(preview['projected']), len(tiles))
+        # A failed fit must not prevent a search for a different seam pattern.
+        views = [np.zeros((100, 160, 3), np.uint8), np.ones((100, 160, 3), np.uint8)]
+        with patch('src.web.api.grid_views', return_value=iter(views)) as read, \
+                patch('src.web.api.detect_grid', side_effect=[None, found | dict(tile_points=tiles[:8]), found]) as detect:
+            retry = self.client.post(url+'/calibration/auto?reference=4')
+            self.assertEqual(retry.json(), draft)
+            read.assert_called_once()
+            self.assertEqual([call.kwargs['dotted'] for call in detect.call_args_list], [False, False, True])
+        with patch('src.web.api.detect_grid', return_value=None) as detect:
+            self.assertEqual(self.client.post(url+'/calibration/auto?dotted=false').status_code, 422)
+            self.assertTrue(detect.called)
+            self.assertFalse(any(call.kwargs['dotted'] for call in detect.call_args_list))
         self.assertIsNone(self.client.get(url).json()['calibration'])
         # The draft is a valid calibration when the user saves it.
         body = {k: draft[k] for k in ('points','width','height','reference','tile_points')} | dict(use_grid=False)
@@ -198,6 +212,37 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.post(url+'/calibration/auto?reference=12').status_code,422)
         self.login('bobby')
         self.assertEqual(self.client.post(url+'/calibration/auto').status_code,404)
+
+    def test_leaving_automatic_calibration_stops_the_decoder(self):
+        # Simulate the browser dropping a live request through the real middleware.
+        url = f'/api/videos/{self.id}'
+        request = self.client.build_request('POST', url + '/calibration/auto')
+        scope = dict(type='http', method='POST', path=request.url.path, query_string=b'',
+                     headers=[(k.lower(), v) for k, v in request.headers.raw], scheme='http', http_version='1.1')
+        started = threading.Event()
+        stopped = threading.Event()
+        events = [{'type': 'http.request', 'body': b''}]
+
+        def views(*args, cancel):
+            started.set()
+            if cancel.wait(3):
+                stopped.set()
+            return []
+
+        async def receive():
+            if events:
+                return events.pop()
+            await asyncio.to_thread(started.wait, 3)
+            return {'type': 'http.disconnect'}
+
+        async def send(message):
+            pass
+
+        with patch('src.web.api.grid_views', side_effect=views):
+            asyncio.run(self.client.app(scope, receive, send))
+        self.assertTrue(started.is_set())
+        self.assertTrue(stopped.is_set())
+        self.assertIsNone(self.client.get(url).json()['calibration'])
 
     def test_final_frame_cannot_start_tracking(self):
         body={'frame':11,'cars':[{'id':1,'name':'Car','bbox':[40,40,20,15]}]}

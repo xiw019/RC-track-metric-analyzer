@@ -1,5 +1,6 @@
 """Local authenticated API for the React workspace (one process / one worker)."""
 from __future__ import annotations
+import asyncio
 import csv
 import hashlib
 import io
@@ -30,7 +31,7 @@ from ..core.lap_detector import LapDetector
 from ..core.bird import TrackPlane, acceleration, file_key, read_optional
 from ..core.tile_fit import fit_tiles, inspect_tiles
 from ..core.seam_detection import detect_seams
-from ..core.grid_detection import detect_grid, grid_views
+from ..core.grid_detection import detect_grid, grid_attempts, grid_views
 from ..core.lens_calibration import calibrate_video
 from ..core.rf_recovery import available
 from ..core.rf_recovery.search import reference_frames
@@ -526,9 +527,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         except (cv2.error, np.linalg.LinAlgError):
             raise HTTPException(422, 'Could not detect tile seams. Try a larger rectangle.')
 
-    @app.post('/api/videos/{video_id}/calibration/auto')
-    def auto_calibration(video_id: str, reference: int = 0, dotted: bool = False, username=Depends(user)):
-        """Propose a tile calibration with no marks from the user. Nothing is saved."""
+    def propose_grid(username, video_id, reference, dotted, cancel):
         path = video(username, video_id)
         meta = video_metadata(path)
         if not 0 <= reference < meta['frames']:
@@ -536,9 +535,10 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         try:
             size = (meta['width'], meta['height'])
             lens = read_optional(artifact(username, video_id, 'lens.json'))
-            for image in grid_views(path, reference, meta['frames']):
+            views = grid_views(path, reference, meta['frames'], cancel=cancel)
+            for image, pattern in grid_attempts(views, dotted, cancel=cancel):
                 try:
-                    found = detect_grid(image, dotted=dotted)
+                    found = detect_grid(image, dotted=pattern, cancel=cancel)
                     if found is None:
                         continue
                     preview = inspect_tiles(found['tile_points'], size, reference, lens)
@@ -551,7 +551,32 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             raise HTTPException(422, str(exc))
         except (cv2.error, np.linalg.LinAlgError):
             pass
-        raise HTTPException(422, 'Could not find the tile grid. Try another frame or mark four corners.')
+        if cancel.is_set():
+            return Response(status_code=204)
+        raise HTTPException(422, 'No reliable grid found. Mark four corners or try another frame.')
+
+    @app.post('/api/videos/{video_id}/calibration/auto')
+    async def auto_calibration(request: Request, video_id: str, reference: int = 0,
+                               dotted: bool | None = None, username=Depends(user)):
+        """Return a draft only. Stop the search when the driver switches to manual setup."""
+        cancel = threading.Event()
+
+        # This route has no body. Wait for the disconnect through the middleware
+        # while OpenCV works, since an immediate poll can miss a queued event.
+        async def watch_connection():
+            while True:
+                message = await request.receive()
+                if message['type'] == 'http.disconnect':
+                    cancel.set()
+                    return
+
+        watcher = asyncio.create_task(watch_connection())
+        try:
+            return await asyncio.to_thread(propose_grid, username, video_id, reference, dotted, cancel)
+        finally:
+            cancel.set()
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
 
     @app.put('/api/videos/{video_id}/timing')
     def save_timing(video_id: str, body: TimingLine, username=Depends(user)):

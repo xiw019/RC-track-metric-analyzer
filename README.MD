@@ -16,7 +16,9 @@ Support for **macOS** and **Linux** is on the roadmap.
 
 In **Replay**, check **Appearance model** under **Tracking coverage**. An active model can help resolve close passes even when it records no returns. The return count covers only cars recovered through that model, across the whole selection. Use **Review** to check individual ReID matches for the selected car.
 
-If the usual tile search fails or you discard its proposal, choose **Try dotted seams on interlocking mats**. This optional search looks for rows of dark dots along the joints and accounts for differences in lighting across the floor. It can take longer. The feature is available from the development branch after version 0.3.5.
+**Automatic track calibration.** When you open a recording without a scale, Studio looks for a grid of 50 cm tiles while you select cars. It tries straight seams first, then dotted joints on interlocking mats if the first pass finds no reliable fit. Choose **Review grid** to inspect the result. Nothing changes until you save. Studio skips the search when a recording already has a calibration, a preset grid or manual scale marks.
+
+If the grid is unclear, choose **Mark corners**. Follow the four prompts, enter the tile counts and select **Find seams from corners** to look for more intersections. You can also save just the four corners. Track limits and the finish line are separate steps. This workflow is available in the development branch after version 0.3.5.
 
 ## What's new in 0.3.5
 
@@ -77,7 +79,7 @@ Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a se
 ## Analyze a race
 
 1. **Import video.** Drop in an MP4, MOV, AVI, MKV or WebM file up to 512 MB. A fixed camera with a clear view of the finish line works best.
-2. **Set up lap timing and scale.** For a fixed camera, choose **Set finish line** and mark two points across a single lane. Save the line to time laps. To measure speed and distance, choose **Set track scale** and try **Find tiles automatically** on a floor with 50 cm tiles. Check the grid before saving. You can also mark a rectangle by hand and enter its size.
+2. **Set up lap timing and scale.** For a fixed camera, choose **Set finish line** and mark two points across a single lane. Save the line to time laps. To measure speed and distance on 50 cm tiles, choose **Review grid** in the source preview. In version 0.3.5, use **Set track scale → Find tiles automatically**. Check the grid before saving. For other surfaces, mark a rectangle by hand and enter its measured size.
 3. **Set track limits if needed.** After calibration, outline the drivable area to exclude obstacles and movement outside the course. Save the boundary before tracking.
 4. **Choose cars.** Pause where the cars are clearly separated. Select **Find cars** and click a thumbnail or dashed box for each of up to six cars. Click a selected thumbnail to focus that car. To draw another box by hand, choose **Add car** first. Use **Rename car** to give each driver a name. Check the car count and duration on the tracking button before starting.
 5. **Replay.** Select a camera card to follow that car. In **Car records**, choose a lap or a personal best to play that interval. Select **Full session** to return to the analyzed portion of the recording. The camera, overhead view and charts share one playhead.
@@ -164,13 +166,13 @@ In **Replay**, click the points and RMS badge to see how the calibration lines u
 
 *The cyan grid follows the floor plane. Green dots mark the 16 measured intersections. In this example, the grid predicted held-out points with a root mean square error of 2.50 cm. Radial correction did not improve the fit consistently enough for Studio to apply it.*
 
-For a new recording, pause on a clear view of the floor and choose **Calibrate → Find tiles automatically**. Studio aligns sample frames to reduce the effects of moving cars and compression noise. It looks for visible seam crossings and opens a draft with up to 96 measured points. The preview shows the grid, its dimensions and the validation error.
+In the source preview, Studio starts at the first frame of your selected interval when you open an uncalibrated recording. Studio aligns sample frames to reduce the effects of moving cars and compression noise. Open **Calibrate** to see the grid on the video, then choose **Review grid** to inspect up to 96 measured points, the dimensions and the validation error. In version 0.3.5, pause on a clear frame and choose **Calibrate → Find tiles automatically** to start the search.
 
 **Check the scale first.** One grid square should cover exactly one 50 cm tile. A faint seam can make two tiles look like one, even when the reported error is small. Zoom in on several rows, especially at the far end of the track. Choose **Edit points** to adjust individual marks, **Discard** to keep the previous setup or **Save calibration** to apply the new fit. Changing the floor geometry clears existing track limits.
 
-If the seams are unclear or two distinct grids fit equally well, try another frame or mark the corners manually. A fixed camera usually gives the clearest result.
+If the seams are unclear or two grids fit equally well, Studio prompts you to mark the corners. You can also move to a clearer frame and retry the search there. To stop a running search, choose **Use corners** in Track or **Mark corners instead** in Calibrate. A fixed camera usually gives the clearest result.
 
-To mark the grid manually, choose four visible corners spanning at least 3 × 3 tiles if possible. Enter the tile counts, then choose **Refine with 50 cm tiles → Auto-detect seams**. A recording with a preset grid can start directly from **Calibrate → Auto-detect seams**. Studio chooses four measured corners from the preset and searches the image for additional seams. The detector samples local image contrast in both grid directions and rejects intersections that disagree with the floor plane.
+Mark a rectangle clockwise from the top left on a single frame. Span at least 3 × 3 tiles if possible. Enter the number of columns and rows, then choose **Find seams from corners**. Studio searches both grid directions and rejects intersections that disagree with the floor plane. Check the extra marks before applying the fit. You can close the editor and save the four corners alone. In version 0.3.5, choose **Refine with 50 cm tiles** and start seam detection in the editor.
 
 Review the candidates in the reference frame. Use the actual seam, even when the guide misses it. Move, add or remove points and check their column and row numbers. The top-left corner starts at (0, 0). Points to its left or above it can have negative indices. Use 12 to 96 points in total, covering at least three tiles on both axes. **Preview fit** leaves the current calibration unchanged. **Fit & apply** saves the custom scale and recalculates the replay. The original preset remains available through **Track grid**.
 

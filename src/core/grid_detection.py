@@ -24,7 +24,7 @@ _LIMIT = 40         # tiles from the seed in any direction
 _MAX_POINTS = 96    # the tile fit accepts at most this many
 
 
-def stack_frames(frames, reference=0):
+def stack_frames(frames, reference=0, *, cancel=None):
     """Median of the frames after each one is aligned to the reference frame.
 
     Moving cars and compression noise hide seams in a single frame. A frame is
@@ -44,6 +44,8 @@ def stack_frames(frames, reference=0):
     stop = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 60, 1e-5)
     aligned = [base]
     for k, frame in enumerate(frames):
+        if cancel is not None and cancel.is_set():
+            return base
         if k == reference or frame.shape != base.shape:
             continue
         try:
@@ -64,7 +66,7 @@ def stack_frames(frames, reference=0):
     return median_background(aligned)
 
 
-def grid_views(path, reference, frame_count):
+def grid_views(path, reference, frame_count, *, cancel=None):
     """Try a clean floor first. Only prepare the local view if needed."""
     near = {reference + step for k in (4, 8, 12) for step in (-k, k)}
     wanted = near | set(np.linspace(0, frame_count - 1, 12).astype(int)) | {reference}
@@ -72,6 +74,8 @@ def grid_views(path, reference, frame_count):
     cap = cv2.VideoCapture(str(path))
     try:
         for index in sorted(i for i in wanted if 0 <= i < frame_count):
+            if cancel is not None and cancel.is_set():
+                return
             if index and not cap.set(cv2.CAP_PROP_POS_FRAMES, int(index)):
                 continue
             ok, image = cap.read()
@@ -84,16 +88,37 @@ def grid_views(path, reference, frame_count):
     base = samples.pop(reference)
     local = [base] + [image for i, image in samples.items() if abs(i - reference) <= 12]
     distinct = len(local) < len(samples) + 1
-    full = stack_frames([base, *samples.values()])
+    full = stack_frames([base, *samples.values()], cancel=cancel)
     del samples
     yield full
     if full is base:
         return
     if distinct and len(local) >= 3:
-        close = stack_frames(local)
+        close = stack_frames(local, cancel=cancel)
         if close is not base:
             yield close
     yield base
+
+
+def grid_attempts(views, dotted=None, *, cancel=None):
+    """Try ordinary seams first. Reuse the aligned views for dotted mats.
+
+    Explicit True or False restricts the search to one seam pattern.
+    The second pass only needs grayscale and never reopens the recording.
+    """
+    retry = []
+    for image in views:
+        if cancel is not None and cancel.is_set():
+            return
+        yield image, bool(dotted)
+        if cancel is not None and cancel.is_set():
+            return
+        if dotted is None:
+            retry.append(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image)
+    for gray in retry:
+        if cancel is not None and cancel.is_set():
+            return
+        yield gray, True
 
 
 def _weak_edges(gray):
@@ -642,7 +667,7 @@ def _winner(results):
     return best
 
 
-def detect_grid(frame, attempts=40, *, dotted=False):
+def detect_grid(frame, attempts=40, *, dotted=False, cancel=None):
     """Return a tile calibration for a frame, or None when the floor is unclear.
 
     The result has four clockwise corners of a measured rectangle (`points`),
@@ -651,7 +676,8 @@ def detect_grid(frame, attempts=40, *, dotted=False):
     corners. The caller must show the result to the user before it is saved.
     """
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
-    # Run the more expensive dotted search only when the driver asks for it.
+    if cancel is not None and cancel.is_set():
+        return None
     edges, angle, scale = _dotted_seams(gray) if dotted else _weak_edges(gray)
     quads = _proposals(edges, angle, (round(gray.shape[0]*scale), round(gray.shape[1]*scale)))
     if not quads:
@@ -659,6 +685,8 @@ def detect_grid(frame, attempts=40, *, dotted=False):
     seeds = np.float32([[0, 0], [1, 0], [1, 1], [0, 1]])
     ranked = []
     for quad in quads:
+        if cancel is not None and cancel.is_set():
+            return None
         quad = _snap(gray, quad / scale)
         if quad is None or not np.all((quad >= 0) & (quad < gray.shape[::-1])):
             continue
@@ -674,6 +702,8 @@ def detect_grid(frame, attempts=40, *, dotted=False):
     ranked.sort(key=lambda r: (-r[0], r[1]))
     results = []
     for _, _, quad, floor in ranked[:attempts]:
+        if cancel is not None and cancel.is_set():
+            return None
         # A tile inside a lattice that is already grown gives nothing new.
         if any(all(np.min(np.linalg.norm(np.float64(list(r.values())) - p, axis=1)) < 6 for p in quad)
                for r in results):
