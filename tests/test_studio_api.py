@@ -110,6 +110,52 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.delete(url+'/lens').status_code,200)
         self.assertIsNone(self.client.get(url).json()['lens'])
 
+    def test_mask_before_tracking_and_device_and_search(self):
+        url = f'/api/videos/{self.id}'
+        with patch("src.web.api.probe_device", return_value={"recommended":"cuda"}):
+            self.assertEqual(self.client.get("/api/device").json()["recommended"], "cuda")
+        self.assertEqual(self.client.get(url+"/limits").status_code,422)
+        cal={'points':[[0,0],[100,0],[100,80],[0,80]],'width':1,'height':.8}
+        self.assertEqual(self.client.put(url+"/calibration",json=cal).status_code,200)
+        preview=self.client.get(url+"/limits")
+        self.assertEqual(preview.status_code,200,preview.text[:100])
+        self.assertEqual(len(preview.json()["maskOrigin"]),2)
+        cal["drive_mask"]={"outer":[[0,0],[1,0],[1,.8],[0,.8]],"holes":[]}
+        self.assertTrue(self.client.put(url+"/calibration",json=cal).json()["drive_mask"])
+        with patch('src.web.api.available', return_value=True), patch('src.web.api.find_cars') as search:
+            search.return_value=dict(candidates=[],device="cpu",fallback=False)
+            self.assertEqual(self.client.post(url+"/find?frame=1&device=cpu").status_code,200)
+            self.assertEqual(search.call_args.args[2],"cpu")
+            self.assertIsNotNone(search.call_args.args[3])
+            self.assertEqual(self.client.post(url+"/find?frame=11").status_code,422)
+            self.assertEqual(self.client.post(url+"/find?frame=0&device=invalid").status_code,422)
+        # Changing the finish line alone must preserve metric limits.
+        cal["finish"]=[[21,38],[22,55]]
+        self.assertTrue(self.client.put(url+"/calibration",json=cal).json()["drive_mask"])
+        cal["width"]=2
+        self.assertIsNone(self.client.put(url+"/calibration",json=cal).json()["drive_mask"])
+        self.assertFalse(self.client.get(url).json()["tracked"])
+
+    def test_joint_engine_and_cpu_rescan(self):
+        url = f'/api/videos/{self.id}'
+        def wait(reply):
+            self.assertEqual(reply.status_code,200,reply.text[:160])
+            deadline=time.monotonic()+15
+            while time.monotonic()<deadline:
+                job=self.client.get('/api/jobs/'+reply.json()['id']).json()
+                if job['status'] not in ('queued','running'): break
+                time.sleep(.05)
+            self.assertEqual(job['status'],'done',job)
+            return self.client.get(url+'/results').json()
+        cars=[dict(id=1,name="A",bbox=[20,40,20,15]),dict(id=2,name="B",bbox=[102,55,18,14])]
+        data=wait(self.client.post(url+'/track',json=dict(frame=0,cars=cars,rf_detr=False)))
+        self.assertEqual(data['engine'],'joint')
+        self.assertEqual([len(c["samples"]) for c in data['cars']],[12,12])
+        self.assertIn('low',data['association'])
+        data=wait(self.client.post(url+'/recover',json=dict(device="cpu",rf_detr=False,bidirectional=True)))
+        self.assertIn('bidirectional',data)
+        self.assertEqual(self.client.post(url+'/recover',json=dict(rf_detr=False,bidirectional=False)).status_code,422)
+
     def test_real_tracking_from_nonzero_frame_and_download(self):
         cal={'points':[[0,0],[100,0],[100,80],[0,80]],'width':1,'height':.8}
         self.assertEqual(self.client.put(f'/api/videos/{self.id}/calibration',json=cal).status_code,200)

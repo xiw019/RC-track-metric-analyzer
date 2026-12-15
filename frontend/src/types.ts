@@ -2,6 +2,7 @@ export type Point = [number, number];
 export type BirdProjection = {
   fit?: TileFitStats | null;
   gridOrigin: Point;
+  maskOrigin?: Point;
   image: string;
   width: number;
   height: number;
@@ -40,6 +41,7 @@ export type Car = {
   bbox: [number, number, number, number];
 };
 export type Cal = {
+  drive_mask?: { outer: Point[]; holes: Point[][] } | null;
   tile_points?: [number, number, number, number][] | null;
   reference?: number;
   finish_reference?: number;
@@ -118,7 +120,10 @@ export type Result = {
   bird_error?: string;
   engine?: string;
   corrected_frame?: number;
-  recovery?: { model: string; attempted: number; accepted: number };
+  recovery?: { model: string; attempted: number; accepted: number; confirmed?: number; device?: "cuda" | "cpu" | null; fallback?: boolean };
+  bidirectional?: { accepted: number; attempted: number };
+  limits_applied?: boolean;
+  association?: { high: number; low: number };
   cars: ResultCar[];
   start_frame: number;
   calibration: Cal | null;

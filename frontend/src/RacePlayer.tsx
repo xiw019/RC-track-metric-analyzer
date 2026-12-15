@@ -48,6 +48,7 @@ type Props = {
   lap?: Lap;
   onExitLap?: () => void;
   cars: Car[];
+  suggestions?: Car["bbox"][];
   start: number;
   cal: Cal;
   click: (p: Point) => void;
@@ -209,6 +210,7 @@ export default function RacePlayer({
   lap,
   onExitLap,
   cars,
+  suggestions,
   start,
   cal,
   click,
@@ -272,7 +274,7 @@ export default function RacePlayer({
     ) ?? -1;
   const sample = focus?.samples[frame - (focus.samples[0]?.frame ?? 0)];
   const center =
-    sample?.recovery ?? (sample?.state === "lost" ? undefined : sample);
+    sample?.observed ? sample : sample?.recovery ?? (sample?.state === "lost" ? undefined : sample);
   const scale = zoom && review && center ? 2.4 : 1;
   const unit = v.width / displayWidth / scale;
   const pan = (value: number, size: number) =>
@@ -740,7 +742,7 @@ export default function RacePlayer({
                   const row = car.samples[frame - result.start_frame];
                   if (!row || (row.state === "lost" && !row.recovery))
                     return null;
-                  const hit = row.recovery,
+                  const hit = row.observed ? undefined : row.recovery,
                     highlighted = car.id === focus?.id;
                   const shade = carColor(i, selectedIndex);
                   return (
@@ -764,6 +766,9 @@ export default function RacePlayer({
                     />
                   );
                 })}
+              {mode === "select" && !playing && suggestions?.map((box, i) =>
+                <Box key={i} unit={unit} width={v.width} box={box} dashed
+                  color="var(--cyan)" name={"RF " + (i + 1)} />)}
               {mode === "select" &&
                 frame === start &&
                 cars.map((car, i) => (

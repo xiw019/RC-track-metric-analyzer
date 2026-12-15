@@ -136,13 +136,13 @@ class MotionLock:
         x,y = point
         return min(x,y,self.width-x,self.height-y)
 
-    def update(self, image, t):
+    def update(self, image, t, *, allowed=None):
         self.confirmed = None
         dt = t-self.last_index
         velocity = math.hypot(*self.velocity)
         forecast = tuple(x + v*min(3,dt) for x,v in zip(self.last,self.velocity))
         gate = max(19*self.stride,1.06*self.size,velocity*1.07) * (1+.47*(dt-1))
-        spots = list(self._spots(image,t))
+        spots = [s for s in self._spots(image, t) if allowed is None or allowed(s.point)]
         spot = None
         if dt<=4:
             def cost(s):

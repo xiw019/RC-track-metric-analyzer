@@ -16,12 +16,12 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("RC Track Studio Setup")]
 [assembly: AssemblyProduct("RC Track Studio")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyFileVersion("0.3.0.0")]
 
 internal static class Setup {
     internal const string Product = "RC Track Studio";
-    internal const string Version = "0.2.0";
+    internal const string Version = "0.3.0";
     internal const string Launcher = "RCTrackStudio.exe";
 
     [DllImport("user32.dll")]
@@ -66,7 +66,45 @@ internal static class Setup {
         return path;
     }
 
+    internal static readonly string AddOn = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+        "RC-Track-Studio-" + Version + "-AI.zip");
+
+    // Only accept an add-on whose digest was pinned at setup build time.
+    private static void ExtractPack(string root, IProgress<int> progress) {
+        using (var stream = File.OpenRead(AddOn))
+        using (var hash = System.Security.Cryptography.SHA256.Create())
+        using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("ai.sha256")) {
+            if (resource == null) throw new InvalidDataException("This setup does not accept an AI pack.");
+            string expected;
+            using (var reader = new StreamReader(resource)) expected = reader.ReadToEnd().Trim();
+            string actual = BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "");
+            if (!String.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("AI pack mismatch. Use the matching pack or run setup without it.");
+            stream.Position = 0;
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Read)) {
+                long size = zip.Entries.Sum(f => f.Length), done = 0;
+                int last = -1;
+                foreach (var entry in zip.Entries) {
+                    string path = SafePath(root, entry.FullName);
+                    if (!path.StartsWith(root + "ai\\", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Invalid AI pack entry.");
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    using (var input = entry.Open())
+                    using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                        input.CopyTo(output);
+                        if (output.Length != entry.Length) throw new InvalidDataException("Incomplete AI pack.");
+                    }
+                    done += entry.Length;
+                    int percent = (int)(10 + done * 90 / Math.Max(1L, size));
+                    if (progress != null && last != percent) progress.Report(percent);
+                    last = percent;
+                }
+            }
+        }
+    }
+
     internal static void Extract(string target, IProgress<int> progress) {
+        bool withPack = File.Exists(AddOn);
         if (String.IsNullOrWhiteSpace(target)) throw new ArgumentException("Choose an empty destination.");
         string root = Path.GetFullPath(target).TrimEnd('\\') + "\\";
         if (root == Path.GetPathRoot(root)) throw new ArgumentException("Choose a folder below the drive root.");
@@ -97,12 +135,13 @@ internal static class Setup {
                             throw new InvalidDataException("Incomplete file: " + file.Value.FullName);
                     }
                     done += file.Value.Length;
-                    int percent = (int)(done * 100 / Math.Max(1L, size));
+                    int percent = (int)(done * (withPack ? 10 : 100) / Math.Max(1L, size));
                     if (progress != null && last != percent) progress.Report(percent);
                     last = percent;
                 }
             }
         }
+        if (withPack) ExtractPack(root, progress);
     }
 
     internal static string FreeName(string directory, string name, string extension) {
@@ -208,7 +247,9 @@ internal sealed class SetupWindow : Form {
         Caption("///   RC TRACK STUDIO     " + Setup.Version + "   /   WINDOWS x64", 19, 26, 10f, Lime,
                 FontStyle.Bold | FontStyle.Italic);
         title = Caption("Install RC Track Studio", 53, 43, 21f, ForeColor, FontStyle.Bold);
-        status = Caption("Replay your runs, compare laps and explore telemetry on this PC.", 99, 44,
+        status = Caption(File.Exists(Setup.AddOn)
+            ? "Includes offline RF-DETR and the NVIDIA GPU pack. Allow 6 GB of disk space."
+            : "Includes offline RF-DETR for CPU. The NVIDIA GPU pack is optional.", 99, 44,
                          10.5f, Muted, FontStyle.Regular);
         Caption("INSTALL LOCATION", 154, 19, 8.5f, Muted, FontStyle.Bold);
         Caption(destination, 175, 44, 9.5f, ForeColor, FontStyle.Regular);

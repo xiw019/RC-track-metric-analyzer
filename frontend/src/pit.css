@@ -584,7 +584,7 @@ option {
   }
 }
 @media (max-width: 540px) {
-  .fit-indicator {
+  .fit-indicator:not(.track-limits-toggle) {
     display: none;
   }
 }
@@ -955,6 +955,50 @@ h2 .text-btn {
 }
 .cal-state svg:first-child {
   color: var(--accent);
+}
+.rf-find {
+  display: grid;
+  gap: 8px;
+}
+.rf-find > button {
+  width: 100%;
+  min-height: 37px;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #23282e;
+  border: 1px solid #363d45;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f3f5f8;
+}
+.rf-find small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+.rf-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rf-options .text-btn {
+  color: var(--cyan);
+  border-radius: 5px;
+  padding: 5px 8px;
+  background: #153238;
+  font-variant-numeric: tabular-nums;
+}
+.local-status svg {
+  color: var(--accent);
+}
+@media (max-width: 1170px) {
+  .command .format, .mast-inner .local-status + .local-status {
+    display: none;
+  }
+}
+@media (max-width: 790px) {
+  .command { flex-wrap: wrap; padding-block: 9px; }
 }
 .segments {
   padding: 4px;

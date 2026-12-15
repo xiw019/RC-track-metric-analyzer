@@ -10,9 +10,21 @@ from .gating import SIDE, select, window
 
 MODEL_DIR = Path(__file__).resolve().parents[3] / "models" / "rf-detr-small"
 HEAD = Path(__file__).with_name("rc_car.npz")
+PACK_MODEL = MODEL_DIR.parents[2] / "ai" / "models" / "rf-detr-small"
+if not MODEL_DIR.is_dir() or not (MODEL_DIR / "model.safetensors").is_file():
+    MODEL_DIR = PACK_MODEL
 
 
 def available() -> bool:
+    return torch_available() or onnx_available()
+
+
+def onnx_available() -> bool:
+    from . import ort_detector
+    return ort_detector.available()
+
+
+def torch_available() -> bool:
     """Check local assets and optional packages without loading a GPU model."""
     return (HEAD.is_file()
             and all((MODEL_DIR / name).is_file() for name in (
@@ -22,9 +34,13 @@ def available() -> bool:
 
 
 @lru_cache(maxsize=1)
-def load_detector():
+def load_detector(device="auto"):
     """One model per Studio worker, initialized on the first eligible gap."""
-    if not available():
+    if device != "cuda" and (device == "cpu" or not torch_available()):
+        if onnx_available():
+            from . import ort_detector
+            return ort_detector.load_detector()
+    if not torch_available():
         raise RuntimeError("RF-DETR Small is missing local weights or dependencies.")
     import torch
     from transformers import AutoImageProcessor, AutoModelForObjectDetection
@@ -36,7 +52,10 @@ def load_detector():
             not np.isfinite(weight).all() or not np.isfinite(bias).all()):
         raise ValueError("Invalid Mini-Z classifier weights.")
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    if device not in ("cpu", "cuda"):
+        raise ValueError("Unknown inference device.")
     options = dict(local_files_only=True, trust_remote_code=False)
     processor = AutoImageProcessor.from_pretrained(str(MODEL_DIR), **options)
     model = AutoModelForObjectDetection.from_pretrained(
@@ -63,4 +82,5 @@ def load_detector():
         cx, cy, w, h = map(float, boxes[idx])
         return dict(x=cx, y=cy, bbox=[cx - w / 2, cy - h / 2, w, h], score=float(scores[idx]))
 
+    predict.device = device
     return predict

@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("RC Track Studio")]
 [assembly: AssemblyDescription("Mini-Z video and lap telemetry")]
 [assembly: AssemblyProduct("RC Track Studio")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyFileVersion("0.3.0.0")]
 
 internal sealed class StudioWindow : Form {
     const string AppName = "RC Track Studio";
@@ -43,7 +43,7 @@ internal sealed class StudioWindow : Form {
     [STAThread]
     static void Main() {
         bool acquired;
-        using(var single = new Mutex(true, @"Local\RCTrackStudio.App.0_2", out acquired)) {
+        using(var single = new Mutex(true, @"Local\RCTrackStudio.App.0_3", out acquired)) {
             if (!acquired) {
                 int me=Process.GetCurrentProcess().Id;
                 foreach(var p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName)) {

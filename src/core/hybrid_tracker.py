@@ -251,7 +251,7 @@ class HybridSingleObjectTracker:
         dt = min(5, frame_idx - last_frame)
         return (last_x + vx * dt, last_y + vy * dt), (vx, vy)
 
-    def update(self, frame: np.ndarray, frame_idx: int) -> HybridTrackSample:
+    def update(self, frame: np.ndarray, frame_idx: int, *, allowed=None) -> HybridTrackSample:
         if frame_idx <= self._frame_idx:
             raise ValueError("frame_idx must increase on every update")
         self._frame_idx = frame_idx
@@ -284,7 +284,7 @@ class HybridSingleObjectTracker:
                     accepted = (
                         plausible_motion and math.dist(point, predicted) <= residual_limit
                     )
-                if accepted:
+                if accepted and (allowed is None or allowed(point)):
                     if self._pending_reacquisition is not None:
                         pending_frame, pending_point, _, _ = self._pending_reacquisition
                         self._history.append((pending_frame, *pending_point))
@@ -306,6 +306,8 @@ class HybridSingleObjectTracker:
             # search boundary can split a car merged with a foreground rail and
             # move its centroid enough to select the rail instead.
             candidates = self._detector.detect(frame)
+            if allowed is not None:
+                candidates = [c for c in candidates if allowed(c.point)]
             candidate = select_reacquisition_candidate(
                 candidates, predicted, velocity, radius, self._appearance
             )

@@ -12,7 +12,9 @@ import {
   Trash2,
   LogOut,
   RotateCcw,
+  Pentagon,
   ScanSearch,
+  Zap,
   ChevronDown,
   Check,
   LoaderCircle,
@@ -48,6 +50,9 @@ import RacePlayer, { type Mode } from "./RacePlayer";
 import RaceCharts from "./RaceCharts";
 import BirdView from "./BirdView";
 import LensPanel from "./LensPanel";
+import EnginePanel, { type DeviceInfo, type EngineOptions } from "./EnginePanel";
+import DriveMask from "./DriveMask";
+import type { BirdProjection } from "./types";
 import TileFit from "./TileFit";
 import GridInspector from "./GridInspector";
 import MonitorPanel from "./MonitorPanel";
@@ -56,6 +61,8 @@ import type { Lap } from "./types";
 import "./pit.css";
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
+type Suggestion = { bbox: Car["bbox"]; score: number; x: number; y: number };
+type SearchResult = { candidates: Suggestion[]; device: "cpu" | "cuda"; fallback: boolean };
 type Session = { video: Video; result: Result | null; job?: Job };
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
 const palette = [
@@ -121,6 +128,10 @@ const helpSteps = [
   [
     "Select a car and start frame",
     "Pause on a clear frame. Click the center of the car or draw a box around it. Use Add car to track up to six cars from the same frame.",
+  ],
+  [
+    "Find cars and restore gaps",
+    "Pause on a clear frame and choose Find cars. Click a dashed suggestion to use it, or draw a box. Auto uses a tested NVIDIA GPU for RF-DETR if available. Bidirectional tracking checks the video on both sides of a gap. Only confirmed matches contribute to telemetry.",
   ],
   [
     "Calibrate the track",
@@ -268,6 +279,17 @@ function uploadFile(f: File, progress: (n: number) => void) {
     xhr.send(form);
   });
 }
+const engineKey = "studio.engine.3";
+function enginePreferences(): EngineOptions {
+  const defaults: EngineOptions = { device: "auto", rf_detr: true, bidirectional: true };
+  try {
+    const obj = JSON.parse(localStorage.getItem(engineKey) ?? "null");
+    if (obj && ["auto", "cuda", "cpu"].includes(obj.device))
+      return {device: obj.device, rf_detr: obj.rf_detr !== false, bidirectional: obj.bidirectional !== false};
+  } catch { /* Keep the defaults when settings are unavailable. */ }
+  return defaults;
+}
+
 function App() {
   const [user, setUser] = useState<User | null>(),
     [library, setLibrary] = useState<Library>([]),
@@ -278,6 +300,16 @@ function App() {
     [help, setHelp] = useState(false);
   const [transfer, progress] = useState<number | null>(null),
     [drag, setDrag] = useState(false);
+  const [device, setDevice] = useState<DeviceInfo | null>(null);
+  const [probeError, setProbeError] = useState("");
+  useEffect(() => {
+    if (!user) return;
+    let live = true;
+    api<DeviceInfo>("/device")
+      .then(info => { if (live) { setDevice(info); setProbeError(""); } })
+      .catch(() => { if (live) setProbeError("Hardware check failed. CPU tracking is available."); });
+    return () => { live = false; };
+  }, [user]);
   const file = useRef<HTMLInputElement>(null);
   const disabled = locked || loading;
   const videos = async () => {
@@ -448,6 +480,9 @@ function App() {
             ))}
           </Popup>
           <div className="push" />
+          <span className="local-status" title={device ? [device.gpu_name,device.reason].filter(Boolean).join(" · ") : probeError || "Checking GPU support…"}>
+            {device?.recommended === "cuda" ? <><Zap size={14}/> GPU recommended</> : probeError ? "CPU mode" : device ? "CPU ready" : "Checking GPU…"}
+          </span>
           <span className="local-status">
             <i />
             {user.desktop ? "On device" : user.username}
@@ -515,7 +550,8 @@ function App() {
           <Workspace
             key={session.video.id}
             initial={session}
-            rf={user.rf_detr}
+            device={device}
+            probeError={probeError}
             onLock={setLock}
             external={loading}
           />
@@ -554,12 +590,14 @@ function App() {
 }
 function Workspace({
   initial,
-  rf,
+  device,
+  probeError,
   onLock,
   external,
 }: {
   initial: Session;
-  rf: boolean;
+  device: DeviceInfo | null;
+  probeError: string;
   onLock: (busy: boolean) => void;
   external: boolean;
 }) {
@@ -587,8 +625,19 @@ function Workspace({
     [active, setActive] = useState(cars[0]?.id ?? 0);
   const [saved, setSaved] = useState(v.calibration || emptyCal),
     [cal, setCal] = useState(saved);
-  const [useRF, setRF] = useState(rf),
-    [error, setError] = useState(""),
+  const [search, setSearch] = useState<(SearchResult & { frame: number }) | null>(null);
+  const [finding, setFinding] = useState(false);
+  const suggestions = !playing && mode === "select" && search?.frame === frame ? search.candidates : [];
+  const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
+  const [options, setOptions] = useState<EngineOptions>(enginePreferences);
+  const checking = !device && !probeError;
+  const analysis = {
+    ...options,
+    device: options.device === "cuda" && !device?.cuda_available ? "auto" : options.device,
+    rf_detr: options.rf_detr && !!device?.rf_detr,
+  };
+  const canScan = !checking && (analysis.rf_detr || analysis.bidirectional);
+  const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const locked = !!job || busy || external;
@@ -638,15 +687,11 @@ function Workspace({
           setCars(savedBoxes(res));
           setStart(res.start_frame);
           const hits = res.recovery;
-          setNotice(
-            hits
-              ? "RF-DETR checked " +
-                  hits.attempted +
-                  " frames and found " +
-                  hits.accepted +
-                  " candidates."
-              : "Tracking complete.",
-          );
+          setNotice([
+            "Tracking complete.",
+            hits?.device && `RF-DETR · ${hits.device === "cuda" ? "GPU" : hits.fallback ? "CPU fallback" : "CPU"} · ${hits.confirmed ?? 0} confirmed`,
+            res.bidirectional && `Bidirectional · ${res.bidirectional.accepted} recovered`,
+          ].filter(Boolean).join("  "));
           seek(res.corrected_frame ?? reviewFrame(res, v.fps));
           setJob(undefined);
         } else if (update.status === "error" || update.status === "cancelled") {
@@ -725,7 +770,9 @@ function Workspace({
       });
       return;
     }
-    place(x, y);
+    const match = suggestions.find(({bbox:[a,b,w,h]}) =>
+      x >= a && x <= a+w && y >= b && y <= b+h);
+    place(x, y, match?.bbox);
   }
   function place(x: number, y: number, box?: Car["bbox"]) {
     if (mode !== "select" || locked || playing) return;
@@ -804,6 +851,15 @@ function Workspace({
     setActive(0);
     setMode("select");
   }
+  const findCars = () => task(async () => {
+    setSearch(null);
+    setFinding(true);
+    try {
+      const found = await api<SearchResult>(base + "/find?frame=" + frame + "&device=" + analysis.device, { method: "POST" });
+      setSearch({ ...found, frame });
+      if (!found.candidates.length) setNotice("No confident match. Try another frame or draw a box.");
+    } finally { setFinding(false); }
+  });
   const startJob = (action: "track" | "retry" | "recover") =>
     task(async () => {
       const gaps = action === "recover";
@@ -831,11 +887,11 @@ function Workspace({
         await api<Job>(base + (gaps ? "/recover" : "/track"), {
           method: "POST",
           body: gaps
-            ? undefined
+            ? JSON.stringify(analysis)
             : JSON.stringify({
                 frame: first,
                 cars: selected,
-                rf_detr: useRF,
+                ...analysis,
                 keep_prefix: keep,
               }),
         }),
@@ -848,6 +904,7 @@ function Workspace({
     });
     setSaved(value);
     setCal(value);
+    setSearch(null);
     if (result) {
       const refreshed = await api<Result>(base + "/results");
       setResult(refreshed);
@@ -896,9 +953,16 @@ function Workspace({
         ? "Grid + checkerboard"
         : "Tile grid";
   const reloadLens = async () => {
-    setVideo(await api<Video>(base));
+    const fresh = await api<Video>(base);
+    setVideo(fresh);
+    setSearch(null);
+    setSaved(fresh.calibration ?? emptyCal);
+    setCal(old => ({ ...old, drive_mask: null }));
     if (result) setResult(await api<Result>(base + "/results"));
   };
+  const openLimits = () => task(async () => {
+    setLimitsView(result?.bird ?? await api<BirdProjection>(base + "/limits"));
+  });
   const calNames =
     mode === "finish"
       ? ["Point A", "Point B"]
@@ -907,6 +971,20 @@ function Workspace({
   const updated = JSON.stringify(cal) !== JSON.stringify(saved);
   return (
     <>
+      {limitsView && (
+        <DriveMask view={limitsView} value={saved.drive_mask}
+          onClose={() => setLimitsView(null)}
+          onSave={async mask => {
+            const value = await api<Cal>(base + "/calibration", {
+              method: "PUT", body: JSON.stringify({ ...saved, drive_mask: mask }),
+            });
+            setSaved(value);
+            setCal(value);
+            setSearch(null);
+            setNotice(mask ? "Track limits saved. Start tracking to use them." : "Track limits cleared.");
+          }}
+        />
+      )}
       {inspection && (
         <GridInspector
           video={v}
@@ -932,6 +1010,13 @@ function Workspace({
           ))}
         </nav>
         <div className="push" />
+        {calibrated && (
+          <button className="fit-indicator track-limits-toggle" onClick={openLimits}
+            disabled={locked || updated}
+            title={updated ? "Save your calibration before editing limits" : "Draw the track boundary and exclude obstacles in the overhead view"}>
+            <Pentagon size={15} /> Track limits{saved.drive_mask?.outer.length ? " · On" : ""}
+          </button>
+        )}
         {mode === "review" && fit && (
           <button
             className="fit-indicator"
@@ -981,7 +1066,7 @@ function Workspace({
       {busy && !job && (
         <div className="banner" role="status">
           <LoaderCircle className="spin" size={15} />
-          Processing recording…
+          {finding ? "RF-DETR is searching the paused frame. The first scan loads the model…" : "Processing recording…"}
         </div>
       )}
       {(error || notice) && (
@@ -1002,11 +1087,7 @@ function Workspace({
       {job && (
         <div className="banner" role="status">
           <LoaderCircle className="spin" size={16} />
-          {job.message.includes("RF-DETR")
-            ? "Scanning gaps with RF-DETR"
-            : job.progress < 0.1
-              ? "Learning the track background"
-              : "Tracking cars"}
+          {job.message}
           <progress max="1" value={job.progress} />
           {Math.round(job.progress * 100)}%
           <button
@@ -1040,6 +1121,7 @@ function Workspace({
         }
       >
         <RacePlayer
+          suggestions={suggestions.map(s => s.bbox)}
           lap={selectedLap}
           onExitLap={() => selectLap()}
           {...{
@@ -1081,14 +1163,15 @@ function Workspace({
         )}
         {mode === "review" && focus && result ? (
           <MonitorPanel
-            {...{ frame, seek, locked, rf }}
+            {...{ frame, seek, locked }}
+            rf={canScan}
             fps={v.fps}
             car={focus}
             result={result}
             onCar={(id) => { setLap(undefined); setActive(id); }}
             calibrate={() => switchMode("scale")}
             recover={() => startJob("recover")}
-            retry={() => startJob("retry")}
+            retry={() => checking ? setNotice("Wait for the hardware check to finish.") : startJob("retry")}
             reselect={reselect}
             canReselect={frame < v.frames - 1}
           />
@@ -1110,6 +1193,25 @@ function Workspace({
                     ? "Click the video to use this frame and start a new selection."
                     : "Click the car’s center or drag a box around it. Use the magnifier for a closer look."}
             </p>
+            <div className="rf-find">
+              <button className="cal-state" title="Scan this frame with RF-DETR"
+                disabled={checking || !device?.rf_detr || playing || frame >= v.frames - 1}
+                onClick={findCars}>
+                <ScanSearch size={16}/> {finding ? "Finding cars…" : "Find cars"}
+                <small>{analysis.device === "cpu" || device?.recommended !== "cuda" ? "CPU" : "GPU"}</small>
+              </button>
+              {suggestions.length > 0 && <>
+                <p>Choose a match for {editing && start === frame ? editing.name : "a new car"}. Use Add car for another.{search?.fallback ? " CPU fallback." : ""}</p>
+                <div className="rf-options">
+                  {suggestions.map((s,i) => (
+                    <button key={i} className="text-btn" onClick={() => place(s.x,s.y,s.bbox)}>
+                      RF {i+1} · {Math.round(s.score*100)}%
+                    </button>
+                  ))}
+                  <button className="text-btn" aria-label="Clear suggestions" onClick={() => setSearch(null)}><X size={15}/></button>
+                </div>
+              </>}
+            </div>
             <div className="slot">
               <div className="line">
                 <span className="sub">Start frame</span>
@@ -1208,24 +1310,14 @@ function Workspace({
               )}
             </div>
             <div className="flex-end">
-              <label className="toggle">
-                <ScanSearch size={17} />
-                RF-DETR gap detection
-                <input
-                  type="checkbox"
-                  checked={useRF}
-                  disabled={!rf}
-                  onChange={(e) => setRF(e.target.checked)}
-                />
-              </label>
-              <p>
-                {rf
-                  ? "Check brief gaps for possible matches. Candidates are excluded from speed estimates."
-                  : "RF-DETR is unavailable. The main tracker is ready."}
-              </p>
+              <EnginePanel info={device} options={options} disabled={locked} error={probeError}
+                onChange={next => {
+                  setOptions(next);
+                  try { localStorage.setItem(engineKey, JSON.stringify(next)); } catch { /* Session only. */ }
+                }} />
               <button
                 className="cta fill"
-                disabled={!cars.length || start >= v.frames - 1}
+                disabled={!cars.length || start >= v.frames - 1 || checking}
                 onClick={() => startJob("track")}
               >
                 <Play fill="currentColor" size={15} />
@@ -1563,10 +1655,15 @@ function Workspace({
         <span>
           {mode === "review"
             ? result?.bird
-              ? "Gray marks insufficient speed data. Gaps indicate missing positions."
+              ? [
+                  result?.engine === "joint" ? "Multi-car · Kalman + Re-ID" : "",
+                  result?.recovery?.device && `RF-DETR · ${result.recovery.device === "cuda" ? "GPU" : result.recovery.fallback ? "CPU fallback" : "CPU"} · ${result.recovery.confirmed ?? 0} confirmed`,
+                  result?.bidirectional && `Bidirectional · ${result.bidirectional.accepted} recovered`,
+                  result?.limits_applied && "Limits applied",
+                ].filter(Boolean).join("   /   ") || "Gray marks insufficient speed data. Gaps indicate missing positions."
               : "Speed and distance use consecutive observations only."
             : mode === "select"
-              ? "Motion tracking starts automatically for one light car on a dark track."
+              ? "Multiple cars use shared detections, motion prediction and appearance matching."
               : v.lens
                 ? "Checkerboard lens correction is active."
                 : "Use a checkerboard video to correct lens distortion."}

@@ -16,7 +16,8 @@ BUILD = ROOT/'local_data'/'win-build'
 CSC = Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 SDK = 'microsoft.web.webview2.1.0.4402.50.nupkg'
 SDK_SHA256 = 'ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b'
-NAME = 'RC-Track-Studio-0.2.0-Windows-x64'
+NAME = 'RC-Track-Studio-0.3.0-Windows-x64'
+AI_PACK = BUILD.parent / 'RC-Track-Studio-0.3.0-AI.zip'
 ASSEMBLIES = ['Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll']
 DLLS = ['WebView2Loader.dll', *ASSEMBLIES]
 TOP = ['RCTrackStudio.exe', *DLLS, 'LICENSE', 'WebView2-LICENSE.txt', 'WebView2-NOTICE.txt', 'Getting started.txt']
@@ -90,7 +91,10 @@ def main():
         subprocess.run([sys.executable,'-I','-B',str(HERE/'package_runtime.py')],check=True)
     if not opts.skip_web:
         subprocess.run(['npm.cmd','run','build'],cwd=ROOT/'frontend',check=True)
-    files=build_app(opts.sdk)
+    sys.path.insert(0,str(HERE))
+    import package_onnx
+    files = package_onnx.stage()
+    files.extend(build_app(opts.sdk))
     if opts.stage_only:
         return
     files.extend(BUILD/p for p in TOP)
@@ -105,7 +109,13 @@ def main():
     with zipfile.ZipFile(package) as z:
         assert z.testzip() is None and len(set(z.namelist()))==len(files)
     installer=BUILD.parent/(NAME+'-Setup.exe')
-    compile_exe('Setup.cs',installer,['System.IO.Compression.dll'],['/resource:'+str(package)+',studio.zip'])
+    resources = ['/resource:'+str(package)+',studio.zip']
+    if AI_PACK.exists():
+        checksum = BUILD / 'ai.sha256'
+        with AI_PACK.open('rb') as handle:
+            checksum.write_text(hashlib.file_digest(handle, 'sha256').hexdigest(), encoding='ascii')
+        resources.append('/resource:'+str(checksum)+',ai.sha256')
+    compile_exe('Setup.cs',installer,['System.IO.Compression.dll'],resources)
     print('Windows setup', installer, installer.stat().st_size, 'bytes')
 
 

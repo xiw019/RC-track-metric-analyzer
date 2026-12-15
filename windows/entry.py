@@ -12,7 +12,15 @@ import traceback
 
 APP = Path(__file__).resolve().parent
 PYTHON = APP.parent / 'python'
+for folder in ("ai", "ort"):
+    package = APP.parent / folder
+    if package.is_dir():
+        sys.path.insert(0, str(package))
 sys.path.insert(0, str(APP))
+os.environ['HF_HUB_OFFLINE'] = '1'
+os.environ['HF_HUB_DISABLE_PROGRESS_BARS'] = '1'
+os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
+os.environ['TOKENIZERS_PARALLELISM'] = 'false'
 os.environ['RC_FFMPEG'] = str(PYTHON / 'ffmpeg.exe')
 os.environ['OPENBLAS_NUM_THREADS'] = '1'
 os.environ['OMP_NUM_THREADS'] = '4'
@@ -77,7 +85,9 @@ if __name__ == '__main__':
         from src.core.rf_recovery import available
         app = build()
         assert callable(getattr(cv2, 'TrackerCSRT_create', None))
-        print('OK', len(app.routes), 'routes, optional RF-DETR', available())
+        if not available():
+            raise RuntimeError("The offline RF-DETR runtime is incomplete.")
+        print("OK", len(app.routes), "routes, RF-DETR available")
     else:
         try:
             asyncio.run(run())

@@ -12,18 +12,25 @@ from .gating import forecast
 __all__ = ["available", "recover"]
 
 
-def _schedule(cars):
+def _schedule(cars, start_at=0, smooth=False):
     """A candidate never updates the measured history or extends the search horizon."""
     gaps = defaultdict(list)
     for car in cars:
         history = []
         for row in car["samples"]:
+            if row.get("state") in ("initialized", "corrected"):
+                history = []
             i = row["frame"]
             if row["observed"]:
                 history.append((i, row["x"], row["y"]))
                 history = history[-5:]
-            elif history and 1 <= i - history[-1][0] <= 10:
-                gaps[i].append((row, forecast(history, i)))
+            elif i >= start_at and history and 1 <= i - history[-1][0] <= 10:
+                if smooth:
+                    from .verify import kalman_forecast
+                    prior = kalman_forecast(history, i)
+                else:
+                    prior = forecast(history, i)
+                gaps[i].append((row, prior))
     return gaps
 
 
@@ -37,12 +44,17 @@ def _overlap(a, b):
 
 
 def recover(video_path: Path, result: dict, cancel: Event,
-            progress: Callable[[float, str], None]) -> dict:
+            progress: Callable[[float, str], None], *, device="auto", allowed=None,
+            confirm=False, start_at=0) -> dict:
     """Attach only passed candidates. Cancellation or failure leaves the input untouched."""
     if cancel.is_set():
         return result
     cars = result["cars"]
-    gaps = _schedule(cars)
+    gaps = _schedule(cars, start_at, smooth=confirm)
+    # A recent turn can invalidate either motion model. Check the median
+    # velocity crop as a second opinion only if the Kalman crop misses.
+    alternate = {id(row): prior for batch in _schedule(cars, start_at).values()
+                 for row, prior in batch} if confirm else {}
     total = sum(map(len, gaps.values()))
     accepted = []
     if gaps:
@@ -66,7 +78,7 @@ def recover(video_path: Path, result: dict, cancel: Event,
             progress(0, "Loading RF-DETR Small for gap recovery")
             if cancel.is_set():
                 return result
-            predict = load_detector()
+            predict = load_detector(device)
             backgrounds = []
             attempted = 0
             # Decode once for all cars. Retrieve only background and gap frames.
@@ -89,8 +101,14 @@ def recover(video_path: Path, result: dict, cancel: Event,
                     if cancel.is_set():
                         return result
                     hit = predict(frame, prior, gray, backgrounds)
+                    fallback = alternate.get(id(row))
+                    if (not hit and fallback is not None and
+                            (prior[0]-fallback[0])**2 + (prior[1]-fallback[1])**2 > 4):
+                        hit = predict(frame, fallback, gray, backgrounds)
                     attempted += 1
                     progress(attempted / total, f"RF-DETR · {attempted} / {total}")
+                    if hit and allowed is not None and not allowed((hit["x"], hit["y"]), i):
+                        continue
                     if hit and not any(_overlap(hit["bbox"], box) for box in measured[i]):
                         candidates.append((row, hit))
                 # If two missing cars point to one object, retain neither identity.
@@ -105,9 +123,13 @@ def recover(video_path: Path, result: dict, cancel: Event,
         return result
     for car in cars:
         for row in car["samples"]:
-            row.pop("recovery", None)
+            if row["frame"] >= start_at and row.get("state") not in ("rf-confirmed", "bidirectional"):
+                row.pop("recovery", None)
     for row, hit in accepted:
         row["recovery"] = hit
     result["recovery"] = dict(model="RF-DETR Small", attempted=total, accepted=len(accepted))
+    if confirm:
+        from .verify import promote
+        result["recovery"].update(device=device if total else None, confirmed=promote(cars, start_at))
     progress(1, f"RF-DETR · {len(accepted)} / {total} candidates accepted")
     return result

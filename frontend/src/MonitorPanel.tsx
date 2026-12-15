@@ -39,6 +39,8 @@ const number = (n?: number | null, digits = 1) =>
 function status(s?: Sample) {
   if (!s) return "Out of range";
   if (s.state === "corrected") return "Corrected";
+  if (s.state === "rf-confirmed") return "RF confirmed";
+  if (s.state === "bidirectional") return "Bidirectional";
   if (s.state === "lost" && !s.recovery) return "Lost";
   if (!s.observed)
     return s.recovery
@@ -192,7 +194,7 @@ export default function MonitorPanel({
           {xy("Ground · m", s?.world?.[0], s?.world?.[1], 2)}
           {s?.recovery && (
             <div className="candidate">
-              {xy("Candidate · px", s.recovery.x, s.recovery.y)}
+              {xy(s.state === "rf-confirmed" ? "RF match · px" : "Candidate · px", s.recovery.x, s.recovery.y)}
             </div>
           )}
           <div className="frame-table">
@@ -395,10 +397,10 @@ export default function MonitorPanel({
           disabled={!rf || locked || !missing}
           title={
             !rf
-              ? "RF-DETR is unavailable"
+              ? "Check the recovery options under Track"
               : !missing
                 ? "No gaps to scan"
-                : "Use RF-DETR to find cars in short tracking gaps"
+                : "Review missing frames using the recovery options under Track"
           }
           onClick={recover}
         >
