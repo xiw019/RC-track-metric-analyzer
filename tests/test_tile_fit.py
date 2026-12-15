@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from src.core.tile_fit import fit_tiles
+from src.core.tile_fit import fit_tiles, inspect_tiles
 
 
 SIZE = (1280, 720)
@@ -20,6 +20,17 @@ def marks(k=0.):
 
 
 class TileFitTests(unittest.TestCase):
+    def test_inspection_projects_curved_grid_back_to_camera(self):
+        points = marks(-.037)
+        result = inspect_tiles(points, SIZE, 7, shape=(6,4))
+        self.assertEqual(result['reference'], 7)
+        self.assertEqual(len(result['lines']), 12)
+        np.testing.assert_allclose(result['projected'], np.float64(points)[:,:2], atol=.08)
+        self.assertLess(max(result['error_cm']), .03)
+        edge = np.asarray(result['lines'][0])
+        x, y = edge[-1]-edge[0]
+        self.assertGreater(np.max(abs((edge-edge[0]) @ [y, -x])) / np.hypot(x, y), .5)
+
     def test_recovers_known_distortion_and_metric_grid(self):
         H, lens, report = fit_tiles(marks(-.037), SIZE)
         self.assertEqual(report['method'], 'radial')

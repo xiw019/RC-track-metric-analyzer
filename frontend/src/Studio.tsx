@@ -34,12 +34,22 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { api } from "./api";
-import type { Video, Cal, Result, Job, Car, Point, Library } from "./types";
+import type {
+  Video,
+  Cal,
+  Result,
+  Job,
+  Car,
+  Point,
+  Library,
+  GridInspection,
+} from "./types";
 import RacePlayer, { type Mode } from "./RacePlayer";
 import RaceCharts from "./RaceCharts";
 import BirdView from "./BirdView";
 import LensPanel from "./LensPanel";
 import TileFit from "./TileFit";
+import GridInspector from "./GridInspector";
 import MonitorPanel from "./MonitorPanel";
 import "./pit.css";
 
@@ -85,8 +95,8 @@ function reviewFrame(result: Result, fps: number) {
       if (n >= minimum) break;
     }
   }
-  if (samples.some(s => s.frame === best && s.g_total != null)) return best;
-  return samples.find(s => s.g_total != null)?.frame ?? best;
+  if (samples.some((s) => s.frame === best && s.g_total != null)) return best;
+  return samples.find((s) => s.g_total != null)?.frame ?? best;
 }
 const logo = (
   <div className="brand" aria-label="RC Track Studio">
@@ -112,7 +122,7 @@ const helpSteps = [
   ],
   [
     "Calibrate the track",
-    "Mark a rectangle clockwise from the top left. For Mini-Z, enter its columns and rows of 50 cm tiles. Add seam intersections across the track to refine the projection. Mark a finish line to time laps.",
+    "Mark a large rectangle clockwise from the top left. Enter the number of 50 cm tiles across and down. Choose Refine with 50 cm tiles, then Auto-detect seams. Review the marks before applying. Click the points badge in Replay to inspect the fit.",
   ],
   [
     "Compare both views",
@@ -544,6 +554,7 @@ function Workspace({
   external: boolean;
 }) {
   const [v, setVideo] = useState(initial.video);
+  const [inspection, setInspection] = useState<GridInspection | null>(null);
   const base = "/videos/" + v.id;
   const [tiles, setTiles] = useState(
     () =>
@@ -814,11 +825,29 @@ function Workspace({
     });
     setSaved(value);
     setCal(value);
-    if (result) setResult(await api<Result>(base + "/results"));
+    if (result) {
+      const refreshed = await api<Result>(base + "/results");
+      setResult(refreshed);
+      if (
+        !refreshed.cars
+          .find((c) => c.id === active)
+          ?.samples.some((s) => s.frame === frame && s.g_total != null)
+      )
+        seek(reviewFrame(refreshed, v.fps));
+    }
     switchMode(result ? "review" : "select");
     setNotice("Calibration saved.");
   };
   const save = () => task(() => applyCalibration(cal));
+  const inspect = (candidate: Cal) =>
+    task(async () => {
+      setInspection(
+        await api<GridInspection>(base + "/calibration/inspect", {
+          method: "POST",
+          body: JSON.stringify(candidate),
+        }),
+      );
+    });
   const applyTiles = async (candidate: Cal) => {
     setPlaying(false);
     setBusy(true);
@@ -855,6 +884,13 @@ function Workspace({
   const updated = JSON.stringify(cal) !== JSON.stringify(saved);
   return (
     <>
+      {inspection && (
+        <GridInspector
+          video={v}
+          data={inspection}
+          onClose={() => setInspection(null)}
+        />
+      )}
       <div className="command">
         <nav aria-label="Workspace">
           {buttons.map(([key, title, Icon]) => (
@@ -877,16 +913,17 @@ function Workspace({
           <button
             className="fit-indicator"
             disabled={locked}
-            onClick={() => switchMode("scale")}
+            onClick={() => inspect(saved)}
             title={
               fitMode +
               ". Leave-one-out RMS on " +
               fit.used +
-              " accepted seam intersections. Click for calibration."
+              " accepted seam intersections. Inspect the measured points and projected grid."
             }
           >
             <TrackMap size={15} />
             {fit.used} points <span>· {fit.rms_cm.toFixed(1)} cm RMS</span>
+            <ChevronRight size={14} />
           </button>
         )}
         <div className="format">
@@ -1347,6 +1384,26 @@ function Workspace({
                   Set the scale first <ArrowRight size={14} />
                 </button>
               )
+            )}
+            {mode === "scale" && (grid || cal.tile_points?.length) && full && (
+              <button
+                type="button"
+                className="tf-open"
+                disabled={locked}
+                onClick={() => inspect(cal)}
+              >
+                <TrackMap size={16} /> Inspect calibration{" "}
+                <ChevronRight size={15} />
+              </button>
+            )}
+            {mode === "scale" && grid && full && (
+              <TileFit
+                fromGrid
+                video={v}
+                cal={cal}
+                onApply={applyTiles}
+                locked={locked || cal.finish.length === 1}
+              />
             )}
             {mode === "scale" && fit && !updated && (
               <div className="fit-report">

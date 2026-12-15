@@ -189,6 +189,28 @@
 .tf-heading strong {
   font-size: 14px;
 }
+.tf-edit .tf-found {
+  color: var(--accent);
+}
+.tf-modal .tf-footer {
+  flex-wrap: wrap;
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  background: var(--panel);
+}
+.tf-modal .tf-footer > :first-child {
+  margin-right: auto;
+}
+@media (max-width: 480px) {
+  .tf-modal .tf-footer {
+    gap: 4px;
+    font-size: 12px;
+  }
+  .tf-modal .tf-footer button {
+    padding-inline: 7px;
+  }
+}
 .tf-heading small {
   font: 12px var(--mono);
 }

@@ -7,13 +7,16 @@ import {
   LoaderCircle,
   Move,
   RotateCcw,
+  ScanSearch,
   Trash2,
   Undo2,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { Cal, Point, Video } from "./types";
+import type { Cal, Point, Video, GridInspection } from "./types";
+import { api } from "./api";
+import GridInspector from "./GridInspector";
 import "./tile-fit.css";
 
 type Tie = [number, number, number, number];
@@ -23,6 +26,7 @@ type Props = {
   cal: Cal;
   onApply: (candidate: Cal) => Promise<void>;
   locked: boolean;
+  fromGrid?: boolean;
 };
 type Snapshot = { rows: Entry[]; active: number };
 const cross = (a: Point, b: Point, c: Point) =>
@@ -209,35 +213,122 @@ function checkRows(rows: Entry[], video: Video) {
     return problem("Mark a wider area, covering at least six tiles.");
   return { ties, error: "" };
 }
-export default function TileFit({ video, cal, onApply, locked }: Props) {
-  const [open, setOpen] = useState(false);
-  const map = useMemo(() => tileMap(cal, video), [cal, video]);
+// For recordings with a preset, choose a wide rectangle whose four corners
+// are real measurements. Other saved points are not sent to the detector.
+function seedFromGrid(grid: GridInspection, cal: Cal): Cal {
+  const accepted = grid.points.filter((_, i) => !grid.rejected.includes(i));
+  const byIndex = new Map(accepted.map((p) => [p[2] + "," + p[3], p]));
+  let score = 0,
+    seed: Cal | null = null;
+  for (const a of accepted)
+    for (const c of accepted) {
+      const w = c[2] - a[2],
+        h = c[3] - a[3];
+      if (w < 2 || h < 2) continue;
+      const b = byIndex.get(c[2] + "," + a[3]),
+        d = byIndex.get(a[2] + "," + c[3]);
+      if (!b || !d) continue;
+      const points: Point[] = [a, b, c, d].map((p) => [p[0], p[1]]);
+      const quality =
+        w *
+        h *
+        Math.sqrt(hullArea(points)) *
+        Math.sqrt(Math.min(w, h) / Math.max(w, h));
+      if (quality > score) {
+        seed = {
+          ...cal,
+          points,
+          width: w / 2,
+          height: h / 2,
+          reference: grid.reference,
+          tile_points: null,
+          use_grid: false,
+        };
+        score = quality;
+      }
+    }
+  if (!seed)
+    throw new Error(
+      "No wide rectangle found. Turn off Track grid and mark four corners.",
+    );
+  return seed;
+}
+function requestGrid<T>(video: Video, cal: Cal, action: "detect" | "inspect") {
+  return api<T>("/videos/" + video.id + "/calibration/" + action, {
+    method: "POST",
+    body: JSON.stringify(cal),
+  });
+}
+export default function TileFit({
+  video,
+  cal,
+  onApply,
+  locked,
+  fromGrid,
+}: Props) {
+  const [editing, setEditing] = useState<Cal | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [problem, setProblem] = useState("");
+  const map = useMemo(
+    () => tileMap(editing ?? cal, video),
+    [editing, cal, video],
+  );
+  async function open() {
+    if (!fromGrid) {
+      setEditing(cal);
+      return;
+    }
+    setProblem("");
+    setLoading(true);
+    try {
+      const grid = await requestGrid<GridInspection>(video, cal, "inspect");
+      setEditing(seedFromGrid(grid, cal));
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
   return (
     <>
       <button
         type="button"
         className="tf-open"
-        disabled={locked || !map}
-        onClick={() => setOpen(true)}
+        disabled={locked || loading || (!fromGrid && !map)}
+        onClick={() => void open()}
         title={
-          map
-            ? "Use tile intersections to refine this reference frame"
-            : "Mark four corners and enter whole numbers of 50 cm tiles."
+          fromGrid
+            ? "Use four measured corners to search for seams again"
+            : map
+              ? "Use tile intersections to refine this reference frame"
+              : "Mark four corners and enter whole numbers of 50 cm tiles."
         }
       >
-        <Grid3X3 size={16} />
-        {cal.tile_points?.length ? "Edit tile fit" : "Refine with 50 cm tiles"}
+        {loading ? (
+          <LoaderCircle className="spin" size={16} />
+        ) : fromGrid ? (
+          <ScanSearch size={16} />
+        ) : (
+          <Grid3X3 size={16} />
+        )}
+        {fromGrid
+          ? "Auto-detect seams"
+          : cal.tile_points?.length
+            ? "Edit tile fit"
+            : "Refine with 50 cm tiles"}
         {cal.tile_points?.length ? (
           <small>{cal.tile_points.length} points</small>
         ) : null}
         <ChevronRight size={15} />
       </button>
-      {open &&
+      {problem && <small role="alert">{problem}</small>}
+      {editing &&
         map &&
         createPortal(
           <Editor
-            {...{ map, video, cal, onApply, locked }}
-            close={() => setOpen(false)}
+            {...{ map, video, onApply, locked, fromGrid }}
+            cal={editing}
+            close={() => setEditing(null)}
           />,
           document.body,
         )}
@@ -246,6 +337,7 @@ export default function TileFit({ video, cal, onApply, locked }: Props) {
 }
 function Editor({
   map,
+  fromGrid,
   video,
   cal,
   onApply,
@@ -267,6 +359,11 @@ function Editor({
     return { rows: [...map.base, ...extras], active: extras.length ? 4 : 0 };
   });
   const { rows, active } = draft;
+  const [automatic, setAutomatic] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [preview, setPreview] = useState<GridInspection | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const started = useRef(false);
   const [undo, setUndo] = useState<Snapshot[]>([]),
     [ready, setReady] = useState(false),
     [failed, setFailed] = useState(false),
@@ -276,7 +373,7 @@ function Editor({
     [error, setError] = useState(""),
     [zoom, setZoom] = useState(1);
   const [u, v, x, y] = rows[active],
-    frozen = locked || saving;
+    frozen = locked || saving || scanning || checking;
   const { ties, error: issue } = useMemo(
     () => checkRows(rows, video),
     [rows, video],
@@ -305,6 +402,7 @@ function Editor({
     setError("");
   }
   function change(updated: Entry[], i: number) {
+    setAutomatic("");
     setUndo((old) => [...old.slice(-95), draft]);
     setDraft({ rows: updated, active: i });
     move(false);
@@ -350,6 +448,64 @@ function Editor({
     ];
     change([...rows, next], rows.length);
   }
+  async function detect() {
+    setError("");
+    setAutomatic("");
+    setScanning(true);
+    try {
+      const result = await requestGrid<{ points: Tie[] }>(
+        video,
+        { ...cal, tile_points: null, use_grid: false },
+        "detect",
+      );
+      const combined = rows.slice();
+      for (const [a, b, c, r] of result.points) {
+        if (combined.length >= 96) break;
+        if (
+          combined.some(
+            ([x, y, i, j]) =>
+              (+i === c && +j === r) || Math.hypot(x - a, y - b) < 3,
+          )
+        )
+          continue;
+        combined.push([a, b, String(c), String(r)]);
+      }
+      const added = combined.length - rows.length;
+      if (added) change(combined, rows.length);
+      setAutomatic(
+        added
+          ? added + " new candidates. Review the marks before applying."
+          : "No new seams found. Try four corners spanning at least 3 × 3 tiles, or add points by hand.",
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setScanning(false);
+    }
+  }
+  useEffect(() => {
+    if (fromGrid && ready && !started.current) {
+      started.current = true;
+      void detect();
+    }
+  }, [fromGrid, ready]);
+  async function inspect() {
+    setChecking(true);
+    setError("");
+    try {
+      setPreview(
+        await requestGrid<GridInspection>(
+          video,
+          { ...cal, use_grid: false, tile_points: ties },
+          "inspect",
+        ),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  }
   async function apply() {
     if (frozen || !ready || issue) return;
     setError("");
@@ -379,6 +535,13 @@ function Editor({
       }}
     >
       <div className="tf-top">
+        {preview && (
+          <GridInspector
+            data={preview}
+            video={video}
+            onClose={() => setPreview(null)}
+          />
+        )}
         <h2 id="tf-title">
           <Grid3X3 size={19} />
           50 cm tile calibration
@@ -527,14 +690,36 @@ function Editor({
           <p>
             {moving
               ? "Click the new position. The tile coordinates stay the same."
-              : "Mark at least 12 tile corners across the floor, including the four in blue. Click actual seams and check the suggested coordinates. The dashed grid is an estimate."}
+              : fromGrid
+                ? "Four blue corners come from the saved grid. Applying a new fit updates the manual scale. The original grid remains available."
+                : "Start with four blue corners, then find seams automatically or mark them by hand. Check at least 12 points. The dashed grid is a guide."}
           </p>
+          <div className="tf-tools">
+            <button
+              type="button"
+              disabled={frozen || !ready || rows.length >= 96}
+              onClick={() => void detect()}
+            >
+              {scanning ? (
+                <LoaderCircle className="spin" size={15} />
+              ) : (
+                <ScanSearch size={15} />
+              )}
+              {scanning ? "Detecting…" : "Auto-detect seams"}
+            </button>
+          </div>
+          {automatic && (
+            <small role="status" className="tf-found">
+              {automatic}
+            </small>
+          )}
           <div className="tf-tools">
             <button
               type="button"
               disabled={frozen || !undo.length}
               onClick={() => {
                 setDraft(undo[undo.length - 1]);
+                setAutomatic("");
                 setUndo(undo.slice(0, -1));
                 setError("");
                 move(false);
@@ -630,6 +815,13 @@ function Editor({
       <div className="tf-footer">
         <button type="button" disabled={frozen} onClick={close}>
           Cancel
+        </button>
+        <button
+          type="button"
+          disabled={frozen || !ready || !!issue}
+          onClick={() => void inspect()}
+        >
+          {checking ? "Fitting…" : "Preview fit"}
         </button>
         <button
           type="button"

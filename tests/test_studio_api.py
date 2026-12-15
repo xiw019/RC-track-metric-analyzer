@@ -64,10 +64,28 @@ class StudioTests(unittest.TestCase):
         response = self.client.put(url+'/calibration',json=body)
         self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.json()['tile_points'],tiles)
+        inspected = self.client.post(url+'/calibration/inspect',json=body)
+        self.assertEqual(inspected.status_code,200,inspected.text[:160])
+        self.assertEqual(inspected.json()['reference'],0)
+        self.assertEqual(inspected.json()['points'],tiles)
+        self.assertEqual(len(inspected.json()['lines']),12)
+        # Suggest and preview a draft without replacing the saved calibration.
+        draft = body | dict(tile_points=None,reference=4)
+        with patch('src.web.api.detect_seams',return_value=tiles[4:]) as detect:
+            result = self.client.post(url+'/calibration/detect',json=draft)
+        self.assertEqual(result.json()['points'],tiles[4:])
+        self.assertEqual(detect.call_args.args[0].shape,(100,160,3))
+        self.assertEqual(detect.call_args.args[2:],(6,4))
+        for change in (dict(reference=15),dict(width=1.25),dict(height=100)):
+            self.assertEqual(self.client.post(url+'/calibration/detect',json=draft|change).status_code,422)
+        self.assertEqual(self.client.get(url).json()['calibration']['reference'],0)
         for changes in [dict(use_grid=True),dict(width=2),dict(tile_points=tiles[:11]),
                         dict(tile_points=tiles+[tiles[-1]])]:
             self.assertEqual(self.client.put(url+'/calibration',json=body | changes).status_code,422)
         self.assertEqual(self.client.get(url).json()['calibration']['tile_points'],tiles)
+        self.login('bobby')
+        for route in ('inspect','detect'):
+            self.assertEqual(self.client.post(url+'/calibration/'+route,json=body).status_code,404)
 
     def test_final_frame_cannot_start_tracking(self):
         body={'frame':11,'cars':[{'id':1,'name':'Car','bbox':[40,40,20,15]}]}

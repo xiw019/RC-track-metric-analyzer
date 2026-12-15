@@ -26,7 +26,8 @@ from ..core.motion_lock import MotionLock
 from ..core.homography import HomographyTransform, RectangleSpec
 from ..core.lap_detector import LapDetector
 from ..core.bird import TrackPlane, acceleration, file_key, read_optional
-from ..core.tile_fit import fit_tiles
+from ..core.tile_fit import fit_tiles, inspect_tiles
+from ..core.seam_detection import detect_seams
 from ..core.lens_calibration import calibrate_video
 from ..core.rf_recovery import available, recover
 from .preview import make_preview
@@ -384,6 +385,45 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         if not ok:
             raise HTTPException(500, 'Frame encoding failed.')
         return Response(encoded.tobytes(), media_type='image/jpeg', headers={'Cache-Control':'private, max-age=300'})
+
+    @app.post('/api/videos/{video_id}/calibration/inspect')
+    def inspect_calibration(video_id: str, body: Calibration, username=Depends(user)):
+        path = video(username, video_id)
+        meta = video_metadata(path)
+        folder = artifact(username, video_id, 'calibration.json').parent
+        grid = read_optional(folder/'floor.json') if body.use_grid else None
+        if grid and grid.get('file') != file_key(path):
+            grid = None
+        marks = grid.get('intersections') if grid else body.tile_points
+        reference = 0 if grid else body.reference
+        if not marks or reference >= meta['frames']:
+            raise HTTPException(422, 'Select a track grid or mark at least 12 tile corners.')
+        try:
+            return inspect_tiles(marks, (meta['width'], meta['height']), reference,
+                                 read_optional(folder/'lens.json'), grid['shape'] if grid else None)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        except (cv2.error, np.linalg.LinAlgError):
+            raise HTTPException(422, 'Could not inspect the projection. Check the tile coordinates.')
+
+    @app.post('/api/videos/{video_id}/calibration/detect')
+    def detect_calibration(video_id: str, body: Calibration, username=Depends(user)):
+        path = video(username, video_id)
+        meta = video_metadata(path)
+        counts = (2*body.width, 2*body.height)
+        if not all(n.is_integer() and 1 <= n <= 64 for n in counts):
+            raise HTTPException(422, 'Use 1 to 64 whole tiles per side for automatic detection.')
+        if body.reference >= meta['frames'] or any(
+                not (0 <= x < meta['width'] and 0 <= y < meta['height']) for x, y in body.points):
+            raise HTTPException(422, 'Mark the four corners within a single video frame.')
+        try:
+            matrix_for(body)
+            frame = read_frame(path, body.reference)
+            return dict(points=detect_seams(frame, body.points, int(counts[0]), int(counts[1])))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        except (cv2.error, np.linalg.LinAlgError):
+            raise HTTPException(422, 'Could not detect tile seams. Try a larger rectangle.')
 
     @app.put('/api/videos/{video_id}/calibration')
     def save_calibration(video_id: str, body: Calibration, username=Depends(user)):

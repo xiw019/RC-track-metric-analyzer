@@ -148,3 +148,47 @@ def _calibrate(points, size, lens_json):
                 rms_cm=round(selected*100,3),flat_rms_cm=round(base*100,3),
                 radial_rms_cm=None if trial is None else round(trial*100,3))
     return matrix, lens, info
+
+
+def inspect_tiles(points, size, reference=0, lens=None, shape=None):
+    """Render the saved fit back onto the original, distorted camera image."""
+    matrix, correction, info = fit_tiles(points, size, lens)
+    marks = np.float64(points)
+    measured = _correct(marks[:, :2], correction)
+    expected = marks[:, 2:] * .5
+    residual = 100 * _error(measured, expected, matrix)
+    inverse = np.linalg.inv(matrix)
+
+    def camera(xy):
+        pixels = _project(xy, inverse)
+        if correction is not None:
+            K, D = np.float64(correction['K']), np.float64(correction['D'])
+            rays = np.column_stack((pixels, np.ones(len(pixels)))) @ np.linalg.inv(K).T
+            pixels = cv2.projectPoints(rays, np.zeros(3), np.zeros(3), K, D)[0][:, 0]
+        if not np.isfinite(pixels).all():
+            raise ValueError("Could not project this grid back onto the camera.")
+        return pixels.round(3).tolist()
+
+    inliers = np.delete(marks[:, 2:], info['rejected'], axis=0).astype(int)
+    low, high = (np.zeros(2, int), np.asarray(shape, int)) if shape else (
+        inliers.min(axis=0), inliers.max(axis=0))
+    lines = []
+    # Sample the lines before lens distortion. Straight floor seams can be
+    # curved in sensor coordinates. Keep large or unusually shaped grids bounded.
+    for axis in (0, 1):
+        along = 1 - axis
+        interval = max(1, math.ceil((high[axis] - low[axis]) / 80))
+        steps = int(np.clip(5 * (high[along] - low[along]), 12, 120))
+        coords = np.empty((steps + 1, 2))
+        coords[:, along] = np.linspace(low[along], high[along], steps + 1)
+        for index in range(low[axis], high[axis] + 1, interval):
+            coords[:, axis] = index
+            try:
+                line = camera(coords * .5)
+            except ValueError:
+                continue  # Outside the visible plane beyond the vanishing line.
+            if np.max(np.abs(line)) <= 8 * max(size):
+                lines.append(line)
+    return dict(reference=reference, points=points, projected=camera(expected),
+                error_cm=residual.round(3).tolist(), lines=lines,
+                fit=info, rejected=info['rejected'])

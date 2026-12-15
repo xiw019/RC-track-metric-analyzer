@@ -542,6 +542,10 @@ option {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
   color: var(--text);
   font-size: 12px;
   white-space: nowrap;
@@ -574,13 +578,13 @@ option {
 .fit-report .line span {
   color: var(--accent);
 }
-@media (max-width: 765px) {
-  .fit-indicator {
+@media (max-width: 890px), (min-width: 961px) and (max-width: 1170px) {
+  .fit-indicator span {
     display: none;
   }
 }
-@media (min-width: 1091px) and (max-width: 1180px) {
-  .fit-indicator span {
+@media (max-width: 540px) {
+  .fit-indicator {
     display: none;
   }
 }

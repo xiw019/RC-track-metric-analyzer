@@ -16,6 +16,7 @@ export type BirdProjection = {
   fixed?: boolean;
 };
 export type TileFitStats = {
+  rejected?: number[];
   points: number;
   used: number;
   rms_cm: number;
@@ -23,6 +24,15 @@ export type TileFitStats = {
   radial_rms_cm: number | null;
   k1: number | null;
   method: "grid" | "radial" | "board";
+};
+export type GridInspection = {
+  reference: number;
+  points: [number, number, number, number][];
+  projected: Point[];
+  error_cm: number[];
+  lines: Point[][];
+  fit: TileFitStats;
+  rejected: number[];
 };
 export type Car = {
   id: number;
