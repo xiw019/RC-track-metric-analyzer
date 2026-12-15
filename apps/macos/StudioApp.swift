@@ -171,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     private func buildWindow() {
-        let background = NSColor(srgbRed: 12/255, green: 14/255, blue: 17/255, alpha: 1)
+        let background = NSColor(srgbRed: 14/255, green: 19/255, blue: 27/255, alpha: 1)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1480, height: 960),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
@@ -195,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         status.alignment = .center
         status.isSelectable = true
         status.font = .systemFont(ofSize: 17, weight: .bold)
-        status.textColor = NSColor(srgbRed: 193/255, green: 251/255, blue: 80/255, alpha: 1)
+        status.textColor = NSColor(srgbRed: 141/255, green: 185/255, blue: 255/255, alpha: 1)
         status.stringValue = "RC  TRACK  STUDIO\n\nStarting local analysis…"
 
         let content = NSView()

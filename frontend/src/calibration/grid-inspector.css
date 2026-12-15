@@ -5,7 +5,7 @@
   gap: 10px;
   font-size: 12px;
   color: var(--muted);
-  background: #13181e;
+  background: var(--panel);
   border-top: 1px solid var(--line);
 }
 .grid-first .grid-moves {
@@ -114,8 +114,11 @@
   justify-content: center;
 }
 .gi-modal .gi-buttons button.cta:not(.gi-mark) {
-  background: var(--accent);
-  color: #101607;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.gi-modal .gi-buttons button.cta:enabled:hover {
+  background: var(--primary-hover);
 }
 @media (max-width: 650px) {
   .gi-decision {
@@ -144,8 +147,8 @@
   max-height: 95svh;
   background: var(--panel);
   color: var(--text);
-  border: 1px solid #38404b;
-  border-radius: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
   box-shadow: 0 18px 65px #0009;
   overflow: auto;
   overscroll-behavior: contain;
@@ -205,7 +208,7 @@
 .gi-key {
   flex-wrap: wrap;
   padding: 9px 12px;
-  background: #101318;
+  background: var(--inset);
   font-size: 12px;
 }
 .gi-tools {
@@ -230,7 +233,7 @@
   --dot-color: var(--cyan);
 }
 .gi-toggles button:nth-child(2) {
-  --dot-color: var(--accent);
+  --dot-color: var(--grid-mark);
 }
 .gi-toggles button:nth-child(3) {
   --dot-color: var(--amber);
@@ -274,7 +277,7 @@
 .gi-message {
   justify-content: center;
   color: var(--muted);
-  background: #0c0e11;
+  background: var(--bg);
 }
 .gi-image svg {
   filter: drop-shadow(0 0 1px #04060c);
@@ -297,7 +300,7 @@
   height: 19px;
   display: grid;
   place-items: center;
-  color: var(--accent);
+  color: var(--grid-mark);
 }
 .gi-mark:before {
   content: "";
@@ -328,7 +331,7 @@
   pointer-events: none;
 }
 .gi-excluded {
-  color: #ff796f;
+  color: var(--negative);
 }
 .gi-key {
   gap: 7px 18px;
@@ -337,7 +340,7 @@
   color: #bcc6d2;
 }
 .gi-key i {
-  color: var(--accent);
+  color: var(--grid-mark);
 }
 .gi-key span:nth-child(2) i {
   height: 2px;
@@ -351,7 +354,7 @@
   background: transparent;
 }
 .gi-key span.gi-reject i {
-  color: #ff796f;
+  color: var(--negative);
   background: currentColor;
 }
 .gi-rail {
@@ -419,8 +422,8 @@
 .gi-picker button {
   padding: 7px 9px;
   border-radius: 7px;
-  background: #0f1216;
-  border: 1px solid #333a44;
+  background: var(--bg);
+  border: 1px solid var(--line);
   font-size: 12px;
 }
 .gi-picker select {

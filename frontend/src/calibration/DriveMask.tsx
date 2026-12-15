@@ -59,7 +59,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
   const sketch = history[history.length - 1];
   const { outer, holes, draft } = sketch;
   const excluding = !!outer.length;
-  const ink = excluding ? "#ff8379" : "#c1fb50";
+  const ink = excluding ? "var(--negative)" : "var(--accent)";
   const { width, height, ppm } = view;
   const [ox, oy] = view.maskOrigin ?? view.gridOrigin.map((x) => -x / ppm);
   const px = ([x, y]: Point): Point => [(x - ox) * ppm, (y - oy) * ppm];
@@ -268,20 +268,20 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
                 fill="#030509b8"
                 mask={`url(#${maskId})`}
               />
-              <polygon points={points(outer)} fill="none" stroke="#c1fb50" />
+              <polygon points={points(outer)} fill="none" stroke="var(--accent)" />
               {holes.map((h, i) => (
                 <polygon
                   key={i}
                   points={points(h)}
                   fill={highlight === i ? "#ed4036c0" : "#a0212390"}
-                  stroke={highlight === i ? "white" : "#ff8379"}
+                  stroke={highlight === i ? "white" : "var(--negative)"}
                 />
               ))}
             </>
           )}
           {draft.length > 0 && (
             <>
-              <polyline points={points(draft)} fill={ink + "29"} stroke={ink} />
+              <polyline points={points(draft)} fill={ink} fillOpacity={0.16} stroke={ink} />
               {cursor && (
                 <polyline
                   fill="none"

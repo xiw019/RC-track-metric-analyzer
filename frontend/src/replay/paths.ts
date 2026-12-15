@@ -30,12 +30,12 @@ export function frameRange(rows: Sample[], first: number, last: number) {
 }
 
 const shades = [
-  "#c1fb50",
-  "#53d9ec",
-  "#c4a4ff",
-  "#ffb35b",
-  "#fa8aa4",
-  "#88a6ff",
+  "#69d4b1",
+  "#fa9186",
+  "#bca7f9",
+  "#f5c778",
+  "#8db9ff",
+  "#e99dc5",
 ];
 export function traces(samples: Sample[]) {
   const segments: string[] = [],

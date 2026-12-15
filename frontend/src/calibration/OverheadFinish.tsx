@@ -91,7 +91,7 @@ export default function OverheadFinish({
     ctx.strokeStyle = "#050a10aa";
     ctx.stroke(path);
     ctx.lineWidth = 3;
-    ctx.strokeStyle = "#68ecffda";
+    ctx.strokeStyle = "#7ecce6da";
     ctx.stroke(path);
   }, [car, view]);
   useEffect(() => {

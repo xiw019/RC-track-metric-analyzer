@@ -7,7 +7,7 @@
   min-width: 2px;
   border-inline: 2px solid var(--accent);
   border-radius: 2px;
-  background: linear-gradient(transparent 5px, var(--accent) 5px 9px, transparent 9px) #c1fb5020;
+  background: linear-gradient(transparent 5px, var(--accent) 5px 9px, transparent 9px) var(--accent-tint);
   pointer-events: none;
 }
 .analysis-range {
@@ -56,7 +56,7 @@
   padding-inline: 6px;
 }
 .race-player .ar-summary .ar-preview {
-  background: #c1fb5012;
+  background: var(--accent-soft);
   color: var(--accent);
 }
 .ar-controls {
@@ -66,7 +66,7 @@
 .ar-bound, .ar-presets {
   border-radius: 8px;
   background: var(--raised);
-  border: 1px solid #343a42;
+  border: 1px solid var(--line);
 }
 .ar-bound svg {
   color: var(--accent);
@@ -76,8 +76,8 @@
   width: 12ch;
   padding: 0 5px;
   height: 30px;
-  background: #101317;
-  border-left: 1px solid #343a42;
+  background: var(--inset);
+  border-left: 1px solid var(--line);
   border-radius: 0 7px 7px 0;
   text-align: center;
   user-select: text;
@@ -90,8 +90,8 @@
   gap: 1px;
 }
 .ar-presets button[aria-pressed=true] {
-  background: #c1fb5012;
-  box-shadow: inset 0 0 0 1px #c1fb5045;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 .ar-error {
   display: none;

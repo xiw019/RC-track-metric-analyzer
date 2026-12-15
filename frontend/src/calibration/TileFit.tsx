@@ -674,7 +674,7 @@ export function TileEditor({
                       <path
                         d={currentMap.lines}
                         fill="none"
-                        stroke="#9deefa"
+                        stroke="var(--cyan)"
                         strokeOpacity={0.56}
                         strokeDasharray="5 4"
                         vectorEffect="non-scaling-stroke"

@@ -3,7 +3,7 @@
   min-width: 0;
   container-type: inline-size;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--panel-radius);
   background: var(--panel);
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -56,11 +56,11 @@
   padding: 8px 12px;
   border-radius: 8px;
   color: var(--accent);
-  background: #c1fb500c;
-  border: 1px solid #c1fb5038;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
 }
 .lt-empty .lt-finish:hover:not(:disabled) {
-  background: #c1fb5018;
+  background: var(--accent-tint);
 }
 .lt-label {
   font-size: 12px;
@@ -103,24 +103,23 @@
   padding: 5px 12px;
   min-width: 142px;
   text-align: left;
-  background: #c1fb5009;
+  background: var(--accent-soft);
   color: var(--accent);
-  border: 1px solid #c1fb5029;
+  border: 1px solid var(--accent-line);
   border-radius: 10px;
 }
 .lt-best .lt-label {
   color: var(--accent);
 }
 .lt-best strong {
-  font-style: italic;
 }
 .lt-best strong svg {
   float: right;
   margin: 5px 0 0 10px;
 }
 .lt-best:hover:not(:disabled) {
-  background: #c1fb5018;
-  border-color: #c1fb505c;
+  background: var(--accent-tint);
+  border-color: var(--accent-ring);
 }
 .lap-timing strong small {
   font:
@@ -149,7 +148,7 @@
 .lt-arrow {
   flex: none;
   border: 1px solid var(--line);
-  background: #1c2026;
+  background: var(--panel);
   color: #c8d2df;
   border-radius: 9px;
   font-size: 12px;
@@ -203,12 +202,12 @@
   background: #ffb35b14;
 }
 .lt-lap[aria-current="time"] {
-  border-color: #53d9ec73;
+  border-color: var(--accent-ring);
 }
 .lt-lap[aria-pressed="true"],
 .lt-full[aria-pressed="true"] {
-  background: #53d9ec0e;
-  border-color: #53d9ec80;
+  background: var(--accent-soft);
+  border-color: var(--accent-ring);
   color: var(--cyan);
 }
 .lt-picker button:hover:not(:disabled) {

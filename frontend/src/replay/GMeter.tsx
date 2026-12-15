@@ -99,7 +99,7 @@ export default function GMeter({ samples, frame, fps, inset = false }: Props) {
           </text>
           {current && (
             <>
-              <g stroke="#53d9ec" strokeWidth="2.3" strokeLinecap="round">
+              <g stroke="var(--cyan)" strokeWidth="2.3" strokeLinecap="round">
                 {trail}
               </g>
               <g

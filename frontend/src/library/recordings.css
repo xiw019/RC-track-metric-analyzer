@@ -88,7 +88,7 @@
 }
 .folder-options button[aria-pressed="true"] {
   color: var(--accent);
-  background: #c1fb5017;
+  background: var(--accent-tint);
 }
 .folder-options button:hover {
   color: var(--accent);

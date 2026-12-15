@@ -68,14 +68,14 @@ internal sealed class StudioWindow : Form {
 
     StudioWindow() {
         Text=AppName;
-        BackColor=Color.FromArgb(12,14,17);
+        BackColor=Color.FromArgb(14,19,27);
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition=FormStartPosition.CenterScreen;
         MinimumSize=new Size(680,500);
         Size=new Size(1480,1000);
         WindowState=FormWindowState.Maximized;
         status.Dock=DockStyle.Fill;
-        status.ForeColor=Color.FromArgb(193,251,80);
+        status.ForeColor=Color.FromArgb(141,185,255);
         status.TextAlign=ContentAlignment.MiddleCenter;
         status.Font=new Font("Segoe UI",17,FontStyle.Bold);
         status.Text="RC  TRACK  STUDIO\r\n\r\nStarting local analysis…";

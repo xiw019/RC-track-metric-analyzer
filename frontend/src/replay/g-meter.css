@@ -64,8 +64,8 @@
   font-weight: 600;
 }
 .gm-total strong {
-  color: var(--accent);
-  font: italic 700 26px/1 var(--numbers);
+  color: var(--text);
+  font: 700 26px/1 var(--numbers);
   letter-spacing: -0.03em;
 }
 .gm-readings dl {

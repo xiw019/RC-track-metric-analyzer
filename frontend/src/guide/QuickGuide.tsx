@@ -1,0 +1,290 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowRight,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Upload,
+  X,
+} from "lucide-react";
+import { nextHint, steps, type Progress, type Step } from "./flow";
+import TrackExample from "./TrackExample";
+import "./guide.css";
+
+const lessons = {
+  Video: {
+    title: "Start with a steady view",
+    body: (
+      <>
+        <p>
+          Keep the camera fixed. Frame the entire circuit with the tile seams
+          and finish straight in view. Avoid pans and zooms.
+        </p>
+        <p>
+          Import your video and pause where the cars are easy to tell apart. In{" "}
+          <b>Analysis range</b>, try <b>30 s</b> or press <kbd>I</kbd> and{" "}
+          <kbd>O</kbd> to set the start and end.
+        </p>
+      </>
+    ),
+    tip: "Use Space to play or pause and the arrow keys to step through frames. Preview range checks the clip without trimming your file. The recording menu keeps drafts until you close or reload Studio.",
+  },
+  Scale: {
+    title: "Turn tiles into a track map",
+    body: (
+      <>
+        <p>
+          Studio looks for 50 cm tiles automatically. Choose <b>Review grid</b>.
+          Check near and far corners. Each square should cover just one tile.
+        </p>
+        <p>
+          Drag misplaced dots onto seam crossings. Choose{" "}
+          <b>Save calibration</b> to set the scale for the overhead view,
+          distance and speed.
+        </p>
+      </>
+    ),
+    tip: "No grid? Choose Mark corners. Mark the top left, top right, bottom right and bottom left of a rectangle. Enter the tile counts across and down. Choose Find seams from corners for extra points or save the four corners. On other surfaces, choose Custom size and enter measurements in meters.",
+  },
+  Finish: {
+    title: "Draw across one lane",
+    body: (
+      <>
+        <p>
+          Choose <b>Set finish line</b>. On the overhead map, drag from one edge
+          of the lane to the other. Pick a straight each car passes once per
+          lap.
+        </p>
+        <p>
+          Adjust A and B, then choose <b>Save finish line</b>. A lap needs two
+          crossings in the same direction.
+        </p>
+      </>
+    ),
+    tip: "Keep the line clear of neighboring lanes. You can time laps on a fixed camera image without a scale. In Replay, choose Finish line on the map to update every car’s times from the saved paths.",
+  },
+  Cars: {
+    title: "Select the cars to track",
+    body: (
+      <>
+        <p>
+          In <b>Track</b>, choose <b>Find cars</b> and click a thumbnail for
+          each car. Try two different colors first. If a car is missing, draw a
+          box around it. Use <b>Add car</b> for another box.
+        </p>
+        <p>
+          Use <b>Rename car</b> to label each one. Check the count and duration
+          on the <b>Track</b> button, then press it to start.
+        </p>
+      </>
+    ),
+    tip: "Select up to six cars. With several cars and more than five seconds of video, try Learn car appearance in Tracking settings. Track limits can exclude people and obstacles. Export results before replacing a saved run.",
+  },
+  Replay: {
+    title: "Compare laps and driving lines",
+    body: (
+      <>
+        <p>
+          In <b>Replay</b>, select a car and click a time or <b>Best</b> in{" "}
+          <b>Car records</b>. Click the path or speed chart to inspect the same
+          moment in the video.
+        </p>
+        <p>
+          Check identities after close passes. Choose <b>Full session</b> to
+          leave a lap. Save times with <b>Laps CSV</b> or use <b>Export</b> for
+          frame data.
+        </p>
+      </>
+    ),
+    tip: "Est. marks an estimated crossing through a gap. The G meter shows acceleration above center, braking below and turns to either side. Gaps can leave it blank. Choose Overlays to adjust the display. If Studio loses a car, pause when it returns and open Frame data to reselect it.",
+  },
+};
+
+export function useGuide() {
+  const [open, setOpen] = useState(false);
+  const [following, setFollowing] = useState(false);
+  return {
+    open,
+    following,
+    show: () => setOpen(true),
+    close: () => setOpen(false),
+    start() {
+      setFollowing(true);
+      setOpen(false);
+    },
+    stop() {
+      setFollowing(false);
+      setOpen(false);
+    },
+  };
+}
+
+type Guide = ReturnType<typeof useGuide>;
+
+export function QuickGuide({
+  guide,
+  initial,
+  choose,
+}: {
+  guide: Guide;
+  initial: Step;
+  choose?: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [index, setIndex] = useState(() => steps.indexOf(initial));
+  const step = steps[index];
+  const lesson = lessons[step];
+  const last = index === steps.length - 1;
+
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  useEffect(() => {
+    dialog.current?.scrollTo(0, 0);
+  }, [index]);
+
+  return (
+    <dialog
+      className="guide tour"
+      ref={dialog}
+      aria-labelledby="tour-title"
+      onCancel={guide.close}
+      onClick={(e) => {
+        if (e.target === dialog.current) guide.close();
+      }}
+    >
+      <div className="tour-body">
+        <header className="line">
+          <h2 id="tour-title">
+            <BookOpen size={20} /> Quick guide
+          </h2>
+          <button
+            className="icon-btn"
+            aria-label="Close guide"
+            onClick={guide.close}
+          >
+            <X size={19} />
+          </button>
+        </header>
+        <nav aria-label="Guide steps">
+          {steps.map((name, i) => (
+            <button
+              key={name}
+              aria-current={index === i ? "step" : undefined}
+              onClick={() => setIndex(i)}
+            >
+              <span>{i + 1}</span>
+              {name}
+            </button>
+          ))}
+        </nav>
+        <div className="tour-lesson">
+          <TrackExample step={step} />
+          <div aria-live="polite" aria-atomic="true">
+            <small>
+              Step {index + 1} of {steps.length}
+            </small>
+            <h3>{lesson.title}</h3>
+            {lesson.body}
+          </div>
+        </div>
+        <details key={step}>
+          <summary>
+            {step === "Scale"
+              ? "What if Studio cannot find a grid?"
+              : "More tips"}
+          </summary>
+          <p>{lesson.tip}</p>
+        </details>
+        <footer>
+          <button disabled={!index} onClick={() => setIndex(index - 1)}>
+            <ChevronLeft size={16} />
+            Back
+          </button>
+          <button onClick={last ? guide.close : () => setIndex(index + 1)}>
+            {last ? "Done" : "Next"}
+            {!last && <ChevronRight size={16} />}
+          </button>
+          <button
+            className="cta"
+            onClick={() => {
+              guide.start();
+              choose?.();
+            }}
+          >
+            {choose ? (
+              <>
+                <Upload size={16} />
+                Import and follow along
+              </>
+            ) : (
+              <>
+                {guide.following ? "Back to my video" : "Guide me on my video"}
+                <ArrowRight size={16} />
+              </>
+            )}
+          </button>
+        </footer>
+      </div>
+    </dialog>
+  );
+}
+
+export function SessionGuide({
+  guide,
+  progress,
+  locked,
+  grid,
+  finish,
+  track,
+}: {
+  guide: Guide;
+  progress: Progress;
+  locked: boolean;
+  grid: () => void;
+  finish: () => void;
+  track: () => void;
+}) {
+  const [keepFull, setKeepFull] = useState(false);
+  const hint = nextHint(progress, keepFull);
+  const actions = { range: () => setKeepFull(true), grid, finish, track };
+
+  return (
+    <>
+      {guide.following && (
+        <aside className="tour-hint" aria-label="Guided steps">
+          <button
+            className="tour-step"
+            onClick={guide.show}
+            title="Show illustrated instructions"
+          >
+            <BookOpen size={16} />
+            {steps.indexOf(hint.step) + 1} / {steps.length} · {hint.step}
+          </button>
+          <p role="status">{hint.text}</p>
+          {hint.action && (
+            <button
+              className="tour-action"
+              disabled={locked}
+              onClick={actions[hint.action]}
+            >
+              {hint.label}
+              <ChevronRight size={15} />
+            </button>
+          )}
+          <button
+            className="icon-btn"
+            aria-label="Stop guide"
+            title="Stop guide"
+            onClick={guide.stop}
+          >
+            <X size={17} />
+          </button>
+        </aside>
+      )}
+      {guide.open && <QuickGuide guide={guide} initial={hint.step} />}
+    </>
+  );
+}

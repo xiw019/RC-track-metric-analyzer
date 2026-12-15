@@ -3,8 +3,8 @@
 }
 .race-player .rp-camera-tools .co-trigger[aria-expanded="true"] {
   color: var(--accent);
-  background: #c1fb5010;
-  border-color: #c1fb5052;
+  background: var(--accent-soft);
+  border-color: var(--accent-ring);
 }
 .co-trigger[aria-expanded="true"] .lucide-chevron-down {
   transform: rotate(180deg);
@@ -19,9 +19,9 @@
   width: min(396px, calc(100% - 20px));
   max-height: min(calc(100% - 55px), 74svh);
   color: var(--text);
-  border: 1px solid #39424c;
+  border: 1px solid var(--line);
   border-radius: 13px;
-  background: #171b21;
+  background: var(--panel);
   box-shadow: 0 12px 44px #000a;
   overflow: hidden;
 }
@@ -103,7 +103,7 @@
 }
 .co-option input:checked::before {
   transform: translateX(12px);
-  background: #10141b;
+  background: var(--inset);
 }
 .co-actions {
   border-top: 1px solid var(--line);
@@ -161,12 +161,14 @@
   color: var(--amber);
   font-size: 0.93em;
 }
-.co-best,
-.co-readings [data-phase="accel"] {
+.co-best {
   color: var(--accent);
 }
+.co-readings [data-phase="accel"] {
+  color: var(--positive);
+}
 .co-readings [data-phase="decel"] {
-  color: #ff827c;
+  color: var(--negative);
 }
 .co-readings [data-phase="steady"] {
   color: var(--cyan);
@@ -180,7 +182,7 @@
   justify-content: flex-end;
 }
 .co-readings .co-speed b {
-  font: italic 700 1.7em/1 var(--numbers);
+  font: 700 1.7em/1 var(--numbers);
   letter-spacing: -0.02em;
 }
 .co-readings small {

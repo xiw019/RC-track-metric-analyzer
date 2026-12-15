@@ -33,8 +33,8 @@ export default function GridOverlay({
             <circle
               r={3 * unit}
               pointerEvents="none"
-              fill={data.rejected.includes(i) ? "#ff796f" : "var(--accent)"}
-              stroke="#14201d"
+              fill={data.rejected.includes(i) ? "var(--negative)" : "var(--grid-mark)"}
+              stroke="#101822"
               strokeWidth={unit}
             />
             <circle
