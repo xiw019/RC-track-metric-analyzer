@@ -11,6 +11,22 @@ MAX_CROPS = 72
 MAX_CARS = 6
 
 
+def reference_frames(frame, start, last, fps):
+    """Sample within the selected interval, including time for a standing start."""
+    # The motion vote needs a majority of views without the parked car.
+    # Use at most five references, the same budget as search().
+    radius = max(1, round(5*fps))
+    lo, hi = max(start, frame-radius), min(last, frame+radius)
+    if hi-lo >= 2*fps:
+        indices = set(map(int, np.linspace(lo, hi, 5)))
+    else:
+        indices = {min(max(frame+round(t*fps), start), last) for t in (.4, -.4, 1, -1)}
+    indices.discard(frame)
+    if len(indices) < 2:
+        indices.update({start, (start+last)//2, last} - {frame})
+    return sorted(indices)
+
+
 def _motion(gray, backgrounds):
     # Neighboring pixels account for a small camera shake at the track rails.
     votes = np.zeros_like(gray)

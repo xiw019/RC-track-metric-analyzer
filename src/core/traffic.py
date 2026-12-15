@@ -1,0 +1,315 @@
+"""Shared foreground tracking for small cars on a dark, fixed course.
+
+Other cars provide evidence of occlusion even when only one car is selected.
+Only the selections receive identities. Fall back to the general trackers
+when the reference frame does not separate the cars from the track.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+
+import cv2
+import numpy as np
+
+from .hybrid_tracker import BBox, HybridTrackSample, Point
+from .joint_tracker import _assign
+from .reid import IdentityGallery, describe
+
+
+@dataclass
+class _Region:
+    point: Point
+    box: BBox
+    area: int
+    contrast: float
+    paint: Point
+    split: bool = False
+
+    @property
+    def size(self):
+        return max(self.box[2:])
+
+    def embedding(self, image, gain):
+        x, y, w, h = self.box
+        roi = np.s_[y:y+h, x:x+w]
+        return describe(image[roi], gain[roi] > 20)
+
+
+def _measure(point, box, colors, gains, split=False):
+    # Normalize channel differences by foreground contrast. When motion
+    # blurs the car into the road, both decrease in roughly the same ratio.
+    b, g, r = map(float, colors.mean(axis=0))
+    contrast = float(gains.mean())
+    scale = 100 / max(55., contrast)
+    return _Region(point, box, len(gains), contrast, ((b-g)*scale, (r-g)*scale), split)
+
+
+def _foreground(image, road):
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    gain = cv2.subtract(gray, road)
+    # A white car also darkens some squares on a checkered grid. Include
+    # both signs for shape, but use only brighter pixels for body paint.
+    mask = cv2.threshold(cv2.absdiff(gray, road), 32, 255, cv2.THRESH_BINARY)[1]
+    kernel = np.ones((3, 3), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    regions = []
+    for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, w, h = box = cv2.boundingRect(contour)
+        if (w < 4 or h < 3 or w*h < 40 or max(w, h) > .14*gray.shape[1]
+                or w > 7*h or h > 3*w):
+            continue
+        roi = np.s_[y:y+h, x:x+w]
+        body = (gain[roi] > 20) & (gray[roi] > 78)
+        if body.sum() < max(10, .1*w*h) or road[roi][body].mean() > 143:
+            continue
+        regions.append(_measure((x+w/2, y+h/2), box, image[roi][body], gain[roi][body]))
+    return regions, gain
+
+
+def _split(region, image, gain):
+    """Partition touching bodies along their major axis, then refine both centers."""
+    x, y, w, h = region.box
+    rows, cols = np.where(gain[y:y+h, x:x+w] > max(32, .75*region.contrast))
+    if len(rows) < 20:
+        return []
+    pixels = np.column_stack((x+cols, y+rows))
+    offsets = pixels - pixels.mean(axis=0)
+    axis = np.linalg.eigh(offsets.T @ offsets)[1][:, -1]
+    group = offsets @ axis < 0
+    for _ in range(3):
+        if not .24 <= group.mean() <= .76:
+            return []
+        a, b = pixels[group].mean(axis=0), pixels[~group].mean(axis=0)
+        group = (pixels - (a+b)/2) @ (a-b) > 0
+
+    parts = []
+    for selected in (group, ~group):
+        if selected.sum() < .24*len(group):
+            return []
+        u, v = pixels[selected].T
+        box = int(u.min()), int(v.min()), int(np.ptp(u))+1, int(np.ptp(v))+1
+        point = float(u.mean())+.5, float(v.mean())+.5
+        parts.append(_measure(point, box, image[v, u], gain[v, u], split=True))
+    return parts if math.dist(parts[0].point, parts[1].point) > .37*region.size else []
+
+
+class _Car:
+    def __init__(self, seed, shape, fps):
+        self.height, self.width = shape
+        self.fps = fps
+        self.size, self.area, self.contrast = seed.size, seed.area, seed.contrast
+        self.paint = self.initial = seed.paint
+        self.last, self.box = seed.point, seed.box
+        self.velocity = (0., 0.)
+        self.last_t = self.streak = 0
+        self.pending = None
+
+    def edge(self, point):
+        x, y = point
+        return min(x, self.width-x, y, self.height-y)
+
+    def project(self, t):
+        self.gap = t - self.last_t
+        self.returning = self.gap > 3 and self.edge(self.last) < .65*self.size
+        self.occluded = not self.returning and self.gap > max(5, round(.18*self.fps))
+        self.center = tuple(p + v*min(6, self.gap) for p, v in zip(self.last, self.velocity))
+        step = max(6., self.width/210., .8*self.size, math.hypot(*self.velocity))
+        self.gate = step * (1. + .43*(self.gap-1))
+
+    def cost(self, region):
+        size = region.size / self.size
+        area = region.area / self.area
+        light = region.contrast / self.contrast
+        if (not .31 <= size <= 2. or not .14 <= area <= 2.55 or light > 2.45
+                or region.contrast < min(45., .52*self.contrast)):
+            return math.inf
+
+        # The seed is immutable. Allow a gradual change in saturation as the
+        # viewing angle changes, never an abrupt switch to another livery.
+        recent = math.dist(region.paint, self.paint)
+        original = math.dist(region.paint, self.initial)
+        saturation = math.hypot(*self.paint)
+        paint = .8*recent + .2*original
+        if (paint > 15 + .53*saturation or
+                (original > 19 + .68*math.hypot(*self.initial) and recent > 16 + .3*saturation)):
+            return math.inf
+
+        if self.returning:
+            reach = self.size + max(self.width/128, .62*self.size)*self.gap
+            if (self.edge(region.point) > self.size or math.dist(self.last, region.point) > reach
+                    or self.gap > .6*self.fps or paint > 7 + .36*saturation or region.split):
+                return math.inf
+            distance = .48
+        elif self.occluded:
+            # Once the heading is stale, only the identity classifier can
+            # propose a return. Keep the physical reach and scale checks.
+            reach = self.gap * max(self.size, 1.5*math.hypot(*self.velocity))
+            travel = math.dist(self.last, region.point) / reach
+            if (travel > 1 or region.split or not .45 <= area <= 1.8 or
+                    not .55 <= size <= 1.8 or paint > 7 + .36*saturation):
+                return math.inf
+            distance = .65 + .2*travel
+        else:
+            distance = math.dist(self.center, region.point) / self.gate
+
+        return (.8*distance + .095*abs(math.log(size)) + .09*abs(math.log(area))
+                + .38*paint/(12 + .43*saturation) + .16*abs(math.log(light)))
+
+    def accept(self, t, region):
+        dt = self.gap
+        if self.returning or self.occluded:
+            # A car already driving along the edge can pass a missing car.
+            # First require a clipped box, then motion back into the image.
+            previous = self.pending
+            x, y, w, h = region.box
+            clipped = min(x, self.width-x-w, y, self.height-y-h) <= max(2., .09*self.size)
+            self.pending = (t, region) if clipped or self.occluded else None
+            if (not previous or previous[0] != t-1 or
+                    not 1.5 <= math.dist(previous[1].point, region.point) <= self.size):
+                return None
+            if self.returning and self.edge(region.point) < self.edge(previous[1].point) + 1.5:
+                return None
+            self.last, self.velocity, dt = previous[1].point, (0., 0.), 1
+
+        self.pending = None
+        # A gantry can hide most of the body. Give a fragment less influence
+        # on velocity and never teach the identity model from a merged view.
+        alpha = .32 if region.area < .50*self.area else .60
+        self.velocity = tuple(alpha*(p-q)/dt + (1-alpha)*v
+                              for p, q, v in zip(region.point, self.last, self.velocity))
+        self.last, self.last_t, self.box = region.point, t, region.box
+        clear = not region.split and region.area >= .44*self.area
+        self.streak = self.streak+1 if clear and self.gap == 1 else 0
+        if clear:
+            self.size = .75*self.size + .25*region.size
+            self.area = .8*self.area + .2*region.area
+            self.contrast = .8*self.contrast + .2*region.contrast
+            self.paint = tuple(.74*a+.26*b for a, b in zip(self.paint, region.paint))
+        state = "tracked" if self.gap == 1 else "reacquired"
+        return HybridTrackSample(t, self.last, self.box, state)
+
+    def miss(self, t):
+        self.streak = 0
+        x, y = self.center
+        w, h = self.box[2:]
+        point = max(0., min(self.width-1., x)), max(0., min(self.height-1., y))
+        box = (max(0., min(self.width-w, x-w/2)), max(0., min(self.height-h, y-h/2)), w, h)
+        return HybridTrackSample(t, point, box, "predicted" if self.gap <= 3 else "lost")
+
+
+class TrafficTracker:
+    """Associate one or more selections with a shared field of bright vehicles."""
+    @classmethod
+    def try_create(cls, image, boxes, background, fps, allowed=None):
+        road = cv2.cvtColor(background, cv2.COLOR_BGR2GRAY)
+        regions, gain = _foreground(image, road)
+        plausible = [r for r in regions if r.contrast >= 48 and r.size <= .09*road.shape[1]
+                     and r.area >= .23*r.box[2]*r.box[3] and (not allowed or allowed(r.point))]
+        if len(plausible) < 3 or np.count_nonzero(gain > 32) > .18*road.size:
+            return None
+        seeds = []
+        for x, y, w, h in boxes:
+            center = x+w/2, y+h/2
+            size = max(w, h)
+            seed = min(plausible, key=lambda r: math.dist(r.point, center))
+            if (seed in seeds or math.dist(seed.point, center) > .36*size
+                    or not .4*size <= seed.size <= 1.5*size or seed.area < .1*w*h):
+                return None
+            seeds.append(seed)
+        # A single confirmed foreground is insufficient evidence of traffic.
+        # Avoid replacing a good single object lock because spectators moved.
+        if not any(sum(.35*s.area <= r.area <= 2.8*s.area and
+                       math.dist(s.point, r.point) < 12*s.size for r in plausible) >= 3 for s in seeds):
+            return None
+        return cls(image, boxes, road, fps, seeds, gain, plausible)
+
+    def __init__(self, first, boxes, road, fps, seeds, gain, regions):
+        self.road, self.previous = road, regions
+        self.cars = [_Car(seed, road.shape, fps) for seed in seeds]
+        self.initial_samples = [HybridTrackSample(0, (x+w/2, y+h/2), (x, y, w, h), "initialized")
+                                for x, y, w, h in boxes]
+        self.gallery = (IdentityGallery([s.embedding(first, gain) for s in seeds])
+                        if len(seeds) > 1 else None)
+        self.t = self.high_matches = self.low_matches = self.reidentified = 0
+        self.reid_hits = set()
+
+    @property
+    def reid_stats(self):
+        if not self.gallery:
+            return None
+        return dict(model="kernel_ridge", views=[len(v) for v in self.gallery.views],
+                    reidentified=self.reidentified)
+
+    def _separate(self, regions, image, gain):
+        for region in regions:
+            # A growing box alone also occurs as the camera perspective
+            # changes. Require two nearby bodies in the preceding frame.
+            nearby = [c for c in self.cars if c.gap <= 3 and
+                      1.43 < region.area/c.area < 3.2 and .95 < region.size/c.size < 3.1 and
+                      math.dist(c.center, region.point) < .73*region.size]
+            if nearby and sum(.18*region.area < p.area < .87*region.area and
+                              math.dist(region.point, p.point) < 1.55*region.size
+                              for p in self.previous) >= 2:
+                parts = _split(region, image, gain)
+                if any(c.cost(part) < 1.35 for part in parts for c in nearby):
+                    yield from parts
+                    continue
+            yield region
+
+    def _associate(self, regions, image, gain):
+        costs = np.array([[c.cost(r) for r in regions] for c in self.cars])
+        views = {}
+        if not self.gallery and self.cars[0].occluded:
+            return [], views
+        if self.gallery:
+            # Evaluate the learned classifier for conflicts, returns and
+            # occasional clear training views. Never train on a split.
+            for j, region in enumerate(regions):
+                possible = np.flatnonzero(costs[:, j] < 1.2)
+                if region.split or not len(possible):
+                    continue
+                if len(possible) == 1 and self.t % 3 and self.cars[possible[0]].gap == 1:
+                    continue
+                vector = region.embedding(image, gain)
+                match = self.gallery.compare(vector)
+                views[j] = (vector, match)
+                for i in possible:
+                    if self.cars[i].occluded and (not match.distinct(i) or match.similarity[i] < .92):
+                        costs[i, j] = math.inf
+                if len(possible) > 1 or any(self.cars[i].gap > 1 for i in possible):
+                    costs[:, j] -= .16*np.clip(match.margin, -.6, .6)
+        return _assign(costs, 1.08), views
+
+    def update(self, image, t, *, allowed=None):
+        if t <= self.t:
+            raise ValueError("Frame indices must increase.")
+        self.t = t
+        self.reid_hits.clear()
+        for car in self.cars:
+            car.project(t)
+        regions, gain = _foreground(image, self.road)
+        regions = [r for r in self._separate(regions, image, gain) if not allowed or allowed(r.point)]
+        self.previous = regions
+        pairs, views = self._associate(regions, image, gain)
+        output = [None] * len(self.cars)
+        for i, j in pairs:
+            car, region = self.cars[i], regions[j]
+            output[i] = car.accept(t, region)
+            if output[i] is None:
+                continue
+            if region.split:
+                self.low_matches += 1
+            else:
+                self.high_matches += 1
+            if j in views:
+                vector, match = views[j]
+                if (car.returning or car.occluded) and match.distinct(i):
+                    self.reidentified += 1
+                    self.reid_hits.add(i)
+                if (car.streak >= 3 and t % 3 == 0 and .55 <= region.area/car.area <= 1.8
+                        and all(r is region or math.dist(r.point, region.point) > 1.6*car.size
+                                for r in regions)):
+                    self.gallery.learn(i, vector, match)
+        return [row or car.miss(t) for car, row in zip(self.cars, output)]

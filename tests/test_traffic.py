@@ -1,0 +1,131 @@
+import unittest
+
+import cv2
+import numpy as np
+
+from src.core.traffic import TrafficTracker
+
+
+class TrafficTests(unittest.TestCase):
+    def setUp(self):
+        self.road = np.full((200, 400, 3), 45, np.uint8)
+        self.white = (220, 220, 220)
+        self.green = (130, 235, 126)
+        self.red = (146, 140, 245)
+
+    @staticmethod
+    def box(x, y):
+        return (x-9, y-5, 18, 10)
+
+    def frame(self, *cars):
+        image = self.road.copy()
+        for x, y, color in cars:
+            cv2.rectangle(image, (x-9, y-5), (x+8, y+4), color, -1)
+        return image
+
+    def tracker(self, cars, selected):
+        boxes = [self.box(*cars[i][:2]) for i in selected]
+        return TrafficTracker.try_create(self.frame(*cars), boxes, self.road, 60.)
+
+    def test_require_visible_targets_and_neighbors(self):
+        cars = [(100, 70, self.white), (150, 80, self.green), (190, 90, self.red)]
+        self.assertIsNone(self.tracker(cars[:2], [0]))
+        self.assertIsNone(self.tracker(cars, [0, 0]))
+        self.assertIsNone(self.tracker(cars + [(240, 100, (42, 42, 42))], [0, 3]))
+        self.assertIsNone(TrafficTracker.try_create(self.frame(*cars), [self.box(100, 70)],
+                                                   self.road, 60, allowed=lambda p: p[0] < 180))
+        self.assertIsNotNone(self.tracker(cars, [0]))
+
+    def test_single_selection_ignores_another_car_at_the_prediction(self):
+        neighbors = [(155, 55, self.green), (165, 120, self.red)]
+        tracker = self.tracker([(95, 82, self.white), *neighbors], [0])
+        for t in range(1, 5):
+            tracker.update(self.frame((95+6*t, 82, self.white), *neighbors), t)
+        for t in range(5, 8):
+            sample, = tracker.update(self.frame((95+6*t, 82, self.green), neighbors[1]), t)
+            self.assertFalse(sample.observed)
+        restored, = tracker.update(self.frame((143, 82, self.white), *neighbors), 8)
+        self.assertEqual(restored.state, "reacquired")
+        self.assertEqual(restored.point, (143., 82.))
+        self.assertIsNone(tracker.reid_stats)
+
+    def test_stationary_car_launches_over_checkered_grid(self):
+        for x in range(135, 166, 10):
+            self.road[76:88, x:x+5] = 255
+        neighbors = [(130, 49, self.green), (165, 120, self.red)]
+        tracker = self.tracker([(100, 82, self.white), *neighbors], [0])
+        for t in range(1, 44):
+            x = 100 + 6*max(0, t-25)
+            sample, = tracker.update(self.frame((x, 82, self.white), *neighbors), t)
+            if x < 125 or x > 180:
+                self.assertTrue(sample.observed)
+                self.assertAlmostEqual(sample.point[0], x, delta=2)
+
+    def test_side_by_side_keeps_selection_order_with_or_without_a_second_id(self):
+        for indices in ([0], [1, 0]):
+            with self.subTest(indices=indices):
+                def cars(t):
+                    x = 80 + 6*t
+                    separation = 18 if 4 <= t <= 20 else 24
+                    return [(x, 85, self.white), (x+separation, 85, self.green), (110, 136, self.red)]
+
+                tracker = self.tracker(cars(0), indices)
+                for t in range(1, 26):
+                    samples = tracker.update(self.frame(*cars(t)), t)
+                    self.assertEqual(len(samples), len(indices))
+                    for row, i in zip(samples, indices):
+                        self.assertTrue(row.observed, (t, row))
+                        self.assertAlmostEqual(row.point[0], cars(t)[i][0], delta=2)
+                self.assertGreater(tracker.low_matches, 0)
+                self.assertEqual(tracker.high_matches + tracker.low_matches, 25*len(indices))
+
+    def test_one_visible_body_cannot_supply_two_observations(self):
+        tracker = self.tracker([(90, 80, self.white), (130, 80, self.white),
+                                (150, 130, self.red)], [0, 1])
+        for t in (1, 2):
+            tracker.update(self.frame((90+5*t, 80, self.white), (130-5*t, 80, self.white)), t)
+        samples = tracker.update(self.frame((110, 80, self.white)), 3)
+        self.assertFalse(any(s.observed for s in samples))
+        self.assertFalse(any(s.observed for s in tracker.update(self.road, 4)))
+        with self.assertRaises(ValueError):
+            tracker.update(self.road, 4)
+
+    def test_edge_return_must_begin_at_the_border_and_move_inward(self):
+        others = [(100, 60, self.red), (150, 95, self.green)]
+        tracker = self.tracker([(35, 95, self.white), *others], [0])
+        for t in range(1, 5):
+            tracker.update(self.frame((35-7*t, 95, self.white), *others), t)
+        for t in range(5, 10):
+            row, = tracker.update(self.frame(*others), t)
+            self.assertFalse(row.observed)
+            self.assertGreaterEqual(row.point[0], 0)
+        for t, x in enumerate([12, 16, 6], 10):
+            row, = tracker.update(self.frame((x, 127, self.white), *others), t)
+            self.assertFalse(row.observed)
+        row, = tracker.update(self.frame((14, 127, self.white), *others), 13)
+        self.assertEqual(row.state, "reacquired")
+        self.assertEqual(row.point, (14., 127.))
+
+    def test_mask_applies_to_both_halves_of_a_split(self):
+        tracker = self.tracker([(80, 85, self.white), (104, 85, self.green),
+                                (110, 140, self.red)], [0, 1])
+        frame = self.frame((83, 85, self.white), (101, 85, self.green))
+        first, second = tracker.update(frame, 1, allowed=lambda p: p[0] < 96)
+        self.assertTrue(first.observed)
+        self.assertFalse(second.observed)
+        self.assertEqual(tracker.reid_stats["views"], [1, 1])
+
+    def test_long_interior_gap_needs_distinct_paint_and_two_moving_hits(self):
+        for paint in (self.white, self.green):
+            with self.subTest(paint=paint):
+                tracker = self.tracker([(80, 85, self.white), (130, 95, paint),
+                                        (145, 145, self.red)], [0, 1])
+                for t in range(1, 18):
+                    tracker.update(self.road, t)
+                for t in (18, 19):
+                    samples = tracker.update(self.frame((260, 82, self.white)), t)
+                    self.assertFalse(any(s.observed for s in samples))
+                a, b = tracker.update(self.frame((266, 82, self.white)), 20)
+                self.assertFalse(b.observed)
+                self.assertEqual(a.observed, paint != self.white)
+                self.assertEqual(tracker.reid_hits, {0} if paint != self.white else set())

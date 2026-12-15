@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import numpy as np
 
-from src.core.rf_recovery.search import LONG_EDGE, MAX_CROPS, search
+from src.core.rf_recovery.search import LONG_EDGE, MAX_CROPS, reference_frames, search
 
 
 def hit(x, y, score=.96):
@@ -24,6 +24,18 @@ class PausedSearchTests(unittest.TestCase):
         detector.assert_not_called()
         with self.assertRaises(ValueError):
             search(self.frame, [self.bg[:30]], detector)
+
+    def test_parked_start_uses_reference_frames_after_launch(self):
+        indices = reference_frames(120, 120, 900, 60)
+        backgrounds = [self.frame[:, :, 0] if t < 220 else self.bg for t in indices]
+        cars = search(self.frame, backgrounds, Mock(return_value=hit(231, 108)))
+        self.assertEqual(len(cars), 1)
+        for frame in (120, 121, 405, 899):
+            refs = reference_frames(frame, 120, 900, 60)
+            self.assertTrue(1 <= len(refs) <= 5)
+            self.assertEqual(refs, sorted(set(refs)))
+            self.assertTrue(all(120 <= t <= 900 and t != frame for t in refs))
+        self.assertEqual(reference_frames(10, 10, 11, 60), [11])
 
     def test_no_detections_or_weak_detections_stay_empty(self):
         for guess in [None, hit(231, 108, .52), hit(231, 108, np.nan), hit(-1, 108)]:

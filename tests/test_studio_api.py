@@ -226,6 +226,30 @@ class StudioTests(unittest.TestCase):
             self.assertEqual([s['frame'] for s in car['samples']],list(range(4,9)))
         self.assertEqual(self.client.post(url+'/recover',json=dict(rf_detr=False,bidirectional=False)).status_code,422)
 
+    def test_traffic_uses_neighbors_without_exporting_extra_cars(self):
+        source = self.root/'grid.avi'
+        writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*'MJPG'), 30, (400, 200))
+        for n in range(32):
+            image = np.full((200,400,3), 42, np.uint8)
+            for x, y in [(60, 70), (100, 100), (140, 130)]:
+                x += n*5
+                image[y:y+12, x:x+20] = 220
+            writer.write(image)
+        writer.release()
+        response = self.client.post('/api/videos', files={'file':('grid.avi',source.read_bytes(),'video/x-msvideo')})
+        self.assertEqual(response.status_code, 200)
+        self.id = response.json()['id']
+        url = f'/api/videos/{self.id}/track'
+        cars = [dict(id=4, name='White', bbox=[70,70,20,12]), dict(id=2, name='Silver', bbox=[110,100,20,12])]
+        for count in (1, 2):
+            request = dict(frame=2, end_frame=30, cars=cars[:count], rf_detr=False, bidirectional=False)
+            result = self.wait_for_result(self.client.post(url, json=request))
+            self.assertEqual(result['engine'], 'traffic')
+            self.assertEqual('reid' in result['association'], count > 1)
+            self.assertEqual([c['id'] for c in result['cars']], [4, 2][:count])
+            self.assertEqual(result['cars'][0]['samples'][-1]['frame'], 30)
+            self.assertAlmostEqual(result['cars'][0]['samples'][-1]['x'], 220, delta=2)
+
     def test_names_persist_without_retracking_or_reordering_cars(self):
         url = f'/api/videos/{self.id}'
         cars = [dict(id=4, name='  赤兔  ', bbox=[20,40,20,15]),

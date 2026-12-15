@@ -32,9 +32,11 @@ from ..core.tile_fit import fit_tiles, inspect_tiles
 from ..core.seam_detection import detect_seams
 from ..core.lens_calibration import calibrate_video
 from ..core.rf_recovery import available
+from ..core.rf_recovery.search import reference_frames
 from ..core.acceleration import probe_device
 from ..core.drivable import DriveMask, drive_guard, mask_origin
 from ..core.joint_tracker import JointTracker
+from ..core.traffic import TrafficTracker
 from ..core.refinement import find_cars, review_gaps
 from .preview import make_preview
 from .camera import camera_info
@@ -513,11 +515,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
 
         def locate():
             image = read_frame(path, frame)
-            offsets = (.4, -.4, 1, -1)
-            indices = sorted({min(max(frame+round(t*meta['fps']), start_frame), last)
-                              for t in offsets} - {frame})
-            if len(indices) < 2:
-                indices = sorted(set(indices + [start_frame, (start_frame+last)//2, last]) - {frame})
+            indices = reference_frames(frame, start_frame, last, meta['fps'])
             backgrounds = [cv2.cvtColor(read_frame(path, idx), cv2.COLOR_BGR2GRAY) for idx in indices]
             allowed = tracking_guard(username, video_id, path, (frame, frame))
             return find_cars(image, backgrounds, device,
@@ -595,11 +593,15 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             boxes = [car.bbox for car in request.cars]
             if allowed and any(not allowed((x+w/2,y+h/2), request.frame) for x,y,w,h in boxes):
                 raise ValueError('A selected car is outside the track limits. Edit the limits or the selection.')
-            joint = JointTracker(first, boxes, background, meta['fps']) if len(boxes) > 1 else None
+            joint = TrafficTracker.try_create(first, boxes, background, meta['fps'],
+                                              (lambda p: allowed(p, first_index)) if allowed else None)
+            if joint is None and len(boxes) > 1:
+                joint = JointTracker(first, boxes, background, meta['fps'])
             motion = None if joint else MotionLock.try_create(first, boxes[0], background, meta['fps'])
             tracker = None if joint else (motion or HybridSingleObjectTracker(first, boxes[0], background))
             result = dict(video=dict(id=video_id, **meta), start_frame=first_index, end_frame=last,
-                          engine='joint' if joint else 'motion-lock' if motion else 'hybrid',
+                          engine='traffic' if isinstance(joint, TrafficTracker) else
+                                 'joint' if joint else 'motion-lock' if motion else 'hybrid',
                           limits_applied=allowed is not None, cars=[])
             def sample(row, index):
                 return dict(frame=index, x=row.point[0], y=row.point[1], bbox=list(row.bbox), state=row.state, observed=row.observed)
@@ -645,7 +647,9 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                            message=f'Tracking {elapsed+1} / {count} frames · F{index}')
             cap.release()
             if joint:
-                result['association'] = dict(high=joint.high_matches, low=joint.low_matches, reid=joint.reid_stats)
+                result['association'] = dict(high=joint.high_matches, low=joint.low_matches)
+                if joint.reid_stats:
+                    result['association']['reid'] = joint.reid_stats
             publish(job, username, video_id, path, result, request, offset, allowed, request.frame)
         except Exception as exc:
             job.update(status='error', message=str(exc))
