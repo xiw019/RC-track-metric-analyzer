@@ -1,4 +1,5 @@
 """Readiness and event integration checks without loading tracking models."""
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,8 +41,12 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(self.ui._has_tracks("test")["interactive"])
 
     def test_ui_builds_and_report_chain_detects_laps_before_plotting(self):
+        # Build inside one running loop so Gradio can share it for all queue locks.
+        async def build():
+            return create_app(*self.paths)
+
         with patch("src.ui.app.UserManager"):
-            app = create_app(*self.paths)
+            app = asyncio.run(build())
         cfg = app.get_config_file()
         tabs = [c["props"].get("id") for c in cfg["components"] if c["type"] == "tabitem"]
         self.assertTrue({"workspace", "calibration", "analysis"}.issubset(set(tabs)))
