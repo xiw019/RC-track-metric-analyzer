@@ -1,3 +1,5 @@
+import { useReplayDisplay } from "./ReplayDisplay";
+import { displaySpeed } from "./speedColors";
 import { useState, type ReactNode } from "react";
 import {
   Activity,
@@ -101,8 +103,10 @@ export default function MonitorPanel({
   const idx = frame - (samples[0]?.frame ?? 0),
     s = samples[idx];
   const nextMatch = matches.find(n => n > frame) ?? matches[0];
-  const speed = s?.observed ? s.speed : null;
-  const max = stats.top_speed ? Math.ceil(stats.top_speed / 5) * 5 : 0;
+  const { unit } = useReplayDisplay();
+  const speed = displaySpeed(s?.observed ? s.speed : null, unit);
+  const peak = displaySpeed(stats.top_speed, unit);
+  const max = peak ? Math.ceil(peak / 5) * 5 : 0;
   const fraction = max && speed != null ? Math.min(speed / max, 1) : 0;
 
   const gapIndex = gaps.findIndex((g) => g.to >= frame);
@@ -207,7 +211,7 @@ export default function MonitorPanel({
               <span>Frame</span>
               <span>Status</span>
               <span title="RF-DETR detection confidence">RF score</span>
-              <span>km/h</span>
+              <span>{unit}</span>
             </div>
             {samples.slice(from, from + 7).map((row) => (
               <button
@@ -221,7 +225,7 @@ export default function MonitorPanel({
                 <span>
                   {row.recovery ? number(row.recovery.score * 100) + "%" : "—"}
                 </span>
-                <span>{number(row.observed ? row.speed : null)}</span>
+                <span>{number(displaySpeed(row.observed ? row.speed : null, unit))}</span>
               </button>
             ))}
           </div>
@@ -249,7 +253,7 @@ export default function MonitorPanel({
             </div>
             <div className="speed">
               <strong>{number(speed)}</strong>
-              <em>km/h</em>
+              <em>{unit}</em>
               <span
                 className="tangent"
                 data-phase={s?.phase}
@@ -292,8 +296,8 @@ export default function MonitorPanel({
           </div>
           {result.bird && <GMeter samples={samples} frame={frame} fps={fps} />}
           <div className="metrics">
-            {readout("Avg. speed", Timer, number(stats.average_speed), "km/h")}
-            {readout("Top speed", Gauge, number(stats.top_speed), "km/h")}
+            {readout("Avg. speed", Timer, number(displaySpeed(stats.average_speed, unit)), unit)}
+            {readout("Top speed", Gauge, number(peak), unit)}
             {readout(
               "Distance",
               Route,

@@ -2,17 +2,74 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cameraTrail } from "../src/replay/paths.ts";
 import {
+  accelerationText,
+  displaySettings,
+  displaySpeed,
   speedCeiling,
   speedColor,
   speedFraction,
   speedLabel,
   speedStops,
+  speedTicks,
+  trendFor,
+  trends,
   unknownSpeed,
 } from "../src/replay/speedColors.ts";
 
 const point = (frame) => ({ frame, observed: true, x: frame, y: 0 });
 const cars = (...speeds) =>
   speeds.map((top_speed) => ({ stats: { top_speed } }));
+
+test("Display preferences validate units and path modes independently", () => {
+  const defaults = { mode: "speed", unit: "km/h" };
+  assert.deepEqual(displaySettings(), defaults);
+  assert.deepEqual(displaySettings(null), defaults);
+  assert.deepEqual(displaySettings({ mode: "junk", unit: "mph" }), {
+    mode: "speed",
+    unit: "mph",
+  });
+  assert.deepEqual(displaySettings({ mode: "trend", unit: "m/s" }), {
+    mode: "trend",
+    unit: "km/h",
+  });
+});
+
+test("Unit conversion preserves raw speed and uses one scale for every car", () => {
+  const grid = cars(25.22, 25.92);
+  const max = speedCeiling(grid);
+  assert.equal(displaySpeed(1.609344, "mph"), 1);
+  assert.equal(displaySpeed(0, "mph"), 0);
+  assert.equal(speedLabel(20.1, "mph"), "12.5 mph");
+  assert.equal(speedLabel(20.1, "km/h"), "20.1 km/h");
+  assert.deepEqual(speedTicks(max, "mph"), ["0", "5.6", "11.2", "16.8"]);
+  assert.deepEqual(speedTicks(max, "km/h"), ["0", "9", "18", "27"]);
+  assert.deepEqual(grid, cars(25.22, 25.92));
+  for (const reading of [undefined, null, NaN, Infinity, -1]) {
+    assert.equal(displaySpeed(reading, "mph"), null);
+    assert.equal(speedLabel(reading, "mph"), "No speed data");
+  }
+});
+
+test("Trend colors use the recorded phase and keep gaps separate from steady speed", () => {
+  const observed = { observed: true, speed: 20 };
+  const phases = [
+    ["accel", 4.1],
+    ["steady", 0],
+    ["decel", -2.1],
+  ];
+  for (const [phase, accel] of phases) {
+    const sample = { ...observed, phase, accel };
+    assert.equal(trendFor(sample), trends[phase]);
+    assert.equal(trendFor({ ...sample, observed: false }), trends.unknown);
+    assert.equal(trendFor({ ...sample, accel: null }), trends.unknown);
+  }
+  assert.equal(trendFor(), trends.unknown);
+  assert.equal(trendFor({ ...observed, accel: 1 }), trends.unknown);
+  assert.equal(accelerationText(4.1), "+4.1");
+  assert.equal(accelerationText(-2.1), "-2.1");
+  assert.equal(accelerationText(-0.03), "0.0");
+  assert.equal(accelerationText(null), "—");
+});
 
 test("A camera trail fades by video time, even when seeking backwards", () => {
   const rows = Array.from({ length: 80 }, (_, i) => point(i));

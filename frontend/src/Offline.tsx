@@ -1,4 +1,6 @@
+import { ReplayDisplay, useReplayDisplay } from "./replay/ReplayDisplay";
 import { useCallback, useMemo, useState } from "react";
+import { displaySpeed } from "./replay/speedColors";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -54,6 +56,7 @@ const overhead =
 const fps = video.fps;
 
 function Review() {
+  const { unit } = useReplayDisplay();
   const [frame, setFrame] = useState(
       () => result.cars[0].samples.find((s) => s.g_total != null)?.frame ??
         result.start_frame,
@@ -194,10 +197,10 @@ function Review() {
                   <div className="speed">
                     <strong>
                       {sample?.observed
-                        ? (sample.speed?.toFixed(1) ?? "—")
+                        ? (displaySpeed(sample.speed, unit)?.toFixed(1) ?? "—")
                         : "—"}
                     </strong>
-                    <em>km/h</em>
+                    <em>{unit}</em>
                   </div>
                 </div>
                 {overhead && (
@@ -211,13 +214,13 @@ function Review() {
                   )}
                   {entry(
                     "Avg. speed",
-                    metrics.average_speed?.toFixed(1) ?? "—",
-                    "km/h",
+                    displaySpeed(metrics.average_speed, unit)?.toFixed(1) ?? "—",
+                    unit,
                   )}
                   {entry(
                     "Top speed",
-                    metrics.top_speed?.toFixed(1) ?? "—",
-                    "km/h",
+                    displaySpeed(metrics.top_speed, unit)?.toFixed(1) ?? "—",
+                    unit,
                   )}
                   {entry("Full laps", String(car.laps.length), "")}
                 </div>
@@ -255,4 +258,6 @@ function Review() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<Review />);
+createRoot(document.getElementById("root")!).render(
+  <ReplayDisplay><Review /></ReplayDisplay>,
+);

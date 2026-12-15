@@ -97,8 +97,12 @@ any time without losing your work.
     that interval. Laps CSV includes all cars. Under Overlays, enable
     All car trails to compare cars. Each trail fades over 1.2 seconds.
 
-    On the overhead map, slow sections are red. As speed increases, the line
-    changes through yellow and blue to green. Gray marks missing speed data.
-    Every car and lap uses the same scale in km/h. Hover over the path to
-    read the speed at a frame, or choose PNG to save the map and its scale.
+    Choose Speed under Overhead to compare absolute speeds. The line turns
+    from red through yellow and blue to green as speed increases. Each car
+    and lap uses the same scale. Choose Trend to see acceleration in green,
+    steady speed in cyan and slowing in red. Gray marks missing readings.
+
+    Use Overlays to switch between km/h and mph throughout the replay.
+    Hover over the path for a reading or click to seek. PNG saves the
+    current map and legend. CSV and JSON retain the original speeds in km/h.
 

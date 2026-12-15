@@ -1,0 +1,41 @@
+.replay-choice {
+  display: inline-flex;
+  flex: none;
+  border-radius: 7px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  padding: 2px;
+  gap: 2px;
+}
+.bird-player .replay-choice button,
+.race-player .rp-camera-tools .co-menu .replay-choice button {
+  height: 24px;
+  min-height: 0;
+  min-width: 0;
+  flex: 1 0 auto;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+}
+.bird-player .replay-choice button:hover,
+.race-player .rp-camera-tools .co-menu .replay-choice button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.bird-player .replay-choice button[aria-pressed="true"],
+.race-player
+  .rp-camera-tools
+  .co-menu
+  .replay-choice
+  button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.co-options .replay-choice {
+  width: 100%;
+}

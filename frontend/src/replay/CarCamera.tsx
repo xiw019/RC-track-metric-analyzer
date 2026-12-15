@@ -1,3 +1,5 @@
+import { useReplayDisplay } from "./ReplayDisplay";
+import { displaySpeed } from "./speedColors";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { EyeOff } from "lucide-react";
@@ -38,7 +40,8 @@ export default function CarCamera({
   const canvas = useRef<HTMLCanvasElement>(null);
   const row = car.samples[frame - (car.samples[0]?.frame ?? 0)];
   const tracked = row?.frame === frame && row.observed;
-  const speed = tracked && showSpeed ? row.speed : null;
+  const { unit } = useReplayDisplay();
+  const speed = tracked && showSpeed ? displaySpeed(row.speed, unit) : null;
   const current = lapAt(car, frame, lap);
   const finalLap = car.laps.at(-1);
   const last = finalLap && frame > finalLap.end_frame ? finalLap : undefined;
@@ -112,7 +115,7 @@ export default function CarCamera({
     car.name +
     " · " +
     trackingStatus(row) +
-    (speed != null ? " · " + speed.toFixed(1) + " km/h" : "");
+    (speed != null ? " · " + speed.toFixed(1) + " " + unit : "");
   return (
     <button
       type="button"
@@ -136,7 +139,7 @@ export default function CarCamera({
           </span>
           {speed != null && (
             <span className={status !== "Track" ? "cc-extra" : undefined}>
-              {speed.toFixed(1)} <small>km/h</small>
+              {speed.toFixed(1)} <small>{unit}</small>
             </span>
           )}
         </span>

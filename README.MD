@@ -210,11 +210,16 @@ The fit rejects inconsistent points and compares a plane projection with a proje
 
 For a separate lens calibration, download the 10 × 7 square checkerboard in **Calibrate**. Print it on A4 landscape and mount it flat. Use the same camera lens, zoom, stabilization, resolution, frame rate and processing as your race footage. Keep the camera fixed. Record 10–25 seconds while moving the whole board from the center to the edges and varying its distance and tilt. The solver needs at least ten usable views. A saved board calibration takes priority over the radial estimate from the floor. Its reprojection error is in pixels.
 
-### Reading the speed map
+### Choosing the overhead colors and speed unit
 
-In **Overhead**, red marks low speeds. The line changes through yellow and blue to green as speed increases. Gray marks a missing measurement. The scale starts at zero and covers the fastest speed recorded across all cars. It stays fixed when you switch cars, select a lap or choose **Last 5 s**.
+Choose **Speed** or **Trend** below the overhead map or in **Overlays**. Both modes use gray for missing readings.
 
-Hover over a point to see its frame and speed in km/h. Click to jump to that moment. Choose **PNG** to save the map with the same scale.
+* **Speed** shows absolute speed. The line changes from red through yellow and blue to green as speed increases. The scale starts at zero and covers the fastest speed recorded across all cars. It stays fixed when you switch cars, select a lap or choose **Last 5 s**.
+* **Trend** shows where the car accelerates in green, holds a steady speed in cyan or slows in red. The legend shows the acceleration threshold in m/s².
+
+Choose **km/h** or **mph** in **Overlays** to update the camera, car cards, map, telemetry and speed chart together. In **Speed** mode you can also switch units beside the color scale. Recorded speeds stay in km/h in both CSV and JSON exports.
+
+Hover over the path to see a frame and its reading. Click to jump to that moment. Choose **PNG** to save the current map and legend.
 
 ### Reading acceleration
 

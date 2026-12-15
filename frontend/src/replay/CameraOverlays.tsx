@@ -1,3 +1,5 @@
+import { useReplayDisplay, PathModes, SpeedUnits } from "./ReplayDisplay";
+import { displaySpeed, accelerationText, displaySettings } from "./speedColors";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, Layers, RotateCcw, X } from "lucide-react";
 import type { BirdProjection, Lap, ResultCar, Sample } from "../types";
@@ -67,6 +69,7 @@ export const OverlayChooser = memo(function OverlayChooser({
   overhead,
   timed,
 }: ChooserProps) {
+  const { changeDisplay } = useReplayDisplay();
   const [open, setOpen] = useState(false);
   const picker = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -116,7 +119,7 @@ export const OverlayChooser = memo(function OverlayChooser({
         ref={trigger}
         type="button"
         aria-label="Overlays"
-        title="Choose camera overlays"
+        title="Choose replay overlays"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -131,16 +134,28 @@ export const OverlayChooser = memo(function OverlayChooser({
         <div
           className="co-menu"
           role="dialog"
-          aria-label="Camera overlays"
+          aria-label="Replay overlays"
           id={id}
         >
           <div className="co-title">
-            Camera overlays
+            Replay overlays
             <button type="button" aria-label="Close overlays" onClick={close}>
               <X size={16} />
             </button>
           </div>
           <div className="co-options">
+            {overhead && (
+              <fieldset>
+                <legend>Overhead path</legend>
+                <PathModes />
+              </fieldset>
+            )}
+            {calibrated && (
+              <fieldset>
+                <legend>Speed unit</legend>
+                <SpeedUnits />
+              </fieldset>
+            )}
             <fieldset>
               <legend>Tracking</legend>
               {toggle("path", "Car trail", !(multi && layers.trails))}
@@ -169,7 +184,10 @@ export const OverlayChooser = memo(function OverlayChooser({
             )}
           </div>
           <div className="co-actions">
-            <button type="button" onClick={() => change({ ...defaults })}>
+            <button type="button" onClick={() => {
+              change({ ...defaults });
+              changeDisplay(displaySettings());
+            }}>
               <RotateCcw size={13} /> Reset defaults
             </button>
             <button
@@ -315,7 +333,8 @@ export function CameraHud({
 }: HudProps) {
   const best = useMemo(() => fastest(car), [car]);
   const current = lapAt(car, frame, lap);
-  const speed = sample?.observed ? sample.speed : null;
+  const { unit } = useReplayDisplay();
+  const speed = displaySpeed(sample?.observed ? sample.speed : null, unit);
   const accel = sample?.observed ? sample.accel : null;
   const timingNote = (l: Lap) =>
     l.estimated ? (
@@ -367,17 +386,12 @@ export function CameraHud({
           {layers.speed && (
             <div className="co-speed">
               <b>{speed != null ? speed.toFixed(1) : "—"}</b>
-              <small>km/h</small>
+              <small>{unit}</small>
             </div>
           )}
           {layers.acceleration && (
             <div data-phase={sample?.phase}>
-              <b>
-                {accel != null
-                  ? (accel >= 0.05 ? "+" : "") +
-                    (Math.abs(accel) < 0.05 ? 0 : accel).toFixed(1)
-                  : "—"}
-              </b>
+              <b>{accelerationText(accel)}</b>
               <small>m/s²</small>
             </div>
           )}

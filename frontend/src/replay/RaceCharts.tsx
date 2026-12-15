@@ -1,3 +1,5 @@
+import { useReplayDisplay } from "./ReplayDisplay";
+import { displaySpeed, type SpeedUnit } from "./speedColors";
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { Activity, ChevronDown, Route, Ruler } from "lucide-react";
@@ -58,7 +60,7 @@ function ticks(lo: number, hi: number, step: number) {
 }
 
 const channels = {
-  speed: { name: "Speed", unit: "km/h", direction: "", span: 1 },
+  speed: { name: "Speed", unit: "", direction: "", span: 1 },
   accel: {
     name: "Acceleration",
     unit: "m/s²",
@@ -131,6 +133,7 @@ function telemetryChart(
   width: number,
   channel: Channel,
   offset: number,
+  speedUnit: SpeedUnit,
 ) {
   const first = samples[0]?.frame ?? 0,
     last = samples.at(-1)?.frame ?? first;
@@ -143,7 +146,7 @@ function telemetryChart(
   const signed = !!channels[channel].direction;
   let peak = channels[channel].span;
   for (const s of samples) {
-    const v = s[channel];
+    const v = channel === "speed" ? displaySpeed(s.speed, speedUnit) : s[channel];
     if (!s.observed || v == null || !Number.isFinite(v)) continue;
     values.set(s.frame, v);
     peak = Math.max(peak, Math.abs(v));
@@ -317,7 +320,9 @@ export default function RaceCharts({
     [trackRef, tw] = useWidth();
   const [lapNumber, setLapNumber] = useState(0);
   const [channel, setChannel] = useState<Channel>("speed");
-  const { name, unit, direction } = channels[channel];
+  const { unit: speedUnit } = useReplayDisplay();
+  const { name, direction } = channels[channel];
+  const unit = channel === "speed" ? speedUnit : channels[channel].unit;
   const [hover, setHover] = useState<number | null>(null);
   const gradient = useId();
   useEffect(() => {
@@ -334,8 +339,8 @@ export default function RaceCharts({
   );
   const metric = car.stats.measured_distance != null || hasWorld(samples);
   const chartFor = useMemo(
-    () => bySamples((rows) => telemetryChart(rows, fps, sw, channel, offset)),
-    [fps, sw, channel, offset],
+    () => bySamples((rows) => telemetryChart(rows, fps, sw, channel, offset, speedUnit)),
+    [fps, sw, channel, offset, speedUnit],
   );
   const mapFor = useMemo(
     () => bySamples((rows) => trackChart(rows, metric, tw)),

@@ -13,9 +13,12 @@ import {
 import type { BirdProjection, Point, ResultCar, Sample, Lap } from "../types";
 import { bySamples, frameRange } from "./paths";
 import {
-  isSpeed, speedCeiling, speedColor, speedFraction, speedLabel, speedRamp,
-  speedStops, unknownSpeed,
+  accelerationText, displaySpeed, speedCeiling, speedColor, speedFraction,
+  speedLabel, speedStops, trendFor, trends, unknownSpeed,
+  type DisplaySettings, type PathMode,
 } from "./speedColors";
+import { useReplayDisplay } from "./ReplayDisplay";
+import { PathLegend, paintLegend } from "./PathLegend";
 import "./bird-view.css";
 
 const sessionPaths = bySamples(buildPaths);
@@ -75,17 +78,20 @@ function buildPaths(data: Sample[]) {
 }
 
 // Stroke in time order so the most recent lap stays on top at crossings.
-function paintSpeeds(
+function paintTrack(
   ctx: CanvasRenderingContext2D,
   positions: Map<number, Located>,
   max: number | null,
+  mode: PathMode,
 ) {
   let previous: Located | undefined;
   let from: number | null = null;
   for (const sample of positions.values()) {
-    const to = speedFraction(sample.speed, max);
+    const to = mode === "speed" ? speedFraction(sample.speed, max) : null;
     if (previous && connected(previous, sample)) {
-      if (from == null || to == null) {
+      if (mode === "trend") {
+        ctx.strokeStyle = trendFor(sample).color;
+      } else if (from == null || to == null) {
         ctx.strokeStyle = unknownSpeed;
       } else if (Math.abs(to - from) < 1 / 60) {
         // Tiny changes need no individual canvas gradient.
@@ -142,6 +148,7 @@ function paint(
   view: BirdProjection,
   paths: ReturnType<typeof buildPaths> | null,
   max: number | null,
+  mode: PathMode,
   unit: number,
 ) {
   ctx.save();
@@ -152,7 +159,7 @@ function paint(
     ctx.lineWidth = 6 * unit;
     ctx.stroke(paths.outline);
     ctx.lineWidth = 3.1 * unit;
-    paintSpeeds(ctx, paths.positions, max);
+    paintTrack(ctx, paths.positions, max, mode);
   }
   // A saved timing line stays visible when the driver hides the racing path.
   if (view.finish.length === 2) {
@@ -176,6 +183,7 @@ function savePng(
   car: ResultCar,
   paths: ReturnType<typeof buildPaths>,
   max: number | null,
+  display: DisplaySettings,
   grid: boolean,
   interval: string,
   failed: () => void,
@@ -207,7 +215,7 @@ function savePng(
   ctx.translate(left, 0);
   ctx.scale(W / view.width, H / view.height);
   if (grid) drawGrid(ctx, view, view.width / W);
-  paint(ctx, view, paths, max, ((Math.max(W, 900) / 1000) * view.width) / W);
+  paint(ctx, view, paths, max, display.mode, ((Math.max(W, 900) / 1000) * view.width) / W);
   ctx.restore();
   ctx.scale(unit, unit);
   const y = H / unit;
@@ -218,27 +226,15 @@ function savePng(
   ctx.font = "16px 'Segoe UI', sans-serif";
   ctx.fillStyle = "#aeb6c1";
   ctx.fillText(
-    "Overhead   ·   Speed (km/h)" +
+    (display.mode === "trend"
+      ? "Overhead   ·   Acceleration trend ±" + view.threshold + " m/s²"
+      : "Overhead   ·   Speed (" + display.unit + ")") +
       (grid && (view.ppm * W) / view.width >= 10 ? "   ·   50 cm grid" : ""),
     24,
     y + 60,
     449,
   );
-  if (max) {
-    const ramp = ctx.createLinearGradient(498, 0, 870, 0);
-    speedStops.forEach((color, i) => {
-      const t = i / (speedStops.length - 1);
-      ramp.addColorStop(t, color);
-      ctx.textAlign = "center";
-      ctx.fillText(String(max * t), 498 + t * 372, y + 59);
-    });
-    ctx.fillStyle = ramp;
-    ctx.fillRect(498, y + 29, 372, 8);
-  }
-  ctx.fillStyle = unknownSpeed;
-  ctx.fillRect(919, y + 41, 22, 5);
-  ctx.textAlign = "left";
-  ctx.fillText("No data", 949, y + 44);
+  paintLegend(ctx, y, max, display);
   const scale = scaleBar((view.ppm * W) / view.width / unit, 165);
   if (scale) {
     ctx.fillStyle = "#f7f8fa";
@@ -277,6 +273,7 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
     [show, setShow] = useState(true);
   const [width, setWidth] = useState(0);
   const [cursor, setCursor] = useState<Located>();
+  const { mode, unit } = useReplayDisplay();
   const max = speedCeiling(cars);
   const paths = useMemo(
     () => sessionPaths(lap ? frameRange(car.samples, lap.start_frame, lap.end_frame) : car.samples),
@@ -299,7 +296,16 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
   const sample = paths.positions.get(frame);
   const valid = sample !== undefined;
   const fraction = speedFraction(sample?.speed, max);
-  const ink = speedColor(fraction);
+  const speed = displaySpeed(sample?.speed, unit);
+  const trend = trendFor(sample);
+  const ink = mode === "trend" ? trend.color : speedColor(fraction);
+  const reading = (point: Located) => {
+    if (mode === "speed") return speedLabel(point.speed, unit);
+    const status = trendFor(point);
+    return status === trends.unknown
+      ? "No trend data"
+      : status.label + " · " + accelerationText(point.accel) + " m/s²";
+  };
   const ready = loaded === view.image,
     failed = broken === view.image;
   const scale = scaleBar(
@@ -340,8 +346,8 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
     if (!ctx) return;
     ctx.clearRect(0, 0, view.width, view.height);
     if (grid) drawGrid(ctx, view, view.width / width);
-    paint(ctx, view, show ? visible : null, max, view.width / Math.max(480, width));
-  }, [visible, view, width, grid, show, max]);
+    paint(ctx, view, show ? visible : null, max, mode, view.width / Math.max(480, width));
+  }, [visible, view, width, grid, show, max, mode]);
   useEffect(() => {
     setCursor(undefined);
     setExportError(false);
@@ -371,7 +377,7 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
       const interval = (lap ? "   ·   Lap "+lap.lap_number : "") + (recent
         ? "   ·   " + clock(start / fps) + " – " + clock(frame / fps)
         : "");
-      savePng(image.current!, view, car, visible, max, grid, interval, () =>
+      savePng(image.current!, view, car, visible, max, { mode, unit }, grid, interval, () =>
         setExportError(true),
       );
     } catch {
@@ -379,9 +385,6 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
     }
   };
   const screenLabel = full || theater ? "Exit full screen" : "Full screen";
-  const legend = max
-    ? "Speed in km/h from 0 to " + max + ". Red, yellow, blue, then green. Gray means no data."
-    : "No speed data";
   return (
     <section
       ref={root}
@@ -393,12 +396,21 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
     >
       <div className="bv-top">
         <h3>Overhead</h3>
-        <div className="bv-reading" title={valid ? speedLabel(sample.speed) : "No position"}>
+        <div className="bv-reading" title={valid ? reading(sample) : "No position"}>
           <i style={{ background: ink }} />
-          {valid && isSpeed(sample.speed) ? (
-            <strong>{sample.speed.toFixed(1)} <small>km/h</small></strong>
+          {!valid ? (
+            <span>No position</span>
+          ) : mode === "trend" ? (
+            trend === trends.unknown ? <span>No trend</span> : (
+              <>
+                <span className="bv-phase">{trend.label}</span>
+                <strong>{accelerationText(sample.accel)} <small>m/s²</small></strong>
+              </>
+            )
+          ) : speed != null ? (
+            <strong>{speed.toFixed(1)} <small>{unit}</small></strong>
           ) : (
-            <span>{valid ? "No speed" : "No position"}</span>
+            <span>No speed</span>
           )}
         </div>
         <div className="bv-actions">
@@ -417,7 +429,7 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
             type="button"
             aria-label="Download overhead map as PNG"
             disabled={!ready}
-            title="Download the speed map"
+            title={mode === "trend" ? "Download the acceleration map" : "Download the speed map"}
             onClick={save}
           >
             <Download size={16} />
@@ -481,7 +493,7 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
             />
           )}
           {show && cursor && visible.positions.has(cursor.frame) && (
-            <div className="bv-hover" style={{ ...pos(cursor.bev), background: speedColor(speedFraction(cursor.speed, max)) }}>
+            <div className="bv-hover" style={{ ...pos(cursor.bev), background: mode === "trend" ? trendFor(cursor).color : speedColor(speedFraction(cursor.speed, max)) }}>
               <span
                 style={{
                   transform:
@@ -498,7 +510,7 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
                     ")",
                 }}
               >
-                F{cursor.frame} · {speedLabel(cursor.speed)}
+                F{cursor.frame} · {reading(cursor)}
               </span>
             </div>
           )}
@@ -519,24 +531,7 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
         )}
       </div>
       <div className="bv-footer">
-        <div className="bv-legend" role="img" aria-label={legend} title={legend}>
-          {max && (
-            <>
-              <span>Speed <small>km/h</small></span>
-              <div className="bv-ramp" style={{ background: speedRamp }}>
-                {speedStops.map((color, i) => (
-                  <span key={color} style={{ left: (100 * i) / (speedStops.length - 1) + "%" }}>
-                    {(max * i) / (speedStops.length - 1)}
-                  </span>
-                ))}
-                {fraction !== null && <i style={{ left: fraction * 100 + "%" }} />}
-              </div>
-            </>
-          )}
-          <span className="bv-unknown">
-            <i style={{ background: unknownSpeed }} />{max ? "No data" : "No speed data"}
-          </span>
-        </div>
+        <PathLegend max={max} fraction={fraction} threshold={view.threshold} />
         <div className="bv-options">
           <button
             type="button"

@@ -1,3 +1,4 @@
+import { ReplayDisplay } from "./replay/ReplayDisplay";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -1809,4 +1810,6 @@ function Workspace({
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <ReplayDisplay><App /></ReplayDisplay>,
+);

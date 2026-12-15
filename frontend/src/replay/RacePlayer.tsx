@@ -1,3 +1,5 @@
+import { useReplayDisplay } from "./ReplayDisplay";
+import { displaySpeed } from "./speedColors";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointer } from "react";
 import {
@@ -216,6 +218,7 @@ export default function RacePlayer({
     [loaded, setLoaded] = useState(-1),
     [failed, setFailed] = useState(-1);
   const [layers, changeLayers] = useCameraOverlays();
+  const { unit: speedUnit } = useReplayDisplay();
   const [rate, setRate] = useState(0.5),
     [zoom, setZoom] = useState(false),
     [loop, setLoop] = useState(false);
@@ -590,10 +593,8 @@ export default function RacePlayer({
             <span style={{ color: carColor(focus.id) }} title={focus.name}>{focus.name}</span>
             {!layers.speed && (
               <strong>
-                {sample?.observed && sample.speed != null
-                  ? sample.speed.toFixed(1)
-                  : "—"}{" "}
-                <small>km/h</small>
+                {displaySpeed(sample?.observed ? sample.speed : null, speedUnit)?.toFixed(1) ?? "—"}{" "}
+                <small>{speedUnit}</small>
               </strong>
             )}
           </div>

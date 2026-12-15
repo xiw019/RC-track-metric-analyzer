@@ -1,4 +1,17 @@
-import type { ResultCar } from "../types";
+import type { ResultCar, Sample } from "../types";
+
+export type SpeedUnit = "km/h" | "mph";
+export type PathMode = "speed" | "trend";
+export type DisplaySettings = { mode: PathMode; unit: SpeedUnit };
+
+export function displaySettings(
+  value?: Partial<DisplaySettings> | null,
+): DisplaySettings {
+  return {
+    mode: value?.mode === "trend" ? "trend" : "speed",
+    unit: value?.unit === "mph" ? "mph" : "km/h",
+  };
+}
 
 // Use the same stops in the live view, the guide and the exported map.
 export const speedStops = ["#ff504b", "#ffda42", "#4195ff", "#38e991"];
@@ -6,8 +19,41 @@ export const unknownSpeed = "#abb4c2";
 export const speedRamp =
   "linear-gradient(to right, " + speedStops.join(", ") + ")";
 
+export const trends = {
+  accel: { label: "Accelerating", short: "Accel", color: "#60d3a9" },
+  steady: { label: "Steady", short: "Steady", color: "#7ecce6" },
+  decel: { label: "Slowing", short: "Decel", color: "#f4867e" },
+  unknown: { label: "No data", short: "No data", color: unknownSpeed },
+};
+
+export function trendFor(sample?: Sample) {
+  if (!sample?.observed || !Number.isFinite(sample.accel))
+    return trends.unknown;
+  return trends[sample.phase ?? "unknown"] ?? trends.unknown;
+}
+
+export function accelerationText(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return (
+    (value >= 0.05 ? "+" : "") + (Math.abs(value) < 0.05 ? 0 : value).toFixed(1)
+  );
+}
+
 export function isSpeed(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value) && value >= 0;
+}
+
+// Analysis, track colors and data exports always use the original km/h values.
+export function displaySpeed(kmh: number | null | undefined, unit: SpeedUnit) {
+  if (!isSpeed(kmh)) return null;
+  return unit === "mph" ? kmh / 1.609344 : kmh;
+}
+
+export function speedTicks(max: number, unit: SpeedUnit) {
+  return speedStops.map((_, i) => {
+    const speed = displaySpeed((max * i) / (speedStops.length - 1), unit);
+    return speed == null ? "—" : String(Number(speed.toFixed(1)));
+  });
 }
 
 // Keep the scale fixed across cars, laps and the moving five second window.
@@ -56,6 +102,10 @@ export function speedColor(fraction: number | null) {
     : palette[Math.round(fraction * steps)];
 }
 
-export function speedLabel(speed: number | null | undefined) {
-  return isSpeed(speed) ? speed.toFixed(1) + " km/h" : "No speed data";
+export function speedLabel(
+  speed: number | null | undefined,
+  unit: SpeedUnit = "km/h",
+) {
+  const value = displaySpeed(speed, unit);
+  return value == null ? "No speed data" : value.toFixed(1) + " " + unit;
 }
