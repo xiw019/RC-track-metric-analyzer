@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cameraCrop, cameraTags, trackingStatus } from "../src/tracking.ts";
+import { cameraCrop, cameraTags, trackingStatus } from "../src/replay/tracking.ts";
 
 const size = { width: 1920, height: 1080 };
 const view = { left: 0, top: 0, right: size.width, bottom: size.height };

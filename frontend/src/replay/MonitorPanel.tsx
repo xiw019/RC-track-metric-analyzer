@@ -16,7 +16,7 @@ import {
   TableProperties,
   Timer,
 } from "lucide-react";
-import type { Result, ResultCar, Sample } from "./types";
+import type { Result, ResultCar, Sample } from "../types";
 import { carColor } from "./RacePlayer";
 import { trackingStatus } from "./tracking";
 import GMeter from "./GMeter";

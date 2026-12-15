@@ -1,4 +1,4 @@
-import type { ResultCar, Sample, Video } from "./types";
+import type { ResultCar, Sample, Video } from "../types";
 
 export function trackingStatus(s?: Sample) {
   if (!s) return "Out of range";

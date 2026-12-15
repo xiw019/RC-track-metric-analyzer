@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Pencil } from "lucide-react";
-import type { Car } from "./types";
-import { carColor } from "./RacePlayer";
+import type { Car } from "../types";
+import { carColor } from "../replay/RacePlayer";
 
 export default function CarNameDialog({ car, saved, save, close }: {
   car: Car;

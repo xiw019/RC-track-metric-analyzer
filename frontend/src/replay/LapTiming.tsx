@@ -11,7 +11,7 @@ import {
   TriangleAlert,
   Trophy,
 } from "lucide-react";
-import type { Lap, ResultCar } from "./types";
+import type { Lap, ResultCar } from "../types";
 import "./lap-timing.css";
 
 type Props = {

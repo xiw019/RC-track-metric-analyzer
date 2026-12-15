@@ -6,7 +6,7 @@ import {
   fastest,
   lapTable,
   carPathTable,
-} from "../src/records.ts";
+} from "../src/replay/records.ts";
 
 const first = {
   lap_number: 1,

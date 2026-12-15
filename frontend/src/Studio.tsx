@@ -47,20 +47,20 @@ import type {
   Library,
   GridInspection,
 } from "./types";
-import RacePlayer, { carColor, type Mode } from "./RacePlayer";
-import { stamp } from "./AnalysisRange";
-import RaceCharts from "./RaceCharts";
-import BirdView from "./BirdView";
-import LensPanel from "./LensPanel";
-import EnginePanel, { type DeviceInfo, type EngineOptions } from "./EnginePanel";
-import DriveMask from "./DriveMask";
+import RacePlayer, { carColor, type Mode } from "./replay/RacePlayer";
+import { stamp } from "./analysis/AnalysisRange";
+import RaceCharts from "./replay/RaceCharts";
+import BirdView from "./replay/BirdView";
+import LensPanel from "./calibration/LensPanel";
+import EnginePanel, { type DeviceInfo, type EngineOptions } from "./analysis/EnginePanel";
+import DriveMask from "./calibration/DriveMask";
 import type { BirdProjection } from "./types";
-import TileFit from "./TileFit";
-import GridInspector from "./GridInspector";
-import MonitorPanel from "./MonitorPanel";
-import CarNameDialog from "./CarNameDialog";
-import LapTiming from "./LapTiming";
-import CarRecords from "./CarRecords";
+import TileFit from "./calibration/TileFit";
+import GridInspector from "./calibration/GridInspector";
+import MonitorPanel from "./replay/MonitorPanel";
+import CarNameDialog from "./analysis/CarNameDialog";
+import LapTiming from "./replay/LapTiming";
+import CarRecords from "./replay/CarRecords";
 import type { Lap } from "./types";
 import "./pit.css";
 

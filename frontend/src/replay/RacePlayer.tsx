@@ -24,12 +24,12 @@ import type {
   ResultCar,
   Sample,
   Video,
-} from "./types";
+} from "../types";
 import "./race-player.css";
 import CarCamera from "./CarCamera";
 import { cameraTags, type Tag } from "./tracking";
 import { lapElapsed } from "./records";
-import AnalysisRange, { stamp, type RangeEditor } from "./AnalysisRange";
+import AnalysisRange, { stamp, type RangeEditor } from "../analysis/AnalysisRange";
 import {
   CameraHud,
   OverlayChooser,

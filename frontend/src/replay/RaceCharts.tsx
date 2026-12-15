@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { Activity, ChevronDown, Route, Ruler } from "lucide-react";
-import type { Lap, ResultCar, Sample } from "./types";
+import type { Lap, ResultCar, Sample } from "../types";
 import "./race-charts.css";
 
 type Props = {

@@ -1,5 +1,5 @@
 import { Ruler, Map, Activity } from "lucide-react";
-import type { Sample } from "./types";
+import type { Sample } from "../types";
 const num = (n: number | null | undefined, d = 1) =>
   n == null ? "—" : n.toFixed(d);
 export function SpeedChart({

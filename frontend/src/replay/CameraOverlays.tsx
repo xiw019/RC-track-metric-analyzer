@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, Layers, RotateCcw, X } from "lucide-react";
-import type { BirdProjection, Lap, ResultCar, Sample } from "./types";
+import type { BirdProjection, Lap, ResultCar, Sample } from "../types";
 import GMeter from "./GMeter";
 import { fastest, lapAt, lapElapsed } from "./records";
 import "./camera-overlays.css";

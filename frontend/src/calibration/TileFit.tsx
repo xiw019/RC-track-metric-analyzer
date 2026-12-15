@@ -14,8 +14,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { Cal, Point, Video, GridInspection } from "./types";
-import { api } from "./api";
+import type { Cal, Point, Video, GridInspection } from "../types";
+import { api } from "../api";
 import GridInspector from "./GridInspector";
 import "./tile-fit.css";
 

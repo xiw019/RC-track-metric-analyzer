@@ -17,7 +17,7 @@ import type {
   ResultCar,
   Sample,
   Video,
-} from "./types";
+} from "../types";
 
 export type Mode = "review" | "select" | "scale" | "finish";
 type Props = {

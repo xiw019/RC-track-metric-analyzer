@@ -8,8 +8,8 @@ import {
   RotateCcw,
   Upload,
 } from "lucide-react";
-import { api } from "./api";
-import type { Video } from "./types";
+import { api } from "../api";
+import type { Video } from "../types";
 import "./lens.css";
 
 type Props = {

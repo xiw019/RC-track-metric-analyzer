@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { EyeOff } from "lucide-react";
-import type { Lap, ResultCar, Video } from "./types";
+import type { Lap, ResultCar, Video } from "../types";
 import { fastest, lapAt, lapElapsed } from "./records";
 import { cameraCrop, trackingStatus } from "./tracking";
 import "./car-camera.css";

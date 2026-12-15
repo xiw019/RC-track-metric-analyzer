@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Sample } from "./types";
+import type { Sample } from "../types";
 import "./g-meter.css";
 
 type Props = { samples: Sample[]; frame: number; fps: number; inset?: boolean };

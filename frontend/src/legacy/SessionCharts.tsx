@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
-import type { ResultCar, Sample } from "./types";
+import type { ResultCar, Sample } from "../types";
 import "./sessioncharts.css";
 
 type Props = {

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { ResultCar, Sample } from "./types";
+import type { ResultCar, Sample } from "../types";
 import "./telemetry.css";
 
 type Props = {

@@ -9,7 +9,7 @@ import {
   Minimize,
   Route,
 } from "lucide-react";
-import type { BirdProjection, Point, ResultCar, Sample, Lap } from "./types";
+import type { BirdProjection, Point, ResultCar, Sample, Lap } from "../types";
 import "./bird-view.css";
 
 type Props = {

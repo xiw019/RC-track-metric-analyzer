@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { CSSProperties } from "react";
 import { Download, Flag, Play, Trophy } from "lucide-react";
-import type { Result, ResultCar, Video, Lap } from "./types";
+import type { Result, ResultCar, Video, Lap } from "../types";
 import { carColor, traces } from "./RacePlayer";
 import { carPathTable, lapTable, fastest, lapAt } from "./records";
 import "./car-records.css";

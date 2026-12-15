@@ -9,7 +9,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { GridInspection, Video } from "./types";
+import type { GridInspection, Video } from "../types";
 import "./grid-inspector.css";
 
 type Props = { video: Video; data: GridInspection; onClose: () => void };

@@ -8,11 +8,11 @@ import {
   ScanSearch,
 } from "lucide-react";
 import type { Video, Result, Lap } from "./types";
-import CarRecords from "./CarRecords";
-import RacePlayer, { carColor } from "./RacePlayer";
-import RaceCharts from "./RaceCharts";
-import BirdView from "./BirdView";
-import GMeter from "./GMeter";
+import CarRecords from "./replay/CarRecords";
+import RacePlayer, { carColor } from "./replay/RacePlayer";
+import RaceCharts from "./replay/RaceCharts";
+import BirdView from "./replay/BirdView";
+import GMeter from "./replay/GMeter";
 import "./pit.css";
 
 const session = document.getElementById("session")!;

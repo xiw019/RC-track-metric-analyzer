@@ -10,7 +10,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import type { BirdProjection, Point } from "./types";
+import type { BirdProjection, Point } from "../types";
 import "./drive-mask.css";
 
 export type DriveMaskData = { outer: Point[]; holes: Point[][] };

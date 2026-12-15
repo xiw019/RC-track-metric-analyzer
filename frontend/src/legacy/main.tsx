@@ -23,8 +23,8 @@ import {
   Activity,
 } from "lucide-react";
 import "./style.css";
-import type { Point, Car, Cal, Video, Result, Job, Library } from "./types";
-import { api } from "./api";
+import type { Point, Car, Cal, Video, Result, Job, Library } from "../types";
+import { api } from "../api";
 import { SpeedChart, TrackMap } from "./Charts";
 const colors = [
   "#b4f077",

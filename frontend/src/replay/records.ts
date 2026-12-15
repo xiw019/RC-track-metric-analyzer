@@ -1,4 +1,4 @@
-import type { Lap, ResultCar } from "./types";
+import type { Lap, ResultCar } from "../types";
 
 export function lapElapsed(lap: Lap, frame: number, fps: number) {
   if (frame <= lap.start_frame) return 0;
