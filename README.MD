@@ -2,7 +2,7 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.3.1 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.3.2 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
 Support for **macOS** and **Linux** is on the roadmap.
 
@@ -10,13 +10,13 @@ Support for **macOS** and **Linux** is on the roadmap.
 
 *On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
-## What's new in 0.3.1
+## What's new in 0.3.2
 
-**Crowded starts.** Find cars now checks frames farther apart within the selected interval so it can pick up cars waiting for the start. On a dark track, Studio uses nearby cars to help keep the right identity through a close pass, even when you select just one.
+**Watch the field.** Each car has a numbered camera card that follows the replay. Select a card to change the focus. Switch on **All car trails** to compare recent lines through a corner.
 
-**Shorter runs.** Mark the part of a recording you want to analyze. Give each car a name and review identity matches in Replay. [Try the Hong Kong race example](#reproduce-a-crowded-race-start).
+**Time each car.** A fixed camera needs only a finish line to time laps. Select a lap or a personal best to replay it. **Car records** provides a lap table and separate CSV files for each car or lap.
 
-Existing results stay as saved. To apply the new tracker, export any results you want to keep and run **Track** again. Rescanning gaps alone keeps the old track.
+Open a saved run to try these controls without tracking it again. [Try the Hong Kong race example](#reproduce-a-crowded-race-start).
 
 ## Studio features
 
@@ -29,16 +29,16 @@ Existing results stay as saved. To apply the new tracker, export any results you
 
 ## Install on Windows
 
-[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.1/RC-Track-Studio-0.3.1-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.1)
+[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.2/RC-Track-Studio-0.3.2-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.2)
 
-Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.1/SHA256SUMS.txt) before running it.
+Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.2/SHA256SUMS.txt) before running it.
 
 | Choose | Setup |
 | --- | --- |
-| **CPU** | Run `RC-Track-Studio-0.3.1-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
+| **CPU** | Run `RC-Track-Studio-0.3.2-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
 | **NVIDIA GPU** | Setup recommends the optional pack when it detects the NVIDIA driver. Select **Download NVIDIA GPU pack from GitHub** and allow 10 GB of free space. Setup downloads 3.03 GB and verifies the combined SHA256 hash before unpacking. If the download fails, choose **Install** to continue on CPU or select the pack again to retry. |
-| **Offline GPU install** | Version 0.3.1 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
-| **Portable** | Run `RC-Track-Studio-0.3.1-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
+| **Offline GPU install** | Version 0.3.2 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
+| **Portable** | Run `RC-Track-Studio-0.3.2-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
 
 ### Choose the inference device
 
@@ -51,10 +51,10 @@ Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a se
 ## Analyze a race
 
 1. **Import video.** Drop in an MP4, MOV, AVI, MKV or WebM file up to 512 MB. A fixed camera with a clear view of the finish line works best.
-2. **Calibrate.** Mark a large rectangle on the floor, clockwise from the upper left. Enter the number of 50 cm tiles across and down, or use custom dimensions in meters. Draw a finish line across one lane and save. Use **Auto-detect seams** to refine the projection.
-3. **Set track limits** to exclude obstacles and movement outside the course. Save the drivable area before tracking.
+2. **Set the finish line.** With a fixed camera, open **Calibrate → Finish line**, mark two points across a single lane and choose **Save finish line**. For speed, distance or an overhead view, also mark a large rectangle on the floor clockwise from the upper left. Enter the number of 50 cm tiles across and down, or use custom dimensions in meters. Save the calibration.
+3. **Set track limits if needed.** After calibration, outline the drivable area to exclude obstacles and movement outside the course. Save the boundary before tracking.
 4. **Track.** Pause where the cars are clearly separated. Choose **Find cars** and click a dashed suggestion, or draw your own box. Use **Add car** for each additional vehicle. Select up to six cars on the same frame and start tracking.
-5. **Replay.** Choose a lap or the fastest time to play that interval. Select **Full session** to return to the analyzed portion of the recording. Click the overhead path or a telemetry chart to seek. The camera, overhead view and charts share one playhead.
+5. **Replay.** Select a camera card to follow that car. In **Car records**, choose a lap or a personal best to play that interval. Select **Full session** to return to the analyzed portion of the recording. The camera, overhead view and charts share one playhead.
 6. **Customize and export.** In **Overlays**, toggle the car path, tracking boxes, frame number, mini map, speed, acceleration, G meter, lap clock and fastest lap. Save the overhead map as PNG or export frame data as CSV or JSON.
 
 ![Find cars with a suggested Mini-Z, Auto using an RTX 5090 and bidirectional tracking enabled](docs/studio-tracking.png)
@@ -80,11 +80,11 @@ Record identity changes separately from missing frames. A box can stay visible t
 
 ### Name cars and review identity
 
-**Car cameras in the development build.** Open **Replay** after tracking two to six cars. Each card shows the car at the current frame. Match its number and color to the marker on the track. Select a card to switch Telemetry and Follow without moving the playhead. Switching cars during a lap returns to the full analyzed interval.
+**Car cameras.** Open **Replay** after tracking two to six cars. Each card shows the car at the current frame. Match its number and color to the marker on the track. Select a card to switch Telemetry and Follow without moving the playhead. Switching cars during a lap returns to the full analyzed interval.
 
 A **Gap** clears the image until tracking resumes. Calibrated recordings can also show speed. To hide the row and restore names on the track, turn off **Car cameras** in **Overlays**. Previously saved runs work without another analysis.
 
-**Car records in the development build.** For a fixed camera, choose **Calibrate → Finish line** and mark both ends of a line across one lane. **Save finish line** times each car independently without requiring a distance scale. Use a clear section where the cars stay visible. For a moving camera, calibrate the track first.
+**Car records.** For a fixed camera, choose **Calibrate → Finish line** and mark both ends of a line across one lane. **Save finish line** times each car independently without requiring a distance scale. Use a clear section where the cars stay visible. For a moving camera, calibrate the track first.
 
 Select any lap time or a personal best in **Car records** to play that interval. **All car trails** in **Overlays** shows the most recent 1.2 seconds of each path. Breaks in a path mark missing observations or a manual reset. An estimated time means a crossing fell inside a gap.
 
