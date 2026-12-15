@@ -154,6 +154,36 @@ class MergeTests(unittest.TestCase):
             cv2.rectangle(image, (int(x)-9, int(y)-5), (int(x)+8, int(y)+4), color, -1)
         return image
 
+    def test_moving_car_can_share_a_joined_region_but_not_follow_a_passing_car(self):
+        image = self.frame((100, 80, self.red), (126, 80, self.red), (200, 140, self.red))
+        tracker = TrafficTracker.try_create(image, [(91, 75, 18, 10)], self.road, 60.)
+        car = tracker.cars[0]
+        car.last_t, car.streak = 4, 4
+        tracker.t = 5
+        tracker.trails[0].extend([(3, (93, 80)), (4, (100, 80))])
+        shared = _Region((116, 80), (100, 75, 32, 10), 320, car.contrast, car.paint)
+        passing = _Chain(3, shared)
+        passing.path = [(132, 80), (126, 80), shared.point]
+        passing.end = 5
+        tracker.body_of = tracker.recent = [passing]
+        for velocity, keep in [((7., 0.), True), ((0., 0.), False), ((0., 8.), False)]:
+            with self.subTest(velocity=velocity):
+                car.velocity = velocity
+                car.project(5)
+                costs = np.array([[.7]])
+                tracker._refuse_continuations(costs, [shared])
+                self.assertEqual(math.isfinite(costs[0, 0]), keep)
+
+        # Two visible regions remain separate even when the boxes overlap.
+        car.velocity = (7., 0.)
+        car.project(5)
+        apart = _Region((104, 80), (95, 75, 18, 10), 180, car.contrast, car.paint)
+        tracker.body_of = [passing, _Chain(5, apart)]
+        costs = np.array([[.7, .2]])
+        tracker._refuse_continuations(costs, [shared, apart])
+        self.assertTrue(math.isinf(costs[0, 0]))
+        self.assertEqual(costs[0, 1], .2)
+
     def run_merge(self, other):
         """A drives into a parked body B. Then B drives off down-left and A goes on."""
         white = (220, 220, 220)

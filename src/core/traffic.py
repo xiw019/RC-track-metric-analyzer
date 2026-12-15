@@ -529,6 +529,14 @@ class TrafficTracker:
                 region = regions[j]
                 if any(self.body_of[j] is o or self._continues(o, region.point, self.t, car.center)
                        for o in others):
+                    # At a corner the two cars may form one silhouette that
+                    # continued the other chain. Keep the shared measurement
+                    # only if it also covers this moving car's prediction.
+                    x, y, w, h = region.box
+                    if (car.streak >= 3 and math.hypot(*car.velocity) > .25*car.size
+                            and x <= car.center[0] < x+w and y <= car.center[1] < y+h
+                            and self._is_merge(car, region, regions)):
+                        continue
                     costs[i, j] = math.inf
 
     @staticmethod
@@ -609,28 +617,23 @@ class TrafficTracker:
                 car.merged, car.undecided = None, 0
                 car.blocked_until = self.t + round(car.fps)
 
-    def _detect_merges(self, pairs, regions, before):
-        """Mark a car whose region swallowed a body that was next to it."""
-        for i, j in pairs:
-            car, region = self.cars[i], regions[j]
-            if car.merged is not None or car.gap != 1:
+    def _is_merge(self, car, region, regions):
+        """A larger silhouette has replaced two neighbouring bodies."""
+        if car.merged is not None or car.gap != 1:
+            return False
+        if region.area < 1.25*car.area and region.size < 1.15*car.size:
+            return False
+        around = lambda found: sum(math.dist(r.point, car.last) < 2.2*car.size for r in found)
+        if around(regions) >= around(self.previous):
+            return False
+        for p in self.previous:
+            d = math.dist(p.point, car.last)
+            if d < .5*car.size or d > 1.6*car.size or p.size < .6*car.size or p.contrast < 45:
                 continue
-            # The joined region must be larger, and one body fewer must be
-            # in the neighbourhood than in the previous frame.
-            if region.area < 1.25*car.area and region.size < 1.15*car.size:
-                continue
-            around = lambda found: sum(math.dist(r.point, car.last) < 2.2*car.size for r in found)
-            if around(regions) >= around(before):
-                continue
-            for p in before:
-                d = math.dist(p.point, car.last)
-                if d < .5*car.size or d > 1.6*car.size or p.size < .6*car.size or p.contrast < 45:
-                    continue
-                nearest = min(regions, key=lambda r: math.dist(r.point, p.point))
-                if nearest is region and math.dist(region.point, p.point) < 1.2*region.size:
-                    car.merged = self.t
-                    self.merges += 1
-                    break
+            nearest = min(regions, key=lambda r: math.dist(r.point, p.point))
+            if nearest is region and math.dist(region.point, p.point) < 1.2*region.size:
+                return True
+        return False
 
     def _doubt_after_split(self, costs, regions, image, gain):
         """Release a car that follows the wrong body after two bodies part.
@@ -715,13 +718,14 @@ class TrafficTracker:
         regions = self.foreground.extract(image, prepared)
         gain = self.foreground.gain
         regions = [r for r in self._separate(regions, image, gain) if not allowed or allowed(r.point)]
-        before, self.previous = self.previous, regions
         self._chain_bodies(regions, t, image.shape[1])
         pairs, views = self._associate(regions, image, gain)
-        self._detect_merges(pairs, regions, before)
         output = [None] * len(self.cars)
         for i, j in pairs:
             car, region = self.cars[i], regions[j]
+            if self._is_merge(car, region, regions):
+                car.merged = t
+                self.merges += 1
             isolated = all(r is region or math.dist(r.point, region.point) > 2.5*car.size for r in regions)
             output[i] = car.accept(t, region, isolated)
             if output[i] is None:
@@ -741,6 +745,7 @@ class TrafficTracker:
                         and all(r is region or math.dist(r.point, region.point) > 1.6*car.size
                                 for r in regions)):
                     self.gallery.learn(i, vector, match)
+        self.previous = regions
         if self.learner is not None or self.appearance is not None:
             self._remember(output, pairs, regions, image, gain, t)
         if self.learner is not None:
