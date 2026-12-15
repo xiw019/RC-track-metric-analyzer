@@ -1,7 +1,9 @@
 # Multi-car identity: learned appearance with motion
 
 This report gives the method and the results of the `perf/multi-car-tracking`
-branch. The branch starts from RC Track Studio 0.3.3 (commit `0f82e08`).
+branch. The branch starts from RC Track Studio 0.3.5 (commit `2da563b`). Versions
+0.3.4 and 0.3.5 do not change the tracker, so the 0.3.3 results below apply
+to them too.
 
 The goal is to keep each selected car on its own identity when cars come
 near each other, when one car hides another, and when a car goes out of view
