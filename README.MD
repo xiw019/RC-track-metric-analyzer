@@ -126,16 +126,18 @@ In **Replay**, click the points and RMS badge to see how the calibration lines u
 
 *The cyan grid follows the floor plane. Green dots mark the 16 measured intersections. In this example, the grid predicted held-out points with a root mean square error of 2.50 cm. Radial correction did not improve the fit consistently enough for Studio to apply it.*
 
-For a new recording, go to the frame that you want to use and choose **Calibrate → Find tiles automatically**. Studio finds the seams between the 50 cm tiles in the camera image. You do not mark corners. The search takes approximately 5 to 10 seconds. The result is a draft: four blue corners on measured seam crossings, the number of tiles between them, and as many as 96 seam crossings. Choose **Edit tile fit** to examine the points, then save the calibration. Studio saves nothing until you save.
+For a new recording, go to the frame that you want to use and choose **Calibrate → Find tiles automatically**. Studio finds the seams between the 50 cm tiles in the camera image. You do not mark corners. The search usually takes 5 to 15 seconds. The result is a draft: four blue corners on measured seam crossings, the number of tiles between them, and as many as 96 seam crossings. Choose **Edit tile fit** to examine the points, then save the calibration. Studio saves nothing until you save.
 
 The automatic search uses these rules:
 
 - With a camera that does not move, Studio makes one clean image from frames of the full recording. Cars and compression noise go out of this image.
 - Each point is the measured crossing of two seams. A crossing below a rail, a sticker or a car gives no point.
 - The search continues across lens distortion, because each new crossing is predicted only from the crossings near it.
+- Mats that lock together with teeth show each seam as a row of dark dots. If the search for plain seams finds no grid, Studio does a second search for these dotted seams.
+- Studio compares each tile with its own shade. Thus tiles of two shades, and floors that are brighter near a window, are permitted.
 - If the floor has no clear seams, or if two different grids agree equally well with the image, Studio gives no result. Mark four corners as an alternative.
 
-Make sure that one grid square is one tile. If two adjacent tiles have the same shade along a full row, their seam can be invisible, and the scale can be wrong by a factor of two. The automatic search was tested on dark Mini-Z foam tiles from three recordings at two venues. A camera on a tripod gives the best result.
+Make sure that one grid square is one tile. If two adjacent tiles have the same shade along a full row, their seam can be invisible, and the scale can be wrong by a factor of two. The automatic search was tested on dark Mini-Z foam tiles from four recordings at two venues, at 720p and 1080p. A camera on a tripod gives the best result.
 
 To mark the grid manually, choose four visible corners spanning at least 3 × 3 tiles if possible. Enter the tile counts, then choose **Refine with 50 cm tiles → Auto-detect seams**. A recording with a preset grid can start directly from **Calibrate → Auto-detect seams**. Studio chooses four measured corners from the preset and searches the image for additional seams. The detector samples local image contrast in both grid directions and rejects intersections that disagree with the floor plane.
 

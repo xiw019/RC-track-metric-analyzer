@@ -27,6 +27,22 @@ def floor(columns=14, rows=10, seed=3, rails=False, plain=False):
     return image
 
 
+def mats(columns=14, rows=10, seed=5):
+    """Interlocking mats: two shades in blocks, joints as rows of dark dots, window light from one side."""
+    rng = np.random.default_rng(seed)
+    blocks = np.where(rng.random((rows//2 + 1, columns//2 + 1)) < .5, 55., 85.)
+    image = np.kron(blocks.repeat(2, 0).repeat(2, 1)[:rows, :columns], np.ones((PITCH, PITCH)))
+    for k in range(1, columns):
+        for y in range(4, rows*PITCH, 9):
+            cv2.circle(image, (k*PITCH + (1 if (y//9) % 2 else -1), y), 2, 25., -1)
+    for k in range(1, rows):
+        for x in range(4, columns*PITCH, 9):
+            cv2.circle(image, (x, k*PITCH + (1 if (x//9) % 2 else -1)), 2, 25., -1)
+    image *= np.linspace(.7, 2.2, columns*PITCH)[None, :]
+    image += rng.normal(0, 1.2, image.shape)
+    return cv2.cvtColor(np.clip(image, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+
+
 def camera(image, k=0.):
     """Oblique view with optional barrel distortion. Returns the view and a map back to the floor."""
     h, w = image.shape[:2]
@@ -76,6 +92,10 @@ class GridDetectionTests(unittest.TestCase):
         np.testing.assert_allclose(np.abs(step).sum(axis=1), 1, atol=1e-6)
         np.testing.assert_allclose(design @ np.linalg.lstsq(design, np.rint(true), rcond=None)[0],
                                    np.rint(true), atol=1e-6)
+
+    def test_mats_with_dotted_joints_under_uneven_light(self):
+        view, to_floor = camera(mats())
+        self.check(detect_grid(view), to_floor, least=30)
 
     def test_oblique_floor_needs_no_seed(self):
         view, to_floor = camera(floor())
