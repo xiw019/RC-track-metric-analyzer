@@ -53,6 +53,8 @@ def describe(patch: np.ndarray, foreground: np.ndarray) -> np.ndarray:
 
 _CORNERS = np.indices((2, 2, 2)).reshape(3, -1).T.astype(np.int32)
 _STRIDES = np.array([25, 5, 1], dtype=np.int32)
+_MIN_SIMILARITY = .83
+_MIN_MARGIN = .25
 
 
 @dataclass(frozen=True)
@@ -61,7 +63,11 @@ class Comparison:
     margin: np.ndarray
 
     def distinct(self, i):
-        return self.similarity[i] >= .83 and self.margin[i] >= .25
+        return self.similarity[i] >= _MIN_SIMILARITY and self.margin[i] >= _MIN_MARGIN
+
+    def supports(self, i):
+        """A familiar view can support a short return even if two cars look alike."""
+        return self.similarity[i] >= _MIN_SIMILARITY or self.margin[i] >= _MIN_MARGIN
 
 
 class IdentityGallery:

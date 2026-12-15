@@ -105,6 +105,28 @@ class TrafficTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tracker.update(self.road, 4)
 
+    def test_touching_cars_keep_their_lanes_across_a_wide_silhouette(self):
+        # The longer axis cuts across both cars. Their colors separate the lanes.
+        def scene(t):
+            image = self.road.copy()
+            x = 100 + 4*t
+            for y, color in [(77 if t else 75, self.red), (85 if t else 87, self.green)]:
+                image[y-4:y+4, x-13:x+13] = color
+            image[115:125, 136:154] = self.white
+            return image
+
+        for order in ([0, 1], [1, 0], [0]):
+            with self.subTest(order=order):
+                boxes = [(87, (75, 87)[i]-4, 26, 8) for i in order]
+                tracker = TrafficTracker.try_create(scene(0), boxes, self.road, 60.)
+                for t in range(1, 6):
+                    samples = tracker.update(scene(t), t)
+                    for i, row in zip(order, samples):
+                        self.assertTrue(row.observed)
+                        self.assertEqual(row.point, (100+4*t, (77, 85)[i]))
+                if len(order) == 2:
+                    self.assertEqual(tracker.reid_stats['views'], [1, 1])
+
     def test_edge_return_must_begin_at_the_border_and_move_inward(self):
         others = [(100, 60, self.red), (150, 95, self.green)]
         tracker = self.tracker([(35, 95, self.white), *others], [0])
@@ -144,3 +166,38 @@ class TrafficTests(unittest.TestCase):
                 self.assertFalse(b.observed)
                 self.assertEqual(a.observed, paint != self.white)
                 self.assertEqual(tracker.reid_hits, {0} if paint != self.white else set())
+
+    def test_small_moving_fragment_cannot_reset_a_missing_car(self):
+        tracker = self.tracker([(90, 80, self.red), (160, 80, self.green),
+                                (125, 140, self.white)], [0, 1])
+        tracker.update(self.road, 1)
+        for t in (2, 3):
+            image = self.road.copy()
+            image[77:83, 86+t:95+t] = (90, 90, 154)
+            red, _ = tracker.update(image, t)
+            self.assertFalse(red.observed)
+        red, _ = tracker.update(self.frame((101, 76, self.red)), 4)
+        self.assertEqual(red.state, 'reacquired')
+        self.assertEqual(red.point, (101., 76.))
+        self.assertEqual(tracker.reid_stats['views'], [1, 1])
+
+    def test_familiar_fragment_can_return_even_when_liveries_match(self):
+        tracker = self.tracker([(90, 80, self.red), (160, 80, self.red),
+                                (125, 140, self.white)], [0, 1])
+        tracker.update(self.road, 1)
+        image = self.road.copy()
+        image[77:83, 86:95] = self.red
+        near, far = tracker.update(image, 2)
+        self.assertEqual(near.state, 'reacquired')
+        self.assertFalse(far.observed)
+
+    def test_displaced_partial_body_does_not_pull_the_center_off_course(self):
+        cars = [(90, 80, self.red), (160, 80, self.green), (125, 140, self.white)]
+        for offset in (0, 10):
+            tracker = self.tracker(cars, [0, 1])
+            image = self.road.copy()
+            image[78:83, 86+offset:94+offset] = self.red
+            red, _ = tracker.update(image, 1)
+            self.assertEqual(red.observed, offset == 0)
+            red, _ = tracker.update(self.frame(*cars), 2)
+            self.assertEqual(red.point, (90., 80.))

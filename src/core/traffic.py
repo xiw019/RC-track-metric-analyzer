@@ -17,6 +17,9 @@ from .joint_tracker import _assign
 from .reid import IdentityGallery, describe
 
 
+_CLEAR_AREA_FRACTION = .44
+
+
 @dataclass
 class _Region:
     point: Point
@@ -84,21 +87,36 @@ def _regions(image, road, gray, gain, mask):
     return regions
 
 
-def _split(region, image, gain):
-    """Partition touching bodies along their major axis, then refine both centers."""
+def _split(region, image, gain, car=None):
+    """Separate touching bodies by position, optionally guided by a known paint color."""
+    if car is not None:
+        delta = np.subtract(car.paint, region.paint)
+        if math.hypot(*car.paint) < 25 or np.linalg.norm(delta) < 25:
+            return []
     x, y, w, h = region.box
-    rows, cols = np.where(gain[y:y+h, x:x+w] > max(32, .75*region.contrast))
+    # Include darker paint when a brighter neighbor raises the average contrast.
+    threshold = (.35 if car is not None else .75) * region.contrast
+    rows, cols = np.where(gain[y:y+h, x:x+w] > max(32, threshold))
     if len(rows) < 20:
         return []
     pixels = np.column_stack((x+cols, y+rows))
-    offsets = pixels - pixels.mean(axis=0)
-    axis = np.linalg.eigh(offsets.T @ offsets)[1][:, -1]
-    group = offsets @ axis < 0
+    if car is None:
+        offsets = pixels - pixels.mean(axis=0)
+        axis = np.linalg.eigh(offsets.T @ offsets)[1][:, -1]
+        group = offsets @ axis < 0
+        features = pixels
+    else:
+        u, v = pixels.T
+        colors = image[v, u].astype(float)
+        paint = (colors[:, [0, 2]] - colors[:, 1:2]) * 100 / np.maximum(55., gain[v, u, None])
+        group = (paint - region.paint) @ delta > 0
+        # Give half a body width the same scale as a full channel difference.
+        features = np.column_stack((pixels * (200 / region.size), paint))
     for _ in range(3):
         if not .24 <= group.mean() <= .76:
             return []
-        a, b = pixels[group].mean(axis=0), pixels[~group].mean(axis=0)
-        group = (pixels - (a+b)/2) @ (a-b) > 0
+        a, b = features[group].mean(axis=0), features[~group].mean(axis=0)
+        group = (features - (a+b)/2) @ (a-b) > 0
 
     parts = []
     for selected in (group, ~group):
@@ -108,7 +126,14 @@ def _split(region, image, gain):
         box = int(u.min()), int(v.min()), int(np.ptp(u))+1, int(np.ptp(v))+1
         point = float(u.mean())+.5, float(v.mean())+.5
         parts.append(_measure(point, box, image[v, u], gain[v, u], split=True))
-    return parts if math.dist(parts[0].point, parts[1].point) > .37*region.size else []
+    distance = math.dist(parts[0].point, parts[1].point)
+    if car is None:
+        return parts if distance > .37*region.size else []
+    target, other = parts
+    if (distance < .24*car.size or math.dist(target.paint, other.paint) < 45
+            or math.dist(target.paint, car.paint) >= np.linalg.norm(delta) or car.cost(target) >= 1.08):
+        return []
+    return parts
 
 
 class _Car:
@@ -168,7 +193,14 @@ class _Car:
                 return math.inf
             distance = .65 + .2*travel
         else:
-            distance = math.dist(self.center, region.point) / self.gate
+            offset = math.dist(self.center, region.point)
+            # A small patch on a checkered line may be just the nose or tail.
+            # Avoid resetting velocity to it when it misses the predicted center
+            # by more than its own width. Keep clipped views at the image edge.
+            if (self.gap == 1 and not region.split and area < _CLEAR_AREA_FRACTION
+                    and offset > region.size and self.edge(region.point) > self.size):
+                return math.inf
+            distance = offset / self.gate
 
         return (.8*distance + .095*abs(math.log(size)) + .09*abs(math.log(area))
                 + .38*paint/(12 + .43*saturation) + .16*abs(math.log(light)))
@@ -196,7 +228,7 @@ class _Car:
         self.velocity = tuple(alpha*(p-q)/dt + (1-alpha)*v
                               for p, q, v in zip(region.point, self.last, self.velocity))
         self.last, self.last_t, self.box = region.point, t, region.box
-        clear = not region.split and region.area >= .44*self.area
+        clear = not region.split and region.area >= _CLEAR_AREA_FRACTION*self.area
         self.streak = self.streak+1 if clear and self.gap == 1 else 0
         if clear:
             self.size = .75*self.size + .25*region.size
@@ -264,13 +296,25 @@ class TrafficTracker:
             # A growing box alone also occurs as the camera perspective
             # changes. Require two nearby bodies in the preceding frame.
             nearby = [c for c in self.cars if c.gap <= 3 and
-                      1.43 < region.area/c.area < 3.2 and .95 < region.size/c.size < 3.1 and
+                      1 < region.area/c.area < 3.2 and .95 < region.size/c.size < 3.1 and
                       math.dist(c.center, region.point) < .73*region.size]
-            if nearby and sum(.18*region.area < p.area < .87*region.area and
-                              math.dist(region.point, p.point) < 1.55*region.size
-                              for p in self.previous) >= 2:
+            if not nearby:
+                yield region
+                continue
+            previous = [p for p in self.previous if math.dist(region.point, p.point) < 1.55*region.size]
+            # During contact the combined silhouette can shrink as the cars overlap.
+            continuing = sum(p.split for p in previous) >= 2
+            neighbors = sum(.18*region.area < p.area < .87*region.area for p in previous) >= 2
+            growing = [c for c in nearby if region.area > 1.43*c.area]
+            if continuing or (neighbors and growing):
+                target = min(nearby if continuing else growing, key=lambda c: math.dist(c.center, region.point))
+                parts = _split(region, image, gain, target)
+                if parts:
+                    yield from parts
+                    continue
+            if neighbors and growing:
                 parts = _split(region, image, gain)
-                if any(c.cost(part) < 1.35 for part in parts for c in nearby):
+                if any(c.cost(part) < 1.35 for part in parts for c in growing):
                     yield from parts
                     continue
             yield region
@@ -293,7 +337,13 @@ class TrafficTracker:
                 match = self.gallery.compare(vector)
                 views[j] = (vector, match)
                 for i in possible:
-                    if self.cars[i].occluded and (not match.distinct(i) or match.similarity[i] < .92):
+                    car = self.cars[i]
+                    if car.occluded and (not match.distinct(i) or match.similarity[i] < .92):
+                        costs[i, j] = math.inf
+                    # A moving fragment of the right color can hijack a track
+                    # after a gap. Require some appearance evidence before it
+                    # can reset the position and shrink the expected body size.
+                    elif car.gap > 1 and region.area < _CLEAR_AREA_FRACTION*car.area and not match.supports(i):
                         costs[i, j] = math.inf
                 if len(possible) > 1 or any(self.cars[i].gap > 1 for i in possible):
                     costs[:, j] -= .16*np.clip(match.margin, -.6, .6)
