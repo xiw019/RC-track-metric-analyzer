@@ -338,6 +338,8 @@ class TrafficTracker:
         self.current = [[] for _ in seeds]
         self.runs = [[] for _ in seeds]
         self.memory = None
+        # Short, unambiguous chains of all bodies, one per region of this frame.
+        self.bodies, self.body_of = [], []
 
     @property
     def reid_stats(self):
@@ -402,6 +404,7 @@ class TrafficTracker:
                         costs[i, j] = math.inf
                 if len(possible) > 1 or any(self.cars[i].gap > 1 for i in possible):
                     costs[:, j] -= .16*np.clip(match.margin, -.6, .6)
+        self._refuse_other_bodies(costs)
         self._abstain_on_rival_returns(costs, regions)
         self._confirm_returns(costs, regions, image, gain)
         self._resolve_split(costs, regions, image, gain)
@@ -410,6 +413,27 @@ class TrafficTracker:
         # costs less. Drop it so the Hungarian step works on a small matrix.
         usable = np.flatnonzero((costs < 1.08).any(axis=0))
         return [(i, int(usable[j])) for i, j in _assign(costs[:, usable], 1.08)], views
+
+    def _chain_bodies(self, regions, t, width):
+        live = [c for c in self.bodies if c.end == t-1]
+        joined, claimed = link_unique(live, regions, t, width)
+        by_region = {b: live[a] for a, b in joined.items()}
+        self.body_of = [by_region.get(b) or _Chain(t, r) for b, r in enumerate(regions)]
+        self.bodies = self.body_of
+
+    def _refuse_other_bodies(self, costs):
+        """A missing car cannot continue on a body that was already a
+        separate body when the car was last seen. That body is another car,
+        for example a car with the same paint that passes a car that turns
+        over. A car that comes back from behind something starts a new chain."""
+        for i, car in enumerate(self.cars):
+            if car.gap < 2:
+                continue
+            for j in np.flatnonzero(np.isfinite(costs[i])):
+                chain = self.body_of[j]
+                k = car.last_t - chain.start
+                if 0 <= k < len(chain.path) and math.dist(chain.path[k], car.last) > .7*car.size:
+                    costs[i, j] = math.inf
 
     def _confirm_returns(self, costs, regions, image, gain):
         """With a learned appearance model, a return after a gap must also
@@ -578,6 +602,7 @@ class TrafficTracker:
         gain = self.foreground.gain
         regions = [r for r in self._separate(regions, image, gain) if not allowed or allowed(r.point)]
         before, self.previous = self.previous, regions
+        self._chain_bodies(regions, t, image.shape[1])
         pairs, views = self._associate(regions, image, gain)
         self._detect_merges(pairs, regions, before)
         output = [None] * len(self.cars)

@@ -115,5 +115,49 @@ class MergeTests(unittest.TestCase):
         self.assertTrue(all(row.observed for row in late), late)
 
 
+class FlipTests(unittest.TestCase):
+    """A car turns over in place while a car with the same paint drives past it."""
+
+    def test_track_never_moves_to_the_passing_car(self):
+        road = np.full((200, 400, 3), 45, np.uint8)
+        red, under = (146, 140, 245), (95, 95, 100)
+        far = [(330, 160, (130, 235, 126)), (60, 160, (220, 220, 220))]
+
+        def draw(image, x, y, color, w=18, h=10, angle=0):
+            cv2.fillPoly(image, [cv2.boxPoints(((x, y), (w, h), angle)).astype(np.int32)], color)
+
+        def scene(t, other):
+            if t < 14:
+                a = (80 + 6*t, 85, red, 18, 10, 0)
+            elif t <= 24:          # tumbling: shape, angle and visible paint change
+                k = t - 14
+                a = (158, 85, under if k % 4 in (1, 2) else red, 18 - 6*(k % 2), 10 + 4*(k % 2), 35*k)
+            else:
+                a = (158 + 6*(t-24), 85, red, 18, 10, 0)
+            return a, (300 - 7*t, 104, other, 18, 10, 0)
+
+        def frame(a, b):
+            image = road.copy()
+            for x, y, color in far:
+                draw(image, x, y, color)
+            draw(image, *b)
+            draw(image, *a)
+            return image
+
+        for other in (red, (60, 200, 60)):
+            with self.subTest(other=other):
+                a, b = scene(0, other)
+                tracker = TrafficTracker.try_create(frame(a, b), [(a[0]-9, a[1]-5, 18, 10)], road, 60.)
+                late = []
+                for t in range(1, 40):
+                    a, b = scene(t, other)
+                    row, = tracker.update(frame(a, b), t)
+                    if row.observed:
+                        self.assertLess(math.dist(row.point, a[:2]), math.dist(row.point, b[:2]), (t, row))
+                    if t >= 30:
+                        late.append(row.observed)
+                self.assertTrue(all(late), 'the car must come back after it lands')
+
+
 if __name__ == '__main__':
     unittest.main()
