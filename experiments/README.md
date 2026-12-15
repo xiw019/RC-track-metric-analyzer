@@ -104,3 +104,8 @@ candidates.  Then connect a lightweight RC-car keypoint detector that emits a
 ground anchor, heading, bounding box, confidence, and learned appearance
 embedding.  Feed those observations into the same association API and add an
 offline tracklet-stitching pass for recovery after complete occlusions.
+
+## Multi-car identity
+
+See `multi_car_reid/README.md` for the learned appearance model of the
+`perf/multi-car-tracking` branch and its measurements.

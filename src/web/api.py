@@ -37,7 +37,7 @@ from ..core.rf_recovery.search import reference_frames
 from ..core.acceleration import probe_device
 from ..core.drivable import DriveMask, drive_guard, mask_origin
 from ..core.joint_tracker import JointTracker
-from ..core.frame_reader import median_background, tracking_frames
+from ..core.frame_reader import median_background, read_frames, tracking_frames
 from ..core.traffic import TrafficTracker
 from ..core.refinement import find_cars, review_gaps
 from .preview import make_preview, preview_ready
@@ -77,6 +77,7 @@ class TrackRequest(AnalysisOptions):
     cars: list[Car] = Field(min_length=1, max_length=6)
     rf_detr: bool = False
     keep_prefix: bool = False
+    learn_appearance: bool = True
 
 class TimingLine(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
@@ -682,13 +683,11 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             first_index, last = request.frame, request.end_frame
             count = last - first_index + 1
             job.update(status='running', message='Learning the background of the selected range', progress=0.01)
-            images = []
             indices = np.linspace(first_index, last, min(9, count), dtype=int)
-            for n, idx in enumerate(indices):
-                if job['_cancel'].is_set():
-                    job.update(status='cancelled', message='Tracking cancelled'); return
-                images.append(read_frame(path, int(idx)))
-                job['progress'] = .02 + .08*(n+1)/len(indices)
+            images = read_frames(path, indices, job['_cancel'])
+            if job['_cancel'].is_set():
+                job.update(status='cancelled', message='Tracking cancelled'); return
+            job['progress'] = .1
             background = median_background(images)
             first = images[0]
             del images
@@ -697,7 +696,8 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             if allowed and any(not allowed((x+w/2,y+h/2), request.frame) for x,y,w,h in boxes):
                 raise ValueError('A selected car is outside the track limits. Edit the limits or the selection.')
             joint = TrafficTracker.try_create(first, boxes, background, meta['fps'],
-                                              (lambda p: allowed(p, first_index)) if allowed else None)
+                                              (lambda p: allowed(p, first_index)) if allowed else None,
+                                              request.learn_appearance)
             if joint is None and len(boxes) > 1:
                 joint = JointTracker(first, boxes, background, meta['fps'])
             motion = None if joint else MotionLock.try_create(first, boxes[0], background, meta['fps'])
@@ -729,12 +729,27 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 result['corrected_frame'] = request.frame
             offset = .66 if request.rf_detr else .85 if request.bidirectional else 1.
             # TrafficTracker keeps measurements, so the decoder can reuse its images.
-            with tracking_frames(path, first_index+1, last, job['_cancel'],
-                                 prefetch=isinstance(joint, TrafficTracker)) as frames:
-                for index, image in frames:
+            # Its foreground step needs no tracker state: prepare the next frame
+            # in the decode threads while the tracker works.
+            traffic = isinstance(joint, TrafficTracker)
+            with tracking_frames(path, first_index+1, last, job['_cancel'], prefetch=traffic,
+                                 prepare=joint.foreground.prepare if traffic else None) as frames:
+                for index, image, *prepared in frames:
                     kwargs = {'allowed': lambda p, i=index: allowed(p, i)} if allowed else {}
+                    if prepared:
+                        kwargs['prepared'] = prepared[0]
                     elapsed = index-request.frame
                     rows = joint.update(image, elapsed, **kwargs) if joint else [tracker.update(image, elapsed, **kwargs)]
+                    for i, earlier in getattr(joint, 'revisions', {}).items():
+                        # A car identified on appearance: its body was already in
+                        # view for a few frames. Fill those frames in.
+                        samples = result['cars'][i]['samples']
+                        base = len(samples) - elapsed      # samples[base+e] is elapsed frame e
+                        for row in earlier:
+                            if 0 < row.frame_idx < elapsed and not samples[base+row.frame_idx]['observed']:
+                                samples[base+row.frame_idx] = sample(row, request.frame+row.frame_idx)
+                    if getattr(joint, 'revisions', None):
+                        joint.revisions.clear()
                     for i, (car, row) in enumerate(zip(result['cars'], rows)):
                         if motion and motion.confirmed is not None:
                             car['samples'][-1] = sample(motion.confirmed, index-1)
@@ -750,6 +765,10 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 result['association'] = dict(high=joint.high_matches, low=joint.low_matches)
                 if joint.reid_stats:
                     result['association']['reid'] = joint.reid_stats
+                if getattr(joint, 'appearance', None) is not None:
+                    result['association']['appearance_returns'] = joint.returns
+                if isinstance(joint, TrafficTracker):
+                    result['association']['merges'] = [joint.merges, joint.releases]
             publish(job, username, video_id, path, result, request, offset, allowed, request.frame)
         except Exception as exc:
             job.update(status='error', message=str(exc))

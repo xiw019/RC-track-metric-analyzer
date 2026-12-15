@@ -260,7 +260,7 @@ class StudioTests(unittest.TestCase):
         return self.client.get(f'/api/videos/{self.id}/results').json()
 
     def test_analysis_range_is_inclusive_and_keeps_source_times(self):
-        from src.web.api import read_frame
+        from src.web.api import read_frames
         url = f'/api/videos/{self.id}'
         car = dict(id=1, name="A", bbox=[26,40,20,15])
         body = dict(frame=3, end_frame=8, cars=[car])
@@ -270,9 +270,9 @@ class StudioTests(unittest.TestCase):
         cal = dict(points=[[0,0],[100,0],[100,80],[0,80]], width=1, height=.8,
                    reference=0, finish=[[10,30],[10,70]], finish_reference=10)
         self.assertEqual(self.client.put(url+'/calibration', json=cal).status_code, 200)
-        with patch('src.web.api.read_frame', wraps=read_frame) as read:
+        with patch('src.web.api.read_frames', wraps=read_frames) as read:
             result = self.wait_for_result(self.client.post(url+'/track', json=body))
-        self.assertEqual([c.args[1] for c in read.call_args_list], list(range(3,9)))
+        self.assertEqual([list(map(int, c.args[1])) for c in read.call_args_list], [list(range(3,9))])
         self.assertEqual((result['start_frame'], result['end_frame']), (3,8))
         self.assertEqual(result['video']['frames'], 12)
         self.assertEqual(result['bird']['total'], 6)
