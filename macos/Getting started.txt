@@ -61,7 +61,13 @@ Security > Open Anyway. Only do this for a copy from someone you trust.
     Close the shape, draw exclusions for obstacles and save. Start a new
     tracking run to apply the limits. Recalibration can reset the boundary.
 
-3   In Finish line, mark two endpoints across a single lane. Save calibration.
+3   After calibration, choose Set finish line in Track or Finish line on
+    the overhead map in Replay. Click both edges of a single lane or drag
+    across it. Use the selected car's path as a guide. Zoom in and drag A
+    or B to adjust the line. Save finish line updates laps for every car
+    using the existing tracks. Choose Camera view to use the original
+    video. A fixed camera can time laps without a scale.
+
     Two crossings in the same direction define a timed lap. The fastest time
     includes estimated crossings. Est. means Studio used constant speed along
     a straight segment between observations to estimate when the car crossed.
