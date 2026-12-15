@@ -2,7 +2,7 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.3.4 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.3.5 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
 Support for **macOS** and **Linux** is on the roadmap.
 
@@ -10,7 +10,15 @@ Support for **macOS** and **Linux** is on the roadmap.
 
 *On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
-## What's new in 0.3.4
+## What's new in 0.3.5
+
+**Find the tile grid.** On tracks with 50 cm tiles, Studio can start calibration without manual corners. Inspect the proposed grid over the camera image. Adjust individual points or discard the draft before saving.
+
+**Preview a run.** Play just the selected interval, then click car thumbnails to build your lineup. Each new detection adds a car. Set the finish line and scale from the same panel.
+
+**Resume a setup.** Switch recordings without losing the interval, car names, boxes or manual marks. The recording menu labels unfinished setups as **Draft** for the current session.
+
+### Recording tools in 0.3.4
 
 **Organize race footage.** Group recordings by event, track or practice day. Search by name and switch between folders without moving videos or changing saved results.
 
@@ -39,16 +47,16 @@ Existing results remain available. Export any records you want to keep before ru
 
 ## Install on Windows
 
-[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.4/RC-Track-Studio-0.3.4-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.4)
+[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.5/RC-Track-Studio-0.3.5-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.5)
 
-Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.4/SHA256SUMS.txt) before running it.
+Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.5/SHA256SUMS.txt) before running it.
 
 | Choose | Setup |
 | --- | --- |
-| **CPU** | Run `RC-Track-Studio-0.3.4-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
+| **CPU** | Run `RC-Track-Studio-0.3.5-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
 | **NVIDIA GPU** | Setup recommends the optional pack when it detects the NVIDIA driver. Select **Download NVIDIA GPU pack from GitHub** and allow 10 GB of free space. Setup downloads 3.03 GB and verifies the combined SHA256 hash before unpacking. If the download fails, choose **Install** to continue on CPU or select the pack again to retry. |
-| **Offline GPU install** | Version 0.3.4 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
-| **Portable** | Run `RC-Track-Studio-0.3.4-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
+| **Offline GPU install** | Version 0.3.5 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
+| **Portable** | Run `RC-Track-Studio-0.3.5-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
 
 ### Choose the inference device
 
@@ -225,7 +233,7 @@ python -I -B windows/package_ai.py
 python -I -B windows/build_studio.py --skip-runtime
 ```
 
-The final build stages ONNX automatically. The script reads the pinned Microsoft.Web.WebView2 1.0.4402.50 NuGet package from Downloads or `--sdk`, and uses the .NET Framework C# compiler. See `windows/package_runtime.py` for native dependencies, FFmpeg and license file inputs. Find the installer and portable ZIP under `local_data/builds/v0.3.4`. For local validation, run the installer with `/extract "C:\path\to\new-folder"` to unpack without installing.
+The final build stages ONNX automatically. The script reads the pinned Microsoft.Web.WebView2 1.0.4402.50 NuGet package from Downloads or `--sdk`, and uses the .NET Framework C# compiler. See `windows/package_runtime.py` for native dependencies, FFmpeg and license file inputs. Find the installer and portable ZIP under `local_data/builds/v0.3.5`. For local validation, run the installer with `/extract "C:\path\to\new-folder"` to unpack without installing.
 
 ## Original RC Track Analyzer
 

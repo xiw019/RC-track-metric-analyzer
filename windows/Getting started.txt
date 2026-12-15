@@ -1,4 +1,4 @@
-RC TRACK STUDIO     /     Windows x64     /     0.3.4
+RC TRACK STUDIO     /     Windows x64     /     0.3.5
 
 Start RCTrackStudio.exe on Windows 10 or 11 with the Microsoft Edge WebView2
 Evergreen Runtime and .NET Framework 4.8. The app includes its own analysis
@@ -7,16 +7,20 @@ a separate browser session. Keep the files together.
 
 1   Import a video. In Track, pause where you want to start. To try a short
     interval, choose 10 s, 30 s or 1 min. Press I and O to mark the first
-    and last frames yourself. Full video resets the selection.
+    and last frames yourself. Choose Preview range to watch the interval
+    before analysis. Full video resets the selection.
 
     Open the recording menu and choose the folder icon beside a video.
     Enter a new folder name or select an existing one. Choose Save folder.
     Search by video or folder name. Select Ungrouped to clear a folder.
-    The video and its analysis stay in place.
+    The video and its analysis stay in place. Draft marks unfinished work.
+    Switch videos to resume an interval, car selection or manual marks in
+    this session. Closing or reloading Studio clears unfinished drafts.
 
-    Choose Find cars on the first frame and click a dashed suggestion, or
-    draw a box. Use Add car for up to six vehicles. Choose Rename car to
-    label each one. The pencil in Replay also lets you change a saved name
+    Choose Find cars on the first frame. Click a thumbnail or dashed box
+    for each car. A repeat click selects the existing car. You can also
+    draw a box by hand. Use Add car to draw another, up to six vehicles.
+    Choose Rename car to label each one. In Replay, edit a saved name
     without running the analysis again. Studio learns the paint
     patterns of the selected cars during each run. Check ReID matches in
     Replay, especially when cars look alike. Export results you want to
@@ -25,18 +29,23 @@ a separate browser session. Keep the files together.
     When several bright cars line up on a dark track, Studio also watches
     nearby traffic if you select just one car. Review the first turn and
     close passes. Similar paint and long gaps can still cause swaps.
-    Version 0.3.4 uses color and position to separate touching cars.
+    Studio uses color and position to separate touching cars.
     Run tracking again to apply these changes to an older recording.
 
-    Auto tests your NVIDIA GPU when the CUDA pack is installed. With a
-    successful test, RF-DETR gap detection uses the GPU. Choose CPU to run
-    the included ONNX model instead. The first GPU check and model load can
+    Open Tracking settings to choose a device. With the CUDA pack installed,
+    Auto tests your NVIDIA GPU before using it for gap detection. Select CPU
+    to use the included ONNX model. The first GPU check and model load can
     take 30 seconds or more. Bidirectional tracking checks missing frames using
     video from both sides. Unconfirmed matches stay out of telemetry.
 
-2   Open Calibrate. Choose the corners of a large rectangle of Mini-Z tiles,
-    clockwise from the upper left. Enter the number of 50 cm tiles across and
-    down. Use Refine with 50 cm tiles to detect more seams and preview the fit.
+2   Open Calibrate and choose Find tiles automatically. Check that one
+    square in the proposed grid covers exactly one 50 cm tile. Choose
+    Edit points to adjust the marks, Discard to keep the previous setup
+    or Save calibration to apply the fit.
+
+    If Studio cannot find a reliable grid, try another frame or mark a
+    large rectangle clockwise from the upper left. Enter the tile counts
+    across and down. Use Custom size for other surfaces.
 
     After saving calibration, use Track limits to outline the racing surface.
     Close the shape, draw exclusions for obstacles and save. Start a new
@@ -75,7 +84,7 @@ app does not erase your library.
 
 The Windows installer includes CPU RF-DETR. For NVIDIA GPU support, select
 Download NVIDIA GPU pack from GitHub in Setup. The download is 3.03 GB.
-Allow 10 GB free during setup. Version 0.3.4 uses the same GPU pack as
+Allow 10 GB free during setup. Version 0.3.5 uses the same GPU pack as
 version 0.3.0. For offline use, place both files beside
 the installer before opening it and leave their names unchanged.
 
