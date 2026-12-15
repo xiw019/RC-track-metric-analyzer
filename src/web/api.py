@@ -42,7 +42,7 @@ from ..core.joint_tracker import JointTracker
 from ..core.frame_reader import median_background, read_frames, tracking_frames
 from ..core.traffic import TrafficTracker
 from ..core.refinement import find_cars, review_gaps
-from .preview import make_preview, preview_ready
+from .preview import frames_match, make_preview, normalise_video, preview_ready
 from .camera import camera_info
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -395,6 +395,11 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                         raise HTTPException(413, 'Recording limit is 512 MB.')
                     dest.write(chunk)
             meta = video_metadata(path)
+            if not frames_match(path):
+                # Trimmed phone clips count hidden frames. Keep one frame
+                # number per shown picture so seeking and timing agree.
+                path = normalise_video(path)
+                meta = video_metadata(path)
         except Exception as exc:
             path.unlink(missing_ok=True)
             if isinstance(exc, HTTPException):

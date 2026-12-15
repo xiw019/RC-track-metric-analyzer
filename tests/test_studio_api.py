@@ -80,6 +80,27 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.put(url, json={'name': 'Race'}).status_code, 409)
         self.assertEqual(path.read_text(encoding='utf8'), '{')
 
+    def test_trimmed_phone_clip_is_converted_to_shown_frames(self):
+        from src.web.preview import encoder
+        whole, trimmed = self.root/'whole.mp4', self.root/'trimmed.mov'
+        make = lambda *a: subprocess.run([encoder(), '-loglevel', 'error', '-nostdin', '-y', *a], check=True)
+        make('-f', 'lavfi', '-i', 'testsrc2=size=160x96:rate=60:duration=2', '-c:v', 'libx264',
+             '-g', '60', '-bf', '2', str(whole))
+        # A stream copy from a cut keeps hidden frames before it, like the iPhone's trim.
+        make('-ss', '0.5', '-i', str(whole), '-c', 'copy', str(trimmed))
+        cap = cv2.VideoCapture(str(trimmed))
+        self.assertGreater(cap.get(cv2.CAP_PROP_FRAME_COUNT), 90)
+        cap.release()
+        response = self.client.post('/api/videos', files={'file':('clip.MOV',trimmed.read_bytes(),'video/quicktime')})
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertTrue(body['name'].endswith('_clip.mp4'))
+        self.assertEqual((body['frames'], body['fps']), (90, 60))
+        info = self.client.get(f"/api/videos/{body['id']}")
+        self.assertEqual(info.status_code, 200)
+        self.assertEqual(info.json()['frames'], 90)
+        self.assertEqual(len(list(self.root.rglob('*.converting.mp4'))), 0)
+
     def test_preview_range_skips_busy_encoder_but_refreshes_stale_file(self):
         url = f'/api/videos/{self.id}/preview'
         folder = self.root/'users'/'alice'/'studio'/self.id

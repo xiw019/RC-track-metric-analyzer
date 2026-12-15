@@ -23,6 +23,50 @@ def encoder():
         return str(next(folder.glob('ffmpeg-*.exe'), 'ffmpeg'))
 
 
+def frames_match(path: Path, tail: int = 120) -> bool:
+    """Check that the last frames decode where the header says they are.
+
+    A clip trimmed on an iPhone keeps the frames before the cut in the file,
+    marked as hidden. The header still counts them, and seeking by frame
+    number then lands on the wrong picture.
+    """
+    cap = cv2.VideoCapture(str(path))
+    try:
+        count = round(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        position = max(0, count - tail)
+        if count < 1 or (position and not cap.set(cv2.CAP_PROP_POS_FRAMES, position)):
+            return False
+        while position <= count and cap.grab():
+            position += 1
+        return position == count
+    finally:
+        cap.release()
+
+
+def normalise_video(source: Path) -> Path:
+    """Re-encode every shown frame at a constant rate, keeping the full size.
+
+    Returns the new MP4, which replaces the source. Raises ValueError and
+    leaves the source in place when the copy fails.
+    """
+    out = source.with_suffix('.mp4')
+    part = source.with_name(source.stem + '.converting.mp4')
+    args = [encoder(), '-loglevel', 'error', '-nostdin', '-y', '-i', str(source),
+            '-map', '0:v:0', '-map_metadata', '-1', '-an', '-c:v', 'libx264', '-crf', '17',
+            '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-fps_mode', 'cfr',
+            '-movflags', '+faststart', str(part)]
+    try:
+        run = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
+                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if run.returncode or not frames_match(part):
+            raise ValueError('Cannot convert this recording.')
+        source.unlink()
+        part.replace(out)
+        return out
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def preview_ready(source: Path, out: Path) -> bool:
     return out.is_file() and out.stat().st_mtime_ns >= source.stat().st_mtime_ns
 
