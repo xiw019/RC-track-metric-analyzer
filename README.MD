@@ -2,7 +2,7 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.3.2 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.3.3 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
 Support for **macOS** and **Linux** is on the roadmap.
 
@@ -10,13 +10,15 @@ Support for **macOS** and **Linux** is on the roadmap.
 
 *On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
-## What's new in 0.3.2
+## What's new in 0.3.3
 
-**Watch the field.** Each car has a numbered camera card that follows the replay. Select a card to change the focus. Switch on **All car trails** to compare recent lines through a corner.
+**Follow close passes.** When two cars touch in the image, Studio uses paint and position to estimate their separate centers. Similar colors and long occlusions can still cause mistakes. Step through close passes in Replay to check both cars.
 
-**Time each car.** A fixed camera needs only a finish line to time laps. Select a lap or a personal best to replay it. **Car records** provides a lap table and separate CSV files for each car or lap.
+**Review uncertain returns.** A small moving patch after an occlusion now needs support from the car's appearance before it can take over the track. A gap can remain when the evidence is weak.
 
-Open a saved run to try these controls without tracking it again. [Try the Hong Kong race example](#reproduce-a-crowded-race-start).
+**Spend less time waiting.** The traffic tracker decodes the next frame while processing the current one. Studio builds the background in strips to reduce memory use and opens saved results with fewer copies.
+
+Existing results remain available. Export any records you want to keep before running tracking again to apply the new matching rules.
 
 ## Studio features
 
@@ -29,16 +31,16 @@ Open a saved run to try these controls without tracking it again. [Try the Hong 
 
 ## Install on Windows
 
-[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.2/RC-Track-Studio-0.3.2-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.2)
+[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.3/RC-Track-Studio-0.3.3-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.3)
 
-Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.2/SHA256SUMS.txt) before running it.
+Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.3/SHA256SUMS.txt) before running it.
 
 | Choose | Setup |
 | --- | --- |
-| **CPU** | Run `RC-Track-Studio-0.3.2-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
+| **CPU** | Run `RC-Track-Studio-0.3.3-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
 | **NVIDIA GPU** | Setup recommends the optional pack when it detects the NVIDIA driver. Select **Download NVIDIA GPU pack from GitHub** and allow 10 GB of free space. Setup downloads 3.03 GB and verifies the combined SHA256 hash before unpacking. If the download fails, choose **Install** to continue on CPU or select the pack again to retry. |
-| **Offline GPU install** | Version 0.3.2 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
-| **Portable** | Run `RC-Track-Studio-0.3.2-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
+| **Offline GPU install** | Version 0.3.3 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
+| **Portable** | Run `RC-Track-Studio-0.3.3-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
 
 ### Choose the inference device
 
@@ -77,6 +79,8 @@ Watch [M.A.R.A Auto’s recording of the 2023 Kyosho Mini Z Cup in Hong Kong](ht
 4. Repeat with the same white car. Use **Add car** for the pink and white car near (1540, 704), the green car near (1281, 769) and the red and white car near (1701, 624). Name each one by its paint. Around `00:34`, the pink and green cars run side by side near the far rail. Step through the pass and check that each name stays with its car.
 
 Record identity changes separately from missing frames. A box can stay visible through a whole lap while following the wrong car.
+
+For a shorter comparison, select just the green and red cars from step 4. Enable both gap detection and bidirectional tracking. In Replay, check the red car as it touches another car near the far rail, then watch the red tip of a moving pole pass over the lane around `00:34`. The marker should stay on the car. Use the camera cards to check both identities.
 
 ### Name cars and review identity
 
