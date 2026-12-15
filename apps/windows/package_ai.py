@@ -21,7 +21,7 @@ import sys
 import tempfile
 import zipfile
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "local_data" / "win-build"
 ARCHIVE = ROOT / "local_data" / "RC-Track-Studio-0.3.0-AI.zip"
 

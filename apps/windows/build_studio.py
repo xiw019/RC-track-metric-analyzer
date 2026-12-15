@@ -11,12 +11,15 @@ import zipfile
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+sys.path.insert(0, str(HERE.parent))
+import common  # noqa: E402
+
+ROOT = common.ROOT
 BUILD = ROOT/'local_data'/'win-build'
 CSC = Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 SDK = 'microsoft.web.webview2.1.0.4402.50.nupkg'
 SDK_SHA256 = 'ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b'
-VERSION = '0.3.6'
+VERSION = common.version()
 NAME = f'RC-Track-Studio-{VERSION}-Windows-x64'
 OUTPUT = BUILD.parent / 'builds' / f'v{VERSION}'
 AI_PACK = BUILD.parent / 'RC-Track-Studio-0.3.0-AI.zip'
@@ -58,21 +61,9 @@ def build_app(pkg):
     icon()
     compile_exe('StudioApp.cs',BUILD/'RCTrackStudio.exe',[BUILD/p for p in ASSEMBLIES])
     shutil.copyfile(ROOT/'LICENSE',BUILD/'LICENSE')
-    shutil.copyfile(HERE/'Getting started.txt',BUILD/'Getting started.txt')
+    (BUILD/'Getting started.txt').write_text(common.guide('windows'),encoding='utf8')
     app = BUILD/'app'
-    app.mkdir(exist_ok=True)
-    shutil.copyfile(HERE/'entry.py',app/'entry.py')
-    files = [app/'entry.py']
-    for package in ('src','frontend/dist'):
-        for source in (ROOT/package).rglob('*'):
-            if not source.is_file() or '__pycache__' in source.parts:
-                continue
-            if package=='src' and source.suffix not in ('.py','.npz'):
-                continue
-            dest = app/source.relative_to(ROOT)
-            dest.parent.mkdir(exist_ok=True,parents=True)
-            shutil.copyfile(source,dest)
-            files.append(dest)
+    files = common.stage_engine(app)
     py = BUILD/'python'
     env = {k:v for k,v in os.environ.items() if k.upper() in ('TEMP','TMP','WINDIR','SYSTEMROOT','SYSTEMDRIVE','COMSPEC')}
     env['PATH']=str(Path(os.environ['WINDIR'])/'System32')
@@ -88,6 +79,7 @@ def main():
     parser.add_argument('--skip-web',action='store_true')
     parser.add_argument('--stage-only',action='store_true')
     opts=parser.parse_args()
+    common.check_versions()
     BUILD.mkdir(exist_ok=True,parents=True)
     if not opts.skip_runtime:
         subprocess.run([sys.executable,'-I','-B',str(HERE/'package_runtime.py')],check=True)

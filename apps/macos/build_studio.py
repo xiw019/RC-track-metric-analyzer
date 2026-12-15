@@ -3,7 +3,7 @@
 Needs the Xcode command line tools, uv, and Node.js with npm. Run it with any
 Python 3.11 or later. Third-party packages are only used inside the bundle.
 
-    python3 macos/build_studio.py
+    python3 apps/macos/build_studio.py
 
 This script prepares a personal-use build. Review third-party redistribution
 and corresponding source requirements before publishing binaries.
@@ -22,9 +22,12 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+sys.path.insert(0, str(HERE.parent))
+import common  # noqa: E402
+
+ROOT = common.ROOT
 BUILD = ROOT / "local_data" / "mac-build"
-VERSION = "0.3.6"
+VERSION = common.version()
 ARCH = platform.machine()
 APP = BUILD / "RC Track Studio.app"
 RESOURCES = APP / "Contents/Resources"
@@ -95,19 +98,9 @@ def ffmpeg(gpl: Path | None):
 def studio():
     """Stage the same server, interface and launcher that the Windows build uses."""
     app = RESOURCES / "app"
-    app.mkdir(parents=True)
-    shutil.copyfile(ROOT / "windows/entry.py", app / "entry.py")
-    for package in ("src", "frontend/dist"):
-        for source in (ROOT / package).rglob("*"):
-            relative = source.relative_to(ROOT)
-            if not source.is_file() or "__pycache__" in source.parts or source.name == ".DS_Store":
-                continue
-            if package == "src" and source.suffix not in (".py", ".npz"):
-                continue
-            (app / relative).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, app / relative)
+    common.stage_engine(app)
     shutil.copyfile(ROOT / "LICENSE", RESOURCES / "LICENSE")
-    shutil.copyfile(HERE / "Getting started.txt", RESOURCES / "Getting started.txt")
+    (RESOURCES / "Getting started.txt").write_text(common.guide("macos"), encoding="utf8")
     if MODEL.is_file():
         weights = app / "models/rf-detr-small"
         weights.mkdir(parents=True)
@@ -204,7 +197,7 @@ def disk_image():
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         run("ditto", APP, Path(temp) / APP.name)
         os.symlink("/Applications", Path(temp) / "Applications")
-        shutil.copyfile(HERE / "Getting started.txt", Path(temp) / "Getting started.txt")
+        shutil.copyfile(RESOURCES / "Getting started.txt", Path(temp) / "Getting started.txt")
         IMAGE.unlink(missing_ok=True)
         run("hdiutil", "create", "-quiet", "-volname", "RC Track Studio", "-srcfolder", temp,
             "-format", "UDZO", IMAGE)
@@ -225,6 +218,7 @@ def main():
     parser.add_argument("--gpl", type=Path, default=find_gpl(), help="GPLv3 text shipped with FFmpeg")
     parser.add_argument("--identity", default="-", help="Developer ID signing identity. The default signs ad hoc.")
     opts = parser.parse_args()
+    common.check_versions()
     if sys.platform != "darwin":
         parser.error("Run this script on macOS.")
     for tool in ("uv", "npm", "xcrun"):

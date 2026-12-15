@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zipfile
 
-from windows.package_ai import archive
+from apps.windows.package_ai import archive
 
 
 class AiPackageTests(unittest.TestCase):

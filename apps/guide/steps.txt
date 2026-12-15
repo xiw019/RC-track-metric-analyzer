@@ -1,10 +1,3 @@
-RC TRACK STUDIO     /     Windows x64     /     0.3.6
-
-Start RCTrackStudio.exe on Windows 10 or 11 with the Microsoft Edge WebView2
-Evergreen Runtime and .NET Framework 4.8. The app includes its own analysis
-and video runtimes. It does not require an Anaconda environment, Node.js or
-a separate browser session. Keep the files together.
-
 1   Import a video. In Track, pause where you want to start. To try a short
     interval, choose 10 s, 30 s or 1 min. Press I and O to mark the first
     and last frames yourself. Choose Preview range to watch the interval
@@ -37,12 +30,7 @@ a separate browser session. Keep the files together.
     Studio uses color and position to separate touching cars.
     Run tracking again to apply these changes to an older recording.
 
-    Open Tracking settings to choose a device. With the CUDA pack installed,
-    Auto tests your NVIDIA GPU before using it for gap detection. Select CPU
-    to use the included ONNX model. The first GPU check and model load can
-    take 30 seconds or more. Bidirectional tracking checks missing frames using
-    video from both sides. Unconfirmed matches stay out of telemetry.
-
+@DEVICE@
 2   Studio searches for 50 cm tiles while you select cars. Choose Review
     grid and check that one square covers exactly one tile. Drag a mark to
     a seam crossing and release it to update the fit. Zoom in for precision.
@@ -92,25 +80,3 @@ a separate browser session. Keep the files together.
     that interval. Laps CSV includes all cars. Under Overlays, enable
     All car trails to compare their recent paths.
 
-Installed recordings and sessions are stored locally in
-%LOCALAPPDATA%\RC Track Studio\Library. In portable mode (portable.flag next
-to the executable), use the Library folder next to the executable.
-Close the app before copying or backing up these folders. Reinstalling the
-app does not erase your library.
-
-The Windows installer includes CPU RF-DETR. For NVIDIA GPU support, select
-Download NVIDIA GPU pack from GitHub in Setup. The download is 3.03 GB.
-Allow 10 GB free during setup. Version 0.3.6 uses the same GPU pack as
-version 0.3.0. For offline use, place both files beside
-the installer before opening it and leave their names unchanged.
-
-    RC-Track-Studio-0.3.0-AI.zip.001
-    RC-Track-Studio-0.3.0-AI.zip.002
-
-Setup combines the parts, checks the SHA-256 and unpacks the files.
-It also accepts the original single AI.zip archive. For a portable copy,
-extract the add-on next to RCTrackStudio.exe to create an ai folder and
-restart. Only RF-DETR inference is accelerated by CUDA.
-See app/models/rf-detr-small/NOTICE.txt for model credits.
-See LICENSE, WebView2-LICENSE.txt, WebView2-NOTICE.txt and python\THIRD-PARTY.txt
-for software credits and notices.

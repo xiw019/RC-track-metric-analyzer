@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "local_data/win-build"
 CONDA = Path(sys.prefix)
 if CONDA.parent.name == "envs":
@@ -18,7 +18,7 @@ MODEL = ROOT / "models/rf-detr-small/mini-z.onnx"
 def stage(runtime=RUNTIME, model=MODEL, build=BUILD):
     runtime, model, build = map(Path, (runtime, model, build))
     if not model.is_file():
-        raise FileNotFoundError(f"Run windows/export_onnx.py first. Missing {model}")
+        raise FileNotFoundError(f"Run apps/export_onnx.py first. Missing {model}")
     if not (runtime / "LICENSE").is_file():
         raise FileNotFoundError(f"Supply the installed x64 Python 3.11 onnxruntime folder with --runtime. Missing {runtime}")
     out = build / "ort/onnxruntime"

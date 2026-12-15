@@ -24,7 +24,7 @@ import tempfile
 import zipfile
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TARGET = ROOT / "local_data" / "win-build" / "python"
 PREFIX = Path(sys.prefix)
 BASE = PREFIX.parents[1] if PREFIX.parent.name.lower() == "envs" else PREFIX

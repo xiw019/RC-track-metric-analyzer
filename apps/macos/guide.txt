@@ -1,0 +1,19 @@
+RC TRACK STUDIO     /     macOS     /     @VERSION@
+
+Drag RC Track Studio to Applications, then open it. The app includes its own
+analysis and video runtimes. It needs no Python, Node.js or browser session.
+
+This build is not notarized by Apple. If macOS blocks a copy that came from
+another computer, try to open it once, then choose System Settings > Privacy &
+Security > Open Anyway. Only do this for a copy from someone you trust.
+
+@STEPS@
+Recordings and sessions stay on this Mac in
+~/Library/Application Support/RC Track Studio/Library
+Choose File > Show Library in Finder to open it. Quit the app before copying or
+backing up the folder. Deleting the app does not erase your library.
+The log is in ~/Library/Logs/RC Track Studio.
+
+For software credits, choose Show Package Contents on the app in Finder. See
+LICENSE and licenses in Contents/Resources, and the .dist-info folders in
+python/lib/python3.11/site-packages.
