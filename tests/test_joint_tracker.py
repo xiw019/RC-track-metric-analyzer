@@ -4,6 +4,7 @@ from unittest.mock import patch
 import numpy as np
 
 from src.core.joint_tracker import JointTracker, KalmanCV, MotionIMM, _assign, _describe
+from src.core.reid import IdentityGallery, describe
 
 
 class KalmanTests(unittest.TestCase):
@@ -78,6 +79,35 @@ class KalmanTests(unittest.TestCase):
         self.assertEqual(_assign(np.array([[np.inf, .98]]), .85), [])
 
 
+class IdentityTests(unittest.TestCase):
+    def test_paint_features_follow_the_car_through_a_turn(self):
+        body = np.full((14, 30, 3), (30, 220, 230), np.uint8)
+        body[4:10, 4:14] = (230, 100, 55)
+        mask = np.ones(body.shape[:2], bool)
+        reference = describe(body, mask)
+        for i in range(1, 4):
+            other = describe(np.rot90(body, i), np.rot90(mask, i))
+            self.assertGreater(reference @ other, .99)
+
+    def test_gallery_learns_clear_views_and_keeps_the_seed(self):
+        # Orthogonal components model different markings seen at each turn.
+        axes = np.eye(12)
+        gallery = IdentityGallery(axes[:2])
+        gallery.learn(0, axes[1], gallery.compare(axes[1]))
+        gallery.learn(0, axes[2], gallery.compare(axes[2]))
+        self.assertEqual(len(gallery.views[0]), 1)
+        for extra in axes[2:]:
+            view = .9 * axes[0] + np.sqrt(.19) * extra
+            before = gallery.compare(view)
+            self.assertTrue(before.distinct(0))
+            gallery.learn(0, view, before)
+            after = gallery.compare(view)
+            self.assertAlmostEqual(after.similarity[0], 1.)
+            self.assertGreater(after.margin[0], before.margin[0])
+        self.assertEqual([len(group) for group in gallery.views], [8, 1])
+        np.testing.assert_array_equal(gallery.views[0][0], axes[0])
+
+
 class JointTrackerTests(unittest.TestCase):
     def setUp(self):
         self.road = np.full((128, 256, 3), 45, np.uint8)
@@ -145,6 +175,43 @@ class JointTrackerTests(unittest.TestCase):
                 self.assertTrue(a.observed and b.observed)
                 self.assertAlmostEqual(a.point[0], 32+8*t, delta=4.)
                 self.assertAlmostEqual(b.point[0], 224-8*t, delta=4.)
+
+    def test_reid_beyond_motion_gate_needs_distinct_markings_and_motion(self):
+        road = np.full((200, 880, 3), 45, np.uint8)
+
+        def scene(x, y, identical=False):
+            frame = road.copy()
+            for index, (cx, cy) in enumerate(((x, 62), (y, 138))):
+                body = frame[cy-8:cy+8, cx-16:cx+16]
+                body[:] = self.blue
+                # Exactly equal colour counts, different paint layout.
+                if index == 0 or identical:
+                    body[:, :16] = self.yellow
+                else:
+                    body[:, 8:24] = self.yellow
+            return frame
+
+        for identical in (False, True):
+            with self.subTest(identical=identical):
+                tracker = JointTracker(scene(80, 800, identical),
+                                       [(64, 54, 32, 16), (784, 130, 32, 16)], road, 30)
+                for t in range(1, 19):
+                    tracker.update(road, t)
+                # Reappear in reverse order, outside both local search areas.
+                for t in (19, 20):
+                    rows = tracker.update(scene(488, 392, identical), t)
+                    self.assertFalse(any(s.observed for s in rows))
+                rows = tracker.update(scene(494, 386, identical), 21)
+                if identical:
+                    self.assertFalse(any(s.observed for s in rows))
+                    self.assertEqual(tracker.reid_stats["reidentified"], 0)
+                else:
+                    self.assertEqual([s.state for s in rows], ["reacquired"] * 2)
+                    self.assertAlmostEqual(rows[0].point[0], 494, delta=2.)
+                    self.assertAlmostEqual(rows[1].point[0], 386, delta=2.)
+                    self.assertEqual(tracker.reid_hits, {0, 1})
+                    self.assertEqual(tracker.reid_stats["reidentified"], 2)
+                self.assertEqual(tracker.reid_stats["views"], [1, 1])
 
     def test_exiting_cars_ignore_a_distant_moving_light(self):
         road = np.full((320, 640, 3), 42, np.uint8)

@@ -1,0 +1,79 @@
+.engine-panel {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.engine-panel .toggle {
+  gap: 8px;
+  min-height: 23px;
+}
+.engine-panel .toggle:has(input:disabled) {
+  cursor: default;
+  color: var(--muted);
+}
+.engine-panel .toggle input {
+  flex: none;
+}
+.ep-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.ep-card svg {
+  color: var(--muted);
+}
+.ep-card > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ep-card > small {
+  margin-left: auto;
+  white-space: nowrap;
+  font: 12px var(--mono);
+}
+.ep-hardware > p,
+.ep-appearance > p {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ep-hardware > p svg {
+  color: var(--accent);
+  vertical-align: -1px;
+  margin-right: 4px;
+}
+.ep-hardware .ep-warning {
+  color: var(--amber);
+}
+.engine-panel .ep-devices button {
+  gap: 5px;
+  padding: 5px 2px;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.55;
+}
+.engine-panel .ep-devices button:first-child {
+  flex-grow: 1.45;
+}
+.engine-panel .ep-devices button[aria-pressed="true"]:enabled {
+  color: var(--accent);
+}
+.engine-panel .ep-devices button:hover:enabled {
+  background-color: var(--hover);
+}
+.ep-devices span {
+  padding: 2px 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font: 10px/1 var(--mono);
+}
+.engine-panel .ep-refine {
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}

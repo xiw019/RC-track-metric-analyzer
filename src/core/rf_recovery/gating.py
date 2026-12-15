@@ -4,6 +4,8 @@ import cv2
 import numpy as np
 
 SIDE = 192
+# Discovery sees more distractors than recovery, which has a known track.
+MIN_DISCOVERY_SCORE = .90
 
 
 def forecast(history, frame_index):
@@ -43,8 +45,7 @@ def change(gray, backgrounds, box):
     return float(np.median(errors))
 
 
-def select(boxes, scores, prior, gray, backgrounds, threshold=.5):
-    """Return a plausible moving candidate or None. A miss stays a miss."""
+def _ranked(boxes, scores, prior, gray, backgrounds, threshold):
     cx, cy, steps = prior
     if not (1 <= steps <= 10):
         return None
@@ -56,5 +57,20 @@ def select(boxes, scores, prior, gray, backgrounds, threshold=.5):
     rank = scores - .25 * (dist / gate)**2
     for idx in eligible[np.argsort(-rank[eligible])]:
         if change(gray, backgrounds, boxes[idx]) >= 30:
-            return int(idx)
-    return None
+            yield int(idx)
+
+
+def select(boxes, scores, prior, gray, backgrounds, threshold=.5):
+    """Return the best candidate for one missing car, or None."""
+    return next(_ranked(boxes, scores, prior, gray, backgrounds, threshold), None)
+
+
+def predictions(boxes, scores, prior, gray, backgrounds, multiple):
+    """Discovery can see several cars in one crop. Recovery has a single prior."""
+    def hit(idx):
+        cx, cy, w, h = map(float, boxes[idx])
+        return dict(x=cx, y=cy, bbox=[cx-w/2, cy-h/2, w, h], score=float(scores[idx]))
+    if multiple:
+        return [hit(i) for i in _ranked(boxes, scores, prior, gray, backgrounds, MIN_DISCOVERY_SCORE)]
+    idx = select(boxes, scores, prior, gray, backgrounds)
+    return None if idx is None else hit(idx)

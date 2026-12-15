@@ -1,0 +1,139 @@
+.race-player .ar-marked .rp-rail div {
+  background: #788494;
+}
+.ar-marked .ar-window {
+  position: absolute;
+  height: 14px;
+  min-width: 2px;
+  border-inline: 2px solid var(--accent);
+  border-radius: 2px;
+  background: linear-gradient(transparent 5px, var(--accent) 5px 9px, transparent 9px) #c1fb5020;
+  pointer-events: none;
+}
+.analysis-range {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.ar-summary, .ar-controls, .ar-bound, .ar-presets {
+  display: flex;
+  align-items: center;
+}
+.ar-summary {
+  gap: 7px;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+.ar-summary > svg {
+  color: var(--accent);
+}
+.ar-summary strong {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13px;
+}
+.ar-summary span {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.race-player .analysis-range button {
+  width: auto;
+  height: 30px;
+  padding: 0 10px;
+  gap: 5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.race-player .ar-summary button:first-of-type {
+  margin-left: auto;
+}
+.race-player .ar-summary button {
+  height: 24px;
+  color: var(--muted);
+  padding-inline: 6px;
+}
+.race-player .ar-summary .ar-preview {
+  background: #c1fb5012;
+  color: var(--accent);
+}
+.ar-controls {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ar-bound, .ar-presets {
+  border-radius: 8px;
+  background: var(--raised);
+  border: 1px solid #343a42;
+}
+.ar-bound svg {
+  color: var(--accent);
+}
+.ar-bound input {
+  font: 12px var(--mono);
+  width: 12ch;
+  padding: 0 5px;
+  height: 30px;
+  background: #101317;
+  border-left: 1px solid #343a42;
+  border-radius: 0 7px 7px 0;
+  text-align: center;
+  user-select: text;
+}
+.ar-bound input:focus-visible {
+  outline-offset: -1px;
+}
+.ar-presets {
+  margin-left: auto;
+  gap: 1px;
+}
+.ar-presets button[aria-pressed=true] {
+  background: #c1fb5012;
+  box-shadow: inset 0 0 0 1px #c1fb5045;
+}
+.ar-error {
+  display: none;
+}
+.ar-bound input[aria-invalid=true],
+.analysis-range:has(input[aria-invalid=true]) .ar-error {
+  display: block;
+  color: var(--amber);
+}
+@container (max-width: 570px) {
+  .ar-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .ar-presets {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  .race-player .ar-presets button, .ar-bound input {
+    flex: 1 1 auto;
+  }
+  .ar-summary {
+    flex-wrap: wrap;
+    row-gap: 3px;
+  }
+}
+@container (max-width: 400px) {
+  .ar-summary > svg {
+    display: none;
+  }
+  .ar-summary span {
+    order: 1;
+    width: 100%;
+    margin: 0;
+  }
+  .ar-bound {
+    flex-direction: column;
+  }
+  .ar-bound input {
+    width: 100%;
+    border: 0;
+    border-radius: 0 0 7px 7px;
+  }
+}

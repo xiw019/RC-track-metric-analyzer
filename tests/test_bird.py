@@ -57,6 +57,7 @@ class BirdTests(unittest.TestCase):
             plane.render(result, 'v')
             rows = result['cars'][0]['samples']
             self.assertTrue(np.allclose(rows[10]['world'], [1,.5]))
+            np.testing.assert_allclose(plane.reference_pixels([rows[10]['world']]), [[150,90]], atol=1e-5)
             self.assertIsNone(rows[7]['bev'])
             self.assertIsNone(rows[8]['speed'])
             self.assertAlmostEqual(rows[6]['speed'],0)
@@ -83,3 +84,5 @@ class BirdTests(unittest.TestCase):
                 plane = TrackPlane(video,folder,cal,matrix_for(cal))
             self.assertTrue(np.allclose(np.subtract(plane.world(distorted[4],0),plane.world(distorted[0],0)),
                                         [.7,.3],atol=1.e-4))
+            world = [plane.world(point, 0) for point in distorted]
+            np.testing.assert_allclose(plane.reference_pixels(world), distorted, atol=.001)

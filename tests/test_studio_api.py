@@ -1,3 +1,8 @@
+import asyncio
+import csv
+import io
+import os
+import subprocess
 import tempfile
 import time
 import unittest
@@ -46,6 +51,79 @@ class StudioTests(unittest.TestCase):
         self.client.post('/api/logout')
         self.assertEqual(self.client.get('/api/videos').status_code,401)
 
+    def test_recording_folders_preserve_files_and_stay_private(self):
+        url = f'/api/videos/{self.id}/folder'
+        original, = self.client.get('/api/videos').json()
+        self.assertEqual(original['folder'], '')
+        folder = '香港 2023'
+        result = self.client.put(url, json={'name': f'  {folder}  '})
+        self.assertEqual(result.json(), {'id': self.id, 'folder': folder})
+        self.assertEqual(self.client.get('/api/videos').json(), [dict(original, folder=folder)])
+        source = self.root/'users'/'alice'/'videos'/original['name']
+        self.assertEqual(source.read_bytes(), self.payload)
+        self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code, 200)
+        self.login('bobby')
+        self.assertEqual(self.client.put(url, json={'name': 'Other'}).status_code, 404)
+        self.login('alice')
+        self.assertEqual(self.client.get('/api/videos').json()[0]['folder'], folder)
+        self.assertEqual(self.client.put(url, json={'name': ''}).status_code, 200)
+        self.assertEqual(self.client.get('/api/videos').json(), [original])
+        self.assertEqual(self.client.put(url, json={'name': 'Ungrouped'}).json()['folder'], '')
+
+    def test_folder_names_and_corrupt_index(self):
+        url = f'/api/videos/{self.id}/folder'
+        for invalid in ('../race', 'a\\b', 'a\nb', 'x' * 61, None):
+            self.assertEqual(self.client.put(url, json={'name': invalid}).status_code, 422)
+        path = self.root/'users'/'alice'/'folders.json'
+        path.write_text('{', encoding='utf8')
+        self.assertEqual(self.client.get('/api/videos').json()[0]['id'], self.id)
+        self.assertEqual(self.client.put(url, json={'name': 'Race'}).status_code, 409)
+        self.assertEqual(path.read_text(encoding='utf8'), '{')
+
+    def test_preview_range_skips_busy_encoder_but_refreshes_stale_file(self):
+        url = f'/api/videos/{self.id}/preview'
+        folder = self.root/'users'/'alice'/'studio'/self.id
+        folder.mkdir(parents=True, exist_ok=True)
+        preview = folder/'preview.mp4'
+        preview.write_bytes(b'ready preview')
+        with patch('src.web.api.make_preview') as encode, patch('src.web.api.video_metadata') as probe:
+            response = self.client.get(url, headers={'Range': 'bytes=0-4'})
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.content, b'ready')
+            encode.assert_not_called()
+            probe.assert_not_called()
+            os.utime(preview, (10, 10))
+            encode.side_effect = ValueError('encoding failed')
+            self.assertEqual(self.client.get(url).status_code, 422)
+            probe.assert_called_once()
+            encode.assert_called_once()
+
+    def test_shutdown_stops_encoder_and_preserves_previous_preview(self):
+        url = f'/api/videos/{self.id}/preview'
+        folder = self.root/'users'/'alice'/'studio'/self.id
+        folder.mkdir(parents=True, exist_ok=True)
+        preview = folder/'preview.mp4'
+        preview.write_bytes(b'previous')
+        os.utime(preview, (10, 10))
+        partial = folder/'preview.building.mp4'
+
+        def close_window(timeout):
+            partial.write_bytes(b'incomplete')
+            self.client.app.state.stop_previews.set()
+            raise subprocess.TimeoutExpired('ffmpeg', timeout)
+
+        with patch('src.web.preview.subprocess.Popen') as start:
+            process = start.return_value.__enter__.return_value
+            process.wait.side_effect = close_window
+            self.assertEqual(self.client.get(url).status_code, 422)
+            process.kill.assert_called_once()
+            start.return_value.__exit__.assert_called_once()
+            self.assertFalse(partial.exists())
+            self.assertEqual(preview.read_bytes(), b'previous')
+            # Pending requests must not start another encoder after shutdown.
+            self.assertEqual(self.client.get(url).status_code, 422)
+            start.assert_called_once()
+
     def test_invalid_inputs_and_cross_origin_are_rejected(self):
         self.assertEqual(self.client.post('/api/logout',headers={'Origin':'https://example.com'}).status_code,403)
         self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/99').status_code,422)
@@ -86,6 +164,85 @@ class StudioTests(unittest.TestCase):
         self.login('bobby')
         for route in ('inspect','detect'):
             self.assertEqual(self.client.post(url+'/calibration/'+route,json=body).status_code,404)
+
+    def test_automatic_tile_grid_is_a_draft_until_saved(self):
+        url = f'/api/videos/{self.id}'
+        corners = [(0,0),(6,0),(6,4),(0,4)]
+        tiles = [[20+20*i,10+20*j,i,j] for i,j in corners + [(i,j) for i in range(1,6) for j in range(1,4)]]
+        found = dict(points=[t[:2] for t in tiles[:4]], cols=6, rows=4, tile_points=tiles, found=len(tiles))
+        with patch('src.web.api.detect_grid',return_value=found) as detect:
+            result = self.client.post(url+'/calibration/auto?reference=4')
+            self.assertEqual(detect.call_count, 1)
+            self.assertFalse(detect.call_args.kwargs['dotted'])
+            retry = self.client.post(url+'/calibration/auto?reference=4&dotted=true')
+            self.assertTrue(detect.call_args.kwargs['dotted'])
+            self.assertEqual(retry.json(), result.json())
+        self.assertEqual(result.status_code,200,result.text)
+        self.assertEqual(detect.call_args.args[0].shape,(100,160,3))
+        draft = result.json()
+        self.assertEqual((draft['width'],draft['height'],draft['reference']),(3,2,4))
+        self.assertEqual(draft['tile_points'],tiles)
+        self.assertEqual(draft['fit']['used'],len(tiles))
+        preview = draft['inspection']
+        self.assertEqual(preview['reference'], 4)
+        self.assertEqual(preview['points'], tiles)
+        self.assertEqual(preview['fit'], draft['fit'])
+        self.assertTrue(preview['lines'])
+        self.assertEqual(len(preview['projected']), len(tiles))
+        # A failed fit must not prevent a search for a different seam pattern.
+        views = [np.zeros((100, 160, 3), np.uint8), np.ones((100, 160, 3), np.uint8)]
+        with patch('src.web.api.grid_views', return_value=iter(views)) as read, \
+                patch('src.web.api.detect_grid', side_effect=[None, found | dict(tile_points=tiles[:8]), found]) as detect:
+            retry = self.client.post(url+'/calibration/auto?reference=4')
+            self.assertEqual(retry.json(), draft)
+            read.assert_called_once()
+            self.assertEqual([call.kwargs['dotted'] for call in detect.call_args_list], [False, False, True])
+        with patch('src.web.api.detect_grid', return_value=None) as detect:
+            self.assertEqual(self.client.post(url+'/calibration/auto?dotted=false').status_code, 422)
+            self.assertTrue(detect.called)
+            self.assertFalse(any(call.kwargs['dotted'] for call in detect.call_args_list))
+        self.assertIsNone(self.client.get(url).json()['calibration'])
+        # The draft is a valid calibration when the user saves it.
+        body = {k: draft[k] for k in ('points','width','height','reference','tile_points')} | dict(use_grid=False)
+        self.assertEqual(self.client.put(url+'/calibration',json=body).status_code,200)
+        # The test clip has no floor. A grid that cannot be fitted is refused too.
+        self.assertEqual(self.client.post(url+'/calibration/auto').status_code,422)
+        with patch('src.web.api.detect_grid',return_value=found | dict(tile_points=tiles[:8])):
+            self.assertEqual(self.client.post(url+'/calibration/auto').status_code,422)
+        self.assertEqual(self.client.post(url+'/calibration/auto?reference=12').status_code,422)
+        self.login('bobby')
+        self.assertEqual(self.client.post(url+'/calibration/auto').status_code,404)
+
+    def test_leaving_automatic_calibration_stops_the_decoder(self):
+        # Simulate the browser dropping a live request through the real middleware.
+        url = f'/api/videos/{self.id}'
+        request = self.client.build_request('POST', url + '/calibration/auto')
+        scope = dict(type='http', method='POST', path=request.url.path, query_string=b'',
+                     headers=[(k.lower(), v) for k, v in request.headers.raw], scheme='http', http_version='1.1')
+        started = threading.Event()
+        stopped = threading.Event()
+        events = [{'type': 'http.request', 'body': b''}]
+
+        def views(*args, cancel):
+            started.set()
+            if cancel.wait(3):
+                stopped.set()
+            return []
+
+        async def receive():
+            if events:
+                return events.pop()
+            await asyncio.to_thread(started.wait, 3)
+            return {'type': 'http.disconnect'}
+
+        async def send(message):
+            pass
+
+        with patch('src.web.api.grid_views', side_effect=views):
+            asyncio.run(self.client.app(scope, receive, send))
+        self.assertTrue(started.is_set())
+        self.assertTrue(stopped.is_set())
+        self.assertIsNone(self.client.get(url).json()['calibration'])
 
     def test_final_frame_cannot_start_tracking(self):
         body={'frame':11,'cars':[{'id':1,'name':'Car','bbox':[40,40,20,15]}]}
@@ -136,25 +293,147 @@ class StudioTests(unittest.TestCase):
         self.assertIsNone(self.client.put(url+"/calibration",json=cal).json()["drive_mask"])
         self.assertFalse(self.client.get(url).json()["tracked"])
 
+    def wait_for_result(self, reply):
+        self.assertEqual(reply.status_code, 200, reply.text[:160])
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            job = self.client.get('/api/jobs/' + reply.json()['id']).json()
+            if job['status'] not in ('queued', 'running'):
+                break
+            time.sleep(.025)
+        self.assertEqual(job['status'], 'done', job)
+        return self.client.get(f'/api/videos/{self.id}/results').json()
+
+    def test_analysis_range_is_inclusive_and_keeps_source_times(self):
+        from src.web.api import read_frames
+        url = f'/api/videos/{self.id}'
+        car = dict(id=1, name="A", bbox=[26,40,20,15])
+        body = dict(frame=3, end_frame=8, cars=[car])
+        for end in (-1, 0, 2, 3, 12, 4.5, True):
+            response = self.client.post(url+'/track', json=body | dict(end_frame=end))
+            self.assertEqual(response.status_code, 422, end)
+        cal = dict(points=[[0,0],[100,0],[100,80],[0,80]], width=1, height=.8,
+                   reference=0, finish=[[10,30],[10,70]], finish_reference=10)
+        self.assertEqual(self.client.put(url+'/calibration', json=cal).status_code, 200)
+        with patch('src.web.api.read_frames', wraps=read_frames) as read:
+            result = self.wait_for_result(self.client.post(url+'/track', json=body))
+        self.assertEqual([list(map(int, c.args[1])) for c in read.call_args_list], [list(range(3,9))])
+        self.assertEqual((result['start_frame'], result['end_frame']), (3,8))
+        self.assertEqual(result['video']['frames'], 12)
+        self.assertEqual(result['bird']['total'], 6)
+        self.assertEqual(len(result['bird']['finish']), 2)
+        self.assertEqual([s['frame'] for s in result['cars'][0]['samples']], list(range(3,9)))
+        table = self.client.get(url+'/export/csv')
+        rows = list(csv.DictReader(io.StringIO(table.text)))
+        self.assertEqual([int(row['frame']) for row in rows], list(range(3,9)))
+        self.assertEqual([float(row['time_s']) for row in rows], [i/20 for i in range(3,9)])
+        self.assertEqual(self.client.get(url+'/export/json').json()['end_frame'], 8)
+        self.assertEqual(self.client.get(url+'/frames/11').status_code, 200)
+
+    def test_resume_preserves_range_and_new_run_drops_prefix(self):
+        url = f'/api/videos/{self.id}/track'
+        def run(first, **settings):
+            car = dict(id=1, name='A', bbox=[20+2*first,40,20,15])
+            return self.client.post(url, json=dict(frame=first, cars=[car], **settings))
+        self.wait_for_result(run(2, end_frame=9))
+        for first, last in [(2,9), (9,9), (10,11), (5,11)]:
+            self.assertEqual(run(first,end_frame=last,keep_prefix=True).status_code, 422)
+        corrected = self.wait_for_result(run(5, keep_prefix=True))
+        self.assertEqual((corrected['start_frame'], corrected['end_frame']), (2,9))
+        self.assertEqual(corrected['corrected_frame'], 5)
+        self.assertEqual([r['frame'] for r in corrected['cars'][0]['samples']], list(range(2,10)))
+        fresh = self.wait_for_result(run(7, end_frame=8))
+        self.assertEqual([r['frame'] for r in fresh['cars'][0]['samples']], [7,8])
+        self.assertNotIn('corrected_frame', fresh)
+
+    def test_detection_background_stays_in_selected_range(self):
+        from src.web.api import read_frame
+        url = f'/api/videos/{self.id}/find?start_frame=4&end_frame=7&frame='
+        with patch('src.web.api.available', return_value=True), patch('src.web.api.find_cars', return_value={}), \
+                patch('src.web.api.read_frame', wraps=read_frame) as read:
+            for frame in (3, 7, 10):
+                self.assertEqual(self.client.post(url+str(frame)).status_code, 422)
+            self.assertEqual(self.client.post(url+'4').status_code, 200)
+            self.assertEqual([call.args[1] for call in read.call_args_list], [4,5,7])
+
     def test_joint_engine_and_cpu_rescan(self):
         url = f'/api/videos/{self.id}'
-        def wait(reply):
-            self.assertEqual(reply.status_code,200,reply.text[:160])
-            deadline=time.monotonic()+15
-            while time.monotonic()<deadline:
-                job=self.client.get('/api/jobs/'+reply.json()['id']).json()
-                if job['status'] not in ('queued','running'): break
-                time.sleep(.05)
-            self.assertEqual(job['status'],'done',job)
-            return self.client.get(url+'/results').json()
+        wait = self.wait_for_result
         cars=[dict(id=1,name="A",bbox=[20,40,20,15]),dict(id=2,name="B",bbox=[102,55,18,14])]
+        duplicates = [cars[0], dict(cars[1], bbox=[21,41,18,13])]
+        self.assertEqual(self.client.post(url+'/track',json=dict(frame=0,cars=duplicates)).status_code,422)
         data=wait(self.client.post(url+'/track',json=dict(frame=0,cars=cars,rf_detr=False)))
         self.assertEqual(data['engine'],'joint')
         self.assertEqual([len(c["samples"]) for c in data['cars']],[12,12])
         self.assertIn('low',data['association'])
+        reid = data['association']['reid']
+        self.assertEqual(reid['model'], 'kernel_ridge')
+        self.assertEqual(len(reid['views']), 2)
+        self.assertTrue(all(1 <= count <= 8 for count in reid['views']))
+        self.assertEqual(reid['reidentified'], sum(s.get('reidentified', False)
+                                                  for car in data['cars'] for s in car['samples']))
         data=wait(self.client.post(url+'/recover',json=dict(device="cpu",rf_detr=False,bidirectional=True)))
         self.assertIn('bidirectional',data)
+        data=wait(self.client.post(url+'/track',json=dict(frame=4,end_frame=8,cars=cars)))
+        self.assertEqual(data['engine'], 'joint')
+        rescanned=wait(self.client.post(url+'/recover',json=dict(rf_detr=False,bidirectional=True)))
+        for car in rescanned['cars']:
+            self.assertEqual([s['frame'] for s in car['samples']],list(range(4,9)))
         self.assertEqual(self.client.post(url+'/recover',json=dict(rf_detr=False,bidirectional=False)).status_code,422)
+
+    def test_traffic_uses_neighbors_without_exporting_extra_cars(self):
+        source = self.root/'grid.avi'
+        writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*'MJPG'), 30, (400, 200))
+        for n in range(32):
+            image = np.full((200,400,3), 42, np.uint8)
+            for x, y in [(60, 70), (100, 100), (140, 130)]:
+                x += n*5
+                image[y:y+12, x:x+20] = 220
+            writer.write(image)
+        writer.release()
+        response = self.client.post('/api/videos', files={'file':('grid.avi',source.read_bytes(),'video/x-msvideo')})
+        self.assertEqual(response.status_code, 200)
+        self.id = response.json()['id']
+        url = f'/api/videos/{self.id}/track'
+        cars = [dict(id=4, name='White', bbox=[70,70,20,12]), dict(id=2, name='Silver', bbox=[110,100,20,12])]
+        for count in (1, 2):
+            request = dict(frame=2, end_frame=30, cars=cars[:count], rf_detr=False, bidirectional=False)
+            result = self.wait_for_result(self.client.post(url, json=request))
+            self.assertEqual(result['engine'], 'traffic')
+            self.assertEqual('reid' in result['association'], count > 1)
+            self.assertEqual(result['association'].get('appearance_status'), 'short' if count > 1 else None)
+            self.assertEqual([c['id'] for c in result['cars']], [4, 2][:count])
+            self.assertEqual(result['cars'][0]['samples'][-1]['frame'], 30)
+            self.assertAlmostEqual(result['cars'][0]['samples'][-1]['x'], 220, delta=2)
+        request['learn_appearance'] = False
+        result = self.wait_for_result(self.client.post(url, json=request))
+        self.assertEqual(result['association']['appearance_status'], 'off')
+        self.assertNotIn('appearance_returns', result['association'])
+
+    def test_names_persist_without_retracking_or_reordering_cars(self):
+        url = f'/api/videos/{self.id}'
+        cars = [dict(id=4, name='  赤兔  ', bbox=[20,40,20,15]),
+                dict(id=2, name='White', bbox=[102,55,18,14])]
+        rename = url + '/cars/4'
+        self.assertEqual(self.client.patch(rename, json=dict(name='Red')).status_code, 404)
+        before = self.wait_for_result(self.client.post(url+'/track', json=dict(frame=0,end_frame=7,cars=cars)))
+        self.assertEqual(before['cars'][0]['name'], '赤兔')
+        for invalid in ('', '   ', 'x'*41, 'a\nb'):
+            self.assertEqual(self.client.patch(rename, json=dict(name=invalid)).status_code, 422)
+        self.assertEqual(self.client.patch(url+'/cars/3', json=dict(name='Red')).status_code, 404)
+        name = '红色 86, Team A'
+        response = self.client.patch(rename, json=dict(name=' '+name+' '))
+        self.assertEqual(response.json(), dict(id=4, name=name))
+        before['cars'][0]['name'] = name
+        self.assertEqual(self.client.get(url+'/results').json(), before)
+        self.assertEqual(self.client.get(url+'/export/json').json(), before)
+        rows = list(csv.DictReader(io.StringIO(self.client.get(url+'/export/csv').text)))
+        self.assertEqual([r['car_name'] for r in rows], [name]*8 + ['White']*8)
+        self.assertEqual(self.client.patch(rename, json=dict(name='=1+2')).status_code, 200)
+        row = next(csv.DictReader(io.StringIO(self.client.get(url+'/export/csv').text)))
+        self.assertEqual(row['car_name'], "'=1+2")
+        self.login('bobby')
+        self.assertEqual(self.client.patch(rename, json=dict(name='Other')).status_code, 404)
 
     def test_real_tracking_from_nonzero_frame_and_download(self):
         cal={'points':[[0,0],[100,0],[100,80],[0,80]],'width':1,'height':.8}
@@ -223,6 +502,8 @@ class StudioTests(unittest.TestCase):
             jid = response.json()['id']
             try:
                 self.assertTrue(started.wait(5))
+                self.assertEqual(self.client.patch(f'/api/videos/{self.id}/cars/1',
+                                                   json=dict(name='Busy')).status_code,409)
                 self.assertEqual(self.client.post('/api/jobs/'+jid+'/cancel').status_code,200)
             finally:
                 release.set()
@@ -235,6 +516,19 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(self.client.get(f'/api/videos/{self.id}/results').status_code,404)
 
 class MeasurementTests(unittest.TestCase):
+    def test_projection_and_retry_keep_raw_recovery_coordinates(self):
+        cal = Calibration(points=[(0,0),(100,0),(100,100),(0,100)], width=1, height=1)
+        sample = dict(frame=2, x=10, y=30, observed=True, recovery=dict(x=11, y=31))
+        raw = dict(video=dict(fps=30), cars=[dict(id=1, samples=[sample])])
+        projected = analyse(raw, cal)['cars'][0]['samples'][0]
+        retry = analyse(raw, None)['cars'][0]['samples'][0]
+        self.assertIsNone(retry['recovery']['world'])
+        delta = np.subtract(projected['recovery']['world'], projected['world'])
+        np.testing.assert_allclose(delta, [.01, .01])
+        self.assertNotIn('world', sample['recovery'])
+        self.assertNotIn('accel', sample)
+        self.assertNotIn('stats', raw['cars'][0])
+
     def test_speed_units_and_occlusion_gaps(self):
         cal=Calibration(points=[(0,0),(100,0),(100,100),(0,100)],width=1,height=1)
         result={'video':{'fps':10},'cars':[{'id':1,'samples':[dict(frame=i,x=i*10,y=30,observed=i!=2) for i in range(5)]}]}

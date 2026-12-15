@@ -230,8 +230,10 @@ def refine(video_path: Path, result: dict, cancel: Event,
             progress(0, "Checking gaps in both directions")
             # Decode once for all cars. Store only cropped patches for the
             # currently open intervals instead of retaining full video frames.
-            last = max(ends, default=-1)
-            for frame in range(last+1):
+            first, last = min(starts, default=0), max(ends, default=-1)
+            if first and not cap.set(cv2.CAP_PROP_POS_FRAMES, first):
+                raise ValueError("Cannot seek to the first gap for bidirectional tracking.")
+            for frame in range(first, last+1):
                 if cancel.is_set():
                     return result
                 if not cap.grab():
@@ -252,7 +254,7 @@ def refine(video_path: Path, result: dict, cancel: Event,
                         row, point, _, _ = candidate
                         if allowed is None or allowed(tuple(point), row["frame"]):
                             candidates[row["frame"]].append(candidate)
-                    progress(frame/last, "Checking gaps in both directions")
+                    progress((frame-first)/(last-first), "Checking gaps in both directions")
         finally:
             cap.release()
 

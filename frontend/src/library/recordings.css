@@ -1,0 +1,95 @@
+.recordings .menu {
+  width: 390px;
+  overscroll-behavior: contain;
+}
+.recording-search,
+.recordings summary,
+.recording-row,
+.recording-folder h2,
+.folder-options {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recording-search {
+  margin: 0 6px 10px;
+  padding: 7px 10px;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.recording-search:focus-within {
+  border-color: var(--accent);
+}
+.recording-search input {
+  flex: 1;
+  color: var(--text);
+  user-select: text;
+  outline: none;
+  font-size: 13px;
+}
+.recordings summary {
+  cursor: pointer;
+  padding: 7px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  border-top: 1px solid var(--line);
+}
+.recordings summary:hover {
+  color: var(--text);
+}
+.recordings details[open] summary svg:first-child {
+  transform: rotate(90deg);
+}
+.recordings summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recording-row button .recording-draft {
+  color: var(--accent);
+  font-weight: 600;
+}
+.recording-row {
+  gap: 2px;
+}
+.recording-row button:first-child {
+  min-width: 0;
+  padding-left: 20px;
+}
+.recording-row .organize {
+  width: 36px;
+  flex: none;
+  padding: 10px;
+  color: var(--muted);
+}
+.recording-row .organize:hover {
+  color: var(--accent);
+}
+.recording-folder p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.folder-options {
+  flex-wrap: wrap;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.folder-options button {
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: var(--hover);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.folder-options button[aria-pressed="true"] {
+  color: var(--accent);
+  background: #c1fb5017;
+}
+.folder-options button:hover {
+  color: var(--accent);
+}

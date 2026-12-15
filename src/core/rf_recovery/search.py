@@ -4,14 +4,27 @@ import math
 import cv2
 import numpy as np
 
-from .gating import SIDE
+from .gating import MIN_DISCOVERY_SCORE, SIDE
 
 LONG_EDGE = 1280
 MAX_CROPS = 72
 MAX_CARS = 6
-# Whole-frame scans have far more distractors than short-gap recovery.
-# Require stronger evidence when there is no earlier car track.
-MIN_SCORE = .90
+
+
+def reference_frames(frame, start, last, fps):
+    """Sample within the selected interval, including time for a standing start."""
+    # The motion vote needs a majority of views without the parked car.
+    # Use at most five references, the same budget as search().
+    radius = max(1, round(5*fps))
+    lo, hi = max(start, frame-radius), min(last, frame+radius)
+    if hi-lo >= 2*fps:
+        indices = set(map(int, np.linspace(lo, hi, 5)))
+    else:
+        indices = {min(max(frame+round(t*fps), start), last) for t in (.4, -.4, 1, -1)}
+    indices.discard(frame)
+    if len(indices) < 2:
+        indices.update({start, (start+last)//2, last} - {frame})
+    return sorted(indices)
 
 
 def _motion(gray, backgrounds):
@@ -27,9 +40,7 @@ def _motion(gray, backgrounds):
 
 def _centers(mask):
     h, w = mask.shape
-    # Search foreground components as well as overlapping crops. A detector
-    # call returns at most one candidate, so a pair of nearby cars benefits
-    # from more than one view. Reserve budget for full-image coverage.
+    # Cover foreground components as well as an overlapping grid.
     count, _, stats, xy = cv2.connectedComponentsWithStats(
         cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)))
     objects = [i for i in range(1, count)
@@ -68,7 +79,7 @@ def _duplicate(a, b):
             math.hypot(a["x"]-b["x"], a["y"]-b["y"]) < .35 * max(w, h, s, t))
 
 
-def search(frame_bgr, backgrounds_gray: list, detector) -> list[dict]:
+def search(frame_bgr, backgrounds_gray: list, detector, *, allowed=None) -> list[dict]:
     """Return ranked suggestions in original coordinates, possibly none."""
     if not backgrounds_gray:
         return []
@@ -89,9 +100,17 @@ def search(frame_bgr, backgrounds_gray: list, detector) -> list[dict]:
     backgrounds = [reduce(bg) for bg in backgrounds_gray[:5]]
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     candidates = []
-    for x, y in _centers(_motion(gray, backgrounds)):
-        hit = detector(frame, (x, y, 9), gray, backgrounds)
-        if hit is None or not MIN_SCORE <= hit["score"] <= 1:
+
+    def proposals():
+        for x, y in _centers(_motion(gray, backgrounds)):
+            found = detector(frame, (x, y, 9), gray, backgrounds)
+            if isinstance(found, list):
+                yield from found
+            elif found:
+                yield found
+
+    for hit in proposals():
+        if hit is None or not MIN_DISCOVERY_SCORE <= hit["score"] <= 1:
             continue
         cx, cy = float(hit["x"]), float(hit["y"])
         bw, bh = map(float, hit["bbox"][2:])
@@ -107,6 +126,9 @@ def search(frame_bgr, backgrounds_gray: list, detector) -> list[dict]:
                                bbox=[x0, y0, x1-x0, y1-y0]))
     result = []
     for candidate in sorted(candidates, key=lambda hit: -hit["score"]):
+        # Reject spectators before they can displace a valid car from the top six.
+        if allowed is not None and not allowed((candidate["x"], candidate["y"])):
+            continue
         if not any(_duplicate(candidate, previous) for previous in result):
             result.append(candidate)
             if len(result) == MAX_CARS:

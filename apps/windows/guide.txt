@@ -1,0 +1,30 @@
+RC TRACK STUDIO     /     Windows x64     /     @VERSION@
+
+Start RCTrackStudio.exe on Windows 10 or 11 with the Microsoft Edge WebView2
+Evergreen Runtime and .NET Framework 4.8. The app includes its own analysis
+and video runtimes. It does not require an Anaconda environment, Node.js or
+a separate browser session. Keep the files together.
+
+@STEPS@
+Installed recordings and sessions are stored locally in
+%LOCALAPPDATA%\RC Track Studio\Library. In portable mode (portable.flag next
+to the executable), use the Library folder next to the executable.
+Close the app before copying or backing up these folders. Reinstalling the
+app does not erase your library.
+
+The Windows installer includes CPU RF-DETR. For NVIDIA GPU support, select
+Download NVIDIA GPU pack from GitHub in Setup. The download is 3.03 GB.
+Allow 10 GB free during setup. Version @VERSION@ uses the same GPU pack as
+version 0.3.0. For offline use, place both files beside
+the installer before opening it and leave their names unchanged.
+
+    RC-Track-Studio-0.3.0-AI.zip.001
+    RC-Track-Studio-0.3.0-AI.zip.002
+
+Setup combines the parts, checks the SHA-256 and unpacks the files.
+It also accepts the original single AI.zip archive. For a portable copy,
+extract the add-on next to RCTrackStudio.exe to create an ai folder and
+restart. Only RF-DETR inference is accelerated by CUDA.
+See app/models/rf-detr-small/NOTICE.txt for model credits.
+See LICENSE, WebView2-LICENSE.txt, WebView2-NOTICE.txt and python\THIRD-PARTY.txt
+for software credits and notices.

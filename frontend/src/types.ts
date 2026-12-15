@@ -1,5 +1,6 @@
 export type Point = [number, number];
 export type BirdProjection = {
+  planeKey: string;
   fit?: TileFitStats | null;
   gridOrigin: Point;
   maskOrigin?: Point;
@@ -52,6 +53,7 @@ export type Cal = {
   finish: Point[];
 };
 export type Video = {
+  timing?: Pick<Cal, "finish" | "finish_reference"> | null;
   grid?: Point | null;
   lens?: { rms: number; views: number; K: number[][]; D: number[] } | null;
   id: string;
@@ -79,6 +81,7 @@ export type Sample = {
   bbox: number[];
   state: string;
   observed: boolean;
+  reidentified?: boolean;
   recovery?: {
     x: number;
     y: number;
@@ -116,6 +119,7 @@ export type ResultCar = Car & {
   };
 };
 export type Result = {
+  timing?: Pick<Cal, "finish" | "finish_reference"> | null;
   bird?: BirdProjection;
   bird_error?: string;
   engine?: string;
@@ -123,9 +127,16 @@ export type Result = {
   recovery?: { model: string; attempted: number; accepted: number; confirmed?: number; device?: "cuda" | "cpu" | null; fallback?: boolean };
   bidirectional?: { accepted: number; attempted: number };
   limits_applied?: boolean;
-  association?: { high: number; low: number };
+  association?: {
+    high: number;
+    low: number;
+    reid?: { model: string; views: number[]; reidentified: number };
+    appearance_status?: "active" | "short" | "fallback" | "unavailable" | "off";
+    appearance_returns?: number;
+  };
   cars: ResultCar[];
   start_frame: number;
+  end_frame?: number;
   calibration: Cal | null;
 };
 export type Job = {
@@ -135,4 +146,4 @@ export type Job = {
   progress: number;
   message: string;
 };
-export type Library = { id: string; name: string; size: number }[];
+export type Library = { id: string; name: string; size: number; folder?: string }[];

@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from .track_alignment import align_frames
-from .tile_fit import fit_tiles
+from .tile_fit import camera_pixels, fit_tiles
 
 THRESHOLD = 1.5  # m/s², dead band for jitter
 GRAVITY = 9.80665  # m/s²
@@ -43,8 +43,12 @@ def atomic_bytes(path, data):
         tmp.unlink(missing_ok=True)
 
 
-def motion(path, folder, reference, anchors):
-    tag = _key([CACHE_VERSION, file_key(path), reference, anchors])
+def motion(path, folder, reference, anchors, frame_range, finish_frame):
+    # Only an extra frame outside the registered interval changes the alignment.
+    if finish_frame is not None and (finish_frame == reference or frame_range is None
+                                     or frame_range[0] <= finish_frame <= frame_range[1]):
+        finish_frame = None
+    tag = _key([CACHE_VERSION, file_key(path), reference, anchors, frame_range, finish_frame])
     cache = folder / 'alignment.npz'
     if cache.exists():
         try:
@@ -53,7 +57,7 @@ def motion(path, folder, reference, anchors):
                     return f['matrices'], f['ok']
         except (OSError, KeyError, ValueError):
             pass
-    matrices, ok = align_frames(path, reference, anchors)
+    matrices, ok = align_frames(path, reference, anchors, frame_range=frame_range, finish_frame=finish_frame)
     with tempfile.NamedTemporaryFile(dir=folder, delete=False) as handle:
         tmp = Path(handle.name)
         np.savez_compressed(handle, key=tag, matrices=matrices, ok=ok)
@@ -76,17 +80,14 @@ def _rectify(points, lens):
     return cv2.undistortPoints(pts[:, None, :], k, d, P=k).reshape(-1, 2)
 
 
-class TrackPlane:
+class FloorProjection:
+    """Reference image geometry, independent of the replay crop and camera motion."""
     def __init__(self, video, folder, cal, manual_matrix):
         self.video, self.folder = video, folder
         self.lens = read_optional(folder / 'lens.json')
         grid = read_optional(folder / 'floor.json') if cal.use_grid else None
         self.grid = grid if grid and grid['file'] == file_key(video) else None
         self.reference = 0 if self.grid else cal.reference
-        self.transforms, self.ok = motion(video, folder, self.reference, cal.points)
-        self.fixed = len(self.ok) > 1 and int(self.ok.sum()) == 1
-        # In a textureless, fixed-camera clip only the original calibration is available.
-        # Never replace isolated registration failures with identity transforms.
         self.fit = None
         marks = self.grid.get('intersections') if self.grid else cal.tile_points
         if self.grid:
@@ -120,6 +121,33 @@ class TrackPlane:
         if abs(z) < 1.e-9:
             raise ValueError('The projection is too close to the horizon. Recalibrate the track.')
         self.matrix /= z
+        self.plane_key = _key([file_key(video), self.reference, self.matrix.tolist(), self.lens])
+
+    def reference_pixels(self, positions):
+        if not positions:
+            return []
+        inverse = np.linalg.inv(self.matrix)
+        if any(_project(inverse, p) is None for p in positions):
+            raise ValueError('Choose endpoints on the visible track.')
+        pixels = camera_pixels(positions, inverse, self.lens)
+        # Outside the usable lens area, distortion can fold back onto the image.
+        for requested, point in zip(positions, _rectify(pixels, self.lens)):
+            floor = _project(self.matrix, point)
+            if floor is None or math.dist(floor, requested) > .01:
+                raise ValueError('Choose endpoints inside the visible track or use the camera view.')
+        return pixels.tolist()
+
+
+class TrackPlane(FloorProjection):
+    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None):
+        super().__init__(video, folder, cal, manual_matrix)
+        self.transforms, self.ok = motion(video, folder, self.reference, cal.points, frame_range,
+                                          cal.finish_reference if cal.finish else None)
+        self.first, self.last = frame_range or (0, len(self.ok)-1)
+        self.in_range = self.ok[self.first:self.last+1]
+        # In a textureless, fixed-camera clip only the original calibration is available.
+        # Never replace isolated registration failures with identity transforms.
+        self.fixed = len(self.ok) > 1 and int(self.ok.sum()) == 1
         self.finish = [self.world(p, cal.finish_reference) for p in cal.finish]
         if any(p is None for p in self.finish):
             self.finish = []
@@ -160,7 +188,9 @@ class TrackPlane:
     def _background(self, start, ppm, dims):
         # Robust middle of three widely separated, registered real frames.
         # A moving car should not appear twice under the live position marker.
-        available = np.flatnonzero(self.ok)
+        available = np.flatnonzero(self.in_range) + self.first
+        if not len(available):
+            available = [self.reference]
         frames = sorted({self.reference, *(int(available[int(f * (len(available)-1))]) for f in (.38, .81))})
         cap = cv2.VideoCapture(str(self.video))
         stack = []
@@ -219,10 +249,11 @@ class TrackPlane:
                     pass
         source = 'Floor tile grid' if self.grid or self.fit else 'Manual four-point calibration'
         output['bird'] = dict(image=f'/api/videos/{video_id}/bird/{key}.jpg', width=w, height=h,
+                              planeKey=self.plane_key,
                               gridOrigin=px([0., 0.] if self.grid or self.fit else self.corners[0]),
                               fit=self.fit,
                               ppm=ppm, finish=[px(p) for p in self.finish], reference=self.reference,
-                              aligned=int(self.ok.sum()), total=len(self.ok), source=source, fixed=self.fixed,
+                              aligned=int(self.in_range.sum()), total=len(self.in_range), source=source, fixed=self.fixed,
                               rectified=bool(self.lens), threshold=THRESHOLD)
 
 

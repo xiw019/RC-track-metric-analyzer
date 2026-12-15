@@ -1,21 +1,20 @@
-import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
-  Film,
   Upload,
   Download,
   Focus,
   Ruler,
   Flag,
   Plus,
+  Pencil,
   Trash2,
   LogOut,
   RotateCcw,
   Pentagon,
   ScanSearch,
   Zap,
-  ChevronDown,
   Check,
   LoaderCircle,
   X,
@@ -30,12 +29,14 @@ import {
   CheckCircle2,
   ChevronRight,
   AlertCircle,
-  FileVideo,
   BoxSelect,
   Map as TrackMap,
   ArrowRight,
 } from "lucide-react";
 import { api } from "./api";
+import Popup from "./Popup";
+import Recordings from "./library/Recordings";
+import { captureDraft, restoreDraft, savedBoxes, type Draft } from "./library/drafts";
 import type {
   Video,
   Cal,
@@ -46,37 +47,37 @@ import type {
   Library,
   GridInspection,
 } from "./types";
-import RacePlayer, { type Mode } from "./RacePlayer";
-import RaceCharts from "./RaceCharts";
-import BirdView from "./BirdView";
-import LensPanel from "./LensPanel";
-import EnginePanel, { type DeviceInfo, type EngineOptions } from "./EnginePanel";
-import DriveMask from "./DriveMask";
+import { carColor } from "./replay/paths";
+import RacePlayer, { type Mode } from "./replay/RacePlayer";
+import { stamp } from "./analysis/AnalysisRange";
+import SuggestionPicker from "./analysis/SuggestionPicker";
+import { sameCenter, selectionTarget, type Suggestion } from "./analysis/selection";
+import RaceCharts from "./replay/RaceCharts";
+import BirdView from "./replay/BirdView";
+import LensPanel from "./calibration/LensPanel";
+import EnginePanel, { type DeviceInfo } from "./analysis/EnginePanel";
+import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
+import DriveMask from "./calibration/DriveMask";
+import OverheadFinish from "./calibration/OverheadFinish";
+import { floorLine } from "./calibration/finishLine";
 import type { BirdProjection } from "./types";
-import TileFit from "./TileFit";
-import GridInspector from "./GridInspector";
-import MonitorPanel from "./MonitorPanel";
-import LapTiming from "./LapTiming";
+import TileFit from "./calibration/TileFit";
+import AutoTiles, { GridShortcut } from "./calibration/AutoTiles";
+import { useTrackGrid } from "./calibration/useTrackGrid";
+import GridInspector from "./calibration/GridInspector";
+import MonitorPanel from "./replay/MonitorPanel";
+import CarNameDialog from "./analysis/CarNameDialog";
+import LapTiming from "./replay/LapTiming";
+import CarRecords from "./replay/CarRecords";
 import type { Lap } from "./types";
 import "./pit.css";
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
-type Suggestion = { bbox: Car["bbox"]; score: number; x: number; y: number };
 type SearchResult = { candidates: Suggestion[]; device: "cpu" | "cuda"; fallback: boolean };
-type Session = { video: Video; result: Result | null; job?: Job };
+type Session = { video: Video; result: Result | null; job?: Job; draft?: ReturnType<typeof restoreDraft> };
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
-const palette = [
-  "var(--accent)",
-  "var(--cyan)",
-  "#c4a4ff",
-  "#ffb35b",
-  "#fa8aa4",
-  "#88a6ff",
-];
-const cleanName = (name: string) => name.replace(/^[a-f0-9]{8}_/, "");
-const mb = (size: number) => (size / 1048576).toFixed(1) + " MB";
-const savedBoxes = (result: Result) =>
-  result.cars.map(({ id, name, bbox }) => ({ id, name, bbox }));
+const recordingCal = (video: Video): Cal =>
+  video.calibration ?? { ...emptyCal, ...video.timing };
 
 // Open on a real observation, never a prediction. Prefer the first stable
 // stretch and fall back to the longest one if the clip is very short.
@@ -123,19 +124,19 @@ const logo = (
 const helpSteps = [
   [
     "Import a recording",
-    "Drop a video into the workspace or select Import video. A fixed camera works best. Each recording keeps its own calibration and results.",
+    "Drop a video into the workspace or select Import video. Open the recording menu to search by name or group races into folders. Draft marks unfinished setups you can resume until you close the app or reload the page.",
   ],
   [
-    "Select a car and start frame",
-    "Pause on a clear frame. Click the center of the car or draw a box around it. Use Add car to track up to six cars from the same frame.",
+    "Choose the analysis range and cars",
+    "Pick 10 s, 30 s or 1 min at the playhead. For precise cuts, press I and O or type times or frame numbers. Preview range plays just the selected frames. Full video resets the range.",
   ],
   [
     "Find cars and restore gaps",
-    "Pause on a clear frame and choose Find cars. Click a dashed suggestion to use it, or draw a box. Auto uses a tested NVIDIA GPU for RF-DETR if available. Bidirectional tracking checks the video on both sides of a gap. Only confirmed matches contribute to telemetry.",
+    "Choose Find cars and click up to six thumbnails or dashed boxes. Click a selected car to focus it. To draw another box manually, choose Add car first. Tracking settings lets you choose a device and review gaps from both directions.",
   ],
   [
     "Calibrate the track",
-    "Mark a large rectangle clockwise from the top left. Enter the number of 50 cm tiles across and down. Choose Refine with 50 cm tiles, then Auto-detect seams. Review the marks before applying. Click the points badge in Replay to inspect the fit.",
+    "Studio looks for the track grid while you choose cars. Select Review grid and check that each square matches a 50 cm tile. Drag a mark to a seam crossing and release it to update the fit before saving. If the seams are unclear, mark a rectangle clockwise from the top left and enter the dimensions.",
   ],
   [
     "Compare both views",
@@ -143,11 +144,11 @@ const helpSteps = [
   ],
   [
     "Time and replay a lap",
-    "Draw the finish line across one lane in Calibrate. Select a lap or the fastest time to replay it. Estimated means the car crossed the line during a gap. Timing assumes constant speed between the last and next observed positions. Gaps stay blank in telemetry.",
+    "Choose Finish line on the overhead map and mark both sides of one lane. Drag the endpoints to adjust them. A fixed camera can also time laps without a scale. Select a time in Car records to replay that lap or download the car's path as CSV. An estimated crossing assumes constant speed through a gap.",
   ],
   [
     "Choose overlays and telemetry",
-    "Use Overlays in Camera to choose the on-screen instruments. Switch the graph between speed, acceleration, G forces and turn rate, then click it to seek.",
+    "When you track several cars, select a camera card to switch cars at the current frame. A gap hides the closeup until tracking resumes. Choose Car cameras in Overlays to hide or show the row. Click a telemetry graph to seek.",
   ],
   [
     "Read the G meter",
@@ -196,63 +197,6 @@ function Help({ close }: { close: () => void }) {
     </dialog>
   );
 }
-function Popup({
-  label,
-  children,
-  name,
-  disabled = false,
-}: {
-  label: ReactNode;
-  children: ReactNode;
-  name: string;
-  disabled?: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [open, toggle] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) toggle(false);
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        toggle(false);
-        ref.current?.querySelector("button")?.focus();
-      }
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  return (
-    <div
-      ref={ref}
-      className={"pop " + name}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) toggle(false);
-      }}
-    >
-      <button
-        className="pop-btn"
-        type="button"
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={() => toggle(!open)}
-      >
-        {label}
-        <ChevronDown size={15} />
-      </button>
-      {open && (
-        <div className="menu" onClick={() => toggle(false)}>
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
 function uploadFile(f: File, progress: (n: number) => void) {
   return new Promise<Video>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -279,18 +223,9 @@ function uploadFile(f: File, progress: (n: number) => void) {
     xhr.send(form);
   });
 }
-const engineKey = "studio.engine.3";
-function enginePreferences(): EngineOptions {
-  const defaults: EngineOptions = { device: "auto", rf_detr: true, bidirectional: true };
-  try {
-    const obj = JSON.parse(localStorage.getItem(engineKey) ?? "null");
-    if (obj && ["auto", "cuda", "cpu"].includes(obj.device))
-      return {device: obj.device, rf_detr: obj.rf_detr !== false, bidirectional: obj.bidirectional !== false};
-  } catch { /* Keep the defaults when settings are unavailable. */ }
-  return defaults;
-}
 
 function App() {
+  const [drafts] = useState(() => new Map<string, Draft>());
   const [user, setUser] = useState<User | null>(),
     [library, setLibrary] = useState<Library>([]),
     [session, setSession] = useState<Session>();
@@ -322,7 +257,8 @@ function App() {
     const result = video.tracked
       ? await api<Result>("/videos/" + id + "/results")
       : null;
-    setSession({ video, result, job });
+    const draft = job ? undefined : restoreDraft(drafts.get(id), video, result, recordingCal(video));
+    setSession({ video, result, job, draft });
   }
   async function run(fn: () => Promise<void>) {
     setError("");
@@ -451,34 +387,16 @@ function App() {
         <div className="shell mast-inner">
           {logo}
           <div className="divider" />
-          <Popup
-            name="recordings"
-            disabled={disabled || !library.length}
-            label={
-              <>
-                <Film size={17} />
-                <strong>{v ? cleanName(v.name) : "Choose video"}</strong>
-              </>
-            }
-          >
-            <div className="menu-label">
-              Local recordings <span>{library.length}</span>
-            </div>
-            {library.map((item) => (
-              <button
-                key={item.id}
-                aria-current={v?.id === item.id}
-                onClick={() => {
-                  if (item.id !== v?.id) void run(() => load(item.id));
-                }}
-              >
-                <FileVideo size={16} />
-                <span>{cleanName(item.name)}</span>
-                <small>{mb(item.size)}</small>
-                {v?.id === item.id && <Check size={16} />}
-              </button>
-            ))}
-          </Popup>
+          <Recordings
+            library={library}
+            hasDraft={id => drafts.has(id)}
+            current={v}
+            disabled={disabled}
+            select={(id) => { if (id !== v?.id) void run(() => load(id)); }}
+            moved={(id, folder) => setLibrary((items) =>
+              items.map((item) => item.id === id ? { ...item, folder } : item)
+            )}
+          />
           <div className="push" />
           <span className="local-status" title={device ? [device.gpu_name,device.reason].filter(Boolean).join(" · ") : probeError || "Checking GPU support…"}>
             {device?.recommended === "cuda" ? <><Zap size={14}/> GPU recommended</> : probeError ? "CPU mode" : device ? "CPU ready" : "Checking GPU…"}
@@ -522,6 +440,7 @@ function App() {
               onClick={() =>
                 run(async () => {
                   await api("/logout", { method: "POST" });
+                  drafts.clear();
                   setUser(null);
                   setSession(undefined);
                   setLibrary([]);
@@ -550,6 +469,7 @@ function App() {
           <Workspace
             key={session.video.id}
             initial={session}
+            drafts={drafts}
             device={device}
             probeError={probeError}
             onLock={setLock}
@@ -590,60 +510,84 @@ function App() {
 }
 function Workspace({
   initial,
+  drafts,
   device,
   probeError,
   onLock,
   external,
 }: {
   initial: Session;
+  drafts: Map<string, Draft>;
   device: DeviceInfo | null;
   probeError: string;
   onLock: (busy: boolean) => void;
   external: boolean;
 }) {
   const [v, setVideo] = useState(initial.video);
+  const { draft } = initial;
   const [inspection, setInspection] = useState<GridInspection | null>(null);
   const base = "/videos/" + v.id;
-  const [tiles, setTiles] = useState(
-    () =>
-      !v.calibration ||
-      [v.calibration.width, v.calibration.height].every((n) =>
-        Number.isInteger(n * 2),
-      ),
-  );
+  const [tiles, setTiles] = useState(() => draft?.tiles ?? (
+    !v.calibration || [v.calibration.width, v.calibration.height].every(n => Number.isInteger(n * 2))
+  ));
   const [job, setJob] = useState(initial.job),
     [result, setResult] = useState(initial.result);
-  const [mode, setMode] = useState<Mode>(result ? "review" : "select");
+  const [mode, setMode] = useState<Mode>(draft?.mode ?? (result ? "review" : "select"));
+  const calibrationReturn = useRef<"select" | "review">(draft?.returnTo ?? (result ? "review" : "select"));
   const [frame, setFrame] = useState(() =>
-    result ? reviewFrame(result, v.fps) : 0,
+    draft?.frame ?? (result ? reviewFrame(result, v.fps) : 0),
   );
   const [playing, setPlaying] = useState(false);
   const [cars, setCars] = useState<Car[]>(() =>
-    result ? savedBoxes(result) : [],
+    draft?.cars ?? (result ? savedBoxes(result) : []),
   );
-  const [start, setStart] = useState(result?.start_frame ?? 0),
-    [active, setActive] = useState(cars[0]?.id ?? 0);
-  const [saved, setSaved] = useState(v.calibration || emptyCal),
-    [cal, setCal] = useState(saved);
+  const [start, setStart] = useState(draft?.start ?? result?.start_frame ?? 0),
+    [end, setEnd] = useState(draft?.end ?? result?.end_frame ?? v.frames - 1),
+    [correcting, setCorrecting] = useState(draft?.correcting ?? false),
+    [active, setActive] = useState(draft?.active ?? cars[0]?.id ?? 0);
+  const savedEnd = result?.end_frame ?? v.frames - 1;
+  const ranged = start > 0 || end < v.frames - 1;
+  const awayFromStart = frame !== start && (ranged || cars.length > 0);
+  const resume = correcting && cars.length === 1 && end === savedEnd && start > (result?.start_frame ?? 0);
+  const [saved, setSaved] = useState(() => recordingCal(v)),
+    [cal, setCal] = useState(draft?.cal ?? saved);
+  const trackGrid = useTrackGrid(v, cal, tiles, start, !!job || external);
+  const autoScale = mode === "scale" && trackGrid.state.kind !== "manual";
+  const previewGrid = trackGrid.edits?.data;
+  useEffect(() => {
+    const next = captureDraft(v, result, saved, {
+      start, end, cars, active, correcting, tiles, cal, mode, returnTo: calibrationReturn.current,
+    });
+    if (next) drafts.set(v.id, next);
+    else drafts.delete(v.id);
+  }, [drafts, v, result, saved, start, end, cars, active, correcting, tiles, cal, mode]);
   const [search, setSearch] = useState<(SearchResult & { frame: number }) | null>(null);
   const [finding, setFinding] = useState(false);
   const suggestions = !playing && mode === "select" && search?.frame === frame ? search.candidates : [];
+  const matches = suggestions.map(s => frame === start ? selectionTarget(cars, active, s.bbox) : undefined);
+  const scanFrame = ranged || cars.length ? start : frame;
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
-  const [options, setOptions] = useState<EngineOptions>(enginePreferences);
+  const [finishView, setFinishView] = useState<BirdProjection | null>(null);
+  const [options, setOptions] = useState(enginePreferences);
   const checking = !device && !probeError;
   const analysis = {
-    ...options,
+    bidirectional: options.bidirectional,
     device: options.device === "cuda" && !device?.cuda_available ? "auto" : options.device,
     rf_detr: options.rf_detr && !!device?.rf_detr,
   };
   const canScan = !checking && (analysis.rf_detr || analysis.bidirectional);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(draft ? "Restored your setup from this session." : "");
   const locked = !!job || busy || external;
   const focus = result?.cars.find((c) => c.id === active) ?? result?.cars[0];
   const [lap, setLap] = useState<Lap | undefined>(undefined);
   const selectedLap = mode === "review" && lap && focus?.laps.includes(lap) ? lap : undefined;
+  const focusCar = useCallback((id: number) => {
+    if (id === focus?.id) return;
+    setLap(undefined);
+    setActive(id);
+  }, [focus?.id]);
   const selectLap = useCallback((next?: Lap) => {
     setLap(next);
     if (next) {
@@ -654,6 +598,28 @@ function Workspace({
     }
   }, []);
   const editing = cars.find((c) => c.id === active);
+  const [renaming, setRenaming] = useState(false);
+  const nameTarget = mode === "review" ? focus : editing;
+  const original = result?.cars.find(c => c.id === nameTarget?.id);
+  // A new interval may reuse the same slot for a completely different car.
+  const sameSelection = !!original && cars.some(c =>
+    c.id === original.id && (correcting ||
+      (start === result?.start_frame && c.bbox.every((v, i) => v === original.bbox[i]))));
+  const savedName = mode === "review" || sameSelection;
+  function openName() {
+    setPlaying(false);
+    setRenaming(true);
+  }
+  async function saveName(name: string) {
+    if (!nameTarget) return;
+    const id = nameTarget.id;
+    if (savedName && result) {
+      await api(base + "/cars/" + id, { method: "PATCH", body: JSON.stringify({ name }) });
+      setResult({ ...result, cars: result.cars.map(c => c.id === id ? { ...c, name } : c) });
+    }
+    if (mode === "select" || sameSelection)
+      setCars(current => current.map(c => c.id === id ? { ...c, name } : c));
+  }
   const seek = (n: number) => {
     if (selectedLap && (n < selectedLap.start_frame || n > selectedLap.end_frame)) setLap(undefined);
     setPlaying(false);
@@ -686,12 +652,17 @@ function Workspace({
           setActive(res.cars[0].id);
           setCars(savedBoxes(res));
           setStart(res.start_frame);
+          setEnd(res.end_frame ?? v.frames - 1);
+          setCorrecting(false);
+          setSearch(null);
+          setLap(undefined);
           const hits = res.recovery;
           setNotice([
             "Tracking complete.",
+            res.association?.reid && `ReID matches · ${res.association.reid.reidentified}`,
             hits?.device && `RF-DETR · ${hits.device === "cuda" ? "GPU" : hits.fallback ? "CPU fallback" : "CPU"} · ${hits.confirmed ?? 0} confirmed`,
             res.bidirectional && `Bidirectional · ${res.bidirectional.accepted} recovered`,
-          ].filter(Boolean).join("  "));
+          ].filter(Boolean).join("  /  "));
           seek(res.corrected_frame ?? reviewFrame(res, v.fps));
           setJob(undefined);
         } else if (update.status === "error" || update.status === "cancelled") {
@@ -729,22 +700,49 @@ function Workspace({
     }
   };
   function switchMode(next: Mode) {
+    if ((next === "scale" || next === "finish") && (mode === "select" || mode === "review"))
+      calibrationReturn.current = mode;
     if (next !== "review") setLap(undefined);
     setError("");
     setNotice("");
     setPlaying(false);
     setMode(next);
-    if (next === "scale" && cal.points.length) seek(cal.reference ?? 0);
+    if (next === "scale" && previewGrid) seek(previewGrid.reference);
+    else if (next === "scale" && cal.points.length) seek(cal.reference ?? 0);
     if (next === "finish" && cal.finish.length) seek(cal.finish_reference ?? 0);
     if (next === "select") {
-      if (cars.length) seek(start);
+      if (cars.length || ranged) seek(start);
       setActive(cars.find((c) => c.id === active)?.id ?? cars[0]?.id ?? 0);
     }
     if (next === "review") {
       setActive(focus?.id ?? 0);
+      if (result && (frame < result.start_frame || frame > savedEnd)) seek(result.start_frame);
     }
   }
+  function openGridSetup() {
+    switchMode("scale");
+    if (previewGrid && cal.finish.length !== 1) trackGrid.review();
+    else if (trackGrid.state.kind === "searching") trackGrid.manual();
+  }
+  function changeRange(first: number, last: number, seekTo: number) {
+    if (locked || first < 0 || first >= last || last >= v.frames) return;
+    if (first !== start && cars.length) {
+      if (!window.confirm("Moving the start clears the current car boxes. Select cars again on the new start frame? Saved results will stay intact.")) return;
+      setCars([]);
+      setActive(0);
+    }
+    setError("");
+    setNotice("");
+    if (first !== start || last !== end) {
+      setSearch(null);
+      setCorrecting(false);
+    }
+    setStart(first);
+    setEnd(last);
+    seek(seekTo);
+  }
   function click([x, y]: Point) {
+    if (autoScale) return;
     setError("");
     setNotice("");
     if (mode === "scale" || mode === "finish") {
@@ -770,41 +768,55 @@ function Workspace({
       });
       return;
     }
-    const match = suggestions.find(({bbox:[a,b,w,h]}) =>
-      x >= a && x <= a+w && y >= b && y <= b+h);
-    place(x, y, match?.bbox);
+    const contains = ({ bbox: [a, b, w, h] }: Pick<Car, "bbox">) =>
+      x >= a && x <= a + w && y >= b && y <= b + h;
+    const match = suggestions.find(contains);
+    if (match) return pickSuggestion(match);
+    const selected = frame === start && cars.find(contains);
+    if (selected && selected.id !== active) return setActive(selected.id);
+    place(x, y);
   }
-  function place(x: number, y: number, box?: Car["bbox"]) {
+  function pickSuggestion(suggestion: Suggestion) {
+    place(suggestion.x, suggestion.y, suggestion.bbox, true);
+  }
+  function place(x: number, y: number, box?: Car["bbox"], detected = false) {
     if (mode !== "select" || locked || playing) return;
     setError("");
     setNotice("");
-    if (frame === v.frames - 1) {
-      setError("Choose an earlier frame to start tracking.");
+    if (frame >= end) {
+      setError("Choose a frame before the end of the range or extend the range.");
       return;
     }
     if (
       start !== frame &&
-      cars.length > 0 &&
+      (cars.length > 0 || ranged) &&
       !window.confirm(
-        "Changing the start frame clears your selection. Select cars on this frame instead?",
+        cars.length
+          ? "Changing the start frame clears your selection. Select cars on this frame instead?"
+          : "Move the start of the analysis range to this frame and select a car here?",
       )
     )
       return;
 
     const existing = start === frame ? cars : [];
-    const picked = existing.find((c) => c.id === active);
+    const picked = selectionTarget(existing, active, detected ? box : undefined);
+    if (detected && picked) {
+      setActive(picked.id);
+      return;
+    }
+    const prior = correcting && start === frame && !existing.length ? result?.cars[0] : undefined;
     if (!picked && existing.length >= 6) {
       setError("You can select up to six cars.");
       return;
     }
     const id =
-      picked?.id ??
+      picked?.id ?? prior?.id ??
       [1, 2, 3, 4, 5, 6].find((n) => !existing.some((c) => c.id === n))!;
     const w = Math.min(picked?.bbox[2] ?? 40, v.width),
       h = Math.min(picked?.bbox[3] ?? 28, v.height);
     const b: Car = {
       id,
-      name: picked?.name ?? "Car " + String(id).padStart(2, "0"),
+      name: picked?.name ?? prior?.name ?? "Car " + String(id).padStart(2, "0"),
       bbox: box ?? [
         Math.max(0, Math.min(x - w / 2, v.width - w)),
         Math.max(0, Math.min(y - h / 2, v.height - h)),
@@ -812,9 +824,14 @@ function Workspace({
         h,
       ],
     };
+    if (existing.some(c => c.id !== id && sameCenter(c.bbox, b.bbox))) {
+      setError("This car is already selected. Pick another car or choose a frame where they are separate.");
+      return;
+    }
     setCars(
       [...existing.filter((c) => c.id !== id), b].sort((a, b) => a.id - b.id),
     );
+    if (start !== frame) setCorrecting(false);
     setStart(frame);
     setActive(id);
   }
@@ -831,10 +848,11 @@ function Workspace({
     setCars(cars.map((c) => (c.id === active ? { ...c, bbox } : c)));
   }
   function reselect() {
-    if (!result || locked || frame >= v.frames - 1) return;
+    if (!result || locked || frame >= savedEnd) return;
     const edited =
       cars.length &&
       (start !== result.start_frame ||
+        end !== savedEnd ||
         JSON.stringify(cars) !== JSON.stringify(savedBoxes(result)));
     if (
       edited &&
@@ -847,16 +865,24 @@ function Workspace({
     setError("");
     setNotice("");
     setStart(frame);
+    setEnd(savedEnd);
+    setCorrecting(result.cars.length === 1);
+    setSearch(null);
     setCars([]);
     setActive(0);
     setMode("select");
   }
   const findCars = () => task(async () => {
+    const target = scanFrame;
+    if (target !== frame) seek(target);
     setSearch(null);
     setFinding(true);
     try {
-      const found = await api<SearchResult>(base + "/find?frame=" + frame + "&device=" + analysis.device, { method: "POST" });
-      setSearch({ ...found, frame });
+      const params = new URLSearchParams({
+        frame: String(target), start_frame: String(start), end_frame: String(end), device: analysis.device,
+      });
+      const found = await api<SearchResult>(base + "/find?" + params, { method: "POST" });
+      setSearch({ ...found, frame: target });
       if (!found.candidates.length) setNotice("No confident match. Try another frame or draw a box.");
     } finally { setFinding(false); }
   });
@@ -866,20 +892,16 @@ function Workspace({
       const retry = action === "retry" && result;
       const selected = retry ? savedBoxes(retry) : cars;
       const first = retry ? retry.start_frame : start;
-      const keep = !!(
-        action === "track" &&
-        result &&
-        result.cars.length === 1 &&
-        selected.length === 1 &&
-        first > result.start_frame
-      );
+      const last = retry ? savedEnd : end;
+      // Only an explicit correction from Replay may prepend existing samples.
+      const keep = action === "track" && resume;
       if (
         !gaps &&
         result &&
         !window.confirm(
           keep
-            ? `Resume from F${first}? This will replace tracking from this frame onward and keep earlier frames.`
-            : `Track ${selected.length} ${selected.length === 1 ? "car" : "cars"} from F${first} using ${retry ? "the saved boxes" : "your selection"}? This replaces all tracks for this video${first > result.start_frame ? ", including earlier frames" : ""}. The video and calibration will stay intact.`,
+            ? `Resume from F${first} through F${last}? This keeps earlier frames in the saved range.`
+            : `Track ${selected.length} ${selected.length === 1 ? "car" : "cars"} from F${first} through F${last} using ${retry ? "the saved boxes" : "your selection"}? This replaces the saved tracks for this video. The video and calibration will stay intact.`,
         )
       )
         return;
@@ -890,8 +912,10 @@ function Workspace({
             ? JSON.stringify(analysis)
             : JSON.stringify({
                 frame: first,
+                end_frame: last,
                 cars: selected,
                 ...analysis,
+                learn_appearance: selected.length > 1 && options.learn_appearance,
                 keep_prefix: keep,
               }),
         }),
@@ -904,6 +928,7 @@ function Workspace({
     });
     setSaved(value);
     setCal(value);
+    trackGrid.manual();
     setSearch(null);
     if (result) {
       const refreshed = await api<Result>(base + "/results");
@@ -915,10 +940,24 @@ function Workspace({
       )
         seek(reviewFrame(refreshed, v.fps));
     }
-    switchMode(result ? "review" : "select");
+    switchMode(calibrationReturn.current);
     setNotice("Calibration saved.");
   };
-  const save = () => task(() => applyCalibration(cal));
+  const lineOnly = mode === "finish" && !saved.points.length && !cal.points.length;
+  const save = () => task(async () => {
+    if (!lineOnly) return applyCalibration(cal);
+    const { finish, finish_reference } = cal;
+    const timing = await api<NonNullable<Video["timing"]>>(base + "/timing", {
+      method: "PUT",
+      body: JSON.stringify({ finish, finish_reference }),
+    });
+    const value = { ...saved, ...timing };
+    setSaved(value);
+    setCal(value);
+    if (result) setResult(await api<Result>(base + "/results"));
+    switchMode(calibrationReturn.current);
+    setNotice(finish.length ? "Finish line saved." : "Finish line cleared.");
+  });
   const inspect = (candidate: Cal) =>
     task(async () => {
       setInspection(
@@ -933,6 +972,7 @@ function Workspace({
     setBusy(true);
     try {
       await applyCalibration(candidate);
+      setTiles(true);
     } finally {
       setBusy(false);
     }
@@ -955,8 +995,9 @@ function Workspace({
   const reloadLens = async () => {
     const fresh = await api<Video>(base);
     setVideo(fresh);
+    trackGrid.manual();
     setSearch(null);
-    setSaved(fresh.calibration ?? emptyCal);
+    setSaved(recordingCal(fresh));
     setCal(old => ({ ...old, drive_mask: null }));
     if (result) setResult(await api<Result>(base + "/results"));
   };
@@ -968,9 +1009,73 @@ function Workspace({
       ? ["Point A", "Point B"]
       : ["Top left", "Top right", "Bottom right", "Bottom left"];
   const full = cal[k].length === calNames.length;
-  const updated = JSON.stringify(cal) !== JSON.stringify(saved);
+  const updated = useMemo(
+    () => JSON.stringify(cal) !== JSON.stringify(saved),
+    [cal, saved],
+  );
+  function openFinish() {
+    if (locked) return;
+    if (!calibrated || updated) {
+      switchMode("finish");
+      if (calibrated && updated) setNotice("Save or reset the current draft before using the overhead view.");
+      return;
+    }
+    void task(async () => {
+      try {
+        setFinishView(result?.bird ?? await api<BirdProjection>(base + "/overhead"));
+      } catch {
+        switchMode("finish");
+        setNotice("Overhead view unavailable. Mark the line on the camera image.");
+      }
+    });
+  }
+  async function saveOverheadFinish(points: Point[]) {
+    if (!finishView) return;
+    setBusy(true);
+    try {
+      const value = await api<Cal>(base + "/calibration/finish", {
+        method: "PUT",
+        body: JSON.stringify(floorLine(finishView, points)),
+      });
+      setSaved(value);
+      setCal(value);
+      setLap(undefined);
+      if (result) {
+        try {
+          setResult(await api<Result>(base + "/results"));
+        } catch {
+          setError("Finish line saved. Reopen this recording to refresh lap times.");
+          return;
+        }
+      }
+      setNotice(points.length ? (result ? "Finish line saved. Lap times updated for all cars." : "Finish line saved.") : "Finish line cleared.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const records = mode === "review" && focus && result && (
+    <CarRecords
+      result={result} video={v} frame={frame} focus={focus} selected={selectedLap}
+      onCar={focusCar} onLap={selectLap}
+      onFinish={locked ? undefined : openFinish}
+    />
+  );
   return (
     <>
+      {renaming && nameTarget && (
+        <CarNameDialog car={nameTarget} saved={savedName} save={saveName}
+          close={() => setRenaming(false)} />
+      )}
+      {finishView && (
+        <OverheadFinish
+          view={finishView}
+          car={result?.bird ? focus : undefined}
+          hasLine={saved.finish.length === 2}
+          onClose={() => setFinishView(null)}
+          onCamera={() => { setFinishView(null); switchMode("finish"); }}
+          onSave={saveOverheadFinish}
+        />
+      )}
       {limitsView && (
         <DriveMask view={limitsView} value={saved.drive_mask}
           onClose={() => setLimitsView(null)}
@@ -989,6 +1094,9 @@ function Workspace({
         <GridInspector
           video={v}
           data={inspection}
+          correction={cal.finish.length !== 1 && !(mode === "review" && updated)
+            ? { cal: mode === "review" ? saved : cal, apply: applyTiles }
+            : undefined}
           onClose={() => setInspection(null)}
         />
       )}
@@ -1040,7 +1148,9 @@ function Workspace({
           <i />
           {v.fps.toFixed(2)} fps
           <i />
-          {v.frames} frames
+          {mode === "review" && result && (result.start_frame > 0 || savedEnd < v.frames - 1)
+            ? `F${result.start_frame} to F${savedEnd}`
+            : v.frames + " frames"}
         </div>
         {result && (
           <Popup
@@ -1101,7 +1211,10 @@ function Workspace({
           </button>
         </div>
       )}
-      {mode === "review" && !result?.bird && (
+      {mode === "review" && !result?.bird && !calibrated && !result?.bird_error && !job && (
+        <GridShortcut search={trackGrid} open={openGridSetup} disabled={locked} count={cal.points.length} />
+      )}
+      {mode === "review" && !result?.bird && (calibrated || result?.bird_error) && (
         <div
           className={"banner" + (result?.bird_error ? " warn" : "")}
           role="status"
@@ -1121,8 +1234,11 @@ function Workspace({
         }
       >
         <RacePlayer
-          suggestions={suggestions.map(s => s.bbox)}
+          gridPreview={autoScale && !locked && !playing && previewGrid?.reference === frame ? trackGrid.edits : undefined}
+          suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
+          range={mode === "select" ? { start, end, change: changeRange } : undefined}
           lap={selectedLap}
+          onCar={focusCar}
           onExitLap={() => selectLap()}
           {...{
             frame,
@@ -1140,11 +1256,12 @@ function Workspace({
             active,
           }}
           onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
-          disabled={locked}
+          disabled={locked || autoScale}
           video={v}
         />
         {mode === "review" && focus && result?.bird && (
           <BirdView
+            onFinish={locked ? undefined : openFinish}
             lap={selectedLap}
             car={focus}
             view={result.bird}
@@ -1157,7 +1274,7 @@ function Workspace({
           <LapTiming
             car={focus} frame={frame} fps={v.fps} selected={selectedLap}
             hasFinish={result.bird.finish.length === 2}
-            onSelect={selectLap} onFinish={() => switchMode("finish")}
+            onSelect={selectLap} onFinish={openFinish}
             locked={locked}
           />
         )}
@@ -1168,15 +1285,19 @@ function Workspace({
             fps={v.fps}
             car={focus}
             result={result}
-            onCar={(id) => { setLap(undefined); setActive(id); }}
-            calibrate={() => switchMode("scale")}
+            onCar={focusCar}
+            rename={openName}
+            records={records}
             recover={() => startJob("recover")}
             retry={() => checking ? setNotice("Wait for the hardware check to finish.") : startJob("retry")}
             reselect={reselect}
-            canReselect={frame < v.frames - 1}
+            canReselect={frame < savedEnd}
           />
         ) : mode === "select" ? (
           <fieldset disabled={locked} className="pane tools">
+            {!calibrated && !job && (
+              <GridShortcut search={trackGrid} open={openGridSetup} disabled={locked} count={cal.points.length} />
+            )}
             <div className="line">
               <h2>
                 <Crosshair size={18} />
@@ -1184,33 +1305,30 @@ function Workspace({
               </h2>
               <small>{cars.length} / 6</small>
             </div>
-            <p>
+            {!suggestions.length && <p>
               {playing
                 ? "Pause on a clear view of the car."
+                : awayFromStart && ranged
+                  ? "Return to the start to select cars, or choose a new range at the playhead."
                 : frame === v.frames - 1
                   ? "Move back from the final frame to select a car."
                   : cars.length && frame !== start
                     ? "Click the video to use this frame and start a new selection."
-                    : "Click the car’s center or drag a box around it. Use the magnifier for a closer look."}
-            </p>
+                    : editing
+                      ? "Draw a box to adjust this car. Choose Add car to draw another."
+                      : "Click the car’s center or drag a box around it. Use the magnifier for a closer look."}
+            </p>}
             <div className="rf-find">
-              <button className="cal-state" title="Scan this frame with RF-DETR"
-                disabled={checking || !device?.rf_detr || playing || frame >= v.frames - 1}
+              <button className="cal-state" title="Scan the selection frame with RF-DETR"
+                disabled={checking || !device?.rf_detr || playing || scanFrame >= end}
                 onClick={findCars}>
-                <ScanSearch size={16}/> {finding ? "Finding cars…" : "Find cars"}
+                <ScanSearch size={16}/> {finding ? "Finding cars…" : awayFromStart ? "Find cars at start" : "Find cars"}
                 <small>{analysis.device === "cpu" || device?.recommended !== "cuda" ? "CPU" : "GPU"}</small>
               </button>
-              {suggestions.length > 0 && <>
-                <p>Choose a match for {editing && start === frame ? editing.name : "a new car"}. Use Add car for another.{search?.fallback ? " CPU fallback." : ""}</p>
-                <div className="rf-options">
-                  {suggestions.map((s,i) => (
-                    <button key={i} className="text-btn" onClick={() => place(s.x,s.y,s.bbox)}>
-                      RF {i+1} · {Math.round(s.score*100)}%
-                    </button>
-                  ))}
-                  <button className="text-btn" aria-label="Clear suggestions" onClick={() => setSearch(null)}><X size={15}/></button>
-                </div>
-              </>}
+              {suggestions.length > 0 && (
+                <SuggestionPicker video={v} frame={frame} suggestions={suggestions}
+                  selected={matches} pick={pickSuggestion} clear={() => setSearch(null)} fallback={search?.fallback} />
+              )}
             </div>
             <div className="slot">
               <div className="line">
@@ -1218,16 +1336,16 @@ function Workspace({
                 <button
                   className="frame-link"
                   title="Go to start frame"
-                  disabled={!cars.length}
+                  disabled={!ranged && !cars.length}
                   onClick={() => seek(start)}
                 >
-                  F{String(cars.length ? start : frame).padStart(3, "0")}{" "}
+                  {awayFromStart && "Go to "}F{String(cars.length || ranged ? start : frame).padStart(3, "0")}{" "}
                   <RotateCcw size={13} />
                 </button>
               </div>
               {cars.length > 0 ? (
                 <div className="chips">
-                  {cars.map((c, i) => (
+                  {cars.map((c) => (
                     <button
                       key={c.id}
                       aria-pressed={active === c.id}
@@ -1236,8 +1354,8 @@ function Workspace({
                         seek(start);
                       }}
                     >
-                      <i style={{ background: palette[i] }} />
-                      {c.name}
+                      <i style={{ background: carColor(c.id) }} />
+                      <span title={c.name}>{c.name}</span>
                     </button>
                   ))}
                   <button
@@ -1254,12 +1372,19 @@ function Workspace({
               ) : (
                 <div className="empty-selection">
                   <BoxSelect size={29} strokeWidth={1.5} />
-                  <span>Select a car in the video</span>
+                  {ranged && awayFromStart ? (
+                    <button className="text-btn" onClick={() => seek(start)}>
+                      Go to start · {stamp(start / v.fps)}
+                    </button>
+                  ) : <span>Select a car in the video</span>}
                   {result && (
                     <button
                       className="text-btn"
                       onClick={() => {
                         setStart(result.start_frame);
+                        setEnd(savedEnd);
+                        setCorrecting(false);
+                        setSearch(null);
                         setCars(savedBoxes(result));
                         setActive(result.cars[0].id);
                         seek(result.start_frame);
@@ -1273,76 +1398,85 @@ function Workspace({
               )}
               {editing ? (
                 <>
-                  <div className="pair">
-                    {(["Box width", "Box height"] as const).map((title, i) => (
-                      <label key={title}>
-                        {title}
-                        <div>
-                          <input
-                            type="number"
-                            min={4}
-                            max={i ? v.height : v.width}
-                            value={Math.round(editing.bbox[i + 2])}
-                            onFocus={(e) => e.target.select()}
-                            onChange={(e) =>
-                              resize(i as 0 | 1, +e.target.value)
-                            }
-                          />
-                          <small>px</small>
-                        </div>
-                      </label>
-                    ))}
+                  <details className="box-options">
+                    <summary>Adjust box <small>{Math.round(editing.bbox[2])} × {Math.round(editing.bbox[3])} px</small></summary>
+                    <div className="pair">
+                      {(["Box width", "Box height"] as const).map((title, i) => (
+                        <label key={title}>
+                          {title}
+                          <div>
+                            <input
+                              type="number"
+                              min={4}
+                              max={i ? v.height : v.width}
+                              value={Math.round(editing.bbox[i + 2])}
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) =>
+                                resize(i as 0 | 1, +e.target.value)
+                              }
+                            />
+                            <small>px</small>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                  </details>
+                  <div className="line">
+                    <button className="text-btn" onClick={openName}>
+                      <Pencil size={14} /> Rename car
+                    </button>
+                    <button
+                      className="text-btn remove"
+                      aria-label={"Remove " + editing.name}
+                      onClick={() => {
+                        const rest = cars.filter((c) => c.id !== active);
+                        setCars(rest);
+                        setActive(rest[0]?.id ?? 0);
+                      }}
+                    >
+                      <Trash2 size={14} /> Remove car
+                    </button>
                   </div>
-                  <button
-                    className="text-btn remove"
-                    onClick={() => {
-                      const rest = cars.filter((c) => c.id !== active);
-                      setCars(rest);
-                      setActive(rest[0]?.id ?? 0);
-                    }}
-                  >
-                    <Trash2 size={14} />
-                    Remove {editing.name}
-                  </button>
                 </>
               ) : (
                 cars.length > 0 && <p>Select another car on this frame.</p>
               )}
             </div>
             <div className="flex-end">
+              {cars.length > 1 && (
+                <p>Check identities in Replay after close passes.</p>
+              )}
               <EnginePanel info={device} options={options} disabled={locked} error={probeError}
+                multiple={cars.length > 1} shortClip={end - start <= Math.round(5 * v.fps)}
                 onChange={next => {
                   setOptions(next);
-                  try { localStorage.setItem(engineKey, JSON.stringify(next)); } catch { /* Session only. */ }
+                  saveEnginePreferences(next);
                 }} />
               <button
                 className="cta fill"
-                disabled={!cars.length || start >= v.frames - 1 || checking}
+                disabled={!cars.length || start >= end || checking}
+                title={`F${start} to F${end}`}
                 onClick={() => startJob("track")}
               >
                 <Play fill="currentColor" size={15} />
-                {cars.length === 1 &&
-                result?.cars.length === 1 &&
-                start > result.start_frame
+                {resume
                   ? "Resume from F" + start
                   : cars.length
-                    ? "Track from F" + start
+                    ? `Track ${cars.length} ${cars.length === 1 ? "car" : "cars"} · ${stamp((end - start + 1) / v.fps)}`
                     : "Start tracking"}
               </button>
-              <button className="cal-state" onClick={() => switchMode("scale")}>
-                {calibrated ? (
-                  <>
-                    <CheckCircle2 size={15} />
-                    Calibrated · {saved.width} × {saved.height} m
-                  </>
-                ) : (
-                  <>
-                    <Ruler size={15} />
-                    Calibrate for speed and overhead view
-                  </>
-                )}
-                <ChevronRight size={14} />
-              </button>
+              <div className="setup-links">
+                <button className="cal-state" onClick={openFinish}
+                  title="Mark a finish line to time each car">
+                  {saved.finish.length === 2 ? <CheckCircle2 size={15} /> : <Flag size={15} />}
+                  {saved.finish.length === 2 ? "Finish line set" : "Set finish line"}
+                </button>
+                <button className="cal-state" onClick={() => switchMode("scale")}
+                  title="Calibrate for speed and overhead view">
+                  {calibrated ? <CheckCircle2 size={15} /> : <Ruler size={15} />}
+                  {calibrated ? "Scale set" : "Set track scale"}
+                </button>
+              </div>
             </div>
           </fieldset>
         ) : (
@@ -1353,7 +1487,11 @@ function Workspace({
                 Calibrate
               </h2>
               <small>
-                {updated ? "Unsaved" : calibrated ? "Saved" : "Not set"}
+                {autoScale && previewGrid
+                  ? "Preview"
+                  : updated
+                    ? "Unsaved"
+                    : calibrated || saved.finish.length ? "Saved" : "Not set"}
               </small>
             </div>
             <div className="segments">
@@ -1372,252 +1510,281 @@ function Workspace({
                 Finish line
               </button>
             </div>
-            {mode === "scale" && v.grid && (
-              <label className="toggle mini-grid">
-                <TrackMap size={15} />
-                Track grid · {v.grid[0]} × {v.grid[1]} tiles
-                <input
-                  type="checkbox"
-                  checked={grid}
-                  onChange={(e) =>
-                    setCal({
-                      ...cal,
-                      use_grid: e.target.checked,
-                      tile_points: null,
-                    })
-                  }
-                />
-              </label>
-            )}
-            <p>
-              {mode === "scale"
-                ? grid
-                  ? "Uses 50 cm tile seams across the track. Switch off to use the four corners or mark your own grid."
-                  : tiles
-                    ? "Mark the four corners of a large rectangle of tiles on one frame. Enter its column and row counts."
-                    : "Mark the corners of a rectangle on the track and enter its actual dimensions."
-                : "Mark both ends of the finish line. Two consecutive crossings in the same direction count as a lap."}
-            </p>
-            <div className="steps">
-              {calNames.map((name, i) => (
-                <div
-                  key={name}
-                  data-step={
-                    i < cal[k].length
-                      ? "done"
-                      : i === cal[k].length
-                        ? "target"
-                        : "wait"
-                  }
-                >
-                  <b>{i < cal[k].length ? <Check size={14} /> : i + 1}</b>
-                  {name}
-                </div>
-              ))}
-            </div>
-            <div className="actions">
-              <button
-                disabled={!cal[k].length}
-                onClick={() =>
-                  setCal({
-                    ...cal,
-                    [k]: cal[k].slice(0, -1),
-                    ...(k === "points"
-                      ? { use_grid: false, tile_points: null }
-                      : {}),
-                  })
-                }
-              >
-                <Undo2 size={14} />
-                Undo
-              </button>
-              <button
-                disabled={!cal[k].length}
-                onClick={() =>
-                  setCal({
-                    ...cal,
-                    [k]: [],
-                    ...(k === "points"
-                      ? { use_grid: false, tile_points: null }
-                      : {}),
-                  })
-                }
-              >
-                <Trash2 size={14} />
-                {mode === "scale" ? "Clear corners" : "Clear line"}
-              </button>
-            </div>
-            {mode === "scale" ? (
-              <>
-                <div className="segments dimension-mode">
-                  <button aria-pressed={tiles} onClick={() => setTiles(true)}>
-                    Mini-Z · 50 cm
-                  </button>
-                  <button aria-pressed={!tiles} onClick={() => setTiles(false)}>
-                    Custom size
-                  </button>
-                </div>
-                <div className="pair">
-                  {(["width", "height"] as const).map((key) => (
-                    <label key={key}>
-                      {tiles
-                        ? key === "width"
-                          ? "Columns"
-                          : "Rows"
-                        : key === "width"
-                          ? "Width"
-                          : "Height"}
-                      <div>
-                        <input
-                          type="number"
-                          min={tiles ? 1 : 0.001}
-                          step={tiles ? 1 : 0.01}
-                          value={cal[key] ? cal[key] * (tiles ? 2 : 1) : ""}
-                          onChange={(e) =>
-                            setCal({
-                              ...cal,
-                              use_grid: false,
-                              tile_points: null,
-                              [key]: +e.target.value / (tiles ? 2 : 1),
-                            })
-                          }
-                        />
-                        <small>{tiles ? "tiles" : "m"}</small>
-                      </div>
-                    </label>
-                  ))}
-                </div>
-                {tiles && (
-                  <small className="tile-size">
-                    {grid && v.grid
-                      ? "Track ≈ " +
-                        v.grid[0] / 2 +
-                        " × " +
-                        v.grid[1] / 2 +
-                        " m · "
-                      : ""}
-                    Selection {+cal.width.toFixed(3)} × {+cal.height.toFixed(3)}{" "}
-                    m
-                  </small>
-                )}
-              </>
-            ) : (
-              cal.points.length !== 4 && (
-                <button
-                  className="text-btn"
-                  onClick={() => switchMode("scale")}
-                >
-                  Set the scale first <ArrowRight size={14} />
-                </button>
-              )
-            )}
-            {mode === "scale" && (grid || cal.tile_points?.length) && full && (
-              <button
-                type="button"
-                className="tf-open"
-                disabled={locked}
-                onClick={() => inspect(cal)}
-              >
-                <TrackMap size={16} /> Inspect calibration{" "}
-                <ChevronRight size={15} />
-              </button>
-            )}
-            {mode === "scale" && grid && full && (
-              <TileFit
-                fromGrid
+            {mode === "scale" && (
+              <AutoTiles
                 video={v}
                 cal={cal}
+                frame={frame}
+                search={trackGrid}
+                pause={() => setPlaying(false)}
+                seek={seek}
                 onApply={applyTiles}
-                locked={locked || cal.finish.length === 1}
               />
             )}
-            {mode === "scale" && fit && !updated && (
-              <div className="fit-report">
-                <div className="line">
-                  <b>{fitMode}</b>
-                  <span>
-                    {fit.used}/{fit.points} points
-                  </span>
-                </div>
-                <p>
-                  {fit.method === "radial" ? (
-                    <>
-                      Radial correction reduced the grid error from{" "}
-                      {fit.flat_rms_cm.toFixed(2)} to{" "}
-                      <b>{fit.rms_cm.toFixed(2)} cm</b>.
-                    </>
-                  ) : (
-                    <>
-                      Grid error <b>{fit.rms_cm.toFixed(2)} cm</b>.{" "}
-                      {fit.method === "grid"
-                        ? "Extra lens correction did not reliably improve the fit."
-                        : "Using the uploaded lens profile."}
-                    </>
-                  )}
-                </p>
-                <small>
-                  Leave-one-out RMS on tile seams, independent of car tracking.
-                </small>
-              </div>
+            {mode === "finish" && calibrated && !updated && (
+              <button className="tf-open" type="button" onClick={openFinish}>
+                <TrackMap size={16} /> Set on overhead map <ChevronRight size={15} />
+              </button>
             )}
-            {mode === "scale" && tiles && !grid && full && (
+            {!autoScale && (
               <>
-                <TileFit
-                  video={v}
-                  cal={cal}
-                  onApply={applyTiles}
-                  locked={locked || cal.finish.length === 1}
-                />
-                {cal.tile_points && (
+                {mode === "scale" && v.grid && (
+                  <label className="toggle mini-grid">
+                    <TrackMap size={15} />
+                    Track grid · {v.grid[0]} × {v.grid[1]} tiles
+                    <input
+                      type="checkbox"
+                      checked={grid}
+                      onChange={(e) =>
+                        setCal({
+                          ...cal,
+                          use_grid: e.target.checked,
+                          tile_points: null,
+                        })
+                      }
+                    />
+                  </label>
+                )}
+                <p>
+                  {mode === "scale"
+                    ? grid
+                      ? "Uses 50 cm tile seams across the track. Switch off to use the four corners or mark your own grid."
+                      : tiles
+                        ? full
+                          ? "Check the tile counts across and down before saving."
+                          : "Mark a rectangle clockwise from the top left. Count the 50 cm tiles along each side."
+                        : "Mark the corners of a rectangle on the track and enter its actual dimensions."
+                    : "Mark a line across one lane. Two passes in the same direction define a lap. With a fixed camera you can save this line without setting a scale."}
+                </p>
+                {mode === "scale" && !full && (
+                  <div className="grid-next" role="status">
+                    <b>{cal.points.length + 1} / 4</b>
+                    Click the {calNames[cal.points.length].toLowerCase()} corner
+                  </div>
+                )}
+                <div className="steps">
+                  {calNames.map((name, i) => (
+                    <div
+                      key={name}
+                      data-step={
+                        i < cal[k].length
+                          ? "done"
+                          : i === cal[k].length
+                            ? "target"
+                            : "wait"
+                      }
+                    >
+                      <b>{i < cal[k].length ? <Check size={14} /> : i + 1}</b>
+                      {name}
+                    </div>
+                  ))}
+                </div>
+                <div className="actions">
                   <button
-                    className="text-btn"
-                    onClick={() => setCal({ ...cal, tile_points: null })}
+                    disabled={!cal[k].length}
+                    onClick={() =>
+                      setCal({
+                        ...cal,
+                        [k]: cal[k].slice(0, -1),
+                        ...(k === "points"
+                          ? { use_grid: false, tile_points: null }
+                          : {}),
+                      })
+                    }
                   >
-                    <RotateCcw size={14} />
-                    Use four corners only
+                    <Undo2 size={14} />
+                    Undo
+                  </button>
+                  <button
+                    disabled={!cal[k].length}
+                    onClick={() =>
+                      setCal({
+                        ...cal,
+                        [k]: [],
+                        ...(k === "points"
+                          ? { use_grid: false, tile_points: null }
+                          : {}),
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                    {mode === "scale" ? "Clear corners" : "Clear line"}
+                  </button>
+                </div>
+                {mode === "scale" ? (
+                  <>
+                    <div className="segments dimension-mode">
+                      <button aria-pressed={tiles} onClick={() => setTiles(true)}>
+                        Mini-Z · 50 cm
+                      </button>
+                      <button aria-pressed={!tiles} onClick={() => setTiles(false)}>
+                        Custom size
+                      </button>
+                    </div>
+                    <div className="pair">
+                      {(["width", "height"] as const).map((key) => (
+                        <label key={key}>
+                          {tiles
+                            ? key === "width"
+                              ? "Columns"
+                              : "Rows"
+                            : key === "width"
+                              ? "Width"
+                              : "Height"}
+                          <div>
+                            <input
+                              type="number"
+                              min={tiles ? 1 : 0.001}
+                              step={tiles ? 1 : 0.01}
+                              value={cal[key] ? cal[key] * (tiles ? 2 : 1) : ""}
+                              onChange={(e) =>
+                                setCal({
+                                  ...cal,
+                                  use_grid: false,
+                                  tile_points: null,
+                                  [key]: +e.target.value / (tiles ? 2 : 1),
+                                })
+                              }
+                            />
+                            <small>{tiles ? "tiles" : "m"}</small>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                    {tiles && (
+                      <small className="tile-size">
+                        {grid && v.grid
+                          ? "Track ≈ " +
+                            v.grid[0] / 2 +
+                            " × " +
+                            v.grid[1] / 2 +
+                            " m · "
+                          : ""}
+                        Selection {+cal.width.toFixed(3)} × {+cal.height.toFixed(3)}{" "}
+                        m
+                      </small>
+                    )}
+                  </>
+                ) : (
+                  cal.points.length !== 4 && (
+                    <button
+                      className="text-btn"
+                      onClick={() => switchMode("scale")}
+                    >
+                      {lineOnly ? "Add a scale for speed" : "Complete the scale"} <ArrowRight size={14} />
+                    </button>
+                  )
+                )}
+                {mode === "scale" && (grid || cal.tile_points?.length) && full && (
+                  <button
+                    type="button"
+                    className="tf-open"
+                    disabled={locked}
+                    onClick={() => inspect(cal)}
+                  >
+                    <TrackMap size={16} /> Inspect calibration{" "}
+                    <ChevronRight size={15} />
                   </button>
                 )}
+                {mode === "scale" && grid && full && (
+                  <TileFit
+                    fromGrid
+                    video={v}
+                    cal={cal}
+                    onApply={applyTiles}
+                    locked={locked || cal.finish.length === 1}
+                  />
+                )}
+                {mode === "scale" && fit && !updated && (
+                  <div className="fit-report">
+                    <div className="line">
+                      <b>{fitMode}</b>
+                      <span>
+                        {fit.used}/{fit.points} points
+                      </span>
+                    </div>
+                    <p>
+                      {fit.method === "radial" ? (
+                        <>
+                          Radial correction reduced the grid error from{" "}
+                          {fit.flat_rms_cm.toFixed(2)} to{" "}
+                          <b>{fit.rms_cm.toFixed(2)} cm</b>.
+                        </>
+                      ) : (
+                        <>
+                          Grid error <b>{fit.rms_cm.toFixed(2)} cm</b>.{" "}
+                          {fit.method === "grid"
+                            ? "Extra lens correction did not reliably improve the fit."
+                            : "Using the uploaded lens profile."}
+                        </>
+                      )}
+                    </p>
+                    <small>
+                      Leave-one-out RMS on tile seams, independent of car tracking.
+                    </small>
+                  </div>
+                )}
+                {mode === "scale" && tiles && !grid && full && (
+                  <>
+                    <TileFit
+                      video={v}
+                      cal={cal}
+                      onApply={applyTiles}
+                      locked={locked || cal.finish.length === 1}
+                    />
+                    {cal.tile_points && (
+                      <button
+                        className="text-btn"
+                        onClick={() => setCal({ ...cal, tile_points: null })}
+                      >
+                        <RotateCcw size={14} />
+                        Use four corners only
+                      </button>
+                    )}
+                  </>
+                )}
+                {full && !grid && !cal.tile_points && (
+                  <p>
+                    Click the video to start a new{" "}
+                    {mode === "scale" ? "rectangle" : "finish line"}.
+                  </p>
+                )}
+                <LensPanel video={v} task={task} reload={reloadLens} />
+                <div className="flex-end">
+                  <div className="line">
+                    <small>
+                      Corners {cal.points.length}/4 · Line {cal.finish.length}/2
+                    </small>
+                    <button
+                      className="text-btn"
+                      disabled={!updated}
+                      onClick={() => setCal(saved)}
+                    >
+                      <RotateCcw size={14} />
+                      Reset
+                    </button>
+                  </div>
+                  <button
+                    className="cta fill"
+                    disabled={
+                      !updated ||
+                      (!lineOnly && cal.points.length !== 4) ||
+                      cal.finish.length === 1 ||
+                      cal.width <= 0 ||
+                      cal.height <= 0
+                    }
+                    onClick={save}
+                  >
+                    <Check size={18} />
+                    {lineOnly ? "Save finish line" : "Save calibration"}
+                  </button>
+                </div>
               </>
             )}
-            {full && !grid && !cal.tile_points && (
-              <p>
-                Click the video to start a new{" "}
-                {mode === "scale" ? "rectangle" : "finish line"}.
-              </p>
-            )}
-            <LensPanel video={v} task={task} reload={reloadLens} />
-            <div className="flex-end">
-              <div className="line">
-                <small>
-                  Corners {cal.points.length}/4 · Line {cal.finish.length}/2
-                </small>
-                <button
-                  className="text-btn"
-                  disabled={!updated}
-                  onClick={() => setCal(saved)}
-                >
-                  <RotateCcw size={14} />
-                  Reset
-                </button>
-              </div>
-              <button
-                className="cta fill"
-                disabled={
-                  !updated ||
-                  cal.points.length !== 4 ||
-                  cal.finish.length === 1 ||
-                  cal.width <= 0 ||
-                  cal.height <= 0
-                }
-                onClick={save}
-              >
-                <Check size={18} />
-                Save calibration
-              </button>
-            </div>
           </fieldset>
         )}
       </div>
+      {result?.calibration && records}
       {mode === "review" && focus && (
         <RaceCharts
           lap={selectedLap}
@@ -1656,17 +1823,27 @@ function Workspace({
           {mode === "review"
             ? result?.bird
               ? [
-                  result?.engine === "joint" ? "Multi-car · Kalman + Re-ID" : "",
+                  result?.association?.reid
+                    ? `Vehicle ReID matches · ${result.association.reid.reidentified}`
+                    : result?.engine === "joint" ? "Multiple cars" : "",
                   result?.recovery?.device && `RF-DETR · ${result.recovery.device === "cuda" ? "GPU" : result.recovery.fallback ? "CPU fallback" : "CPU"} · ${result.recovery.confirmed ?? 0} confirmed`,
                   result?.bidirectional && `Bidirectional · ${result.bidirectional.accepted} recovered`,
                   result?.limits_applied && "Limits applied",
                 ].filter(Boolean).join("   /   ") || "Gray marks insufficient speed data. Gaps indicate missing positions."
-              : "Speed and distance use consecutive observations only."
+              : result?.association?.reid
+                ? `Vehicle ReID matches · ${result.association.reid.reidentified}`
+                : "Speed and distance use consecutive observations only."
             : mode === "select"
-              ? "Multiple cars use shared detections, motion prediction and appearance matching."
-              : v.lens
-                ? "Checkerboard lens correction is active."
-                : "Use a checkerboard video to correct lens distortion."}
+              ? "Choose a duration from the playhead or use I and O to mark the first and last frames."
+              : mode === "scale"
+                ? trackGrid.state.kind === "searching"
+                  ? "Select Mark corners instead to stop the search and set the scale by hand."
+                  : previewGrid
+                    ? "Review the detected grid or choose manual corners."
+                    : "Use four corners of a measured rectangle on the same frame."
+                : v.lens
+                  ? "Checkerboard lens correction is active."
+                  : "Use a checkerboard video to correct lens distortion."}
         </span>
       </footer>
     </>

@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .gating import SIDE, select, window
+from .gating import SIDE, predictions, window
 
 MODEL_DIR = Path(__file__).resolve().parents[3] / "models" / "rf-detr-small"
 HEAD = Path(__file__).with_name("rc_car.npz")
@@ -22,6 +22,12 @@ def available() -> bool:
 def onnx_available() -> bool:
     from . import ort_detector
     return ort_detector.available()
+
+
+def coreml_supported() -> bool:
+    """The ONNX model can be compiled for the Apple GPU. Correctness is checked later."""
+    from . import ort_detector
+    return ort_detector.coreml_supported()
 
 
 def torch_available() -> bool:
@@ -40,6 +46,10 @@ def load_detector(device="auto"):
         if onnx_available():
             from . import ort_detector
             return ort_detector.load_detector()
+    if device == "cuda" and not torch_available() and onnx_available():
+        # Without the PyTorch pack the tested GPU is the Apple GPU through Core ML.
+        from . import ort_detector
+        return ort_detector.load_detector(coreml=True)
     if not torch_available():
         raise RuntimeError("RF-DETR Small is missing local weights or dependencies.")
     import torch
@@ -65,7 +75,7 @@ def load_detector(device="auto"):
         raise ValueError("Expected the Roboflow/rf-detr-small checkpoint.")
 
     @torch.no_grad()
-    def predict(frame, prior, gray, backgrounds):
+    def predict(frame, prior, gray, backgrounds, *, multiple=False):
         patch, (x0, y0, width, height) = window(frame, prior, min(SIDE, *frame.shape[:2]))
         rgb = torch.from_numpy(cv2.cvtColor(patch, cv2.COLOR_BGR2RGB)).permute(2, 0, 1)
         inputs = processor(images=[rgb.to(device)], return_tensors="pt", device=device)
@@ -76,11 +86,7 @@ def load_detector(device="auto"):
         features = output.last_hidden_state[0].cpu().numpy()
         logits = features @ weight[0] + float(bias[0])
         scores = 1 / (1 + np.exp(-np.clip(logits, -50, 50)))
-        idx = select(boxes, scores, prior, gray, backgrounds)
-        if idx is None:
-            return None
-        cx, cy, w, h = map(float, boxes[idx])
-        return dict(x=cx, y=cy, bbox=[cx - w / 2, cy - h / 2, w, h], score=float(scores[idx]))
+        return predictions(boxes, scores, prior, gray, backgrounds, multiple)
 
     predict.device = device
     return predict

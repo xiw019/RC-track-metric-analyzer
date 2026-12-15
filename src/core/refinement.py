@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
 from .acceleration import resolve_device
 from .bidirectional import refine
 from .rf_recovery import recover
@@ -14,17 +15,20 @@ def find_cars(frame, backgrounds, device, allowed=None):
 
     selected = resolve_device(device)
     fallback = device == "cuda" and selected != "cuda"
+
+    def discover(accelerator):
+        predict = partial(load_detector(accelerator), multiple=True)
+        return search(frame, backgrounds, predict, allowed=allowed)
+
     try:
-        boxes = search(frame, backgrounds, load_detector(selected))
+        boxes = discover(selected)
     except (RuntimeError, ImportError, OSError, ValueError) as exc:
         if selected != "cuda":
             raise
         logging.warning("CUDA search failed. Retrying on CPU. %s", exc)
         fallback = True
         selected = "cpu"
-        boxes = search(frame, backgrounds, load_detector(selected))
-    if allowed:
-        boxes = [b for b in boxes if allowed((b['x'], b['y']))]
+        boxes = discover(selected)
     return dict(candidates=boxes, device=selected, fallback=fallback)
 
 

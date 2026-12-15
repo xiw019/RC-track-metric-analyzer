@@ -1,23 +1,11 @@
-# Core dependencies
-torch>=2.0.0
-numpy>=1.24.0
-opencv-contrib-python>=4.8.0
-Pillow>=10.0.0
-
-# SAM2
-sam2 @ git+https://github.com/facebookresearch/sam2.git
-
-# Web UI
-gradio>=6.5,<7
-
-# Visualization
-matplotlib>=3.7.0
-tqdm>=4.65.0
-
-# Data processing
-pandas>=2.0.0
-
-# Independent React workspace API
+# Run Studio from source. The packaged apps bundle their own runtime.
+numpy>=1.24,<3
+opencv-contrib-python>=4.8,<5
 fastapi>=0.128,<1
 uvicorn>=0.40,<1
 python-multipart>=0.0.18
+
+# Optional: RF-DETR on the CPU (and Core ML on a Mac) with models/rf-detr-small/mini-z.onnx
+# onnxruntime>=1.20,<2
+
+# Building the Windows app also needs Pillow to draw the icon.

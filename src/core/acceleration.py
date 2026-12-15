@@ -1,4 +1,8 @@
-"""Select the RF-DETR inference device without initializing CUDA in Studio."""
+"""Select the RF-DETR inference device without initializing CUDA or Core ML in Studio.
+
+The API keeps the device name "cuda" for "the tested GPU". On a Mac that GPU is
+reached through Core ML, and accelerator says which one applies.
+"""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -41,7 +45,15 @@ def _nvidia_card() -> tuple[str, int | None] | None:
 
 
 def _display_adapter() -> str | None:
-    """Display the Windows adapter when the NVIDIA tools are absent."""
+    """Display the Windows adapter or Apple chip when the NVIDIA tools are absent."""
+    if sys.platform == "darwin":
+        try:
+            return subprocess.run(
+                ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], timeout=3, check=True,
+                capture_output=True, encoding="utf-8", stdin=subprocess.DEVNULL,
+            ).stdout.strip() or None
+        except (OSError, subprocess.SubprocessError):
+            return None
     if sys.platform != "win32":
         return None
     import ctypes as ct
@@ -84,6 +96,14 @@ def _child() -> None:
     # -I and python311._pth exclude the optional sibling ai/ directory.
     # Inherit exactly the server's import roots, including the staged AI pack.
     sys.path[:] = json.load(sys.stdin)
+    if sys.argv[1:] == ["coreml"]:
+        from src.core.rf_recovery import ort_detector
+        try:
+            result = ort_detector.verify_coreml()
+        except Exception:
+            result = {"matches": False, "failed": True}
+        print(json.dumps(result))
+        return
     import torch
     try:
         result = _test_cuda(torch)
@@ -92,15 +112,30 @@ def _child() -> None:
     print(json.dumps(result))
 
 
-def _torch_status() -> dict:
-    """A broken driver or native DLL must not crash or hang the host process."""
+def _probe(*args, timeout) -> dict:
     child = subprocess.run(
-        [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).resolve())],
+        [sys.executable, "-I", "-B", "-X", "utf8", str(Path(__file__).resolve()), *args],
         input=json.dumps([os.fspath(p) for p in sys.path if isinstance(p, (str, Path))]),
-        timeout=25, capture_output=True, check=True, encoding="utf-8",
+        timeout=timeout, capture_output=True, check=True, encoding="utf-8",
         errors="replace", creationflags=_HIDDEN,
     )
-    result = json.loads(child.stdout.strip().splitlines()[-1])
+    return json.loads(child.stdout.strip().splitlines()[-1])
+
+
+def _coreml_status() -> dict:
+    """Compile, compare and time Core ML in a child. The first compile takes about 25 s."""
+    result = _probe("coreml", timeout=180)
+    if not isinstance(result, dict) or not isinstance(result.get("matches"), bool):
+        raise ValueError("The Core ML probe returned an invalid result.")
+    if result["matches"] and not all(
+            isinstance(result.get(k), (int, float)) and result[k] > 0 for k in ("cpu_ms", "coreml_ms")):
+        raise ValueError("The Core ML probe returned incomplete timing.")
+    return result
+
+
+def _torch_status() -> dict:
+    """A broken driver or native DLL must not crash or hang the host process."""
+    result = _probe(timeout=25)
     if not isinstance(result, dict) or not isinstance(result.get("cuda_available"), bool):
         raise ValueError("The device probe returned an invalid result.")
     if result["cuda_available"] and not (
@@ -125,11 +160,21 @@ def _cached_probe() -> dict:
             problem = "The CUDA check timed out."
         except (OSError, subprocess.SubprocessError, ValueError, IndexError):
             problem = "The AI pack could not start."
+    coreml = {}
+    if not torch_ready and sys.platform == "darwin" and detector.coreml_supported():
+        try:
+            coreml = _coreml_status()
+        except subprocess.TimeoutExpired:
+            coreml = {"problem": "The Apple GPU check timed out."}
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            coreml = {"problem": "The Apple GPU check could not run."}
     ready = onnx_ready or (torch_ready and not problem)
 
-    cuda = status.get("cuda_available", False)
+    # Require a clear gain. A slower or different result keeps the CPU.
+    apple = bool(coreml.get("matches")) and coreml["coreml_ms"] < .8 * coreml["cpu_ms"]
+    cuda = status.get("cuda_available", False) or apple
     nvidia = None
-    if cuda:
+    if cuda and not apple:
         name, memory = status["gpu_name"], status["memory_mib"]
     else:
         nvidia = _nvidia_card()
@@ -139,8 +184,19 @@ def _cached_probe() -> dict:
         reason = problem + (" RF-DETR will use the CPU." if ready else " RF-DETR is unavailable.")
     elif not ready:
         reason = "RF-DETR is unavailable. The CPU tracker is ready."
+    elif apple:
+        speed = coreml["cpu_ms"] / coreml["coreml_ms"]
+        reason = f"Apple GPU acceleration recommended for RF-DETR. It was {speed:.1f}× faster than the CPU in a test."
     elif cuda:
         reason = "GPU acceleration recommended for RF-DETR."
+    elif coreml.get("problem"):
+        reason = coreml["problem"] + " RF-DETR will use the CPU."
+    elif coreml.get("failed") or coreml and not coreml.get("matches"):
+        reason = "The Apple GPU did not reproduce the CPU result. RF-DETR will use the CPU."
+    elif coreml:
+        reason = "The Apple GPU was not faster in a test. RF-DETR will use the CPU."
+    elif sys.platform == "darwin" and not nvidia:
+        reason = "RF-DETR runs on this Mac's CPU."
     elif not torch_ready and (nvidia or "nvidia" in (name or "").lower()):
         reason = "RF-DETR runs on CPU. Install the AI pack for NVIDIA GPU acceleration."
     elif not torch_ready:
@@ -151,7 +207,8 @@ def _cached_probe() -> dict:
         reason = "CUDA is unavailable. RF-DETR will use the CPU."
 
     return dict(gpu_name=name, memory_mib=memory, cuda_available=cuda, rf_detr=ready,
-                recommended="cuda" if cuda and ready else "cpu", reason=reason)
+                recommended="cuda" if cuda and ready else "cpu", reason=reason,
+                accelerator="coreml" if apple else "cuda" if cuda else None)
 
 
 def probe_device() -> dict:

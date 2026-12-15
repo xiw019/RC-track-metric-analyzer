@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import cv2
+import numpy as np
 from fastapi.testclient import TestClient
 
 from src.auth import UserManager
@@ -35,6 +37,96 @@ def gate_calibration():
 
 
 class TimingTests(unittest.TestCase):
+    def test_overhead_line_updates_both_cars_without_retracking_or_realigning(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            UserManager(str(root/'users.json')).register('driver', 'test-password-123')
+            user = root/'users'/'driver'
+            (user/'videos').mkdir(parents=True)
+            video = user/'videos'/'test.avi'
+            writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*'MJPG'), 30, (100, 80))
+            for _ in range(85):
+                writer.write(np.full((80,100,3), 80, np.uint8))
+            writer.release()
+            with TestClient(create_api(root)) as client:
+                client.post('/api/login', json=dict(username='driver', password='test-password-123'))
+                video_id = client.get('/api/videos').json()[0]['id']
+                url = f'/api/videos/{video_id}'
+                endpoint = url + '/calibration/finish'
+                self.assertEqual(client.get(url+'/overhead').status_code, 422)
+                cal = gate_calibration().model_dump()
+                cal.update(finish=[], reference=7, drive_mask=dict(outer=[[0,0],[5,0],[5,5],[0,5]]))
+                self.assertEqual(client.put(url+'/calibration', json=cal).status_code, 200)
+                preview = client.get(url+'/overhead').json()
+                raw = dict(video=dict(fps=30), start_frame=0, end_frame=84,
+                           cars=[dict(id=1, samples=circuit()), dict(id=6, samples=circuit()[:60])])
+                tracks = user/'studio'/video_id/'tracks.json'
+                tracks.write_text(json.dumps(raw))
+                original = client.get(url+'/results').json()
+                view = original['bird']
+                self.assertEqual(view['planeKey'], preview['planeKey'])
+                # (25,20) on the image is the midpoint of the proposed line.
+                x, y = original['cars'][0]['samples'][3]['world']
+                body = dict(plane_key=view['planeKey'], finish=[[x-.5, y],[x+.5, y]])
+                with patch('src.core.bird.align_frames', side_effect=AssertionError):
+                    saved = client.put(endpoint, json=body)
+                    self.assertEqual(saved.status_code, 200, saved.text)
+                    self.assertEqual(saved.json()['finish_reference'], 7)
+                    np.testing.assert_allclose(saved.json()['finish'], GATE, atol=.001)
+                    self.assertTrue(saved.json()['drive_mask'])
+                    result = client.get(url+'/results').json()
+                    self.assertEqual(view['image'], result['bird']['image'])
+                    self.assertEqual([len(c['laps']) for c in result['cars']], [2,1])
+                    self.assertEqual([c['stats']['best_lap_number'] for c in result['cars']], [2,1])
+                    for bad in ([[x,y]], [[x,y],[x,y]], [[x,y],[x+100,y]]):
+                        self.assertEqual(client.put(endpoint, json=body | dict(finish=bad)).status_code, 422)
+                    self.assertEqual(client.get(url).json()['calibration'], saved.json())
+                    self.assertEqual(client.put(endpoint, json=body | dict(finish=[])).status_code, 200)
+                    empty = client.get(url+'/results').json()
+                    self.assertEqual([c['laps'] for c in empty['cars']], [[],[]])
+                self.assertEqual(json.loads(tracks.read_text()), raw)
+                self.assertEqual(client.put(url+'/calibration', json=cal | dict(width=3)).status_code, 200)
+                self.assertEqual(client.put(endpoint, json=body).status_code, 409)
+                self.assertEqual(client.get(url).json()['calibration']['finish'], [])
+
+    def test_fixed_camera_line_survives_reload_without_making_up_a_scale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            UserManager(str(root/'users.json')).register('driver', 'test-password-123')
+            user = root/'users'/'driver'
+            (user/'videos').mkdir(parents=True)
+            (user/'videos'/'test.mp4').touch()
+            meta = dict(width=100, height=80, fps=30, frames=85)
+            with TestClient(create_api(root)) as client, patch('src.web.api.video_metadata', return_value=meta):
+                client.post('/api/login', json=dict(username='driver', password='test-password-123'))
+                video_id = client.get('/api/videos').json()[0]['id']
+                url = f'/api/videos/{video_id}'
+                studio = user/'studio'/video_id
+                studio.mkdir(parents=True)
+                sample = circuit()
+                sample[20].update(observed=False, state='predicted')
+                raw = dict(video=meta, cars=[dict(id=1, samples=sample), dict(id=6, samples=circuit()[:60])])
+                (studio/'tracks.json').write_text(json.dumps(raw))
+                gate = dict(finish=[list(point) for point in GATE], finish_reference=7)
+                for changes in [dict(finish_reference=85), dict(finish=[[5,5]]),
+                                dict(finish=[[2,2],[2,2]]), dict(finish=[[1,1],[100,10]])]:
+                    self.assertEqual(client.put(url+'/timing', json=gate | changes).status_code, 422)
+                self.assertEqual(client.put(url+'/timing', json=gate).json(), gate)
+                with patch('src.web.api.camera_info', return_value=None):
+                    self.assertEqual(client.get(url).json()['timing'], gate)
+                result = client.get(url+'/results').json()
+                self.assertIsNone(result['calibration'])
+                self.assertEqual(result['timing'], gate)
+                self.assertEqual([len(c['laps']) for c in result['cars']], [2, 1])
+                self.assertEqual([c['stats']['best_lap_number'] for c in result['cars']], [2, 1])
+                self.assertIsNone(result['cars'][0]['stats']['measured_distance'])
+                self.assertTrue(all(s['speed'] is None for c in result['cars'] for s in c['samples']))
+                self.assertEqual(client.put(url+'/timing', json={'finish': []}).status_code, 200)
+                self.assertFalse(client.get(url+'/results').json()['cars'][0]['laps'])
+                self.assertEqual(json.loads((studio/'tracks.json').read_text()), raw)
+                (studio/'calibration.json').write_text(gate_calibration().model_dump_json())
+                self.assertEqual(client.put(url+'/timing', json=gate).status_code, 409)
+
     def test_subframe_timestamps_and_video_frame_indices(self):
         points = [(10,25,17),(11,25,21),(12,31,22),(13,31,19),(14,25,19),(15,25,24)]
         detector = LapDetector(*GATE)

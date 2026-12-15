@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from threading import Lock
+from threading import Event, Lock
 
 import cv2
 
@@ -23,9 +23,16 @@ def encoder():
         return str(next(folder.glob('ffmpeg-*.exe'), 'ffmpeg'))
 
 
-def make_preview(source: Path, out: Path, meta: dict):
+def preview_ready(source: Path, out: Path) -> bool:
+    return out.is_file() and out.stat().st_mtime_ns >= source.stat().st_mtime_ns
+
+
+def make_preview(source: Path, out: Path, meta: dict, stop: Event | None = None):
     with _build:
-        if out.exists() and out.stat().st_mtime_ns >= source.stat().st_mtime_ns:
+        if stop is not None and stop.is_set():
+            raise ValueError('Preview cancelled')
+        # Another request may have finished encoding while we waited.
+        if preview_ready(source, out):
             return out
         part = out.with_suffix('.building.mp4')
         fps = meta['fps']
@@ -37,9 +44,20 @@ def make_preview(source: Path, out: Path, meta: dict):
                     '-c:v', 'libx264', '-threads', '4', '-pix_fmt', 'yuv420p', '-crf', '17',
                     '-preset', 'veryfast', '-g', '15', '-r', str(fps), '-fps_mode', 'cfr',
                     '-movflags', '+faststart', str(part)]
-            run = subprocess.run(args, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            if run.returncode:
-                raise ValueError('Preview encoding failed')
+            # The desktop window can close before a long encode finishes.
+            # Reap the encoder before removing its partial file on Windows.
+            with subprocess.Popen(args, stdin=subprocess.DEVNULL,
+                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as run:
+                while True:
+                    try:
+                        code = run.wait(timeout=.2 if stop is not None else None)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if stop is not None and stop.is_set():
+                            run.kill()
+                            raise ValueError('Preview cancelled')
+                if code:
+                    raise ValueError('Preview encoding failed')
             cap = cv2.VideoCapture(str(part))
             try:
                 if (not cap.isOpened() or round(cap.get(cv2.CAP_PROP_FRAME_COUNT)) != meta['frames']

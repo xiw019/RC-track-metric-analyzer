@@ -57,6 +57,17 @@ class TrackAlignmentTests(unittest.TestCase):
         self.assertEqual(int(valid.sum()), 1)
         self.assertTrue(valid[10])
 
+    def test_subrange_uses_absolute_indices_and_separate_references(self):
+        for ref in (0, 3, 4, 5, 9):
+            with self.subTest(reference=ref):
+                matrices, valid = align_frames(self.path, ref, self.points, frame_range=(4,6), finish_frame=8)
+                self.assertEqual(set(np.flatnonzero(valid)), {ref,4,5,6,8})
+                for index in (4,5,6,8):
+                    actual = matrices[index] @ self.transforms[index]
+                    np.testing.assert_allclose(actual[:2,2], self.transforms[ref][:2,2], atol=.5)
+        with self.assertRaises(ValueError):
+            align_frames(self.path, 4, self.points, frame_range=(5,4))
+
     def test_cancellation(self):
         event = Event()
         event.set()
