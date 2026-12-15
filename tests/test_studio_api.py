@@ -1,6 +1,7 @@
 import csv
 import io
 import os
+import subprocess
 import tempfile
 import time
 import unittest
@@ -95,6 +96,32 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(self.client.get(url).status_code, 422)
             probe.assert_called_once()
             encode.assert_called_once()
+
+    def test_shutdown_stops_encoder_and_preserves_previous_preview(self):
+        url = f'/api/videos/{self.id}/preview'
+        folder = self.root/'users'/'alice'/'studio'/self.id
+        folder.mkdir(parents=True, exist_ok=True)
+        preview = folder/'preview.mp4'
+        preview.write_bytes(b'previous')
+        os.utime(preview, (10, 10))
+        partial = folder/'preview.building.mp4'
+
+        def close_window(timeout):
+            partial.write_bytes(b'incomplete')
+            self.client.app.state.stop_previews.set()
+            raise subprocess.TimeoutExpired('ffmpeg', timeout)
+
+        with patch('src.web.preview.subprocess.Popen') as start:
+            process = start.return_value.__enter__.return_value
+            process.wait.side_effect = close_window
+            self.assertEqual(self.client.get(url).status_code, 422)
+            process.kill.assert_called_once()
+            start.return_value.__exit__.assert_called_once()
+            self.assertFalse(partial.exists())
+            self.assertEqual(preview.read_bytes(), b'previous')
+            # Pending requests must not start another encoder after shutdown.
+            self.assertEqual(self.client.get(url).status_code, 422)
+            start.assert_called_once()
 
     def test_invalid_inputs_and_cross_origin_are_rejected(self):
         self.assertEqual(self.client.post('/api/logout',headers={'Origin':'https://example.com'}).status_code,403)

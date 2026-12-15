@@ -239,6 +239,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         executor.shutdown(wait=True, cancel_futures=True)
 
     app = FastAPI(title='RC Track Studio', lifespan=lifespan)
+    app.state.stop_previews = threading.Event()
 
     @app.middleware('http')
     async def local_origin(request: Request, call_next):
@@ -465,7 +466,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             # Only a completed encode is published at this path. A range request
             # can read it while the encoder is busy with a different recording.
             if not preview_ready(path, out):
-                make_preview(path, out, video_metadata(path))
+                make_preview(path, out, video_metadata(path), app.state.stop_previews)
         except (OSError, ValueError) as exc:
             raise HTTPException(422, 'Use the original frame preview.') from exc
         return FileResponse(out, media_type='video/mp4', headers={'Cache-Control':'private, max-age=3600'})

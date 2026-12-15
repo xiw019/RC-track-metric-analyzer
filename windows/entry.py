@@ -67,6 +67,8 @@ async def run():
             try:
                 sys.stdin.buffer.readline()
             finally:
+                # Signal before Uvicorn waits for outstanding preview requests.
+                app.state.stop_previews.set()
                 server.should_exit = True
 
         threading.Thread(target=parent_pipe, daemon=True).start()
