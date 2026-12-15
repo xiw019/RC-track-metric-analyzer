@@ -3,7 +3,8 @@ import unittest
 import cv2
 import numpy as np
 
-from src.core.grid_detection import detect_grid, stack_frames
+from unittest.mock import patch
+from src.core.grid_detection import _winner, detect_grid, grid_views, stack_frames
 from src.core.tile_fit import fit_tiles
 
 PITCH = 64
@@ -52,6 +53,17 @@ def camera(image, k=0.):
 
 
 class GridDetectionTests(unittest.TestCase):
+    def test_replacement_lattice_can_cover_two_partial_matches(self):
+        # Two partial detections only meet over a small central area.
+        full = {(x, y): np.array([30*x, 30*y]) for x in range(10) for y in range(5)}
+        left = {p: v for p, v in full.items() if p[0] < 6}
+        right = {p: v + 1 for p, v in full.items() if p[0] >= 3}
+        self.assertIs(_winner([left, right, full]), full)
+        self.assertIs(_winner([full, right, left]), full)
+        other = {p: v + 12 for p, v in right.items()}
+        self.assertIsNone(_winner([left, full, right, other]))
+        self.assertIsNone(_winner([dict(list(left.items())[:15])]))
+
     def check(self, found, to_floor, least):
         self.assertIsNotNone(found)
         marks = np.float64(found['tile_points'])
@@ -111,6 +123,29 @@ class GridDetectionTests(unittest.TestCase):
 
 
 class StackFramesTests(unittest.TestCase):
+    def test_local_stack_is_lazy_and_identical_fallback_is_not_repeated(self):
+        frame = np.zeros((20, 24, 3), np.uint8)
+        with patch('src.core.grid_detection.cv2.VideoCapture') as opened, \
+                patch('src.core.grid_detection.stack_frames') as stack:
+            cap = opened.return_value
+            cap.read.return_value = (True, frame)
+            stack.side_effect = [frame + 1, frame]
+            views = grid_views('test', 10, 120)
+            np.testing.assert_array_equal(next(views), frame + 1)
+            self.assertEqual(stack.call_count, 1)
+            cap.release.assert_called_once()
+            self.assertIs(next(views), frame)
+            self.assertEqual(list(views), [])
+            self.assertEqual(stack.call_count, 2)
+
+    def test_missing_reference_cannot_be_replaced_with_a_different_frame(self):
+        with patch('src.core.grid_detection.cv2.VideoCapture') as opened:
+            cap = opened.return_value
+            cap.read.return_value = (False, None)
+            with self.assertRaisesRegex(ValueError, 'frame'):
+                list(grid_views('test', 0, 10))
+            cap.release.assert_called_once()
+
     def test_moving_car_disappears_and_camera_shake_is_removed(self):
         view, _ = camera(floor())
         frames = []

@@ -48,6 +48,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.recording-row button .recording-draft {
+  color: var(--accent);
+  font-weight: 600;
+}
 .recording-row {
   gap: 2px;
 }

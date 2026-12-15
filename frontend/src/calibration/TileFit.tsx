@@ -60,7 +60,7 @@ function hullArea(points: Point[]) {
 
 // Unit-square-to-image homography. Find tile indices by solving the inverse
 // at the clicked pixel. Keep the measured pixel independent of the guide.
-function tileMap(cal: Cal, video: Video) {
+export function tileMap(cal: Cal, video: Video) {
   const p = cal.points,
     cols = 2 * cal.width,
     rows = 2 * cal.height;
@@ -325,7 +325,7 @@ export default function TileFit({
       {editing &&
         map &&
         createPortal(
-          <Editor
+          <TileEditor
             {...{ map, video, onApply, locked, fromGrid }}
             cal={editing}
             close={() => setEditing(null)}
@@ -335,7 +335,7 @@ export default function TileFit({
     </>
   );
 }
-function Editor({
+export function TileEditor({
   map,
   fromGrid,
   video,

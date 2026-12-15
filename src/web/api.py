@@ -30,7 +30,7 @@ from ..core.lap_detector import LapDetector
 from ..core.bird import TrackPlane, acceleration, file_key, read_optional
 from ..core.tile_fit import fit_tiles, inspect_tiles
 from ..core.seam_detection import detect_seams
-from ..core.grid_detection import detect_grid, stack_frames
+from ..core.grid_detection import detect_grid, grid_views
 from ..core.lens_calibration import calibrate_video
 from ..core.rf_recovery import available
 from ..core.rf_recovery.search import reference_frames
@@ -531,35 +531,20 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         meta = video_metadata(path)
         if not 0 <= reference < meta['frames']:
             raise HTTPException(422, 'The calibration frame is outside the video range.')
-        # Nearby frames help a hand-held clip. Distant frames help a fixed camera.
-        last = meta['frames'] - 1
-        wanted = [reference + step for k in (4, 8, 12) for step in (-k, k)]
-        wanted += np.linspace(0, last, 12).astype(int).tolist()
-        indices = [reference] + sorted({i for i in wanted if 0 <= i <= last and i != reference})
         try:
-            frames, kept = [read_frame(path, reference)], [reference]
-            for index in indices[1:]:
-                try:
-                    frames.append(read_frame(path, index))
-                    kept.append(index)
-                except ValueError:
-                    pass
-            indices = kept
             size = (meta['width'], meta['height'])
             lens = read_optional(artifact(username, video_id, 'lens.json'))
-            # A stack of all frames is the cleanest. A hand-held clip can blur it,
-            # so also try the frames nearest in time, then the frame alone.
-            near = [f for f, i in zip(frames, indices) if abs(i - reference) <= 12]
-            for image in (stack_frames(frames), stack_frames(near), frames[0]):
+            for image in grid_views(path, reference, meta['frames']):
                 try:
                     found = detect_grid(image)
                     if found is None:
                         continue
-                    fit = fit_tiles(found['tile_points'], size, lens)[2]
-                except (ValueError, cv2.error):
+                    preview = inspect_tiles(found['tile_points'], size, reference, lens)
+                except (ValueError, cv2.error, np.linalg.LinAlgError):
                     continue  # includes a singular fit: try the next image
                 return dict(points=found['points'], width=found['cols']/2, height=found['rows']/2,
-                            reference=reference, tile_points=found['tile_points'], fit=fit)
+                            reference=reference, tile_points=found['tile_points'], fit=preview['fit'],
+                            inspection=preview)
         except ValueError as exc:
             raise HTTPException(422, str(exc))
         except (cv2.error, np.linalg.LinAlgError):

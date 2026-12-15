@@ -150,6 +150,12 @@ class StudioTests(unittest.TestCase):
         self.assertEqual((draft['width'],draft['height'],draft['reference']),(3,2,4))
         self.assertEqual(draft['tile_points'],tiles)
         self.assertEqual(draft['fit']['used'],len(tiles))
+        preview = draft['inspection']
+        self.assertEqual(preview['reference'], 4)
+        self.assertEqual(preview['points'], tiles)
+        self.assertEqual(preview['fit'], draft['fit'])
+        self.assertTrue(preview['lines'])
+        self.assertEqual(len(preview['projected']), len(tiles))
         self.assertIsNone(self.client.get(url).json()['calibration'])
         # The draft is a valid calibration when the user saves it.
         body = {k: draft[k] for k in ('points','width','height','reference','tile_points')} | dict(use_grid=False)

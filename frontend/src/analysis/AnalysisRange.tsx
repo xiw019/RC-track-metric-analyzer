@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeftToLine, ArrowRightToLine, RotateCcw, Scissors } from "lucide-react";
+import { ArrowLeftToLine, ArrowRightToLine, Pause, Play, RotateCcw, Scissors } from "lucide-react";
 import "./analysis-range.css";
 
 export type RangeEditor = {
@@ -61,13 +61,15 @@ function TimeField({ label, value, fps, min, max, commit }: {
 }
 
 export default function AnalysisRange({
-  range: { start, end, change }, frame, fps, frames, disabled,
+  range: { start, end, change }, frame, fps, frames, disabled, previewing, onPreview,
 }: {
   range: RangeEditor;
   frame: number;
   fps: number;
   frames: number;
   disabled: boolean;
+  previewing: boolean;
+  onPreview?: () => void;
 }) {
   const count = end - start + 1;
   const setStart = (n: number) => change(n, end, n);
@@ -79,6 +81,12 @@ export default function AnalysisRange({
         <Scissors size={15} />
         <strong>Analysis range</strong>
         <span>{stamp(count / fps)} · {count.toLocaleString("en-US")} frames</span>
+        {!full && (
+          <button type="button" className="ar-preview" disabled={!onPreview} onClick={onPreview}
+            title={onPreview ? `Play F${start} to F${end}` : "Preparing playback…"}>
+            {previewing ? <><Pause size={13} /> Pause preview</> : <><Play size={13} /> Preview range</>}
+          </button>
+        )}
         <button type="button" disabled={full} onClick={() => change(0, frames - 1, 0)}
           title="Reset the analysis range">
           <RotateCcw size={13} /> Full video

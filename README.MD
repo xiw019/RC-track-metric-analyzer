@@ -61,15 +61,15 @@ Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a se
 ## Analyze a race
 
 1. **Import video.** Drop in an MP4, MOV, AVI, MKV or WebM file up to 512 MB. A fixed camera with a clear view of the finish line works best.
-2. **Set the finish line.** With a fixed camera, open **Calibrate → Finish line**, mark two points across a single lane and choose **Save finish line**. For speed, distance or an overhead view, also mark a large rectangle on the floor clockwise from the upper left. Enter the number of 50 cm tiles across and down, or use custom dimensions in meters. Save the calibration.
+2. **Set up lap timing and scale.** For a fixed camera, choose **Set finish line** and mark two points across a single lane. Save the line to time laps. To measure speed and distance, choose **Set track scale** and try **Find tiles automatically** on a floor with 50 cm tiles. Check the grid before saving. You can also mark a rectangle by hand and enter its size.
 3. **Set track limits if needed.** After calibration, outline the drivable area to exclude obstacles and movement outside the course. Save the boundary before tracking.
-4. **Track.** Pause where the cars are clearly separated. Choose **Find cars** and click a dashed suggestion, or draw your own box. Use **Add car** for each additional vehicle. Select up to six cars on the same frame and start tracking.
+4. **Choose cars.** Pause where the cars are clearly separated. Select **Find cars** and click a thumbnail or dashed box for each of up to six cars. Click a selected thumbnail to focus that car. To draw another box by hand, choose **Add car** first. Use **Rename car** to give each driver a name. Check the car count and duration on the tracking button before starting.
 5. **Replay.** Select a camera card to follow that car. In **Car records**, choose a lap or a personal best to play that interval. Select **Full session** to return to the analyzed portion of the recording. The camera, overhead view and charts share one playhead.
 6. **Customize and export.** In **Overlays**, toggle the car path, tracking boxes, frame number, mini map, speed, acceleration, G meter, lap clock and fastest lap. Save the overhead map as PNG or export frame data as CSV or JSON.
 
 ![Find cars with a suggested Mini-Z, Auto using an RTX 5090 and bidirectional tracking enabled](docs/studio-tracking.png)
 
-*Select the dashed box to accept the suggestion. The 99% score applies to this detection in the paused frame. The device selector shows which processor will run RF-DETR.*
+*The 99% score applies to this detection in the paused frame. Open **Tracking settings** to choose the processor or change how Studio handles gaps.*
 
 ### Organize recordings
 
@@ -77,9 +77,13 @@ Open the recording menu beside the Studio logo. Choose the folder icon next to a
 
 Studio saves folder assignments in each user's library. Videos, calibration points, finish lines and tracking results stay in place. A folder disappears when its last recording leaves it.
 
+**Draft** marks a recording with unfinished work. Switch between videos to resume the selected interval, named cars and manual calibration marks. Drafts last for the current session and disappear when you close the app, reload the page or sign out. A saved analysis stays available after restart.
+
 ### Analyze a short interval
 
 In **Track**, move the playhead to the first frame you want. Choose **10 s**, **30 s** or **1 min** to try a short run. For precise control, press **I** at the start and **O** at the end, or type a time such as `01:15.500`, seconds such as `75.5` or a frame number such as `F120`. The highlighted interval includes both endpoints. **Full video** clears the interval.
+
+Choose **Preview range** to watch the interval before starting analysis. Playback stops on the last selected frame unless looping is on. You can still drag the playhead anywhere in the recording.
 
 Pick your cars on the first frame. **Find cars at start** returns there for you. Replay and gap review stay within the analyzed interval, and exports keep the original timestamps and frame numbers. The recording and its calibration stay intact. Each video has one current result, so export any tracks you want to keep before starting another run. To correct a single car while keeping earlier measurements, choose **Reselect car** in Replay and resume within the saved interval.
 
@@ -144,16 +148,11 @@ In **Replay**, click the points and RMS badge to see how the calibration lines u
 
 *The cyan grid follows the floor plane. Green dots mark the 16 measured intersections. In this example, the grid predicted held-out points with a root mean square error of 2.50 cm. Radial correction did not improve the fit consistently enough for Studio to apply it.*
 
-For a new recording, go to the frame that you want to use and choose **Calibrate → Find tiles automatically**. Studio finds the seams between the 50 cm tiles in the camera image. You do not mark corners. The search takes approximately 5 to 10 seconds. The result is a draft: four blue corners on measured seam crossings, the number of tiles between them, and as many as 96 seam crossings. Choose **Edit tile fit** to examine the points, then save the calibration. Studio saves nothing until you save.
+For a new recording, pause on a clear view of the floor and choose **Calibrate → Find tiles automatically**. Studio aligns sample frames to reduce the effects of moving cars and compression noise. It looks for visible seam crossings and opens a draft with up to 96 measured points. The preview shows the grid, its dimensions and the validation error.
 
-The automatic search uses these rules:
+**Check the scale first.** One grid square should cover exactly one 50 cm tile. A faint seam can make two tiles look like one, even when the reported error is small. Zoom in on several rows, especially at the far end of the track. Choose **Edit points** to adjust individual marks, **Discard** to keep the previous setup or **Save calibration** to apply the new fit. Changing the floor geometry clears existing track limits.
 
-- With a camera that does not move, Studio makes one clean image from frames of the full recording. Cars and compression noise go out of this image.
-- Each point is the measured crossing of two seams. A crossing below a rail, a sticker or a car gives no point.
-- The search continues across lens distortion, because each new crossing is predicted only from the crossings near it.
-- If the floor has no clear seams, or if two different grids agree equally well with the image, Studio gives no result. Mark four corners as an alternative.
-
-Make sure that one grid square is one tile. If two adjacent tiles have the same shade along a full row, their seam can be invisible, and the scale can be wrong by a factor of two. The automatic search was tested on dark Mini-Z foam tiles from three recordings at two venues. A camera on a tripod gives the best result.
+If the seams are unclear or two distinct grids fit equally well, try another frame or mark the corners manually. A fixed camera usually gives the clearest result.
 
 To mark the grid manually, choose four visible corners spanning at least 3 × 3 tiles if possible. Enter the tile counts, then choose **Refine with 50 cm tiles → Auto-detect seams**. A recording with a preset grid can start directly from **Calibrate → Auto-detect seams**. Studio chooses four measured corners from the preset and searches the image for additional seams. The detector samples local image contrast in both grid directions and rejects intersections that disagree with the floor plane.
 

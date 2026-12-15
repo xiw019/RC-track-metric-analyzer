@@ -19,6 +19,7 @@ type Props = {
   current?: Video;
   disabled: boolean;
   select: (id: string) => void;
+  hasDraft: (id: string) => boolean;
   moved: (id: string, folder: string) => void;
 };
 const title = (v: Recording | Video) => v.name.replace(/^[a-f0-9]{8}_/, "");
@@ -140,9 +141,10 @@ function FolderDialog({
 function RecordingList({
   library,
   current,
+  hasDraft,
   select,
   organize,
-}: Pick<Props, "library" | "current" | "select"> & {
+}: Pick<Props, "library" | "current" | "select" | "hasDraft"> & {
   organize: (item: Recording) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -201,7 +203,9 @@ function RecordingList({
                   <FileVideo size={16} />
                 )}
                 <span>{title(item)}</span>
-                <small>{(item.size / 1048576).toFixed(1)} MB</small>
+                {hasDraft(item.id) ? (
+                  <small className="recording-draft" title="Unfinished setup stays here until you close this session">Draft</small>
+                ) : <small>{(item.size / 1048576).toFixed(1)} MB</small>}
               </button>
               <button
                 type="button"
@@ -223,6 +227,7 @@ function RecordingList({
 export default function Recordings({
   library,
   current,
+  hasDraft,
   disabled,
   select,
   moved,
@@ -242,6 +247,7 @@ export default function Recordings({
       >
         <RecordingList
           library={library}
+          hasDraft={hasDraft}
           current={current}
           select={select}
           organize={setEditing}

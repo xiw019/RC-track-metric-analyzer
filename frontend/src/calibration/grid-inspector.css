@@ -1,3 +1,57 @@
+.gi-decision {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.gi-decision p {
+  margin: 3px 0 0;
+  color: var(--muted);
+}
+.gi-decision [role="alert"] {
+  color: var(--amber);
+}
+.gi-buttons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gi-modal .gi-buttons button:not(.gi-mark) {
+  padding: 10px 14px;
+  background: var(--raised);
+  justify-content: center;
+}
+.gi-modal .gi-buttons button.cta:not(.gi-mark) {
+  background: var(--accent);
+  color: #101607;
+}
+@media (max-width: 650px) {
+  .gi-decision {
+    padding: 10px;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .gi-buttons {
+    width: 100%;
+  }
+  .gi-modal .gi-buttons button:not(.gi-mark) {
+    flex: auto;
+    padding: 9px 6px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 560px) {
+  .gi-decision {
+    position: static;
+  }
+}
 .gi-modal {
   padding: 0;
   width: min(96vw, 1580px);

@@ -13,6 +13,7 @@ import math
 import cv2
 import numpy as np
 
+from .frame_reader import median_background
 from .seam_detection import _HALF, _OFFSETS, _PITCH, _patches
 from .tile_fit import _correct, _error, _lens, _solve
 
@@ -60,7 +61,39 @@ def stack_frames(frames, reference=0):
             aligned.append(moved)
     if len(aligned) < 3:
         return base
-    return np.median(np.stack(aligned), axis=0).astype(np.uint8)
+    return median_background(aligned)
+
+
+def grid_views(path, reference, frame_count):
+    """Try a clean floor first. Only prepare the local view if needed."""
+    near = {reference + step for k in (4, 8, 12) for step in (-k, k)}
+    wanted = near | set(np.linspace(0, frame_count - 1, 12).astype(int)) | {reference}
+    samples = {}
+    cap = cv2.VideoCapture(str(path))
+    try:
+        for index in sorted(i for i in wanted if 0 <= i < frame_count):
+            if index and not cap.set(cv2.CAP_PROP_POS_FRAMES, int(index)):
+                continue
+            ok, image = cap.read()
+            if ok:
+                samples[index] = image
+    finally:
+        cap.release()
+    if reference not in samples:
+        raise ValueError('Could not read this frame. Try another frame.')
+    base = samples.pop(reference)
+    local = [base] + [image for i, image in samples.items() if abs(i - reference) <= 12]
+    distinct = len(local) < len(samples) + 1
+    full = stack_frames([base, *samples.values()])
+    del samples
+    yield full
+    if full is base:
+        return
+    if distinct and len(local) >= 3:
+        close = stack_frames(local)
+        if close is not base:
+            yield close
+    yield base
 
 
 def _weak_edges(gray):
@@ -545,6 +578,19 @@ def _spread(known, fixed, limit):
     return chosen
 
 
+def _winner(results):
+    """A larger lattice can replace a partial match and overlap another candidate."""
+    if not results:
+        return None
+    best = max(results, key=len)
+    if len(best) < 16:
+        return None
+    for other in results:
+        if other is not best and len(other) > .6 * len(best) and not _same(best, other):
+            return None
+    return best
+
+
 def detect_grid(frame, attempts=40):
     """Return a tile calibration for a frame, or None when the floor is unclear.
 
@@ -588,13 +634,12 @@ def detect_grid(frame, attempts=40):
             results.append(known)
         elif len(known) > len(results[twin]):
             results[twin] = known
-    results.sort(key=len, reverse=True)
-    if not results or len(results[0]) < 16:
+    # Compare the final candidates directly. A stronger replacement may
+    # account for two earlier fragments that did not overlap each other.
+    best = _winner(results)
+    if best is None:
         return None
-    # Two different lattices with similar support: do not guess.
-    if len(results) > 1 and len(results[1]) > .6 * len(results[0]):
-        return None
-    known = _consistent(results[0], gray.shape[::-1])
+    known = _consistent(best, gray.shape[::-1])
     if len(known) < 16:
         return None
     corners = _rectangle(known)

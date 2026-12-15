@@ -52,7 +52,7 @@ type Props = {
   lap?: Lap;
   onExitLap?: () => void;
   cars: Car[];
-  suggestions?: Car["bbox"][];
+  suggestions?: (Car["bbox"] | null)[];
   start: number;
   range?: RangeEditor;
   cal: Cal;
@@ -219,6 +219,11 @@ export default function RacePlayer({
   const [lens, setLens] = useState(false),
     [drag, setDrag] = useState<Selection | null>(null);
   const [displayWidth, setDisplayWidth] = useState(900);
+  const [previewRange, setPreviewRange] = useState(false);
+  const interval = previewRange && playing ? range : undefined;
+  useEffect(() => {
+    if (!playing || !range) setPreviewRange(false);
+  }, [playing, !!range]);
   const base = "/api/videos/" + v.id,
     review = mode === "review",
     clip =
@@ -233,6 +238,10 @@ export default function RacePlayer({
     last = clip?.end_frame ?? (review ? result?.end_frame ?? v.frames - 1 : v.frames - 1),
     bounded = !!clip || first > 0 || last < v.frames - 1,
     frameCount = last - first + 1;
+  // Limit playback only. The full timeline stays available for trimming.
+  const playFrom = interval?.start ?? first;
+  const playUntil = interval?.end ?? last;
+  const limited = !!interval || bounded;
   const rows = focus?.samples;
   const samples = useMemo(
     () => rows ? frameRange(rows, first, last) : [],
@@ -340,14 +349,14 @@ export default function RacePlayer({
     if (!video || !preview) return;
     // Choosing an already playing lap again sets only the playhead. Keep
     // that restart distinct from ordinary frame notifications during play.
-    const restarting = bounded && frame === first;
+    const restarting = limited && frame === playFrom;
     if (!playing || restarting) {
       if (!playing && !video.paused) video.pause();
       const time = (frame + 0.2) / v.fps;
       if (Math.abs(video.currentTime - time) > (playing ? 1 : 0.13) / v.fps)
         video.currentTime = time;
     }
-  }, [frame, playing, preview, v.fps, first, bounded]);
+  }, [frame, playing, preview, v.fps, playFrom, limited]);
   useEffect(() => {
     const video = el.current;
     if (!video || !preview || !playing) return;
@@ -356,28 +365,28 @@ export default function RacePlayer({
     // Seek on a new play interval as the parent can change both lap and play
     // state in one render. Do not seek on every reported playback frame.
     if (
-      bounded &&
-      (frame < first ||
-        frame >= last ||
+      limited &&
+      (frame < playFrom ||
+        frame >= playUntil ||
         Math.abs(video.currentTime * v.fps - frame) > 1)
     ) {
-      const resume = frame >= first && frame < last ? frame : first;
+      const resume = frame >= playFrom && frame < playUntil ? frame : playFrom;
       video.currentTime = (resume + 0.2) / v.fps;
       setFrame(resume);
     }
     const report = (index: number) => {
       if (stopped || video.seeking) return;
-      if (bounded && index >= last) {
+      if (limited && index >= playUntil) {
         if (loop) {
-          video.currentTime = (first + 0.2) / v.fps;
-          setFrame(first);
+          video.currentTime = (playFrom + 0.2) / v.fps;
+          setFrame(playFrom);
         } else {
           video.pause();
-          setFrame(last);
+          setFrame(playUntil);
           setPlaying(false);
         }
       } else {
-        setFrame(clamp(index, first, last));
+        setFrame(clamp(index, playFrom, playUntil));
       }
     };
     const tick = (_: number, info: VideoFrameCallbackMetadata) => {
@@ -405,20 +414,20 @@ export default function RacePlayer({
       if (timer) clearInterval(timer);
       else video.cancelVideoFrameCallback(handle);
     };
-  }, [preview, playing, v.fps, first, last, bounded, loop]);
+  }, [preview, playing, v.fps, playFrom, playUntil, limited, loop]);
   useEffect(() => {
     if (!fallback || !playing || loaded !== frame) return;
     const step = Math.max(1, Math.round((v.fps * rate) / 12));
     const wait = window.setTimeout(
       () => {
-        if (frame < last) setFrame(Math.min(last, frame + step));
-        else if (loop) setFrame(first);
+        if (frame < playUntil) setFrame(Math.min(playUntil, frame + step));
+        else if (loop) setFrame(playFrom);
         else setPlaying(false);
       },
       (1000 * step) / (v.fps * rate),
     );
     return () => clearTimeout(wait);
-  }, [loaded, fallback, frame, playing, rate, loop, first, last, v.fps]);
+  }, [loaded, fallback, frame, playing, rate, loop, playFrom, playUntil, v.fps]);
   const play = () => {
     if (!canPlay) return;
     if (!playing && (frame >= last || frame < first)) {
@@ -667,16 +676,16 @@ export default function RacePlayer({
                 preload="auto"
                 playsInline
                 muted
-                loop={loop && !bounded}
+              loop={loop && !limited}
                 onLoadedData={() => setReady(true)}
                 onEnded={() => {
-                  if (bounded && loop && el.current && playing) {
-                    el.current.currentTime = (first + 0.2) / v.fps;
-                    setFrame(first);
+                  if (limited && loop && el.current && playing) {
+                    el.current.currentTime = (playFrom + 0.2) / v.fps;
+                    setFrame(playFrom);
                     el.current.play().catch(() => setPlaying(false));
                   } else {
                     setPlaying(false);
-                    setFrame(last);
+                    setFrame(playUntil);
                   }
                 }}
                 onError={() => {
@@ -815,7 +824,7 @@ export default function RacePlayer({
                   );
                 })}
               {mode === "select" && !playing && suggestions?.map((box, i) =>
-                <Box key={i} unit={unit} width={v.width} box={box} dashed
+                box && <Box key={i} unit={unit} width={v.width} box={box} dashed
                   color="var(--cyan)" name={"RF " + (i + 1)} />)}
               {mode === "select" &&
                 frame === start &&
@@ -1045,7 +1054,7 @@ export default function RacePlayer({
               type="button"
               className="rp-loop"
               aria-label="Loop"
-              title={clip ? "Loop lap " + clip.lap_number : bounded ? "Loop analysis range" : "Loop replay"}
+              title={clip ? "Loop lap " + clip.lap_number : limited ? "Loop analysis range" : "Loop replay"}
               aria-pressed={loop}
               onClick={() => setLoop(!loop)}
             >
@@ -1081,7 +1090,15 @@ export default function RacePlayer({
           </div>
         </div>
         {range && <AnalysisRange range={range} frame={frame} frames={v.frames}
-          fps={v.fps} disabled={disabled} />}
+          fps={v.fps} disabled={disabled} previewing={!!interval}
+          onPreview={!canPlay ? undefined : () => {
+            if (interval) setPlaying(false);
+            else {
+              setFrame(range.start);
+              setPreviewRange(true);
+              setPlaying(true);
+            }
+          }} />}
       </div>
     </section>
   );

@@ -1,3 +1,14 @@
+.auto-tiles {
+  display: grid;
+  gap: 6px;
+}
+.auto-tiles small {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.auto-tiles [role="alert"] {
+  color: var(--amber);
+}
 .tf-open,
 .tf-modal button,
 .tf-top,

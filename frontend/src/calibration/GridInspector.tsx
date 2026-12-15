@@ -9,10 +9,19 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { GridInspection, Video } from "../types";
+import type { Cal, GridInspection, Video } from "../types";
 import "./grid-inspector.css";
 
-type Props = { video: Video; data: GridInspection; onClose: () => void };
+type Props = {
+  video: Video;
+  data: GridInspection;
+  onClose: () => void;
+  proposal?: {
+    cal: Cal;
+    edit?: () => void;
+    apply: () => Promise<void>;
+  };
+};
 const cm = (n?: number | null) =>
   n == null || !Number.isFinite(n) ? "—" : n.toFixed(2) + " cm";
 const methods = {
@@ -21,7 +30,7 @@ const methods = {
   board: "Perspective + checkerboard lens correction",
 };
 
-export default function GridInspector({ video, data, onClose }: Props) {
+export default function GridInspector({ video, data, onClose, proposal }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLDivElement>(null);
@@ -38,6 +47,8 @@ export default function GridInspector({ video, data, onClose }: Props) {
   const [marks, setMarks] = useState(true);
   const [offsets, setOffsets] = useState(false);
   const [status, setStatus] = useState("loading");
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
   const [u, v, col, row] = points[selected] ?? [];
   const projection = projected[selected];
   const ratio = video.width / video.height;
@@ -90,20 +101,21 @@ export default function GridInspector({ video, data, onClose }: Props) {
       aria-labelledby="gi-title"
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        if (!saving) onClose();
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!saving && e.target === e.currentTarget) onClose();
       }}
     >
       <header className="gi-header">
         <h2 id="gi-title">
-          <Grid3X3 size={18} /> Calibration inspection
+          <Grid3X3 size={18} /> {proposal ? "Review detected tiles" : "Calibration inspection"}
         </h2>
         <small>Reference frame {data.reference} · 50 cm tiles</small>
         <button
           type="button"
           aria-label="Close calibration inspection"
+          disabled={saving}
           title="Close (Esc)"
           onClick={onClose}
         >
@@ -417,6 +429,45 @@ export default function GridInspector({ video, data, onClose }: Props) {
           )}
         </aside>
       </div>
+      {proposal && (
+        <footer className="gi-decision">
+          <div>
+            <strong>
+              Draft · {proposal.cal.width * 2} × {proposal.cal.height * 2} tiles
+              {" "}· {proposal.cal.width} × {proposal.cal.height} m
+            </strong>
+            <p>Check that each grid square covers one 50 cm tile.</p>
+            {proposal.cal.drive_mask && <p>Changing the scale clears saved track limits.</p>}
+            {problem && <p role="alert">{problem}</p>}
+          </div>
+          <div className="gi-buttons">
+            <button type="button" disabled={saving} onClick={onClose}>Discard</button>
+            {proposal.edit && (
+              <button type="button" disabled={saving} onClick={proposal.edit}>
+                Edit points
+              </button>
+            )}
+            <button
+              type="button"
+              className="cta"
+              disabled={saving || status !== "ready"}
+              onClick={async () => {
+                setSaving(true);
+                setProblem("");
+                try {
+                  await proposal.apply();
+                  onClose();
+                } catch (err) {
+                  setProblem((err as Error).message);
+                  setSaving(false);
+                }
+              }}
+            >
+              {saving ? "Saving…" : "Save calibration"}
+            </button>
+          </div>
+        </footer>
+      )}
     </dialog>,
     document.body,
   );

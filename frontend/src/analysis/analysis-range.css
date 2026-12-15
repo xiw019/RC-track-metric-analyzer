@@ -24,6 +24,7 @@
 }
 .ar-summary {
   gap: 7px;
+  flex-wrap: wrap;
   color: var(--muted);
 }
 .ar-summary > svg {
@@ -46,11 +47,17 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.race-player .ar-summary button {
+.race-player .ar-summary button:first-of-type {
   margin-left: auto;
+}
+.race-player .ar-summary button {
   height: 24px;
   color: var(--muted);
   padding-inline: 6px;
+}
+.race-player .ar-summary .ar-preview {
+  background: #c1fb5012;
+  color: var(--accent);
 }
 .ar-controls {
   gap: 10px;
@@ -113,6 +120,9 @@
   }
 }
 @container (max-width: 400px) {
+  .ar-summary > svg {
+    display: none;
+  }
   .ar-summary span {
     order: 1;
     width: 100%;
