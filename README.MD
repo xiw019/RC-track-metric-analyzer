@@ -1,13 +1,27 @@
 # RC Track Studio
 
-## Local workspace
+## Windows app
+
+Open **RCTrackStudio.exe** in the extracted Windows x64 folder or run **RC-Track-Studio-0.2.0-Windows-x64-Setup.exe** for a per-user installation. Windows 10 or 11 needs .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The app includes the CPU tracker, Python, OpenCV and FFmpeg. The optional RF-DETR model is excluded.
+
+Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a self-contained library, create an empty `portable.flag` beside the extracted executable before launch. That copy uses the adjacent `Library` directory. Close the app before copying sessions between the two locations.
+
+To build on the configured Windows development machine, install the frontend dependencies with `npm ci` in `frontend`. Run `python -I -B windows/build_studio.py` with the project's x64 Conda Python from the repository root. The script reads the pinned Microsoft.Web.WebView2 1.0.4402.50 NuGet package from Downloads or `--sdk`, and uses the .NET Framework C# compiler. See `windows/package_runtime.py` for native dependencies, FFmpeg and license file inputs. The installer and portable ZIP are written to `local_data`. For local validation, run the installer with `/extract "C:\path\to\new-folder"` to unpack without installing.
+
+## Local web workspace
 
 On the configured Windows machine, start `RCTrackStudio.exe` or `Start-RC-Studio.cmd`. Keep the local service running and open [RC Track Studio](http://127.0.0.1:8787/). The server listens on this computer only.
 
 1. Drop a recording into the workspace or choose **Import video**. Supported formats include MP4, MOV, AVI, MKV and WebM up to 512 MB. Switch recordings at the top of the workspace.
 2. In **Track**, pause on a clear frame and click the car or drag a box around it. If tracking breaks, use the frame data to reselect the car when it returns. Resuming a single track keeps its earlier observations and starts a new speed window. Rerunning a multi-car session replaces the previous results.
 3. In **Calibrate**, mark four seam intersections on the ground in clockwise order from the top left. Choose a large rectangle. Enter the number of 50 cm tiles across and down. Use custom dimensions in meters for other tracks. Mark a finish line for lap timing.
-4. In **Replay**, the camera and overhead views share one playhead. Click the colored path or the speed chart to jump to a frame. Use the 50 cm grid to check the alignment against distant seams. Limit the path to the last five seconds to separate overlapping laps. You can export an overhead PNG, CSV or JSON.
+4. In **Replay**, the camera, overhead view and telemetry share one playhead. Select a lap or **Fastest lap** to replay that interval and **Full session** to leave it. Click the colored path or chart to jump to a frame. Use **Overlays** to choose the camera instruments, track graphics and lap clocks. You can export an overhead PNG, CSV or JSON.
+
+### Timing through tracking gaps
+
+Two consecutive passes across the finish line in the same direction define a lap. If the car disappears, Studio uses the last and next reliable positions of the same car. When the straight segment between them intersects the finish line, Studio assumes constant speed to estimate the crossing time. Both laps sharing that crossing show **Est.** and count in the fastest-lap ranking. A gap elsewhere keeps the original crossing times. Studio infers at most one crossing per gap and never extrapolates outside the observations. Millisecond display precision can exceed video accuracy.
+
+Telemetry remains blank when observations are missing. Use the channel selector for speed, acceleration, longitudinal G, lateral G, combined G and turn rate.
 
 ### Using Mini-Z seams as a calibration grid
 
@@ -108,9 +122,9 @@ Calibration and tracking results persist under `data/users/<username>/studio/<vi
 
 - Speeds are estimates from tracked image centres projected onto the track plane; this is not a calibrated ground-contact keypoint model.
 - Speed uses up to five contiguous observed frames. Prediction/candidate samples and the first frame after a gap have no speed; CSV exports preserve those gaps.
-- Lap detection runs separately on contiguous observed segments. Laps spanning an occlusion are deliberately omitted.
+- Lap timing can span a tracking gap. JSON and CSV flag estimated laps separately from gaps between two observed crossings.
 - Similar cars can swap identity. Independent per-car tracking has not yet been validated as a robust multi-car identity system.
-- The React studio currently provides hybrid tracking, four-point calibration, trajectory/speed/lap views and CSV/JSON export. SAM2, second-reference-rectangle calibration, G-force plots and rendered MP4 exports remain in the legacy app.
+- The React studio provides hybrid tracking, tile calibration, camera and overhead replay, lap timing, G-force plots and CSV/JSON export. SAM2, second-reference-rectangle calibration and rendered MP4 exports remain in the legacy app.
 
 ### Frontend development
 

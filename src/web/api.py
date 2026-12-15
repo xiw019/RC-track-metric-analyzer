@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import secrets
 import threading
 import time
@@ -122,21 +123,11 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = No
         previous = None
         speeds = []
         distance = 0.0
-        segments, segment = [], []
         for row in car['samples']:
             row['speed'] = None
             row['world'] = None if row.get('state') == 'lost' else project(row, row['frame'])
             if 'recovery' in row:
                 row['recovery']['world'] = project(row['recovery'], row['frame'])
-            if row['observed'] and (not plane or row['world'] is not None):
-                if segment and (row['frame'] != segment[-1][0] + 1 or row.get('state') == 'corrected'):
-                    segments.append(segment)
-                    segment = []
-                segment.append((row['frame'], *(row['world'] if plane else (row['x'], row['y']))))
-            else:
-                if segment:
-                    segments.append(segment)
-                    segment = []
             if matrix is not None:
                 if row['observed'] and row['world'] is not None:
                     point = row['world']
@@ -154,19 +145,18 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = No
                 else:
                     previous = None
                     measured_window = []
-        if segment:
-            segments.append(segment)
         laps = []
         acceleration(car['samples'], fps)
         finish = plane.finish if plane else cal.finish if cal else []
         if len(finish) == 2:
             detector = LapDetector(*finish)
-            for segment in segments:
-                laps.extend(asdict(lap) for lap in detector.detect_laps(segment, fps, max(1, round(fps * 0.5))))
-        for n, lap in enumerate(laps, 1):
-            lap['lap_number'] = n
-        car['laps'] = laps
+            laps = detector.detect_session_laps(car['samples'], fps, world=plane is not None)
+        best = min(laps, key=lambda lap: lap.lap_time, default=None)
+        car['laps'] = [asdict(lap) for lap in laps]
         car['stats'] = dict(top_speed=max(speeds) if speeds else None,
+                            best_lap_number=best.lap_number if best else None,
+                            best_lap_time=best.lap_time if best else None,
+                            best_lap_estimated=best.estimated if best else None,
                             average_speed=float(np.mean(speeds)) if speeds else None,
                             measured_distance=distance if cal else None,
                             observed_fraction=sum(s['observed'] for s in car['samples']) / max(1, len(car['samples'])))
@@ -178,7 +168,8 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                *, desktop: bool = False) -> FastAPI:
     if desktop and (users_file or data_root):
         raise ValueError('Desktop mode uses its own isolated directory.')
-    data_root = ROOT / 'local_data' if desktop else Path(data_root or ROOT / 'data')
+    data_root = (Path(os.environ.get('RC_STUDIO_DATA', ROOT / 'local_data')) if desktop
+                 else Path(data_root or ROOT / 'data'))
     manager = None if desktop else UserManager(str(users_file or data_root / 'users.json'))
     sessions: dict[str, tuple[str, float]] = {}
     jobs: dict[str, dict] = {}
@@ -640,14 +631,22 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         writer = csv.writer(buffer)
         writer.writerow(['car_id','frame','time_s','x_px','y_px','state','observed','x_m','y_m','speed_kmh',
                          'rf_x_px','rf_y_px','rf_score','rf_x_m','rf_y_m','accel_m_s2','phase',
-                         'g_long','g_lat','g_total','turn_rate_dps'])
+                         'g_long','g_lat','g_total','turn_rate_dps','lap_number','lap_time_s','lap_has_gaps','lap_estimated'])
         for car in result['cars']:
+            # Each crossing starts the next lap. Partial laps are left blank.
+            remaining = iter(car['laps'])
+            lap = next(remaining, None)
             for row in car['samples']:
+                while lap and row['frame'] >= lap['end_frame']:
+                    lap = next(remaining, None)
+                timing = (lap['lap_number'], lap['lap_time'], int(lap['has_gaps']), int(lap['estimated'])) if (
+                    lap and row['frame'] >= lap['start_frame']) else ('', '', '', '')
                 hit = row.get('recovery', {})
                 xy = ['', ''] if row.get('state') == 'lost' else [row['x'], row['y']]
                 writer.writerow([car['id'], row['frame'], row['frame']/result['video']['fps'], *xy,row['state'],int(row['observed']),*(row['world'] or ['', '']),row['speed'],
                                  hit.get('x'),hit.get('y'),hit.get('score'),*(hit.get('world') or ['', '']),
-                                 row['accel'],row['phase'],row['g_long'],row['g_lat'],row['g_total'],row['turn_rate_dps']])
+                                 row['accel'],row['phase'],row['g_long'],row['g_lat'],row['g_total'],row['turn_rate_dps'],
+                                 *timing])
         return Response(buffer.getvalue(), media_type='text/csv', headers={'Content-Disposition':'attachment; filename="trajectory.csv"'})
 
     dist = Path(frontend_dir or ROOT / 'frontend/dist')

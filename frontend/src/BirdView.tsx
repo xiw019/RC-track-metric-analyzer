@@ -9,10 +9,11 @@ import {
   Minimize,
   Route,
 } from "lucide-react";
-import type { BirdProjection, Point, ResultCar, Sample } from "./types";
+import type { BirdProjection, Point, ResultCar, Sample, Lap } from "./types";
 import "./bird-view.css";
 
 type Props = {
+  lap?: Lap;
   car: ResultCar;
   view: BirdProjection;
   frame: number;
@@ -233,7 +234,7 @@ function savePng(
   }, "image/png");
 }
 
-export default function BirdView({ car, view, frame, fps, seek }: Props) {
+export default function BirdView({ car, view, frame, fps, seek, lap }: Props) {
   const root = useRef<HTMLElement>(null),
     image = useRef<HTMLImageElement>(null),
     overlay = useRef<HTMLCanvasElement>(null);
@@ -247,9 +248,11 @@ export default function BirdView({ car, view, frame, fps, seek }: Props) {
     [show, setShow] = useState(true);
   const [width, setWidth] = useState(0);
   const [cursor, setCursor] = useState<Located>();
-  const paths = useMemo(() => buildPaths(car.samples), [car.samples]);
+  const paths = useMemo(() => buildPaths(lap
+    ? car.samples.filter(s => s.frame >= lap.start_frame && s.frame <= lap.end_frame)
+    : car.samples), [car.samples, lap]);
   const end = recent ? frame : null;
-  const start = end === null ? 0 : Math.max(0, end - Math.floor(5 * fps));
+  const start = end === null ? lap?.start_frame ?? 0 : Math.max(lap?.start_frame ?? 0, end - Math.floor(5 * fps));
   const visible = useMemo(() => {
     if (end === null) return paths;
     const subset = [];
@@ -334,9 +337,9 @@ export default function BirdView({ car, view, frame, fps, seek }: Props) {
   const save = () => {
     setExportError(false);
     try {
-      const interval = recent
+      const interval = (lap ? "   ·   Lap "+lap.lap_number : "") + (recent
         ? "   ·   " + clock(start / fps) + " – " + clock(frame / fps)
-        : "";
+        : "");
       savePng(image.current!, view, car, visible, grid, interval, () =>
         setExportError(true),
       );

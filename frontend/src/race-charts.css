@@ -14,8 +14,16 @@
   background: var(--panel);
   color: var(--text);
 }
-.race-charts .race-track {
+.race-charts .race-track,
+.race-charts [data-channel="g_lat"] {
   --chart-ink: var(--cyan);
+}
+.race-charts [data-channel="accel"],
+.race-charts [data-channel="g_long"] {
+  --chart-ink: var(--amber);
+}
+.race-charts [data-channel="turn_rate_dps"] {
+  --chart-ink: #c4a4ff;
 }
 .race-charts .race-chart-head,
 .race-charts .race-chart-foot {
@@ -66,6 +74,16 @@
   position: absolute;
   right: 8px;
   pointer-events: none;
+}
+.race-charts .race-channel select {
+  field-sizing: content;
+  padding-block: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.race-charts .race-channel svg {
+  color: var(--chart-ink);
 }
 .race-charts .race-chart-plot {
   position: relative;
@@ -142,6 +160,7 @@
   background: var(--bg);
   border-radius: 8px;
   pointer-events: none;
+  white-space: nowrap;
   box-shadow: 0 3px 14px #0005;
 }
 .race-charts .race-chart-tip b {
@@ -154,10 +173,17 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
-.race-charts .race-speed .race-chart-foot {
+.race-charts .race-telemetry .race-chart-foot {
   font-family: var(--mono);
 }
+.race-charts .race-chart-foot .race-direction {
+  margin-left: auto;
+  font:
+    12px/1.2 "Segoe UI",
+    sans-serif;
+}
 .race-charts .race-chart-foot b {
+  white-space: nowrap;
   font-size: 15px;
   font-weight: 600;
   color: var(--chart-ink);
@@ -203,6 +229,11 @@
   }
   .race-charts .race-key {
     column-gap: 12px;
+  }
+  .race-charts .race-chart-foot .race-direction {
+    order: 1;
+    width: 100%;
+    text-align: right;
   }
 }
 @media (max-width: 375px) {

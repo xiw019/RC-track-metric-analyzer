@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { Activity, ChevronDown, Route, Ruler } from "lucide-react";
-import type { ResultCar, Sample } from "./types";
+import type { Lap, ResultCar, Sample } from "./types";
 import "./race-charts.css";
 
 type Props = {
@@ -9,6 +9,8 @@ type Props = {
   frame: number;
   fps: number;
   seek: (frame: number) => void;
+  lap?: Lap;
+  onLap?: (lap?: Lap) => void;
   onCalibrate?: () => void;
 };
 
@@ -20,7 +22,7 @@ type Dot = {
   corrected?: boolean;
 };
 const height = 218,
-  left = 40,
+  left = 44,
   top = 13,
   bottom = height - 30;
 const clamp = (x: number, lo: number, hi: number) =>
@@ -52,15 +54,48 @@ function ticks(lo: number, hi: number, step: number) {
   );
 }
 
-function speedOf(s?: Sample) {
-  return s?.observed && s.speed != null && Number.isFinite(s.speed)
-    ? s.speed
-    : null;
+const channels = {
+  speed: { name: "Speed", unit: "km/h", direction: "", span: 1 },
+  accel: {
+    name: "Acceleration",
+    unit: "m/s²",
+    direction: "+ speeding up",
+    span: 1,
+  },
+  g_long: {
+    name: "Longitudinal G",
+    unit: "g",
+    direction: "+ speeding up",
+    span: 0.1,
+  },
+  g_lat: { name: "Lateral G", unit: "g", direction: "+ right turn", span: 0.1 },
+  g_total: { name: "Combined G", unit: "g", direction: "", span: 0.1 },
+  turn_rate_dps: {
+    name: "Turn rate",
+    unit: "°/s",
+    direction: "+ right turn",
+    span: 10,
+  },
+};
+type Channel = keyof typeof channels;
+
+function formatValue(value: number, channel: Channel) {
+  const digits = channel === "turn_rate_dps" ? 1 : 2;
+  const magnitude = Math.abs(value).toFixed(digits);
+  const sign =
+    Number(magnitude) === 0
+      ? ""
+      : value < 0
+        ? "−"
+        : channels[channel].direction
+          ? "+"
+          : "";
+  return sign + magnitude;
 }
 
 // Each missing frame starts a new segment. Detector candidates never extend
 // the measured path and the area fill closes against its own baseline.
-function series(dots: Dot[], fill: boolean) {
+function series(dots: Dot[], baseline?: number) {
   let line = "",
     area = "",
     firstX = 0,
@@ -69,7 +104,7 @@ function series(dots: Dot[], fill: boolean) {
   function close() {
     if (!prev) return;
     line += chain + "l.01 0";
-    if (fill) area += chain + "V" + bottom + "H" + firstX + "Z";
+    if (baseline != null) area += chain + "V" + baseline + "H" + firstX + "Z";
   }
   for (const point of dots) {
     const x = +point.x.toFixed(2),
@@ -87,35 +122,59 @@ function series(dots: Dot[], fill: boolean) {
   return { line, area };
 }
 
-function speedChart(samples: Sample[], fps: number, width: number) {
+function telemetryChart(
+  samples: Sample[],
+  fps: number,
+  width: number,
+  channel: Channel,
+  offset: number,
+) {
   const first = samples[0]?.frame ?? 0,
     last = samples.at(-1)?.frame ?? first;
-  const right = width - 24,
+  const right = width - 28,
     span = Math.max(1, last - first);
   const x = (f: number) => left + ((f - first) * (right - left)) / span;
-  let peak = 0;
-  for (const s of samples) peak = Math.max(peak, speedOf(s) ?? 0);
-  const step = niceStep(Math.max(1, peak) / 5);
-  const max = Math.ceil(Math.max(1, peak) / step) * step;
-  const y = (v: number) => bottom - (v * (bottom - top)) / max;
+  // Use actual frame numbers for both measured values and gaps, including
+  // offline exports where missing observations may have no row at all.
+  const values = new Map<number, number>();
+  const signed = !!channels[channel].direction;
+  let peak = channels[channel].span;
+  for (const s of samples) {
+    const v = s[channel];
+    if (!s.observed || v == null || !Number.isFinite(v)) continue;
+    values.set(s.frame, v);
+    peak = Math.max(peak, Math.abs(v));
+  }
+  // Symmetric axes keep zero in the same place for left and right turns.
+  const step = niceStep(peak / (signed ? 3 : 5));
+  const max = Math.ceil(peak / step) * step;
+  const min = signed ? -max : 0;
+  const y = (v: number) => bottom - ((v - min) * (bottom - top)) / (max - min);
   const dots: Dot[] = [];
   for (const s of samples) {
-    const v = speedOf(s);
-    if (v != null) dots.push({ f: s.frame, x: x(s.frame), y: y(v) });
+    const v = values.get(s.frame);
+    if (v != null)
+      dots.push({
+        f: s.frame,
+        x: x(s.frame),
+        y: y(v),
+        corrected: s.state === "corrected",
+      });
   }
   const dt = niceStep(span / fps / Math.max(2, (right - left) / 72));
   return {
-    ...series(dots, true),
+    ...series(dots, y(0)),
+    values,
     first,
     last,
     right,
     x,
     y,
-    xs: ticks(first / fps, last / fps, dt).map((v) => ({
-      at: x(v * fps),
+    xs: ticks(first / fps - offset, last / fps - offset, dt).map((v) => ({
+      at: x((v + offset) * fps),
       label: v + " s",
     })),
-    ys: ticks(0, max, step).map((v) => ({ at: y(v), label: String(v) })),
+    ys: ticks(min, max, step).map((v) => ({ at: y(v), label: String(v) })),
     frameAt: (px: number) =>
       Math.round(
         first + clamp((px - left) / (right - left), 0, 1) * (last - first),
@@ -185,7 +244,7 @@ function trackChart(samples: Sample[], metric: boolean, width: number) {
     ys: ticks(my + (top - cy) / scale, my + (bottom - cy) / scale, step).map(
       (v) => ({ at: y(v), label: String(v) }),
     ),
-    line: series(measured, false).line,
+    line: series(measured).line,
     frameAt(px: number, py: number) {
       let best = points[0],
         distance = Infinity;
@@ -247,18 +306,25 @@ export default function RaceCharts({
   frame,
   fps,
   seek,
+  lap: selectedLap,
+  onLap,
   onCalibrate,
 }: Props) {
-  const [speedRef, sw] = useWidth(),
+  const [chartRef, sw] = useWidth(),
     [trackRef, tw] = useWidth();
   const [lapNumber, setLapNumber] = useState(0);
+  const [channel, setChannel] = useState<Channel>("speed");
+  const { name, unit, direction } = channels[channel];
   const [hover, setHover] = useState<number | null>(null);
   const gradient = useId();
   useEffect(() => {
     setLapNumber(0);
-    setHover(null);
   }, [car]);
-  const lap = car.laps.find((v) => v.lap_number === lapNumber);
+  const lap = onLap
+    ? selectedLap
+    : (selectedLap ?? car.laps.find((v) => v.lap_number === lapNumber));
+  useEffect(() => setHover(null), [car, lap, channel]);
+  const offset = lap ? (lap.start_time ?? lap.start_frame / fps) : 0;
   const samples = useMemo(
     () =>
       lap
@@ -274,16 +340,26 @@ export default function RaceCharts({
       samples.some((s) => s.world != null),
     [car, samples],
   );
-  const speed = useMemo(() => speedChart(samples, fps, sw), [samples, fps, sw]);
+  const chart = useMemo(
+    () => telemetryChart(samples, fps, sw, channel, offset),
+    [samples, fps, sw, channel, offset],
+  );
   const map = useMemo(
     () => trackChart(samples, metric, tw),
     [samples, metric, tw],
   );
   const cursor = hover ?? frame;
-  // The server returns a sample for every frame, including gaps.
-  const active = samples[cursor - speed.first],
+  const active =
+      samples.length > 0 && cursor >= chart.first && cursor <= chart.last,
     here = map?.byFrame.get(cursor);
-  const value = speedOf(active);
+  const value = chart.values.get(cursor);
+  // Lap timing uses interpolated gate crossings, not whole frame intervals.
+  const elapsed = lap
+    ? cursor === lap.end_frame
+      ? lap.lap_time
+      : clamp(cursor / fps - offset, 0, lap.lap_time)
+    : cursor / fps;
+  const time = (lap ? "Lap +" : "") + elapsed.toFixed(3) + " s";
   function choose(f: number) {
     setHover(null);
     seek(f);
@@ -300,9 +376,9 @@ export default function RaceCharts({
       viewBox: "0 0 " + width + " " + height,
       tabIndex: 0,
       role: "slider",
-      "aria-valuemin": speed.first,
-      "aria-valuemax": speed.last,
-      "aria-valuenow": clamp(frame, speed.first, speed.last),
+      "aria-valuemin": chart.first,
+      "aria-valuemax": chart.last,
+      "aria-valuenow": clamp(frame, chart.first, chart.last),
       onMouseMove: (e: MouseEvent<SVGSVGElement>) => setHover(read(e)),
       onMouseLeave: () => setHover(null),
       onClick: (e: MouseEvent<SVGSVGElement>) => choose(read(e)),
@@ -312,35 +388,53 @@ export default function RaceCharts({
           ArrowRight: frame + 1,
           ArrowDown: frame - 1,
           ArrowUp: frame + 1,
-          Home: speed.first,
-          End: speed.last,
+          Home: chart.first,
+          End: chart.last,
         };
         if (move[e.key] === undefined) return;
         e.preventDefault();
         e.stopPropagation();
-        choose(clamp(move[e.key], speed.first, speed.last));
+        choose(clamp(move[e.key], chart.first, chart.last));
       },
     };
   }
   return (
-    <section className="race-charts" aria-label="Speed and trajectory">
-      <section className="race-chart race-speed">
+    <section className="race-charts" aria-label="Telemetry and trajectory">
+      <section className="race-chart race-telemetry" data-channel={channel}>
         <div className="race-chart-head">
           <h3>
             <Activity size={18} />
-            Speed <small>km/h</small>
+            <label className="race-filter race-channel">
+              <select
+                aria-label="Telemetry channel"
+                value={channel}
+                onChange={(e) => setChannel(e.target.value as Channel)}
+              >
+                {Object.entries(channels).map(([key, item]) => (
+                  <option key={key} value={key}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={14} />
+            </label>
+            <small>{unit}</small>
           </h3>
           {car.laps.length ? (
             <label className="race-filter">
               <select
-                aria-label="Filter speed and trajectory by lap"
+                aria-label="Filter telemetry and trajectory by lap"
                 value={lap?.lap_number ?? 0}
                 onChange={(e) => {
                   const number = Number(e.target.value);
-                  setLapNumber(number);
                   const selected = car.laps.find(
                     (l) => l.lap_number === number,
                   );
+                  if (onLap) {
+                    onLap(selected);
+                    return;
+                  }
+                  setLapNumber(number);
                   if (selected) choose(selected.start_frame);
                 }}
               >
@@ -348,6 +442,7 @@ export default function RaceCharts({
                 {car.laps.map((l) => (
                   <option key={l.lap_number} value={l.lap_number}>
                     Lap {l.lap_number} · {l.lap_time.toFixed(3)} s
+                    {l.estimated ? " · Est." : l.has_gaps ? " · Gaps" : ""}
                   </option>
                 ))}
               </select>
@@ -359,49 +454,82 @@ export default function RaceCharts({
             </span>
           )}
         </div>
-        <div className="race-chart-plot" ref={speedRef}>
-          {speed.line ? (
+        <div className="race-chart-plot" ref={chartRef}>
+          {chart.line ? (
             <svg
-              {...bindChart(sw, speed.frameAt)}
-              aria-label="Speed over time. Click or use the arrow keys to seek."
+              {...bindChart(sw, chart.frameAt)}
+              aria-label={
+                name +
+                " over time in " +
+                unit +
+                ". Click or use the arrow keys to seek."
+              }
             >
               <defs>
-                <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+                <linearGradient
+                  id={gradient}
+                  gradientUnits="userSpaceOnUse"
+                  x1="0"
+                  y1={top}
+                  x2="0"
+                  y2={bottom}
+                >
                   <stop
                     offset="0"
-                    stopColor="var(--accent)"
-                    stopOpacity=".26"
+                    stopColor="var(--chart-ink)"
+                    stopOpacity=".28"
                   />
+                  {direction && (
+                    <stop
+                      offset=".5"
+                      stopColor="var(--chart-ink)"
+                      stopOpacity=".015"
+                    />
+                  )}
                   <stop
                     offset="1"
-                    stopColor="var(--accent)"
-                    stopOpacity=".012"
+                    stopColor="var(--chart-ink)"
+                    stopOpacity={direction ? ".28" : ".015"}
                   />
                 </linearGradient>
               </defs>
-              <Grid xs={speed.xs} ys={speed.ys} right={speed.right} />
-              <path d={speed.area} fill={"url(#" + gradient + ")"} />
-              <path d={speed.line} className="race-chart-line" />
+              <Grid xs={chart.xs} ys={chart.ys} right={chart.right} />
+              {!!direction && (
+                <line
+                  x1={left}
+                  x2={chart.right}
+                  y1={chart.y(0)}
+                  y2={chart.y(0)}
+                  stroke="var(--muted)"
+                  strokeOpacity=".7"
+                />
+              )}
+              <path d={chart.area} fill={"url(#" + gradient + ")"} />
+              <path d={chart.line} className="race-chart-line" />
               {active && (
                 <line
-                  x1={speed.x(cursor)}
-                  x2={speed.x(cursor)}
+                  x1={chart.x(cursor)}
+                  x2={chart.x(cursor)}
                   y1={top}
                   y2={bottom}
-                  stroke="var(--accent)"
+                  stroke="var(--chart-ink)"
                   strokeOpacity=".7"
                   strokeDasharray="3 3"
                 />
               )}
               {value != null && (
-                <Position x={speed.x(cursor)} y={speed.y(value)} />
+                <Position x={chart.x(cursor)} y={chart.y(value)} />
               )}
             </svg>
           ) : (
             <div className="race-chart-empty">
-              {metric
-                ? "Speed requires two consecutive frames with the car in view."
-                : "Calibrate the track to see speed."}
+              {!metric
+                ? "Calibrate the track to see telemetry."
+                : channel === "speed"
+                  ? "Speed requires two consecutive frames with the car in view."
+                  : channel === "accel"
+                    ? "Acceleration needs a longer run of tracked frames."
+                    : "This estimate needs continuous tracking while the car is moving."}
               {!metric && onCalibrate && (
                 <button type="button" onClick={onCalibrate}>
                   <Ruler size={15} />
@@ -410,17 +538,19 @@ export default function RaceCharts({
               )}
             </div>
           )}
-          {hover != null && speed.line && (
+          {hover != null && chart.line && (
             <div
               className="race-chart-tip"
               style={{
-                left: clamp(speed.x(hover), 62, sw - 62),
-                top: value != null && speed.y(value) < 75 ? bottom - 49 : top,
+                left: clamp(chart.x(hover), 68, sw - 68),
+                top: value != null && chart.y(value) < 75 ? bottom - 49 : top,
               }}
             >
-              <span>{(cursor / fps).toFixed(3)} s</span>
+              <span>{time}</span>
               <b>
-                {value == null ? "No speed data" : value.toFixed(2) + " km/h"}
+                {value == null
+                  ? "No reading"
+                  : formatValue(value, channel) + " " + unit}
               </b>
             </div>
           )}
@@ -428,13 +558,15 @@ export default function RaceCharts({
         <div className="race-chart-foot">
           <span>
             {active
-              ? "F" + cursor + "  ·  " + (cursor / fps).toFixed(3) + " s"
+              ? "F" + cursor + "  ·  " + time
               : lap
                 ? "Outside this lap"
                 : "No frame data"}
           </span>
+          {direction && <span className="race-direction">{direction}</span>}
           <b>
-            {value == null ? "—" : value.toFixed(2)} <small>km/h</small>
+            {value == null ? "—" : formatValue(value, channel)}{" "}
+            <small>{unit}</small>
           </b>
         </div>
       </section>

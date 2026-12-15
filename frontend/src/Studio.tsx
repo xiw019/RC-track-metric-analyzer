@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -51,6 +51,8 @@ import LensPanel from "./LensPanel";
 import TileFit from "./TileFit";
 import GridInspector from "./GridInspector";
 import MonitorPanel from "./MonitorPanel";
+import LapTiming from "./LapTiming";
+import type { Lap } from "./types";
 import "./pit.css";
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
@@ -127,6 +129,14 @@ const helpSteps = [
   [
     "Compare both views",
     "Replay links the camera and overhead views. Click the colored path or speed chart to jump to a frame. Gray sections lack enough data to estimate acceleration.",
+  ],
+  [
+    "Time and replay a lap",
+    "Draw the finish line across one lane in Calibrate. Select a lap or the fastest time to replay it. Estimated means the car crossed the line during a gap. Timing assumes constant speed between the last and next observed positions. Gaps stay blank in telemetry.",
+  ],
+  [
+    "Choose overlays and telemetry",
+    "Use Overlays in Camera to choose the on-screen instruments. Switch the graph between speed, acceleration, G forces and turn rate, then click it to seek.",
   ],
   [
     "Read the G meter",
@@ -440,7 +450,7 @@ function App() {
           <div className="push" />
           <span className="local-status">
             <i />
-            {user.desktop ? "Local server" : user.username}
+            {user.desktop ? "On device" : user.username}
           </span>
           <button
             className="icon-btn"
@@ -583,8 +593,20 @@ function Workspace({
   const [notice, setNotice] = useState("");
   const locked = !!job || busy || external;
   const focus = result?.cars.find((c) => c.id === active) ?? result?.cars[0];
+  const [lap, setLap] = useState<Lap | undefined>(undefined);
+  const selectedLap = mode === "review" && lap && focus?.laps.includes(lap) ? lap : undefined;
+  const selectLap = useCallback((next?: Lap) => {
+    setLap(next);
+    if (next) {
+      setFrame(next.start_frame);
+      setPlaying(true);
+    } else {
+      setPlaying(false);
+    }
+  }, []);
   const editing = cars.find((c) => c.id === active);
   const seek = (n: number) => {
+    if (selectedLap && (n < selectedLap.start_frame || n > selectedLap.end_frame)) setLap(undefined);
     setPlaying(false);
     setFrame(Math.max(0, Math.min(v.frames - 1, n)));
   };
@@ -662,6 +684,7 @@ function Workspace({
     }
   };
   function switchMode(next: Mode) {
+    if (next !== "review") setLap(undefined);
     setError("");
     setNotice("");
     setPlaying(false);
@@ -1017,6 +1040,8 @@ function Workspace({
         }
       >
         <RacePlayer
+          lap={selectedLap}
+          onExitLap={() => selectLap()}
           {...{
             frame,
             setFrame,
@@ -1038,11 +1063,20 @@ function Workspace({
         />
         {mode === "review" && focus && result?.bird && (
           <BirdView
+            lap={selectedLap}
             car={focus}
             view={result.bird}
             fps={v.fps}
             frame={frame}
             seek={seek}
+          />
+        )}
+        {mode === "review" && focus && result?.bird && (
+          <LapTiming
+            car={focus} frame={frame} fps={v.fps} selected={selectedLap}
+            hasFinish={result.bird.finish.length === 2}
+            onSelect={selectLap} onFinish={() => switchMode("finish")}
+            locked={locked}
           />
         )}
         {mode === "review" && focus && result ? (
@@ -1051,7 +1085,7 @@ function Workspace({
             fps={v.fps}
             car={focus}
             result={result}
-            onCar={setActive}
+            onCar={(id) => { setLap(undefined); setActive(id); }}
             calibrate={() => switchMode("scale")}
             recover={() => startJob("recover")}
             retry={() => startJob("retry")}
@@ -1494,6 +1528,8 @@ function Workspace({
       </div>
       {mode === "review" && focus && (
         <RaceCharts
+          lap={selectedLap}
+          onLap={selectLap}
           car={focus}
           fps={v.fps}
           frame={frame}

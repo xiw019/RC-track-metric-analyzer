@@ -40,10 +40,8 @@ def make_server():
     os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
     import uvicorn
     import cv2
-    import torch
     from src.web.api import create_api
     cv2.setNumThreads(4)
-    torch.set_num_threads(4)
     app = create_api(desktop=True)
     return uvicorn.Server(uvicorn.Config(
         app, host="127.0.0.1", port=PORT, proxy_headers=False, access_log=False,

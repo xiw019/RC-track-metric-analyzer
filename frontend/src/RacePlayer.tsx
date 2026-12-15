@@ -8,17 +8,17 @@ import {
   Pause,
   Play,
   Repeat,
-  Route,
-  Scan,
   Search,
   StepBack,
   StepForward,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import type {
   Car,
   Cal,
+  Lap,
   Point,
   Result,
   ResultCar,
@@ -26,7 +26,12 @@ import type {
   Video,
 } from "./types";
 import "./race-player.css";
-import GMeter from "./GMeter";
+import {
+  CameraHud,
+  lapElapsed,
+  OverlayChooser,
+  useCameraOverlays,
+} from "./CameraOverlays";
 
 export type Mode = "review" | "select" | "scale" | "finish";
 type Props = {
@@ -40,6 +45,8 @@ type Props = {
   mode: Mode;
   result: Result | null;
   focus?: ResultCar;
+  lap?: Lap;
+  onExitLap?: () => void;
   cars: Car[];
   start: number;
   cal: Cal;
@@ -199,6 +206,8 @@ export default function RacePlayer({
   mode,
   result,
   focus,
+  lap,
+  onExitLap,
   cars,
   start,
   cal,
@@ -216,42 +225,52 @@ export default function RacePlayer({
     [fallback, setFallback] = useState(false),
     [loaded, setLoaded] = useState(-1),
     [failed, setFailed] = useState(-1);
+  const [layers, changeLayers] = useCameraOverlays();
   const [rate, setRate] = useState(0.5),
-    [lines, setLines] = useState(true),
-    [boxes, setBoxes] = useState(true),
     [zoom, setZoom] = useState(false),
-    [showG, setShowG] = useState(true),
     [loop, setLoop] = useState(false);
   const [full, setFull] = useState(false),
     [theater, setTheater] = useState(false);
   const [lens, setLens] = useState(false),
     [drag, setDrag] = useState<Selection | null>(null);
   const [displayWidth, setDisplayWidth] = useState(900);
-  const last = v.frames - 1,
-    base = "/api/videos/" + v.id,
-    review = mode === "review";
-  const { d, dots, holes } = useMemo(
-    () => traces(focus?.samples ?? []),
-    [focus],
-  );
+  const base = "/api/videos/" + v.id,
+    review = mode === "review",
+    clip =
+      review &&
+      lap &&
+      lap.start_frame >= 0 &&
+      lap.end_frame < v.frames &&
+      lap.end_frame > lap.start_frame
+        ? lap
+        : undefined,
+    first = clip?.start_frame ?? 0,
+    last = clip?.end_frame ?? v.frames - 1,
+    frameCount = last - first + 1;
+  const samples = useMemo(() => {
+    if (!focus) return [];
+    if (!first && last === v.frames - 1) return focus.samples;
+    return focus.samples.filter((s) => s.frame >= first && s.frame <= last);
+  }, [focus, first, last, v.frames]);
+  const { d, dots, holes } = useMemo(() => traces(samples), [samples]);
   const gapMarkers = useMemo(
     () =>
       holes.map((g) => (
         <i
           key={g.start}
           style={{
-            left: (100 * g.start) / v.frames + "%",
-            width: (100 * (g.end - g.start + 1)) / v.frames + "%",
+            left: (100 * (g.start - first)) / frameCount + "%",
+            width: (100 * (g.end - g.start + 1)) / frameCount + "%",
           }}
         />
       )),
-    [holes, v.frames],
+    [holes, first, frameCount],
   );
   const selectedIndex =
     (review ? result?.cars : cars)?.findIndex(
       (c) => c.id === (review ? focus?.id : active),
     ) ?? -1;
-  const sample = focus?.samples[frame - (result?.start_frame ?? 0)];
+  const sample = focus?.samples[frame - (focus.samples[0]?.frame ?? 0)];
   const center =
     sample?.recovery ?? (sample?.state === "lost" ? undefined : sample);
   const scale = zoom && review && center ? 2.4 : 1;
@@ -285,6 +304,11 @@ export default function RacePlayer({
         !el.current.seeking &&
         Math.floor(el.current.currentTime * v.fps) === frame
       : loaded === frame;
+  // A lap selection also constrains frame changes initiated by other panels.
+  // A parent may explicitly clear the selection on a full-session seek.
+  useEffect(() => {
+    if (clip && (frame < first || frame > last)) seek(first);
+  }, [frame, first, last, clip]);
   useEffect(() => {
     const resize = new ResizeObserver(([entry]) => {
       if (entry.contentRect.width) setDisplayWidth(entry.contentRect.width);
@@ -316,20 +340,47 @@ export default function RacePlayer({
     const video = el.current;
     if (!video || !preview) return;
     video.playbackRate = rate;
-    if (!playing) {
-      video.pause();
+    // Choosing an already playing lap again sets only the playhead. Keep
+    // that restart distinct from ordinary frame notifications during play.
+    const restarting = !!clip && frame === first;
+    if (!playing || restarting) {
+      if (!playing) video.pause();
       const time = (frame + 0.2) / v.fps;
-      if (Math.abs(video.currentTime - time) > 0.13 / v.fps)
+      if (Math.abs(video.currentTime - time) > (playing ? 1 : 0.13) / v.fps)
         video.currentTime = time;
     }
-  }, [frame, playing, rate, preview, v.fps]);
+  }, [frame, playing, rate, preview, v.fps, first, !!clip]);
   useEffect(() => {
     const video = el.current;
     if (!video || !preview || !playing) return;
     let stopped = false,
       handle = 0;
+    // Seek on a new play interval as the parent can change both lap and play
+    // state in one render. Do not seek on every reported playback frame.
+    if (
+      clip &&
+      (frame < first ||
+        frame >= last ||
+        Math.abs(video.currentTime * v.fps - frame) > 1)
+    ) {
+      const resume = frame >= first && frame < last ? frame : first;
+      video.currentTime = (resume + 0.2) / v.fps;
+      setFrame(resume);
+    }
     const report = (index: number) => {
-      if (!stopped) setFrame(clamp(index, 0, last));
+      if (stopped || video.seeking) return;
+      if (clip && index >= last) {
+        if (loop) {
+          video.currentTime = (first + 0.2) / v.fps;
+          setFrame(first);
+        } else {
+          video.pause();
+          setFrame(last);
+          setPlaying(false);
+        }
+      } else {
+        setFrame(clamp(index, first, last));
+      }
     };
     const tick = (_: number, info: VideoFrameCallbackMetadata) => {
       if (stopped) return;
@@ -356,25 +407,25 @@ export default function RacePlayer({
       if (timer) clearInterval(timer);
       else video.cancelVideoFrameCallback(handle);
     };
-  }, [preview, playing, v.fps, last]);
+  }, [preview, playing, v.fps, first, last, !!clip, loop]);
   useEffect(() => {
     if (!fallback || !playing || loaded !== frame) return;
     const step = Math.max(1, Math.round((v.fps * rate) / 12));
     const wait = window.setTimeout(
       () => {
         if (frame < last) setFrame(Math.min(last, frame + step));
-        else if (loop) setFrame(0);
+        else if (loop) setFrame(first);
         else setPlaying(false);
       },
       (1000 * step) / (v.fps * rate),
     );
     return () => clearTimeout(wait);
-  }, [loaded, fallback, frame, playing, rate, loop, last, v.fps]);
+  }, [loaded, fallback, frame, playing, rate, loop, first, last, v.fps]);
   const play = () => {
     if (!canPlay) return;
-    if (!playing && frame === last) {
-      setFrame(0);
-      if (el.current) el.current.currentTime = 0;
+    if (!playing && (frame >= last || frame < first)) {
+      setFrame(first);
+      if (el.current) el.current.currentTime = first / v.fps;
     }
     setPlaying(!playing);
   };
@@ -399,7 +450,7 @@ export default function RacePlayer({
         return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
-        seek(clamp(frame + (e.key === "ArrowRight" ? 1 : -1), 0, last));
+        seek(clamp(frame + (e.key === "ArrowRight" ? 1 : -1), first, last));
       }
       if (
         e.code === "Space" &&
@@ -503,7 +554,9 @@ export default function RacePlayer({
     else click(end);
   }
   const error = (!preview && failed === frame) || (previewUrl && fallback);
-  const indexLength = Math.max(3, String(last).length);
+  const indexLength = Math.max(3, String(v.frames - 1).length);
+  const played = clip ? lapElapsed(clip, frame, v.fps) : frame / v.fps;
+  const duration = clip?.lap_time ?? v.duration;
   const toggleFullscreen = full || theater ? "Exit fullscreen" : "Fullscreen";
   return (
     <section
@@ -512,49 +565,50 @@ export default function RacePlayer({
       aria-label={review ? "Camera replay" : "Track recording"}
     >
       {review && focus && (
-        <div className="rp-heading">
+        <div className={"rp-heading" + (clip ? " rp-scoped" : "")}>
           <h3>Camera</h3>
           <div className="rp-heading-data">
             <span>{focus.name}</span>
-            <strong>
-              {sample?.observed && sample.speed != null
-                ? sample.speed.toFixed(1)
-                : "—"}{" "}
-              <small>km/h</small>
-            </strong>
+            {!layers.speed && (
+              <strong>
+                {sample?.observed && sample.speed != null
+                  ? sample.speed.toFixed(1)
+                  : "—"}{" "}
+                <small>km/h</small>
+              </strong>
+            )}
           </div>
           <div className="rp-camera-tools">
-            {result?.bird && (
+            {clip && onExitLap && (
               <button
                 type="button"
-                aria-label="Show G meter on camera"
-                title="Toggle G meter on camera"
-                aria-pressed={showG}
-                onClick={() => setShowG(!showG)}
+                aria-label={
+                  "Exit lap " + clip.lap_number + " and show full replay"
+                }
+                title={
+                  "Lap " +
+                  clip.lap_number +
+                  (clip.estimated ? " · Estimated crossing" : "") +
+                  " · Return to the full replay"
+                }
+                className="rp-exit-lap"
+                onClick={() => {
+                  setPlaying(false);
+                  onExitLap();
+                }}
               >
-                <b>G</b>
+                Lap {clip.lap_number}
+                {clip.estimated && <span className="rp-estimate">Est.</span>}
+                <X size={14} />
               </button>
             )}
-            <button
-              type="button"
-              aria-label="Show camera path"
-              title="Toggle camera path"
-              aria-pressed={lines}
-              onClick={() => setLines(!lines)}
-            >
-              <Route size={16} />
-              <span>Path</span>
-            </button>
-            <button
-              type="button"
-              aria-label="Show tracking boxes"
-              title="Toggle tracking boxes"
-              aria-pressed={boxes}
-              onClick={() => setBoxes(!boxes)}
-            >
-              <Scan size={16} />
-              <span>Boxes</span>
-            </button>
+            <OverlayChooser
+              layers={layers}
+              change={changeLayers}
+              calibrated={!!result?.calibration}
+              overhead={!!result?.bird}
+              timed={focus.laps.length > 0}
+            />
             <button
               type="button"
               aria-label="Follow car"
@@ -585,11 +639,17 @@ export default function RacePlayer({
                 preload="auto"
                 playsInline
                 muted
-                loop={loop}
+                loop={loop && !clip}
                 onLoadedData={() => setReady(true)}
                 onEnded={() => {
-                  setPlaying(false);
-                  setFrame(last);
+                  if (clip && loop && el.current && playing) {
+                    el.current.currentTime = (first + 0.2) / v.fps;
+                    setFrame(first);
+                    el.current.play().catch(() => setPlaying(false));
+                  } else {
+                    setPlaying(false);
+                    setFrame(last);
+                  }
                 }}
                 onError={() => {
                   setFallback(true);
@@ -646,7 +706,7 @@ export default function RacePlayer({
                 if (review || playing) play();
               }}
             >
-              {review && lines && (
+              {review && layers.path && (
                 <>
                   <path
                     d={d}
@@ -675,7 +735,7 @@ export default function RacePlayer({
                 </>
               )}
               {review &&
-                boxes &&
+                layers.boxes &&
                 result?.cars.map((car, i) => {
                   const row = car.samples[frame - result.start_frame];
                   if (!row || (row.state === "lost" && !row.recovery))
@@ -801,17 +861,36 @@ export default function RacePlayer({
             </div>
           )
         )}
-        <div className="rp-frame">
-          <span>F{pad(frame, indexLength)}</span> / {pad(last, indexLength)}
-        </div>
-        {review && showG && result?.bird && focus && (
-          <GMeter inset samples={focus.samples} frame={frame} fps={v.fps} />
+        {(!review || layers.frame) && (
+          <div className="rp-frame">
+            <span>F{pad(frame, indexLength)}</span> / {pad(last, indexLength)}
+          </div>
+        )}
+        {review && focus && result && (
+          <CameraHud
+            layers={layers}
+            car={focus}
+            samples={samples}
+            sample={sample}
+            frame={frame}
+            fps={v.fps}
+            calibrated={!!result.calibration}
+            view={result.bird}
+            lap={clip}
+          />
         )}
       </div>
       <div className="rp-deck">
         <div className="rp-timeline">
           <div className="rp-rail">
-            <div style={{ width: (100 * frame) / Math.max(1, last) + "%" }} />
+            <div
+              style={{
+                width:
+                  (100 * (clamp(frame, first, last) - first)) /
+                    Math.max(1, last - first) +
+                  "%",
+              }}
+            />
             {review && gapMarkers}
           </div>
           <input
@@ -820,20 +899,38 @@ export default function RacePlayer({
                 ? "Shared playback position"
                 : "Playback position"
             }
-            aria-valuetext={"Frame " + frame + ", " + stamp(frame / v.fps)}
+            aria-valuetext={
+              (clip
+                ? "Lap " +
+                  clip.lap_number +
+                  (clip.estimated ? ", estimated crossing" : "") +
+                  ", "
+                : "") +
+              "Frame " +
+              frame +
+              ", " +
+              stamp(played)
+            }
             type="range"
-            min={0}
+            min={first}
             max={last}
             value={frame}
             onChange={(e) => seek(+e.target.value)}
           />
         </div>
         <div className="rp-transport">
-          <div className="rp-time">
-            <span>{stamp(frame / v.fps)}</span>
+          <div
+            className="rp-time"
+            title={
+              clip
+                ? "Lap time · Recording " + stamp(frame / v.fps)
+                : "Recording time"
+            }
+          >
+            <span>{stamp(played)}</span>
             <small>
               <span> / </span>
-              {stamp(v.duration)}
+              {stamp(duration)}
             </small>
           </div>
           <div className="rp-steps">
@@ -841,7 +938,7 @@ export default function RacePlayer({
               type="button"
               aria-label="Previous frame"
               title="Previous frame (←)"
-              disabled={frame === 0}
+              disabled={frame <= first}
               onClick={() => seek(frame - 1)}
             >
               <StepBack size={18} fill="currentColor" />
@@ -866,7 +963,7 @@ export default function RacePlayer({
               type="button"
               aria-label="Next frame"
               title="Next frame (→)"
-              disabled={frame === last}
+              disabled={frame >= last}
               onClick={() => seek(frame + 1)}
             >
               <StepForward size={18} fill="currentColor" />
@@ -889,7 +986,7 @@ export default function RacePlayer({
               type="button"
               className="rp-loop"
               aria-label="Loop"
-              title="Loop"
+              title={clip ? "Loop lap " + clip.lap_number : "Loop replay"}
               aria-pressed={loop}
               onClick={() => setLoop(!loop)}
             >

@@ -28,6 +28,7 @@ def load_detector():
         raise RuntimeError("RF-DETR Small is missing local weights or dependencies.")
     import torch
     from transformers import AutoImageProcessor, AutoModelForObjectDetection
+    torch.set_num_threads(4)
 
     with np.load(HEAD, allow_pickle=False) as f:
         weight, bias = f["weight"], f["bias"]

@@ -89,6 +89,13 @@ export type Sample = {
 };
 export type Lap = {
   lap_number: number;
+  start_time?: number;
+  end_time?: number;
+  has_gaps?: boolean;
+  estimated?: boolean;
+  start_estimated?: boolean;
+  end_estimated?: boolean;
+  missing_frames?: number;
   start_frame: number;
   end_frame: number;
   lap_time: number;
@@ -97,6 +104,9 @@ export type ResultCar = Car & {
   samples: Sample[];
   laps: Lap[];
   stats: {
+    best_lap_time?: number | null;
+    best_lap_number?: number | null;
+    best_lap_estimated?: boolean | null;
     top_speed: number | null;
     average_speed: number | null;
     measured_distance: number | null;

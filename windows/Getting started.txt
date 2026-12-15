@@ -1,0 +1,36 @@
+RC TRACK STUDIO     /     Windows x64     /     0.2.0
+
+Start RCTrackStudio.exe on Windows 10 or 11 with the Microsoft Edge WebView2
+Evergreen Runtime and .NET Framework 4.8. The app includes its own analysis
+and video runtimes. It does not require an Anaconda environment, Node.js or
+a separate browser session. Keep the files together.
+
+1   Import a video. In Track, pause on a clear frame, then click a car or drag
+    a box around it. Start tracking.
+
+2   Open Calibrate. Choose the corners of a large rectangle of Mini-Z tiles,
+    clockwise from the upper left. Enter the number of 50 cm tiles across and
+    down. Use Refine with 50 cm tiles to detect more seams and preview the fit.
+
+3   In Finish line, mark two endpoints across a single lane. Save calibration.
+    Two crossings in the same direction define a timed lap. The fastest time
+    includes estimated crossings. Est. means Studio used constant speed along
+    a straight segment between observations to estimate when the car crossed.
+    No timing is inferred before the first or after the last observation.
+
+4   In Replay select a lap or the fastest lap to play that interval. Choose
+    Full session to leave the lap. Change the telemetry channel below the
+    video. On the camera, open Overlays to choose instruments and graphics.
+    The G meter reflects motion in the plane of the track, excluding gravity.
+    Missing samples remain blank. Recording frame rate, tracking and floor
+    calibration limit accuracy even when times display three decimal places.
+
+Installed recordings and sessions are stored locally in
+%LOCALAPPDATA%\RC Track Studio\Library. In portable mode (portable.flag next
+to the executable), use the Library folder next to the executable.
+Close the app before copying or backing up these folders. Reinstalling the
+app does not erase your library.
+
+This build uses CPU tracking. Optional RF-DETR recovery is not bundled.
+See LICENSE, WebView2-LICENSE.txt, WebView2-NOTICE.txt and python\THIRD-PARTY.txt
+for software credits and notices.

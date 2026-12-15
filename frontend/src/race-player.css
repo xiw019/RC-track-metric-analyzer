@@ -1,4 +1,5 @@
 .race-player {
+  position: relative;
   container-type: inline-size;
   min-width: 0;
   width: 100%;
@@ -87,6 +88,7 @@
   box-shadow: 0 1px 4px #00000019;
 }
 .race-player .rp-message {
+  z-index: 2;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
@@ -202,6 +204,16 @@
 }
 .race-player .rp-camera-tools button:hover {
   background: #ffffff1a;
+}
+.race-player .rp-camera-tools .rp-exit-lap {
+  white-space: nowrap;
+  color: var(--accent);
+  background: #c1fb500b;
+  border-color: #c1fb5045;
+  font-weight: 600;
+}
+.rp-exit-lap .rp-estimate {
+  color: var(--amber);
 }
 .race-player .rp-deck {
   padding: 6px 18px 14px;
@@ -344,15 +356,26 @@
   .rp-heading-data {
     padding-left: 10px;
   }
-  .rp-camera-tools button span {
+  .rp-camera-tools button[aria-label="Follow car"] span {
     display: none;
   }
-  .race-player .rp-camera-tools button {
+  .race-player .rp-camera-tools button[aria-label="Follow car"] {
     padding: 0;
   }
 }
+@container (max-width:480px) {
+  .rp-scoped .rp-heading-data {
+    display: none;
+  }
+  .rp-camera-tools .co-trigger .lucide-chevron-down {
+    display: none;
+  }
+}
 @container (max-width:380px) {
-  .rp-heading-data span {
+  .rp-camera-tools .rp-estimate {
+    display: none;
+  }
+  .rp-heading-data:has(strong) span {
     display: none;
   }
   .rp-heading {
@@ -365,10 +388,15 @@
   .rp-camera-tools {
     gap: 3px;
   }
+  .race-player .rp-camera-tools .rp-exit-lap,
+  .race-player .rp-camera-tools .co-trigger {
+    padding-inline: 6px;
+    gap: 4px;
+  }
 }
 @container (max-width:310px) {
-  .rp-heading-data strong {
-    font-size: 13px;
+  .rp-heading-data {
+    display: none;
   }
   .rp-heading h3 {
     font-size: 13px;
@@ -401,7 +429,7 @@
     font-size: 11px;
   }
   .race-player .rp-loop {
-    display: none;
+    display: inline-flex;
   }
 }
 @container (max-width:395px) {
@@ -421,9 +449,21 @@
   .race-player .rp-steps button:not(.rp-play) {
     width: 25px;
   }
+  .race-player .rp-tools button {
+    width: 24px;
+  }
   .race-player button.rp-play {
     width: 31px;
     height: 31px;
+  }
+}
+@container (max-width:325px) {
+  .race-player .rp-transport {
+    grid-template-columns: 1fr auto auto;
+  }
+  .race-player .rp-frame {
+    font-size: 10px;
+    padding: 5px 6px;
   }
 }
 @media (pointer: coarse) {
