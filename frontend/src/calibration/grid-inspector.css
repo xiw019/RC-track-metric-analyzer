@@ -1,3 +1,88 @@
+.grid-moves {
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  background: #13181e;
+  border-top: 1px solid var(--line);
+}
+.grid-first .grid-moves {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.grid-moves span,
+.grid-moves button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.4;
+}
+.grid-moves span[data-warning="true"] {
+  color: var(--amber);
+}
+.grid-moves button {
+  flex: none;
+  margin-left: auto;
+  background: var(--raised);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+.grid-moves button:enabled {
+  color: var(--accent);
+}
+.gi-tools .grid-moves {
+  flex: 1 0 240px;
+  justify-content: flex-end;
+  border: 0;
+  background: transparent;
+  padding: 0 6px;
+}
+.gi-tools .grid-moves button {
+  margin-left: 0;
+}
+@media (max-width: 670px) {
+  .gi-tools .grid-moves {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+}
+.gi-mark[data-draggable="true"],
+.tf-modal button.tf-dot:enabled,
+.rp-grid-mark {
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+}
+.gi-modal .gi-mark[data-dragging="true"],
+.tf-modal button.tf-dot[data-dragging="true"],
+.rp-grid-mark[data-dragging="true"] {
+  cursor: grabbing;
+  z-index: 3;
+}
+.gi-mark[data-dragging="true"],
+.tf-modal button.tf-dot[data-dragging="true"] {
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 3px #000c;
+}
+.rp-grid-mark:hover,
+.rp-grid-mark[data-dragging="true"] {
+  stroke: white;
+}
+.tf-dot::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
+.gi-mark[data-dragging="true"]::before,
+.tf-dot[data-dragging="true"]::before {
+  opacity: 0.55;
+}
 .gi-decision {
   position: sticky;
   bottom: 0;

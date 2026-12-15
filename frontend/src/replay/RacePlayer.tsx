@@ -18,7 +18,6 @@ import {
 import type {
   Car,
   Cal,
-  GridInspection,
   Lap,
   Point,
   Result,
@@ -26,6 +25,8 @@ import type {
   Video,
 } from "../types";
 import { carColor, frameRange, sessionTrace, traces } from "./paths";
+import GridOverlay from "../calibration/GridOverlay";
+import type { GridEdits } from "../calibration/useGridEdits";
 import "./race-player.css";
 import CarCamera from "./CarCamera";
 import { cameraTags, type Tag } from "./tracking";
@@ -57,7 +58,7 @@ type Props = {
   start: number;
   range?: RangeEditor;
   cal: Cal;
-  gridPreview?: GridInspection;
+  gridPreview?: GridEdits;
   click: (p: Point) => void;
   onBox?: (bbox: Car["bbox"]) => void;
   active: number;
@@ -853,18 +854,7 @@ export default function RacePlayer({
                   strokeWidth={1.5 * unit}
                 />
               )}
-              {gridPreview && (
-                <g className="rp-grid-preview" pointerEvents="none" fill="none">
-                  {gridPreview.lines.map((line, i) => (
-                    <polyline key={i} points={line.map(p => p.join(",")).join(" ")}
-                      stroke="var(--cyan)" opacity=".85" strokeWidth={1.35 * unit} />
-                  ))}
-                  {gridPreview.points.map(([x, y], i) => gridPreview.rejected?.includes(i) ? null : (
-                    <circle key={i} cx={x} cy={y} r={3 * unit}
-                      fill="var(--accent)" stroke="#14201d" strokeWidth={unit} />
-                  ))}
-                </g>
-              )}
+              {gridPreview && <GridOverlay edits={gridPreview} video={v} unit={unit} />}
               {!gridPreview && (mode === "scale" || mode === "finish") && (
                 <>
                   <polygon

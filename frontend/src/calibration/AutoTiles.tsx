@@ -10,7 +10,7 @@ import {
 import type { Cal, Video } from "../types";
 import GridInspector from "./GridInspector";
 import { TileEditor, tileMap } from "./TileFit";
-import { gridProposal, type GridSearch } from "./gridSearch";
+import GridMoves from "./GridMoves";
 import type { useTrackGrid } from "./useTrackGrid";
 import "./auto-tiles.css";
 
@@ -25,16 +25,17 @@ type Props = {
 };
 
 export function GridShortcut({
-  state,
+  search,
   open,
   disabled,
   count,
 }: {
-  state: GridSearch;
+  search: Props["search"];
   open: () => void;
   disabled: boolean;
   count: number;
 }) {
+  const { state, edits } = search;
   const ready = state.kind === "ready";
   const busy = state.kind === "searching";
   return (
@@ -49,7 +50,9 @@ export function GridShortcut({
           {busy
             ? "Finding track grid…"
             : ready
-              ? "Track grid found"
+              ? edits?.changed
+                ? "Track grid adjusted"
+                : "Track grid found"
               : count
                 ? "Finish calibration"
                 : state.message
@@ -60,7 +63,7 @@ export function GridShortcut({
           {busy
             ? "Checking 50 cm tiles."
             : ready
-              ? `${state.found.inspection.fit.used} points · 50 cm tiles`
+              ? `${(edits?.data ?? state.found.inspection).fit.used} points · 50 cm tiles`
               : count
                 ? `${count} of 4 corners marked`
                 : "Mark a rectangle to set scale."}
@@ -128,21 +131,22 @@ export default function AutoTiles({
     );
   }
   const found = state.kind === "ready" ? state.found : undefined;
-  const proposal = found && search.reviewing && gridProposal(cal, found);
+  const edits = search.edits;
+  const proposal = search.reviewing && edits?.cal;
   const map = proposal && tileMap(proposal, video);
   const reference =
     state.kind === "ready" ? state.found.reference : state.frame;
   return (
     <div className="auto-tiles grid-first">
       <div role="status">
-        {found ? (
+        {edits ? (
           <>
             <strong>
               <Grid3X3 size={18} /> Track grid found
             </strong>
             <p>
-              {found.inspection.fit.used} crossings ·{" "}
-              {found.inspection.fit.rms_cm.toFixed(1)} cm RMS
+              {edits.data.fit.used} crossings ·{" "}
+              {edits.data.fit.rms_cm.toFixed(2)} cm RMS
             </p>
             <small>
               Check that each square covers one 50 cm tile. Your scale stays
@@ -165,6 +169,7 @@ export default function AutoTiles({
           </>
         )}
       </div>
+      {edits && !search.reviewing && <GridMoves edits={edits} />}
       {partialLine && (
         <small>Complete or clear the finish line before saving a grid.</small>
       )}
@@ -201,7 +206,7 @@ export default function AutoTiles({
       >
         <MousePointer2 size={15} /> Mark corners instead
       </button>
-      {found &&
+      {edits &&
         proposal &&
         (editing && map ? (
           createPortal(
@@ -218,13 +223,13 @@ export default function AutoTiles({
         ) : (
           <GridInspector
             video={video}
-            data={found.inspection}
+            data={edits.data}
             onClose={search.closeReview}
             proposal={{
-              cal: proposal,
+              edits,
               discard: () => search.manual(true),
               edit: map ? () => setEditing(true) : undefined,
-              apply: () => onApply(proposal),
+              apply: onApply,
             }}
           />
         ))}

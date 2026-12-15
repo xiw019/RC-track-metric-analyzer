@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { useGridEdits } from "./useGridEdits";
 import type { Cal, Video } from "../types";
 import {
   initialGridSearch,
+  gridProposal,
   type Detection,
   type GridSearch,
 } from "./gridSearch";
@@ -20,6 +22,12 @@ export function useTrackGrid(
     initialGridSearch(video, cal, tiles, start),
   );
   const [reviewing, setReviewing] = useState(false);
+  const found = state.kind === "ready" ? state.found : undefined;
+  const edits = useGridEdits(
+    video,
+    found && gridProposal(cal, found),
+    found?.inspection,
+  );
   useEffect(() => {
     if (state.kind !== "searching" || paused) return;
     const controller = new AbortController();
@@ -54,6 +62,7 @@ export function useTrackGrid(
 
   return {
     state,
+    edits,
     reviewing,
     manual,
     review: () => setReviewing(true),
