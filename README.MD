@@ -22,7 +22,7 @@ In **Replay**, check **Appearance model** under **Tracking coverage**. An active
 
 **Adjust the grid.** Drag any detected mark onto the correct seam crossing. Release it to update the fit. If the grid is unclear, choose **Mark corners** and follow the four prompts. Enter the tile counts, then select **Find seams from corners** to look for more intersections or save just the four corners.
 
-**Set the finish line from above on Windows.** After saving the scale, choose **Set finish line** in Track. If you already have a replay, choose **Finish line** on the overhead map. Drag across one lane or click its two edges. Adjust the endpoints and choose **Save finish line** to update lap times for every car using the existing trajectories. In the Mac 0.3.6 download, set the line on the camera image.
+**Set the finish line from above.** After saving the scale, choose **Set finish line** in Track. If you already have a replay, choose **Finish line** on the overhead map. Drag across one lane or click its two edges. Adjust the endpoints and choose **Save finish line** to update lap times for every car using the existing trajectories. Choose **Camera view** to work on the original image.
 
 ### Setup and preview in 0.3.5
 
@@ -168,7 +168,7 @@ For other scenes with several selected cars, Studio pools foreground detections 
 
 ### Placing a finish line on the overhead map
 
-On Windows, save the calibration first. Choose **Set finish line** in Track or **Finish line** on the overhead map in Replay. In **Replay**, select a car to see its full path while placing the line. Choose a clear section that the car passes once per lap. Keep both endpoints on the visible track and avoid crossing an adjacent lane. The displayed length uses the saved track scale.
+Save the calibration first. Choose **Set finish line** in Track or **Finish line** on the overhead map in Replay. Select a car to see its full path while placing the line. Choose a clear section that the car passes once per lap. Keep both endpoints on the visible track and avoid crossing an adjacent lane. The displayed length uses the saved track scale.
 
 Zoom in and drag A or B to adjust the line. **Undo** reverses the last edit. To remove a saved line, choose **Clear line** and then **Remove finish line**. Saving updates each car's laps and fastest time without running vehicle detection again. The saved track limits stay in place.
 
