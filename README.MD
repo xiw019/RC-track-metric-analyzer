@@ -2,7 +2,7 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.3.0 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.3.1 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
 Support for **macOS** and **Linux** is on the roadmap.
 
@@ -10,7 +10,15 @@ Support for **macOS** and **Linux** is on the roadmap.
 
 *On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
-## What's new in 0.3.0
+## What's new in 0.3.1
+
+**Crowded starts.** Find cars now checks frames farther apart within the selected interval so it can pick up cars waiting for the start. On a dark track, Studio uses nearby cars to help keep the right identity through a close pass, even when you select just one.
+
+**Shorter runs.** Mark the part of a recording you want to analyze. Give each car a name and review identity matches in Replay. [Try the Hong Kong race example](#reproduce-a-crowded-race-start).
+
+Existing results stay as saved. To apply the new tracker, export any results you want to keep and run **Track** again. Rescanning gaps alone keeps the old track.
+
+## Studio features
 
 - **Find cars offline.** RF-DETR suggests cars in a paused frame. Confirm a box to start tracking, or draw your own.
 - **Choose the right device.** Studio tests CUDA before recommending a compatible NVIDIA GPU. The Windows base package includes CPU inference.
@@ -21,16 +29,16 @@ Support for **macOS** and **Linux** is on the roadmap.
 
 ## Install on Windows
 
-[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.0)
+[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.1/RC-Track-Studio-0.3.1-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.1)
 
-Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/SHA256SUMS.txt) before running it.
+Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.1/SHA256SUMS.txt) before running it.
 
 | Choose | Setup |
 | --- | --- |
-| **CPU** | Run `RC-Track-Studio-0.3.0-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
+| **CPU** | Run `RC-Track-Studio-0.3.1-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
 | **NVIDIA GPU** | Setup recommends the optional pack when it detects the NVIDIA driver. Select **Download NVIDIA GPU pack from GitHub** and allow 10 GB of free space. Setup downloads 3.03 GB and verifies the combined SHA256 hash before unpacking. If the download fails, choose **Install** to continue on CPU or select the pack again to retry. |
-| **Offline GPU install** | Place both `RC-Track-Studio-0.3.0-AI.zip.001` and `RC-Track-Studio-0.3.0-AI.zip.002` beside the installer and run it. Keep the original filenames. Setup joins the files automatically and also accepts the original single `RC-Track-Studio-0.3.0-AI.zip`. |
-| **Portable** | Run `RC-Track-Studio-0.3.0-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
+| **Offline GPU install** | Version 0.3.1 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
+| **Portable** | Run `RC-Track-Studio-0.3.1-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
 
 ### Choose the inference device
 
@@ -53,7 +61,7 @@ Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a se
 
 *Select the dashed box to accept the suggestion. The 99% score applies to this detection in the paused frame. The device selector shows which processor will run RF-DETR.*
 
-### Analyze a short interval in the development build
+### Analyze a short interval
 
 In **Track**, move the playhead to the first frame you want. Choose **10 s**, **30 s** or **1 min** to try a short run. For precise control, press **I** at the start and **O** at the end, or type a time such as `01:15.500`, seconds such as `75.5` or a frame number such as `F120`. The highlighted interval includes both endpoints. **Full video** clears the interval.
 
@@ -63,14 +71,14 @@ Pick your cars on the first frame. **Find cars at start** returns there for you.
 
 Watch [M.A.R.A Auto’s recording of the 2023 Kyosho Mini Z Cup in Hong Kong](https://www.youtube.com/watch?v=twyn-rsIvxg&t=26s) from `00:26.18` to `00:53.06`. This is the first leg of the Wide Touring A Main. The [original channel](https://www.youtube.com/@maraauto) hosts the footage. This repository contains the instructions only.
 
-1. Open a local copy you have permission to use in the development build. For the full 1920 × 1080 recording at 60 fps, set **Analysis range** to `F1571` through `F3183`, inclusive. If your copy starts at a different time, begin about one second before the cars move.
+1. Open a local copy you have permission to use in Studio 0.3.1 or later. For the full 1920 × 1080 recording at 60 fps, set **Analysis range** to `F1571` through `F3183`, inclusive. If your copy starts at a different time, begin about one second before the cars move.
 2. In **Track**, draw a box around the white car with dark windows in the upper row of the starting grid. Its center is near (1487, 583), measured in pixels from the upper left. Leave track limits unset and turn off gap detection and **Bidirectional tracking** for the first run.
 3. Start tracking and inspect **Replay**. Watch the white car cross the checkered grid, pass under the gantry and briefly leave the picture at the left edge around `00:28`. Check which car the box follows when it returns. Export the result before the next run if you want to compare both.
 4. Repeat with the same white car. Use **Add car** for the pink and white car near (1540, 704), the green car near (1281, 769) and the red and white car near (1701, 624). Name each one by its paint. Around `00:34`, the pink and green cars run side by side near the far rail. Step through the pass and check that each name stays with its car.
 
 Record identity changes separately from missing frames. A box can stay visible through a whole lap while following the wrong car.
 
-### Name cars and review identity in the development build
+### Name cars and review identity
 
 Select a car in **Track** and choose **Rename car**. You can use a driver name, a number or a nickname of up to 40 characters. In **Replay**, click the pencil beside the vehicle selector to rename a saved car without running the analysis again. Names appear on the video, in Telemetry and in both JSON and CSV exports. Each car keeps its original numeric ID and color.
 
@@ -80,7 +88,9 @@ In **Replay**, select a car in **Telemetry**. If it has any ReID matches, click 
 
 ## How tracking works
 
-With several selected cars, Studio pools foreground detections and local tracker proposals. It combines two Kalman motion models with appearance matching. Hungarian assignment gives each detection to at most one car. A second pass can maintain an active track using weaker evidence.
+When a fixed camera shows at least three nearby cars with clear contrast against a dark track, Studio follows their movement and paint colors. If two visible cars touch, it checks the previous frame before separating them. A car returning from outside the picture must first appear at the edge and move back into view. Only selected cars get names and telemetry.
+
+For other scenes with several selected cars, Studio pools foreground detections and local tracker proposals. It combines two Kalman motion models with appearance matching. Both methods use Hungarian assignment to give each detection to at most one car.
 
 - **Find cars** runs RF-DETR on the paused frame. It checks up to 72 overlapping image crops, filters static objects using other frames and proposes up to six boxes. Click a suggestion or draw a box. A stationary or heavily occluded car may need manual selection.
 - **Track limits** appears after calibration. Outline the drivable surface in the overhead view and add exclusion areas. Save and start tracking again. Camera registration maps detections onto that plane. Unaligned frames skip this test. Changing floor geometry or the lens profile resets the limits.

@@ -18,12 +18,12 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("RC Track Studio Setup")]
 [assembly: AssemblyProduct("RC Track Studio")]
-[assembly: AssemblyVersion("0.3.0.0")]
-[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.3.1.0")]
+[assembly: AssemblyFileVersion("0.3.1.0")]
 
 internal static class Setup {
     internal const string Product = "RC Track Studio";
-    internal const string Version = "0.3.0";
+    internal const string Version = "0.3.1";
     internal const string Launcher = "RCTrackStudio.exe";
 
     [DllImport("user32.dll")]
@@ -70,8 +70,10 @@ internal static class Setup {
     }
 
     internal enum Pack { None, Archive, Parts, Download }
-    private const string Name = "RC-Track-Studio-" + Version + "-AI.zip";
-    private const string Release = "https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v" + Version + "/";
+    // The GPU runtime is versioned independently. Reuse the verified pack.
+    private const string PackVersion = "0.3.0";
+    private const string Name = "RC-Track-Studio-" + PackVersion + "-AI.zip";
+    private const string Release = "https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v" + PackVersion + "/";
     private static readonly string AddOn = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Name);
     private static readonly long[] PartSizes = { 1500000000L, 1534642186L };
 
