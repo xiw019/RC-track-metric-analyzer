@@ -7,6 +7,7 @@ when the reference frame does not separate the cars from the track.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from collections import deque
 import math
 from threading import local
 
@@ -372,6 +373,12 @@ class TrafficTracker:
         self.memory = None
         # Short, unambiguous chains of all bodies, one per region of this frame.
         self.bodies, self.body_of = [], []
+        # Body chains of the last few frames, also those that ended in a
+        # contact, and the last positions of each car on them.
+        self.recent = []
+        self.horizon = max(3, round(.2*fps))
+        self.trails = [deque(maxlen=self.horizon) for _ in seeds]
+        self.owned = set()
 
     @property
     def reid_stats(self):
@@ -437,6 +444,7 @@ class TrafficTracker:
                 if len(possible) > 1 or any(self.cars[i].gap > 1 for i in possible):
                     costs[:, j] -= .16*np.clip(match.margin, -.6, .6)
         self._refuse_other_bodies(costs)
+        self._refuse_continuations(costs, regions)
         self._abstain_on_rival_returns(costs, regions)
         self._confirm_returns(costs, regions, image, gain)
         self._resolve_split(costs, regions, image, gain)
@@ -468,6 +476,60 @@ class TrafficTracker:
         by_region = {b: live[a] for a, b in joined.items()}
         self.body_of = [by_region.get(b) or _Chain(t, r) for b, r in enumerate(regions)]
         self.bodies = self.body_of
+        self.recent = [c for c in dict.fromkeys(self.recent + self.body_of) if t - c.end <= self.horizon]
+        self.owned.intersection_update(self.recent)
+
+    def _others(self, i, near, radius):
+        """Recent body chains that were a separate body beside car i in the
+        frames in which the car was seen. Only chains that end within radius
+        of the point near are checked."""
+        car, trail = self.cars[i], self.trails[i]
+        # Selected cars are kept apart by the assignment. Their turns at a
+        # hairpin do not follow a straight prediction, so leave out every
+        # recent chain that a selected car was on.
+        others = []
+        for chain in self.recent:
+            # A chain of one or two frames has no reliable motion yet.
+            if chain in self.owned or len(chain.path) < 3 or math.dist(chain.last, near) > radius:
+                continue
+            apart = False
+            for t, point in trail:
+                k = t - chain.start
+                if not 0 <= k < len(chain.path):
+                    continue
+                distance = math.dist(chain.path[k], point)
+                if distance < .35*car.size:
+                    break           # the same body as the car at that time
+                apart |= distance > .7*car.size
+            else:
+                if apart:
+                    others.append(chain)
+        return others
+
+    @staticmethod
+    def _continues(chain, point, t, rival=None):
+        """True if point is where the body of chain is expected at frame t,
+        and nearer to that than to the rival position, if one is given."""
+        dt = t - chain.end
+        guess = (chain.last[0] + chain.velocity[0]*dt, chain.last[1] + chain.velocity[1]*dt)
+        distance = math.dist(guess, point)
+        return distance < max(4., .4*chain.size) and (rival is None or distance < math.dist(rival, point))
+
+    def _refuse_continuations(self, costs, regions):
+        """Motion continuity. A body that was beside the car as a separate
+        body keeps its own motion through a contact. A region where that body
+        is expected, and nearer to it than to the car, is that body. This
+        holds when the car turns over and its paint no longer identifies it."""
+        for i, car in enumerate(self.cars):
+            candidates = np.flatnonzero(np.isfinite(costs[i]))
+            if not len(candidates) or not self.trails[i]:
+                continue
+            others = self._others(i, car.center, 4*car.size + car.gate)
+            for j in candidates:
+                region = regions[j]
+                if any(self.body_of[j] is o or self._continues(o, region.point, self.t, car.center)
+                       for o in others):
+                    costs[i, j] = math.inf
 
     @staticmethod
     def _other_body(car, body):
@@ -664,6 +726,8 @@ class TrafficTracker:
             output[i] = car.accept(t, region, isolated)
             if output[i] is None:
                 continue
+            self.trails[i].append((t, region.point))
+            self.owned.add(self.body_of[j])
             if region.split:
                 self.low_matches += 1
             else:
@@ -749,6 +813,11 @@ class TrafficTracker:
                     or not .5 <= chain.size/car.size <= 2.
                     or math.dist(car.last, chain.path[0]) > 2*car.size + 1.5*car.size*car.stride*gap)
 
+    def _stray_is_other(self, i, chain):
+        """A stray that starts where another recent body was expected is that body."""
+        return any(self._continues(o, chain.path[0], chain.start)
+                   for o in self._others(i, chain.path[0], 4*self.cars[i].size + 8*self.cars[i].stride*self.horizon))
+
     def _reacquire(self, output, pairs, regions, image, gain, t, *, views=4, floor=.75, margin=.10):
         """Return a missing car on a new body that clearly looks like it.
 
@@ -794,7 +863,9 @@ class TrafficTracker:
             if len(chain.views) < views or max(math.dist(chain.path[0], p) for p in chain.path) < chain.size:
                 continue
             paint = np.median([v[1].paint for v in chain.views], axis=0)
-            if not any(self._can_return(self.cars[i], body, chain, paint) for i in missing):
+            eligible = {i for i in missing if self._can_return(self.cars[i], body, chain, paint)
+                        and not self._stray_is_other(i, chain)}
+            if not eligible:
                 continue
             for _, region, crop in chain.views:
                 if region.vector is None:
@@ -804,12 +875,12 @@ class TrafficTracker:
             order = np.argsort(score)[::-1]
             best = int(order[0])
             second = float(score[order[1]]) if len(order) > 1 else -1.
-            if best not in missing or score[best] < floor or score[best] - second < margin:
+            if best not in eligible or score[best] < floor or score[best] - second < margin:
                 continue
             car = self.cars[best]
-            if not self._can_return(car, body, chain, paint):
-                continue
             region = chain.views[-1][1]
+            self.trails[best].extend((vt, r.point) for vt, r, _ in chain.views)
+            self.owned.add(body)
             self.revisions[best] = [HybridTrackSample(vt, r.point, r.box, "reacquired")
                                     for vt, r, _ in chain.views[:-1]]
             car.last, car.last_t, car.box = region.point, t, region.box
