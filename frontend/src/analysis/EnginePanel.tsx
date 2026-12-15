@@ -21,6 +21,7 @@ export type DeviceInfo = {
   rf_detr: boolean;
   recommended: "cpu" | "cuda";
   reason: string;
+  accelerator?: "cuda" | "coreml" | null;
 };
 
 type Props = {
@@ -56,7 +57,7 @@ export default function EnginePanel({
   const status =
     error ||
     (pending
-      ? "Checking whether RF-DETR can use CUDA."
+      ? "Checking whether RF-DETR can use the GPU."
       : ready && !enabled
         ? "Enable RF-DETR to select its processing device."
         : info?.reason);

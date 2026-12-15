@@ -1,4 +1,4 @@
-"""Private process owned by the RC Track Studio WinForms window."""
+"""Private process owned by the RC Track Studio desktop window on Windows and macOS."""
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +12,7 @@ import traceback
 
 APP = Path(__file__).resolve().parent
 PYTHON = APP.parent / 'python'
+FFMPEG = PYTHON / ('ffmpeg.exe' if sys.platform == 'win32' else 'bin/ffmpeg')
 for folder in ("ai", "ort"):
     package = APP.parent / folder
     if package.is_dir():
@@ -21,7 +22,7 @@ os.environ['HF_HUB_OFFLINE'] = '1'
 os.environ['HF_HUB_DISABLE_PROGRESS_BARS'] = '1'
 os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
 os.environ['TOKENIZERS_PARALLELISM'] = 'false'
-os.environ['RC_FFMPEG'] = str(PYTHON / 'ffmpeg.exe')
+os.environ['RC_FFMPEG'] = str(FFMPEG)
 os.environ['OPENBLAS_NUM_THREADS'] = '1'
 os.environ['OMP_NUM_THREADS'] = '4'
 
@@ -31,7 +32,7 @@ def build():
     from src.web.api import create_api
     cv2.setNumThreads(4)
     app = create_api(desktop=True)
-    if not (APP / 'frontend/dist/index.html').is_file() or not (PYTHON / 'ffmpeg.exe').is_file():
+    if not (APP / 'frontend/dist/index.html').is_file() or not FFMPEG.is_file():
         raise RuntimeError('Missing interface or video runtime.')
     return app
 
@@ -53,6 +54,10 @@ async def run():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            # Elsewhere a recently closed connection would block the preferred port
+            # after a restart. This does not allow sharing it with a live listener.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind(('127.0.0.1', 18787))
         except OSError:
@@ -87,9 +92,10 @@ if __name__ == '__main__':
         from src.core.rf_recovery import available
         app = build()
         assert callable(getattr(cv2, 'TrackerCSRT_create', None))
-        if not available():
+        detection = available()
+        if not detection and '--without-rf-detr' not in sys.argv:
             raise RuntimeError("The offline RF-DETR runtime is incomplete.")
-        print("OK", len(app.routes), "routes, RF-DETR available")
+        print("OK", len(app.routes), "routes, RF-DETR", "available" if detection else "not included")
     else:
         try:
             # WebView cancels open video requests on seeks. A selector handles

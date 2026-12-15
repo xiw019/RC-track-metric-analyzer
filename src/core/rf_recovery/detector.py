@@ -24,6 +24,12 @@ def onnx_available() -> bool:
     return ort_detector.available()
 
 
+def coreml_supported() -> bool:
+    """The ONNX model can be compiled for the Apple GPU. Correctness is checked later."""
+    from . import ort_detector
+    return ort_detector.coreml_supported()
+
+
 def torch_available() -> bool:
     """Check local assets and optional packages without loading a GPU model."""
     return (HEAD.is_file()
@@ -40,6 +46,10 @@ def load_detector(device="auto"):
         if onnx_available():
             from . import ort_detector
             return ort_detector.load_detector()
+    if device == "cuda" and not torch_available() and onnx_available():
+        # Without the PyTorch pack the tested GPU is the Apple GPU through Core ML.
+        from . import ort_detector
+        return ort_detector.load_detector(coreml=True)
     if not torch_available():
         raise RuntimeError("RF-DETR Small is missing local weights or dependencies.")
     import torch

@@ -2,9 +2,9 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.3.5 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.3.5 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs and on Macs with Apple silicon running macOS 14 or later.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
-Support for **macOS** and **Linux** is on the roadmap.
+Support for **Linux** is on the roadmap.
 
 ![Lap 3 replay with synchronized camera and overhead views, lap times, a G meter and the speed chart](docs/studio-replay.png)
 
@@ -43,7 +43,7 @@ Existing results remain available. Export any records you want to keep before ru
 - **Follow up to six cars.** Studio uses motion and appearance to match cars between frames. Draw track limits to exclude spectators and movement outside the course.
 - **Review missed frames.** Studio checks gaps from both directions and can search them again with RF-DETR. The lap clock can estimate a missed finish-line crossing while leaving uncertain telemetry blank.
 
-[Install on Windows](#install-on-windows) · [Analyze a race](#analyze-a-race) · [Inspect calibration](#using-mini-z-seams-as-a-calibration-grid) · [Run from source](#run-studio-from-source)
+[Install on Windows](#install-on-windows) · [Install on macOS](#install-on-macos) · [Analyze a race](#analyze-a-race) · [Inspect calibration](#using-mini-z-seams-as-a-calibration-grid) · [Run from source](#run-studio-from-source)
 
 ## Install on Windows
 
@@ -65,6 +65,18 @@ Leave **Auto** selected to test the graphics adapter and use CUDA when available
 Acceleration applies to **Find cars** and RF-DETR gap review. If a GPU gap scan fails, Studio retries on the CPU. Decoding, OpenCV tracking and telemetry run on the CPU. On one RTX 5090 system the initial device check took about 10 seconds and the first model load took about 20 seconds. Startup times vary.
 
 Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a self-contained library, create an empty `portable.flag` beside the extracted executable before launch. That copy uses the adjacent `Library` directory. Close the app before copying sessions between the two locations.
+
+## Install on macOS
+
+Use a Mac with Apple silicon and macOS 14 or later. Download [RC-Track-Studio-0.3.5-macOS-arm64.dmg](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.5-macos/RC-Track-Studio-0.3.5-macOS-arm64.dmg) from the [Mac release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.5-macos), open it and drag **RC Track Studio** to Applications. You can also build the app yourself (see [Building the Mac app](#building-the-mac-app)).
+
+The Mac app is a native window around the same local engine and interface as the Windows app. All processing stays on your Mac. OpenCV tracking, calibration and telemetry work the same as on Windows.
+
+On Apple silicon, **Auto** can run RF-DETR on the Mac's GPU through Core ML. The first time the app checks the device, it compiles the model, compares the GPU result with the CPU result on fixed test images and times both. It recommends the GPU only when the detections match and the GPU is clearly faster. On an M4 Pro a 192 px search crop took about 24 ms on the GPU and 72 ms on the CPU. The check takes about 30 seconds on first launch and a few seconds afterwards. The compiled model, about 500 MB, is kept in `~/Library/Caches/RC Track Studio`. You can delete it. Studio never uses Core ML's CPU or Neural Engine modes for this model, because in testing they returned different detections. If the GPU fails during a scan, Studio retries on the CPU.
+
+Sessions live in `~/Library/Application Support/RC Track Studio/Library`, and the log is in `~/Library/Logs/RC Track Studio`. Choose **File → Show Library in Finder** to open the library. Quit the app before copying sessions. Exports open the standard macOS save dialog. If you quit while tracking is running, Studio asks before it cancels the job.
+
+The app is signed ad hoc and not notarized by Apple. The first time you open a downloaded copy, macOS blocks it. Choose **System Settings → Privacy & Security → Open Anyway**, then confirm. A copy you build on your own Mac opens normally. To share builds without this step, build with `--identity "Developer ID Application: …"` and notarize the result.
 
 ## Analyze a race
 
@@ -234,6 +246,18 @@ python -I -B windows/build_studio.py --skip-runtime
 ```
 
 The final build stages ONNX automatically. The script reads the pinned Microsoft.Web.WebView2 1.0.4402.50 NuGet package from Downloads or `--sdk`, and uses the .NET Framework C# compiler. See `windows/package_runtime.py` for native dependencies, FFmpeg and license file inputs. Find the installer and portable ZIP under `local_data/builds/v0.3.5`. For local validation, run the installer with `/extract "C:\path\to\new-folder"` to unpack without installing.
+
+### Building the Mac app
+
+Install the Xcode Command Line Tools (`xcode-select --install`), [uv](https://docs.astral.sh/uv/) and Node.js. From the repository root run
+
+```bash
+python3 macos/build_studio.py
+```
+
+The script builds the React interface and downloads a standalone CPython 3.11 through uv. It installs the packages in `macos/requirements.txt` into the bundle and adds a static FFmpeg build from the imageio-ffmpeg wheel. It then compiles the Swift window in `macos/StudioApp.swift` for this Mac's architecture. The bundle runs `windows/entry.py`, the same engine entry point as the Windows app. It signs the bundle ad hoc and checks that the bundled interpreter can start the engine without your Python installation. The app and disk image are written to `local_data`.
+
+To include **Find cars**, RF-DETR gap review and Apple GPU acceleration, download [Roboflow/rf-detr-small](https://huggingface.co/Roboflow/rf-detr-small) into `models/rf-detr-small`, export it with `python windows/export_onnx.py` in an environment with PyTorch, Transformers and ONNX Runtime, then rebuild. The script's random-input check can report a few swapped low-confidence boxes. Those are near-ties in the detector's query ranking, not a different model. Without the model the app still tracks a car you select by hand. Use `--app-only` to skip the disk image, `--skip-web` to reuse `frontend/dist`, and `--gpl` to point to the GPLv3 text shipped with FFmpeg. Homebrew's FFmpeg copy is used by default when it is installed.
 
 ## Original RC Track Analyzer
 

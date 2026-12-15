@@ -24,6 +24,8 @@ class AccelerationTests(unittest.TestCase):
 
         self.torch_ready = mock(detector, "torch_available", True)
         self.onnx_ready = mock(detector, "onnx_available", True)
+        self.coreml_ready = mock(detector, "coreml_supported", False)
+        self.coreml = mock(acc, "_coreml_status", dict(matches=True, cpu_ms=75., coreml_ms=23.))
         self.card = mock(acc, "_nvidia_card", ("NVIDIA RTX", 16384))
         self.display = mock(acc, "_display_adapter")
         self.status = mock(acc, "_torch_status",
@@ -59,6 +61,57 @@ class AccelerationTests(unittest.TestCase):
         self.assertEqual(acc.resolve_device("cuda"), "cpu")
         self.status.assert_not_called()
 
+    @patch.object(acc.sys, "platform", "darwin")
+    def test_mac_reports_chip_without_suggesting_nvidia_pack(self):
+        self.torch_ready.return_value = False
+        self.card.return_value = None
+        self.display.return_value = "Apple M4 Pro"
+        info = acc.probe_device()
+        self.assertEqual(info["gpu_name"], "Apple M4 Pro")
+        self.assertEqual(info["recommended"], "cpu")
+        self.assertTrue(info["rf_detr"])
+        self.assertNotIn("NVIDIA", info["reason"])
+        self.coreml.assert_not_called()
+
+    @patch.object(acc.sys, "platform", "darwin")
+    def test_mac_recommends_verified_faster_apple_gpu(self):
+        self.torch_ready.return_value = False
+        self.coreml_ready.return_value = True
+        self.card.return_value = None
+        self.display.return_value = "Apple M4 Pro"
+        info = acc.probe_device()
+        self.assertTrue(info["cuda_available"])
+        self.assertEqual((info["recommended"], info["accelerator"]), ("cuda", "coreml"))
+        self.assertEqual(info["gpu_name"], "Apple M4 Pro")
+        self.assertIn("3.3× faster", info["reason"])
+        self.assertEqual(acc.resolve_device(), "cuda")
+        self.status.assert_not_called()
+
+    @patch.object(acc.sys, "platform", "darwin")
+    def test_mac_keeps_cpu_when_apple_gpu_differs_is_slow_or_hangs(self):
+        self.torch_ready.return_value = False
+        self.coreml_ready.return_value = True
+        cases = [(dict(matches=False, cpu_ms=75., coreml_ms=50.), "did not reproduce"),
+                 (dict(matches=False, failed=True), "did not reproduce"),
+                 (dict(matches=True, cpu_ms=75., coreml_ms=70.), "not faster"),
+                 (subprocess.TimeoutExpired("coreml", 180), "timed out"),
+                 (subprocess.CalledProcessError(1, "coreml"), "could not run")]
+        for outcome, message in cases:
+            with self.subTest(outcome=outcome):
+                acc._cached_probe.cache_clear()
+                if isinstance(outcome, Exception):
+                    self.coreml.side_effect, self.coreml.return_value = outcome, None
+                else:
+                    self.coreml.side_effect, self.coreml.return_value = None, outcome
+                info = acc.probe_device()
+                self.assertFalse(info["cuda_available"])
+                self.assertEqual(info["recommended"], "cpu")
+                self.assertIsNone(info["accelerator"])
+                self.assertTrue(info["rf_detr"])
+                self.assertIn(message, info["reason"])
+                self.assertEqual(acc.resolve_device("cuda"), "cpu")
+
+    @patch.object(acc.sys, "platform", "win32")
     def test_non_nvidia_adapter_with_onnx(self):
         self.torch_ready.return_value = False
         self.card.return_value = None
@@ -119,6 +172,18 @@ class ProbeTests(unittest.TestCase):
         self.assertIn("-I", run.call_args.args[0])
         self.assertEqual(run.call_args.kwargs["creationflags"], acc._HIDDEN)
         self.assertLessEqual(run.call_args.kwargs["timeout"], 30)
+
+    @patch("src.core.acceleration.subprocess.run")
+    def test_coreml_probe_runs_isolated_with_a_long_timeout(self, run):
+        run.return_value.stdout = '{"matches": true, "cpu_ms": 75.0, "coreml_ms": 23.0}\n'
+        self.assertTrue(acc._coreml_status()["matches"])
+        args = run.call_args.args[0]
+        self.assertEqual((args[1], args[-1]), ("-I", "coreml"))
+        self.assertGreaterEqual(run.call_args.kwargs["timeout"], 120)
+        for response in ("[]", "{}", '{"matches": true}', '{"matches": true, "cpu_ms": 1, "coreml_ms": 0}'):
+            run.return_value.stdout = response
+            with self.assertRaises(ValueError):
+                acc._coreml_status()
 
     @patch("src.core.acceleration.subprocess.run")
     def test_incomplete_child_data_cannot_enable_gpu(self, run):

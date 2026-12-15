@@ -174,7 +174,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
         e.stopPropagation();
         if (busy) return;
         if (
-          (e.ctrlKey && e.key.toLowerCase() === "z") ||
+          ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") ||
           e.key === "Backspace"
         ) {
           e.preventDefault();

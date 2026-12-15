@@ -54,6 +54,43 @@ class ONNXDetectorTests(unittest.TestCase):
             self.assertEqual(predict(*args), cars[0])
             self.assertAlmostEqual(cars[1]["x"], 288.4, places=3)
 
+    def test_coreml_session_uses_only_the_gpu_and_a_cache(self):
+        runtime = MagicMock()
+        runtime.get_available_providers.return_value = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+        ort_detector.load_detector.cache_clear()
+        self.addCleanup(ort_detector.load_detector.cache_clear)
+        with patch.dict(sys.modules, onnxruntime=runtime), \
+                patch.object(ort_detector, "available", return_value=True), \
+                patch.object(ort_detector.sys, "platform", "darwin"), \
+                patch.dict(ort_detector.os.environ, RC_COREML_CACHE=self.id_cache()):
+            self.assertEqual(ort_detector.load_detector(coreml=True).device, "cuda")
+            coreml, cpu = runtime.InferenceSession.call_args.kwargs["providers"]
+            self.assertEqual(cpu, "CPUExecutionProvider")
+            self.assertEqual(coreml[0], "CoreMLExecutionProvider")
+            self.assertEqual(coreml[1]["MLComputeUnits"], "CPUAndGPU")
+            self.assertEqual(coreml[1]["ModelCacheDirectory"], self.id_cache())
+            runtime.get_available_providers.return_value = ["CPUExecutionProvider"]
+            ort_detector.load_detector.cache_clear()
+            with self.assertRaises(RuntimeError):
+                ort_detector.load_detector(coreml=True)
+
+    def id_cache(self):
+        import tempfile
+        if not hasattr(self, "_cache"):
+            self._cache = tempfile.mkdtemp()
+            self.addCleanup(__import__("shutil").rmtree, self._cache, True)
+        return self._cache
+
+    def test_agreement_ignores_query_order_but_not_changed_results(self):
+        rng = np.random.default_rng(1)
+        boxes, scores = rng.random((300, 4), np.float32), rng.random(300).astype(np.float32)
+        order = rng.permutation(300)
+        self.assertTrue(ort_detector._agree((boxes, scores), (boxes[order], scores[order] + .001)))
+        moved = boxes.copy()
+        moved[scores.argmax()] += .2
+        self.assertFalse(ort_detector._agree((boxes, scores), (moved, scores)))
+        self.assertFalse(ort_detector._agree((boxes, scores), (boxes, scores * .5)))
+
 
 if __name__ == "__main__":
     unittest.main()
