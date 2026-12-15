@@ -65,12 +65,12 @@ def select(boxes, scores, prior, gray, backgrounds, threshold=.5):
     return next(_ranked(boxes, scores, prior, gray, backgrounds, threshold), None)
 
 
-def predictions(boxes, scores, prior, gray, backgrounds, multiple):
+def predictions(boxes, scores, prior, gray, backgrounds, multiple, threshold=MIN_DISCOVERY_SCORE):
     """Discovery can see several cars in one crop. Recovery has a single prior."""
     def hit(idx):
         cx, cy, w, h = map(float, boxes[idx])
         return dict(x=cx, y=cy, bbox=[cx-w/2, cy-h/2, w, h], score=float(scores[idx]))
     if multiple:
-        return [hit(i) for i in _ranked(boxes, scores, prior, gray, backgrounds, MIN_DISCOVERY_SCORE)]
+        return [hit(i) for i in _ranked(boxes, scores, prior, gray, backgrounds, threshold)]
     idx = select(boxes, scores, prior, gray, backgrounds)
     return None if idx is None else hit(idx)

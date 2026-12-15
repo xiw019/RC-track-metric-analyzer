@@ -15,7 +15,7 @@ import time
 import cv2
 import numpy as np
 
-from .gating import SIDE, predictions, window
+from .gating import MIN_DISCOVERY_SCORE, SIDE, predictions, window
 
 MODEL = Path(__file__).resolve().parents[3] / "models" / "rf-detr-small" / "mini-z.onnx"
 _MEAN = np.array([.485, .456, .406], dtype=np.float32)
@@ -79,12 +79,12 @@ def load_detector(coreml=False):
         raise RuntimeError("Core ML is unavailable in this ONNX Runtime.")
     session = _session(coreml)
 
-    def predict(frame, prior, gray, backgrounds, *, multiple=False):
+    def predict(frame, prior, gray, backgrounds, *, multiple=False, threshold=MIN_DISCOVERY_SCORE):
         patch, (x0, y0, width, height) = window(frame, prior, min(SIDE, *frame.shape[:2]))
         boxes, scores = session.run(["boxes", "scores"], {"pixel_values": _pixels(patch)})
         boxes = boxes * np.array([width, height, width, height], dtype=np.float32)
         boxes[:, :2] += (x0, y0)
-        return predictions(boxes, scores, prior, gray, backgrounds, multiple)
+        return predictions(boxes, scores, prior, gray, backgrounds, multiple, threshold)
 
     predict.device = "cuda" if coreml else "cpu"
     return predict

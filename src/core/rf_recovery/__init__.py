@@ -5,9 +5,11 @@ from threading import Event
 from typing import Callable
 
 import cv2
+import numpy as np
 
 from .detector import available, load_detector
 from .gating import forecast
+from .reacquire import lost_runs, reacquire
 
 __all__ = ["available", "recover"]
 
@@ -50,6 +52,70 @@ def recover(video_path: Path, result: dict, cancel: Event,
     if cancel.is_set():
         return result
     cars = result["cars"]
+    predict = None
+    found = []
+    if confirm and any(True for car in cars for _ in lost_runs(car, start_at)):
+        found = _long_gaps(video_path, result, cancel, progress, device, allowed, start_at)
+        if cancel.is_set():
+            return result
+        predict = found.predict
+    # Sightings in long gaps become measurements, so the short search and
+    # the bracketed confirmation below can fill the frames between them.
+    applied = []
+    for row, hit in found:
+        applied.append((row, dict(row)))
+        row.update(original_state=row["state"], state="rf-confirmed", observed=True,
+                   x=hit["x"], y=hit["y"], bbox=hit["bbox"], recovery=hit)
+    try:
+        _short_gaps(video_path, result, cancel, progress, device, allowed, confirm, start_at, predict)
+    except BaseException:
+        for row, original in applied:
+            row.clear()
+            row.update(original)
+        raise
+    if cancel.is_set():
+        for row, original in applied:
+            row.clear()
+            row.update(original)
+        return result
+    if "recovery" in result:
+        result["recovery"]["found"] = len(found)
+    return result
+
+
+class _Found(list):
+    predict = None
+
+
+def _long_gaps(video_path, result, cancel, progress, device, allowed, start_at):
+    found = _Found()
+    cap = cv2.VideoCapture(str(video_path))
+    try:
+        if not cap.isOpened():
+            raise ValueError("Cannot open the recording for RF-DETR.")
+        progress(0, "Loading RF-DETR Small to look for lost cars")
+        found.predict = load_detector(device)
+        first = min(car["samples"][0]["frame"] for car in result["cars"] if car["samples"])
+        last = max(car["samples"][-1]["frame"] for car in result["cars"] if car["samples"])
+        first = max(first, start_at)
+        backgrounds = []
+        for index in np.linspace(first, last, 7).astype(int)[1:-1]:
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES, int(index)):
+                raise ValueError("Cannot seek for the long gap search.")
+            ok, image = cap.read()
+            if not ok:
+                raise ValueError(f"Cannot decode frame {index} for the long gap search.")
+            backgrounds.append(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+        hits = reacquire(cap, result, cancel, progress, found.predict, backgrounds,
+                         allowed=allowed, start_at=start_at)
+        found.extend(hits)
+    finally:
+        cap.release()
+    return found
+
+
+def _short_gaps(video_path, result, cancel, progress, device, allowed, confirm, start_at, predict):
+    cars = result["cars"]
     gaps = _schedule(cars, start_at, smooth=confirm)
     # A recent turn can invalidate either motion model. Check the median
     # velocity crop as a second opinion only if the Kalman crop misses.
@@ -78,7 +144,8 @@ def recover(video_path: Path, result: dict, cancel: Event,
             progress(0, "Loading RF-DETR Small for gap recovery")
             if cancel.is_set():
                 return result
-            predict = load_detector(device)
+            if predict is None:
+                predict = load_detector(device)
             backgrounds = []
             attempted = 0
             # Decode once for all cars. Retrieve only background and gap frames.
