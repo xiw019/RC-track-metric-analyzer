@@ -73,3 +73,52 @@ export function carColor(id: number) {
 }
 
 export const sessionTrace = bySamples(traces);
+
+const trailSeconds = 1.2;
+const fadeSteps = 24;
+
+// Age follows video time, including pauses, jumps and sparse offline samples.
+// Limit the SVG element count even when a recording has a high frame rate.
+export function cameraTrail(
+  rows: Sample[],
+  frame: number,
+  first: number,
+  fps: number,
+) {
+  const span = Math.max(1, Math.round(fps * trailSeconds));
+  const start = Math.max(first, frame - span);
+  const parts: { opacity: number; d: string; dots: string }[] = [];
+  const coord = (s: { x: number; y: number }) =>
+    s.x.toFixed(1) + " " + s.y.toFixed(1);
+  let lastEnd = -1;
+  let previous: Sample | undefined;
+  for (let i = lowerBound(rows, start); i < rows.length; i++) {
+    const row = rows[i];
+    if (row.frame > frame) break;
+    const from = previous;
+    previous = row;
+    const hit = !row.observed && row.recovery;
+    const join =
+      from?.observed &&
+      row.observed &&
+      from.frame + 1 === row.frame &&
+      row.state !== "corrected";
+    if (!join && !hit) continue;
+    const age = (frame - row.frame) / span;
+    if (age >= 1) continue;
+    const opacity = 1 - Math.floor(age * fadeSteps) / fadeSteps;
+    let part = parts.at(-1);
+    if (!part || part.opacity !== opacity) {
+      part = { opacity, d: "", dots: "" };
+      parts.push(part);
+      lastEnd = -1;
+    }
+    if (hit) part.dots += "M" + coord(hit) + "l.01 0";
+    else if (join) {
+      if (lastEnd !== from.frame) part.d += "M" + coord(from);
+      part.d += "L" + coord(row);
+      lastEnd = row.frame;
+    }
+  }
+  return parts;
+}

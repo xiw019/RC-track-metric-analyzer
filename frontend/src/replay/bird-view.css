@@ -60,6 +60,11 @@
   font-size: 13px;
   white-space: nowrap;
 }
+.bird-player .bv-reading i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
 .bird-player .bv-reading strong {
   font: 600 15px var(--mono);
 }
@@ -212,25 +217,43 @@
   padding: 13px 16px 15px;
 }
 .bird-player .bv-legend {
-  font-size: 12px;
-  gap: 15px;
-  line-height: 1.5;
+  font: 12px/1.4 var(--mono);
+  gap: 20px;
   color: #c6ccd4;
-  margin-bottom: 12px;
+  margin-block: 1px 14px;
+  min-height: 26px;
 }
 .bird-player .bv-legend > span {
-  gap: 6px;
+  gap: 5px;
+  font-family: "Segoe UI", sans-serif;
+  white-space: nowrap;
 }
-.bird-player .bv-legend abbr {
-  text-decoration: none;
-  display: none;
-}
-.bird-player .bv-legend i {
+.bird-player .bv-unknown i {
   width: 14px;
-  height: 3px;
-  border-radius: 3px;
+  height: 4px;
+  border-radius: 2px;
 }
-.bird-player .bv-legend small,
+.bird-player .bv-ramp {
+  flex: 1;
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  margin: 0 1.5ch 16px;
+}
+.bird-player .bv-ramp span,
+.bird-player .bv-ramp i {
+  position: absolute;
+  transform: translateX(-50%);
+  top: 9px;
+}
+.bird-player .bv-ramp i {
+  top: -3px;
+  width: 4px;
+  height: 12px;
+  border-radius: 2px;
+  background: white;
+  box-shadow: 0 0 0 1px #0b1321, 0 1px 4px #0008;
+}
 .bird-player .bv-scale {
   margin-left: auto;
   font: 12px var(--mono);
@@ -265,7 +288,7 @@
   .bird-player .bv-legend {
     gap: 11px;
   }
-  .bird-player .bv-legend small {
+  .bird-player .bv-legend:has(.bv-ramp) .bv-unknown {
     display: none;
   }
   .bird-player .bv-options button {
@@ -292,19 +315,12 @@
   .bird-player .bv-reading strong {
     font-size: 14px;
   }
-  .bird-player .bv-legend > span:nth-child(-n + 2) span,
   .bird-player .bv-options button svg {
     display: none;
   }
-  .bird-player .bv-legend abbr {
-    display: inline;
-  }
-  .bird-player .bv-legend i {
-    width: 11px;
-  }
 }
 @container (max-width:375px) {
-  .bird-player .bv-phase {
+  .bird-player .bv-reading i {
     display: none;
   }
   .bird-player .bv-legend {
@@ -334,13 +350,22 @@
   .bird-player .bv-legend {
     gap: 6px;
   }
-  .bird-player .bv-legend i {
-    width: 7px;
+  .bird-player .bv-reading {
+    padding-left: 0;
+    border: 0;
+  }
+  .bird-player .bv-top {
+    gap: 6px;
   }
   .bird-player .bv-options button svg {
     display: block;
   }
   .bird-player .bv-options button span {
+    display: none;
+  }
+}
+@container (max-width: 260px) {
+  .bird-player .bv-reading small {
     display: none;
   }
 }

@@ -24,7 +24,7 @@ import type {
   ResultCar,
   Video,
 } from "../types";
-import { carColor, frameRange, sessionTrace, traces } from "./paths";
+import { carColor, frameRange, sessionTrace } from "./paths";
 import GridOverlay from "../calibration/GridOverlay";
 import type { GridEdits } from "../calibration/useGridEdits";
 import "./race-player.css";
@@ -34,6 +34,7 @@ import { lapElapsed } from "./records";
 import AnalysisRange, { stamp, type RangeEditor } from "../analysis/AnalysisRange";
 import {
   CameraHud,
+  CameraTrail,
   OverlayChooser,
   useCameraOverlays,
 } from "./CameraOverlays";
@@ -251,7 +252,7 @@ export default function RacePlayer({
     () => rows ? frameRange(rows, first, last) : [],
     [rows, first, last],
   );
-  const { d, dots, holes } = sessionTrace(samples);
+  const { holes } = sessionTrace(samples);
   const gapMarkers = useMemo(
     () =>
       holes.map((g) => (
@@ -747,6 +748,14 @@ export default function RacePlayer({
                 if (review || playing) play();
               }}
             >
+              {review && result && result.cars.map((car) => {
+                const all = layers.trails && result.cars.length > 1;
+                if (!all && !(layers.path && car.id === focus?.id)) return null;
+                return (
+                  <CameraTrail key={car.id} car={car} frame={frame}
+                    first={first} fps={v.fps} unit={unit} />
+                );
+              })}
               {review && layers.gate && gate?.length === 2 && (
                 <g aria-label="Finish line">
                   {[false, true].map((dash) => (
@@ -758,42 +767,6 @@ export default function RacePlayer({
                   ))}
                 </g>
               )}
-              {review && layers.path && (
-                <>
-                  <path
-                    d={d}
-                    stroke="#111822"
-                    opacity=".62"
-                    strokeWidth={4.3 * unit}
-                    fill="none"
-                  />
-                  <path
-                    d={d}
-                    stroke={carColor(focus?.id ?? 1)}
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    strokeWidth={2.15 * unit}
-                    fill="none"
-                  />
-                  {dots && (
-                    <path
-                      d={dots}
-                      fill="none"
-                      stroke="var(--amber)"
-                      strokeWidth={5.5 * unit}
-                      strokeLinecap="round"
-                    />
-                  )}
-                </>
-              )}
-              {review && layers.trails && result && result.cars.length > 1 &&
-                result.cars.map((car) => {
-                  const from = Math.max(first, frame - Math.round(v.fps * 1.2));
-                  const tail = car.samples.slice(from - result.start_frame, frame - result.start_frame + 1);
-                  return <path key={car.id} className="rp-trail" d={traces(tail).d}
-                    stroke={carColor(car.id)} strokeWidth={2.4 * unit}
-                    fill="none" strokeLinejoin="round" strokeLinecap="round" />;
-                })}
               {review &&
                 layers.boxes &&
                 result?.cars.map((car) => {

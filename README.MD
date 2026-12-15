@@ -101,7 +101,7 @@ The app is signed ad hoc and not notarized by Apple. The first time you open a d
 3. **Set track limits if needed.** After calibration, outline the drivable area to exclude obstacles and movement outside the course. Save the boundary before tracking.
 4. **Choose cars.** Pause where the cars are clearly separated. Select **Find cars** and click a thumbnail or dashed box for each of up to six cars. Click a selected thumbnail to focus that car. To draw another box by hand, choose **Add car** first. Use **Rename car** to give each driver a name. Check the car count and duration on the tracking button before starting.
 5. **Replay.** Select a camera card to follow that car. In **Car records**, choose a lap or a personal best to play that interval. Select **Full session** to return to the analyzed portion of the recording. The camera, overhead view and charts share one playhead.
-6. **Customize and export.** In **Overlays**, toggle the car path, tracking boxes, frame number, mini map, speed, acceleration, G meter, lap clock and fastest lap. Save the overhead map as PNG or export frame data as CSV or JSON.
+6. **Customize and export.** In **Overlays**, toggle the car trail, tracking boxes, frame number, mini map, speed, acceleration, G meter, lap clock and fastest lap. Save the overhead map as PNG or export frame data as CSV or JSON.
 
 ![Find cars with a suggested Mini-Z, Auto using an RTX 5090 and bidirectional tracking enabled](docs/studio-tracking.png)
 
@@ -144,7 +144,7 @@ A **Gap** clears the image until tracking resumes. Calibrated recordings can als
 
 **Car records.** For a fixed camera, choose **Calibrate → Finish line** and mark both ends of a line across one lane. **Save finish line** times each car independently without requiring a distance scale. Use a clear section where the cars stay visible. For a moving camera, calibrate the track first.
 
-Select any lap time or a personal best in **Car records** to play that interval. **All car trails** in **Overlays** shows the most recent 1.2 seconds of each path. Breaks in a path mark missing observations or a manual reset. An estimated time means a crossing fell inside a gap.
+Select any lap time or a personal best in **Car records** to play that interval. The camera shows the selected car’s trail in its own color. It fades over 1.2 seconds of video. Turn on **All car trails** in **Overlays** to compare cars. Breaks in a path mark missing observations or a manual reset. An estimated time means a crossing fell inside a gap.
 
 **Laps CSV** lists the completed laps for all cars. **Path** saves the entire trajectory for one car. The download icon beside a time exports that lap with its closing frame. In the full trajectory, a shared crossing belongs to the next lap. Unconfirmed coordinates stay blank. Pixel positions use the original video frame. Speed and distance require a scale.
 
@@ -210,11 +210,17 @@ The fit rejects inconsistent points and compares a plane projection with a proje
 
 For a separate lens calibration, download the 10 × 7 square checkerboard in **Calibrate**. Print it on A4 landscape and mount it flat. Use the same camera lens, zoom, stabilization, resolution, frame rate and processing as your race footage. Keep the camera fixed. Record 10–25 seconds while moving the whole board from the center to the edges and varying its distance and tilt. The solver needs at least ten usable views. A saved board calibration takes priority over the radial estimate from the floor. Its reprojection error is in pixels.
 
+### Reading the speed map
+
+In **Overhead**, red marks low speeds. The line changes through yellow and blue to green as speed increases. Gray marks a missing measurement. The scale starts at zero and covers the fastest speed recorded across all cars. It stays fixed when you switch cars, select a lap or choose **Last 5 s**.
+
+Hover over a point to see its frame and speed in km/h. Click to jump to that moment. Choose **PNG** to save the map with the same scale.
+
 ### Reading acceleration
 
 The app aligns frames to a reference before projecting to the floor. If no features can be matched, it assumes a fixed camera and flags this in the footer. Gaps in tracking, alignment failures and manual corrections interrupt the measurement. The speed display uses up to five frames. Acceleration estimates the slope of scalar speed over roughly 0.18 seconds on either side of the frame, with at least five frames per side. It does not measure steering forces, throttle or brake input.
 
-Green indicates acceleration above +1.5 m/s², red indicates deceleration below −1.5 m/s² and cyan indicates the range in between. Gray means too few continuous observations. The CSV fields `accel_m_s2` and `phase` use the same convention. The original footage and raw image coordinates are preserved.
+In the acceleration readout, green indicates acceleration above +1.5 m/s², red indicates deceleration below −1.5 m/s² and cyan indicates the range in between. Gray means too few continuous observations. The CSV fields `accel_m_s2` and `phase` use the same convention. The original footage and raw image coordinates are preserved.
 
 ### G meter
 

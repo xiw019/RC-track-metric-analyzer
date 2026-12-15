@@ -162,7 +162,7 @@ function Review() {
             disabled={false}
           />
           {overhead && (
-            <BirdView view={overhead} {...{ car, frame, fps, seek, lap }} />
+            <BirdView view={overhead} cars={result.cars} {...{ car, frame, fps, seek, lap }} />
           )}
           <aside className="pane inspector">
             <div className="line">

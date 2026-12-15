@@ -3,7 +3,7 @@ import { ChevronDown, Layers, RotateCcw, X } from "lucide-react";
 import type { BirdProjection, Lap, ResultCar, Sample } from "../types";
 import GMeter from "./GMeter";
 import { fastest, lapAt, lapElapsed } from "./records";
-import { bySamples } from "./paths";
+import { bySamples, cameraTrail, carColor } from "./paths";
 import "./camera-overlays.css";
 
 const defaults = {
@@ -143,7 +143,7 @@ export const OverlayChooser = memo(function OverlayChooser({
           <div className="co-options">
             <fieldset>
               <legend>Tracking</legend>
-              {toggle("path", "Car path")}
+              {toggle("path", "Car trail", !(multi && layers.trails))}
               {toggle("boxes", "Tracking boxes")}
               {multi && toggle("cameras", "Car cameras")}
               {multi && toggle("trails", "All car trails")}
@@ -186,6 +186,41 @@ export const OverlayChooser = memo(function OverlayChooser({
         </div>
       )}
     </div>
+  );
+});
+
+type TrailProps = {
+  car: ResultCar;
+  frame: number;
+  first: number;
+  fps: number;
+  unit: number;
+};
+
+export const CameraTrail = memo(function CameraTrail({
+  car, frame, first, fps, unit,
+}: TrailProps) {
+  const parts = cameraTrail(car.samples, frame, first, fps);
+  return (
+    <g className="rp-trail" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      {/* Paint outlines first so their caps never cut across the colored line. */}
+      <g stroke="#080e18" opacity={0.72}>
+        {parts.map(({ d, opacity }) => d && (
+          <path key={opacity} d={d} strokeOpacity={opacity}
+            strokeWidth={(3.1 + 2 * opacity) * unit} />
+        ))}
+      </g>
+      <g stroke={carColor(car.id)}>
+        {parts.map(({ d, opacity }) => d && (
+          <path key={opacity} d={d} strokeOpacity={opacity}
+            strokeWidth={(1.3 + 2 * opacity) * unit} />
+        ))}
+      </g>
+      {parts.map(({ dots, opacity }) => dots && (
+        <path key={opacity} d={dots} stroke="var(--amber)"
+          strokeOpacity={opacity} strokeWidth={5 * unit} />
+      ))}
+    </g>
   );
 });
 

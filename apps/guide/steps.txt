@@ -95,5 +95,10 @@ any time without losing your work.
     Click the speed chart to inspect a turn in the video. Choose Path for the
     full trajectory of one car or the download icon beside a lap for just
     that interval. Laps CSV includes all cars. Under Overlays, enable
-    All car trails to compare their recent paths.
+    All car trails to compare cars. Each trail fades over 1.2 seconds.
+
+    On the overhead map, slow sections are red. As speed increases, the line
+    changes through yellow and blue to green. Gray marks missing speed data.
+    Every car and lap uses the same scale in km/h. Hover over the path to
+    read the speed at a frame, or choose PNG to save the map and its scale.
 

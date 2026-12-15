@@ -12,6 +12,10 @@ import {
 } from "lucide-react";
 import type { BirdProjection, Point, ResultCar, Sample, Lap } from "../types";
 import { bySamples, frameRange } from "./paths";
+import {
+  isSpeed, speedCeiling, speedColor, speedFraction, speedLabel, speedRamp,
+  speedStops, unknownSpeed,
+} from "./speedColors";
 import "./bird-view.css";
 
 const sessionPaths = bySamples(buildPaths);
@@ -20,24 +24,16 @@ export const overheadPath = (car: ResultCar) => sessionPaths(car.samples).outlin
 type Props = {
   lap?: Lap;
   car: ResultCar;
+  cars: ResultCar[];
   view: BirdProjection;
   frame: number;
   fps: number;
   seek: (n: number) => void;
   onFinish?: () => void;
 };
-const categories = {
-  accel: ["Accelerating", "#60d3a9"],
-  decel: ["Decelerating", "#f4867e"],
-  steady: ["Steady", "#7ecce6"],
-  unknown: ["Unknown", "#abb4c2"],
-} as const;
-type Phase = keyof typeof categories;
 type Located = Sample & { bev: Point };
 const located = (s?: Sample): s is Located =>
   !!(s?.observed && s.bev && s.bev.every(Number.isFinite));
-const phase = (s: Sample): Phase =>
-  s.accel == null ? "unknown" : (s.phase ?? "unknown");
 const clock = (time: number) => {
   const ms = Math.round(time * 1000);
   return (
@@ -56,11 +52,12 @@ function scaleBar(ppm: number, target: number) {
   const value = Number((step * decade).toPrecision(3));
   return { length: value * ppm, label: value + " m" };
 }
+const connected = (a: Located, b: Located) =>
+  a.frame + 1 === b.frame && b.state !== "corrected";
+
 function buildPaths(data: Sample[]) {
-  // A separate path per continuous run preserves the order of overlapping laps.
   const outline = new Path2D();
   const positions = new Map<number, Located>();
-  const runs: { phase: Phase; d: Path2D }[] = [];
   let previous: Located | undefined;
   for (const sample of data) {
     if (!located(sample)) {
@@ -68,32 +65,51 @@ function buildPaths(data: Sample[]) {
       continue;
     }
     positions.set(sample.frame, sample);
-    if (
-      previous &&
-      previous.frame + 1 === sample.frame &&
-      sample.state !== "corrected"
-    ) {
-      const p = phase(sample);
-      let run = runs.at(-1);
-      if (
-        !run ||
-        run.phase !== p ||
-        phase(previous) !== p ||
-        previous.state === "corrected"
-      ) {
-        run = { phase: p, d: new Path2D() };
-        runs.push(run);
-      }
-      // moveTo also prevents a stroke across a short missing or corrected interval.
-      run.d.moveTo(...previous.bev);
-      run.d.lineTo(...sample.bev);
+    if (previous && connected(previous, sample)) {
       outline.moveTo(...previous.bev);
       outline.lineTo(...sample.bev);
     }
     previous = sample;
   }
-  return { outline, runs, positions };
+  return { outline, positions };
 }
+
+// Stroke in time order so the most recent lap stays on top at crossings.
+function paintSpeeds(
+  ctx: CanvasRenderingContext2D,
+  positions: Map<number, Located>,
+  max: number | null,
+) {
+  let previous: Located | undefined;
+  let from: number | null = null;
+  for (const sample of positions.values()) {
+    const to = speedFraction(sample.speed, max);
+    if (previous && connected(previous, sample)) {
+      if (from == null || to == null) {
+        ctx.strokeStyle = unknownSpeed;
+      } else if (Math.abs(to - from) < 1 / 60) {
+        // Tiny changes need no individual canvas gradient.
+        ctx.strokeStyle = speedColor((from + to) / 2);
+      } else {
+        const gradient = ctx.createLinearGradient(...previous.bev, ...sample.bev);
+        gradient.addColorStop(0, speedColor(from));
+        for (let i = 1; i < speedStops.length - 1; i++) {
+          const t = (i / (speedStops.length - 1) - from) / (to - from);
+          if (t > 0 && t < 1) gradient.addColorStop(t, speedStops[i]);
+        }
+        gradient.addColorStop(1, speedColor(to));
+        ctx.strokeStyle = gradient;
+      }
+      ctx.beginPath();
+      ctx.moveTo(...previous.bev);
+      ctx.lineTo(...sample.bev);
+      ctx.stroke();
+    }
+    previous = sample;
+    from = to;
+  }
+}
+
 function drawGrid(
   ctx: CanvasRenderingContext2D,
   view: BirdProjection,
@@ -125,6 +141,7 @@ function paint(
   ctx: CanvasRenderingContext2D,
   view: BirdProjection,
   paths: ReturnType<typeof buildPaths> | null,
+  max: number | null,
   unit: number,
 ) {
   ctx.save();
@@ -135,10 +152,7 @@ function paint(
     ctx.lineWidth = 6 * unit;
     ctx.stroke(paths.outline);
     ctx.lineWidth = 3.1 * unit;
-    for (const run of paths.runs) {
-      ctx.strokeStyle = categories[run.phase][1];
-      ctx.stroke(run.d);
-    }
+    paintSpeeds(ctx, paths.positions, max);
   }
   // A saved timing line stays visible when the driver hides the racing path.
   if (view.finish.length === 2) {
@@ -161,6 +175,7 @@ function savePng(
   view: BirdProjection,
   car: ResultCar,
   paths: ReturnType<typeof buildPaths>,
+  max: number | null,
   grid: boolean,
   interval: string,
   failed: () => void,
@@ -192,7 +207,7 @@ function savePng(
   ctx.translate(left, 0);
   ctx.scale(W / view.width, H / view.height);
   if (grid) drawGrid(ctx, view, view.width / W);
-  paint(ctx, view, paths, ((Math.max(W, 900) / 1000) * view.width) / W);
+  paint(ctx, view, paths, max, ((Math.max(W, 900) / 1000) * view.width) / W);
   ctx.restore();
   ctx.scale(unit, unit);
   const y = H / unit;
@@ -203,21 +218,27 @@ function savePng(
   ctx.font = "16px 'Segoe UI', sans-serif";
   ctx.fillStyle = "#aeb6c1";
   ctx.fillText(
-    "Overhead   ·   Acceleration threshold ±" +
-      view.threshold +
-      " m/s²" +
+    "Overhead   ·   Speed (km/h)" +
       (grid && (view.ppm * W) / view.width >= 10 ? "   ·   50 cm grid" : ""),
     24,
     y + 60,
     449,
   );
-  Object.values(categories).forEach(([label, color], i) => {
-    const x = [496, 652, 810, 924][i];
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y + 41, 22, 5);
-    ctx.fillStyle = "#f7f8fa";
-    ctx.fillText(label, x + 30, y + 44);
-  });
+  if (max) {
+    const ramp = ctx.createLinearGradient(498, 0, 870, 0);
+    speedStops.forEach((color, i) => {
+      const t = i / (speedStops.length - 1);
+      ramp.addColorStop(t, color);
+      ctx.textAlign = "center";
+      ctx.fillText(String(max * t), 498 + t * 372, y + 59);
+    });
+    ctx.fillStyle = ramp;
+    ctx.fillRect(498, y + 29, 372, 8);
+  }
+  ctx.fillStyle = unknownSpeed;
+  ctx.fillRect(919, y + 41, 22, 5);
+  ctx.textAlign = "left";
+  ctx.fillText("No data", 949, y + 44);
   const scale = scaleBar((view.ppm * W) / view.width / unit, 165);
   if (scale) {
     ctx.fillStyle = "#f7f8fa";
@@ -242,7 +263,7 @@ function savePng(
   }, "image/png");
 }
 
-export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }: Props) {
+export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFinish }: Props) {
   const root = useRef<HTMLElement>(null),
     image = useRef<HTMLImageElement>(null),
     overlay = useRef<HTMLCanvasElement>(null);
@@ -256,6 +277,7 @@ export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }:
     [show, setShow] = useState(true);
   const [width, setWidth] = useState(0);
   const [cursor, setCursor] = useState<Located>();
+  const max = speedCeiling(cars);
   const paths = useMemo(
     () => sessionPaths(lap ? frameRange(car.samples, lap.start_frame, lap.end_frame) : car.samples),
     [car.samples, lap],
@@ -276,8 +298,8 @@ export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }:
     (view.ppm * width) / view.width >= 10;
   const sample = paths.positions.get(frame);
   const valid = sample !== undefined;
-  const active = valid ? phase(sample) : "unknown";
-  const [label, ink] = categories[active];
+  const fraction = speedFraction(sample?.speed, max);
+  const ink = speedColor(fraction);
   const ready = loaded === view.image,
     failed = broken === view.image;
   const scale = scaleBar(
@@ -318,8 +340,8 @@ export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }:
     if (!ctx) return;
     ctx.clearRect(0, 0, view.width, view.height);
     if (grid) drawGrid(ctx, view, view.width / width);
-    paint(ctx, view, show ? visible : null, view.width / Math.max(480, width));
-  }, [visible, view, width, grid, show]);
+    paint(ctx, view, show ? visible : null, max, view.width / Math.max(480, width));
+  }, [visible, view, width, grid, show, max]);
   useEffect(() => {
     setCursor(undefined);
     setExportError(false);
@@ -349,7 +371,7 @@ export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }:
       const interval = (lap ? "   ·   Lap "+lap.lap_number : "") + (recent
         ? "   ·   " + clock(start / fps) + " – " + clock(frame / fps)
         : "");
-      savePng(image.current!, view, car, visible, grid, interval, () =>
+      savePng(image.current!, view, car, visible, max, grid, interval, () =>
         setExportError(true),
       );
     } catch {
@@ -357,7 +379,9 @@ export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }:
     }
   };
   const screenLabel = full || theater ? "Exit full screen" : "Full screen";
-  const threshold = "Acceleration threshold ±" + view.threshold + " m/s²";
+  const legend = max
+    ? "Speed in km/h from 0 to " + max + ". Red, yellow, blue, then green. Gray means no data."
+    : "No speed data";
   return (
     <section
       ref={root}
@@ -369,15 +393,12 @@ export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }:
     >
       <div className="bv-top">
         <h3>Overhead</h3>
-        <div className="bv-reading" style={{ color: ink }} title={threshold}>
-          <span className={valid && sample.accel != null ? "bv-phase" : ""}>
-            {valid ? label : "No position"}
-          </span>
-          {valid && sample.accel != null && (
-            <strong>
-              {sample.accel > 0 ? "+" : ""}
-              {sample.accel.toFixed(1)} <small>m/s²</small>
-            </strong>
+        <div className="bv-reading" title={valid ? speedLabel(sample.speed) : "No position"}>
+          <i style={{ background: ink }} />
+          {valid && isSpeed(sample.speed) ? (
+            <strong>{sample.speed.toFixed(1)} <small>km/h</small></strong>
+          ) : (
+            <span>{valid ? "No speed" : "No position"}</span>
           )}
         </div>
         <div className="bv-actions">
@@ -396,7 +417,7 @@ export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }:
             type="button"
             aria-label="Download overhead map as PNG"
             disabled={!ready}
-            title="Download map with the color-coded path"
+            title="Download the speed map"
             onClick={save}
           >
             <Download size={16} />
@@ -460,7 +481,7 @@ export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }:
             />
           )}
           {show && cursor && visible.positions.has(cursor.frame) && (
-            <div className="bv-hover" style={pos(cursor.bev)}>
+            <div className="bv-hover" style={{ ...pos(cursor.bev), background: speedColor(speedFraction(cursor.speed, max)) }}>
               <span
                 style={{
                   transform:
@@ -477,13 +498,7 @@ export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }:
                     ")",
                 }}
               >
-                F{cursor.frame}{" "}
-                {cursor.accel != null
-                  ? " · " +
-                    (cursor.accel > 0 ? "+" : "") +
-                    cursor.accel.toFixed(1) +
-                    " m/s²"
-                  : ""}
+                F{cursor.frame} · {speedLabel(cursor.speed)}
               </span>
             </div>
           )}
@@ -504,19 +519,23 @@ export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }:
         )}
       </div>
       <div className="bv-footer">
-        <div className="bv-legend" aria-label={threshold} title={threshold}>
-          {Object.entries(categories).map(([key, [text, color]]) => (
-            <span key={key}>
-              <i style={{ background: color }} />
-              <span>{text}</span>
-              {(key === "accel" || key === "decel") && (
-                <abbr title={text}>
-                  {key === "accel" ? "Accel." : "Decel."}
-                </abbr>
-              )}
-            </span>
-          ))}
-          <small>±{view.threshold} m/s²</small>
+        <div className="bv-legend" role="img" aria-label={legend} title={legend}>
+          {max && (
+            <>
+              <span>Speed <small>km/h</small></span>
+              <div className="bv-ramp" style={{ background: speedRamp }}>
+                {speedStops.map((color, i) => (
+                  <span key={color} style={{ left: (100 * i) / (speedStops.length - 1) + "%" }}>
+                    {(max * i) / (speedStops.length - 1)}
+                  </span>
+                ))}
+                {fraction !== null && <i style={{ left: fraction * 100 + "%" }} />}
+              </div>
+            </>
+          )}
+          <span className="bv-unknown">
+            <i style={{ background: unknownSpeed }} />{max ? "No data" : "No speed data"}
+          </span>
         </div>
         <div className="bv-options">
           <button

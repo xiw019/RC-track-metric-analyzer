@@ -90,13 +90,13 @@ const lessons = {
           moment in the video.
         </p>
         <p>
-          Check identities after close passes. Choose <b>Full session</b> to
-          leave a lap. Save times with <b>Laps CSV</b> or use <b>Export</b> for
-          frame data.
+          Camera trails fade over 1.2 seconds. On the overhead map, speed
+          increases from red through yellow and blue to green. Gray marks
+          missing speed data. Choose <b>Full session</b> to leave a lap.
         </p>
       </>
     ),
-    tip: "Est. marks an estimated crossing through a gap. The G meter shows acceleration above center, braking below and turns to either side. Gaps can leave it blank. Choose Overlays to adjust the display. If Studio loses a car, pause when it returns and open Frame data to reselect it.",
+    tip: "Check identities after close passes. Turn on All car trails in Overlays to compare cars. Save times with Laps CSV or use Export for frame data. Est. marks an estimated crossing through a gap. The G meter shows acceleration above center, braking below and turns to either side. Gaps can leave it blank. Choose Overlays to adjust the display. If Studio loses a car, pause when it returns and open Frame data to reselect it.",
   },
 };
 

@@ -1,4 +1,5 @@
 import type { Step } from "./flow";
+import { speedStops } from "../replay/speedColors";
 
 const circuit =
   "M68 50H250a36 36 0 0 1 0 72h-31c-35 0-32 30-68 30H68a35 35 0 0 1-35-35V85a35 35 0 0 1 35-35Z";
@@ -65,6 +66,11 @@ export default function TrackExample({ step }: { step: Step }) {
       fill="#f1f4f7"
     >
       <defs>
+        <linearGradient id="tour-speed" x2="50%" spreadMethod="reflect">
+          {speedStops.map((color, i) => (
+            <stop key={color} offset={i / (speedStops.length - 1)} stopColor={color} />
+          ))}
+        </linearGradient>
         <pattern
           id="tour-tiles"
           patternUnits="userSpaceOnUse"
@@ -111,14 +117,7 @@ export default function TrackExample({ step }: { step: Step }) {
           strokeDasharray="7 7"
         />
         {step === "Replay" && (
-          <>
-            <path d={circuit} stroke={green} strokeWidth="2.5" />
-            <path
-              d="M68 57H249a29 29 0 0 1 0 58H219c-35 0-39 30-68 30H68"
-              stroke="#fa9186"
-              strokeWidth="2"
-            />
-          </>
+          <path d={circuit} stroke="url(#tour-speed)" strokeWidth="3.5" />
         )}
       </g>
       <MiniCar x={96} name="Green" color={green} selected={step === "Cars"} />

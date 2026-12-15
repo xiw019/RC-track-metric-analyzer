@@ -1223,6 +1223,7 @@ function Workspace({
             onFinish={locked ? undefined : openFinish}
             lap={selectedLap}
             car={focus}
+            cars={result.cars}
             view={result.bird}
             fps={v.fps}
             frame={frame}
