@@ -12,93 +12,99 @@ import "./guide.css";
 
 const lessons = {
   Video: {
-    title: "Start with a steady view",
+    title: "Film three passes of the finish line",
     body: (
       <>
         <p>
-          Mount a phone or camera on a tripod above track level. Film
-          horizontally and tilt down until every turn, the tile seams and the
-          finish straight fit in the frame. Keep the camera still.
+          Mount your phone sideways on a tripod. Tilt it down until you can see
+          every turn, the tile seams and a clear stretch of straight track.
         </p>
         <p>
-          Choose <b>Choose a race video</b> or drop a file on Studio. Studio
-          starts looking for the track straight away.
+          Keep the camera still. Film one car passing that straight three times
+          so you have two laps to compare. Drop the clip into Studio or select
+          <b> Choose a race video</b>.
         </p>
       </>
     ),
-    tip: "Avoid pans and zooms. Use Space to play or pause and the arrow keys to step through frames. Preview range checks the clip without trimming your file. The recording menu keeps drafts until you close or reload Studio.",
+    question: "Can I use a longer recording?",
+    tip: "Yes. Import a file up to 512 MB. In Cars, pause at a clear starting frame and choose 30 s under Analysis range. Extend the range if the car needs more time for three passes.",
   },
   Scale: {
-    title: "Turn tiles into a track map",
+    title: "Check a tile near you and one far away",
     body: (
       <>
         <p>
-          Studio finds the seams between 50 cm tiles by itself and shows your
-          track from above. Check that the grid sits on the tiles, even at the
-          far end of the track, then choose <b>Looks right, choose cars</b>.
+          Try the drawing. Drag the blue ring onto the amber cross and select
+          <b> Overhead</b>. The highlighted tile becomes a square. This practice
+          leaves your video untouched.
         </p>
         <p>
-          If something looks off, choose <b>Adjust the grid</b> and drag a
-          misplaced dot to where two seams meet. Studio uses the tile size to
-          measure distance and speed.
+          In <b>Track</b>, check the automatic grid at both ends of the circuit.
+          Each square should cover one 50 cm tile. Choose <b>Looks right, choose cars</b>
+          {" "}or use <b>Adjust the grid</b> to move a point onto a seam crossing.
         </p>
       </>
     ),
-    tip: "No tiles found? Studio asks for help. Mark four tile corners. Mark the top left, top right, bottom right and bottom left of a rectangle. Enter the tile counts across and down. Choose Find seams from corners for extra points or save the four corners. On other surfaces, choose Custom size and enter measurements in meters.",
-  },
-  Finish: {
-    title: "Draw across one lane",
-    body: (
-      <>
-        <p>
-          While the cars are being followed, choose <b>Place the line</b>. On
-          the overhead map, drag from one edge of the lane to the other. Pick
-          a straight each car passes once per lap.
-        </p>
-        <p>
-          Adjust A and B, then choose <b>Save finish line</b>. A lap needs two
-          crossings in the same direction.
-        </p>
-      </>
-    ),
-    tip: "Keep the line clear of neighboring lanes. You can time laps on a fixed camera image without a scale. In Replay, choose Track, then Move the finish line, to update every car’s times from the saved paths.",
+    question: "What if Studio cannot find a grid?",
+    tip: "Mark four corners of a rectangle clockwise from the top left. For four tiles across and three down, enter 4 and 3, then choose Map my track. For a measured rectangle, choose Enter a size and use meters. Skip, laps only keeps timing available without speed.",
   },
   Cars: {
-    title: "Choose the cars to follow",
+    title: "Follow two cars in a short clip",
     body: (
       <>
         <p>
-          In <b>Cars</b>, Studio looks for the cars by itself. Choose{" "}
-          <b>Follow this car</b> for yours and any rivals, and type a name on
-          each card. If a car is missing, draw a box around it in the video.
+          In <b>Cars</b>, set the interval before picking cars. Press <kbd>I</kbd>
+          {" "}when both cars are visible and <kbd>O</kbd> at the end.
+          Use <b>Preview range</b> to check the clip.
         </p>
         <p>
-          Under <b>How much of the video?</b> keep the whole video or pick a
-          part, then choose <b>Follow</b> to start.
+          In this example, pick <b>Follow this car</b> for White and Red.
+          Leave the car in the dashed box out. Type a name on each selected
+          card, then choose <b>Follow 2 cars</b>.
         </p>
       </>
     ),
-    tip: "Select up to six cars. With several cars that look alike, keep Tell similar cars apart on in Settings. Track limits can exclude people and obstacles. Export results before replacing a saved run.",
+    question: "What if my car has no card?",
+    tip: "Draw a tight box around it on the first frame of the range. If the cars overlap, choose a clearer starting frame. Moving the start clears the current selection. Studio can follow up to six cars.",
+  },
+  Finish: {
+    title: "Draw the line across one lane",
+    body: (
+      <>
+        <p>
+          With a map, choose <b>Place the line</b> while tracking runs.
+          If you skipped the scale or tracking has finished, open <b>Track</b>
+          {" "}in <b>Replay</b> and choose <b>Move the finish line</b>.
+        </p>
+        <p>
+          Drag from A to B on a clear straight. Stop at the opposite edge
+          of the same lane. Choose <b>Save finish line</b>. Two crossings in
+          the same direction give you one timed lap.
+        </p>
+      </>
+    ),
+    question: "Why does a lap say Est.?",
+    tip: "The car disappeared at a crossing. Move the line away from bridges and other obstructions, then save it. Studio recalculates all laps from the saved paths. If a lap is missing, check that both crossings fall inside your interval.",
   },
   Replay: {
-    title: "Find where your lap time goes",
+    title: "Find the turn that cost you time",
     body: (
       <>
         <p>
-          The top of <b>Replay</b> shows the best lap, its three sectors and
-          the comparison lap. Pick a sector to pause at its start. On the map, blue is where you gain time
-          and amber is where you lose it. White diamonds mark where the car
-          started braking.
+          Try <b>Straight</b> and <b>Hairpin</b> in the example. Drag across
+          the speed chart to see where the car slows down. A low point
+          on the chart lines up with a red stretch on the map.
         </p>
         <p>
-          Below the video, <b>Laps</b> ranks every car. Pick a bar to replay a
-          lap. Drag across the <b>Compare</b> chart to inspect both speeds
-          at the same point. In <b>Consistency</b>, pick a sector of the ideal
-          lap to see the original run.
+          In <b>Replay</b>, pick a lap under <b>Laps</b> and a rival under
+          <b> Compared with</b>. With a map, drag across <b>Compare</b> and choose
+          <b> Show frame</b> to see the corner. A gap of <b>+0.158 s</b>
+          {" "}means your lap is 0.158 seconds slower at that point.
         </p>
       </>
     ),
-    tip: "Speed goes from red through yellow and blue to green. In Trend, green means accelerating, cyan means steady and red means slowing. Gray marks missing data. The G meter shows acceleration above center, braking below and turns to either side. Camera trails fade over 1.2 seconds. Turn on All car trails in Overlays to compare cars. Check identities after close passes. If Studio loses a car, pause when it returns and open Frame data to reselect it. Est. marks an estimated crossing. Save times with Laps CSV or use Export for frame data.",
+    question: "Why does the map change colors?",
+    tip: "Read the legend. Speed runs from red through yellow and blue to green. With two comparable laps, blue marks where you gain time and amber where you lose it. White diamonds mark braking points. Open Consistency and choose a sector of the ideal lap to see its source.",
   },
 };
 
@@ -208,11 +214,7 @@ export function QuickGuide({
                 </h3>
                 {lessons[step].body}
                 <details>
-                  <summary>
-                    {step === "Scale"
-                      ? "What if Studio cannot find a grid?"
-                      : "More tips"}
-                  </summary>
+                  <summary>{lessons[step].question}</summary>
                   <p>{lessons[step].tip}</p>
                 </details>
               </div>

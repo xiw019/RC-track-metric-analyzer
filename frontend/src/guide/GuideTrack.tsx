@@ -20,7 +20,7 @@ function Picture({ name }: { name: keyof typeof pictures }) {
   return <image href={pictures[name]} {...stage} />;
 }
 
-export default function GuideTrack({ view }: { view: View }) {
+export default function GuideTrack({ view, cursor = 0 }: { view: View; cursor?: number }) {
   if (view === "Camera") return <Picture name="camera" />;
   if (view === "Finish")
     return (
@@ -42,7 +42,7 @@ export default function GuideTrack({ view }: { view: View }) {
     return (
       <>
         <Picture name="track" />
-        <ReplayLine />
+        <ReplayLine cursor={cursor} />
       </>
     );
 
@@ -156,15 +156,12 @@ function Selection({
   );
 }
 
-const chart = { top: 264, height: 38, left: 14, width: 412 };
+export const chart = { top: 264, height: 38, left: 14, width: 412 };
 const chartPoint = (i: number) => [
   chart.left + (chart.width * i) / (racingLine.length - 1),
   chart.top + chart.height * (1 - racingLine[i][2]),
 ];
-// Start the lap after the finish line, partway along the straight.
-const cursor = 42;
-
-function ReplayLine() {
+function ReplayLine({ cursor }: { cursor: number }) {
   const [x, y] = racingLine[cursor];
   const [cx, cy] = chartPoint(cursor);
   return (

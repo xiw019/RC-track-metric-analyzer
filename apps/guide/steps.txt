@@ -1,119 +1,101 @@
-Studio works in three steps: Track, Cars and Replay. Open Guide in the
-toolbar to see all five lessons on one page. Scroll
-down or select a step number to jump to it. Choose Import and follow along
-for a new video or Guide me on my video for an open recording. You can close
-the guide at any time without losing your work.
+YOUR FIRST TIMED LAP
+
+Studio has three workspaces. Track measures the floor, Cars follows the
+vehicles you choose and Replay shows what happened. These five lessons take
+you through a short practice run. Open Guide to try the drawings without
+changing your recording.
 
 1   Video
 
-    Mount a phone or camera on a tripod above track level. Record in
-    landscape with every turn, tile seam and the finish straight in view.
-    Avoid pans and zooms. Choose a race video or drop it on Studio. Studio
-    starts looking for the track straight away.
+    Place a phone horizontally on a tripod above the barriers. Point it
+    down until you can see the whole circuit, including the near straight.
+    Keep the camera still. Record at least three passes of the same car
+    across that straight. This gives you two complete laps to compare.
 
-    Open the recording menu and choose the folder icon beside a video.
-    Enter a new folder name or select an existing one. Choose Save folder.
-    Search by video or folder name. Select Ungrouped to clear a folder.
-    The video and its analysis stay in place. Draft marks unfinished work.
-    Switch videos to resume an interval, car selection or manual marks in
-    this session. Closing or reloading Studio clears unfinished drafts.
+    Choose a race video or drop a file into Studio. Use MP4, MOV, AVI, MKV
+    or WebM up to 512 MB. A long recording is fine. You can select a short
+    interval after the map is ready.
 
 2   Scale
 
-    In the guide, switch between Camera, Auto grid and Overhead. Practice
-    moving the blue ring to the amber cross. This example leaves your
-    recording untouched.
+    In Track, wait for the overhead map. Check one tile close to the
+    camera and another at the far end. Each grid square should cover one
+    50 cm tile. If both match, choose Looks right, choose cars.
 
-    In Track, Studio finds the 50 cm tiles by itself, maps the track and
-    shows it from above beside your video. Check that the grid sits on the
-    tiles, then choose Looks right, choose cars. Scan again looks for the
-    tiles once more. Adjust the grid lets you drag a mark to a seam
-    crossing. Zoom in for precision. Press Esc during a drag to cancel it.
+    Practice in Guide. Drag the blue ring onto the amber cross, then
+    choose Overhead. The highlighted tile becomes a square. In your
+    recording, choose Adjust the grid to move a point onto a seam crossing.
+    Press Esc during a drag to cancel it.
 
-    If Studio cannot find the tiles, it asks for help. Mark four tile
-    corners clockwise from the upper left and enter the tile counts across
-    and down, then choose Map my track. For other surfaces, choose Enter a
-    size and enter measurements in meters. Skip, laps only times laps
-    without speed.
+    If the search fails, mark a rectangle clockwise, starting at the top
+    left. Count whole tiles across and down. For example, a rectangle
+    four tiles wide and three deep measures 2 m by 1.5 m. Enter 4 and 3
+    in tile mode, then choose Map my track. On other surfaces, choose
+    Enter a size and use meters. Skip, laps only lets you time a race
+    without a map or speed readings.
 
-    To ignore people and obstacles, open Settings and choose Draw beside
-    Track limits. Close the shape, draw exclusions and save. Follow the
-    cars again to apply the limits.
+3   Cars
 
-3   Finish
+    Choose the interval first. In Cars, pause when both cars are separate
+    and press I. Move to the last frame you want and press O. For a quick
+    test, choose 30 s under Analysis range instead. Preview range plays
+    just the selection. Changing the start clears any car boxes.
 
-    While Studio follows the cars, choose Place the line. In Replay, choose
-    Track and then Move the finish line. Click both edges of a single lane
-    or drag across it. Use the selected car's path as a guide. Zoom in and drag A
-    or B to adjust the line. Save finish line updates laps for every car
-    using the existing tracks. Choose Camera view to use the original
-    video. A fixed camera can time laps without a scale.
+    In the illustration, White and Red have solid boxes. Choose Follow
+    this car for each. Leave the dashed box out. Use names you can
+    recognize. Draw a tight box around any missing car. Check that the
+    button says Follow 2 cars and press it.
 
-    Two crossings in the same direction define a timed lap. The fastest time
-    includes estimated crossings. Est. means Studio used constant speed along
-    a straight segment between observations to estimate when the car crossed.
-    No timing is inferred before the first or after the last observation.
-
-4   Cars
-
-    In Cars, Studio looks for the cars by itself. Choose Follow this car on
-    each card you want, up to six, and type a name. If a car is missing,
-    draw a box around it in the video. Under How much of the video?, keep
-    the whole video or choose a part. In Replay, edit a saved name without
-    running the analysis again.
-
-    For Tell similar cars apart, select at least two cars and more than
-    five seconds of video. Open Settings to turn the option on or off.
-    Studio learns from this recording and checks whether it can tell the
-    cars apart. If the check fails, standard tracking continues. In Replay,
-    look for Appearance model under Tracking coverage. Review individual
-    matches, especially when cars look alike. Export results you want to
-    keep before analyzing a different part of the same recording.
-
-    When several bright cars line up on a dark track, Studio also watches
-    nearby traffic if you select just one car. Review the first turn and
-    close passes. Similar paint and long gaps can still cause swaps.
-    Studio uses color and position to separate touching cars.
-    Run tracking again to apply these changes to an older recording.
+    Studio supports up to six cars. For similar paint, keep Tell similar
+    cars apart enabled in Settings. Use more than five seconds of footage.
+    Inspect both cars after a close pass to make sure the names still fit.
 
 @DEVICE@
-    Choose Follow to start. Replay opens when the run finishes.
+
+4   Finish
+
+    With a map, choose Place the line while tracking runs. If you skipped
+    the scale or tracking has finished, open Track in Replay and choose
+    Move the finish line. Without a map, use the camera view.
+
+    Pick a clear straight that every car passes once per lap. Drag from
+    one edge of the lane to the other. Move A or B if the line reaches a
+    neighboring lane. Choose Save finish line. Studio updates every car
+    from the saved paths, so you can move the line without tracking again.
+
+    The first crossing starts the clock. The next crossing in the same
+    direction completes lap 1. Est. means the car was missing at a crossing
+    and Studio estimated the time. If a bridge hides the cars, move the
+    line a little farther down the straight.
 
 5   Replay
 
-    The top of Replay shows the best lap, its three sectors and the lap it
-    is compared with. Pick other laps in either menu. On the map, blue
-    gains time, amber loses it and white diamonds mark braking points.
-    Below the video, Laps ranks every car by best lap, average, best five,
-    best three in a row, consistency, top speed and maximum G. Top speed
-    and maximum G must hold for 0.1 s. Pick a bar to replay that lap.
-    Pick a sector to pause at its start. Drag across the Compare chart
-    to check both speeds and the gap at the same place on the track.
-    In Consistency, select an ideal sector to see the lap it came from.
-    Braking shows how repeatable each braking point is. More data
-    holds the car cameras, tracking coverage and frame data. Choose
-    Full session to leave the lap. Change the telemetry channel below the
-    video. On the camera, open Overlays to choose instruments and graphics.
-    The G meter reflects motion in the plane of the track, excluding gravity.
-    Missing samples remain blank. Recording frame rate, tracking and floor
-    calibration limit accuracy even when times display three decimal places.
+    Open Laps and select a bar. Watch the car through one turn. Use the
+    camera cards to check which car carries each name. Exit the lap using
+    the X beside its number in the camera header.
 
-    For two to six cars, match the numbers on the track to the camera cards
-    above the video. Choose a card to switch Telemetry and Follow at the
-    current frame. A gap clears that image until tracking resumes. Choose
-    Car cameras in Overlays to hide or show the row.
+    Example from the Hong Kong practice clip
+    Green lap 1 took 10.278 s. Red lap 2 took 10.120 s. With Green selected
+    and Red as the comparison, the gap at the finish is +0.158 s. A positive
+    gap means the selected lap took longer. Your recording will differ.
 
-    Click the speed chart to inspect a turn in the video. Choose Path for the
-    full trajectory of one car or the download icon beside a lap for just
-    that interval. Laps CSV includes all cars. Under Overlays, enable
-    All car trails to compare cars. Each trail fades over 1.2 seconds.
+    With a map, select a sector to pause at its start. Drag across Compare
+    to read both speeds at the same position. Show frame returns to the
+    video. In Consistency, choose a sector of the ideal lap to see the
+    original run.
 
-    Choose Speed under Overhead to compare absolute speeds. The line turns
-    from red through yellow and blue to green as speed increases. Each car
-    and lap uses the same scale. Choose Trend to see acceleration in green,
-    steady speed in cyan and slowing in red. Gray marks missing readings.
+    Check the map legend. With comparable laps, blue means time gained
+    and amber means time lost. White diamonds indicate braking points.
+    With the speed legend, red is slowest and green is fastest. Trend
+    shows acceleration in green, steady speed in cyan and slowing in red.
+    Gray means there is no reading.
 
-    Use Overlays to switch between km/h and mph throughout the replay.
-    Hover over the path for a reading or click to seek. PNG saves the
-    current map and legend. CSV and JSON retain the original speeds in km/h.
+    Use Overlays to choose km/h or mph. Export saves frame data as CSV
+    or JSON. Speeds in these files stay in km/h. Save a copy before
+    analyzing a different interval of the same recording.
 
+KEEP YOUR WORK
+
+    Open the recording menu beside the Studio logo. Use the folder icon
+    to group videos by track or date. A draft lasts until you reload or
+    close Studio. Saved results stay in your library.

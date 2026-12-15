@@ -1278,7 +1278,9 @@ function Workspace({
           locked={locked}
           progress={{
             mode, ranged, calibrated, changed: updated,
-            longVideo: v.duration > 30,
+            longVideo: v.duration > 40,
+            trackGuided,
+            hasReplay: !!result,
             grid: trackGrid.state.kind,
             corners: cal.points.length,
             finishPoints: cal.finish.length,
@@ -1290,9 +1292,9 @@ function Workspace({
             laps: focus?.laps.length ?? 0,
             detector: !!device?.rf_detr,
           }}
-          grid={() => trackGrid.state.kind === "ready" ? openGridSetup() : switchMode("scale")}
+          grid={adjustGrid}
           finish={openFinish}
-          track={() => switchMode("select")}
+          track={() => switchMode(result ? "review" : "select")}
         />
       )}
       {busy && !job && !finding && (

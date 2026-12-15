@@ -37,7 +37,7 @@ Each platform is built, tested and published when it is ready. A platform can sh
 
 | Platform | Tag | Release title | Built on |
 | --- | --- | --- | --- |
-| Windows x64 | `vX.Y.Z` | RC Track Studio X.Y.Z for Windows x64 | Windows, see the README |
+| Windows x64 | `vX.Y.Z` | RC Track Studio X.Y.Z for Windows x64 | Windows, see [Build and test Studio](docs/Development.md#building-the-windows-app) |
 | macOS (Apple silicon) | `vX.Y.Z-macos` | RC Track Studio X.Y.Z for macOS (Apple silicon) | Apple silicon Mac, `python3 apps/macos/build_studio.py` |
 
 The Windows release stays marked Latest, because the README links to its installer. Publish other platforms with `--latest=false`.

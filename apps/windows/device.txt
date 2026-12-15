@@ -1,6 +1,6 @@
-    Open Settings and choose Processing. With the CUDA pack installed,
-    Automatic tests your NVIDIA GPU before using it to find cars after a
-    gap. Choose Processor only to use the included ONNX model. The first
-    GPU check and model load can take 30 seconds or more. Double-check gaps
-    checks missing frames using video from both sides. Unconfirmed matches
-    stay out of telemetry.
+    In Settings, open Processing. Automatic checks your NVIDIA GPU if
+    the GPU pack is installed. Allow at least 30 seconds for the first
+    check and model load. Choose Processor only to use the included ONNX
+    model. Keep Find cars again after a gap enabled for busy races.
+    Studio checks missing frames from both directions and leaves
+    unconfirmed matches out of the readings.
