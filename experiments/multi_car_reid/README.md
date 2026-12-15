@@ -155,6 +155,21 @@ the RF-DETR path.
 - Tracklet linking is vectorized with numpy.
 - The 8-corner color histogram in `describe()` is vectorized. The maximum difference from the old code is 9e-8.
 
+### Changes that were tested and not kept
+
+| Change | Result | Reason not kept |
+| --- | --- | --- |
+| Foreground step on the GPU (torch, CUDA) | Output identical to OpenCV | Not faster than the CPU pipeline. The Python association in the main thread is the limit. |
+| Two threads for the foreground step | Slower at 720p on 8 cores | The Python loop in the region step competes with the main thread. One thread is kept. |
+| Remove the kernel ridge gallery when the appearance model is available | Not done | The gallery itself is cheap. Its cost is the `describe()` vectors, which the appearance model also needs. |
+| Train the appearance model in a background thread, and use it 3 s of video later | 1080p recall .997 → .979, no time gain | The model must be in use early. Training takes approximately 0.7 s per recording. |
+| Same, with the snapshot at 2 s | 720p recall .893 | Too few tracklets at 2 s. |
+
+At 720p the tracker is approximately 0.3 s slower than 0.3.3. Most of this
+time is the appearance learner, which costs approximately 0.7 s for one
+recording and does not increase with the length of the recording after 40 s.
+In return, the 720p recall goes from .376 to .997.
+
 ## Comparison of appearance features
 
 Before the tracker work, five feature types were compared on the same clip.
