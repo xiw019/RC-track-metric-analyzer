@@ -1,4 +1,4 @@
-RC TRACK STUDIO     /     Windows x64     /     0.3.3
+RC TRACK STUDIO     /     Windows x64     /     0.3.4
 
 Start RCTrackStudio.exe on Windows 10 or 11 with the Microsoft Edge WebView2
 Evergreen Runtime and .NET Framework 4.8. The app includes its own analysis
@@ -8,6 +8,11 @@ a separate browser session. Keep the files together.
 1   Import a video. In Track, pause where you want to start. To try a short
     interval, choose 10 s, 30 s or 1 min. Press I and O to mark the first
     and last frames yourself. Full video resets the selection.
+
+    Open the recording menu and choose the folder icon beside a video.
+    Enter a new folder name or select an existing one. Choose Save folder.
+    Search by video or folder name. Select Ungrouped to clear a folder.
+    The video and its analysis stay in place.
 
     Choose Find cars on the first frame and click a dashed suggestion, or
     draw a box. Use Add car for up to six vehicles. Choose Rename car to
@@ -20,7 +25,7 @@ a separate browser session. Keep the files together.
     When several bright cars line up on a dark track, Studio also watches
     nearby traffic if you select just one car. Review the first turn and
     close passes. Similar paint and long gaps can still cause swaps.
-    Version 0.3.3 uses color and position to separate touching cars.
+    Version 0.3.4 uses color and position to separate touching cars.
     Run tracking again to apply these changes to an older recording.
 
     Auto tests your NVIDIA GPU when the CUDA pack is installed. With a
@@ -70,7 +75,7 @@ app does not erase your library.
 
 The Windows installer includes CPU RF-DETR. For NVIDIA GPU support, select
 Download NVIDIA GPU pack from GitHub in Setup. The download is 3.03 GB.
-Allow 10 GB free during setup. Version 0.3.3 uses the same GPU pack as
+Allow 10 GB free during setup. Version 0.3.4 uses the same GPU pack as
 version 0.3.0. For offline use, place both files beside
 the installer before opening it and leave their names unchanged.
 

@@ -90,7 +90,10 @@ if __name__ == '__main__':
         print("OK", len(app.routes), "routes, RF-DETR available")
     else:
         try:
-            asyncio.run(run())
+            # WebView cancels open video requests on seeks. A selector handles
+            # those socket closes without repeated Windows pipe errors in the log.
+            with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                runner.run(run())
         except Exception:
             traceback.print_exc()
             sys.exit(1)

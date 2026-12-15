@@ -16,7 +16,9 @@ BUILD = ROOT/'local_data'/'win-build'
 CSC = Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 SDK = 'microsoft.web.webview2.1.0.4402.50.nupkg'
 SDK_SHA256 = 'ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b'
-NAME = 'RC-Track-Studio-0.3.3-Windows-x64'
+VERSION = '0.3.4'
+NAME = f'RC-Track-Studio-{VERSION}-Windows-x64'
+OUTPUT = BUILD.parent / 'builds' / f'v{VERSION}'
 AI_PACK = BUILD.parent / 'RC-Track-Studio-0.3.0-AI.zip'
 ASSEMBLIES = ['Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll']
 DLLS = ['WebView2Loader.dll', *ASSEMBLIES]
@@ -99,7 +101,8 @@ def main():
         return
     files.extend(BUILD/p for p in TOP)
     files.extend(p for p in (BUILD/'python').rglob('*') if p.is_file() and '__pycache__' not in p.parts)
-    package = BUILD.parent/(NAME+'.zip')
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    package = OUTPUT/(NAME+'.zip')
     with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED,compresslevel=5) as z:
         for p in sorted(files):
             if p.is_symlink() or not p.resolve().is_relative_to(BUILD) or p.suffix.lower() in (
@@ -108,7 +111,7 @@ def main():
             z.write(p,p.relative_to(BUILD).as_posix())
     with zipfile.ZipFile(package) as z:
         assert z.testzip() is None and len(set(z.namelist()))==len(files)
-    installer=BUILD.parent/(NAME+'-Setup.exe')
+    installer=OUTPUT/(NAME+'-Setup.exe')
     resources = ['/resource:'+str(package)+',studio.zip']
     if AI_PACK.exists():
         checksum = BUILD / 'ai.sha256'
