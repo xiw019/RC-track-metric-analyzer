@@ -102,7 +102,8 @@ def main():
     app.launch(
         server_name=args.host,
         server_port=args.port,
-        share=args.share
+        share=args.share,
+        **app.rc_launch_options,
     )
 
 

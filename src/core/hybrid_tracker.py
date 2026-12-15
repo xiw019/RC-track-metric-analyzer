@@ -247,7 +247,8 @@ class HybridSingleObjectTracker:
         else:
             vx = vy = 0.0
         last_frame, last_x, last_y = self._history[-1]
-        dt = frame_idx - last_frame
+        # Bound drift when an occlusion lasts longer than a short manoeuvre.
+        dt = min(5, frame_idx - last_frame)
         return (last_x + vx * dt, last_y + vy * dt), (vx, vy)
 
     def update(self, frame: np.ndarray, frame_idx: int) -> HybridTrackSample:
@@ -327,6 +328,8 @@ class HybridSingleObjectTracker:
                 )
 
         _, _, width, height = self._bbox
+        if lost_frames > 5:
+            return HybridTrackSample(frame_idx, predicted, self._bbox, "lost")
         predicted_box = (
             predicted[0] - width / 2.0,
             predicted[1] - height / 2.0,

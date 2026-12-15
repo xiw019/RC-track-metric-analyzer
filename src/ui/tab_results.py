@@ -100,6 +100,7 @@ class ResultsHandlers:
         s = self.app._get_session(username)
         if not s:
             return "Not logged in", gr.update(choices=["All"], value="All")
+        s.selected_lap = 0
         if s.tracker is None or not s.tracker.trajectories:
             return ("No trajectories. Run tracking first.",
                     gr.update(choices=["All"], value="All"))

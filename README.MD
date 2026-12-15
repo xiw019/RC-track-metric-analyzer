@@ -1,4 +1,54 @@
-# RC Track Analyzer
+# RC Track Studio
+
+## Local workspace
+
+On the configured Windows machine, start `RCTrackStudio.exe` or `Start-RC-Studio.cmd`. Keep the local service running and open [RC Track Studio](http://127.0.0.1:8787/). The server listens on this computer only.
+
+1. Drop a recording into the workspace or choose **Import video**. Supported formats include MP4, MOV, AVI, MKV and WebM up to 512 MB. Switch recordings at the top of the workspace.
+2. In **Track**, pause on a clear frame and click the car or drag a box around it. If tracking breaks, use the frame data to reselect the car when it returns. Resuming a single track keeps its earlier observations and starts a new speed window. Rerunning a multi-car session replaces the previous results.
+3. In **Calibrate**, mark four seam intersections on the ground in clockwise order from the top left. Choose a large rectangle. Enter the number of 50 cm tiles across and down. Use custom dimensions in meters for other tracks. Mark a finish line for lap timing.
+4. In **Replay**, the camera and overhead views share one playhead. Click the colored path or the speed chart to jump to a frame. Use the 50 cm grid to check the alignment against distant seams. Limit the path to the last five seconds to separate overlapping laps. You can export an overhead PNG, CSV or JSON.
+
+### Using Mini-Z seams as a calibration grid
+
+Each tile measures 0.50 × 0.50 m. Some recordings have a premarked full-track grid. Turn off **Track grid** to go back to the original four corners or to create a custom fit. The finish line is independent of the grid.
+
+For a custom calibration, choose **Refine with 50 cm tiles** after setting the first four corners. Mark at least eight more visible seam intersections, distributed across the image including the edges. Use the actual seam, even when the guide misses it. Check each suggested column and row. The top-left corner starts at (0, 0). Points to its left or above it can have negative indices. Use 12 to 96 points in total, covering at least three tiles on both axes.
+
+The fit rejects inconsistent points and compares a plane projection with a projection that also corrects radial distortion. A radial term is used only when it consistently improves predictions for held-out intersections. The reported RMS in centimeters measures the agreement of accepted ground points under leave-one-out validation. It does not measure vehicle position or speed accuracy. Raised rails, posts and car roofs can still appear displaced. The projection cannot recover floor sections outside the frame.
+
+### Optional camera calibration
+
+For a separate lens calibration, download the 10 × 7 square checkerboard in **Calibrate**. Print it on A4 landscape and mount it flat. Use the same camera lens, zoom, stabilization, resolution, frame rate and processing as your race footage. Keep the camera fixed. Record 10–25 seconds while moving the whole board from the center to the edges and varying its distance and tilt. The solver needs at least ten usable views. A saved board calibration takes priority over the radial estimate from the floor. Its reprojection error is in pixels.
+
+### Reading acceleration
+
+The app aligns frames to a reference before projecting to the floor. If no features can be matched, it assumes a fixed camera and flags this in the footer. Gaps in tracking, alignment failures and manual corrections interrupt the measurement. The speed display uses up to five frames. Acceleration estimates the slope of scalar speed over roughly 0.18 seconds on either side of the frame, with at least five frames per side. It does not measure steering forces, throttle or brake input.
+
+Green indicates acceleration above +1.5 m/s², red indicates deceleration below −1.5 m/s² and cyan indicates the range in between. Gray means too few continuous observations. The CSV fields `accel_m_s2` and `phase` use the same convention. The original footage and raw image coordinates are preserved.
+
+### G meter
+
+Replay shows the selected car's estimated acceleration on the track plane. Use **G** above the video to show or hide the camera overlay. The dot moves up while speeding up, down while slowing, and toward the direction of the turn. The trace covers the last 0.45 seconds. The outer ring scales to the car's highest measured value and stays fixed while seeking.
+
+The meter uses the same uninterrupted observation window as the acceleration colors. The software fits the slope of the unwrapped direction of travel and estimates speed over that window. The CSV and JSON exports include these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `g_long` | Rate of change of speed divided by 9.80665 m/s² |
+| `g_lat` | Speed times signed turn rate in radians per second divided by 9.80665 m/s² |
+| `g_total` | Magnitude of the two horizontal components, excluding gravity |
+| `turn_rate_dps` | Turn rate in degrees per second, positive for right turns |
+
+The meter needs a calibrated track. It leaves gaps near stops (below 0.35 m/s), unreliable changes in direction, missed frames and manual resets. The estimates reflect the path of the tracked point. They can differ from body-mounted sensor readings, particularly during a slide. Calibration error and tracking jitter affect the values, and short peaks can be smoothed out.
+
+### Development
+
+To run Studio from source, install the Python dependencies in a virtual environment, make FFmpeg available on your PATH, and run `npm ci` followed by `npm run build` in `frontend`. From the project root, run `python desktop.py --open`. On a machine without the optional RF-DETR checkpoint, recovery scans are disabled. With Studio running, use `python export_session.py` or `python export_session.py recording.mov` for a self-contained offline replay and telemetry files. Each export uses a new directory under `local_data/exports/` and contains the private recording.
+
+Recordings and results live under `local_data/users/local/`. After a successful rerun, the prior result is kept as `previous.json`. This installation uses Python 3.11 in the `rc-tracker` environment plus the local `runtime` directory. The Windows launcher sources are `windows/TrackStudio.cs` and `studio_window.py`. Run `npm ci` in `frontend` on a fresh checkout. Build with `npm run build` and refresh the browser. Restart the local service after Python changes. Source archives omit recordings, analysis results, installed dependencies, executables and model weights.
+
+## Original RC Track Analyzer
 
 A computer vision tool for analyzing RC car track performance using Meta's **SAM2** for object segmentation and tracking—no GPS device required.
 
@@ -23,13 +73,52 @@ Simply place your camera on the side of the track, mark reference points, and le
 - **Data export** – JSON and CSV formats for further analysis
 - **Multi-user web UI** – Gradio interface with login/registration and per-user data isolation
 
+## Independent web studio (React + FastAPI)
+
+The new studio uses the experimental **hybrid selected-car tracker**. The original Gradio/SAM2 app remains available through `python main.py`.
+
+```powershell
+# From the repository root, with the Python environment activated
+pip install -r requirements.txt
+cd frontend
+npm ci
+npm run build
+cd ..
+python studio.py
+```
+
+Open **http://127.0.0.1:8000** and sign in with your existing account. The studio uses the existing `data/users.json` and each account's `data/users/<username>/videos/` library. New users can still register through the legacy app. The launcher binds to localhost only; this is a local, single-process application, not a public multi-worker deployment.
+
+### Studio workflow
+
+1. Import a video (up to 512 MB) or select an existing recording.
+2. Pause on a clear frame and click a car. Adjust box width/height; use **+** beside Selected cars to add another car on the same frame. Selections made on another frame replace the earlier selection set.
+3. Choose **Track selected cars**. Progress and cancellation are available. Tracking runs from the selected frame to the end, with independent trackers for up to six cars.
+4. Scrub the timeline or play the frame preview. Boxes show observed, predicted, and candidate states. The preview targets up to 10 FPS; analysis still processes every source frame.
+5. In **Scale**, mark four rectangle corners (TL, TR, BR, BL), enter dimensions in metres, and save. In **Finish**, mark two line endpoints and save calibration again.
+6. Inspect the speed profile, projected trajectory, and lap times; click the speed chart to seek. Download CSV or JSON from the analysis toolbar.
+
+Calibration and tracking results persist under `data/users/<username>/studio/<video-id>/`. Reloading a recording restores its saved results and active tracking job. No model weights, test media, or user artifacts are included in Git.
+
+### Measurement boundaries
+
+- Speeds are estimates from tracked image centres projected onto the track plane; this is not a calibrated ground-contact keypoint model.
+- Speed uses up to five contiguous observed frames. Prediction/candidate samples and the first frame after a gap have no speed; CSV exports preserve those gaps.
+- Lap detection runs separately on contiguous observed segments. Laps spanning an occlusion are deliberately omitted.
+- Similar cars can swap identity. Independent per-car tracking has not yet been validated as a robust multi-car identity system.
+- The React studio currently provides hybrid tracking, four-point calibration, trajectory/speed/lap views and CSV/JSON export. SAM2, second-reference-rectangle calibration, G-force plots and rendered MP4 exports remain in the legacy app.
+
+### Frontend development
+
+Run `python studio.py`, then `npm run dev` inside `frontend`. Vite proxies `/api` to the local backend. For normal use, build the frontend and let FastAPI serve it from the same origin. Run `python -m unittest discover -s tests -v` for backend/workflow checks and `npm run build` for TypeScript and production compilation.
+
 ## Quick Start
 
 ### Installation
 
 ```bash
-git clone https://github.com/your-username/rc-track-analyzer.git
-cd rc-track-analyzer
+git clone --branch experiment/multi-car-tracking https://github.com/xiw019/RC-track-metric-analyzer.git
+cd RC-track-metric-analyzer
 pip install -r requirements.txt
 ```
 
@@ -60,15 +149,13 @@ python run_demo.py --video your_video.mp4 --points "100,200" "300,400"
 Video Input → Frame Extraction → Calibration → SAM2 Tracking → BEV Trajectory → Lap Detection → Metrics Export
 ```
 
-### Step-by-step workflow
+### Web workspace
 
-1. **Upload video** – Record your RC track from a fixed camera position
-2. **Calibrate (Homography)** – Mark 4 corners of a known rectangle on the track and enter its real-world dimensions in meters. The system computes a perspective transform to BEV.
-3. **Draw start/finish line** – Switch to *Start/Finish Line* mode and click two points on the frame to define the line
-4. **Select objects** – Switch to the Tracking tab, click on RC cars to track
-5. **Run tracking** – SAM2 segments and tracks objects across all frames
-6. **View results** – Generate BEV trajectory plots with speed/acceleration overlays
-7. **Detect laps** – Click *Detect Laps* to get per-object lap times, best lap, averages, and spread. Use the lap selector to filter plots and animations to a single lap.
+1. **Video & cars** — Upload or load a recording, choose **Prepare video**, then click a car in the large selection frame. Add another car when needed and choose **Track selected cars**. Selection corrections and frame-saving options are collapsed by default.
+2. **Track calibration** — Mark four corners of a measured rectangle and enter its width and height. Choose **Apply calibration**. A second rectangle, map dimensions, manual coordinates, and saved calibration are optional panels. Calibration belongs to each recording; recalibrate after moving the camera.
+3. **Analysis** — Choose **Build session report** to populate plots and lap timing (when a finish line exists). Switching the lap selector refreshes the plots. Use the Overview, Lap times, Detailed plots, and Export sections for the corresponding outputs.
+
+The web workspace currently uses SAM2 tracking. The hybrid selected-car tracker remains available through `experiments/hybrid_selected_car.py`.
 
 ### Calibration example
 

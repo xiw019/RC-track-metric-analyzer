@@ -9,6 +9,7 @@ This is the main orchestrator that:
 
 import os
 import logging
+from pathlib import Path
 from typing import Optional
 
 import gradio as gr
@@ -90,6 +91,18 @@ class AppUI:
         s = self._get_session(username)
         return gr.update(interactive=bool(s and s.video_ready))
 
+    def _can_track(self, username):
+        s = self._get_session(username)
+        ready = bool(s and s.video_ready and any(
+            any(obj.labels) for obj in s.objects.values()
+        ))
+        return gr.update(interactive=ready)
+
+    def _has_tracks(self, username):
+        s = self._get_session(username)
+        return gr.update(interactive=bool(s and s.video_ready and s.tracker
+                                         and s.tracker.trajectories))
+
 
 # ════════════════════════════════════════════════════════════════════════
 #  create_app — Gradio layout + event wiring
@@ -106,360 +119,159 @@ def create_app(
     ui = AppUI(frames_dir, output_dir, exports_dir, **kwargs)
     user_manager = UserManager()
 
-    custom_css = """
-    .login-header { text-align: center; margin-bottom: 2rem; }
-    .welcome-banner { background: #2d3748; color: white; padding: 0.75rem 1rem;
-                      border-radius: 6px; margin-bottom: 0.5rem; }
-    """
-
-    with gr.Blocks(title="Track & Trajectory", css=custom_css) as app:
+    custom_css = Path(__file__).with_name("styles.css").read_text(encoding="utf-8")
+    with gr.Blocks(title="RC Track Analyzer") as app:
         logged_in_user = gr.State(value=None)
+        gr.HTML('<header class="brand"><span class="brand-mark">RC</span>'
+                '<div><strong>Track Analyzer</strong><small>YOUR SESSION. EVERY LAP.</small></div>'
+                '<span class="brand-note">Video performance studio</span></header>')
 
-        # ─────────────── Login Section ──────────────────────────────────
-        with gr.Column(visible=True) as login_section:
-            gr.Markdown(
-                """
-                <div class="login-header">
-                    <h1>Track & Trajectory</h1>
-                    <p>SAM2 Video Tracker with BEV Trajectory</p>
-                </div>
-                """
-            )
-
+        with gr.Column(visible=True, elem_id="login-panel") as login_section:
+            gr.Markdown("## Your next session starts here\nSelect a car. Follow its line. Understand every lap.")
             with gr.Tabs() as auth_tabs:
-                with gr.TabItem("Login"):
-                    login_username = gr.Textbox(
-                        label="Username", placeholder="Enter username",
-                        max_lines=1,
-                    )
-                    login_password = gr.Textbox(
-                        label="Password", placeholder="Enter password",
-                        type="password", max_lines=1,
-                    )
-                    login_btn = gr.Button("Login", variant="primary",
-                                          size="lg")
+                with gr.TabItem("Sign in"):
+                    login_username = gr.Textbox(label="Username", max_lines=1)
+                    login_password = gr.Textbox(label="Password", type="password", max_lines=1)
+                    login_btn = gr.Button("Open workspace", variant="primary", size="lg")
                     login_status = gr.Markdown("")
-
-                with gr.TabItem("Register"):
-                    reg_username = gr.Textbox(
-                        label="Username", placeholder="3-20 characters",
-                        max_lines=1,
-                    )
-                    reg_password = gr.Textbox(
-                        label="Password", placeholder="Min 8 characters",
-                        type="password", max_lines=1,
-                    )
-                    reg_password_confirm = gr.Textbox(
-                        label="Confirm Password", type="password",
-                        max_lines=1,
-                    )
-                    register_btn = gr.Button("Register", variant="primary",
-                                             size="lg")
+                with gr.TabItem("Create account"):
+                    reg_username = gr.Textbox(label="Username", placeholder="3–20 characters", max_lines=1)
+                    reg_password = gr.Textbox(label="Password", placeholder="At least 8 characters", type="password", max_lines=1)
+                    reg_password_confirm = gr.Textbox(label="Confirm password", type="password", max_lines=1)
+                    register_btn = gr.Button("Create account", variant="primary")
                     register_status = gr.Markdown("")
+            user_count_info = gr.Markdown(visible=False)
 
-            user_count_info = gr.Markdown(
-                f"*{user_manager.get_user_count()} registered users*"
-            )
-
-        # ─────────────── Main Application ───────────────────────────────
         with gr.Column(visible=False) as main_section:
-            with gr.Row():
-                welcome_msg = gr.Markdown("",
-                                          elem_classes=["welcome-banner"])
-                logout_btn = gr.Button("Logout", size="sm", scale=0)
+            with gr.Row(elem_classes=["session-bar"]):
+                welcome_msg = gr.Markdown("")
+                logout_btn = gr.Button("Sign out", size="sm", scale=0)
+            with gr.Tabs(selected="workspace", elem_id="workspace-tabs") as main_tabs:
+                with gr.TabItem("01  Video & cars", id="workspace"):
+                    gr.Markdown("## Follow your car\nPrepare a recording, then click a car in the frame below.")
+                    with gr.Row(equal_height=False):
+                        with gr.Column(scale=3, min_width=280):
+                            with gr.Group():
+                                gr.Markdown("### Recording")
+                                video_preview = gr.Video(label="Upload video · up to 50 MB", value=video_path, height=190, sources=["upload"])
+                                with gr.Accordion("Previous recordings", open=False):
+                                    saved_videos_dropdown = gr.Dropdown(label="Recording", choices=[], interactive=True)
+                                    load_video_btn = gr.Button("Use recording", size="sm")
+                                upload_status = gr.Textbox(label="Recording status", value="Upload a video to start", interactive=False, lines=1)
+                                process_btn = gr.Button("Prepare video", variant="primary", interactive=video_path is not None)
+                                process_status = gr.Textbox(label="Preparation", value="Choose a recording above.", interactive=False, lines=2)
+                                frame_preview = gr.Image(visible=False)
+                            with gr.Group():
+                                gr.Markdown("### Selected cars")
+                                track_status = gr.Textbox(label="Selection", value="Click the car you want to follow.", interactive=False)
+                                points_info = gr.Textbox(label="Cars & points", lines=3, interactive=False)
+                                new_btn = gr.Button("+ Select another car", interactive=False)
+                                with gr.Accordion("Selection & tracking options", open=False):
+                                    point_mode = gr.Radio(["Add Point", "Exclude Point"], value="Add Point", label="Point type")
+                                    gr.Markdown("Use exclusion points to correct a selection. Tracking currently uses SAM2.")
+                                    stride = gr.Slider(1, 60, 1, step=1, label="Save every N frames", info="1 keeps every frame for video exports.")
+                                run_btn = gr.Button("Track selected cars", variant="primary", size="lg", interactive=False)
+                        with gr.Column(scale=8, min_width=340):
+                            track_img = gr.Image(value=helpers.create_placeholder_image("Prepare a video to select your car"), label="Click a car to select it", interactive=True, sources=[], height=510)
+                            prompt_frame_slider = gr.Slider(0, 0, 0, step=1, label="Selection frame", interactive=False)
+                            with gr.Row():
+                                undo_btn = gr.Button("Undo last point", size="sm")
+                                clear_btn = gr.Button("Clear selections", size="sm")
+                            result_txt = gr.Textbox(label="Tracking progress", interactive=False)
+                            with gr.Accordion("Tracking preview", open=False):
+                                gallery = gr.Gallery(label="Tracked frames", columns=4, height=230)
+                            go_calibration = gr.Button("Next: calibrate the track →")
 
-            gr.Markdown("# Track & Trajectory")
+                with gr.TabItem("02  Track calibration", id="calibration"):
+                    gr.Markdown("## Give your track a scale\nMark a known rectangle to measure speed and distance. Calibrate each recording when the camera position changes.")
+                    with gr.Row(equal_height=False):
+                        with gr.Column(scale=8, min_width=340):
+                            calib_mode = gr.Radio(["Homography Points", "Start/Finish Line"], value="Homography Points", label="Mark on the frame")
+                            gr.Markdown("**Rectangle:** top-left → top-right → bottom-right → bottom-left. **Finish line:** click its two ends.")
+                            homo_img = gr.Image(value=helpers.create_placeholder_image("Prepare a video first"), label="Track reference points", interactive=True, sources=[], height=490)
+                            with gr.Row():
+                                homo_undo = gr.Button("Undo corner", size="sm")
+                                homo_clear = gr.Button("Clear corners", size="sm")
+                                line_clear = gr.Button("Clear finish line", size="sm")
+                            homo_status = gr.Textbox(label="Selection status", interactive=False)
+                        with gr.Column(scale=3, min_width=280):
+                            with gr.Group():
+                                gr.Markdown("### Reference rectangle")
+                                gr.Markdown("Enter the measured size. A standard 50 cm tile is **0.5 × 0.5 m**.")
+                                with gr.Row():
+                                    r1w = gr.Number(label="Width (m)", value=0.5)
+                                    r1h = gr.Number(label="Height (m)", value=0.5)
+                                with gr.Accordion("Second rectangle · optional", open=False):
+                                    with gr.Row():
+                                        r2w = gr.Number(label="Width (m)", value=0.5)
+                                        r2h = gr.Number(label="Height (m)", value=0.5)
+                                    with gr.Row():
+                                        r2dx = gr.Number(label="Offset X (m)", value=1.0)
+                                        r2dy = gr.Number(label="Offset Y (m)", value=0.0)
+                                with gr.Accordion("Map size & origin", open=False):
+                                    with gr.Row():
+                                        bw = gr.Number(label="Map width (m)", value=15.0)
+                                        bh = gr.Number(label="Map height (m)", value=20.0)
+                                    with gr.Row():
+                                        off_x = gr.Number(label="Origin X (m)", value=0.0)
+                                        off_y = gr.Number(label="Origin Y (m)", value=0.0)
+                                calc_btn = gr.Button("Apply calibration", variant="primary", interactive=False)
+                                homo_result = gr.Textbox(label="Calibration status", interactive=False)
+                                with gr.Accordion("Saved calibration", open=False):
+                                    gr.Markdown("Save or restore calibration for this recording.")
+                                    with gr.Row():
+                                        homo_save = gr.Button("Save", size="sm")
+                                        homo_load = gr.Button("Restore", size="sm")
+                                    homo_io_status = gr.Textbox(show_label=False, interactive=False)
+                                with gr.Accordion("Point coordinates", open=False):
+                                    homo_info = gr.Textbox(label="Selected points", lines=6, interactive=False)
+                                    with gr.Row():
+                                        mx = gr.Number(label="X (px)", value=0)
+                                        my = gr.Number(label="Y (px)", value=0)
+                                    add_btn = gr.Button("Add coordinate")
+                    with gr.Accordion("Bird’s-eye preview", open=False):
+                        homo_preview = gr.Image(label="Calibrated track", height=380)
+                    go_results = gr.Button("Next: analyse the session →")
 
-            with gr.Tabs() as main_tabs:
-
-                # ==================== Tab 1: Video ======================
-                with gr.TabItem("1. Video"):
-                    gr.Markdown(
-                        "**Step 1: Upload and process your video**\n\n"
-                        "Upload a video file (max 50 MB). The system will "
-                        "extract frames for analysis. Your videos are saved "
-                        "and available when you log back in."
-                    )
-
+                with gr.TabItem("03  Analysis", id="analysis"):
+                    gr.Markdown("## Every lap, in detail\nTrack your cars and apply calibration, then build the session report. Add a finish line for lap timing.")
                     with gr.Row():
-                        with gr.Column(scale=2):
-                            video_preview = gr.Video(
-                                label="Upload New Video",
-                                value=video_path, height=250,
-                            )
+                        plot_btn = gr.Button("Build session report", variant="primary", scale=2)
+                        lap_selector = gr.Dropdown(label="Lap", choices=["All"], value="All", interactive=True, scale=1)
+                    with gr.Tabs():
+                        with gr.TabItem("Overview"):
                             with gr.Row():
-                                saved_videos_dropdown = gr.Dropdown(
-                                    label="Or load a previous video",
-                                    choices=[], value=None, interactive=True,
-                                )
-                                load_video_btn = gr.Button("Load", size="sm")
-                        with gr.Column(scale=1):
-                            upload_status = gr.Textbox(
-                                label="Status",
-                                value=(
-                                    "Upload a video to start"
-                                    if video_path is None
-                                    else f"Ready: {os.path.basename(video_path)}"
-                                ),
-                                lines=2,
-                            )
-                            process_btn = gr.Button(
-                                "Process Video", variant="primary", size="lg",
-                                interactive=video_path is not None,
-                            )
-
-                    process_status = gr.Textbox(
-                        label="Progress",
-                        value="Upload video, then click Process",
-                    )
-                    frame_preview = gr.Image(
-                        value=helpers.create_placeholder_image(
-                            "Upload and process video"
-                        ),
-                        label="First Frame Preview", height=400,
-                    )
-
-                # ==================== Tab 2: Calibration ================
-                with gr.TabItem("2. Calibration"):
-                    gr.Markdown(
-                        "**Step 2: Set up camera calibration (Homography) "
-                        "& Start/Finish Line**"
-                        "\n\n"
-                        "Calibration transforms the camera view to a bird's-"
-                        "eye view (BEV) for accurate distance measurements."
-                        "\n\n"
-                        "**Homography — How it works:**\n"
-                        "1. Select *Homography Points* mode\n"
-                        "2. Click 4 corners of a known rectangle in the "
-                        "video (TL → TR → BR → BL)\n"
-                        "3. Enter the real-world dimensions in meters\n"
-                        "4. Click Calculate\n\n"
-                        "**Start/Finish Line:**\n"
-                        "1. Switch to *Start/Finish Line* mode\n"
-                        "2. Click two points to define the line\n"
-                        "3. Use *Detect Laps* in the Results tab to get "
-                        "lap times"
-                    )
-
-                    with gr.Row():
-                        with gr.Column(scale=2):
-                            calib_mode = gr.Radio(
-                                ["Homography Points", "Start/Finish Line"],
-                                value="Homography Points",
-                                label="Click Mode",
-                            )
-                            homo_img = gr.Image(
-                                value=helpers.create_placeholder_image(
-                                    "Process video first"
-                                ),
-                                label="Click corners (TL, TR, BR, BL)",
-                                interactive=True,
-                            )
+                                bev_img = gr.Image(label="Racing line", height=430)
+                                speed_img = gr.Image(label="Speed & acceleration", height=430)
+                            plot_info = gr.Textbox(label="Session statistics", lines=6, interactive=False)
+                        with gr.TabItem("Lap times"):
+                            detect_laps_btn = gr.Button("Refresh lap timing")
+                            lap_summary = gr.Textbox(label="Lap summary", lines=3, interactive=False)
+                            lap_table = gr.Dataframe(headers=["Car", "Lap", "Time (s)", "Delta", "Top Speed (km/h)", "Avg Speed (km/h)", "Max Brake (G)", "Max Lat (G)"], interactive=False, wrap=True)
+                        with gr.TabItem("Detailed plots"):
                             with gr.Row():
-                                homo_undo = gr.Button("Undo")
-                                homo_clear = gr.Button("Clear",
-                                                       variant="stop")
-                                line_clear = gr.Button(
-                                    "Clear Line", variant="secondary",
-                                )
-
-                        with gr.Column(scale=1):
-                            homo_status = gr.Textbox(label="Status")
-                            homo_info = gr.Textbox(label="Points", lines=6)
-
-                            with gr.Row():
-                                mx = gr.Number(label="X", value=0, scale=1)
-                                my = gr.Number(label="Y", value=0, scale=1)
-                                add_btn = gr.Button("+", scale=0)
-
-                            gr.Markdown("**Rectangle 1 (meters)**")
-                            with gr.Row():
-                                r1w = gr.Number(label="Width", value=0.5)
-                                r1h = gr.Number(label="Height", value=0.5)
-
-                            gr.Markdown("**Rectangle 2 (optional)**")
-                            with gr.Row():
-                                r2w = gr.Number(label="Width", value=0.5)
-                                r2h = gr.Number(label="Height", value=0.5)
-                            with gr.Row():
-                                r2dx = gr.Number(label="Offset X", value=1.0)
-                                r2dy = gr.Number(label="Offset Y", value=0.0)
-
-                            gr.Markdown("**BEV Output (meters)**")
-                            with gr.Row():
-                                bw = gr.Number(label="Width", value=15.0)
-                                bh = gr.Number(label="Height", value=20.0)
-
-                            gr.Markdown("**BEV Offset**")
-                            with gr.Row():
-                                off_x = gr.Number(label="X", value=0.0)
-                                off_y = gr.Number(label="Y", value=0.0)
-
-                            calc_btn = gr.Button(
-                                "Calculate", variant="primary", size="lg",
-                                interactive=False,
-                            )
-
-                            with gr.Row():
-                                homo_save = gr.Button("Save", size="sm")
-                                homo_load = gr.Button("Load", size="sm")
-                            homo_io_status = gr.Textbox(
-                                label="", lines=1, show_label=False,
-                            )
-
-                    homo_preview = gr.Image(label="BEV Preview", height=350)
-                    homo_result = gr.Textbox(label="Result")
-
-                # ==================== Tab 3: Tracking ===================
-                with gr.TabItem("3. Tracking"):
-                    gr.Markdown(
-                        "**Step 3: Select objects and run SAM2 tracking**"
-                        "\n\n"
-                        "Click on objects you want to track. SAM2 will "
-                        "automatically segment and track them.\n\n"
-                        "**Instructions:**\n"
-                        "1. Use the frame slider to find the best frame\n"
-                        "2. Select 'Add Point' or 'Exclude Point' mode\n"
-                        "3. Click on the object\n"
-                        "4. Click 'New Object' for additional objects\n"
-                        "5. Click 'Run Tracking' to start"
-                    )
-
-                    with gr.Row():
-                        with gr.Column(scale=2):
-                            prompt_frame_slider = gr.Slider(
-                                0, 0, 0, step=1,
-                                label="Prompt Frame (select which frame "
-                                      "to mark objects on)",
-                                interactive=False,
-                            )
-                            track_img = gr.Image(
-                                value=helpers.create_placeholder_image(
-                                    "Process video first"
-                                ),
-                                label="Click to select objects",
-                                interactive=True, height=450,
-                            )
-                            with gr.Row():
-                                point_mode = gr.Radio(
-                                    ["Add Point", "Exclude Point"],
-                                    value="Add Point", label="Click Mode",
-                                )
-                            with gr.Row():
-                                new_btn = gr.Button(
-                                    "New Object", variant="primary",
-                                    interactive=False,
-                                )
-                                undo_btn = gr.Button("Undo")
-                                clear_btn = gr.Button("Clear",
-                                                      variant="stop")
-
-                        with gr.Column(scale=1):
-                            track_status = gr.Textbox(label="Status")
-                            points_info = gr.Textbox(
-                                label="Selected Points", lines=5, value="",
-                            )
-                            stride = gr.Slider(
-                                1, 60, 1, step=1,
-                                label="Save every N frames",
-                            )
-                            run_btn = gr.Button(
-                                "Run Tracking", variant="primary", size="lg",
-                                interactive=False,
-                            )
-
-                    gallery = gr.Gallery(
-                        label="Sample Results", columns=4, height=200,
-                    )
-                    result_txt = gr.Textbox(label="Result")
-
-                    gr.Markdown("**Export Video**")
-                    with gr.Row():
-                        video_fps = gr.Slider(
-                            10, 60, 30, step=5, label="FPS",
-                        )
-                        video_btn = gr.Button("Generate Video",
-                                              interactive=False)
-                    video_out = gr.Video(label="Output Video")
-
-                # ==================== Tab 4: Results ====================
-                with gr.TabItem("4. Results"):
-                    gr.Markdown(
-                        "**Step 4: View and export trajectory results**\n\n"
-                        "Generate plots, view lap data, analyse speed & "
-                        "G-force, and create animations."
-                    )
-
-                    # ── Actions ─────────────────────────────────
-                    with gr.Row():
-                        save_btn = gr.Button("Save Data (JSON/CSV)")
-                        detect_laps_btn = gr.Button(
-                            "Detect Laps", variant="secondary")
-                        plot_btn = gr.Button("Generate All Plots",
-                                             variant="primary")
-                        save_status = gr.Textbox(
-                            label="Status", scale=2, lines=1)
-
-                    # ── Lap selector ────────────────────────────
-                    with gr.Row():
-                        lap_selector = gr.Dropdown(
-                            label="View Lap",
-                            choices=["All"], value="All",
-                            interactive=True, scale=1,
-                        )
-                        lap_summary = gr.Textbox(
-                            label="Lap Summary", lines=4, scale=3)
-
-                    # ── Lap time table ──────────────────────────
-                    with gr.Accordion("Lap Times", open=True):
-                        lap_table = gr.Dataframe(
-                            headers=[
-                                "Obj", "Lap", "Time (s)", "Delta",
-                                "Top Speed (km/h)", "Avg Speed (km/h)",
-                                "Max Brake (G)", "Max Lat (G)",
-                            ],
-                            label="Lap Data",
-                            interactive=False,
-                            wrap=True,
-                        )
-
-                    # ── Trajectory plots ────────────────────────
-                    with gr.Accordion("Trajectory", open=True):
-                        with gr.Row():
-                            bev_img = gr.Image(
-                                label="BEV Overlay", height=420)
-                            coord_img = gr.Image(
-                                label="Coordinates", height=420)
-
-                    # ── Speed & G-force ─────────────────────────
-                    with gr.Accordion("Speed & G-Force", open=True):
-                        with gr.Row():
-                            speed_img = gr.Image(
-                                label="Speed / G-Force Profile",
-                                height=380)
-                            gg_img = gr.Image(
-                                label="G-G Diagram", height=380)
-
-                    # ── Statistics ──────────────────────────────
-                    plot_info = gr.Textbox(
-                        label="Statistics", lines=6)
-
-                    # ── Animation ───────────────────────────────
-                    with gr.Accordion("Animation", open=False):
-                        with gr.Row():
-                            anim_fps = gr.Slider(
-                                10, 60, 30, step=5, label="FPS")
-                            anim_trail = gr.Slider(
-                                10, 200, 50, step=10,
-                                label="Trail Length")
-                            anim_btn = gr.Button(
-                                "Generate Animation",
-                                variant="primary")
-                        with gr.Row():
-                            anim_video = gr.Video(label="Animation")
-                            anim_status = gr.Textbox(label="Status")
+                                coord_img = gr.Image(label="Trajectory coordinates", height=420)
+                                gg_img = gr.Image(label="G-force diagram", height=420)
+                        with gr.TabItem("Export"):
+                            gr.Markdown("### Session data")
+                            save_btn = gr.Button("Save JSON & CSV")
+                            save_status = gr.Textbox(label="Export status", interactive=False)
+                            with gr.Accordion("Tracked video", open=False):
+                                video_fps = gr.Slider(10, 60, 30, step=5, label="Export FPS")
+                                video_btn = gr.Button("Create tracked video", interactive=False)
+                                video_out = gr.Video(label="Tracked video")
+                            with gr.Accordion("Track & map animation", open=False):
+                                with gr.Row():
+                                    anim_fps = gr.Slider(10, 60, 30, step=5, label="Animation FPS")
+                                    anim_trail = gr.Slider(10, 200, 50, step=10, label="Trail length (frames)")
+                                anim_btn = gr.Button("Create animation")
+                                anim_video = gr.Video(label="Animation")
+                                anim_status = gr.Textbox(label="Animation status", interactive=False)
 
         # ═══════════════ Event Bindings ═════════════════════════════════
+
+        go_calibration.click(lambda: gr.update(selected="calibration"), outputs=main_tabs)
+        go_results.click(lambda: gr.update(selected="analysis"), outputs=main_tabs)
 
         # -- Video tab ---------------------------------------------------
         video_preview.change(
@@ -482,11 +294,11 @@ def create_app(
             inputs=[logged_in_user],
             outputs=[track_img],
         ).then(
-            ui._is_video_ready,
+            ui._can_track,
             inputs=[logged_in_user],
             outputs=[run_btn],
         ).then(
-            ui._is_video_ready,
+            ui._has_tracks,
             inputs=[logged_in_user],
             outputs=[video_btn],
         )
@@ -548,27 +360,27 @@ def create_app(
             ui.tracking.on_track_click,
             inputs=[track_img, point_mode, logged_in_user],
             outputs=[track_img, track_status, points_info],
-        )
+        ).then(ui._can_track, inputs=[logged_in_user], outputs=[run_btn])
         new_btn.click(
             ui.tracking.on_new_object,
             inputs=[logged_in_user],
             outputs=[track_img, track_status, points_info],
-        )
+        ).then(ui._can_track, inputs=[logged_in_user], outputs=[run_btn])
         undo_btn.click(
             ui.tracking.on_undo_point,
             inputs=[logged_in_user],
             outputs=[track_img, track_status, points_info],
-        )
+        ).then(ui._can_track, inputs=[logged_in_user], outputs=[run_btn])
         clear_btn.click(
             ui.tracking.on_clear_points,
             inputs=[logged_in_user],
             outputs=[track_img, track_status, points_info],
-        )
+        ).then(ui._can_track, inputs=[logged_in_user], outputs=[run_btn])
         run_btn.click(
             ui.tracking.on_run_tracking,
             inputs=[stride, prompt_frame_slider, logged_in_user],
             outputs=[gallery, result_txt],
-        )
+        ).then(ui._has_tracks, inputs=[logged_in_user], outputs=[video_btn])
         video_btn.click(
             ui.tracking.on_generate_video,
             inputs=[video_fps, logged_in_user],
@@ -586,11 +398,19 @@ def create_app(
             inputs=[logged_in_user],
             outputs=[lap_summary, lap_selector],
         )
-        lap_selector.change(
+        lap_selector.input(
             ui.results.on_select_lap,
             inputs=[lap_selector, logged_in_user],
+        ).then(
+            ui.results.on_plot,
+            inputs=[logged_in_user],
+            outputs=[coord_img, bev_img, speed_img, gg_img, plot_info, lap_table],
         )
         plot_btn.click(
+            ui.results.on_detect_laps,
+            inputs=[logged_in_user],
+            outputs=[lap_summary, lap_selector],
+        ).then(
             ui.results.on_plot,
             inputs=[logged_in_user],
             outputs=[coord_img, bev_img, speed_img, gg_img,
@@ -624,7 +444,7 @@ def create_app(
                     gr.update(interactive=False),   # process_btn
                     helpers.create_placeholder_image("Upload and process "
                                                      "video"),
-                    "Upload video, then click Process",
+                    "Choose a recording, then prepare it.",
                 )
             else:
                 return (
@@ -698,4 +518,9 @@ def create_app(
                      process_btn],
         )
 
+    # Gradio 6 accepts appearance settings at launch rather than Blocks construction.
+    app.rc_launch_options = {"css": custom_css, "theme": gr.themes.Soft(
+        primary_hue="teal", neutral_hue="slate", radius_size="lg",
+        font=["Inter", "Segoe UI", "sans-serif"],
+    )}
     return app

@@ -1,0 +1,433 @@
+.race-player {
+  container-type: inline-size;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.race-player:fullscreen,
+.race-player.rp-theater {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 999;
+  border: 0;
+  border-radius: 0;
+}
+.race-player .rp-screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16/9;
+  max-height: 72svh;
+  background: #07080a;
+  overflow: hidden;
+  container-type: size;
+}
+.race-player:fullscreen .rp-screen,
+.race-player.rp-theater .rp-screen {
+  flex: 1;
+  aspect-ratio: auto;
+  max-height: none;
+  min-height: 0;
+}
+.race-player .rp-view {
+  position: relative;
+  overflow: hidden;
+}
+.race-player .rp-scene,
+.race-player .rp-scene video,
+.race-player .rp-scene img,
+.race-player .rp-overlay {
+  display: block;
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  transform-origin: 0 0;
+}
+.race-player .rp-scene video,
+.race-player .rp-scene img {
+  object-fit: fill;
+  pointer-events: none;
+}
+.race-player .rp-lens {
+  position: absolute;
+  pointer-events: none;
+  width: 114px;
+  height: 114px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  box-shadow:
+    0 0 0 1px #141a16aa,
+    0 5px 20px #0009;
+}
+.race-player .rp-message,
+.race-player .rp-frame {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  top: 15px;
+  color: white;
+  pointer-events: none;
+  background: #090c10cf;
+  border: 1px solid #ffffff24;
+  backdrop-filter: blur(10px);
+  border-radius: 9px;
+  box-shadow: 0 1px 4px #00000019;
+}
+.race-player .rp-message {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 13px;
+  padding: 9px 15px;
+  white-space: nowrap;
+}
+.race-player .rp-frame {
+  left: 15px;
+  font: 500 12px/1.2 var(--mono);
+  padding: 8px 10px;
+  letter-spacing: 0.15px;
+  color: #c4c9d1;
+  transition: opacity 0.15s;
+}
+.race-player .rp-frame span {
+  font-weight: 700;
+  color: white;
+}
+.race-player:not(:has(.rp-heading))
+  .rp-screen:has(.rp-overlay:hover)
+  .rp-frame {
+  opacity: 0;
+}
+.rp-heading,
+.rp-heading-data,
+.rp-camera-tools {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.rp-heading {
+  background: var(--panel);
+  padding: 11px 16px;
+  flex: none;
+  gap: 15px;
+  border-bottom: 1px solid var(--line);
+}
+.rp-heading h3 {
+  font-weight: 650;
+  font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: -0.2px;
+}
+.rp-heading-data {
+  gap: 10px;
+  padding-left: 15px;
+  border-left: 1px solid #3f4651;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--muted);
+}
+.rp-heading-data span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.rp-heading-data strong {
+  font: 600 15px var(--mono);
+  color: var(--text);
+}
+.rp-heading-data small {
+  font:
+    400 12px "Segoe UI",
+    sans-serif;
+}
+.rp-camera-tools {
+  margin-left: auto;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.race-player button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: #cdd2dc;
+  border-radius: 7px;
+  cursor: pointer;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  transition:
+    color 0.14s,
+    background 0.14s;
+}
+.race-player button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.race-player button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.race-player button:hover:not(:disabled) {
+  background: #ffffff1a;
+  color: var(--text);
+}
+.race-player button[aria-pressed="true"]:hover {
+  color: var(--accent);
+}
+.race-player .rp-camera-tools button {
+  width: auto;
+  height: 31px;
+  min-width: 31px;
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 12px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+}
+.race-player .rp-camera-tools button[aria-pressed="true"] {
+  border-color: #c1fb5052;
+  background: #c1fb5010;
+}
+.race-player .rp-camera-tools button:hover {
+  background: #ffffff1a;
+}
+.race-player .rp-deck {
+  padding: 6px 18px 14px;
+  flex: none;
+}
+.race-player .rp-timeline {
+  position: relative;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  margin: 0 2px 3px;
+}
+.race-player .rp-rail {
+  width: 100%;
+  height: 4px;
+  border-radius: 4px;
+  background: #42474f;
+  position: relative;
+  overflow: hidden;
+}
+.race-player .rp-rail div {
+  height: 100%;
+  background: var(--accent);
+}
+.race-player .rp-rail i {
+  height: 100%;
+  position: absolute;
+  min-width: 2px;
+  top: 0;
+  background: var(--amber);
+}
+.race-player .rp-timeline input {
+  appearance: none;
+  cursor: pointer;
+  display: block;
+  background: transparent;
+  position: absolute;
+  padding: 0;
+  margin: 0 -6px;
+  width: calc(100% + 12px);
+  height: 24px;
+}
+.race-player .rp-timeline input::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px #10131677;
+  transition: box-shadow 0.14s;
+}
+.race-player .rp-timeline input:hover::-webkit-slider-thumb {
+  box-shadow: 0 0 0 5px #c1fb5025;
+}
+.race-player .rp-timeline input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.race-player .rp-transport {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 6px;
+}
+.race-player .rp-steps,
+.race-player .rp-tools {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.race-player .rp-tools {
+  justify-self: end;
+  gap: 6px;
+}
+.race-player .rp-time {
+  font: 500 13px/1.25 var(--mono);
+  color: var(--text);
+  white-space: nowrap;
+}
+.race-player .rp-time small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.race-player button.rp-play {
+  width: 37px;
+  height: 37px;
+  border-radius: 50%;
+  color: #121510;
+  background: var(--accent);
+}
+.race-player button.rp-play .lucide-play {
+  margin-left: 2px;
+}
+.race-player button.rp-play:hover:not(:disabled) {
+  color: #121510;
+  background: #d2ff7c;
+}
+.race-player .rp-rate {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.race-player .rp-rate select {
+  appearance: none;
+  cursor: pointer;
+  background: var(--raised);
+  color: #ebedf0;
+  padding: 0 21px 0 10px;
+  border-radius: 7px;
+  min-width: 62px;
+  height: 29px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.race-player .rp-rate select:hover {
+  background: #2e343c;
+}
+.race-player .rp-rate svg {
+  position: absolute;
+  right: 6px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.race-player .rp-spinner {
+  animation: rp-spin 1s linear infinite;
+}
+@keyframes rp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@container (max-width:545px) {
+  .rp-heading {
+    padding-inline: 12px;
+    gap: 10px;
+  }
+  .rp-heading-data {
+    padding-left: 10px;
+  }
+  .rp-camera-tools button span {
+    display: none;
+  }
+  .race-player .rp-camera-tools button {
+    padding: 0;
+  }
+}
+@container (max-width:380px) {
+  .rp-heading-data span {
+    display: none;
+  }
+  .rp-heading {
+    gap: 7px;
+    padding-inline: 9px;
+  }
+  .rp-heading-data {
+    padding-left: 7px;
+  }
+  .rp-camera-tools {
+    gap: 3px;
+  }
+}
+@container (max-width:310px) {
+  .rp-heading-data strong {
+    font-size: 13px;
+  }
+  .rp-heading h3 {
+    font-size: 13px;
+  }
+  .race-player .rp-camera-tools button {
+    min-width: 26px;
+  }
+}
+@container (max-width:550px) {
+  .race-player .rp-deck {
+    padding: 2px 10px 9px;
+  }
+  .race-player .rp-steps,
+  .race-player .rp-tools {
+    gap: 1px;
+  }
+  .race-player .rp-time {
+    font-size: 12px;
+  }
+  .race-player .rp-time small {
+    display: block;
+    font-size: 11px;
+  }
+  .race-player .rp-time small span {
+    display: none;
+  }
+  .race-player .rp-frame {
+    top: 9px;
+    left: 9px;
+    font-size: 11px;
+  }
+  .race-player .rp-loop {
+    display: none;
+  }
+}
+@container (max-width:395px) {
+  .race-player .rp-magnifier {
+    display: none;
+  }
+  .race-player .rp-transport {
+    gap: 1px;
+  }
+  .race-player .rp-rate select {
+    padding: 0 15px 0 5px;
+    min-width: 50px;
+  }
+  .race-player .rp-rate svg {
+    right: 2px;
+  }
+  .race-player .rp-steps button:not(.rp-play) {
+    width: 25px;
+  }
+  .race-player button.rp-play {
+    width: 31px;
+    height: 31px;
+  }
+}
+@media (pointer: coarse) {
+  .race-player .rp-magnifier {
+    display: none;
+  }
+}

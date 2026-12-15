@@ -1,0 +1,113 @@
+export type Point = [number, number];
+export type BirdProjection = {
+  fit?: TileFitStats | null;
+  gridOrigin: Point;
+  image: string;
+  width: number;
+  height: number;
+  ppm: number;
+  finish: Point[];
+  aligned: number;
+  total: number;
+  reference: number;
+  source: string;
+  rectified: boolean;
+  threshold: number;
+  fixed?: boolean;
+};
+export type TileFitStats = {
+  points: number;
+  used: number;
+  rms_cm: number;
+  flat_rms_cm: number;
+  radial_rms_cm: number | null;
+  k1: number | null;
+  method: "grid" | "radial" | "board";
+};
+export type Car = {
+  id: number;
+  name: string;
+  bbox: [number, number, number, number];
+};
+export type Cal = {
+  tile_points?: [number, number, number, number][] | null;
+  reference?: number;
+  finish_reference?: number;
+  use_grid?: boolean;
+  points: Point[];
+  width: number;
+  height: number;
+  finish: Point[];
+};
+export type Video = {
+  grid?: Point | null;
+  lens?: { rms: number; views: number; K: number[][]; D: number[] } | null;
+  id: string;
+  name: string;
+  frames: number;
+  fps: number;
+  width: number;
+  height: number;
+  duration: number;
+  tracked: boolean;
+  camera?: { lens: string; equivalent_mm?: number } | null;
+  calibration: Cal | null;
+};
+export type Sample = {
+  bev?: Point | null;
+  accel?: number | null;
+  g_long?: number | null;
+  g_lat?: number | null;
+  g_total?: number | null;
+  turn_rate_dps?: number | null;
+  phase?: "accel" | "decel" | "steady" | null;
+  frame: number;
+  x: number;
+  y: number;
+  bbox: number[];
+  state: string;
+  observed: boolean;
+  recovery?: {
+    x: number;
+    y: number;
+    bbox: number[];
+    score: number;
+    world: Point | null;
+  };
+  world: Point | null;
+  speed: number | null;
+};
+export type Lap = {
+  lap_number: number;
+  start_frame: number;
+  end_frame: number;
+  lap_time: number;
+};
+export type ResultCar = Car & {
+  samples: Sample[];
+  laps: Lap[];
+  stats: {
+    top_speed: number | null;
+    average_speed: number | null;
+    measured_distance: number | null;
+    observed_fraction: number;
+  };
+};
+export type Result = {
+  bird?: BirdProjection;
+  bird_error?: string;
+  engine?: string;
+  corrected_frame?: number;
+  recovery?: { model: string; attempted: number; accepted: number };
+  cars: ResultCar[];
+  start_frame: number;
+  calibration: Cal | null;
+};
+export type Job = {
+  id: string;
+  video_id: string;
+  status: string;
+  progress: number;
+  message: string;
+};
+export type Library = { id: string; name: string; size: number }[];

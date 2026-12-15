@@ -1,0 +1,184 @@
+import tempfile
+import time
+import unittest
+import threading
+from unittest.mock import patch
+from src.core.hybrid_tracker import HybridTrackSample
+from pathlib import Path
+import cv2
+import numpy as np
+from fastapi.testclient import TestClient
+from src.auth import UserManager
+from src.web.api import create_api, Calibration, analyse
+
+class StudioTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        manager = UserManager(str(self.root/'users.json'))
+        manager.register('alice', 'test-password-123')
+        manager.register('bobby', 'test-password-123')
+        self.client = TestClient(create_api(self.root))
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
+        self.login('alice')
+        source = self.root/'source.avi'
+        writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*'MJPG'), 20, (160, 100))
+        for n in range(12):
+            frame = np.zeros((100,160,3), np.uint8)
+            cv2.rectangle(frame, (20+n*2,40), (40+n*2,55), (30,230,230), -1)
+            writer.write(frame)
+        writer.release()
+        self.payload = source.read_bytes()
+        response = self.client.post('/api/videos', files={'file':('race.avi',self.payload,'video/x-msvideo')})
+        self.assertEqual(response.status_code,200,response.text)
+        self.id = response.json()['id']
+
+    def login(self,name):
+        self.assertEqual(self.client.post('/api/login',json={'username':name,'password':'test-password-123'}).status_code,200)
+
+    def test_auth_and_recording_isolation(self):
+        self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code,200)
+        self.login('bobby')
+        self.assertEqual(self.client.get('/api/videos').json(),[])
+        self.assertEqual(self.client.get(f'/api/videos/{self.id}').status_code,404)
+        self.client.post('/api/logout')
+        self.assertEqual(self.client.get('/api/videos').status_code,401)
+
+    def test_invalid_inputs_and_cross_origin_are_rejected(self):
+        self.assertEqual(self.client.post('/api/logout',headers={'Origin':'https://example.com'}).status_code,403)
+        self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/99').status_code,422)
+        body={'frame':0,'cars':[{'id':1,'name':'Car','bbox':[-5,0,20,20]}]}
+        self.assertEqual(self.client.post(f'/api/videos/{self.id}/track',json=body).status_code,422)
+        bad={'points':[[0,0],[10,10],[20,20],[30,30]],'width':.5,'height':.5}
+        self.assertEqual(self.client.put(f'/api/videos/{self.id}/calibration',json=bad).status_code,422)
+
+    def test_custom_tile_grid_is_validated_before_saving(self):
+        url = f'/api/videos/{self.id}'
+        corners = [(0,0),(6,0),(6,4),(0,4)]
+        indices = corners + [(i,j) for i in range(1,6) for j in range(1,4)]
+        tiles = [[20+20*i,10+20*j,i,j] for i,j in indices]
+        body = dict(points=[p[:2] for p in tiles[:4]], width=3, height=2,
+                    use_grid=False, tile_points=tiles)
+        response = self.client.put(url+'/calibration',json=body)
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()['tile_points'],tiles)
+        for changes in [dict(use_grid=True),dict(width=2),dict(tile_points=tiles[:11]),
+                        dict(tile_points=tiles+[tiles[-1]])]:
+            self.assertEqual(self.client.put(url+'/calibration',json=body | changes).status_code,422)
+        self.assertEqual(self.client.get(url).json()['calibration']['tile_points'],tiles)
+
+    def test_final_frame_cannot_start_tracking(self):
+        body={'frame':11,'cars':[{'id':1,'name':'Car','bbox':[40,40,20,15]}]}
+        response=self.client.post(f'/api/videos/{self.id}/track',json=body)
+        self.assertEqual(response.status_code,422)
+        self.assertIn('earlier frame', response.json()['detail'])
+        self.assertEqual(self.client.get(f'/api/videos/{self.id}/results').status_code,404)
+
+    def test_lens_is_per_recording_and_bad_board_keeps_prior_calibration(self):
+        url = f'/api/videos/{self.id}'
+        lens = dict(K=[[150.,0.,80.],[0.,150.,50.],[0.,0.,1.]],D=[-.04,0.,0.,0.,0.],
+                    width=160,height=100,rms=.25,views=15)
+        self.assertIsNone(self.client.get(url).json()['lens'])
+        def submit():
+            return self.client.post(url+'/lens',files={'file':('board.avi',self.payload,'video/x-msvideo')})
+        with patch('src.web.api.calibrate_video',return_value=lens) as estimate:
+            self.assertEqual(submit().json(), lens)
+            self.assertEqual(estimate.call_args.args[1:],(160,100))
+            self.assertFalse(estimate.call_args.args[0].exists())
+        self.assertEqual(submit().status_code,422)
+        self.assertEqual(self.client.get(url).json()['lens'],lens)
+        self.assertEqual(self.client.delete(url+'/lens').status_code,200)
+        self.assertIsNone(self.client.get(url).json()['lens'])
+
+    def test_real_tracking_from_nonzero_frame_and_download(self):
+        cal={'points':[[0,0],[100,0],[100,80],[0,80]],'width':1,'height':.8}
+        self.assertEqual(self.client.put(f'/api/videos/{self.id}/calibration',json=cal).status_code,200)
+        response=self.client.post(f'/api/videos/{self.id}/track',json={'frame':2,'cars':[{'id':1,'name':'Car','bbox':[24,40,20,15]}]})
+        self.assertEqual(response.status_code,200,response.text)
+        jid=response.json()['id']
+        deadline=time.monotonic()+20
+        while time.monotonic()<deadline:
+            job=self.client.get('/api/jobs/'+jid).json()
+            if job['status'] not in ('running','queued'):break
+            time.sleep(.05)
+        self.assertEqual(job['status'],'done',job)
+        result=self.client.get(f'/api/videos/{self.id}/results').json()
+        samples=result['cars'][0]['samples']
+        self.assertEqual([s['frame'] for s in samples],list(range(2,12)))
+        self.assertTrue(any(s['speed'] is not None for s in samples))
+        export=self.client.get(f'/api/videos/{self.id}/export/csv')
+        self.assertIn('attachment',export.headers['content-disposition'])
+        self.assertIn('observed',export.text)
+        self.assertIn('accel_m_s2,phase',export.text)
+        self.assertIn('g_long,g_lat,g_total,turn_rate_dps', export.text)
+        self.assertIsNone(samples[0]['g_total'])
+        image = result['bird']['image']
+        self.assertEqual(self.client.get(image).headers['content-type'],'image/jpeg')
+        self.assertEqual(self.client.get(f'/api/videos/{self.id}/export/json').json()['bird'],result['bird'])
+        self.login('bobby')
+        self.assertEqual(self.client.get(image).status_code,404)
+        self.assertEqual(self.client.get('/api/jobs/'+jid).status_code,404)
+
+    def test_correcting_one_car_preserves_prefix_and_starts_new_speed_window(self):
+        url = '/api/videos/'+self.id
+        cal={'points':[[0,0],[100,0],[100,80],[0,80]],'width':1,'height':.8}
+        self.assertEqual(self.client.put(url+'/calibration',json=cal).status_code,200)
+        def track(frame,keep):
+            body={'frame':frame,'cars':[{'id':1,'name':'Car','bbox':[20+2*frame,40,20,15]}],
+                  'keep_prefix':keep}
+            job=self.client.post(url+'/track',json=body).json()
+            limit=time.monotonic()+12
+            while time.monotonic()<limit and job['status'] in ('queued','running'):
+                time.sleep(.025)
+                job=self.client.get('/api/jobs/'+job['id']).json()
+            self.assertEqual(job['status'],'done',job)
+            return self.client.get(url+'/results').json()
+        first=track(2,False)
+        corrected=track(7,True)
+        samples=corrected['cars'][0]['samples']
+        self.assertEqual(first['cars'][0]['samples'][:5],samples[:5])
+        self.assertEqual(list(range(2,12)),[row['frame'] for row in samples])
+        self.assertEqual(samples[5]['state'],'corrected')
+        self.assertIsNone(samples[5]['speed'])
+        self.assertEqual(corrected['start_frame'],2)
+
+    def test_cancel_does_not_publish_partial_results(self):
+        started, release = threading.Event(), threading.Event()
+        class PausedTracker:
+            def __init__(self, *args):
+                self.initial_sample = HybridTrackSample(0, (30, 45), (20,40,20,15), 'initialized')
+            def update(self, image, index):
+                started.set()
+                release.wait(5)
+                return HybridTrackSample(index, (30,45), (20,40,20,15), 'tracked')
+        with patch('src.web.api.HybridSingleObjectTracker', PausedTracker):
+            response = self.client.post(f'/api/videos/{self.id}/track', json={'frame':0,'cars':[{'id':1,'name':'Car','bbox':[20,40,20,15]}]})
+            self.assertEqual(response.status_code,200,response.text)
+            jid = response.json()['id']
+            try:
+                self.assertTrue(started.wait(5))
+                self.assertEqual(self.client.post('/api/jobs/'+jid+'/cancel').status_code,200)
+            finally:
+                release.set()
+            deadline=time.monotonic()+5
+            while time.monotonic()<deadline:
+                job=self.client.get('/api/jobs/'+jid).json()
+                if job['status']=='cancelled':break
+                time.sleep(.02)
+            self.assertEqual(job['status'],'cancelled')
+            self.assertEqual(self.client.get(f'/api/videos/{self.id}/results').status_code,404)
+
+class MeasurementTests(unittest.TestCase):
+    def test_speed_units_and_occlusion_gaps(self):
+        cal=Calibration(points=[(0,0),(100,0),(100,100),(0,100)],width=1,height=1)
+        result={'video':{'fps':10},'cars':[{'id':1,'samples':[dict(frame=i,x=i*10,y=30,observed=i!=2) for i in range(5)]}]}
+        rows=analyse(result,cal)['cars'][0]['samples']
+        self.assertAlmostEqual(rows[1]['speed'],3.6,places=5)
+        self.assertIsNone(rows[2]['speed'])
+        self.assertIsNone(rows[3]['speed'])
+        self.assertAlmostEqual(rows[4]['speed'],3.6,places=5)
+        self.assertNotIn('speed',result['cars'][0]['samples'][0])
+
+if __name__=='__main__':unittest.main()

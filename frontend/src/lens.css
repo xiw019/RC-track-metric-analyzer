@@ -1,0 +1,97 @@
+.lens-panel {
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+}
+.lens-panel summary,
+.lens-panel summary span,
+.lens-panel a,
+.lens-metrics,
+.lens-actions,
+.lens-actions button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.lens-panel summary {
+  padding: 11px 0;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 550;
+}
+.lens-panel summary::-webkit-details-marker {
+  display: none;
+}
+.lens-panel summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lens-panel summary span,
+.lens-panel summary > svg {
+  color: var(--muted);
+}
+.lens-panel summary span {
+  margin-left: auto;
+  font-size: 12px;
+  gap: 4px;
+  white-space: nowrap;
+}
+.lens-panel summary .is-applied,
+.lens-panel[open] summary > svg:first-child,
+.lens-panel summary:hover > svg {
+  color: var(--accent);
+}
+.lens-panel[open] .lens-chevron {
+  transform: rotate(180deg);
+}
+.lens-body {
+  display: grid;
+  gap: 9px;
+  padding: 0 0 13px;
+}
+.lens-body p,
+.lens-body small,
+.lens-metrics {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.lens-metrics,
+.lens-actions,
+.lens-panel a {
+  flex-wrap: wrap;
+}
+.lens-metrics {
+  justify-content: space-between;
+}
+.lens-metrics b {
+  color: var(--text);
+  font: 600 13px var(--mono);
+}
+.lens-panel a {
+  color: var(--cyan);
+  font-size: 12px;
+  padding: 4px 0;
+}
+.lens-panel a small {
+  margin-left: auto;
+}
+.lens-panel a:hover {
+  color: var(--text);
+}
+.lens-actions button {
+  font-size: 12px;
+  white-space: nowrap;
+  justify-content: center;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.lens-actions button:first-child {
+  flex: 1 0 auto;
+  color: var(--accent);
+  border-color: #c1fb503d;
+}
+.lens-actions button:hover:not(:disabled) {
+  background: var(--hover);
+}

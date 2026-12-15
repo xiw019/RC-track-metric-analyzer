@@ -26,7 +26,7 @@ python experiments/fixed_camera_mot.py path\to\video.mov `
 Use `--no-video` to benchmark detection and association without encoding an
 annotated video.
 
-On the repository sample `IMG_5493.MOV` (262 frames, 1920x1080, 60.07 FPS), the
+On a local test recording (262 frames, 1920x1080, 60.07 FPS), the
 default pipeline processed 106 FPS including annotated MP4 output on the current
 development machine.  It averaged 1.6 motion candidates per frame.
 
