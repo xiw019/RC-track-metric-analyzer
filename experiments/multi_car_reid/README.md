@@ -65,6 +65,27 @@ and the clip is 720p at 30 FPS. This branch scales the gates to the width
 and the frame rate of the recording, so the two copies of the clip give
 almost the same result.
 
+### 60 FPS path
+
+The target recordings are 1080p at 60 FPS. At 60 FPS the tracker uses its
+gates with no frame-rate scaling. To test this path, a 60 FPS copy of the
+1080p clip was made with motion-compensated frame interpolation in ffmpeg
+(`minterpolate`, 1613 frames). Only the even frames, which are the original
+frames, were scored against the GT. Bidirectional refinement was on.
+
+| Version | Precision | Recall | Wrong frames | Time (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 0.3.3 | .9681 | .832 | 117 | 15.7 |
+| This branch | .9954 | .974 | 19 | 13.2 |
+
+On the same input, this branch is more accurate and faster. Most of the
+recall loss is one gap of the white car (original frames 74 to 150). The
+interpolated frames show fast cars as faint double images. At that time the
+white car also crosses the white line at the track edge, so its body breaks
+up. A real 60 FPS camera does not make double images. Thus this result does
+not show the accuracy on real 60 FPS recordings. The parameters were not
+changed for interpolation artifacts.
+
 ## Method
 
 ### Learned appearance for each recording
@@ -223,7 +244,7 @@ The 13 to 14 wrong frames are in three groups:
 
 ## Limits
 
-- One clip only. The 1080p clip is an upscale of the 720p clip, not a real 1080p recording. A 1080p 60 FPS source recording is necessary to measure the real target case.
+- One clip only. The 1080p clip is an upscale of the 720p clip, and the 60 FPS clip is interpolated from it. A real 1080p 60 FPS recording is necessary to measure the real target case.
 - The clip has no car that turns over. The only result for that case is the synthetic test `FlipTests`.
 - The appearance model needs at least 8 tracklets and 20 same-frame pairs. A recording with one or two cars does not give enough constraints, and the tracker then uses motion and the color anchor only.
 
