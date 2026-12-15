@@ -31,3 +31,5 @@ export const racingLine: readonly (readonly [number, number, number])[] = [
   [124.1, 156.2, 0.5], [111.6, 156.8, 0.55], [99.1, 157.8, 0.45], [86.6, 159.7, 0.34],
   [74.5, 162.7, 0.21], [65.7, 167.1, 0.09], [59.5, 173.1, 0.03], [55.8, 180.4, 0.02],
 ];
+
+export const practicePoints = { straight: 19, hairpin: 58 } as const;

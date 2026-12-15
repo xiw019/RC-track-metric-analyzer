@@ -66,7 +66,7 @@ import { usePreferences } from "./flow/preferences";
 import { CarPicker, FinishWhileTracking, FlowHead, Milestones, TrackFromAbove } from "./flow/Flow";
 import TimingDesk from "./replay/TimingDesk";
 import RaceTabs from "./replay/RaceTabs";
-import { bestLap, defaultComparison, floorToOverhead, gainColors, trace, type LapRef } from "./replay/chrono";
+import { bestLap, defaultComparison, floorToOverhead, gainColors, trace, traceFrame, type LapRef } from "./replay/chrono";
 import type { Marks } from "./replay/BirdView";
 
 const welcomeArt = new URL("./guide/images/camera.webp", import.meta.url).href;
@@ -1092,7 +1092,8 @@ function Workspace({
     setAdjusting(true);
     if (mode !== "scale") switchMode("scale");
   }
-  const shownLap = focus ? selectedLap ?? bestLap(focus) : undefined;
+  const fastestLap = useMemo(() => focus && bestLap(focus), [focus]);
+  const shownLap = selectedLap ?? fastestLap;
   const shownRef = focus && shownLap ? { car: focus.id, lap: shownLap.lap_number } : undefined;
   const compare = useMemo(() => {
     const valid =
@@ -1113,10 +1114,19 @@ function Workspace({
       dots: a.brakes.map((x) => toOverhead(x.world)),
     };
   }, [toOverhead, result, shownRef?.car, shownRef?.lap, compare]);
-  const showLap = (car: number, next?: Lap) => {
+  const showLap = useCallback((car: number, next?: Lap) => {
     focusCar(car);
     selectLap(next);
-  };
+  }, [focusCar, selectLap]);
+  const inspectLap = useCallback((target: Lap, elapsed: number) => {
+    setPlaying(false);
+    setLap(target);
+    setFrame(traceFrame(target, elapsed));
+  }, []);
+  const replayPane = useRef<HTMLDivElement>(null);
+  const showFrame = useCallback(() => {
+    replayPane.current?.scrollIntoView({ block: "center" });
+  }, []);
   const renameSelected = (id: number, name: string) =>
     setCars((current) => current.map((c) => (c.id === id ? { ...c, name } : c)));
   const trackSettings: TrackSettings = {
@@ -1268,7 +1278,9 @@ function Workspace({
           locked={locked}
           progress={{
             mode, ranged, calibrated, changed: updated,
-            longVideo: v.duration > 30,
+            longVideo: v.duration > 40,
+            trackGuided,
+            hasReplay: !!result,
             grid: trackGrid.state.kind,
             corners: cal.points.length,
             finishPoints: cal.finish.length,
@@ -1280,9 +1292,9 @@ function Workspace({
             laps: focus?.laps.length ?? 0,
             detector: !!device?.rf_detr,
           }}
-          grid={() => trackGrid.state.kind === "ready" ? openGridSetup() : switchMode("scale")}
+          grid={adjustGrid}
           finish={openFinish}
-          track={() => switchMode("select")}
+          track={() => switchMode(result ? "review" : "select")}
         />
       )}
       {busy && !job && !finding && (
@@ -1414,9 +1426,9 @@ function Workspace({
           selected={selectedLap}
           compare={compare}
           frame={frame}
-          fps={v.fps}
           locked={locked}
           onLap={showLap}
+          onInspect={inspectLap}
           onCompare={setCompare}
           onFinish={openFinish}
           onLimits={calibrated && !updated ? openLimits : undefined}
@@ -1515,6 +1527,7 @@ function Workspace({
         </>
       ) : (
         <div
+          ref={replayPane}
           className={
             "desk" +
             (mode === "review" && focus && result?.bird ? " dual-review" : "")
@@ -1995,6 +2008,9 @@ function Workspace({
       )}
       {!job && mode === "review" && focus && result && (
         <RaceTabs
+          frame={frame}
+          onInspect={inspectLap}
+          onShowFrame={showFrame}
           result={result}
           focus={focus}
           shown={shownLap}

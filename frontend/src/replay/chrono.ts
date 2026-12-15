@@ -34,27 +34,49 @@ export function defaultComparison(cars: ResultCar[], shown?: LapRef): LapRef | u
   return other && { car: other.car.id, lap: other.lap.lap_number };
 }
 
-function interp(x: number, xs: number[], ys: number[]) {
-  if (x <= xs[0]) return ys[0];
+// The analysis engine spreads lap time across the inclusive frame interval.
+// Its distance samples are evenly spaced, but the time between them varies.
+export function traceSeconds(lap: Lap, frame: number) {
+  if (frame < lap.start_frame || frame > lap.end_frame) return undefined;
+  if (frame === lap.end_frame) return lap.lap_time;
+  return ((frame - lap.start_frame) / (lap.end_frame - lap.start_frame)) * lap.lap_time;
+}
+
+export function traceFrame(lap: Lap, elapsed: number) {
+  const fraction = Math.min(1, Math.max(0, elapsed / lap.lap_time));
+  return lap.start_frame + Math.round(fraction * (lap.end_frame - lap.start_frame));
+}
+
+export function sectorStart(lap: LapTrace, index: number) {
+  let t = 0;
+  for (let i = 0; i < index; i++) t += lap.sectors[i];
+  return t;
+}
+
+export function positionAt(lap: LapTrace, elapsed: number) {
+  const xs = lap.time;
   const last = xs.length - 1;
-  if (x >= xs[last]) return ys[last];
+  if (elapsed <= xs[0]) return 0;
+  if (elapsed >= xs[last]) return last;
   let lo = 0,
     hi = last;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
-    if (xs[mid] <= x) lo = mid;
+    if (xs[mid] <= elapsed) lo = mid;
     else hi = mid;
   }
-  const f = (x - xs[lo]) / (xs[hi] - xs[lo] || 1);
-  return ys[lo] + f * (ys[hi] - ys[lo]);
+  return lo + (elapsed - xs[lo]) / (xs[hi] - xs[lo] || 1);
 }
 
-const indexes = (n: number) => Array.from({ length: n }, (_, i) => i);
+export function valueAt(values: number[], position: number) {
+  const i = Math.floor(position);
+  if (i >= values.length - 1) return values[values.length - 1];
+  return values[i] + (position - i) * (values[i + 1] - values[i]);
+}
 
 /** Time gap to the other lap at the point this lap has reached. Positive is slower. */
 export function gapAt(lap: LapTrace, other: LapTrace, elapsed: number) {
-  const position = interp(elapsed, lap.time, indexes(lap.time.length));
-  return elapsed - interp(position, indexes(other.time.length), other.time);
+  return elapsed - valueAt(other.time, positionAt(lap, elapsed));
 }
 
 /** Gap along the lap, one value for each analysis point. */

@@ -109,6 +109,50 @@
   border: 1px solid var(--line);
   background: var(--inset);
 }
+.practice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.practice-controls button {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-weight: 600;
+}
+.practice-controls button:hover,
+.practice-controls button[aria-pressed="true"] {
+  background: var(--accent-tint);
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+.practice-controls span {
+  margin-inline: auto 4px;
+}
+.practice-chart {
+  position: relative;
+}
+.practice-chart svg {
+  display: block;
+  width: 100%;
+  border-radius: 0 0 10px 10px;
+}
+.practice-chart input {
+  position: absolute;
+  bottom: 0;
+  height: auto;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.practice-chart:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+}
 .tour h3 {
   display: flex;
   align-items: baseline;

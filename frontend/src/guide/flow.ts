@@ -1,12 +1,14 @@
 import type { Mode } from "../replay/RacePlayer";
 import type { GridSearch } from "../calibration/gridSearch";
 
-export const steps = ["Video", "Scale", "Finish", "Cars", "Replay"] as const;
+export const steps = ["Video", "Scale", "Cars", "Finish", "Replay"] as const;
 export type Step = (typeof steps)[number];
 
 export type Progress = {
   mode: Mode;
   longVideo: boolean;
+  trackGuided: boolean;
+  hasReplay: boolean;
   ranged: boolean;
   grid: GridSearch["kind"];
   corners: number;
@@ -30,110 +32,97 @@ type Hint = {
 
 // Follow the current recording. Reading a page never marks a task as done.
 export function nextHint(p: Progress, keepFull: boolean): Hint {
-  if (p.tracking)
+  if (p.tracking) {
+    if (p.calibrated && !p.lineSaved)
+      return {
+        step: "Finish",
+        text: "Choose Place the line while Studio follows the cars, or add it later in Replay.",
+      };
     return {
       step: "Cars",
-      text: "Tracking is running. Replay opens when the results are ready.",
+      text: "Studio is following the cars. Replay will open when tracking finishes.",
     };
+  }
 
-  if (
-    p.mode === "finish" ||
-    p.finishPoints === 1 ||
-    (p.lineChanged && p.mode !== "scale")
-  )
+  if (p.mode === "finish" || p.finishPoints === 1 || (p.lineChanged && p.mode !== "scale"))
     return {
       step: "Finish",
-      text: "Mark both edges of one lane in the same frame, then save. Two passes in the same direction count as a lap.",
+      text: "Mark both edges of one lane in the same frame, then save the finish line.",
       ...(p.mode !== "finish" && { label: "Finish marking", action: "finish" }),
     };
 
   if (p.mode === "review" && !p.changed) {
+    if (!p.lineSaved)
+      return {
+        step: "Finish",
+        text: p.calibrated
+          ? "Drag across a clear straight on the map. Saving the line times every car from its existing path."
+          : "Use the camera view to mark one lane. You can time laps without a floor grid.",
+        label: "Place the line",
+        action: "finish",
+      };
+    if (!p.laps)
+      return {
+        step: "Finish",
+        text: "Check for two crossings in the same direction. Move the line away from obstructions or extend the interval in Cars.",
+        label: "Check line",
+        action: "finish",
+      };
     if (!p.calibrated)
       return {
         step: "Replay",
-        text: "Map the track to see the overhead path, speed and G meter.",
+        text: "Select a bar in Laps to watch a lap. Add a floor scale for speed and the overhead view.",
         label: "Map the track",
         action: "grid",
       };
-    if (!p.lineSaved)
-      return {
-        step: "Replay",
-        text: "Draw a finish line using the saved path. Studio can time laps without tracking again.",
-        label: "Place line",
-        action: "finish",
-      };
     return {
       step: "Replay",
-      text: p.laps
-        ? "Pick a lap at the top or under Laps to replay it. Blue on the map gains time, amber loses it."
-        : "No lap for this car yet. Check for two crossings in the same direction within the selected range.",
-      ...(!p.laps && { label: "Check line", action: "finish" }),
+      text: "Choose a bar in Laps. With two comparable laps, drag across Compare to inspect the same turn.",
     };
   }
 
-  if (
-    p.mode === "select" &&
-    p.longVideo &&
-    !p.ranged &&
-    !keepFull &&
-    !p.cars &&
-    !p.calibrated &&
-    !p.lineSaved &&
-    !p.corners
-  )
-    return {
-      step: "Video",
-      text: "Pause with the cars in view. Try 30 s under Analysis range, or use I and O to mark a longer section.",
-      action: "range",
-      label: "Keep full video",
-    };
-
-  if (p.mode === "scale" || p.changed || (!p.calibrated && !p.lineSaved)) {
-    if (p.mode === "scale" && p.calibrated && !p.changed && p.grid === "manual")
-      return p.lineSaved
-        ? {
-            step: "Cars",
-            text: "Scale and finish line saved. Choose cars on the first frame of your range.",
-            action: "track",
-            label: "Choose cars",
-          }
-        : finishHint;
+  if (p.mode === "scale" || p.changed) {
     if (p.grid === "searching")
       return {
         step: "Scale",
-        text: "Studio is checking for tile seams. Wait for a grid or choose Adjust the grid to mark a rectangle by hand.",
+        text: "Studio is looking for tile seams. Wait for the map or the four corner prompts.",
       };
+    if (p.trackGuided && p.calibrated && !p.changed)
+      return {
+        step: "Scale",
+        text: "Check one tile near the camera and another at the far end. If each fills one square, continue.",
+        action: "track",
+        label: p.hasReplay ? "Back to Replay" : "Choose cars",
+      };
+    if (p.trackGuided && p.grid === "ready")
+      return { step: "Scale", text: "Studio is building the overhead view. Check the grid when the map appears." };
     if (p.grid === "ready")
       return {
         step: "Scale",
-        text: "Check that one square covers one 50 cm tile. Drag marks onto seam crossings before saving.",
-        action: "grid",
-        label: "Open grid review",
+        text: "Drag a point to the seam crossing it belongs to. Review the grid before saving.",
       };
     return {
       step: "Scale",
-      text:
-        p.corners === 4
-          ? "Check the width and height, then save the calibration to generate the overhead view."
-          : "Mark four corners clockwise from the top left. Count tiles across and down, or choose Custom size for meters.",
+      text: p.corners === 4
+        ? "Check the width and height, then save the calibration to update the map."
+        : "Start at the top left of a rectangle. Mark all four corners clockwise and count tiles across and down.",
       ...(p.mode !== "scale" && { label: "Open calibration", action: "grid" }),
     };
   }
 
-  if (!p.lineSaved) return finishHint;
+  if (p.longVideo && !p.ranged && !keepFull && !p.cars)
+    return {
+      step: "Cars",
+      text: "Choose First 30 s for a quick test or press I and O to mark a section before picking cars.",
+      action: "range",
+      label: "Keep full video",
+    };
   return {
     step: "Cars",
     text: p.cars
-      ? "Check the names and how much of the video to use, then choose Follow."
+      ? "Check the names and interval, then choose Follow. You can set the finish line while tracking runs."
       : p.detector
-        ? "Choose Follow this car on each car Studio found, or draw a box around a missed car."
-        : "Pause at the start and draw a box around each car you want to follow.",
+        ? "Select Follow this car on each card you want. Draw a box around any missing car."
+        : "Pause on a clear starting frame and draw a tight box around each car.",
   };
 }
-
-const finishHint: Hint = {
-  step: "Finish",
-  text: "On the overhead map, drag across one lane where each car passes once per lap. Save the line.",
-  action: "finish",
-  label: "Place line",
-};

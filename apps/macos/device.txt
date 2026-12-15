@@ -1,9 +1,8 @@
-    Open Settings and choose Processing. On a Mac with Apple silicon,
-    Automatic compares RF-DETR on the Mac's GPU with the CPU and uses
-    the GPU only when the results match and it is faster. The first check
-    compiles the model and takes about 30 seconds. Later launches take a
-    few seconds. The compiled model, about 500 MB, is kept in
-    ~/Library/Caches/RC Track Studio and can be deleted. Choose Processor
-    only to skip the GPU. Double-check gaps checks missing frames using
-    video from both sides. Unconfirmed matches stay out of telemetry.
-
+    In Settings, open Processing. On Apple silicon, Automatic checks
+    whether the GPU gives the same results faster than the CPU. The first
+    check compiles the model and takes about 30 seconds. Later checks
+    take a few seconds. You can remove the 500 MB compiled model from
+    ~/Library/Caches/RC Track Studio. Choose Processor only to skip the
+    GPU. Keep Find cars again after a gap enabled for busy races. Studio
+    checks missing frames from both directions and leaves unconfirmed
+    matches out of the readings.
