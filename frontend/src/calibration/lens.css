@@ -90,7 +90,7 @@
 .lens-actions button:first-child {
   flex: 1 0 auto;
   color: var(--accent);
-  border-color: #c1fb503d;
+  border-color: var(--accent-line);
 }
 .lens-actions button:hover:not(:disabled) {
   background: var(--hover);

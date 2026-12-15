@@ -2,8 +2,8 @@ import type { Step } from "./flow";
 
 const circuit =
   "M68 50H250a36 36 0 0 1 0 72h-31c-35 0-32 30-68 30H68a35 35 0 0 1-35-35V85a35 35 0 0 1 35-35Z";
-const green = "#bff650";
-const cyan = "#5be3f3";
+const green = "#69d4b1";
+const cyan = "var(--cyan)";
 
 function MiniCar({
   x,
@@ -115,14 +115,14 @@ export default function TrackExample({ step }: { step: Step }) {
             <path d={circuit} stroke={green} strokeWidth="2.5" />
             <path
               d="M68 57H249a29 29 0 0 1 0 58H219c-35 0-39 30-68 30H68"
-              stroke="#ff7777"
+              stroke="#fa9186"
               strokeWidth="2"
             />
           </>
         )}
       </g>
       <MiniCar x={96} name="Green" color={green} selected={step === "Cars"} />
-      <MiniCar x={218} name="Red" color="#ff7777" selected={step === "Cars"} />
+      <MiniCar x={218} name="Red" color="#fa9186" selected={step === "Cars"} />
       {step === "Video" && (
         <>
           <path
@@ -145,8 +145,8 @@ export default function TrackExample({ step }: { step: Step }) {
             y="72"
             width="36"
             height="36"
-            fill="#bff65026"
-            stroke={green}
+            fill="var(--accent-tint)"
+            stroke="var(--grid-mark)"
             strokeWidth="2"
           />
           {[144, 180].map((x) =>
@@ -156,14 +156,14 @@ export default function TrackExample({ step }: { step: Step }) {
                 cx={x}
                 cy={y}
                 r="4.5"
-                fill={green}
-                stroke="#14200c"
+                fill="var(--grid-mark)"
+                stroke="#101822"
                 strokeWidth="2"
               />
             )),
           )}
           <rect x="132" y="114" width="60" height="23" rx="5" fill="#13181e" />
-          <text x="162" y="130" fill={green}>
+          <text x="162" y="130" fill="var(--grid-mark)">
             50 cm
           </text>
         </>
@@ -177,7 +177,7 @@ export default function TrackExample({ step }: { step: Step }) {
             height="36"
             fill="url(#tour-checks)"
           />
-          <path d="M160 30V70" stroke={green} strokeWidth="2" />
+          <path d="M160 30V70" stroke="var(--amber)" strokeWidth="2" />
           <path
             d="m124 43 7 7-7 7m10-14 7 7-7 7"
             stroke="white"
@@ -189,7 +189,7 @@ export default function TrackExample({ step }: { step: Step }) {
             ["B", 76],
           ].map(([label, y]) => (
             <g key={label} transform={`translate(160 ${y})`}>
-              <circle r="11" fill={green} />
+              <circle r="11" fill="var(--amber)" />
               <text y="4.5" fill="#11161a">
                 {label}
               </text>

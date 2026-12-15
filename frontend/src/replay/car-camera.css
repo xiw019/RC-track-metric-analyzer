@@ -5,7 +5,7 @@
   gap: 6px;
   padding: 7px 9px;
   flex: none;
-  background: #0e1116;
+  background: var(--bg);
 }
 .race-player .car-camera {
   container: camera / inline-size;
@@ -15,15 +15,15 @@
   color: var(--text);
   text-align: left;
   border: 1px solid var(--line);
-  background: #1a1f27;
+  background: var(--panel);
 }
 .race-player .car-camera[aria-pressed="true"] {
   border-color: var(--car);
-  background: color-mix(in srgb, var(--car) 9%, #15181d);
+  background: color-mix(in srgb, var(--car) 9%, var(--panel));
 }
 .race-player .car-camera:hover:not(:disabled) {
   border-color: var(--car);
-  background: #29303a;
+  background: var(--hover);
 }
 .cc-content {
   position: relative;

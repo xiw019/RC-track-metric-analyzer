@@ -10,7 +10,7 @@
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--panel-radius);
   font-variant-numeric: tabular-nums;
   user-select: none;
 }
@@ -56,7 +56,7 @@
 .bird-player .bv-reading {
   gap: 9px;
   padding-left: 15px;
-  border-left: 1px solid #3f4651;
+  border-left: 1px solid var(--line);
   font-size: 13px;
   white-space: nowrap;
 }
@@ -90,8 +90,8 @@
 }
 .bird-player .bv-actions .bv-finish {
   color: var(--accent);
-  background: #c1fb5010;
-  border: 1px solid #c1fb5033;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
 }
 @container (max-width: 640px) {
   .bird-player .bv-actions .bv-finish span {
@@ -105,8 +105,8 @@
 }
 .bird-player button[aria-pressed="true"] {
   color: var(--accent);
-  border-color: #c1fb5052;
-  background: #c1fb5010;
+  border-color: var(--accent-ring);
+  background: var(--accent-soft);
 }
 .bird-player button:hover:not(:disabled) {
   background: #ffffff1a;

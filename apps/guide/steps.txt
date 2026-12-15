@@ -75,7 +75,7 @@ any time without losing your work.
     Run tracking again to apply these changes to an older recording.
 
 @DEVICE@
-    Check the car count and duration on the green tracking button.
+    Check the car count and duration on the Track button.
     Press it to start the analysis. Replay opens when the run finishes.
 
 5   Replay

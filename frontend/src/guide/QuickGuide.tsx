@@ -74,7 +74,7 @@ const lessons = {
         </p>
         <p>
           Use <b>Rename car</b> to label each one. Check the count and duration
-          on the green button, then press it to start tracking.
+          on the <b>Track</b> button, then press it to start.
         </p>
       </>
     ),

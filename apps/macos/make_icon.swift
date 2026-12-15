@@ -3,7 +3,7 @@ import AppKit
 
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-let lime = NSColor(srgbRed: 193/255, green: 251/255, blue: 80/255, alpha: 1)
+let accent = NSColor(srgbRed: 141/255, green: 185/255, blue: 255/255, alpha: 1)
 let shapes: [[(CGFloat, CGFloat)]] = [
     [(45,385),(156,127),(227,127),(116,385)], [(159,385),(270,127),(341,127),(230,385)],
     [(273,385),(345,215),(416,215),(344,385)], [(356,189),(383,127),(454,127),(427,189)],
@@ -21,12 +21,12 @@ func draw(_ pixels: Int) -> Data {
     transform.scaleX(by: 824 / 512, yBy: -824 / 512)
     transform.concat()
     let tile = NSBezierPath(roundedRect: NSRect(x: 2, y: 2, width: 508, height: 508), xRadius: 114, yRadius: 114)
-    NSColor(srgbRed: 16/255, green: 19/255, blue: 24/255, alpha: 1).setFill()
+    NSColor(srgbRed: 23/255, green: 30/255, blue: 40/255, alpha: 1).setFill()
     tile.fill()
-    NSColor(srgbRed: 52/255, green: 57/255, blue: 63/255, alpha: 1).setStroke()
+    NSColor(srgbRed: 48/255, green: 60/255, blue: 76/255, alpha: 1).setStroke()
     tile.lineWidth = 4
     tile.stroke()
-    lime.setFill()
+    accent.setFill()
     for shape in shapes {
         let path = NSBezierPath()
         path.move(to: NSPoint(x: shape[0].0, y: shape[0].1))

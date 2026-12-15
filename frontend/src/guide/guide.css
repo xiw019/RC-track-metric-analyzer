@@ -29,7 +29,7 @@
 }
 .tour-start {
   margin-top: 12px;
-  color: var(--cyan);
+  color: var(--accent);
 }
 .tour-start:hover {
   text-decoration: underline;
@@ -68,9 +68,9 @@
   font-size: 12px;
 }
 .tour nav [aria-current] span {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #141907;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
 }
 .tour-lesson {
   display: grid;
@@ -83,7 +83,7 @@
   width: 100%;
   border-radius: 11px;
   border: 1px solid var(--line);
-  background: radial-gradient(ellipse, #1d2934, #0d1014);
+  background: radial-gradient(ellipse, var(--raised), var(--inset));
 }
 .tour-lesson small {
   text-transform: uppercase;
@@ -130,7 +130,7 @@
   gap: 8px;
 }
 .tour footer button:not(.cta) {
-  border: 1px solid #363d47;
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 0 12px;
   height: 38px;
@@ -144,9 +144,9 @@
   gap: 12px;
   padding: 7px 10px;
   margin: 0 0 14px;
-  border: 1px solid #3b4931;
+  border: 1px solid var(--accent-line);
   border-radius: 10px;
-  background: #191f19;
+  background: var(--accent-soft);
 }
 .tour-step,
 .tour-action {
@@ -157,7 +157,7 @@
 }
 .tour-hint p {
   flex: 1;
-  color: #d0d9d1;
+  color: #c8d7ea;
   font-size: 13px;
 }
 .tour-hint .icon-btn {

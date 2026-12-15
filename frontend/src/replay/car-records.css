@@ -6,7 +6,7 @@
 .desk + .car-records {
   padding: 18px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--panel-radius);
   background: var(--panel);
   margin-block: 18px;
 }
@@ -66,12 +66,12 @@
 .cr-car {
   min-width: 0;
   padding: 10px;
-  background: #101419;
+  background: var(--inset);
   border-radius: 10px;
-  border: 1px solid #303741;
+  border: 1px solid var(--line);
 }
 .cr-car[data-focus="true"] {
-  border-color: color-mix(in srgb, var(--car) 60%, #101419);
+  border-color: color-mix(in srgb, var(--car) 60%, var(--inset));
 }
 .cr-driver {
   flex: 1;
@@ -102,7 +102,7 @@
 .cr-summary svg[role="img"] {
   width: 36%;
   height: 60px;
-  background: #191f26;
+  background: var(--panel);
   border-radius: 6px;
   stroke-linejoin: round;
 }

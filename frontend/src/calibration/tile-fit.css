@@ -24,8 +24,8 @@
 }
 .tf-open {
   padding: 10px 12px;
-  background: #c1fb5009;
-  border: 1px solid #c1fb5033;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
   border-radius: 9px;
   font-size: 13px;
   font-weight: 550;
@@ -35,7 +35,7 @@
   margin-left: auto;
 }
 .tf-open:not(:disabled):hover {
-  background: #c1fb501a;
+  background: var(--accent-tint);
 }
 .tf-modal {
   width: min(95vw, 1510px);
@@ -45,8 +45,8 @@
   overflow: auto;
   color: var(--text);
   background: var(--panel);
-  border: 1px solid #373f49;
-  border-radius: 17px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
   box-shadow: 0 24px 82px #0008;
   font-size: 13px;
   overscroll-behavior: contain;
@@ -69,7 +69,7 @@
 }
 .tf-modal button:not(.cta, .tf-dot)[aria-pressed="true"] {
   color: var(--accent);
-  background: #c1fb5011;
+  background: var(--accent-soft);
 }
 .tf-top,
 .tf-footer {
@@ -99,7 +99,7 @@
 }
 .tf-bar {
   padding: 7px 10px;
-  background: #101216;
+  background: var(--inset);
   border-bottom: 1px solid var(--line);
   gap: 4px;
 }
@@ -149,7 +149,7 @@
   width: 12px;
   height: 12px;
   transform: translate(-50%, -50%);
-  color: var(--accent);
+  color: var(--grid-mark);
   background: #0003;
   border: 1.5px solid currentColor;
   border-radius: 50%;
@@ -168,7 +168,7 @@
   min-width: 16px;
   height: 16px;
   padding: 1px 3px;
-  background: var(--accent);
+  background: var(--grid-mark);
   color: #080b0e;
   border-radius: 4px;
   font: 700 11px/14px var(--mono);
@@ -240,7 +240,7 @@
   font-size: 12px;
 }
 .tf-tools button {
-  border: 1px solid #30363d;
+  border: 1px solid var(--line);
   background: var(--raised);
 }
 .tf-point {
@@ -260,8 +260,8 @@
   color: var(--text);
   font-size: 13px;
   width: 100%;
-  background: #0f1216;
-  border: 1px solid #343c45;
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 7px;
 }
 .tf-point input {

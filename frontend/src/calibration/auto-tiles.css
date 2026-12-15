@@ -14,8 +14,8 @@
   color: var(--cyan);
 }
 .grid-shortcut[data-phase="ready"] {
-  background: #c1fb5009;
-  border-color: #c1fb5033;
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
 }
 .grid-shortcut[data-phase="ready"] > svg,
 .grid-next b {
@@ -48,7 +48,7 @@
   font-weight: 600;
 }
 .grid-shortcut button:hover:enabled {
-  background: #c1fb5012;
+  background: var(--accent-soft);
 }
 .command ~ .grid-shortcut {
   margin-bottom: 12px;
@@ -79,8 +79,8 @@
   white-space: nowrap;
 }
 .grid-next {
-  border-color: #c1fb5040;
-  background: #c1fb5009;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
 }
 @media (max-width: 380px) {
   .grid-shortcut > svg {

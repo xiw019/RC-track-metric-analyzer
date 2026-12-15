@@ -9,7 +9,7 @@
   --chart-ink: var(--accent);
   min-width: 0;
   padding: 17px 20px 15px;
-  border-radius: 16px;
+  border-radius: var(--panel-radius);
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--text);

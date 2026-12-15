@@ -124,7 +124,7 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
   return {
     step: "Cars",
     text: p.cars
-      ? "Check the names, boxes and duration. Press the green tracking button when you are ready."
+      ? "Check the names, boxes and duration. Press Track when you are ready."
       : p.detector
         ? "Pause at the start. Choose Find cars and select a thumbnail for each car, or draw a box yourself."
         : "Pause at the start. Draw a box around one car, then choose Add car for another.",

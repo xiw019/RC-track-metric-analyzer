@@ -284,9 +284,10 @@ internal static class Setup {
 }
 
 internal sealed class SetupWindow : Form {
-    private static readonly Color Lime = Color.FromArgb(193, 251, 80);
-    private static readonly Color PanelColor = Color.FromArgb(31, 37, 44);
-    private static readonly Color Muted = Color.FromArgb(176, 187, 198);
+    private static readonly Color Accent = Color.FromArgb(141, 185, 255);
+    private static readonly Color Primary = Color.FromArgb(39, 94, 204);
+    private static readonly Color PanelColor = Color.FromArgb(33, 43, 57);
+    private static readonly Color Muted = Color.FromArgb(164, 176, 193);
     private readonly string destination;
     private readonly Label title, status;
     private readonly CheckBox desktop, menu, gpu;
@@ -309,7 +310,7 @@ internal sealed class SetupWindow : Form {
     private Button ActionButton(string text, int left, bool accent) {
         var button = new Button {
             Text = text, Left = left, Top = 352, Width = 130, Height = 40,
-            BackColor = accent ? Lime : PanelColor, ForeColor = accent ? BackColor : ForeColor,
+            BackColor = accent ? Primary : PanelColor, ForeColor = this.ForeColor,
             FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 10f, FontStyle.Bold), Cursor = Cursors.Hand
         };
         button.FlatAppearance.BorderSize = 0;
@@ -326,13 +327,13 @@ internal sealed class SetupWindow : Form {
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(15, 18, 22);
+        BackColor = Color.FromArgb(14, 19, 27);
         ForeColor = Color.White;
         Font = new Font("Segoe UI", 10f);
         destination = Setup.FreeName(Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData), "Programs", Setup.Product), Setup.Version, "");
-        Caption("///   RC TRACK STUDIO     " + Setup.Version + "   /   WINDOWS x64", 19, 26, 10f, Lime,
-                FontStyle.Bold | FontStyle.Italic);
+        Caption("///   RC TRACK STUDIO     " + Setup.Version + "   /   WINDOWS x64", 19, 26, 10f, Accent,
+                FontStyle.Bold);
         title = Caption("Install RC Track Studio", 53, 43, 21f, ForeColor, FontStyle.Bold);
         bool nvidia = File.Exists(Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe")) ||
             File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
@@ -352,7 +353,7 @@ internal sealed class SetupWindow : Form {
                 : "Install the local NVIDIA GPU pack" + (localPack == Setup.Pack.Parts
                 ? " (.001 and .002)\r\nAllow 10 GB of free space during setup." : " (allow 6 GB of free space).") };
         var track = new Panel { Left = 30, Top = 321, Width = 500, Height = 4, BackColor = PanelColor };
-        fill = new Panel { Dock = DockStyle.Left, Width = 0, BackColor = Lime };
+        fill = new Panel { Dock = DockStyle.Left, Width = 0, BackColor = Accent };
         track.Controls.Add(fill);
         Controls.AddRange(new Control[] { desktop, menu, gpu, track });
         primary = ActionButton("Install", 400, true);

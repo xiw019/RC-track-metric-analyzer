@@ -27,9 +27,9 @@ type Props = {
   onFinish?: () => void;
 };
 const categories = {
-  accel: ["Accelerating", "#c1fb50"],
-  decel: ["Decelerating", "#ff6865"],
-  steady: ["Steady", "#53d9ec"],
+  accel: ["Accelerating", "#60d3a9"],
+  decel: ["Decelerating", "#f4867e"],
+  steady: ["Steady", "#7ecce6"],
   unknown: ["Unknown", "#abb4c2"],
 } as const;
 type Phase = keyof typeof categories;

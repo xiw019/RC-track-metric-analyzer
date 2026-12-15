@@ -32,12 +32,12 @@ def icon():
     # Rasterize the three racing stripes in the Studio header at Windows icon sizes.
     im = Image.new('RGBA', (512,512))
     draw = ImageDraw.Draw(im)
-    draw.rounded_rectangle((3,3,508,508), radius=96, fill='#101318', outline='#34393F', width=8)
+    draw.rounded_rectangle((3,3,508,508), radius=96, fill='#171E28', outline='#303C4C', width=8)
     for shape in [[(45,385),(156,127),(227,127),(116,385)],
                   [(159,385),(270,127),(341,127),(230,385)],
                   [(273,385),(345,215),(416,215),(344,385)],
                   [(356,189),(383,127),(454,127),(427,189)]]:
-        draw.polygon(shape, fill='#C1FB50')
+        draw.polygon(shape, fill='#8DB9FF')
     im.save(BUILD/'Studio.ico',format='ICO',sizes=[(s,s) for s in (16,20,24,32,40,48,64,128,256)])
 
 

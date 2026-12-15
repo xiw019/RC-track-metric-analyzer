@@ -519,7 +519,7 @@ export default function RacePlayer({
       clamp(offsetY - size / 2, 0, Math.max(0, r.height - size)) + "px";
     const span = (size * unit) / 3.5,
       res = glass.width;
-    ctx.fillStyle = "#0c0e11";
+    ctx.fillStyle = "#0e131b";
     ctx.fillRect(0, 0, res, res);
     const sx =
       (source instanceof HTMLVideoElement
@@ -540,7 +540,7 @@ export default function RacePlayer({
       res,
       res,
     );
-    ctx.fillStyle = carColor(1);
+    ctx.fillStyle = "#edf6ff";
     for (const offset of [res / 2 - 34, res / 2 + 8]) {
       ctx.fillRect(offset, res / 2 - 1.5, 26, 3);
       ctx.fillRect(res / 2 - 1.5, offset, 3, 26);
@@ -762,7 +762,7 @@ export default function RacePlayer({
                 <>
                   <path
                     d={d}
-                    stroke="#131a14"
+                    stroke="#111822"
                     opacity=".62"
                     strokeWidth={4.3 * unit}
                     fill="none"
@@ -849,8 +849,8 @@ export default function RacePlayer({
                   y={draft[1]}
                   width={draft[2]}
                   height={draft[3]}
-                  fill="#c1fb5028"
-                  stroke={carColor(1)}
+                  fill="var(--accent-tint)"
+                  stroke="var(--grid-mark)"
                   strokeWidth={1.5 * unit}
                 />
               )}
@@ -859,9 +859,9 @@ export default function RacePlayer({
                 <>
                   <polygon
                     points={cal.points.map((p) => p.join(",")).join(" ")}
-                    stroke={carColor(1)}
+                    stroke="var(--grid-mark)"
                     strokeWidth={unit * 2}
-                    fill="#c1fb501c"
+                    fill="var(--accent-soft)"
                   />
                   <polyline
                     points={cal.finish.map((p) => p.join(",")).join(" ")}
@@ -876,9 +876,9 @@ export default function RacePlayer({
                         cy={y}
                         r={5 * unit}
                         fill={
-                          i < cal.points.length ? carColor(1) : "var(--amber)"
+                          i < cal.points.length ? "var(--grid-mark)" : "var(--amber)"
                         }
-                        stroke="#14201d"
+                        stroke="#101822"
                         strokeWidth={1.5 * unit}
                       />
                       <text

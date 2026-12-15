@@ -6,8 +6,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 0;
-  border: 1px solid #38404b;
-  border-radius: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
   background: var(--panel);
   color: var(--text);
   font-size: 13px;
@@ -59,13 +59,13 @@
   padding: 7px;
 }
 .dm-tools {
-  background: #101318;
+  background: var(--inset);
 }
 .dm-mode {
   font-weight: 600;
 }
 .dm-tools .dm-done {
-  background: #334121;
+  background: var(--accent-tint);
   color: var(--accent);
 }
 .dm-photo {
@@ -97,7 +97,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: #0e1015;
+  background: var(--inset);
 }
 .dm-notes {
   padding: 12px 18px;
@@ -128,13 +128,13 @@
 }
 .dm-modal footer .dm-save {
   padding: 8px 15px;
-  background-color: var(--accent);
-  color: #152009;
+  background-color: var(--primary);
+  color: var(--on-primary);
   font-weight: 700;
 }
 .dm-modal footer .dm-save:enabled:hover {
-  background-color: #ceff75;
-  color: #091300;
+  background-color: var(--primary-hover);
+  color: var(--on-primary);
 }
 @media (max-width: 610px) {
   .dm-tools {
