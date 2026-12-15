@@ -356,6 +356,19 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(self.client.get(f'/api/videos/{self.id}/results').status_code,404)
 
 class MeasurementTests(unittest.TestCase):
+    def test_projection_and_retry_keep_raw_recovery_coordinates(self):
+        cal = Calibration(points=[(0,0),(100,0),(100,100),(0,100)], width=1, height=1)
+        sample = dict(frame=2, x=10, y=30, observed=True, recovery=dict(x=11, y=31))
+        raw = dict(video=dict(fps=30), cars=[dict(id=1, samples=[sample])])
+        projected = analyse(raw, cal)['cars'][0]['samples'][0]
+        retry = analyse(raw, None)['cars'][0]['samples'][0]
+        self.assertIsNone(retry['recovery']['world'])
+        delta = np.subtract(projected['recovery']['world'], projected['world'])
+        np.testing.assert_allclose(delta, [.01, .01])
+        self.assertNotIn('world', sample['recovery'])
+        self.assertNotIn('accel', sample)
+        self.assertNotIn('stats', raw['cars'][0])
+
     def test_speed_units_and_occlusion_gaps(self):
         cal=Calibration(points=[(0,0),(100,0),(100,100),(0,100)],width=1,height=1)
         result={'video':{'fps':10},'cars':[{'id':1,'samples':[dict(frame=i,x=i*10,y=30,observed=i!=2) for i in range(5)]}]}

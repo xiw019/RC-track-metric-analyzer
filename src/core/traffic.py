@@ -45,15 +45,31 @@ def _measure(point, box, colors, gains, split=False):
     return _Region(point, box, len(gains), contrast, ((b-g)*scale, (r-g)*scale), split)
 
 
-def _foreground(image, road):
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    gain = cv2.subtract(gray, road)
-    # A white car also darkens some squares on a checkered grid. Include
-    # both signs for shape, but use only brighter pixels for body paint.
-    mask = cv2.threshold(cv2.absdiff(gray, road), 32, 255, cv2.THRESH_BINARY)[1]
-    kernel = np.ones((3, 3), np.uint8)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+class _Foreground:
+    """Reuse the same three work images for the lifetime of one tracker."""
+    def __init__(self, background):
+        self.road = cv2.cvtColor(background, cv2.COLOR_BGR2GRAY)
+        self.gray = np.empty_like(self.road)
+        self.gain = np.empty_like(self.road)
+        self.mask = np.empty_like(self.road)
+        self.kernel = np.ones((3, 3), np.uint8)
+
+    def extract(self, image):
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY, dst=self.gray)
+        cv2.subtract(gray, self.road, dst=self.gain)
+        # A white car also darkens some squares on a checkered grid. Include
+        # both signs for shape, but use only brighter pixels for body paint.
+        mask = self.mask
+        cv2.absdiff(gray, self.road, dst=mask)
+        cv2.threshold(mask, 32, 255, cv2.THRESH_BINARY, dst=mask)
+        # Opening followed by closing shares two consecutive dilations.
+        cv2.erode(mask, self.kernel, dst=mask)
+        cv2.dilate(mask, self.kernel, iterations=2, dst=mask)
+        cv2.erode(mask, self.kernel, dst=mask)
+        return _regions(image, self.road, gray, self.gain, mask)
+
+
+def _regions(image, road, gray, gain, mask):
     regions = []
     for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
         x, y, w, h = box = cv2.boundingRect(contour)
@@ -65,7 +81,7 @@ def _foreground(image, road):
         if body.sum() < max(10, .1*w*h) or road[roi][body].mean() > 143:
             continue
         regions.append(_measure((x+w/2, y+h/2), box, image[roi][body], gain[roi][body]))
-    return regions, gain
+    return regions
 
 
 def _split(region, image, gain):
@@ -203,11 +219,12 @@ class TrafficTracker:
     """Associate one or more selections with a shared field of bright vehicles."""
     @classmethod
     def try_create(cls, image, boxes, background, fps, allowed=None):
-        road = cv2.cvtColor(background, cv2.COLOR_BGR2GRAY)
-        regions, gain = _foreground(image, road)
+        foreground = _Foreground(background)
+        road = foreground.road
+        regions = foreground.extract(image)
         plausible = [r for r in regions if r.contrast >= 48 and r.size <= .09*road.shape[1]
                      and r.area >= .23*r.box[2]*r.box[3] and (not allowed or allowed(r.point))]
-        if len(plausible) < 3 or np.count_nonzero(gain > 32) > .18*road.size:
+        if len(plausible) < 3 or np.count_nonzero(foreground.gain > 32) > .18*road.size:
             return None
         seeds = []
         for x, y, w, h in boxes:
@@ -223,14 +240,14 @@ class TrafficTracker:
         if not any(sum(.35*s.area <= r.area <= 2.8*s.area and
                        math.dist(s.point, r.point) < 12*s.size for r in plausible) >= 3 for s in seeds):
             return None
-        return cls(image, boxes, road, fps, seeds, gain, plausible)
+        return cls(image, boxes, foreground, fps, seeds, plausible)
 
-    def __init__(self, first, boxes, road, fps, seeds, gain, regions):
-        self.road, self.previous = road, regions
-        self.cars = [_Car(seed, road.shape, fps) for seed in seeds]
+    def __init__(self, first, boxes, foreground, fps, seeds, regions):
+        self.foreground, self.previous = foreground, regions
+        self.cars = [_Car(seed, foreground.road.shape, fps) for seed in seeds]
         self.initial_samples = [HybridTrackSample(0, (x+w/2, y+h/2), (x, y, w, h), "initialized")
                                 for x, y, w, h in boxes]
-        self.gallery = (IdentityGallery([s.embedding(first, gain) for s in seeds])
+        self.gallery = (IdentityGallery([s.embedding(first, foreground.gain) for s in seeds])
                         if len(seeds) > 1 else None)
         self.t = self.high_matches = self.low_matches = self.reidentified = 0
         self.reid_hits = set()
@@ -289,7 +306,8 @@ class TrafficTracker:
         self.reid_hits.clear()
         for car in self.cars:
             car.project(t)
-        regions, gain = _foreground(image, self.road)
+        regions = self.foreground.extract(image)
+        gain = self.foreground.gain
         regions = [r for r in self._separate(regions, image, gain) if not allowed or allowed(r.point)]
         self.previous = regions
         pairs, views = self._associate(regions, image, gain)

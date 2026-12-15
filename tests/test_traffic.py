@@ -3,7 +3,7 @@ import unittest
 import cv2
 import numpy as np
 
-from src.core.traffic import TrafficTracker
+from src.core.traffic import TrafficTracker, _Foreground
 
 
 class TrafficTests(unittest.TestCase):
@@ -26,6 +26,21 @@ class TrafficTests(unittest.TestCase):
     def tracker(self, cars, selected):
         boxes = [self.box(*cars[i][:2]) for i in selected]
         return TrafficTracker.try_create(self.frame(*cars), boxes, self.road, 60.)
+
+    def test_reused_images_match_fresh_masks_including_empty_frames(self):
+        self.road[67:75, 96:101] = 250
+        road = cv2.cvtColor(self.road, cv2.COLOR_BGR2GRAY)
+        foreground = _Foreground(self.road)
+        kernel = np.ones((3, 3), np.uint8)
+        for image in (self.frame((100, 70, self.green)), self.road, self.frame((0, 90, self.red))):
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            mask = cv2.threshold(cv2.absdiff(gray, road), 32, 255, cv2.THRESH_BINARY)[1]
+            mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+            foreground.extract(image)
+            np.testing.assert_array_equal(foreground.gain, cv2.subtract(gray, road))
+            np.testing.assert_array_equal(foreground.mask, mask)
+            np.testing.assert_array_equal(foreground.road, road)
 
     def test_require_visible_targets_and_neighbors(self):
         cars = [(100, 70, self.white), (150, 80, self.green), (190, 90, self.red)]

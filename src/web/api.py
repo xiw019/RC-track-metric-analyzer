@@ -18,7 +18,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 
@@ -36,6 +36,7 @@ from ..core.rf_recovery.search import reference_frames
 from ..core.acceleration import probe_device
 from ..core.drivable import DriveMask, drive_guard, mask_origin
 from ..core.joint_tracker import JointTracker
+from ..core.frame_reader import median_background, tracking_frames
 from ..core.traffic import TrafficTracker
 from ..core.refinement import find_cars, review_gaps
 from .preview import make_preview
@@ -146,7 +147,9 @@ def matrix_for(cal: Calibration) -> np.ndarray:
 def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = None,
             *, timing: TimingLine | None = None) -> dict:
     """Estimate speed only across contiguous measured samples; never bridge occlusion."""
-    output = json.loads(json.dumps(result))
+    # Copy the records we annotate. A failed projection can retry on the raw samples.
+    output = dict(result, cars=[dict(car, samples=[row.copy() for row in car['samples']])
+                                for car in result['cars']])
     fps = result['video']['fps']
     matrix = matrix_for(cal) if cal else None
     line = cal or timing
@@ -172,7 +175,8 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = No
             row['speed'] = None
             row['world'] = None if row.get('state') == 'lost' else project(row, row['frame'])
             if 'recovery' in row:
-                row['recovery']['world'] = project(row['recovery'], row['frame'])
+                recovery = row['recovery']
+                row['recovery'] = dict(recovery, world=project(recovery, row['frame']))
             if matrix is not None:
                 if row['observed'] and row['world'] is not None:
                     point = row['world']
@@ -602,7 +606,6 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             job.update(status='error', message=str(exc))
 
     def run_job(job, username, video_id, request):
-        cap = None
         try:
             path = video(username, video_id)
             meta = video_metadata(path)
@@ -616,7 +619,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                     job.update(status='cancelled', message='Tracking cancelled'); return
                 images.append(read_frame(path, int(idx)))
                 job['progress'] = .02 + .08*(n+1)/len(indices)
-            background = np.median(np.stack(images), axis=0).astype(np.uint8)
+            background = median_background(images)
             first = images[0]
             del images
             allowed = tracking_guard(username, video_id, path, (first_index, last))
@@ -655,27 +658,24 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 result['start_frame'] = old['start_frame']
                 result['corrected_frame'] = request.frame
             offset = .66 if request.rf_detr else .85 if request.bidirectional else 1.
-            cap = cv2.VideoCapture(str(path))
-            if not cap.set(cv2.CAP_PROP_POS_FRAMES, first_index+1):
-                raise ValueError('Cannot seek to the selected start frame.')
-            for index in range(first_index+1, last+1):
-                if job['_cancel'].is_set():
-                    job.update(status='cancelled', message='Tracking cancelled'); return
-                ok, image = cap.read()
-                if not ok:
-                    raise ValueError(f'Cannot decode frame {index}; tracking was not saved.')
-                kwargs = {'allowed': lambda p, i=index: allowed(p, i)} if allowed else {}
-                elapsed = index-request.frame
-                rows = joint.update(image, elapsed, **kwargs) if joint else [tracker.update(image, elapsed, **kwargs)]
-                for i, (car, row) in enumerate(zip(result['cars'], rows)):
-                    if motion and motion.confirmed is not None:
-                        car['samples'][-1] = sample(motion.confirmed, index-1)
-                    car['samples'].append(sample(row,index))
-                    if joint and i in joint.reid_hits:
-                        car['samples'][-1]['reidentified'] = True
-                job.update(progress=.1+(offset-.1)*elapsed/(count-1),
-                           message=f'Tracking {elapsed+1} / {count} frames · F{index}')
-            cap.release()
+            # TrafficTracker keeps measurements, so the decoder can reuse its images.
+            with tracking_frames(path, first_index+1, last, job['_cancel'],
+                                 prefetch=isinstance(joint, TrafficTracker)) as frames:
+                for index, image in frames:
+                    kwargs = {'allowed': lambda p, i=index: allowed(p, i)} if allowed else {}
+                    elapsed = index-request.frame
+                    rows = joint.update(image, elapsed, **kwargs) if joint else [tracker.update(image, elapsed, **kwargs)]
+                    for i, (car, row) in enumerate(zip(result['cars'], rows)):
+                        if motion and motion.confirmed is not None:
+                            car['samples'][-1] = sample(motion.confirmed, index-1)
+                        car['samples'].append(sample(row,index))
+                        if joint and i in joint.reid_hits:
+                            car['samples'][-1]['reidentified'] = True
+                    job.update(progress=.1+(offset-.1)*elapsed/(count-1),
+                               message=f'Tracking {elapsed+1} / {count} frames · F{index}')
+            if job['_cancel'].is_set():
+                job.update(status='cancelled', message='Tracking cancelled')
+                return
             if joint:
                 result['association'] = dict(high=joint.high_matches, low=joint.low_matches)
                 if joint.reid_stats:
@@ -683,9 +683,6 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             publish(job, username, video_id, path, result, request, offset, allowed, request.frame)
         except Exception as exc:
             job.update(status='error', message=str(exc))
-        finally:
-            if cap is not None:
-                cap.release()
 
     @app.post('/api/videos/{video_id}/track')
     def track(video_id: str, body: TrackRequest, username=Depends(user)):
@@ -787,7 +784,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
 
     @app.get('/api/videos/{video_id}/results')
     def results(video_id: str, username=Depends(user)):
-        return result_for(username, video_id)
+        return JSONResponse(result_for(username, video_id))
 
     @app.patch('/api/videos/{video_id}/cars/{car_id}')
     def rename_car(video_id: str, car_id: int, body: CarName, username=Depends(user)):
