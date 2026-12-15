@@ -17,8 +17,9 @@ const lessons = {
     body: (
       <>
         <p>
-          Keep the camera fixed. Frame the entire circuit with the tile seams
-          and finish straight in view. Avoid pans and zooms.
+          Mount a phone or camera on a tripod above track level. Film
+          horizontally and tilt down until every turn, the tile seams and the
+          finish straight fit in the frame. Keep the camera still.
         </p>
         <p>
           Import your video and pause where the cars are easy to tell apart. In{" "}
@@ -27,20 +28,21 @@ const lessons = {
         </p>
       </>
     ),
-    tip: "Use Space to play or pause and the arrow keys to step through frames. Preview range checks the clip without trimming your file. The recording menu keeps drafts until you close or reload Studio.",
+    tip: "Avoid pans and zooms. Use Space to play or pause and the arrow keys to step through frames. Preview range checks the clip without trimming your file. The recording menu keeps drafts until you close or reload Studio.",
   },
   Scale: {
     title: "Turn tiles into a track map",
     body: (
       <>
         <p>
-          Studio looks for 50 cm tiles automatically. Choose <b>Review grid</b>.
-          Check near and far corners. Each square should cover just one tile.
+          Studio detects seams between 50 cm tiles. Open <b>Review grid</b>.
+          Each blue square should cover one tile, even at the far end of
+          the track.
         </p>
         <p>
-          Drag misplaced dots onto seam crossings. Choose{" "}
-          <b>Save calibration</b> to set the scale for the overhead view,
-          distance and speed.
+          Drag any misplaced dot to where two seams meet. Choose{" "}
+          <b>Save calibration</b> to create the overhead map. Studio uses
+          the tile size to measure distance and speed.
         </p>
       </>
     ),

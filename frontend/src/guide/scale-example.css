@@ -1,0 +1,101 @@
+.tile-lesson {
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  min-width: 0;
+  color: var(--muted);
+  user-select: none;
+  font-size: 12px;
+}
+.tile-views,
+.tile-caption,
+.tile-lesson button,
+.tile-caption span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tile-views {
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.tile-views button {
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 2px;
+  flex: 1;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tile-views button:hover {
+  color: var(--text);
+  background: var(--raised);
+}
+.tile-views button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-tint);
+}
+.tile-stage {
+  position: relative;
+  width: 100%;
+  margin-inline: auto;
+}
+.tile-stage svg {
+  display: block;
+  width: 100%;
+}
+.tile-handle {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 36px;
+  height: 36px;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 50%;
+}
+.tile-handle::before {
+  content: "";
+  background: white;
+  height: 12px;
+  width: 12px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 3px var(--primary),
+    0 0 0 7px #8db9ff4d,
+    0 2px 7px #000a;
+}
+.tile-handle:active {
+  cursor: grabbing;
+}
+.tile-caption {
+  justify-content: space-between;
+  margin-top: 5px;
+  padding: 6px 12px;
+  min-height: 38px;
+  color: #c8d7ea;
+  border-top: 1px solid var(--line);
+}
+.tile-caption span svg {
+  color: var(--positive);
+}
+.tile-caption button {
+  font-weight: 600;
+  color: var(--accent);
+  padding: 3px 0 3px 4px;
+}
+.tile-caption button:hover {
+  text-decoration: underline;
+}
+@media (max-width: 810px) {
+  .tile-views svg {
+    display: none;
+  }
+}
+@media (max-width: 660px) {
+  .tile-stage {
+    max-width: 46svh;
+  }
+}

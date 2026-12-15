@@ -5,7 +5,8 @@ any time without losing your work.
 
 1   Video
 
-    Keep the camera fixed with the entire track and finish straight in view.
+    Mount a phone or camera on a tripod above track level. Record in
+    landscape with every turn, tile seam and the finish straight in view.
     Avoid pans and zooms. Import a video and pause with the cars in view.
     In Track, try a short interval of 10 s, 30 s or 1 min. Press I and O to
     set the first and last frames yourself. Choose Preview range to watch
@@ -19,6 +20,10 @@ any time without losing your work.
     this session. Closing or reloading Studio clears unfinished drafts.
 
 2   Scale
+
+    In the guide, switch between Camera, Auto grid and Overhead. Practice
+    moving the blue ring to the amber cross. This example leaves your
+    recording untouched.
 
     Studio searches for 50 cm tiles automatically. Choose Review grid.
     Check that one square covers exactly one tile. Drag a mark to

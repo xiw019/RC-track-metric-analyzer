@@ -2,6 +2,36 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { nextHint, steps } from "../src/guide/flow.ts";
+import {
+  crossing,
+  misplaced,
+  onCrossing,
+  tilePoint,
+  tileScene,
+} from "../src/guide/tileScene.ts";
+
+test("Calibration practice uses the same tile on the camera and overhead map", () => {
+  for (const flat of [false, true]) {
+    const scene = tileScene(flat);
+    assert.deepEqual(scene.target, tilePoint(4, 4, flat));
+    assert.deepEqual(scene.left, tilePoint(3, 5, flat));
+    assert.deepEqual(scene.right, tilePoint(4, 5, flat));
+    const width = (row) => tilePoint(4, row, flat)[0] - tilePoint(3, row, flat)[0];
+    if (flat) {
+      assert.equal(width(0), width(5));
+      assert.equal(width(5), scene.right[1] - scene.target[1]);
+    } else {
+      assert(width(0) < width(5));
+    }
+  }
+});
+
+test("A practice drag must land near the marked intersection", () => {
+  assert.equal(onCrossing(misplaced), false);
+  assert.equal(onCrossing(crossing), true);
+  assert.equal(onCrossing([crossing[0] + 5, crossing[1] - 6]), true);
+  assert.equal(onCrossing(tilePoint(5, 4)), false);
+});
 
 test("The shared desktop guide teaches the same steps in the same order", () => {
   const file = new URL("../../apps/guide/steps.txt", import.meta.url);

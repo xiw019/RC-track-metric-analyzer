@@ -35,7 +35,7 @@
   text-decoration: underline;
 }
 .guide.tour {
-  width: min(94vw, 810px);
+  width: min(94vw, 910px);
   max-width: calc(100vw - 22px);
   max-height: 92svh;
   background: var(--panel);
@@ -74,16 +74,21 @@
 }
 .tour-lesson {
   display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.2fr);
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   align-items: center;
   gap: 24px;
-  min-height: 235px;
+  min-height: 332px;
 }
 .tour-example {
   width: 100%;
   border-radius: 11px;
   border: 1px solid var(--line);
   background: radial-gradient(ellipse, var(--raised), var(--inset));
+}
+.tour-camera {
+  display: block;
+  height: auto;
+  object-fit: contain;
 }
 .tour-lesson small {
   text-transform: uppercase;
@@ -185,6 +190,7 @@
     margin-right: auto;
   }
   .tour-lesson {
+    min-height: 282px;
     gap: 16px;
   }
 }
@@ -204,9 +210,13 @@
   .tour-lesson {
     grid-template-columns: 1fr;
     gap: 10px;
+    min-height: 0;
   }
   .tour-example {
-    max-height: 21svh;
+    max-height: 27svh;
+  }
+  .tour-camera {
+    max-height: 28svh;
   }
   .tour h3 {
     font-size: 18px;
