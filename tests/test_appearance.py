@@ -103,8 +103,9 @@ class MergeTests(unittest.TestCase):
         for other in ((220, 220, 220), (60, 200, 60)):
             with self.subTest(other=other):
                 tracker, rows = self.run_merge(other)
-                if other == (220, 220, 220):
-                    self.assertGreater(tracker.merges, 0)
+                # After the bodies separate, the track is on its own car again.
+                self.assertTrue(all(row.observed and math.dist(row.point, a[:2]) < 4
+                                    for t, row, a, b in rows if t >= 20), rows[-1])
                 for t, row, a, b in rows:
                     if row.observed and math.dist(a[:2], b[:2]) > 24:
                         self.assertLess(math.dist(row.point, a[:2]), 8, (t, row, a, b))
@@ -157,6 +158,75 @@ class FlipTests(unittest.TestCase):
                     if t >= 30:
                         late.append(row.observed)
                 self.assertTrue(all(late), 'the car must come back after it lands')
+
+
+class FlipStressTests(unittest.TestCase):
+    """Random scenes: a car turns over and a car of the same or a near paint passes it.
+
+    experiments/multi_car_reid/flip_stress.py runs the same scenes on other
+    versions of the tracker.
+    """
+    ROAD = np.full((240, 480, 3), 45, np.uint8)
+    PAINTS = [(146, 140, 245), (130, 235, 126), (220, 220, 220), (235, 150, 90), (90, 200, 230)]
+    UNDER = (95, 95, 100)
+
+    @staticmethod
+    def draw(image, x, y, color, w=18, h=10, angle=0):
+        cv2.fillPoly(image, [cv2.boxPoints(((x, y), (w, h), angle)).astype(np.int32)], color)
+
+    def scene(self, seed):
+        rng = np.random.default_rng(seed)
+        paint = self.PAINTS[rng.integers(len(self.PAINTS))]
+        t0, duration = int(rng.integers(12, 25)), int(rng.integers(6, 21))
+        y, speed = float(rng.uniform(60, 120)), float(rng.uniform(4, 7))
+        stop = 60 + speed*t0
+        near = paint if rng.random() < .7 else tuple(int(np.clip(c + rng.integers(-25, 26), 0, 255)) for c in paint)
+        offset = float(rng.uniform(12, 35)) * (1 if rng.random() < .5 else -1)
+        speed_b, pass_t = float(rng.uniform(5, 8)), t0 + rng.integers(0, duration)
+        others = [c for c in self.PAINTS if c != paint]
+        far = [(40 + 380*rng.random(), 200 + 20*rng.random(), others[k % len(others)]) for k in range(2)]
+
+        def at(t):
+            if t < t0:
+                a = (60 + speed*t, y, paint, 18, 10, 0)
+            elif t <= t0 + duration:
+                k = t - t0
+                a = (stop, y, self.UNDER if k % 4 in (1, 2) else paint, 18 - 6*(k % 2), 10 + 4*(k % 2), 35*k)
+            else:
+                a = (stop + speed*(t - t0 - duration), y, paint, 18, 10, 0)
+            return a, (stop + speed_b*(pass_t - t), y + offset, near, 18, 10, 0)
+        return at, far, t0 + duration
+
+    def frame(self, a, b, far):
+        image = self.ROAD.copy()
+        for x, y, color in far:
+            self.draw(image, x, y, color)
+        if -20 < b[0] < image.shape[1] + 20:
+            self.draw(image, *b)
+        self.draw(image, *a)
+        return image
+
+    def test_turned_over_car_keeps_its_identity(self):
+        wrong, scenes, recovered = 0, 0, 0
+        for seed in range(60):
+            at, far, landed = self.scene(seed)
+            a, b = at(0)
+            boxes = [(a[0]-9, a[1]-5, 18, 10)] + [(x-9, y-5, 18, 10) for x, y, _ in far]
+            tracker = TrafficTracker.try_create(self.frame(a, b, far), boxes, self.ROAD, 60.)
+            if tracker is None:
+                continue
+            scenes += 1
+            late = []
+            for t in range(1, landed + 25):
+                a, b = at(t)
+                row = tracker.update(self.frame(a, b, far), t)[0]
+                wrong += row.observed and math.dist(row.point, b[:2]) < math.dist(row.point, a[:2])
+                if t >= landed + 12:
+                    late.append(row.observed and math.dist(row.point, a[:2]) < 8)
+            recovered += all(late)
+        self.assertGreaterEqual(scenes, 40)
+        self.assertLessEqual(wrong, 1)
+        self.assertEqual(recovered, scenes)
 
 
 if __name__ == '__main__':

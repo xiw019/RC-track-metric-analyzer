@@ -141,6 +141,42 @@ when it has the same paint, and stays on it. With this rule, the track has
 no wrong frames, and it continues on the correct car after it lands. On the
 720p test clip, the rule also decreases the wrong frames from 14 to 9.
 
+#### Motion continuity through a contact
+
+A stress test (`flip_stress.py`, unit test `FlipStressTests`) makes 60
+random scenes. In each scene, one car turns over in place for 6 to 20
+frames. A car of the same or a near paint passes it at 12 to 35 px. Two
+other cars drive far away. The first rule did not stop all errors. When the
+paint of the turned-over car changes, its paint no longer identifies it,
+and the passing car looks more like it. Two errors occurred:
+
+- The merge rules took the part of the contact that had the expected paint. That part was the passing car.
+- The contact ended the chain of the passing car. After the contact it started a new chain, so the first rule took it for a new body.
+
+The second rule uses motion continuity, a traditional computer-vision cue.
+Body chains of the last 0.2 s stay available, also when they ended in a
+contact. If a chain was a separate body beside the car in the frames in
+which the car was seen, a region where that chain is expected is that body.
+This applies only if the region is nearer to that position than to the
+predicted position of the car. The same check applies to a return on
+appearance.
+
+These chains are not used:
+
+- Chains of one or two frames: they have no reliable motion.
+- Chains that a selected car was on in the last 0.2 s. The assignment already keeps selected cars apart. At the hairpin a selected car slows down quickly, and a straight prediction of its old chain moved the white car to the blue car's position. With these chains included, 575 frames were wrong on the 720p clip.
+
+| Version | Scenes | Wrong frames | Scenes with a wrong frame | Track on the correct car after landing |
+| --- | ---: | ---: | ---: | ---: |
+| 0.3.5 | 45 | 603 | 28 | 21 |
+| This branch before the flip rules | 45 | 588 | 28 | 19 |
+| With the first rule | 45 | 198 | 11 | 36 |
+| With both rules | 45 | 1 | 1 | 45 |
+
+On the test clip, the second rule does not change the results by more than
+one frame. 720p: precision .9979, recall .996, 9 wrong frames. 1080p:
+precision .997, recall .997, 13 wrong frames.
+
 ### One chain layer per frame
 
 The tracker links the bodies of each frame into short, unambiguous chains
@@ -245,7 +281,7 @@ The 13 to 14 wrong frames are in three groups:
 ## Limits
 
 - One clip only. The 1080p clip is an upscale of the 720p clip, and the 60 FPS clip is interpolated from it. A real 1080p 60 FPS recording is necessary to measure the real target case.
-- The clip has no car that turns over. The only result for that case is the synthetic test `FlipTests`.
+- The clip has no car that turns over. The results for that case come from synthetic scenes only (`FlipTests`, `FlipStressTests`). Real cars that turn over also slide, bounce and leave the track, which the synthetic scenes do not show.
 - The appearance model needs at least 8 tracklets and 20 same-frame pairs. A recording with one or two cars does not give enough constraints, and the tracker then uses motion and the color anchor only.
 
 ## How to repeat the measurement
