@@ -131,7 +131,7 @@ test("Marks in progress stay in the right editor until saved", () => {
 test("Camera timing, manual selection and running jobs do not require another scan", () => {
   assert.equal(hint({ lineSaved: true, finishPoints: 2 }).step, "Cars");
   assert.doesNotMatch(hint({ ...timed, detector: false }).text, /Find cars/);
-  assert.match(hint({ ...timed, cars: 2 }).text, /duration/);
+  assert.match(hint({ ...timed, cars: 2 }).text, /how much of the video/);
   assert.equal(hint({ mode: "review", tracking: true }).action, undefined);
 });
 

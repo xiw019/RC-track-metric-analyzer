@@ -21,9 +21,8 @@ const lessons = {
           finish straight fit in the frame. Keep the camera still.
         </p>
         <p>
-          Import your video and pause where the cars are easy to tell apart. In{" "}
-          <b>Analysis range</b>, try <b>30 s</b> or press <kbd>I</kbd> and{" "}
-          <kbd>O</kbd> to set the start and end.
+          Choose <b>Choose a race video</b> or drop a file on Studio. Studio
+          starts looking for the track straight away.
         </p>
       </>
     ),
@@ -34,27 +33,27 @@ const lessons = {
     body: (
       <>
         <p>
-          Studio detects seams between 50 cm tiles. Open <b>Review grid</b>.
-          Each blue square should cover one tile, even at the far end of
-          the track.
+          Studio finds the seams between 50 cm tiles by itself and shows your
+          track from above. Check that the grid sits on the tiles, even at the
+          far end of the track, then choose <b>Looks right, choose cars</b>.
         </p>
         <p>
-          Drag any misplaced dot to where two seams meet. Choose{" "}
-          <b>Save calibration</b> to create the overhead map. Studio uses
-          the tile size to measure distance and speed.
+          If something looks off, choose <b>Adjust the grid</b> and drag a
+          misplaced dot to where two seams meet. Studio uses the tile size to
+          measure distance and speed.
         </p>
       </>
     ),
-    tip: "No grid? Choose Mark corners. Mark the top left, top right, bottom right and bottom left of a rectangle. Enter the tile counts across and down. Choose Find seams from corners for extra points or save the four corners. On other surfaces, choose Custom size and enter measurements in meters.",
+    tip: "No tiles found? Studio asks for help. Mark four tile corners. Mark the top left, top right, bottom right and bottom left of a rectangle. Enter the tile counts across and down. Choose Find seams from corners for extra points or save the four corners. On other surfaces, choose Custom size and enter measurements in meters.",
   },
   Finish: {
     title: "Draw across one lane",
     body: (
       <>
         <p>
-          Choose <b>Set finish line</b>. On the overhead map, drag from one edge
-          of the lane to the other. Pick a straight each car passes once per
-          lap.
+          While the cars are being followed, choose <b>Place the line</b>. On
+          the overhead map, drag from one edge of the lane to the other. Pick
+          a straight each car passes once per lap.
         </p>
         <p>
           Adjust A and B, then choose <b>Save finish line</b>. A lap needs two
@@ -62,39 +61,40 @@ const lessons = {
         </p>
       </>
     ),
-    tip: "Keep the line clear of neighboring lanes. You can time laps on a fixed camera image without a scale. In Replay, choose Finish line on the map to update every car’s times from the saved paths.",
+    tip: "Keep the line clear of neighboring lanes. You can time laps on a fixed camera image without a scale. In Replay, choose Track, then Move the finish line, to update every car’s times from the saved paths.",
   },
   Cars: {
-    title: "Select the cars to track",
+    title: "Choose the cars to follow",
     body: (
       <>
         <p>
-          In <b>Track</b>, choose <b>Find cars</b> and click a thumbnail for
-          each car. Try two different colors first. If a car is missing, draw a
-          box around it. Use <b>Add car</b> for another box.
+          In <b>Cars</b>, Studio looks for the cars by itself. Choose{" "}
+          <b>Follow this car</b> for yours and any rivals, and type a name on
+          each card. If a car is missing, draw a box around it in the video.
         </p>
         <p>
-          Use <b>Rename car</b> to label each one. Check the count and duration
-          on the <b>Track</b> button, then press it to start.
+          Under <b>How much of the video?</b> keep the whole video or pick a
+          part, then choose <b>Follow</b> to start.
         </p>
       </>
     ),
-    tip: "Select up to six cars. With several cars and more than five seconds of video, try Learn car appearance in Tracking settings. Track limits can exclude people and obstacles. Export results before replacing a saved run.",
+    tip: "Select up to six cars. With several cars that look alike, keep Tell similar cars apart on in Settings. Track limits can exclude people and obstacles. Export results before replacing a saved run.",
   },
   Replay: {
-    title: "Compare laps and driving lines",
+    title: "Find where your lap time goes",
     body: (
       <>
         <p>
-          In <b>Replay</b>, select a car and click a time or <b>Best</b> in{" "}
-          <b>Car records</b>. Click the path or speed chart to inspect the same
-          moment in the video.
+          The top of <b>Replay</b> shows the best lap, its three sectors and
+          the lap it is compared with. On the map, blue is where you gain time
+          and amber is where you lose it. White diamonds mark where the car
+          started braking.
         </p>
         <p>
-          Under <b>Overhead</b>, choose <b>Speed</b> to see where the car is
-          fastest or <b>Trend</b> to see where it speeds up and slows down.
-          Switch between <b>km/h</b> and <b>mph</b> in <b>Overlays</b>.
-          Choose <b>Full session</b> to leave a lap.
+          Below the video, <b>Laps</b> ranks every car. Pick a bar to replay a
+          lap. <b>Compare</b>, <b>Braking</b> and <b>Consistency</b> show
+          where the time goes. <b>More data</b> holds car close-ups and
+          tracking quality.
         </p>
       </>
     ),

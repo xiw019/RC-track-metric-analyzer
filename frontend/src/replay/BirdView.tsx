@@ -20,6 +20,7 @@ import {
 import { useReplayDisplay } from "./ReplayDisplay";
 import { PathLegend, paintLegend } from "./PathLegend";
 import "./bird-view.css";
+import { GAIN, LOSS } from "./chrono";
 
 const sessionPaths = bySamples(buildPaths);
 export const overheadPath = (car: ResultCar) => sessionPaths(car.samples).outline;
@@ -33,7 +34,42 @@ type Props = {
   fps: number;
   seek: (n: number) => void;
   onFinish?: () => void;
+  /** Gain or loss against another lap, and where the car started braking. */
+  marks?: Marks;
 };
+export type Marks = { line: Point[]; colors: string[]; dots: Point[] };
+function paintMarks(ctx: CanvasRenderingContext2D, marks: Marks, unit: number) {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(5,9,14,.85)";
+  ctx.lineWidth = 7 * unit;
+  ctx.beginPath();
+  marks.line.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+  ctx.stroke();
+  ctx.lineWidth = 4 * unit;
+  for (let i = 1; i < marks.line.length; i++) {
+    ctx.strokeStyle = marks.colors[i];
+    ctx.beginPath();
+    ctx.moveTo(...marks.line[i - 1]);
+    ctx.lineTo(...marks.line[i]);
+    ctx.stroke();
+  }
+  const r = 6 * unit;
+  for (const [x, y] of marks.dots) {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r, y);
+    ctx.closePath();
+    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = "#0e131b";
+    ctx.lineWidth = 2 * unit;
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 type Located = Sample & { bev: Point };
 const located = (s?: Sample): s is Located =>
   !!(s?.observed && s.bev && s.bev.every(Number.isFinite));
@@ -259,7 +295,7 @@ function savePng(
   }, "image/png");
 }
 
-export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFinish }: Props) {
+export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFinish, marks }: Props) {
   const root = useRef<HTMLElement>(null),
     image = useRef<HTMLImageElement>(null),
     overlay = useRef<HTMLCanvasElement>(null);
@@ -346,8 +382,10 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
     if (!ctx) return;
     ctx.clearRect(0, 0, view.width, view.height);
     if (grid) drawGrid(ctx, view, view.width / width);
-    paint(ctx, view, show ? visible : null, max, mode, view.width / Math.max(480, width));
-  }, [visible, view, width, grid, show, max, mode]);
+    const unit = view.width / Math.max(480, width);
+    paint(ctx, view, show && !marks ? visible : null, max, mode, unit);
+    if (show && marks) paintMarks(ctx, marks, unit);
+  }, [visible, view, width, grid, show, max, mode, marks]);
   useEffect(() => {
     setCursor(undefined);
     setExportError(false);
@@ -531,7 +569,15 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
         )}
       </div>
       <div className="bv-footer">
-        <PathLegend max={max} fraction={fraction} threshold={view.threshold} />
+        {marks ? (
+          <div className="gain-legend" aria-label="Path colours">
+            <span><i style={{ background: GAIN }} />Gaining</span>
+            <span><i style={{ background: LOSS }} />Losing</span>
+            <span><i className="diamond" />Brake point</span>
+          </div>
+        ) : (
+          <PathLegend max={max} fraction={fraction} threshold={view.threshold} />
+        )}
         <div className="bv-options">
           <button
             type="button"

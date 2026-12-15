@@ -28,6 +28,7 @@ from ..core.hybrid_tracker import HybridSingleObjectTracker
 from ..core.motion_lock import MotionLock
 from ..core.homography import HomographyTransform, RectangleSpec
 from ..core.lap_detector import LapDetector
+from ..core.chrono import analyse_race
 from ..core.bird import FloorProjection, TrackPlane, acceleration, file_key, read_optional
 from ..core.tile_fit import fit_tiles, inspect_tiles
 from ..core.seam_detection import detect_seams
@@ -223,6 +224,7 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = No
                             average_speed=float(np.mean(speeds)) if speeds else None,
                             measured_distance=distance if cal else None,
                             observed_fraction=sum(s['observed'] for s in car['samples']) / max(1, len(car['samples'])))
+    output['chrono'] = analyse_race(output['cars'], fps)
     output['calibration'] = cal.model_dump() if cal else None
     return output
 

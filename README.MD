@@ -2,9 +2,9 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.3.7 runs on Macs with Apple silicon running macOS 14 or later. Version 0.3.6 runs on Windows 10 and 11 for x64 PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.4.0 runs on Macs with Apple silicon running macOS 14 or later. Version 0.3.6 runs on Windows 10 and 11 for x64 PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
-[Download for Windows x64](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/RC-Track-Studio-0.3.6-Windows-x64-Setup.exe) · [Download for Mac with Apple silicon](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.7-macos/RC-Track-Studio-0.3.7-macOS-arm64.dmg)
+[Download for Windows x64](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/RC-Track-Studio-0.3.6-Windows-x64-Setup.exe) · [Download for Mac with Apple silicon](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.0-macos/RC-Track-Studio-0.4.0-macOS-arm64.dmg)
 
 Support for **Linux** is on the roadmap.
 
@@ -12,13 +12,32 @@ Support for **Linux** is on the roadmap.
 
 *On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
-## What's new in 0.3.7
+## What's new in 0.4.0
+
+**Three steps: Track, Cars, Replay.** Add a video and Studio starts looking for the 50 cm tiles straight away. When it finds them, it maps the track and shows it from above beside your video, with the matched grid drawn on the camera image. Choose **Looks right, choose cars** to go on, **Scan again** to look once more or **Adjust the grid** to fine-tune it. If it cannot find the tiles, it asks you to mark four tile corners, or to skip and time laps without speed.
+
+**Choose cars from cards.** On the Cars step, Studio looks for the cars by itself. Choose **Follow this car** on each card you want and type a name on it. Draw a box around any car it missed. Pick the whole video or a part, then choose **Follow**.
+
+**Set the finish line while you wait.** While Studio follows the cars, choose **Place the line** and drag across one lane on the overhead map. Lap times are ready when tracking finishes.
+
+**A timing desk in Replay.** The top row shows the best lap, its three sectors and the gap to the lap you compare with. On the map, blue marks where the lap gains time and amber where it loses it. White diamonds mark braking points. Below the video:
+
+- **Laps** ranks every car by best lap, gap, average of clean laps, best five average, best three laps in a row, consistency, top speed and maximum G. A top speed or maximum G must hold for 0.1 s, so a single bad frame cannot set a record. Pick a bar to replay a lap.
+- **Compare** plots speed and the time gap along the lap, corner by corner.
+- **Braking** shows where each car starts slowing for each corner and how repeatable that point is.
+- **Consistency** shows every lap time per car and the ideal lap built from the car's best sectors.
+
+Laps more than 7% slower than the car's median lap count as mistakes and stay out of the average and the consistency score. **More data** keeps the car cameras, telemetry, tracking coverage and frame data.
+
+**Settings.** One page groups the track settings for this video, car tracking options and experimental features. Interlocking foam mats and technical details such as grid error and frame numbers are off by default.
+
+Version 0.4.0 is available for macOS. Windows users can stay on 0.3.6 until the Windows build is updated.
+
+### New in 0.3.7
 
 **Quick guide.** Open the book icon in the toolbar or choose **See how to time your first lap** on the welcome screen. Browse five illustrated steps offline, from a fixed camera recording to a timed lap. Choose **Import and follow along** for a new video or **Guide me on my video** for an open recording. The strip above the video suggests the next step.
 
 **New look.** Studio and the in-app guides use a graphite and blue theme.
-
-Version 0.3.7 is available for macOS. Windows users can stay on 0.3.6, which has the same tracking and calibration features.
 
 ### New in 0.3.6
 
@@ -90,7 +109,7 @@ Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a se
 
 ## Install on macOS
 
-Use a Mac with Apple silicon and macOS 14 or later. Download [RC-Track-Studio-0.3.7-macOS-arm64.dmg](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.7-macos/RC-Track-Studio-0.3.7-macOS-arm64.dmg) from the [Mac release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.7-macos), open it and drag **RC Track Studio** to Applications. You can also build the app yourself (see [Building the Mac app](#building-the-mac-app)).
+Use a Mac with Apple silicon and macOS 14 or later. Download [RC-Track-Studio-0.4.0-macOS-arm64.dmg](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.0-macos/RC-Track-Studio-0.4.0-macOS-arm64.dmg) from the [Mac release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.0-macos), open it and drag **RC Track Studio** to Applications. You can also build the app yourself (see [Building the Mac app](#building-the-mac-app)).
 
 The Mac app is a native window around the same local engine and interface as the Windows app. All processing stays on your Mac. OpenCV tracking, calibration and telemetry work the same as on Windows.
 
@@ -104,16 +123,18 @@ The app is signed ad hoc and not notarized by Apple. The first time you open a d
 
 **Quick guide.** Open the book icon in the toolbar or choose **See how to time your first lap** on the welcome screen. All five illustrated steps are on one page and work offline. Choose **Import and follow along** for a new video or **Guide me on my video** for an open recording. The strip above the video suggests the next step. Click its step number for the illustration, or close the strip to continue on your own.
 
-1. **Import video.** Drop in an MP4, MOV, AVI, MKV or WebM file up to 512 MB. A fixed camera with a clear view of the finish line works best.
-2. **Set scale and lap timing.** On a track with 50 cm tiles, choose **Review grid** and check the proposed scale before saving. For other surfaces, mark a rectangle and enter its measured size. Choose **Set finish line** and mark a single lane. With a fixed camera, you can time laps even without a scale.
-3. **Set track limits if needed.** After calibration, outline the drivable area to exclude obstacles and movement outside the course. Save the boundary before tracking.
-4. **Choose cars.** Pause where the cars are clearly separated. Select **Find cars** and click a thumbnail or dashed box for each of up to six cars. Click a selected thumbnail to focus that car. To draw another box by hand, choose **Add car** first. Use **Rename car** to give each driver a name. Check the car count and duration on the tracking button before starting.
-5. **Replay.** Select a camera card to follow that car. In **Car records**, choose a lap or a personal best to play that interval. Select **Full session** to return to the analyzed portion of the recording. The camera, overhead view and charts share one playhead.
-6. **Customize and export.** In **Overlays**, toggle the car trail, tracking boxes, frame number, mini map, speed, acceleration, G meter, lap clock and fastest lap. Save the overhead map as PNG or export frame data as CSV or JSON.
+1. **Add a video.** Choose **Choose a race video** or drop an MP4, MOV, AVI, MKV or WebM file up to 512 MB. A fixed camera with a clear view of the whole track works best.
+2. **Track.** Studio finds the 50 cm tiles and maps the track. Check that the grid sits on the tiles, then choose **Looks right, choose cars**. If Studio asks for help, mark four tile corners and enter the tile counts, or choose **Enter a size** on other surfaces. With a fixed camera, you can time laps even without a scale.
+3. **Cars.** Choose **Follow this car** on each car Studio found, up to six, and type a name on each card. Draw a box around a missed car. Under **How much of the video?** keep the whole video or choose a part, then choose **Follow**.
+4. **Finish line.** While the cars are being followed, choose **Place the line** and drag across one lane on the overhead map. You can also do this later in Replay under **Track → Move the finish line**. Laps update for every car without tracking again.
+5. **Replay.** Pick a lap in the top row or under **Laps** to play it. The camera, overhead view and charts share one playhead. Use **Compare**, **Braking** and **Consistency** to find where the time goes.
+6. **Customize and export.** In **Overlays**, toggle the car trail, tracking boxes, frame number, mini map, speed, acceleration, G meter, lap clock and fastest lap. Save the overhead map as PNG or choose **Export** for frame data as CSV or JSON.
+
+To ignore people and obstacles beside the track, open **Settings** and choose **Draw** beside **Track limits**, then follow the cars again.
 
 ![Find cars with a suggested Mini-Z, Auto using an RTX 5090 and bidirectional tracking enabled](docs/studio-tracking.png)
 
-*The 99% score applies to this detection in the paused frame. Open **Tracking settings** to choose the processor or change how Studio handles gaps.*
+*The 99% score applies to this detection in the paused frame. Open **Settings** to choose the processor or change how Studio handles gaps.*
 
 ### Organize recordings
 

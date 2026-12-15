@@ -1,4 +1,5 @@
-Open Quick guide in the toolbar to see all five steps on one page. Scroll
+Studio works in three steps: Track, Cars and Replay. Open Guide in the
+toolbar to see all five lessons on one page. Scroll
 down or select a step number to jump to it. Choose Import and follow along
 for a new video or Guide me on my video for an open recording. You can close
 the guide at any time without losing your work.
@@ -7,10 +8,8 @@ the guide at any time without losing your work.
 
     Mount a phone or camera on a tripod above track level. Record in
     landscape with every turn, tile seam and the finish straight in view.
-    Avoid pans and zooms. Import a video and pause with the cars in view.
-    In Track, try a short interval of 10 s, 30 s or 1 min. Press I and O to
-    set the first and last frames yourself. Choose Preview range to watch
-    your selection. Full video resets the range.
+    Avoid pans and zooms. Choose a race video or drop it on Studio. Studio
+    starts looking for the track straight away.
 
     Open the recording menu and choose the folder icon beside a video.
     Enter a new folder name or select an existing one. Choose Save folder.
@@ -25,29 +24,27 @@ the guide at any time without losing your work.
     moving the blue ring to the amber cross. This example leaves your
     recording untouched.
 
-    Studio searches for 50 cm tiles automatically. Choose Review grid.
-    Check that one square covers exactly one tile. Drag a mark to
-    a seam crossing and release it to update the fit. Zoom in for precision.
-    Press Esc during a drag to cancel it or choose Undo move afterward.
-    Choose Save calibration to apply the fit or Discard to mark the
-    corners yourself. You can adjust a saved custom grid later in
-    Inspect calibration.
+    In Track, Studio finds the 50 cm tiles by itself, maps the track and
+    shows it from above beside your video. Check that the grid sits on the
+    tiles, then choose Looks right, choose cars. Scan again looks for the
+    tiles once more. Adjust the grid lets you drag a mark to a seam
+    crossing. Zoom in for precision. Press Esc during a drag to cancel it.
 
-    If Studio cannot find a reliable grid, try another frame or follow
-    the prompts to mark a rectangle clockwise from the upper left. Enter
-    the tile counts across and down. Choose Find seams from corners to
-    check more intersections, or save just the four corners. For other
-    surfaces, choose Custom size and enter measurements in meters.
+    If Studio cannot find the tiles, it asks for help. Mark four tile
+    corners clockwise from the upper left and enter the tile counts across
+    and down, then choose Map my track. For other surfaces, choose Enter a
+    size and enter measurements in meters. Skip, laps only times laps
+    without speed.
 
-    After saving calibration, use Track limits to outline the racing surface.
-    Close the shape, draw exclusions for obstacles and save. Start a new
-    tracking run to apply the limits. Recalibration can reset the boundary.
+    To ignore people and obstacles, open Settings and choose Draw beside
+    Track limits. Close the shape, draw exclusions and save. Follow the
+    cars again to apply the limits.
 
 3   Finish
 
-    After calibration, choose Set finish line in Track or Finish line on
-    the overhead map in Replay. Click both edges of a single lane or drag
-    across it. Use the selected car's path as a guide. Zoom in and drag A
+    While Studio follows the cars, choose Place the line. In Replay, choose
+    Track and then Move the finish line. Click both edges of a single lane
+    or drag across it. Use the selected car's path as a guide. Zoom in and drag A
     or B to adjust the line. Save finish line updates laps for every car
     using the existing tracks. Choose Camera view to use the original
     video. A fixed camera can time laps without a scale.
@@ -59,14 +56,14 @@ the guide at any time without losing your work.
 
 4   Cars
 
-    Choose Find cars on the first frame. Click a thumbnail or dashed box
-    for each car. A repeat click selects the existing car. You can also
-    draw a box by hand. Use Add car to draw another, up to six vehicles.
-    Choose Rename car to label each one. In Replay, edit a saved name
-    without running the analysis again.
+    In Cars, Studio looks for the cars by itself. Choose Follow this car on
+    each card you want, up to six, and type a name. If a car is missing,
+    draw a box around it in the video. Under How much of the video?, keep
+    the whole video or choose a part. In Replay, edit a saved name without
+    running the analysis again.
 
-    For Learn car appearance, select at least two cars and a range longer
-    than five seconds. Open Tracking settings to turn the option on or off.
+    For Tell similar cars apart, select at least two cars and more than
+    five seconds of video. Open Settings to turn the option on or off.
     Studio learns from this recording and checks whether it can tell the
     cars apart. If the check fails, standard tracking continues. In Replay,
     look for Appearance model under Tracking coverage. Review individual
@@ -80,12 +77,18 @@ the guide at any time without losing your work.
     Run tracking again to apply these changes to an older recording.
 
 @DEVICE@
-    Check the car count and duration on the Track button.
-    Press it to start the analysis. Replay opens when the run finishes.
+    Choose Follow to start. Replay opens when the run finishes.
 
 5   Replay
 
-    Select a time or Best in Car records to replay a lap. Choose
+    The top of Replay shows the best lap, its three sectors and the lap it
+    is compared with. Pick other laps in either menu. On the map, blue
+    gains time, amber loses it and white diamonds mark braking points.
+    Below the video, Laps ranks every car by best lap, average, best five,
+    best three in a row, consistency, top speed and maximum G. Top speed
+    and maximum G must hold for 0.1 s. Pick a bar to replay that lap.
+    Compare, Braking and Consistency show where the time goes. More data
+    holds the car cameras, tracking coverage and frame data. Choose
     Full session to leave the lap. Change the telemetry channel below the
     video. On the camera, open Overlays to choose instruments and graphics.
     The G meter reflects motion in the plane of the track, excluding gravity.

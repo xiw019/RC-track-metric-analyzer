@@ -1,6 +1,6 @@
-    Open Tracking settings to choose a device. With the CUDA pack installed,
-    Auto tests your NVIDIA GPU before using it for gap detection. Select CPU
-    to use the included ONNX model. The first GPU check and model load can
-    take 30 seconds or more. Bidirectional tracking checks missing frames using
-    video from both sides. Unconfirmed matches stay out of telemetry.
-
+    Open Settings and choose Processing. With the CUDA pack installed,
+    Automatic tests your NVIDIA GPU before using it to find cars after a
+    gap. Choose Processor only to use the included ONNX model. The first
+    GPU check and model load can take 30 seconds or more. Double-check gaps
+    checks missing frames using video from both sides. Unconfirmed matches
+    stay out of telemetry.

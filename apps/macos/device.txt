@@ -1,9 +1,9 @@
-    Open Tracking settings to choose a device. On a Mac with Apple
-    silicon, Auto compares RF-DETR on the Mac's GPU with the CPU and uses
+    Open Settings and choose Processing. On a Mac with Apple silicon,
+    Automatic compares RF-DETR on the Mac's GPU with the CPU and uses
     the GPU only when the results match and it is faster. The first check
     compiles the model and takes about 30 seconds. Later launches take a
     few seconds. The compiled model, about 500 MB, is kept in
-    ~/Library/Caches/RC Track Studio and can be deleted. Select CPU to
-    skip the GPU. Bidirectional tracking checks missing frames using video
-    from both sides. Unconfirmed matches stay out of telemetry.
+    ~/Library/Caches/RC Track Studio and can be deleted. Choose Processor
+    only to skip the GPU. Double-check gaps checks missing frames using
+    video from both sides. Unconfirmed matches stay out of telemetry.
 

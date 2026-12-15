@@ -118,7 +118,38 @@ export type ResultCar = Car & {
     observed_fraction: number;
   };
 };
+export type LapStats = {
+  best: number;
+  average: number | null;
+  best5: number | null;
+  best3_run: number | null;
+  consistency: number | null;
+  clean: boolean[];
+  laps: number;
+};
+export type LapTrace = {
+  sectors: number[];
+  time: number[];
+  speed: number[];
+  brakes: { before: number; min_speed: number; world: Point }[];
+};
+export type CarChrono = {
+  stats: LapStats | null;
+  top_speed: number | null;
+  max_g: number | null;
+  laps: Record<string, LapTrace>;
+  ideal?: { time: number; sectors: { time: number; lap: number }[] };
+};
+export type Chrono = {
+  cars: Record<string, CarChrono>;
+  length?: number;
+  sectors?: number[];
+  distance?: number[];
+  path?: Point[];
+  corners?: { name: string; distance: number; start: number; world: Point }[];
+};
 export type Result = {
+  chrono?: Chrono;
   timing?: Pick<Cal, "finish" | "finish_reference"> | null;
   bird?: BirdProjection;
   bird_error?: string;

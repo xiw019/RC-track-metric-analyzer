@@ -803,7 +803,7 @@ export default function RacePlayer({
                 })}
               {mode === "select" && !playing && suggestions?.map((box, i) =>
                 box && <Box key={i} unit={unit} width={v.width} box={box} dashed
-                  color="var(--cyan)" name={"RF " + (i + 1)} />)}
+                  color="var(--cyan)" name={"Found " + (i + 1)} />)}
               {mode === "select" &&
                 frame === start &&
                 cars.map((car) => (

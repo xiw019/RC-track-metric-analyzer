@@ -2,40 +2,29 @@ import { ReplayDisplay } from "./replay/ReplayDisplay";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Activity,
   Upload,
-  Download,
-  Focus,
   Ruler,
   Flag,
-  Plus,
-  Pencil,
   Trash2,
   LogOut,
   RotateCcw,
   Pentagon,
-  ScanSearch,
   Zap,
   Check,
   LoaderCircle,
   X,
   BookOpen,
-  FolderOpen,
   Monitor,
-  FileSpreadsheet,
-  Braces,
   Undo2,
-  Crosshair,
   Play,
   CheckCircle2,
   ChevronRight,
   AlertCircle,
-  BoxSelect,
   Map as TrackMap,
   ArrowRight,
+  Settings as Gear,
 } from "lucide-react";
 import { api } from "./api";
-import Popup from "./Popup";
 import Recordings from "./library/Recordings";
 import { captureDraft, restoreDraft, savedBoxes, type Draft } from "./library/drafts";
 import type {
@@ -51,12 +40,11 @@ import type {
 import { carColor } from "./replay/paths";
 import RacePlayer, { type Mode } from "./replay/RacePlayer";
 import { stamp } from "./analysis/AnalysisRange";
-import SuggestionPicker from "./analysis/SuggestionPicker";
 import { sameCenter, selectionTarget, type Suggestion } from "./analysis/selection";
 import RaceCharts from "./replay/RaceCharts";
 import BirdView from "./replay/BirdView";
 import LensPanel from "./calibration/LensPanel";
-import EnginePanel, { type DeviceInfo } from "./analysis/EnginePanel";
+import type { DeviceInfo } from "./analysis/EnginePanel";
 import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
 import DriveMask from "./calibration/DriveMask";
 import OverheadFinish from "./calibration/OverheadFinish";
@@ -73,6 +61,15 @@ import CarRecords from "./replay/CarRecords";
 import type { Lap } from "./types";
 import "./pit.css";
 import { QuickGuide, SessionGuide, useGuide } from "./guide/QuickGuide";
+import Settings, { type TrackSettings } from "./flow/Settings";
+import { usePreferences } from "./flow/preferences";
+import { CarPicker, FinishWhileTracking, FlowHead, Milestones, TrackFromAbove } from "./flow/Flow";
+import TimingDesk from "./replay/TimingDesk";
+import RaceTabs from "./replay/RaceTabs";
+import { bestLap, defaultComparison, floorToOverhead, gainColors, trace, type LapRef } from "./replay/chrono";
+import type { Marks } from "./replay/BirdView";
+
+const welcomeArt = new URL("./guide/images/camera.webp", import.meta.url).href;
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
 type SearchResult = { candidates: Suggestion[]; device: "cpu" | "cuda"; fallback: boolean };
@@ -159,6 +156,9 @@ function App() {
     [loading, setLoading] = useState(false),
     [locked, setLock] = useState(false);
   const guide = useGuide();
+  const prefs = usePreferences();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [appOptions, setAppOptions] = useState(enginePreferences);
   const [transfer, progress] = useState<number | null>(null),
     [drag, setDrag] = useState(false);
   const [device, setDevice] = useState<DeviceInfo | null>(null);
@@ -324,13 +324,13 @@ function App() {
             )}
           />
           <div className="push" />
-          <span className="local-status" title={device ? [device.gpu_name,device.reason].filter(Boolean).join(" · ") : probeError || "Checking GPU support…"}>
+          {prefs.technical && <span className="local-status" title={device ? [device.gpu_name,device.reason].filter(Boolean).join(" · ") : probeError || "Checking GPU support…"}>
             {device?.recommended === "cuda" ? <><Zap size={14}/> GPU recommended</> : probeError ? "CPU mode" : device ? "CPU ready" : "Checking GPU…"}
-          </span>
-          <span className="local-status">
+          </span>}
+          {(prefs.technical || !user.desktop) && <span className="local-status">
             <i />
             {user.desktop ? "On device" : user.username}
-          </span>
+          </span>}
           <button
             className="tour-link"
             title="Quick guide"
@@ -338,7 +338,15 @@ function App() {
             aria-haspopup="dialog"
             onClick={guide.show}
           >
-            <BookOpen size={18} /><span>Quick guide</span>
+            <BookOpen size={18} /><span>Guide</span>
+          </button>
+          <button
+            className="tour-link"
+            aria-haspopup="dialog"
+            disabled={disabled && !session}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Gear size={18} /><span>Settings</span>
           </button>
           <input
             hidden
@@ -403,33 +411,47 @@ function App() {
             probeError={probeError}
             onLock={setLock}
             external={loading}
+            settingsOpen={settingsOpen}
+            closeSettings={() => setSettingsOpen(false)}
           />
         ) : (
           !loading && (
-            <section className="landing" onClick={choose}>
-              <div className="drop-emblem">
-                <FolderOpen size={30} />
-              </div>
-              <h1>Import a track video</h1>
-              <p>Use a fixed camera with the whole circuit in view. Drop your video here to begin.</p>
-              <button
-                className="cta"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  choose();
-                }}
-              >
-                <Upload size={18} />
-                Choose video
-              </button>
-              <small>MP4 · MOV · AVI · MKV · WebM · 512 MB max</small>
-              <button className="tour-start" aria-haspopup="dialog" onClick={e => {
-                e.stopPropagation();
-                guide.show();
-              }}>
-                <BookOpen size={17} /> See how to time your first lap <ChevronRight size={15} />
-              </button>
-            </section>
+            <>
+              <section className="welcome">
+                <div>
+                  <h1>See where your lap time goes</h1>
+                  <p>
+                    Add a video of your race. Studio finds the track and the cars, then shows your laps,
+                    speed and racing line.
+                  </p>
+                  <button className="cta" onClick={choose}>
+                    <Upload size={18} />
+                    Choose a race video
+                  </button>
+                  <small>Or drop a file anywhere. Your video stays on this computer.</small>
+                  <button className="tour-start" aria-haspopup="dialog" onClick={guide.show}>
+                    <BookOpen size={17} /> See how to time your first lap <ChevronRight size={15} />
+                  </button>
+                </div>
+                <div className="welcome-art">
+                  <img src={welcomeArt} alt="A camera view of a Mini-Z track with cars racing" />
+                </div>
+              </section>
+              <section className="welcome-tips" aria-label="Tips for filming">
+                <div>
+                  <b>Fix the camera in place</b>
+                  <span>Use a tripod or a shelf. No panning or zooming.</span>
+                </div>
+                <div>
+                  <b>Show the whole track</b>
+                  <span>A high corner of the room works well.</span>
+                </div>
+                <div>
+                  <b>Keep the floor tiles visible</b>
+                  <span>Studio uses 50 cm Mini-Z tiles to measure speed.</span>
+                </div>
+              </section>
+            </>
           )
         )}
       </main>
@@ -440,6 +462,19 @@ function App() {
         </div>
       )}
       {!session && guide.open && <QuickGuide guide={guide} initial="Video" choose={choose} />}
+      {!session && settingsOpen && (
+        <Settings
+          close={() => setSettingsOpen(false)}
+          info={device}
+          error={probeError}
+          options={appOptions}
+          onOptions={(next) => {
+            setAppOptions(next);
+            saveEnginePreferences(next);
+          }}
+          locked={disabled}
+        />
+      )}
     </div>
   );
 }
@@ -451,6 +486,8 @@ function Workspace({
   probeError,
   onLock,
   external,
+  settingsOpen,
+  closeSettings,
 }: {
   initial: Session;
   guide: ReturnType<typeof useGuide>;
@@ -459,7 +496,16 @@ function Workspace({
   probeError: string;
   onLock: (busy: boolean) => void;
   external: boolean;
+  settingsOpen: boolean;
+  closeSettings: () => void;
 }) {
+  const prefs = usePreferences();
+  const [adjusting, setAdjusting] = useState(false);
+  const [trackBird, setTrackBird] = useState<BirdProjection | null>(null);
+  const [compareRef, setCompare] = useState<LapRef>();
+  const autoMapped = useRef(false);
+  const rescan = useRef(false);
+  const autoFound = useRef(false);
   const [v, setVideo] = useState(initial.video);
   const { draft } = initial;
   const [inspection, setInspection] = useState<GridInspection | null>(null);
@@ -469,7 +515,9 @@ function Workspace({
   ));
   const [job, setJob] = useState(initial.job),
     [result, setResult] = useState(initial.result);
-  const [mode, setMode] = useState<Mode>(draft?.mode ?? (result ? "review" : "select"));
+  const [mode, setMode] = useState<Mode>(
+    draft?.mode ?? (result ? "review" : v.calibration?.points.length ? "select" : "scale"),
+  );
   const calibrationReturn = useRef<"select" | "review">(draft?.returnTo ?? (result ? "review" : "select"));
   const [frame, setFrame] = useState(() =>
     draft?.frame ?? (result ? reviewFrame(result, v.fps) : 0),
@@ -877,6 +925,7 @@ function Workspace({
       )
         seek(reviewFrame(refreshed, v.fps));
     }
+    setAdjusting(false);
     switchMode(calibrationReturn.current);
     setNotice("Calibration saved.");
   };
@@ -914,13 +963,19 @@ function Workspace({
       setBusy(false);
     }
   };
-  const buttons: [Mode, string, typeof Focus][] = [
-    ["select", "Track", Focus],
-    ["scale", "Calibrate", Ruler],
-    ["review", "Replay", Activity],
+  const steps: [Mode, string][] = [
+    ["scale", "Track"],
+    ["select", "Cars"],
+    ["review", "Replay"],
   ];
   const k = mode === "finish" ? "finish" : "points";
   const calibrated = !!saved.points.length;
+  const stepDone: Record<Mode, boolean> = {
+    scale: calibrated || saved.finish.length === 2,
+    finish: calibrated || saved.finish.length === 2,
+    select: !!result,
+    review: false,
+  };
   const grid = !!v.grid && cal.use_grid !== false;
   const fit = result?.bird?.fit;
   const fitMode =
@@ -951,7 +1006,7 @@ function Workspace({
     [cal, saved],
   );
   function openFinish() {
-    if (locked) return;
+    if (busy || external) return;
     if (!calibrated || updated) {
       switchMode("finish");
       if (calibrated && updated) setNotice("Save or reset the current draft before using the overhead view.");
@@ -990,6 +1045,100 @@ function Workspace({
       setBusy(false);
     }
   }
+  // Map the track as soon as the floor tiles are found, so the driver sees it happen.
+  const proposal = trackGrid.state.kind === "ready" ? trackGrid.edits?.cal : undefined;
+  useEffect(() => {
+    if (!proposal || autoMapped.current || job || external || proposal.finish.length === 1) return;
+    if (calibrated && !rescan.current) return;
+    autoMapped.current = true;
+    rescan.current = false;
+    void task(async () => {
+      const value = await api<Cal>(base + "/calibration", {
+        method: "PUT",
+        body: JSON.stringify(proposal),
+      });
+      setSaved(value);
+      setCal(value);
+      setTiles(true);
+      trackGrid.manual();
+      if (result) setResult(await api<Result>(base + "/results"));
+      setNotice("Track mapped from the floor tiles.");
+    });
+  }, [proposal]);
+  useEffect(() => {
+    if (!calibrated || updated) return;
+    let live = true;
+    api<BirdProjection>(base + "/overhead")
+      .then((view) => live && setTrackBird(view))
+      .catch(() => live && setTrackBird(null));
+    return () => {
+      live = false;
+    };
+  }, [saved]);
+  // Look for cars as soon as a new video reaches the Cars step.
+  useEffect(() => {
+    if (mode !== "select" || autoFound.current || result || cars.length || search) return;
+    if (checking || !device?.rf_detr || locked || playing || scanFrame >= end) return;
+    autoFound.current = true;
+    void findCars();
+  }, [mode, device, locked, checking]);
+  function scanAgain() {
+    autoMapped.current = false;
+    rescan.current = true;
+    setPlaying(false);
+    trackGrid.scan(frame, prefs.dotted);
+  }
+  function adjustGrid() {
+    setAdjusting(true);
+    if (mode !== "scale") switchMode("scale");
+  }
+  const shownLap = focus ? selectedLap ?? bestLap(focus) : undefined;
+  const shownRef = focus && shownLap ? { car: focus.id, lap: shownLap.lap_number } : undefined;
+  const compare = useMemo(() => {
+    const valid =
+      compareRef &&
+      result?.cars.some((c) => c.id === compareRef.car && c.laps.some((l) => l.lap_number === compareRef.lap)) &&
+      !(compareRef.car === shownRef?.car && compareRef.lap === shownRef?.lap);
+    return valid ? compareRef : result ? defaultComparison(result.cars, shownRef) : undefined;
+  }, [compareRef, result, shownRef?.car, shownRef?.lap]);
+  const toOverhead = useMemo(() => (result?.bird ? floorToOverhead(result.cars) : undefined), [result]);
+  const marks = useMemo<Marks | undefined>(() => {
+    const chrono = result?.chrono;
+    const a = trace(chrono, shownRef),
+      b = trace(chrono, compare);
+    if (!toOverhead || !chrono?.path || !a || !b) return undefined;
+    return {
+      line: chrono.path.map((p) => toOverhead(p)),
+      colors: gainColors(a, b),
+      dots: a.brakes.map((x) => toOverhead(x.world)),
+    };
+  }, [toOverhead, result, shownRef?.car, shownRef?.lap, compare]);
+  const showLap = (car: number, next?: Lap) => {
+    focusCar(car);
+    selectLap(next);
+  };
+  const renameSelected = (id: number, name: string) =>
+    setCars((current) => current.map((c) => (c.id === id ? { ...c, name } : c)));
+  const trackSettings: TrackSettings = {
+    grid: calibrated
+      ? saved.tile_points?.length
+        ? `50 cm tiles, ${saved.tile_points.length} corners matched`
+        : "Measured from four marked corners"
+      : "Not mapped yet",
+    finish: saved.finish.length === 2 ? "Set. Lap times use it" : "Not set yet",
+    limits: saved.drive_mask?.outer.length ? "On. Anything off the track is ignored" : "Ignore anything off the track",
+    lens: v.lens ? "Correction is on" : "Straighten curved edges",
+    onGrid: adjustGrid,
+    onFinish: calibrated && !updated ? openFinish : () => switchMode("finish"),
+    onLimits: calibrated && !updated ? openLimits : undefined,
+    onLens: adjustGrid,
+  };
+  const searching = trackGrid.state.kind === "searching";
+  const trackGuided =
+    !job && mode === "scale" && !adjusting && (calibrated || trackGrid.state.kind !== "manual");
+  const lockPlayer = trackGuided;
+  const firstEnd = Math.min(v.frames - 1, start + Math.round(30 * v.fps));
+  const rangeKind = end === v.frames - 1 ? "whole" : end === firstEnd ? "first" : "part";
   const records = mode === "review" && focus && result && (
     <CarRecords
       result={result} video={v} frame={frame} focus={focus} selected={selectedLap}
@@ -1038,31 +1187,38 @@ function Workspace({
         />
       )}
       <div className="command">
-        <nav aria-label="Workspace">
-          {buttons.map(([key, title, Icon]) => (
-            <button
-              key={key}
-              aria-pressed={
-                key === mode || (mode === "finish" && key === "scale")
-              }
-              disabled={locked || (!result && key === "review")}
-              onClick={() => switchMode(key)}
-            >
-              <Icon size={17} />
-              {title}
-              {key === "scale" && updated && <i title="Unsaved changes" />}
-            </button>
-          ))}
+        <nav className="stepper" aria-label="Steps">
+          {steps.map(([key, title], i) => {
+            const current = key === mode || (mode === "finish" && key === "scale");
+            const done = !current && stepDone[key];
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-current={current ? "step" : undefined}
+                data-done={done || undefined}
+                disabled={locked || (!result && key === "review")}
+                onClick={() => {
+                  if (key === "scale") setAdjusting(false);
+                  switchMode(key);
+                }}
+              >
+                <b>{done ? <Check size={14} strokeWidth={3} /> : i + 1}</b>
+                {title}
+                {key === "scale" && updated && <i title="Unsaved changes" />}
+              </button>
+            );
+          })}
         </nav>
         <div className="push" />
-        {calibrated && (
+        {prefs.technical && calibrated && (
           <button className="fit-indicator track-limits-toggle" onClick={openLimits}
             disabled={locked || updated}
             title={updated ? "Save your calibration before editing limits" : "Draw the track boundary and exclude obstacles in the overhead view"}>
             <Pentagon size={15} /> Track limits{saved.drive_mask?.outer.length ? " · On" : ""}
           </button>
         )}
-        {mode === "review" && fit && (
+        {prefs.technical && mode === "review" && fit && (
           <button
             className="fit-indicator"
             disabled={locked}
@@ -1079,37 +1235,33 @@ function Workspace({
             <ChevronRight size={14} />
           </button>
         )}
-        <div className="format">
-          <Monitor size={15} />
-          {v.width} × {v.height}
-          <i />
-          {v.fps.toFixed(2)} fps
-          <i />
-          {mode === "review" && result && (result.start_frame > 0 || savedEnd < v.frames - 1)
-            ? `F${result.start_frame} to F${savedEnd}`
-            : v.frames + " frames"}
-        </div>
-        {result && (
-          <Popup
-            name="downloads"
-            label={
-              <>
-                <Download size={16} />
-                <span>Export</span>
-              </>
-            }
-          >
-            <a href={"/api" + base + "/export/csv"} download>
-              <FileSpreadsheet size={17} />
-              Frame data <small>CSV</small>
-            </a>
-            <a href={"/api" + base + "/export/json"} download>
-              <Braces size={17} />
-              Full analysis <small>JSON</small>
-            </a>
-          </Popup>
+        {prefs.technical && (
+          <div className="format">
+            <Monitor size={15} />
+            {v.width} × {v.height}
+            <i />
+            {v.fps.toFixed(2)} fps
+            <i />
+            {mode === "review" && result && (result.start_frame > 0 || savedEnd < v.frames - 1)
+              ? `F${result.start_frame} to F${savedEnd}`
+              : v.frames + " frames"}
+          </div>
         )}
       </div>
+      {settingsOpen && (
+        <Settings
+          close={closeSettings}
+          track={trackSettings}
+          info={device}
+          error={probeError}
+          options={options}
+          onOptions={(next) => {
+            setOptions(next);
+            saveEnginePreferences(next);
+          }}
+          locked={locked}
+        />
+      )}
       {(guide.open || guide.following) && (
         <SessionGuide
           guide={guide}
@@ -1133,10 +1285,10 @@ function Workspace({
           track={() => switchMode("select")}
         />
       )}
-      {busy && !job && (
+      {busy && !job && !finding && (
         <div className="banner" role="status">
           <LoaderCircle className="spin" size={15} />
-          {finding ? "RF-DETR is searching the paused frame. The first scan loads the model…" : "Processing recording…"}
+          Working…
         </div>
       )}
       {(error || notice) && (
@@ -1155,12 +1307,16 @@ function Workspace({
         </div>
       )}
       {job && (
-        <div className="banner" role="status">
-          <LoaderCircle className="spin" size={16} />
-          {job.message}
-          <progress max="1" value={job.progress} />
-          {Math.round(job.progress * 100)}%
+        <FlowHead
+          title={"Following " + listNames(cars.length ? cars : result?.cars ?? [])}
+          sub={
+            Math.round(job.progress * 100) + "% done. Replay opens here when it finishes." +
+            (prefs.technical && job.message ? " " + job.message : "")
+          }
+        >
           <button
+            type="button"
+            className="text-btn"
             onClick={() =>
               task(async () => {
                 await api("/jobs/" + job.id + "/cancel", { method: "POST" });
@@ -1169,7 +1325,11 @@ function Workspace({
           >
             Cancel
           </button>
-        </div>
+          <div className="flow-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={Math.round(job.progress * 100)}>
+            <i style={{ width: job.progress * 100 + "%" }} />
+          </div>
+        </FlowHead>
       )}
       {mode === "review" && !result?.bird && !calibrated && !result?.bird_error && !job && (
         <GridShortcut search={trackGrid} open={openGridSetup} disabled={locked} count={cal.points.length} />
@@ -1187,12 +1347,179 @@ function Workspace({
           </button>
         </div>
       )}
-      <div
-        className={
-          "desk" +
-          (mode === "review" && focus && result?.bird ? " dual-review" : "")
-        }
-      >
+      {!job && trackGuided && (
+        <FlowHead
+          title={searching ? "Looking for your track" : "Track found"}
+          sub={
+            searching
+              ? "Studio is finding the 50 cm floor tiles so it can measure distance and speed."
+              : !calibrated
+                ? "Drawing your track from above…"
+                : saved.tile_points?.length
+                  ? `${saved.tile_points.length} tile corners matched. Check that the grid sits on the tiles, then choose your cars.`
+                  : "Your track is mapped. Check that the grid sits on the tiles, then choose your cars."
+          }
+        >
+          <Milestones
+            items={[
+              ["Video added", "done"],
+              ["Tiles found", searching ? "now" : "done"],
+              ["Track mapped", calibrated ? "done" : searching ? "wait" : "now"],
+            ]}
+          />
+        </FlowHead>
+      )}
+      {!job && (mode === "scale" || mode === "finish") && !trackGuided && (
+        <FlowHead
+          title={
+            mode === "finish"
+              ? "Mark the finish line"
+              : calibrated || adjusting
+                ? "Adjust the grid"
+                : "We need a little help with this track"
+          }
+          sub={
+            mode === "finish"
+              ? "Click both ends of a line across one lane. Every car should pass it once per lap."
+              : calibrated || adjusting
+                ? "Fine-tune the floor grid if speeds look wrong. Most tracks never need this."
+                : "Studio could not find the floor tiles by itself. Show it four tile corners and it can do the rest."
+          }
+        >
+          {calibrated && mode === "scale" && (
+            <button type="button" className="text-btn" onClick={() => setAdjusting(false)}>
+              Back to the map
+            </button>
+          )}
+        </FlowHead>
+      )}
+      {!job && mode === "select" && (
+        <FlowHead
+          title="Which cars do you want to follow?"
+          sub={
+            finding
+              ? "Looking for cars in the video…"
+              : search?.candidates.length
+                ? `We found ${search.candidates.length} ${search.candidates.length === 1 ? "car" : "cars"}. Pick yours and any rivals, then give them names.`
+                : "Pick the cars to follow, then give them names."
+          }
+        />
+      )}
+      {!job && mode === "review" && focus && result && (
+        <TimingDesk
+          result={result}
+          base={base}
+          focus={focus}
+          shown={shownLap}
+          selected={selectedLap}
+          compare={compare}
+          frame={frame}
+          fps={v.fps}
+          locked={locked}
+          onLap={showLap}
+          onCompare={setCompare}
+          onFinish={openFinish}
+          onLimits={calibrated && !updated ? openLimits : undefined}
+          onGrid={adjustGrid}
+        />
+      )}
+      {job ? (
+        <div className="desk">
+          {result?.bird ?? trackBird ? (
+            <TrackFromAbove view={result?.bird ?? trackBird} waiting="" note="Lap times appear when tracking finishes" />
+          ) : (
+            <RacePlayer
+              gridPreview={autoScale && !locked && !playing && previewGrid?.reference === frame ? trackGrid.edits : undefined}
+              suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
+              range={mode === "select" ? { start, end, change: changeRange } : undefined}
+              lap={selectedLap}
+              onCar={focusCar}
+              onExitLap={() => selectLap()}
+              {...{
+                frame,
+                setFrame,
+                playing,
+                setPlaying,
+                seek,
+                mode,
+                result,
+                focus,
+                cars,
+                start,
+                cal,
+                click,
+                active,
+              }}
+              onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
+              disabled={locked || autoScale || lockPlayer}
+              video={v}
+            />
+          )}
+          <FinishWhileTracking
+            hasLine={saved.finish.length === 2}
+            canPlace={calibrated && !updated && !busy}
+            onPlace={openFinish}
+          />
+        </div>
+      ) : trackGuided ? (
+        <>
+          <div className="desk track-desk">
+          <RacePlayer
+            gridPreview={autoScale && !locked && !playing && previewGrid?.reference === frame ? trackGrid.edits : undefined}
+            suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
+            range={undefined}
+            lap={selectedLap}
+            onCar={focusCar}
+            onExitLap={() => selectLap()}
+            {...{
+              frame,
+              setFrame,
+              playing,
+              setPlaying,
+              seek,
+              mode,
+              result,
+              focus,
+              cars,
+              start,
+              cal,
+              click,
+              active,
+            }}
+            onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
+            disabled={locked || autoScale || lockPlayer}
+            video={v}
+          />
+            <TrackFromAbove
+              view={calibrated ? result?.bird ?? trackBird : null}
+              waiting={searching ? "Your track will appear here" : "Drawing your track from above…"}
+              note={calibrated ? "50 cm grid" : undefined}
+            />
+          </div>
+          <div className="flow-actions">
+            <button type="button" className="text-btn" disabled={locked || searching} onClick={scanAgain}>
+              <RotateCcw size={15} /> Scan again
+            </button>
+            <button type="button" className="text-btn" disabled={locked} onClick={adjustGrid}>
+              <TrackMap size={15} /> Adjust the grid
+            </button>
+            <button
+              type="button"
+              className="cta"
+              disabled={!calibrated || locked}
+              onClick={() => switchMode(result ? "review" : "select")}
+            >
+              {result ? "Looks right, back to Replay" : "Looks right, choose cars"} <ChevronRight size={16} />
+            </button>
+          </div>
+        </>
+      ) : (
+        <div
+          className={
+            "desk" +
+            (mode === "review" && focus && result?.bird ? " dual-review" : "")
+          }
+        >
         <RacePlayer
           gridPreview={autoScale && !locked && !playing && previewGrid?.reference === frame ? trackGrid.edits : undefined}
           suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
@@ -1216,7 +1543,7 @@ function Workspace({
             active,
           }}
           onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
-          disabled={locked || autoScale}
+          disabled={locked || autoScale || lockPlayer}
           video={v}
         />
         {mode === "review" && focus && result?.bird && (
@@ -1229,217 +1556,115 @@ function Workspace({
             fps={v.fps}
             frame={frame}
             seek={seek}
-          />
-        )}
-        {mode === "review" && focus && result?.bird && (
-          <LapTiming
-            car={focus} frame={frame} fps={v.fps} selected={selectedLap}
-            hasFinish={result.bird.finish.length === 2}
-            onSelect={selectLap} onFinish={openFinish}
-            locked={locked}
+            marks={marks}
           />
         )}
         {mode === "review" && focus && result ? (
-          <MonitorPanel
-            {...{ frame, seek, locked }}
-            rf={canScan}
-            fps={v.fps}
-            car={focus}
-            result={result}
-            onCar={focusCar}
-            rename={openName}
-            records={records}
-            recover={() => startJob("recover")}
-            retry={() => checking ? setNotice("Wait for the hardware check to finish.") : startJob("retry")}
-            reselect={reselect}
-            canReselect={frame < savedEnd}
-          />
+          result.bird ? null : (
+              <MonitorPanel
+                {...{ frame, seek, locked }}
+                rf={canScan}
+                fps={v.fps}
+                car={focus}
+                result={result}
+                onCar={focusCar}
+                rename={openName}
+                records={records}
+                recover={() => startJob("recover")}
+                retry={() => checking ? setNotice("Wait for the hardware check to finish.") : startJob("retry")}
+                reselect={reselect}
+                canReselect={frame < savedEnd}
+              />
+          )
         ) : mode === "select" ? (
-          <fieldset disabled={locked} className="pane tools">
-            {!calibrated && !job && (
-              <GridShortcut search={trackGrid} open={openGridSetup} disabled={locked} count={cal.points.length} />
-            )}
-            <div className="line">
-              <h2>
-                <Crosshair size={18} />
-                Select cars
-              </h2>
-              <small>{cars.length} / 6</small>
-            </div>
-            {!suggestions.length && <p>
-              {playing
-                ? "Pause on a clear view of the car."
-                : awayFromStart && ranged
-                  ? "Return to the start to select cars, or choose a new range at the playhead."
-                : frame === v.frames - 1
-                  ? "Move back from the final frame to select a car."
-                  : cars.length && frame !== start
-                    ? "Click the video to use this frame and start a new selection."
-                    : editing
-                      ? "Draw a box to adjust this car. Choose Add car to draw another."
-                      : "Click the car’s center or drag a box around it. Use the magnifier for a closer look."}
-            </p>}
-            <div className="rf-find">
-              <button className="cal-state" title="Scan the selection frame with RF-DETR"
-                disabled={checking || !device?.rf_detr || playing || scanFrame >= end}
-                onClick={findCars}>
-                <ScanSearch size={16}/> {finding ? "Finding cars…" : awayFromStart ? "Find cars at start" : "Find cars"}
-                <small>{analysis.device === "cpu" || device?.recommended !== "cuda" ? "CPU" : "GPU"}</small>
-              </button>
-              {suggestions.length > 0 && (
-                <SuggestionPicker video={v} frame={frame} suggestions={suggestions}
-                  selected={matches} pick={pickSuggestion} clear={() => setSearch(null)} fallback={search?.fallback} />
-              )}
-            </div>
-            <div className="slot">
-              <div className="line">
-                <span className="sub">Start frame</span>
-                <button
-                  className="frame-link"
-                  title="Go to start frame"
-                  disabled={!ranged && !cars.length}
-                  onClick={() => seek(start)}
-                >
-                  {awayFromStart && "Go to "}F{String(cars.length || ranged ? start : frame).padStart(3, "0")}{" "}
-                  <RotateCcw size={13} />
-                </button>
-              </div>
-              {cars.length > 0 ? (
-                <div className="chips">
-                  {cars.map((c) => (
-                    <button
-                      key={c.id}
-                      aria-pressed={active === c.id}
-                      onClick={() => {
-                        setActive(c.id);
-                        seek(start);
-                      }}
-                    >
-                      <i style={{ background: carColor(c.id) }} />
-                      <span title={c.name}>{c.name}</span>
-                    </button>
-                  ))}
-                  <button
-                    disabled={cars.length >= 6 || !active}
-                    onClick={() => {
-                      setActive(0);
-                      seek(start);
-                    }}
-                  >
-                    <Plus size={14} />
-                    Add car
-                  </button>
-                </div>
-              ) : (
-                <div className="empty-selection">
-                  <BoxSelect size={29} strokeWidth={1.5} />
-                  {ranged && awayFromStart ? (
-                    <button className="text-btn" onClick={() => seek(start)}>
-                      Go to start · {stamp(start / v.fps)}
-                    </button>
-                  ) : <span>Select a car in the video</span>}
-                  {result && (
-                    <button
-                      className="text-btn"
-                      onClick={() => {
-                        setStart(result.start_frame);
-                        setEnd(savedEnd);
-                        setCorrecting(false);
-                        setSearch(null);
-                        setCars(savedBoxes(result));
-                        setActive(result.cars[0].id);
-                        seek(result.start_frame);
-                      }}
-                    >
-                      <RotateCcw size={14} />
-                      Restore selection · F{result.start_frame}
+          <CarPicker
+            video={v}
+            frame={frame}
+            imageFrame={start}
+            cars={cars}
+            suggestions={suggestions}
+            matches={matches}
+            finding={finding}
+            canFind={!checking && !!device?.rf_detr && !playing && scanFrame < end}
+            onFind={findCars}
+            pick={pickSuggestion}
+            focus={(id) => {
+              setActive(id);
+              seek(start);
+            }}
+            rename={renameSelected}
+            remove={(id) => {
+              const rest = cars.filter((c) => c.id !== id);
+              setCars(rest);
+              setActive(rest[0]?.id ?? 0);
+            }}
+            range={
+              <>
+                <div className="segments" role="group" aria-label="How much of the video">
+                  {v.duration > 40 && (
+                    <button type="button" aria-pressed={rangeKind === "first"}
+                      onClick={() => changeRange(start, firstEnd, frame)}>
+                      First 30 s
                     </button>
                   )}
+                  <button type="button" aria-pressed={rangeKind === "part"}
+                    onClick={() => setNotice("Drag the ends of the bar under the video, or press I and O to mark the first and last frames.")}>
+                    Choose part
+                  </button>
+                  <button type="button" aria-pressed={rangeKind === "whole"}
+                    onClick={() => changeRange(start, v.frames - 1, frame)}>
+                    Whole video
+                  </button>
                 </div>
-              )}
-              {editing ? (
-                <>
-                  <details className="box-options">
-                    <summary>Adjust box <small>{Math.round(editing.bbox[2])} × {Math.round(editing.bbox[3])} px</small></summary>
-                    <div className="pair">
-                      {(["Box width", "Box height"] as const).map((title, i) => (
-                        <label key={title}>
-                          {title}
-                          <div>
-                            <input
-                              type="number"
-                              min={4}
-                              max={i ? v.height : v.width}
-                              value={Math.round(editing.bbox[i + 2])}
-                              onFocus={(e) => e.target.select()}
-                              onChange={(e) =>
-                                resize(i as 0 | 1, +e.target.value)
-                              }
-                            />
-                            <small>px</small>
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-                  </details>
-                  <div className="line">
-                    <button className="text-btn" onClick={openName}>
-                      <Pencil size={14} /> Rename car
+                <small>
+                  {stamp((end - start + 1) / v.fps)} from {stamp(start / v.fps)}
+                </small>
+              </>
+            }
+            footer={
+              <>
+                {result && !cars.length && (
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() => {
+                      setStart(result.start_frame);
+                      setEnd(savedEnd);
+                      setCorrecting(false);
+                      setSearch(null);
+                      setCars(savedBoxes(result));
+                      setActive(result.cars[0].id);
+                      seek(result.start_frame);
+                    }}
+                  >
+                    <RotateCcw size={14} />
+                    Use the cars from last time
+                  </button>
+                )}
+                {!calibrated && (
+                  <p className="muted">
+                    Without the floor grid you get lap times but no speed.{" "}
+                    <button type="button" className="text-btn inline" onClick={() => switchMode("scale")}>
+                      Map the track
                     </button>
-                    <button
-                      className="text-btn remove"
-                      aria-label={"Remove " + editing.name}
-                      onClick={() => {
-                        const rest = cars.filter((c) => c.id !== active);
-                        setCars(rest);
-                        setActive(rest[0]?.id ?? 0);
-                      }}
-                    >
-                      <Trash2 size={14} /> Remove car
-                    </button>
-                  </div>
-                </>
-              ) : (
-                cars.length > 0 && <p>Select another car on this frame.</p>
-              )}
-            </div>
-            <div className="flex-end">
-              {cars.length > 1 && (
-                <p>Check identities in Replay after close passes.</p>
-              )}
-              <EnginePanel info={device} options={options} disabled={locked} error={probeError}
-                multiple={cars.length > 1} shortClip={end - start <= Math.round(5 * v.fps)}
-                onChange={next => {
-                  setOptions(next);
-                  saveEnginePreferences(next);
-                }} />
-              <button
-                className="cta fill"
-                disabled={!cars.length || start >= end || checking}
-                title={`F${start} to F${end}`}
-                onClick={() => startJob("track")}
-              >
-                <Play fill="currentColor" size={15} />
-                {resume
-                  ? "Resume from F" + start
-                  : cars.length
-                    ? `Track ${cars.length} ${cars.length === 1 ? "car" : "cars"} · ${stamp((end - start + 1) / v.fps)}`
-                    : "Start tracking"}
-              </button>
-              <div className="setup-links">
-                <button className="cal-state" onClick={openFinish}
-                  title="Mark a finish line to time each car">
-                  {saved.finish.length === 2 ? <CheckCircle2 size={15} /> : <Flag size={15} />}
-                  {saved.finish.length === 2 ? "Finish line set" : "Set finish line"}
+                  </p>
+                )}
+                <button
+                  className="cta fill"
+                  disabled={!cars.length || start >= end || checking || locked}
+                  title={`F${start} to F${end}`}
+                  onClick={() => startJob("track")}
+                >
+                  <Play fill="currentColor" size={15} />
+                  {resume
+                    ? "Resume from F" + start
+                    : cars.length
+                      ? `Follow ${cars.length} ${cars.length === 1 ? "car" : "cars"}`
+                      : "Pick a car to follow"}
                 </button>
-                <button className="cal-state" onClick={() => switchMode("scale")}
-                  title="Calibrate for speed and overhead view">
-                  {calibrated ? <CheckCircle2 size={15} /> : <Ruler size={15} />}
-                  {calibrated ? "Scale set" : "Set track scale"}
-                </button>
-              </div>
-            </div>
-          </fieldset>
+              </>
+            }
+          />
         ) : (
           <fieldset className="pane tools" disabled={locked}>
             <div className="line">
@@ -1737,15 +1962,26 @@ function Workspace({
                     onClick={save}
                   >
                     <Check size={18} />
-                    {lineOnly ? "Save finish line" : "Save calibration"}
+                    {lineOnly ? "Save finish line" : calibrated ? "Save calibration" : "Map my track"}
                   </button>
                 </div>
               </>
             )}
+            {mode === "scale" && !calibrated && (
+              <div className="no-tiles">
+                <b>No tiles on your track?</b>
+                <p>Measure a rectangle on the floor and enter its size instead. Or skip this and get lap times without speed.</p>
+                <div className="actions">
+                  <button type="button" onClick={() => setTiles(false)}>Enter a size</button>
+                  <button type="button" onClick={() => switchMode("select")}>Skip, laps only</button>
+                </div>
+              </div>
+            )}
           </fieldset>
         )}
-      </div>
-      {result?.calibration && records}
+        </div>
+      )}
+      {!job && mode === "review" && focus && result && !result.bird && result.calibration && records}
       {mode === "review" && focus && (
         <RaceCharts
           lap={selectedLap}
@@ -1757,7 +1993,49 @@ function Workspace({
           onCalibrate={locked ? undefined : () => switchMode("scale")}
         />
       )}
-      <footer className="foot">
+      {!job && mode === "review" && focus && result && (
+        <RaceTabs
+          result={result}
+          focus={focus}
+          shown={shownLap}
+          compare={compare}
+          onCar={focusCar}
+          onLap={showLap}
+        />
+      )}
+      {!job && mode === "review" && focus && result?.bird && (
+        <details className="more-data">
+          <summary>
+            <ChevronRight size={16} /> More data <small>Car close-ups, tracking quality, frame data</small>
+          </summary>
+          <div className="desk dual-review">
+        {mode === "review" && focus && result?.bird && (
+          <LapTiming
+            car={focus} frame={frame} fps={v.fps} selected={selectedLap}
+            hasFinish={result.bird.finish.length === 2}
+            onSelect={selectLap} onFinish={openFinish}
+            locked={locked}
+          />
+        )}
+            <MonitorPanel
+            {...{ frame, seek, locked }}
+            rf={canScan}
+            fps={v.fps}
+            car={focus}
+            result={result}
+            onCar={focusCar}
+            rename={openName}
+            records={records}
+            recover={() => startJob("recover")}
+            retry={() => checking ? setNotice("Wait for the hardware check to finish.") : startJob("retry")}
+            reselect={reselect}
+            canReselect={frame < savedEnd}
+          />
+          </div>
+          {result.calibration && records}
+        </details>
+      )}
+      {prefs.technical && <footer className="foot">
         <span>
           {mode === "review" && result?.bird
             ? (fit ? fitMode : result.bird.source) +
@@ -1806,9 +2084,15 @@ function Workspace({
                   ? "Checkerboard lens correction is active."
                   : "Use a checkerboard video to correct lens distortion."}
         </span>
-      </footer>
+      </footer>}
     </>
   );
+}
+function listNames(cars: { name: string }[]) {
+  const names = cars.map((c) => c.name);
+  return names.length <= 1
+    ? names[0] ?? "your cars"
+    : names.slice(0, -1).join(", ") + " and " + names.at(-1);
 }
 createRoot(document.getElementById("root")!).render(
   <ReplayDisplay><App /></ReplayDisplay>,

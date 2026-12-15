@@ -51,8 +51,8 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
     if (!p.calibrated)
       return {
         step: "Replay",
-        text: "Add a scale to see the overhead path, speed and G meter.",
-        label: "Open calibration",
+        text: "Map the track to see the overhead path, speed and G meter.",
+        label: "Map the track",
         action: "grid",
       };
     if (!p.lineSaved)
@@ -65,7 +65,7 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
     return {
       step: "Replay",
       text: p.laps
-        ? "Select a time in Car records to replay a lap. Click the speed chart to inspect a turn."
+        ? "Pick a lap at the top or under Laps to replay it. Blue on the map gains time, amber loses it."
         : "No lap for this car yet. Check for two crossings in the same direction within the selected range.",
       ...(!p.laps && { label: "Check line", action: "finish" }),
     };
@@ -95,13 +95,13 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
             step: "Cars",
             text: "Scale and finish line saved. Choose cars on the first frame of your range.",
             action: "track",
-            label: "Select cars",
+            label: "Choose cars",
           }
         : finishHint;
     if (p.grid === "searching")
       return {
         step: "Scale",
-        text: "Studio is checking for tile seams. Wait for a grid or mark a rectangle by hand in Calibrate.",
+        text: "Studio is checking for tile seams. Wait for a grid or choose Adjust the grid to mark a rectangle by hand.",
       };
     if (p.grid === "ready")
       return {
@@ -124,10 +124,10 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
   return {
     step: "Cars",
     text: p.cars
-      ? "Check the names, boxes and duration. Press Track when you are ready."
+      ? "Check the names and how much of the video to use, then choose Follow."
       : p.detector
-        ? "Pause at the start. Choose Find cars and select a thumbnail for each car, or draw a box yourself."
-        : "Pause at the start. Draw a box around one car, then choose Add car for another.",
+        ? "Choose Follow this car on each car Studio found, or draw a box around a missed car."
+        : "Pause at the start and draw a box around each car you want to follow.",
   };
 }
 
