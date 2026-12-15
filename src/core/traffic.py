@@ -88,10 +88,16 @@ def _regions(image, road, gray, gain, mask):
                 or w > 7*h or h > 3*w):
             continue
         roi = np.s_[y:y+h, x:x+w]
-        body = (gain[roi] > 20) & (gray[roi] > 78)
-        if body.sum() < max(10*scale**2, .1*w*h) or road[roi][body].mean() > 143:
+        # Masked means in OpenCV avoid copies of the body pixels.
+        body = cv2.bitwise_and(cv2.compare(gain[roi], 20, cv2.CMP_GT),
+                               cv2.compare(gray[roi], 78, cv2.CMP_GT))
+        area = cv2.countNonZero(body)
+        if area < max(10*scale**2, .1*w*h) or cv2.mean(road[roi], body)[0] > 143:
             continue
-        regions.append(_measure((x+w/2, y+h/2), box, image[roi][body], gain[roi][body]))
+        b, g, r, _ = cv2.mean(image[roi], body)
+        contrast = cv2.mean(gain[roi], body)[0]
+        k = 100 / max(55., contrast)
+        regions.append(_Region((x+w/2, y+h/2), box, area, contrast, ((b-g)*k, (r-g)*k)))
     return regions
 
 
@@ -400,7 +406,10 @@ class TrafficTracker:
         self._confirm_returns(costs, regions, image, gain)
         self._resolve_split(costs, regions, image, gain)
         self._doubt_after_split(costs, regions, image, gain)
-        return _assign(costs, 1.08), views
+        # A region that no car can take never changes the assignment: a miss
+        # costs less. Drop it so the Hungarian step works on a small matrix.
+        usable = np.flatnonzero((costs < 1.08).any(axis=0))
+        return [(i, int(usable[j])) for i, j in _assign(costs[:, usable], 1.08)], views
 
     def _confirm_returns(self, costs, regions, image, gain):
         """With a learned appearance model, a return after a gap must also
@@ -649,6 +658,14 @@ class TrafficTracker:
             views.append(self._unit_mean(self.current[i][-12:]))
         return max(float(v @ e) for v in views)
 
+    @staticmethod
+    def _can_return(car, chain, paint):
+        """Time, paint, size and reach checks of a return on appearance."""
+        gap = chain.start - car.last_t
+        return not (gap < 1 or math.dist(paint, car.anchor) > 10. + .5*math.hypot(*car.anchor)
+                    or not .5 <= chain.size/car.size <= 2.
+                    or math.dist(car.last, chain.path[0]) > 2*car.size + 1.5*car.size*car.stride*gap)
+
     def _reacquire(self, output, pairs, regions, image, gain, t, *, views=4, floor=.75, margin=.10):
         """Return a missing car on a new body that clearly looks like it.
 
@@ -671,12 +688,24 @@ class TrafficTracker:
         for a, b in joined.items():
             region = free[b]
             if lo <= region.size <= hi:
-                live[a].views.append((t, region, self.appearance(region.embedding(image, gain))))
+                # Embed later, only for a chain that a missing car can take.
+                # Keep the small crop of this frame for that.
+                x, y, w, h = region.box
+                crop = None if region.vector is not None else (image[y:y+h, x:x+w].copy(), gain[y:y+h, x:x+w] > 20)
+                live[a].views.append([t, region, crop])
+                if len(live[a].views) > 8:
+                    live[a].views[-9][2] = None     # only the last eight are embedded
         self.strays = [c for c in live if c.end == t] + [_Chain(t, r) for b, r in enumerate(free) if b not in claimed]
         for chain in list(self.strays):
             if len(chain.views) < views or max(math.dist(chain.path[0], p) for p in chain.path) < chain.size:
                 continue
-            e = np.mean([v[2] for v in chain.views[-8:]], axis=0)
+            paint = np.median([v[1].paint for v in chain.views], axis=0)
+            if not any(self._can_return(self.cars[i], chain, paint) for i in missing):
+                continue
+            for v in chain.views[-8:]:
+                if v[1].vector is None:
+                    v[1].vector = describe(*v[2])
+            e = np.mean(self.appearance(np.stack([v[1].vector for v in chain.views[-8:]])), axis=0)
             e /= max(1e-8, float(np.linalg.norm(e)))
             score = np.array([self._similarity(i, e) for i in range(len(self.cars))])
             order = np.argsort(score)[::-1]
@@ -685,11 +714,7 @@ class TrafficTracker:
             if best not in missing or score[best] < floor or score[best] - second < margin:
                 continue
             car = self.cars[best]
-            paint = np.median([v[1].paint for v in chain.views], axis=0)
-            gap = chain.start - car.last_t
-            if (gap < 1 or math.dist(paint, car.anchor) > 10. + .5*math.hypot(*car.anchor)
-                    or not .5 <= chain.size/car.size <= 2.
-                    or math.dist(car.last, chain.path[0]) > 2*car.size + 1.5*car.size*car.stride*gap):
+            if not self._can_return(car, chain, paint):
                 continue
             region = chain.views[-1][1]
             self.revisions[best] = [HybridTrackSample(vt, r.point, r.box, "reacquired")
