@@ -205,7 +205,7 @@ class Learner:
                        np.linspace(0, len(c.views)-1, min(16, len(c.views)), dtype=int)]).astype(np.float32)
              for c in keep]
         head = AppearanceHead(X[0].shape[1], seed=self.seed).fit(
-            X, spans, steps=2400, done=lambda h: trustworthy(h, X, spans))
+            X, spans, steps=2400, done=lambda h: trustworthy(h, X, spans), every=200)
         return head if head.trusted else None
 
 

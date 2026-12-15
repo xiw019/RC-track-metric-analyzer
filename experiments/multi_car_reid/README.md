@@ -54,8 +54,8 @@ the minimum of five runs, with the process on 8 CPU cores and no GPU:
 
 | Version | 720p (s) | 1080p (s) |
 | --- | ---: | ---: |
-| 0.3.3 | 2.93 | 4.96 |
-| This branch, current | 3.27 | 4.81 |
+| 0.3.3 | 2.90 | 5.04 |
+| This branch, current | 3.13 | 4.68 |
 
 At 720p, 0.3.3 does less work because it loses most cars early. Thus the
 720p times do not compare the same work.
@@ -201,6 +201,7 @@ below are for the CPU:
 - The foreground images and the regions of a frame use no tracker state. The decode thread reads ahead, and a second thread prepares the regions of the next frames while the tracker works on the current frame. The tracks are byte-identical.
 - The `describe()` color histogram makes its eight corner weights as an outer product. The output is bit-identical and 37 % faster.
 - The cost matrix checks the scale and contrast limits for all pairs with numpy. `cost()` runs only for the other pairs.
+- The self-check of the appearance model runs every 200 training steps, not every 300. On the test clip the first check already passes, so training stops 100 steps earlier (approximately 0.17 s). The results are the same. A check every 100 steps stopped too early: the weaker model decreased the 720p recall from .996 to .952.
 
 A CUDA version of the foreground step was also made with torch. Its output
 was identical to OpenCV, but it was not faster than the CPU pipeline. The
@@ -222,7 +223,7 @@ the RF-DETR path.
 | Train the appearance model in a background thread, and use it 3 s of video later | 1080p recall .997 → .979, no time gain | The model must be in use early. Training takes approximately 0.7 s per recording. |
 | Same, with the snapshot at 2 s | 720p recall .893 | Too few tracklets at 2 s. |
 
-At 720p the tracker is approximately 0.35 s slower than 0.3.3. Most of this
+At 720p the tracker is approximately 0.23 s slower than 0.3.3. Most of this
 time is the appearance learner, which costs approximately 0.7 s for one
 recording and does not increase with the length of the recording after 40 s.
 In return, the 720p recall goes from .376 to .997.
