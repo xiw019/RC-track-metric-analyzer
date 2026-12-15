@@ -397,9 +397,25 @@ class TrafficTracker:
                 if len(possible) > 1 or any(self.cars[i].gap > 1 for i in possible):
                     costs[:, j] -= .16*np.clip(match.margin, -.6, .6)
         self._abstain_on_rival_returns(costs, regions)
+        self._confirm_returns(costs, regions, image, gain)
         self._resolve_split(costs, regions, image, gain)
         self._doubt_after_split(costs, regions, image, gain)
         return _assign(costs, 1.08), views
+
+    def _confirm_returns(self, costs, regions, image, gain):
+        """With a learned appearance model, a return after a gap must also
+        look most like this car. The describe() gallery alone confuses small,
+        distant cars of similar colour."""
+        if self.appearance is None or self.memory is None:
+            return
+        for i, car in enumerate(self.cars):
+            if car.gap <= 1 or not (car.occluded or car.returning):
+                continue
+            for j in np.flatnonzero(np.isfinite(costs[i])):
+                e = self.appearance(regions[j].embedding(image, gain))
+                score = [self._similarity(k, e) for k in range(len(self.cars))]
+                if score[i] < .6 or int(np.argmax(score)) != i:
+                    costs[i, j] = math.inf
 
     def _resolve_split(self, costs, regions, image, gain):
         """After two bodies merged, take one of the parts only on clear evidence.
