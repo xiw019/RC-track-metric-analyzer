@@ -1,30 +1,132 @@
 # RC Track Studio
 
-Which corner cost you the lap? Import a race video, follow your car and compare two laps at the same point on the track. Studio estimates lap times, speed and acceleration from the footage. You can run it locally without a transponder or a cloud account.
+Turn a fixed camera recording into a race replay. Follow up to six RC cars, time each driver and compare two laps at the same spot on the track. Studio runs locally without a transponder or cloud account.
 
 [Windows x64 installer · 0.4.3](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.3/RC-Track-Studio-0.4.3-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.2-macos/RC-Track-Studio-0.4.2-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
-[First practice session](docs/Practice.md) · [Troubleshooting](#troubleshooting) · [Measurement guide](docs/Reference.md) · [Developer setup](docs/Development.md)
+[First lap](#time-your-first-lap) · [Race analysis](#where-did-green-lose-the-lap) · [Replay walkthrough](docs/Replay.md) · [Telemetry](#read-the-car-in-motion) · [Tracking](#follow-cars-through-traffic) · [Exports](#keep-your-results) · [Troubleshooting](#troubleshooting) · [Build from source](docs/Development.md)
 
-![A phone on a tripod frames the circuit and the finish straight](frontend/src/guide/images/phone.webp)
+![The five steps in Studio. A driver aligns a tile corner, checks two cars and the finish line, then follows a dot along the speed chart.](docs/showcase/Guide.gif)
+
+**Try the guide without a video.** In Windows 0.4.3, select **See how to time your first lap** on the welcome screen or open **Guide** from a recording. The tile and speed exercises work offline. Prefer still images? [Follow the illustrated guide at your own pace.](docs/Practice.md)
+
+## What can I measure?
+
+| Your goal | What to try |
+| --- | --- |
+| Check a personal best | Record two clear passes in the same direction. Replay the timed lap and check the fastest time. |
+| Follow a race | Name up to six cars on a clear frame. Watch individual camera cards, trails, times and tracking coverage. |
+| Find a faster line | Calibrate the floor and compare two laps. Follow the gap on the map and inspect sector times and speeds. |
+| Practice a corner | Compare several passes to see where slowing begins and how much the minimum speed varies between turns. |
+| Check consistency | Record at least three clean laps for a score. Compare your best time with the ideal lap built from your best sectors. |
+
+[Windows setup and NVIDIA support](#install-on-windows) · [Mac setup](#install-on-macos) · [How measurements work](docs/Reference.md)
 
 ## Time your first lap
 
-Choose a clip with a fixed camera and a clear view of one straight. Two passes in the same direction give you one lap. Record three passes to compare two laps.
+### 1. Film three passes
 
-1. **Import.** Drop a video onto Studio or click **Choose a race video**. MP4, MOV, AVI, MKV and WebM files up to 512 MB are supported. If your file is larger, export a shorter clip before import.
-2. **Track.** Let Studio find the tile seams. Check one square near the camera and another at the far end. Each should cover one 50 cm tile. Choose **Looks right, choose cars** if they match. Otherwise choose **Adjust the grid**.
-3. **Cars.** Start with a short interval. Press **I** at a clear first frame and **O** after the last pass. Choose **Follow this car** for two cars with different paint, name them and select **Follow 2 cars**.
-4. **Finish.** With a map, choose **Place the line** while tracking runs. If you skipped the scale or tracking has finished, open **Track** in Replay and choose **Move the finish line**. Drag across one lane and choose **Save finish line**.
-5. **Replay.** Choose a bar under **Laps**. Pick another lap under **Compared with**, then open **Compare**. A positive gap means the selected lap is slower at that point.
+Mount a phone sideways above the barriers. Frame the whole circuit, including the seams at the far end. Keep the camera still and record past the third crossing of the same straight. The first pass starts the clock. The next two give you a pair of laps to compare.
 
-**Try it without a video.** In Windows 0.4.3, select **See how to time your first lap** on the welcome screen or open **Guide** from a recording. Drag the blue ring onto the marked tile corner. In **Replay**, choose **Straight** or **Hairpin** and drag across the speed chart to follow the white dot on the map. These exercises work offline and leave your recording untouched. Mac 0.4.2 includes the earlier guide.
+Click **Choose a race video** or drop a file onto Studio. MP4, MOV, AVI, MKV and WebM files up to 512 MB are supported. If the file is larger, export a shorter clip before import.
 
-## Read a comparison
+### 2. Check the automatic map
 
-In the [Hong Kong exercise](docs/Practice.md#hong-kong-race-example), Green completed lap 1 in **10.278 s**. Red completed lap 2 in **10.120 s**. With Green selected, the finishing gap is **+0.158 s**. Watch how the gap changes through a turn to see whether Green lost time entering the corner or accelerating out of it.
+| Find the tile corners | Verify the same tile from above |
+| --- | --- |
+| ![Detected seam crossings with a blue point to adjust](docs/lessons/Scale.png) | ![The same tile becomes a square in the overhead grid](docs/showcase/Overhead.png) |
 
-On Windows 0.4.3, select a sector to pause at its start. Drag across **Compare** to see both speeds at the same distance. **Show frame** returns to the matching video frame. In **Consistency**, select a sector of the ideal lap to open the recording it came from. The Mac 0.4.2 build includes the analysis tabs and predates these shortcuts.
+In **Track**, check one tile close to the camera and one far away. Each square should cover one 50 cm tile. If both match, choose **Looks right, choose cars**. Otherwise open **Adjust the grid** and drag a mark to the seam crossing. Press Esc to cancel a drag.
+
+If Studio cannot find the grid, mark a rectangle clockwise from the top left. Four tiles across and three down measure 2 m by 1.5 m. For a different surface, choose **Enter a size** and enter measured dimensions in meters. **Skip, laps only** lets you time a fixed camera clip without speed readings.
+
+### 3. Pick a short interval and name the cars
+
+For a five minute recording, start with 30 seconds. In **Cars**, pause when the cars are separate and select **30 s** under **Analysis range**. Extend the interval until it contains enough passes. Use **Preview range** before selecting cars.
+
+| In the player | Action |
+| --- | --- |
+| **I** and **O** | Set the first and last frames of the interval, both included |
+| **Space** | Play or pause |
+| **←** and **→** | Move one frame at a time while the player has focus |
+| **Full video** | Reset the range |
+
+![White and Red have solid boxes. The purple car in the dashed box remains outside the selection.](docs/lessons/Cars.png)
+
+Choose **Follow this car** for each car you want. Name the two selected cars **White** and **Red** in this example. Draw a tight box around a missed car. Check that the button says **Follow 2 cars**, then press it. Changing the start clears the selection.
+
+### 4. Draw the finish line across one lane
+
+![Endpoints A and B span one lane on the near straight](docs/lessons/Finish.png)
+
+With a map, select **Place the line** while Studio follows the cars. Drag from A to B across one clear straight as shown above. Keep the endpoints out of the next lane. Choose **Save finish line**.
+
+Already in Replay? Open **Track → Move the finish line**. Without a scale, use the camera view. Saving a new line recalculates all cars from the recorded paths, so you can try a different location without running detection again.
+
+### 5. Replay a lap
+
+Select a bar in **Laps**, then choose another lap under **Compared with**. Compare your own laps or switch to a rival. In Windows 0.4.3, choose a sector to pause at its start. Drag across **Compare** and select **Show frame** to see the matching moment in the video.
+
+Mac 0.4.2 includes the earlier guide and the analysis tabs. Use the video timeline there to inspect individual frames.
+
+## Where did Green lose the lap?
+
+Green reached the halfway point **0.378 s faster than Red**, yet finished **0.075 s slower**. Open **Compare** and follow the amber line toward turn 7 to see where the advantage disappeared.
+
+![Studio compares Green lap 1 and Red lap 2 at 20.04 m. The speed curves above line up with the cumulative time gap below.](docs/showcase/Compare.png)
+
+At **20.04 m**, Green was doing **14.9 km/h** and Red **13.8 km/h**. Green lost **0.453 s** relative to Red over the rest of the lap. Select **Show frame** near the steep rise between T6 and T7 to check for traffic.
+
+![Green gains time in the first two sectors and loses 0.387 seconds in sector 3](docs/showcase/Sectors.png)
+
+| Open | Try this |
+| --- | --- |
+| [Laps](docs/Replay.md#1-pick-two-laps) | Compare personal bests, averages, top speeds and maximum G. |
+| [Compare](docs/Replay.md#2-find-the-swing) | Follow the gap from entry to exit and inspect the matching video frame. |
+| [Braking](docs/Replay.md#3-check-the-braking-points) | Compare the spread of slowing points at turns 2 and 3. |
+| [Consistency](docs/Replay.md#4-build-an-ideal-lap) | Open the source of each best sector and see how Green could reach 9.999 s. |
+
+These charts use a calibrated run from [M.A.R.A Auto’s Hong Kong race recording](https://www.youtube.com/watch?v=twyn-rsIvxg&t=26s). The [timing exercise](docs/Practice.md#hong-kong-race-example) uses a different finish line and gives a gap of **0.158 s**. [See both setups and work through the charts.](docs/Replay.md)
+
+## Read the car in motion
+
+![Green at 18.6 km/h. The G meter shows lateral acceleration and the coverage panel has one identity match to review.](docs/showcase/Telemetry.png)
+
+Open **More data** in a calibrated replay. Here Green is turning right at **18.6 km/h**. Its speed is nearly steady, yet the G meter reads **1.28 g** because the car is changing direction. The estimates come from the path in the video.
+
+| Camera and map controls | Practice speed chart |
+| --- | --- |
+| ![Overlay settings for speed units, trails, clocks and the G meter](docs/showcase/Controls.png) | ![A slow hairpin in red lines up with a trough in the example speed chart](docs/lessons/Replay.png) |
+
+* **Camera.** Use **Overlays** to show the selected car’s fading trail or every car’s trail. Toggle boxes, car cameras, lap clock, fastest lap, mini map and G meter.
+* **Overhead.** Choose **Speed** for red, yellow, blue and green in order of increasing speed. Choose **Trend** for slowing in red, steady speed in cyan and acceleration in green. Gray marks a missing reading.
+* **Lap comparison.** When two comparable laps are active, blue shows time gained and amber shows time lost. White diamonds indicate braking points. Check the legend before interpreting the colors.
+* **Units.** Choose **km/h** or **mph** in **Overlays**. CSV and JSON keep speeds in km/h.
+
+## Follow cars through traffic
+
+Studio uses [RF-DETR](https://github.com/roboflow/rf-detr) for car detection and gap review. During tracking, motion and paint help keep each name on its car. For similar liveries, start with a clear view of both vehicles and use more than five seconds of footage.
+
+![Car tracking settings for processing, gap recovery and learning the appearance of similar cars](docs/showcase/Tracking.png)
+
+1. In **Settings**, enable **Find cars again after a gap** to search after an obstruction. **Double-check gaps** follows the missing section from both directions.
+2. **Tell similar cars apart** learns from clear views in this clip. Similar paint, contact and long obstructions can still cause a swap.
+3. Watch both **Car cameras** through the first close pass. Use the arrows under **Tracking coverage** to visit gaps and **Review** to inspect a return. High coverage alone cannot confirm identity.
+
+[Review uncertain matches and estimated crossings](docs/Reference.md#tracking-gaps) · [Check the floor scale and exclude areas outside the track](docs/Reference.md#check-the-floor-scale)
+
+## Keep your results
+
+Group recordings by track or date using the folder icon in the recording menu. A **Draft** lasts until you close or reload Studio. Completed analyses stay in your local library. Save an export before following a different interval of the same video.
+
+| What to save | Where to find it |
+| --- | --- |
+| Times for every car | **Car records → Laps CSV** |
+| One car or one lap | **Path** or the download button beside a lap |
+| All frames or the full analysis | **Export → Frame data** for CSV or **Full analysis** for JSON |
+| Overhead path with its legend | **PNG** on the map |
+
+[Read a sample export](docs/Replay.md#read-a-sample-export) · [Field definitions and measurement limits](docs/Reference.md#speed-and-acceleration)
 
 ## Install on Windows
 
@@ -57,14 +159,8 @@ Linux is on the roadmap.
 | A trimmed iPhone clip stops early | Import it again in the current version. Studio checks for hidden frames and converts the imported copy when needed. |
 | A name follows the wrong car | Review the first close pass. Pick a clearer starting frame and run again. Export the current result first. |
 
-## Keep your results
-
-Use the recording menu to group clips by track or date. **Draft** means a setup will disappear when you close or reload Studio. A completed analysis stays in the library. Export the results you want to keep before following a different interval of the same video.
-
-Select **Laps CSV** for all cars or **Export** for frame data. The [measurement guide](docs/Reference.md) explains missing readings, speed units and the G meter.
-
 ## Development and license
 
 [Run or build Studio](docs/Development.md) · [Release process](RELEASING.md) · [Report an issue](https://github.com/xiw019/RC-track-metric-analyzer/issues)
 
-Studio uses the [Apache License 2.0](LICENSE). Bundled components retain their own licenses. Car detection and gap review use [Roboflow RF-DETR](https://github.com/roboflow/rf-detr). Pull requests are welcome.
+Studio uses the [Apache License 2.0](LICENSE). Bundled components retain their own licenses. Pull requests are welcome.

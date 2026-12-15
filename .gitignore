@@ -16,6 +16,8 @@ __pycache__/
 # Allow example/doc images
 !docs/*.png
 !docs/lessons/*.png
+!docs/showcase/*.png
+!docs/showcase/Guide.gif
 
 # IDE
 .vscode/
