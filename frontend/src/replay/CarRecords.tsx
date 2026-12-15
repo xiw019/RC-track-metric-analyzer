@@ -1,8 +1,8 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { CSSProperties } from "react";
 import { Download, Flag, Play, Trophy } from "lucide-react";
 import type { Result, ResultCar, Video, Lap } from "../types";
-import { carColor, traces } from "./RacePlayer";
+import { carColor, frameRange, sessionTrace } from "./paths";
 import { carPathTable, lapTable, fastest, lapAt } from "./records";
 import "./car-records.css";
 
@@ -28,6 +28,63 @@ function download(file: string, csv: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
+const LapRows = memo(function LapRows({
+  car, current, lap, file, fps, onCar, onLap,
+}: Pick<Props, "onCar" | "onLap"> & {
+  car: ResultCar;
+  current?: Lap;
+  lap?: Lap;
+  file: string;
+  fps: number;
+}) {
+  return (
+    <div className="cr-laps">
+      {car.laps.map((l) => {
+        const name = car.name + " lap " + l.lap_number;
+        return (
+          <div
+            key={l.lap_number}
+            className="cr-row"
+            data-current={current === l}
+          >
+            <button
+              type="button"
+              aria-label={"Replay " + name}
+              aria-pressed={l === lap}
+              onClick={() => {
+                onCar(car.id);
+                onLap(l);
+              }}
+              title={name + " · F" + l.start_frame + " to F" + l.end_frame}
+            >
+              <Play size={12} fill="currentColor" /> L{l.lap_number}
+              <strong>{l.lap_time.toFixed(3)} s</strong>
+              {l.estimated ? (
+                <small>Est.</small>
+              ) : l.has_gaps ? (
+                <small>{l.missing_frames ?? ""} missed</small>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              aria-label={"Download " + name + " trajectory CSV"}
+              title="Download this lap as CSV"
+              onClick={() =>
+                download(
+                  file + "_L" + l.lap_number,
+                  carPathTable(car, fps, l),
+                )
+              }
+            >
+              <Download size={13} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
 function Record({
   car,
   video,
@@ -42,14 +99,11 @@ function Record({
   const row = car.samples[frame - (car.samples[0]?.frame ?? 0)];
   const best = useMemo(() => fastest(car), [car]);
   const current = lapAt(car, frame, lap);
-  const full = useMemo(() => traces(car.samples).d, [car.samples]);
-  const segment = useMemo(() => {
-    if (!lap) return;
-    const first = car.samples[0]?.frame ?? 0;
-    return traces(
-      car.samples.slice(lap.start_frame - first, lap.end_frame - first + 1),
-    ).d;
-  }, [car.samples, lap]);
+  const full = sessionTrace(car.samples).d;
+  const segment = useMemo(
+    () => lap && sessionTrace(frameRange(car.samples, lap.start_frame, lap.end_frame)).d,
+    [car.samples, lap],
+  );
   const number = String(car.id).padStart(2, "0");
   const file =
     "Car_" + number + "_" + car.name.replace(/[^\p{L}\p{N}]+/gu, "_");
@@ -138,50 +192,10 @@ function Record({
         </div>
       </div>
       {car.laps.length > 0 && (
-        <div className="cr-laps">
-          {car.laps.map((l) => {
-            const name = car.name + " lap " + l.lap_number;
-            return (
-              <div
-                key={l.lap_number}
-                className="cr-row"
-                data-current={current === l}
-              >
-                <button
-                  type="button"
-                  aria-label={"Replay " + name}
-                  aria-pressed={l === lap}
-                  onClick={() => {
-                    onCar(car.id);
-                    onLap(l);
-                  }}
-                  title={name + " · F" + l.start_frame + " to F" + l.end_frame}
-                >
-                  <Play size={12} fill="currentColor" /> L{l.lap_number}
-                  <strong>{l.lap_time.toFixed(3)} s</strong>
-                  {l.estimated ? (
-                    <small>Est.</small>
-                  ) : l.has_gaps ? (
-                    <small>{l.missing_frames ?? ""} missed</small>
-                  ) : null}
-                </button>
-                <button
-                  type="button"
-                  aria-label={"Download " + name + " trajectory CSV"}
-                  title="Download this lap as CSV"
-                  onClick={() =>
-                    download(
-                      file + "_L" + l.lap_number,
-                      carPathTable(car, video.fps, l),
-                    )
-                  }
-                >
-                  <Download size={13} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
+        <LapRows
+          car={car} current={current} lap={lap} file={file}
+          fps={video.fps} onCar={onCar} onLap={onLap}
+        />
       )}
     </article>
   );

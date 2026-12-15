@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import type { Video, Result, Lap } from "./types";
 import CarRecords from "./replay/CarRecords";
-import RacePlayer, { carColor } from "./replay/RacePlayer";
+import { carColor } from "./replay/paths";
+import RacePlayer from "./replay/RacePlayer";
 import RaceCharts from "./replay/RaceCharts";
 import BirdView from "./replay/BirdView";
 import GMeter from "./replay/GMeter";
@@ -54,23 +55,23 @@ const fps = video.fps;
 
 function Review() {
   const [frame, setFrame] = useState(
-      result.cars[0].samples.find((s) => s.g_total != null)?.frame ??
+      () => result.cars[0].samples.find((s) => s.g_total != null)?.frame ??
         result.start_frame,
     ),
     [playing, setPlaying] = useState(false),
     [active, setActive] = useState(result.cars[0].id);
   const car = result.cars.find((c) => c.id === active) ?? result.cars[0];
   const [lap, setLap] = useState<Lap>();
-  function focusCar(id: number) {
+  const focusCar = useCallback((id: number) => {
     if (id === active) return;
     setLap(undefined);
     setActive(id);
-  }
-  function selectLap(next?: Lap) {
+  }, [active]);
+  const selectLap = useCallback((next?: Lap) => {
     setLap(next);
     if (next) setFrame(next.start_frame);
     setPlaying(!!next);
-  }
+  }, []);
   const records = (
     <CarRecords
       video={video}
@@ -83,7 +84,10 @@ function Review() {
     />
   );
   const sample = car.samples[frame - result.start_frame];
-  const candidate = car.samples.find((s) => s.recovery);
+  const candidate = useMemo(
+    () => car.samples.find((s) => s.recovery),
+    [car.samples],
+  );
   function seek(n: number) {
     if (lap && (n < lap.start_frame || n > lap.end_frame)) setLap(undefined);
     setPlaying(false);

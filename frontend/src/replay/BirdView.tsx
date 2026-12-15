@@ -10,7 +10,10 @@ import {
   Route,
 } from "lucide-react";
 import type { BirdProjection, Point, ResultCar, Sample, Lap } from "../types";
+import { bySamples, frameRange } from "./paths";
 import "./bird-view.css";
+
+const sessionPaths = bySamples(buildPaths);
 
 type Props = {
   lap?: Lap;
@@ -248,9 +251,10 @@ export default function BirdView({ car, view, frame, fps, seek, lap }: Props) {
     [show, setShow] = useState(true);
   const [width, setWidth] = useState(0);
   const [cursor, setCursor] = useState<Located>();
-  const paths = useMemo(() => buildPaths(lap
-    ? car.samples.filter(s => s.frame >= lap.start_frame && s.frame <= lap.end_frame)
-    : car.samples), [car.samples, lap]);
+  const paths = useMemo(
+    () => sessionPaths(lap ? frameRange(car.samples, lap.start_frame, lap.end_frame) : car.samples),
+    [car.samples, lap],
+  );
   const end = recent ? frame : null;
   const start = end === null ? lap?.start_frame ?? 0 : Math.max(lap?.start_frame ?? 0, end - Math.floor(5 * fps));
   const visible = useMemo(() => {

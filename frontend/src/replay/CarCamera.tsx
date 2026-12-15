@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { EyeOff } from "lucide-react";
 import type { Lap, ResultCar, Video } from "../types";
@@ -42,7 +42,7 @@ export default function CarCamera({
   const current = lapAt(car, frame, lap);
   const finalLap = car.laps.at(-1);
   const last = finalLap && frame > finalLap.end_frame ? finalLap : undefined;
-  const best = showBest && fastest(car);
+  const best = useMemo(() => showBest && fastest(car), [showBest, car]);
   const time = current
     ? "L" +
       current.lap_number +

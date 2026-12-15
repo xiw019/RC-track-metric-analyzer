@@ -22,9 +22,9 @@ import type {
   Point,
   Result,
   ResultCar,
-  Sample,
   Video,
 } from "../types";
+import { carColor, frameRange, sessionTrace, traces } from "./paths";
 import "./race-player.css";
 import CarCamera from "./CarCamera";
 import { cameraTags, type Tag } from "./tracking";
@@ -61,51 +61,9 @@ type Props = {
   active: number;
   disabled: boolean;
 };
-const shades = [
-  "#c1fb50",
-  "#53d9ec",
-  "#c4a4ff",
-  "#ffb35b",
-  "#fa8aa4",
-  "#88a6ff",
-];
 const clamp = (n: number, low: number, high: number) =>
   Math.max(low, Math.min(high, n));
 const pad = (n: number, size = 2) => String(n).padStart(size, "0");
-export function traces(samples: Sample[]) {
-  const segments: string[] = [],
-    dots: string[] = [],
-    holes: { start: number; end: number }[] = [];
-  let previous = -2;
-  for (const s of samples) {
-    if (s.observed) {
-      segments.push(
-        (previous === s.frame - 1 && s.state !== "corrected" ? "L" : "M") +
-          s.x.toFixed(1) +
-          " " +
-          s.y.toFixed(1),
-      );
-      previous = s.frame;
-    } else {
-      if (s.recovery)
-        dots.push(
-          "M" +
-            s.recovery.x.toFixed(1) +
-            " " +
-            s.recovery.y.toFixed(1) +
-            "l.01 0",
-        );
-      const tail = holes.at(-1);
-      if (tail?.end === s.frame - 1) tail.end = s.frame;
-      else holes.push({ start: s.frame, end: s.frame });
-    }
-  }
-  return { d: segments.join(" "), dots: dots.join(" "), holes };
-}
-// Preserve identity when focus changes or a different car is removed.
-export function carColor(id: number) {
-  return shades[Math.max(0, id - 1) % shades.length];
-}
 function boxBetween(a: Point, b: Point): Car["bbox"] {
   return [
     Math.min(a[0], b[0]),
@@ -275,12 +233,12 @@ export default function RacePlayer({
     last = clip?.end_frame ?? (review ? result?.end_frame ?? v.frames - 1 : v.frames - 1),
     bounded = !!clip || first > 0 || last < v.frames - 1,
     frameCount = last - first + 1;
-  const samples = useMemo(() => {
-    if (!focus) return [];
-    if (!first && last === v.frames - 1) return focus.samples;
-    return focus.samples.filter((s) => s.frame >= first && s.frame <= last);
-  }, [focus, first, last, v.frames]);
-  const { d, dots, holes } = useMemo(() => traces(samples), [samples]);
+  const rows = focus?.samples;
+  const samples = useMemo(
+    () => rows ? frameRange(rows, first, last) : [],
+    [rows, first, last],
+  );
+  const { d, dots, holes } = sessionTrace(samples);
   const gapMarkers = useMemo(
     () =>
       holes.map((g) => (
@@ -375,18 +333,21 @@ export default function RacePlayer({
   };
   useEffect(() => {
     const video = el.current;
+    if (preview && video && video.playbackRate !== rate) video.playbackRate = rate;
+  }, [preview, rate]);
+  useEffect(() => {
+    const video = el.current;
     if (!video || !preview) return;
-    video.playbackRate = rate;
     // Choosing an already playing lap again sets only the playhead. Keep
     // that restart distinct from ordinary frame notifications during play.
     const restarting = bounded && frame === first;
     if (!playing || restarting) {
-      if (!playing) video.pause();
+      if (!playing && !video.paused) video.pause();
       const time = (frame + 0.2) / v.fps;
       if (Math.abs(video.currentTime - time) > (playing ? 1 : 0.13) / v.fps)
         video.currentTime = time;
     }
-  }, [frame, playing, rate, preview, v.fps, first, bounded]);
+  }, [frame, playing, preview, v.fps, first, bounded]);
   useEffect(() => {
     const video = el.current;
     if (!video || !preview || !playing) return;
@@ -566,7 +527,7 @@ export default function RacePlayer({
       res,
       res,
     );
-    ctx.fillStyle = shades[0];
+    ctx.fillStyle = carColor(1);
     for (const offset of [res / 2 - 34, res / 2 + 8]) {
       ctx.fillRect(offset, res / 2 - 1.5, 26, 3);
       ctx.fillRect(res / 2 - 1.5, offset, 3, 26);
@@ -876,7 +837,7 @@ export default function RacePlayer({
                   width={draft[2]}
                   height={draft[3]}
                   fill="#c1fb5028"
-                  stroke={shades[0]}
+                  stroke={carColor(1)}
                   strokeWidth={1.5 * unit}
                 />
               )}
@@ -884,7 +845,7 @@ export default function RacePlayer({
                 <>
                   <polygon
                     points={cal.points.map((p) => p.join(",")).join(" ")}
-                    stroke={shades[0]}
+                    stroke={carColor(1)}
                     strokeWidth={unit * 2}
                     fill="#c1fb501c"
                   />
@@ -901,7 +862,7 @@ export default function RacePlayer({
                         cy={y}
                         r={5 * unit}
                         fill={
-                          i < cal.points.length ? shades[0] : "var(--amber)"
+                          i < cal.points.length ? carColor(1) : "var(--amber)"
                         }
                         stroke="#14201d"
                         strokeWidth={1.5 * unit}

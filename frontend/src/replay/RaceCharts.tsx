@@ -2,7 +2,10 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { Activity, ChevronDown, Route, Ruler } from "lucide-react";
 import type { Lap, ResultCar, Sample } from "../types";
+import { bySamples, frameRange } from "./paths";
 import "./race-charts.css";
+
+const hasWorld = bySamples((rows) => rows.some((s) => s.world != null));
 
 type Props = {
   car: ResultCar;
@@ -326,27 +329,28 @@ export default function RaceCharts({
   useEffect(() => setHover(null), [car, lap, channel]);
   const offset = lap ? (lap.start_time ?? lap.start_frame / fps) : 0;
   const samples = useMemo(
-    () =>
-      lap
-        ? car.samples.filter(
-            (s) => s.frame >= lap.start_frame && s.frame <= lap.end_frame,
-          )
-        : car.samples,
+    () => lap ? frameRange(car.samples, lap.start_frame, lap.end_frame) : car.samples,
     [car.samples, lap],
   );
-  const metric = useMemo(
-    () =>
-      car.stats.measured_distance != null ||
-      samples.some((s) => s.world != null),
-    [car, samples],
+  const metric = car.stats.measured_distance != null || hasWorld(samples);
+  const chartFor = useMemo(
+    () => bySamples((rows) => telemetryChart(rows, fps, sw, channel, offset)),
+    [fps, sw, channel, offset],
   );
-  const chart = useMemo(
-    () => telemetryChart(samples, fps, sw, channel, offset),
-    [samples, fps, sw, channel, offset],
+  const mapFor = useMemo(
+    () => bySamples((rows) => trackChart(rows, metric, tw)),
+    [metric, tw],
   );
-  const map = useMemo(
-    () => trackChart(samples, metric, tw),
-    [samples, metric, tw],
+  const chart = chartFor(samples);
+  const map = mapFor(samples);
+  const lapOptions = useMemo(
+    () => car.laps.map((l) => (
+      <option key={l.lap_number} value={l.lap_number}>
+        Lap {l.lap_number} · {l.lap_time.toFixed(3)} s
+        {l.estimated ? " · Est." : l.has_gaps ? " · Gaps" : ""}
+      </option>
+    )),
+    [car.laps],
   );
   const cursor = hover ?? frame;
   const active =
@@ -439,12 +443,7 @@ export default function RaceCharts({
                 }}
               >
                 <option value="0">Full session</option>
-                {car.laps.map((l) => (
-                  <option key={l.lap_number} value={l.lap_number}>
-                    Lap {l.lap_number} · {l.lap_time.toFixed(3)} s
-                    {l.estimated ? " · Est." : l.has_gaps ? " · Gaps" : ""}
-                  </option>
-                ))}
+                {lapOptions}
               </select>
               <ChevronDown size={14} />
             </label>

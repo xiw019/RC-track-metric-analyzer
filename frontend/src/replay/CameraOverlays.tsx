@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, Layers, RotateCcw, X } from "lucide-react";
 import type { BirdProjection, Lap, ResultCar, Sample } from "../types";
 import GMeter from "./GMeter";
 import { fastest, lapAt, lapElapsed } from "./records";
+import { bySamples } from "./paths";
 import "./camera-overlays.css";
 
 const defaults = {
@@ -37,14 +38,14 @@ function readPreferences() {
 }
 export function useCameraOverlays() {
   const [layers, setLayers] = useState(readPreferences);
-  function change(next: LayersState) {
+  const change = useCallback((next: LayersState) => {
     setLayers(next);
     try {
       localStorage.setItem(preferenceKey, JSON.stringify(next));
     } catch {
       // Keep preferences for the in-memory session if storage is disabled.
     }
-  }
+  }, []);
   return [layers, change] as const;
 }
 
@@ -57,7 +58,7 @@ type ChooserProps = {
   overhead: boolean;
   timed: boolean;
 };
-export function OverlayChooser({
+export const OverlayChooser = memo(function OverlayChooser({
   layers,
   change,
   calibrated,
@@ -186,7 +187,21 @@ export function OverlayChooser({
       )}
     </div>
   );
-}
+});
+
+const miniMapPath = bySamples((samples) => {
+  const coords: string[] = [];
+  let previous = -2;
+  for (const s of samples) {
+    if (!s.observed || !s.bev) continue;
+    const join = previous + 1 === s.frame && s.state !== "corrected";
+    coords.push(
+      (join ? "L" : "M") + Math.round(s.bev[0]) + " " + Math.round(s.bev[1]),
+    );
+    previous = s.frame;
+  }
+  return coords.join(" ");
+});
 
 function MiniMap({
   view,
@@ -197,19 +212,7 @@ function MiniMap({
   samples: Sample[];
   sample?: Sample;
 }) {
-  const line = useMemo(() => {
-    const coords: string[] = [];
-    let previous = -2;
-    for (const s of samples) {
-      if (!s.observed || !s.bev) continue;
-      const join = previous + 1 === s.frame && s.state !== "corrected";
-      coords.push(
-        (join ? "L" : "M") + Math.round(s.bev[0]) + " " + Math.round(s.bev[1]),
-      );
-      previous = s.frame;
-    }
-    return coords.join(" ");
-  }, [samples]);
+  const line = miniMapPath(samples);
   const dot = sample?.observed && sample.bev;
   const r = Math.max(view.width, view.height) / 27;
   return (

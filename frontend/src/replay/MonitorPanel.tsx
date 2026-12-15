@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -16,8 +16,8 @@ import {
   TableProperties,
   Timer,
 } from "lucide-react";
-import type { Result, ResultCar, Sample } from "../types";
-import { carColor } from "./RacePlayer";
+import type { Result, ResultCar } from "../types";
+import { bySamples, carColor } from "./paths";
 import { trackingStatus } from "./tracking";
 import GMeter from "./GMeter";
 
@@ -39,7 +39,7 @@ interface Props {
 }
 const number = (n?: number | null, digits = 1) =>
   n == null ? "—" : n.toFixed(digits);
-function summarize(samples: Sample[]) {
+const summarize = bySamples((samples) => {
   const gaps: { from: number; to: number }[] = [];
   const matches: number[] = [];
   let missing = 0,
@@ -54,7 +54,7 @@ function summarize(samples: Sample[]) {
     else gaps.push({ from: s.frame, to: s.frame });
   }
   return { gaps, missing, candidates, matches };
-}
+});
 function readout(
   label: string,
   icon: typeof Timer,
@@ -96,10 +96,7 @@ export default function MonitorPanel({
 }: Props) {
   const [details, setDetails] = useState(false);
   const { stats, samples } = car;
-  const { gaps, missing, candidates, matches } = useMemo(
-    () => summarize(samples),
-    [samples],
-  );
+  const { gaps, missing, candidates, matches } = summarize(samples);
   const idx = frame - (samples[0]?.frame ?? 0),
     s = samples[idx];
   const nextMatch = matches.find(n => n > frame) ?? matches[0];

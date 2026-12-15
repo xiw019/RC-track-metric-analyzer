@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -47,7 +47,8 @@ import type {
   Library,
   GridInspection,
 } from "./types";
-import RacePlayer, { carColor, type Mode } from "./replay/RacePlayer";
+import { carColor } from "./replay/paths";
+import RacePlayer, { type Mode } from "./replay/RacePlayer";
 import { stamp } from "./analysis/AnalysisRange";
 import RaceCharts from "./replay/RaceCharts";
 import BirdView from "./replay/BirdView";
@@ -651,11 +652,11 @@ function Workspace({
   const focus = result?.cars.find((c) => c.id === active) ?? result?.cars[0];
   const [lap, setLap] = useState<Lap | undefined>(undefined);
   const selectedLap = mode === "review" && lap && focus?.laps.includes(lap) ? lap : undefined;
-  function focusCar(id: number) {
+  const focusCar = useCallback((id: number) => {
     if (id === focus?.id) return;
     setLap(undefined);
     setActive(id);
-  }
+  }, [focus?.id]);
   const selectLap = useCallback((next?: Lap) => {
     setLap(next);
     if (next) {
@@ -1053,7 +1054,10 @@ function Workspace({
       ? ["Point A", "Point B"]
       : ["Top left", "Top right", "Bottom right", "Bottom left"];
   const full = cal[k].length === calNames.length;
-  const updated = JSON.stringify(cal) !== JSON.stringify(saved);
+  const updated = useMemo(
+    () => JSON.stringify(cal) !== JSON.stringify(saved),
+    [cal, saved],
+  );
   const records = mode === "review" && focus && result && (
     <CarRecords
       result={result} video={v} frame={frame} focus={focus} selected={selectedLap}
