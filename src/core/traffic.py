@@ -30,10 +30,10 @@ class _Region:
     paint: Point
     split: bool = False
     vector: np.ndarray | None = field(default=None, repr=False, compare=False)
+    size: int = field(init=False, repr=False, compare=False)
 
-    @property
-    def size(self):
-        return max(self.box[2:])
+    def __post_init__(self):
+        self.size = max(self.box[2:])
 
     def embedding(self, image, gain):
         # A region lives for one frame. Several rules may ask for its vector.
@@ -391,7 +391,7 @@ class TrafficTracker:
             yield region
 
     def _associate(self, regions, image, gain):
-        costs = np.array([[c.cost(r) for r in regions] for c in self.cars])
+        costs = self._costs(regions)
         views = {}
         if not self.gallery and self.cars[0].occluded:
             return [], views
@@ -427,6 +427,22 @@ class TrafficTracker:
         # costs less. Drop it so the Hungarian step works on a small matrix.
         usable = np.flatnonzero((costs < 1.08).any(axis=0))
         return [(i, int(usable[j])) for i, j in _assign(costs[:, usable], 1.08)], views
+
+    def _costs(self, regions):
+        """car.cost() for all pairs. The scale and contrast limits of cost()
+        are checked first for all pairs at once. A pair that fails them costs
+        infinity in cost() too, so cost() runs only for the other pairs."""
+        costs = np.full((len(self.cars), len(regions)), math.inf)
+        if not regions:
+            return costs
+        size, area, contrast = np.array([(r.size, r.area, r.contrast) for r in regions], float).T
+        for i, car in enumerate(self.cars):
+            s, a, light = size / car.size, area / car.area, contrast / car.contrast
+            possible = ((.31 <= s) & (s <= 2.) & (.14 <= a) & (a <= 2.55) & (light <= 2.45)
+                        & (contrast >= min(45., .52*car.contrast)))
+            for j in np.flatnonzero(possible):
+                costs[i, j] = car.cost(regions[j])
+        return costs
 
     def _chain_bodies(self, regions, t, width):
         live = [c for c in self.bodies if c.end == t-1]

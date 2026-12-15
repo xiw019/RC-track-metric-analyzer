@@ -24,11 +24,14 @@ def describe(patch: np.ndarray, foreground: np.ndarray) -> np.ndarray:
     pixels = patch[y, x].astype(np.float32) / 255
     # Soft colour bins avoid discontinuities from hue wrap and white paint.
     rgb = pixels * 4
-    low = rgb.astype(np.int32)
+    # A channel at 255 sits on bin 4: give it all of the upper corner of bin 3.
+    low = np.minimum(rgb.astype(np.int32), 3)
     part = rgb - low
-    # All eight corners of the trilinear kernel in one pass.
-    bins = (np.minimum(low[:, None, :] + _CORNERS, 4) * _STRIDES).sum(axis=2)
-    weights = np.where(_CORNERS.astype(bool), part[:, None, :], 1 - part[:, None, :]).prod(axis=2)
+    # All eight corners of the trilinear kernel: the corner weights are the
+    # outer product of the weights along the three channels.
+    w = np.stack([1 - part, part], axis=2)                       # pixel, channel, corner
+    weights = (w[:, 0, :, None, None] * w[:, 1, None, :, None] * w[:, 2, None, None, :]).reshape(-1, 8)
+    bins = (low @ _STRIDES)[:, None] + _OFFSETS
     hist = np.bincount(bins.ravel(), weights.ravel(), minlength=125).astype(np.float32)
 
     # The major axis has an arbitrary sign. Pool a view and its half turn,
@@ -52,6 +55,7 @@ def describe(patch: np.ndarray, foreground: np.ndarray) -> np.ndarray:
 
 _CORNERS = np.indices((2, 2, 2)).reshape(3, -1).T.astype(np.int32)
 _STRIDES = np.array([25, 5, 1], dtype=np.int32)
+_OFFSETS = _CORNERS @ _STRIDES
 _MIN_SIMILARITY = .83
 _MIN_MARGIN = .25
 
