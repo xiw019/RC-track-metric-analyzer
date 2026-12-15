@@ -2,7 +2,9 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.3.5 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs. Version 0.3.6 runs on Macs with Apple silicon and macOS 14 or later.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.3.6 runs on Windows 10 and 11 for x64 PCs and on Macs with Apple silicon running macOS 14 or later.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+
+[Download for Windows x64](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/RC-Track-Studio-0.3.6-Windows-x64-Setup.exe) · [Download for Mac with Apple silicon](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6-macos/RC-Track-Studio-0.3.6-macOS-arm64.dmg)
 
 Support for **Linux** is on the roadmap.
 
@@ -10,7 +12,7 @@ Support for **Linux** is on the roadmap.
 
 *On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
-## Source preview
+## What's new in 0.3.6
 
 **Learn car appearance.** Select at least two cars and a range longer than five seconds. Open **Tracking settings** to turn this option on or off. On a fixed camera view with clear traffic, Studio uses the CPU to learn from short paths in the recording. It checks that the model can distinguish cars visible at the same time. If that check fails or there are too few examples, standard tracking continues. The model stays in memory for this run. Detector weights remain unchanged.
 
@@ -18,11 +20,11 @@ In **Replay**, check **Appearance model** under **Tracking coverage**. An active
 
 **Automatic track calibration.** When you open a recording without a scale, Studio looks for a grid of 50 cm tiles while you select cars. It tries straight seams first, then dotted joints on interlocking mats if the first pass finds no reliable fit. Choose **Review grid** to inspect the result. Nothing changes until you save. Studio skips the search when a recording already has a calibration, a preset grid or manual scale marks.
 
-If the grid is unclear, choose **Mark corners**. Follow the four prompts, enter the tile counts and select **Find seams from corners** to look for more intersections. You can also save just the four corners. Track limits and the finish line are separate steps. This workflow is available in the Mac version 0.3.6 and in the development branch after version 0.3.5.
+**Adjust the grid.** Drag any detected mark onto the correct seam crossing. Release it to update the fit. If the grid is unclear, choose **Mark corners** and follow the four prompts. Enter the tile counts, then select **Find seams from corners** to look for more intersections or save just the four corners.
 
-**Set the finish line from above.** After saving the scale, choose **Set finish line** in Track. If you already have a replay, choose **Finish line** on the overhead map. Drag across one lane or click its two edges. Adjust the endpoints and choose **Save finish line** to update lap times for every car using the existing trajectories.
+**Set the finish line from above on Windows.** After saving the scale, choose **Set finish line** in Track. If you already have a replay, choose **Finish line** on the overhead map. Drag across one lane or click its two edges. Adjust the endpoints and choose **Save finish line** to update lap times for every car using the existing trajectories. In the Mac 0.3.6 download, set the line on the camera image.
 
-## What's new in 0.3.5
+### Setup and preview in 0.3.5
 
 **Find the tile grid.** On tracks with 50 cm tiles, Studio can start calibration without manual corners. Inspect the proposed grid over the camera image. Adjust individual points or discard the draft before saving.
 
@@ -59,16 +61,16 @@ Existing results remain available. Export any records you want to keep before ru
 
 ## Install on Windows
 
-[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.5/RC-Track-Studio-0.3.5-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.5)
+[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/RC-Track-Studio-0.3.6-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.6)
 
-Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.5/SHA256SUMS.txt) before running it.
+Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/SHA256SUMS.txt) before running it.
 
 | Choose | Setup |
 | --- | --- |
-| **CPU** | Run `RC-Track-Studio-0.3.5-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
+| **CPU** | Run `RC-Track-Studio-0.3.6-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
 | **NVIDIA GPU** | Setup recommends the optional pack when it detects the NVIDIA driver. Select **Download NVIDIA GPU pack from GitHub** and allow 10 GB of free space. Setup downloads 3.03 GB and verifies the combined SHA256 hash before unpacking. If the download fails, choose **Install** to continue on CPU or select the pack again to retry. |
-| **Offline GPU install** | Version 0.3.5 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
-| **Portable** | Run `RC-Track-Studio-0.3.5-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
+| **Offline GPU install** | Version 0.3.6 reuses the GPU pack from version 0.3.0. Place [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside the installer. Keep both filenames unchanged. Setup joins them automatically and also accepts the original single archive. |
+| **Portable** | Run `RC-Track-Studio-0.3.6-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
 
 ### Choose the inference device
 
@@ -93,7 +95,7 @@ The app is signed ad hoc and not notarized by Apple. The first time you open a d
 ## Analyze a race
 
 1. **Import video.** Drop in an MP4, MOV, AVI, MKV or WebM file up to 512 MB. A fixed camera with a clear view of the finish line works best.
-2. **Set up lap timing and scale.** For a fixed camera, choose **Set finish line** and mark two points across a single lane. Save the line to time laps. To measure speed and distance on 50 cm tiles, choose **Review grid** in the source preview. In version 0.3.5, use **Set track scale → Find tiles automatically**. Check the grid before saving. For other surfaces, mark a rectangle by hand and enter its measured size.
+2. **Set scale and lap timing.** On a track with 50 cm tiles, choose **Review grid** and check the proposed scale before saving. For other surfaces, mark a rectangle and enter its measured size. Choose **Set finish line** and mark a single lane. With a fixed camera, you can time laps even without a scale.
 3. **Set track limits if needed.** After calibration, outline the drivable area to exclude obstacles and movement outside the course. Save the boundary before tracking.
 4. **Choose cars.** Pause where the cars are clearly separated. Select **Find cars** and click a thumbnail or dashed box for each of up to six cars. Click a selected thumbnail to focus that car. To draw another box by hand, choose **Add car** first. Use **Rename car** to give each driver a name. Check the car count and duration on the tracking button before starting.
 5. **Replay.** Select a camera card to follow that car. In **Car records**, choose a lap or a personal best to play that interval. Select **Full session** to return to the analyzed portion of the recording. The camera, overhead view and charts share one playhead.
@@ -166,7 +168,7 @@ For other scenes with several selected cars, Studio pools foreground detections 
 
 ### Placing a finish line on the overhead map
 
-In the source preview, you can set a line before tracking or add it to an existing replay. In **Replay**, select a car to see its full path while placing the line. Choose a clear section that the car passes once per lap. Keep both endpoints on the visible track and avoid crossing an adjacent lane. The displayed length uses the saved track scale.
+On Windows, save the calibration first. Choose **Set finish line** in Track or **Finish line** on the overhead map in Replay. In **Replay**, select a car to see its full path while placing the line. Choose a clear section that the car passes once per lap. Keep both endpoints on the visible track and avoid crossing an adjacent lane. The displayed length uses the saved track scale.
 
 Zoom in and drag A or B to adjust the line. **Undo** reverses the last edit. To remove a saved line, choose **Clear line** and then **Remove finish line**. Saving updates each car's laps and fastest time without running vehicle detection again. The saved track limits stay in place.
 
@@ -188,15 +190,15 @@ In **Replay**, click the points and RMS badge to see how the calibration lines u
 
 *The cyan grid follows the floor plane. Green dots mark the 16 measured intersections. In this example, the grid predicted held-out points with a root mean square error of 2.50 cm. Radial correction did not improve the fit consistently enough for Studio to apply it.*
 
-In the source preview, Studio starts at the first frame of your selected interval when you open an uncalibrated recording. Studio aligns sample frames to reduce the effects of moving cars and compression noise. Open **Calibrate** to see the grid on the video, then choose **Review grid** to inspect up to 96 measured points, the dimensions and the validation error. In version 0.3.5, pause on a clear frame and choose **Calibrate → Find tiles automatically** to start the search.
+When you open a recording without a scale, Studio searches for tile seams starting at the first frame of your selected interval. It aligns sample frames to reduce the effects of moving cars and compression noise. Open **Calibrate** to see the grid on the video, then choose **Review grid** to inspect up to 96 measured points, the dimensions and the validation error.
 
 **Check the scale first.** One grid square should cover exactly one 50 cm tile. A faint seam can make two tiles look like one, even when the reported error is small. Zoom in on several rows, especially at the far end of the track. Choose **Discard** to keep the previous setup or **Save calibration** to apply the new fit. Changing the floor geometry clears existing track limits.
 
-**Adjust a mark in the source preview.** Drag a detected point onto the seam crossing in **Calibrate** or **Review grid**. Release it to update the grid and the validation error. Its column and row stay fixed. Press Esc during a drag to cancel it, or choose **Undo move** afterward. To adjust a saved custom grid, open **Inspect calibration** and save when satisfied. The original preset grid stays unchanged.
+**Adjust a grid mark.** Drag a detected point onto the seam crossing in **Calibrate** or **Review grid**. Release it to update the grid and the validation error. Its column and row stay fixed. Press Esc during a drag to cancel it, or choose **Undo move** afterward. To adjust a saved custom grid, open **Inspect calibration** and save when satisfied. The original preset grid stays unchanged.
 
 If the seams are unclear or two grids fit equally well, Studio prompts you to mark the corners. You can also move to a clearer frame and retry the search there. To stop a running search, choose **Use corners** in Track or **Mark corners instead** in Calibrate. A fixed camera usually gives the clearest result.
 
-Mark a rectangle clockwise from the top left on a single frame. Span at least 3 × 3 tiles if possible. Enter the number of columns and rows, then choose **Find seams from corners**. Studio searches both grid directions and rejects intersections that disagree with the floor plane. Check the extra marks before applying the fit. You can close the editor and save the four corners alone. In version 0.3.5, choose **Refine with 50 cm tiles** and start seam detection in the editor.
+Mark a rectangle clockwise from the top left on a single frame. Span at least 3 × 3 tiles if possible. Enter the number of columns and rows, then choose **Find seams from corners**. Studio searches both grid directions and rejects intersections that disagree with the floor plane. Check the extra marks before applying the fit. You can close the editor and save the four corners alone.
 
 In **Edit points**, drag marks to the actual seams, including the four blue corners. Click an empty spot to add an intersection. Check the column and row numbers. The upper left corner starts at (0, 0). Points to its left or above it can have negative indices. Use 12 to 96 points in total, covering at least three tiles on both axes. **Preview fit** lets you check the result. Choose **Keep changes** to return your adjustments to the editor. **Fit & apply** saves the custom scale and recalculates the replay. The original preset remains available through **Track grid**.
 
@@ -267,7 +269,7 @@ python -I -B windows/package_ai.py
 python -I -B windows/build_studio.py --skip-runtime
 ```
 
-The final build stages ONNX automatically. The script reads the pinned Microsoft.Web.WebView2 1.0.4402.50 NuGet package from Downloads or `--sdk`, and uses the .NET Framework C# compiler. See `windows/package_runtime.py` for native dependencies, FFmpeg and license file inputs. Find the installer and portable ZIP under `local_data/builds/v0.3.5`. For local validation, run the installer with `/extract "C:\path\to\new-folder"` to unpack without installing.
+The final build stages ONNX automatically. The script reads the pinned Microsoft.Web.WebView2 1.0.4402.50 NuGet package from Downloads or `--sdk`, and uses the .NET Framework C# compiler. See `windows/package_runtime.py` for native dependencies, FFmpeg and license file inputs. Find the installer and portable ZIP under `local_data/builds/v0.3.6`. For local validation, run the installer with `/extract "C:\path\to\new-folder"` to unpack without installing.
 
 ### Building the Mac app
 

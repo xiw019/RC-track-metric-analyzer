@@ -1,4 +1,4 @@
-RC TRACK STUDIO     /     Windows x64     /     0.3.5
+RC TRACK STUDIO     /     Windows x64     /     0.3.6
 
 Start RCTrackStudio.exe on Windows 10 or 11 with the Microsoft Edge WebView2
 Evergreen Runtime and .NET Framework 4.8. The app includes its own analysis
@@ -21,9 +21,14 @@ a separate browser session. Keep the files together.
     for each car. A repeat click selects the existing car. You can also
     draw a box by hand. Use Add car to draw another, up to six vehicles.
     Choose Rename car to label each one. In Replay, edit a saved name
-    without running the analysis again. Studio learns the paint
-    patterns of the selected cars during each run. Check ReID matches in
-    Replay, especially when cars look alike. Export results you want to
+    without running the analysis again.
+
+    For Learn car appearance, select at least two cars and a range longer
+    than five seconds. Open Tracking settings to turn the option on or off.
+    Studio learns from this recording and checks whether it can tell the
+    cars apart. If the check fails, standard tracking continues. In Replay,
+    look for Appearance model under Tracking coverage. Review individual
+    matches, especially when cars look alike. Export results you want to
     keep before analyzing a different part of the same recording.
 
     When several bright cars line up on a dark track, Studio also watches
@@ -95,7 +100,7 @@ app does not erase your library.
 
 The Windows installer includes CPU RF-DETR. For NVIDIA GPU support, select
 Download NVIDIA GPU pack from GitHub in Setup. The download is 3.03 GB.
-Allow 10 GB free during setup. Version 0.3.5 uses the same GPU pack as
+Allow 10 GB free during setup. Version 0.3.6 uses the same GPU pack as
 version 0.3.0. For offline use, place both files beside
 the installer before opening it and leave their names unchanged.
 
