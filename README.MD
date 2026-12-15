@@ -2,7 +2,9 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Windows x64 · Version 0.3.0** runs locally. The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.3.0 runs locally on Windows 10 and 11 for x64 (`x86_64`) PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+
+Support for **macOS** and **Linux** is on the roadmap.
 
 ![Lap 3 replay with synchronized camera and overhead views, lap times, a G meter and the speed chart](docs/studio-replay.png)
 
