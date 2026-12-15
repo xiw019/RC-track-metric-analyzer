@@ -16,7 +16,7 @@ from .motion import GRAVITY, MIN_G_SPEED, THRESHOLD, measure
 from .tile_fit import fit_tiles
 from .video_time import seek
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 
 
 def read_optional(path):
