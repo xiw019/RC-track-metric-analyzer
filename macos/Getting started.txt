@@ -1,0 +1,97 @@
+RC TRACK STUDIO     /     macOS     /     0.3.6
+
+Drag RC Track Studio to Applications, then open it. The app includes its own
+analysis and video runtimes. It needs no Python, Node.js or browser session.
+
+This build is not notarized by Apple. If macOS blocks a copy that came from
+another computer, try to open it once, then choose System Settings > Privacy &
+Security > Open Anyway. Only do this for a copy from someone you trust.
+
+1   Import a video. In Track, pause where you want to start. To try a short
+    interval, choose 10 s, 30 s or 1 min. Press I and O to mark the first
+    and last frames yourself. Choose Preview range to watch the interval
+    before analysis. Full video resets the selection.
+
+    Open the recording menu and choose the folder icon beside a video.
+    Enter a new folder name or select an existing one. Choose Save folder.
+    Search by video or folder name. Select Ungrouped to clear a folder.
+    The video and its analysis stay in place. Draft marks unfinished work.
+    Switch videos to resume an interval, car selection or manual marks in
+    this session. Closing or reloading Studio clears unfinished drafts.
+
+    Choose Find cars on the first frame. Click a thumbnail or dashed box
+    for each car. A repeat click selects the existing car. You can also
+    draw a box by hand. Use Add car to draw another, up to six vehicles.
+    Choose Rename car to label each one. In Replay, edit a saved name
+    without running the analysis again. Studio learns the paint
+    patterns of the selected cars during each run. Check ReID matches in
+    Replay, especially when cars look alike. Export results you want to
+    keep before analyzing a different part of the same recording.
+
+    When several bright cars line up on a dark track, Studio also watches
+    nearby traffic if you select just one car. Review the first turn and
+    close passes. Similar paint and long gaps can still cause swaps.
+    Studio uses color and position to separate touching cars.
+    Run tracking again to apply these changes to an older recording.
+
+    Open Tracking settings to choose a device. On a Mac with Apple
+    silicon, Auto compares RF-DETR on the Mac's GPU with the CPU and uses
+    the GPU only when the results match and it is faster. The first check
+    compiles the model and takes about 30 seconds. Later launches take a
+    few seconds. The compiled model, about 500 MB, is kept in
+    ~/Library/Caches/RC Track Studio and can be deleted. Select CPU to
+    skip the GPU. Bidirectional tracking checks missing frames using video
+    from both sides. Unconfirmed matches stay out of telemetry.
+
+2   Studio searches for 50 cm tiles while you select cars. Choose Review
+    grid and check that one square covers exactly one tile. Drag a mark to
+    a seam crossing and release it to update the fit. Zoom in for precision.
+    Press Esc during a drag to cancel it or choose Undo move afterward.
+    Choose Save calibration to apply the fit or Discard to mark the
+    corners yourself. You can adjust a saved custom grid later in
+    Inspect calibration.
+
+    If Studio cannot find a reliable grid, try another frame or follow
+    the prompts to mark a rectangle clockwise from the upper left. Enter
+    the tile counts across and down. Choose Find seams from corners to
+    check more intersections, or save just the four corners. For other
+    surfaces, choose Custom size and enter measurements in meters.
+
+    After saving calibration, use Track limits to outline the racing surface.
+    Close the shape, draw exclusions for obstacles and save. Start a new
+    tracking run to apply the limits. Recalibration can reset the boundary.
+
+3   In Finish line, mark two endpoints across a single lane. Save calibration.
+    Two crossings in the same direction define a timed lap. The fastest time
+    includes estimated crossings. Est. means Studio used constant speed along
+    a straight segment between observations to estimate when the car crossed.
+    No timing is inferred before the first or after the last observation.
+
+4   In Replay select a lap or the fastest lap to play that interval. Choose
+    Full session to leave the lap. Change the telemetry channel below the
+    video. On the camera, open Overlays to choose instruments and graphics.
+    The G meter reflects motion in the plane of the track, excluding gravity.
+    Missing samples remain blank. Recording frame rate, tracking and floor
+    calibration limit accuracy even when times display three decimal places.
+
+    For two to six cars, match the numbers on the track to the camera cards
+    above the video. Choose a card to switch Telemetry and Follow at the
+    current frame. A gap clears that image until tracking resumes. Choose
+    Car cameras in Overlays to hide or show the row.
+
+    With a fixed camera you can time laps without measuring the track.
+    In Calibrate choose Finish line, mark one lane and save the line.
+    Select a time in Car records to replay that lap. Choose Path for the
+    full trajectory of one car or the download icon beside a lap for just
+    that interval. Laps CSV includes all cars. Under Overlays, enable
+    All car trails to compare their recent paths.
+
+Recordings and sessions stay on this Mac in
+~/Library/Application Support/RC Track Studio/Library
+Choose File > Show Library in Finder to open it. Quit the app before copying or
+backing up the folder. Deleting the app does not erase your library.
+The log is in ~/Library/Logs/RC Track Studio.
+
+For software credits, choose Show Package Contents on the app in Finder. See
+LICENSE and licenses in Contents/Resources, and the .dist-info folders in
+python/lib/python3.11/site-packages.
