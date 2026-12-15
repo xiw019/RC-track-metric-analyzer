@@ -9,6 +9,7 @@ from threading import Event
 
 import cv2
 import numpy as np
+from .video_time import seek
 
 
 def median_background(images: list[np.ndarray]) -> np.ndarray:
@@ -39,7 +40,7 @@ def read_frames(path: Path, indices, cancel: Event | None = None, *, forward: in
             if cancel is not None and cancel.is_set():
                 return images
             if index < position or index - position > forward:
-                if not cap.set(cv2.CAP_PROP_POS_FRAMES, index):
+                if not seek(cap, path, index):
                     raise ValueError('Cannot seek to the requested frame.')
                 position = index
             while position < index:
@@ -66,7 +67,7 @@ def tracking_frames(path: Path, first: int, last: int, cancel: Event, *, prefetc
     """
     cap = cv2.VideoCapture(str(path))
     try:
-        if not cap.set(cv2.CAP_PROP_POS_FRAMES, first):
+        if not seek(cap, path, first):
             raise ValueError('Cannot seek to the selected start frame.')
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='rc-decode') if prefetch else nullcontext()
         with pool as worker, closing(_decode(cap, first, last, cancel, worker, prepare)) as frames:

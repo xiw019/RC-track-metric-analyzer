@@ -8,6 +8,7 @@ import cv2
 
 from .detector import available, load_detector
 from .gating import forecast
+from ..video_time import frame_count, seek
 
 __all__ = ["available", "recover"]
 
@@ -71,7 +72,7 @@ def recover(video_path: Path, result: dict, cancel: Event,
             for key, prop in (("width", cv2.CAP_PROP_FRAME_WIDTH),
                               ("height", cv2.CAP_PROP_FRAME_HEIGHT),
                               ("frames", cv2.CAP_PROP_FRAME_COUNT)):
-                actual = round(cap.get(prop))
+                actual = frame_count(cap, video_path) if key == "frames" else round(cap.get(prop))
                 expected = result["video"].get(key)
                 if actual and expected and actual != expected:
                     raise ValueError(f"Recording and tracking {key} do not match.")
@@ -82,7 +83,7 @@ def recover(video_path: Path, result: dict, cancel: Event,
             backgrounds = []
             attempted = 0
             # Decode once for all cars. Retrieve only background and gap frames.
-            if start and not cap.set(cv2.CAP_PROP_POS_FRAMES, start):
+            if start and not seek(cap, video_path, start):
                 raise ValueError("Cannot seek to the start of the RF-DETR scan.")
             for i in range(start, max(gaps) + 1):
                 if cancel.is_set():

@@ -42,6 +42,7 @@ from ..core.traffic import TrafficTracker
 from ..core.refinement import find_cars, review_gaps
 from .preview import make_preview, preview_ready
 from .camera import camera_info
+from ..core.video_time import seek, timeline
 
 ROOT = Path(__file__).resolve().parents[2]
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
@@ -111,8 +112,10 @@ def video_metadata(path: Path) -> dict:
     try:
         if not cap.isOpened():
             raise ValueError('Cannot decode this recording.')
-        count, fps, width, height = (cap.get(k) for k in (
-            cv2.CAP_PROP_FRAME_COUNT, cv2.CAP_PROP_FPS, cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT))
+        width, height = cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+        # A phone MOV can report a wrong frame count and rate. Use the decoded ones.
+        clock = timeline(path)
+        count, fps = clock.frames, clock.fps
         if count < 1 or fps <= 0 or width < 1 or height < 1 or not all(map(math.isfinite, (count, fps, width, height))):
             raise ValueError('Recording has invalid timing or dimensions.')
         return dict(frames=int(count), fps=fps, width=int(width), height=int(height), duration=count/fps)
@@ -129,7 +132,7 @@ def tracked_range(result: dict) -> tuple[int, int]:
 def read_frame(path: Path, index: int) -> np.ndarray:
     cap = cv2.VideoCapture(str(path))
     try:
-        if index and not cap.set(cv2.CAP_PROP_POS_FRAMES, index):
+        if index and not seek(cap, path, index):
             raise ValueError('Cannot seek to the requested frame.')
         ok, frame = cap.read()
         if not ok:

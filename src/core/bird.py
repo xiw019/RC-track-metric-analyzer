@@ -13,6 +13,7 @@ import numpy as np
 
 from .track_alignment import align_frames
 from .tile_fit import fit_tiles
+from .video_time import seek
 
 THRESHOLD = 1.5  # m/s², dead band for jitter
 GRAVITY = 9.80665  # m/s²
@@ -174,7 +175,7 @@ class TrackPlane:
         try:
             for i in frames:
                 if i:
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+                    seek(cap, self.video, i)
                 ok, image = cap.read()
                 if not ok:
                     continue

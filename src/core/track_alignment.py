@@ -7,6 +7,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from .video_time import frame_count, seek
 
 
 def _small(frame):
@@ -101,13 +102,13 @@ def align_frames(path: str | Path, reference: int, anchor_points: list, stop=Non
         cancelled = getattr(stop, 'is_set', stop)
         if cancelled is not None and cancelled():
             raise InterruptedError("Frame alignment cancelled")
-        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        n = frame_count(cap, path) if cap.isOpened() else 0
         if not cap.isOpened() or not 0 <= reference < n:
             raise ValueError("Invalid recording or reference frame")
         first, last = frame_range if frame_range is not None else (0, n - 1)
         if not 0 <= first <= last < n or (finish_frame is not None and not 0 <= finish_frame < n):
             raise ValueError("Invalid alignment range or finish frame")
-        if reference and not cap.set(cv2.CAP_PROP_POS_FRAMES, reference):
+        if reference and not seek(cap, path, reference):
             raise ValueError("Cannot seek to the reference frame")
         ok, image = cap.read()
         if not ok:
@@ -144,7 +145,7 @@ def align_frames(path: str | Path, reference: int, anchor_points: list, stop=Non
 
         # Direct registration avoids accumulating error over successive laps.
         begin = first + 1 if reference == first else first
-        if begin <= last and begin != reference + 1 and not cap.set(cv2.CAP_PROP_POS_FRAMES, begin):
+        if begin <= last and begin != reference + 1 and not seek(cap, path, begin):
             raise ValueError("Cannot seek to the alignment range")
         for i in range(begin, last + 1):
             if i == reference:
@@ -154,7 +155,7 @@ def align_frames(path: str | Path, reference: int, anchor_points: list, stop=Non
                 break
         if (finish_frame is not None and finish_frame != reference
                 and not first <= finish_frame <= last):
-            if cap.set(cv2.CAP_PROP_POS_FRAMES, finish_frame):
+            if seek(cap, path, finish_frame):
                 register(finish_frame)
         return transforms, reliable
     finally:

@@ -16,6 +16,7 @@ import numpy as np
 from .frame_reader import median_background
 from .seam_detection import _HALF, _OFFSETS, _PITCH, _patches
 from .tile_fit import _correct, _error, _lens, _solve
+from .video_time import seek
 
 _WORK = 1280        # long side used to propose tiles
 _REACH = 4          # crossings within this many tiles predict the next one
@@ -72,7 +73,7 @@ def grid_views(path, reference, frame_count):
     cap = cv2.VideoCapture(str(path))
     try:
         for index in sorted(i for i in wanted if 0 <= i < frame_count):
-            if index and not cap.set(cv2.CAP_PROP_POS_FRAMES, int(index)):
+            if index and not seek(cap, path, int(index)):
                 continue
             ok, image = cap.read()
             if ok:

@@ -14,6 +14,7 @@ from typing import Callable
 
 import cv2
 import numpy as np
+from .video_time import frame_count, seek
 
 
 def _point(row):
@@ -214,7 +215,7 @@ def refine(video_path: Path, result: dict, cancel: Event,
             width = round(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             height = round(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
             for key, value in (("width", width), ("height", height),
-                               ("frames", round(cap.get(cv2.CAP_PROP_FRAME_COUNT)))):
+                               ("frames", frame_count(cap, video_path))):
                 expected = result["video"].get(key)
                 if value and expected and value != expected:
                     raise ValueError(f"Recording and tracking {key} do not match.")
@@ -231,7 +232,7 @@ def refine(video_path: Path, result: dict, cancel: Event,
             # Decode once for all cars. Store only cropped patches for the
             # currently open intervals instead of retaining full video frames.
             first, last = min(starts, default=0), max(ends, default=-1)
-            if first and not cap.set(cv2.CAP_PROP_POS_FRAMES, first):
+            if first and not seek(cap, video_path, first):
                 raise ValueError("Cannot seek to the first gap for bidirectional tracking.")
             for frame in range(first, last+1):
                 if cancel.is_set():
