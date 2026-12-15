@@ -43,6 +43,15 @@ def mats(columns=14, rows=10, seed=5):
     return cv2.cvtColor(np.clip(image, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
 
 
+def thick_rails(image):
+    """Raised track borders, gray and red, about 12 cm wide, with a wide red corner."""
+    h, w = image.shape[:2]
+    cv2.line(image, (30, 3*PITCH + 20), (w - 40, 3*PITCH + 50), (200, 200, 200), 16)
+    cv2.line(image, (5*PITCH + 10, 20), (5*PITCH + 40, h - 20), (140, 110, 235), 16)
+    cv2.ellipse(image, (9*PITCH, 6*PITCH), (2*PITCH, 2*PITCH), 0, 0, 200, (140, 110, 235), 20)
+    return image
+
+
 def camera(image, k=0.):
     """Oblique view with optional barrel distortion. Returns the view and a map back to the floor."""
     h, w = image.shape[:2]
@@ -96,6 +105,12 @@ class GridDetectionTests(unittest.TestCase):
     def test_mats_with_dotted_joints_under_uneven_light(self):
         view, to_floor = camera(mats())
         self.check(detect_grid(view), to_floor, least=30)
+
+    def test_thick_gray_and_red_rails_hide_crossings_but_add_none(self):
+        for name, image in (('foam', floor()), ('mats', mats())):
+            with self.subTest(name):
+                view, to_floor = camera(thick_rails(image))
+                self.check(detect_grid(view), to_floor, least=30)
 
     def test_oblique_floor_needs_no_seed(self):
         view, to_floor = camera(floor())
