@@ -7,30 +7,38 @@ import {
   misplaced,
   onCrossing,
   tilePoint,
-  tileScene,
+  stage,
+  tileGrid,
 } from "../src/guide/tileScene.ts";
+import { racingLine } from "../src/guide/racingLine.ts";
 
 test("Calibration practice uses the same tile on the camera and overhead map", () => {
-  for (const flat of [false, true]) {
-    const scene = tileScene(flat);
-    assert.deepEqual(scene.target, tilePoint(4, 4, flat));
-    assert.deepEqual(scene.left, tilePoint(3, 5, flat));
-    assert.deepEqual(scene.right, tilePoint(4, 5, flat));
-    const width = (row) => tilePoint(4, row, flat)[0] - tilePoint(3, row, flat)[0];
-    if (flat) {
-      assert.equal(width(0), width(5));
-      assert.equal(width(5), scene.right[1] - scene.target[1]);
-    } else {
-      assert(width(0) < width(5));
-    }
-  }
+  const width = (row, flat) =>
+    tilePoint(6, row, flat)[0] - tilePoint(5, row, flat)[0];
+  assert.deepEqual(crossing, tilePoint(5, 3));
+  for (const flat of [false, true])
+    assert(
+      tileGrid(flat).tile.includes(String(tilePoint(5, 3, flat))),
+      "The practice point is a corner of the highlighted tile",
+    );
+  assert.equal(width(0, true), width(4, true));
+  assert.equal(width(3, true), tilePoint(5, 3, true)[1] - tilePoint(5, 2, true)[1]);
+  assert(width(0, false) < width(4, false));
+});
+
+test("Every drawn mark and the speed line stay on the pictures", () => {
+  const inside = ([x, y]) =>
+    x > 0 && x < stage.width && y > 0 && y < stage.height;
+  assert([crossing, misplaced, tileGrid(false).middle].every(inside));
+  assert(racingLine.every(inside));
+  assert(racingLine.every(([, , speed]) => speed >= 0 && speed <= 1));
 });
 
 test("A practice drag must land near the marked intersection", () => {
   assert.equal(onCrossing(misplaced), false);
   assert.equal(onCrossing(crossing), true);
   assert.equal(onCrossing([crossing[0] + 5, crossing[1] - 6]), true);
-  assert.equal(onCrossing(tilePoint(5, 4)), false);
+  assert.equal(onCrossing(tilePoint(5, 2)), false);
 });
 
 test("The shared desktop guide teaches the same steps in the same order", () => {

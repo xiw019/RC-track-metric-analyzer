@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
-  ChevronLeft,
   ChevronRight,
   Upload,
   X,
@@ -134,19 +133,32 @@ export function QuickGuide({
   choose?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [index, setIndex] = useState(() => steps.indexOf(initial));
-  const step = steps[index];
-  const lesson = lessons[step];
-  const last = index === steps.length - 1;
+  const page = useRef<HTMLDivElement>(null);
+  const [current, setCurrent] = useState(initial);
 
+  function go(step: Step, behavior: ScrollBehavior = "auto") {
+    const section = page.current!.children[steps.indexOf(step)] as HTMLElement;
+    page.current!.scrollTo({ top: section.offsetTop, behavior });
+  }
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
+    go(initial, "instant");
     return () => el.close();
   }, []);
-  useEffect(() => {
-    dialog.current?.scrollTo(0, 0);
-  }, [index]);
+
+  // Highlight the step being read. The last one may be too short to reach the top.
+  function follow() {
+    const { children, scrollTop, clientHeight, scrollHeight } = page.current!;
+    let index = steps.length - 1;
+    if (scrollTop + clientHeight < scrollHeight - 2)
+      while (
+        index > 0 &&
+        (children[index] as HTMLElement).offsetTop > scrollTop + clientHeight / 3
+      )
+        index--;
+    setCurrent(steps[index]);
+  }
 
   return (
     <dialog
@@ -159,57 +171,55 @@ export function QuickGuide({
       }}
     >
       <div className="tour-body">
-        <header className="line">
-          <h2 id="tour-title">
-            <BookOpen size={20} /> Quick guide
-          </h2>
-          <button
-            className="icon-btn"
-            aria-label="Close guide"
-            onClick={guide.close}
-          >
-            <X size={19} />
-          </button>
-        </header>
-        <nav aria-label="Guide steps">
-          {steps.map((name, i) => (
+        <header>
+          <div className="line">
+            <h2 id="tour-title">
+              <BookOpen size={20} /> Quick guide
+            </h2>
             <button
-              key={name}
-              aria-current={index === i ? "step" : undefined}
-              onClick={() => setIndex(i)}
+              className="icon-btn"
+              aria-label="Close guide"
+              onClick={guide.close}
             >
-              <span>{i + 1}</span>
-              {name}
+              <X size={19} />
             </button>
-          ))}
-        </nav>
-        <div className="tour-lesson">
-          <TrackExample step={step} />
-          <div aria-live="polite" aria-atomic="true">
-            <small>
-              Step {index + 1} of {steps.length}
-            </small>
-            <h3>{lesson.title}</h3>
-            {lesson.body}
           </div>
+          <nav aria-label="Guide steps">
+            {steps.map((name, i) => (
+              <button
+                key={name}
+                aria-current={current === name ? "step" : undefined}
+                onClick={() => go(name)}
+              >
+                <span>{i + 1}</span>
+                {name}
+              </button>
+            ))}
+          </nav>
+        </header>
+        <div className="tour-page" ref={page} onScroll={follow} tabIndex={-1}>
+          {steps.map((step, i) => (
+            <section key={step} aria-labelledby={"tour-" + step}>
+              <TrackExample step={step} />
+              <div>
+                <h3 id={"tour-" + step}>
+                  <small>{i + 1}</small>
+                  {lessons[step].title}
+                </h3>
+                {lessons[step].body}
+                <details>
+                  <summary>
+                    {step === "Scale"
+                      ? "What if Studio cannot find a grid?"
+                      : "More tips"}
+                  </summary>
+                  <p>{lessons[step].tip}</p>
+                </details>
+              </div>
+            </section>
+          ))}
         </div>
-        <details key={step}>
-          <summary>
-            {step === "Scale"
-              ? "What if Studio cannot find a grid?"
-              : "More tips"}
-          </summary>
-          <p>{lesson.tip}</p>
-        </details>
         <footer>
-          <button disabled={!index} onClick={() => setIndex(index - 1)}>
-            <ChevronLeft size={16} />
-            Back
-          </button>
-          <button onClick={last ? guide.close : () => setIndex(index + 1)}>
-            {last ? "Done" : "Next"}
-            {!last && <ChevronRight size={16} />}
-          </button>
           <button
             className="cta"
             onClick={() => {

@@ -94,8 +94,3 @@
     display: none;
   }
 }
-@media (max-width: 660px) {
-  .tile-stage {
-    max-width: 46svh;
-  }
-}

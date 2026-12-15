@@ -1,7 +1,7 @@
-Open Quick guide in the toolbar to see all five steps. Choose Import and
-follow along for a new video or Guide me on my video for an open recording.
-Select the step number to see its illustration. You can close the guide at
-any time without losing your work.
+Open Quick guide in the toolbar to see all five steps on one page. Scroll
+down or select a step number to jump to it. Choose Import and follow along
+for a new video or Guide me on my video for an open recording. You can close
+the guide at any time without losing your work.
 
 1   Video
 
