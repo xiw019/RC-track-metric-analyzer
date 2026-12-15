@@ -19,13 +19,16 @@ Turn trackside video into a synchronized race replay. Pick a car, measure the tr
 
 ## Install on Windows
 
-Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime.
+[Download the Windows x64 installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-Windows-x64-Setup.exe) · [All release files and checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.0)
+
+Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime. The installer is unsigned. Compare its SHA256 hash with the [published checksums](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/SHA256SUMS.txt) before running it.
 
 | Choose | Setup |
 | --- | --- |
 | **CPU** | Run `RC-Track-Studio-0.3.0-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
-| **NVIDIA GPU** | Put the matching `RC-Track-Studio-0.3.0-AI.zip` beside the installer before running it. Allow 6 GB of disk space. Setup checks the ZIP against the SHA-256 digest embedded in that build. |
-| **Portable** | Extract the application ZIP and open `RCTrackStudio.exe`. For NVIDIA acceleration, unpack the matching AI ZIP so its `ai` folder sits beside the executable. Restart Studio. |
+| **NVIDIA GPU** | Setup recommends the optional pack when it detects the NVIDIA driver. Select **Download NVIDIA GPU pack from GitHub** and allow 10 GB of free space. Setup downloads 3.03 GB and verifies the combined SHA256 hash before unpacking. If the download fails, choose **Install** to continue on CPU or select the pack again to retry. |
+| **Offline GPU install** | Place both `RC-Track-Studio-0.3.0-AI.zip.001` and `RC-Track-Studio-0.3.0-AI.zip.002` beside the installer and run it. Keep the original filenames. Setup joins the files automatically and also accepts the original single `RC-Track-Studio-0.3.0-AI.zip`. |
+| **Portable** | Run `RC-Track-Studio-0.3.0-Windows-x64-Setup.exe /extract "C:\path\to\new-folder"` from a command prompt. Choose an empty folder. To include GPU support, place both parts beside the installer first. Open `RCTrackStudio.exe` in the extracted folder. |
 
 ### Choose the inference device
 
@@ -284,7 +287,7 @@ Report bugs and request features through GitHub Issues. Pull requests are welcom
 
 ## License
 
-MIT License – see [LICENSE](LICENSE) for details.
+The project uses the [Apache License 2.0](LICENSE). Bundled third-party components retain their own licenses.
 
 ## Acknowledgments
 

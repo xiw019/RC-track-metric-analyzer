@@ -7,10 +7,12 @@ using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -33,7 +35,8 @@ internal static class Setup {
             if (args.Length != 0) {
                 if (args.Length != 2 || !args[0].Equals("/extract", StringComparison.OrdinalIgnoreCase))
                     throw new ArgumentException("Usage: Setup.exe /extract <empty directory>");
-                Extract(args[1], null);
+                using (var pack = PreparePack(LocalPack, null, CancellationToken.None))
+                    Extract(args[1], null, pack);
                 return 0;
             }
             SetProcessDPIAware();
@@ -66,12 +69,89 @@ internal static class Setup {
         return path;
     }
 
-    internal static readonly string AddOn = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
-        "RC-Track-Studio-" + Version + "-AI.zip");
+    internal enum Pack { None, Archive, Parts, Download }
+    private const string Name = "RC-Track-Studio-" + Version + "-AI.zip";
+    private const string Release = "https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v" + Version + "/";
+    private static readonly string AddOn = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Name);
+    private static readonly long[] PartSizes = { 1500000000L, 1534642186L };
+
+    internal static Pack LocalPack {
+        get {
+            if (File.Exists(AddOn)) return Pack.Archive;
+            if (File.Exists(AddOn + ".001") || File.Exists(AddOn + ".002")) return Pack.Parts;
+            return Pack.None;
+        }
+    }
+
+    private static void CopyPart(Stream source, Stream output, int index, IProgress<int> progress,
+                                 CancellationToken cancel) {
+        byte[] buffer = new byte[128 * 1024];
+        long remaining = PartSizes[index], total = PartSizes.Sum();
+        int last = -1;
+        while (remaining > 0) {
+            cancel.ThrowIfCancellationRequested();
+            int read = source.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
+            if (read == 0) throw new InvalidDataException("Incomplete GPU pack download.");
+            output.Write(buffer, 0, read);
+            remaining -= read;
+            int percent = (int)(output.Position * 100 / total);
+            if (progress != null && last != percent) progress.Report(percent);
+            last = percent;
+        }
+        if (source.ReadByte() != -1) throw new InvalidDataException("Incorrect GPU pack size.");
+    }
+
+    private static void DownloadPart(string suffix, Stream output, int index, IProgress<int> progress,
+                                     CancellationToken cancel) {
+        var request = (HttpWebRequest)WebRequest.Create(Release + Name + suffix);
+        request.UserAgent = "RC-Track-Studio-Setup/" + Version;
+        request.Timeout = request.ReadWriteTimeout = 60000;
+        using (cancel.Register(request.Abort))
+        using (var response = (HttpWebResponse)request.GetResponse()) {
+            if (response.ResponseUri.Scheme != Uri.UriSchemeHttps || response.StatusCode != HttpStatusCode.OK ||
+                (response.ContentLength >= 0 && response.ContentLength != PartSizes[index]))
+                throw new InvalidDataException("Unexpected GitHub response for the GPU pack.");
+            using (var input = response.GetResponseStream())
+                CopyPart(input, output, index, progress, cancel);
+        }
+    }
+
+    internal static FileStream PreparePack(Pack choice, IProgress<int> progress, CancellationToken cancel) {
+        if (choice == Pack.None) return null;
+        // Keep the same exclusive temporary file open through verification and extraction.
+        var file = choice == Pack.Archive ? File.OpenRead(AddOn)
+            : new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), FileMode.CreateNew,
+                             FileAccess.ReadWrite, FileShare.None, 131072, FileOptions.DeleteOnClose);
+        try {
+            if (choice == Pack.Download) ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            if (choice != Pack.Archive) {
+                for (int i = 0; i < PartSizes.Length; i++) {
+                    cancel.ThrowIfCancellationRequested();
+                    string suffix = i == 0 ? ".001" : ".002";
+                    if (choice == Pack.Download) DownloadPart(suffix, file, i, progress, cancel);
+                    else {
+                        var part = new FileInfo(AddOn + suffix);
+                        if (!part.Exists || part.Length != PartSizes[i])
+                            throw new InvalidDataException("Place both complete GPU parts (.001 and .002) beside Setup.");
+                        using (var input = part.OpenRead()) CopyPart(input, file, i, progress, cancel);
+                    }
+                }
+            }
+            cancel.ThrowIfCancellationRequested();
+            file.Position = 0;
+            if (progress != null) progress.Report(100);
+            VerifyPack(file);
+            cancel.ThrowIfCancellationRequested();
+            return file;
+        } catch {
+            file.Dispose();
+            cancel.ThrowIfCancellationRequested();
+            throw;
+        }
+    }
 
     // Only accept an add-on whose digest was pinned at setup build time.
-    private static void ExtractPack(string root, IProgress<int> progress) {
-        using (var stream = File.OpenRead(AddOn))
+    private static void VerifyPack(Stream stream) {
         using (var hash = System.Security.Cryptography.SHA256.Create())
         using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("ai.sha256")) {
             if (resource == null) throw new InvalidDataException("This setup does not accept an AI pack.");
@@ -81,30 +161,33 @@ internal static class Setup {
             if (!String.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("AI pack mismatch. Use the matching pack or run setup without it.");
             stream.Position = 0;
-            using (var zip = new ZipArchive(stream, ZipArchiveMode.Read)) {
-                long size = zip.Entries.Sum(f => f.Length), done = 0;
-                int last = -1;
-                foreach (var entry in zip.Entries) {
-                    string path = SafePath(root, entry.FullName);
-                    if (!path.StartsWith(root + "ai\\", StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("Invalid AI pack entry.");
-                    Directory.CreateDirectory(Path.GetDirectoryName(path));
-                    using (var input = entry.Open())
-                    using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-                        input.CopyTo(output);
-                        if (output.Length != entry.Length) throw new InvalidDataException("Incomplete AI pack.");
-                    }
-                    done += entry.Length;
-                    int percent = (int)(10 + done * 90 / Math.Max(1L, size));
-                    if (progress != null && last != percent) progress.Report(percent);
-                    last = percent;
+        }
+    }
+
+    private static void ExtractPack(string root, IProgress<int> progress, Stream stream) {
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read)) {
+            long size = zip.Entries.Sum(f => f.Length), done = 0;
+            int last = -1;
+            foreach (var entry in zip.Entries) {
+                string path = SafePath(root, entry.FullName);
+                if (!path.StartsWith(root + "ai\\", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Invalid AI pack entry.");
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                using (var input = entry.Open())
+                using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                    input.CopyTo(output);
+                    if (output.Length != entry.Length) throw new InvalidDataException("Incomplete AI pack.");
                 }
+                done += entry.Length;
+                int percent = (int)(10 + done * 90 / Math.Max(1L, size));
+                if (progress != null && last != percent) progress.Report(percent);
+                last = percent;
             }
         }
     }
 
-    internal static void Extract(string target, IProgress<int> progress) {
-        bool withPack = File.Exists(AddOn);
+    internal static void Extract(string target, IProgress<int> progress, Stream pack) {
+        bool withPack = pack != null;
         if (String.IsNullOrWhiteSpace(target)) throw new ArgumentException("Choose an empty destination.");
         string root = Path.GetFullPath(target).TrimEnd('\\') + "\\";
         if (root == Path.GetPathRoot(root)) throw new ArgumentException("Choose a folder below the drive root.");
@@ -141,7 +224,7 @@ internal static class Setup {
                 }
             }
         }
-        if (withPack) ExtractPack(root, progress);
+        if (withPack) ExtractPack(root, progress, pack);
     }
 
     internal static string FreeName(string directory, string name, string extension) {
@@ -204,7 +287,9 @@ internal sealed class SetupWindow : Form {
     private static readonly Color Muted = Color.FromArgb(176, 187, 198);
     private readonly string destination;
     private readonly Label title, status;
-    private readonly CheckBox desktop, menu;
+    private readonly CheckBox desktop, menu, gpu;
+    private readonly Setup.Pack localPack = Setup.LocalPack;
+    private CancellationTokenSource preparing;
     private readonly Button primary, secondary;
     private readonly Panel fill;
     private bool running, installed;
@@ -221,7 +306,7 @@ internal sealed class SetupWindow : Form {
 
     private Button ActionButton(string text, int left, bool accent) {
         var button = new Button {
-            Text = text, Left = left, Top = 316, Width = 130, Height = 40,
+            Text = text, Left = left, Top = 352, Width = 130, Height = 40,
             BackColor = accent ? Lime : PanelColor, ForeColor = accent ? BackColor : ForeColor,
             FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 10f, FontStyle.Bold), Cursor = Cursors.Hand
         };
@@ -233,7 +318,7 @@ internal sealed class SetupWindow : Form {
     internal SetupWindow() {
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(560, 382);
+        ClientSize = new Size(560, 418);
         Text = Setup.Product + " Setup";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -247,21 +332,35 @@ internal sealed class SetupWindow : Form {
         Caption("///   RC TRACK STUDIO     " + Setup.Version + "   /   WINDOWS x64", 19, 26, 10f, Lime,
                 FontStyle.Bold | FontStyle.Italic);
         title = Caption("Install RC Track Studio", 53, 43, 21f, ForeColor, FontStyle.Bold);
-        status = Caption(File.Exists(Setup.AddOn)
-            ? "Includes offline RF-DETR and the NVIDIA GPU pack. Allow 6 GB of disk space."
-            : "Includes offline RF-DETR for CPU. The NVIDIA GPU pack is optional.", 99, 44,
+        bool nvidia = File.Exists(Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe")) ||
+            File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                                     @"NVIDIA Corporation\NVSMI\nvidia-smi.exe"));
+        status = Caption(nvidia
+            ? "NVIDIA driver detected. We recommend the GPU pack for RF-DETR."
+            : "Offline RF-DETR runs on CPU. The optional GPU pack requires an NVIDIA GPU.", 99, 44,
                          10.5f, Muted, FontStyle.Regular);
         Caption("INSTALL LOCATION", 154, 19, 8.5f, Muted, FontStyle.Bold);
         Caption(destination, 175, 44, 9.5f, ForeColor, FontStyle.Regular);
         desktop = new CheckBox { Text = "Desktop shortcut", Left = 30, Top = 231, Width = 202, Checked = true };
         menu = new CheckBox { Text = "Start menu shortcut", Left = 244, Top = 231, Width = 250, Checked = true };
-        var track = new Panel { Left = 30, Top = 285, Width = 500, Height = 4, BackColor = PanelColor };
+        gpu = new CheckBox { Left = 30, Top = 264, Width = 500, Height = 46,
+            Checked = localPack != Setup.Pack.None,
+            Text = localPack == Setup.Pack.None
+                ? "Download NVIDIA GPU pack from GitHub (3.03 GB)\r\nAllow 10 GB of free space during setup."
+                : "Install the local NVIDIA GPU pack" + (localPack == Setup.Pack.Parts
+                ? " (.001 and .002)\r\nAllow 10 GB of free space during setup." : " (allow 6 GB of free space).") };
+        var track = new Panel { Left = 30, Top = 321, Width = 500, Height = 4, BackColor = PanelColor };
         fill = new Panel { Dock = DockStyle.Left, Width = 0, BackColor = Lime };
         track.Controls.Add(fill);
-        Controls.AddRange(new Control[] { desktop, menu, track });
+        Controls.AddRange(new Control[] { desktop, menu, gpu, track });
         primary = ActionButton("Install", 400, true);
         secondary = ActionButton("Cancel", 259, false);
-        secondary.Click += (s, e) => Close();
+        secondary.Click += (s, e) => {
+            if (preparing != null) {
+                secondary.Enabled = false;
+                preparing.Cancel();
+            } else Close();
+        };
         primary.Click += Install;
         FormClosing += (s, e) => e.Cancel = running;
         AcceptButton = primary;
@@ -280,19 +379,42 @@ internal sealed class SetupWindow : Form {
         }
         if (running) return;
         running = true;
-        primary.Enabled = secondary.Enabled = desktop.Enabled = menu.Enabled = false;
-        title.Text = "Installing RC Track Studio";
+        primary.Enabled = desktop.Enabled = menu.Enabled = gpu.Enabled = false;
+        Setup.Pack choice = !gpu.Checked ? Setup.Pack.None
+            : localPack == Setup.Pack.None ? Setup.Pack.Download : localPack;
+        fill.Width = 0;
+        secondary.Text = "Cancel";
+        title.Text = "Preparing RC Track Studio";
         IProgress<int> progress = new Progress<int>(p => {
             if (!running) return;
             fill.Width = fill.Parent.ClientSize.Width * p / 100;
             status.Text = "Unpacking application files    " + p + "%";
         });
         try {
-            string stage = Path.Combine(Path.GetDirectoryName(destination), ".stage-" + Guid.NewGuid().ToString("N"));
-            await Task.Run(() => {
-                Setup.Extract(stage, progress);
-                Directory.Move(stage, destination);
+            preparing = new CancellationTokenSource();
+            CancellationToken token = preparing.Token;
+            string action = choice == Setup.Pack.Download ? "Downloading from GitHub" : "Joining local files";
+            status.Text = choice == Setup.Pack.None ? "Preparing offline setup"
+                : choice == Setup.Pack.Archive ? "Checking GPU pack" : action;
+            IProgress<int> prepareProgress = new Progress<int>(p => {
+                if (preparing == null) return;
+                fill.Width = fill.Parent.ClientSize.Width * p / 100;
+                status.Text = p == 100 ? "Checking GPU pack SHA-256" : action + "    " + p + "%";
             });
+            string stage = Path.Combine(Path.GetDirectoryName(destination), ".stage-" + Guid.NewGuid().ToString("N"));
+            using (var pack = await Task.Run(() => Setup.PreparePack(choice, prepareProgress, token))) {
+                token.ThrowIfCancellationRequested();
+                preparing.Dispose();
+                preparing = null;
+                secondary.Enabled = false;
+                fill.Width = 0;
+                title.Text = "Installing RC Track Studio";
+                status.Text = "Unpacking application files";
+                await Task.Run(() => {
+                    Setup.Extract(stage, progress, pack);
+                    Directory.Move(stage, destination);
+                });
+            }
             installed = true;
             int failures = 0;
             foreach (var folder in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs }) {
@@ -306,9 +428,21 @@ internal sealed class SetupWindow : Form {
             primary.Text = "Open app";
             fill.Width = fill.Parent.ClientSize.Width;
         } catch (Exception e) {
-            title.Text = "Installation stopped";
-            status.Text = e.Message;
-            primary.Visible = false;
+            if (preparing != null) {
+                bool cancelled = preparing.IsCancellationRequested;
+                preparing.Dispose();
+                preparing = null;
+                gpu.Checked = false;
+                desktop.Enabled = menu.Enabled = gpu.Enabled = true;
+                fill.Width = 0;
+                title.Text = cancelled ? "GPU setup cancelled" : "GPU pack unavailable";
+                status.Text = "Choose Install to continue on CPU, or select the GPU pack again to retry.";
+                if (!cancelled) MessageBox.Show(this, e.Message, "Could not prepare the GPU pack");
+            } else {
+                title.Text = "Installation stopped";
+                status.Text = e.Message;
+                primary.Visible = false;
+            }
         } finally {
             running = false;
             secondary.Text = "Close";

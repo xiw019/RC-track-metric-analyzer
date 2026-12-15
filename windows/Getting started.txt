@@ -43,9 +43,16 @@ to the executable), use the Library folder next to the executable.
 Close the app before copying or backing up these folders. Reinstalling the
 app does not erase your library.
 
-The Windows installer includes CPU RF-DETR. For GPU support, keep the
-matching RC-Track-Studio-0.3.0-AI.zip next to the setup executable when
-installing. The installer verifies and unpacks it. For a portable copy,
+The Windows installer includes CPU RF-DETR. For NVIDIA GPU support, select
+Download NVIDIA GPU pack from GitHub in Setup. The download is 3.03 GB.
+Allow 10 GB free during setup. For offline use, place both files beside
+the installer before opening it and leave their names unchanged.
+
+    RC-Track-Studio-0.3.0-AI.zip.001
+    RC-Track-Studio-0.3.0-AI.zip.002
+
+Setup combines the parts, checks the SHA-256 and unpacks the files.
+It also accepts the original single AI.zip archive. For a portable copy,
 extract the add-on next to RCTrackStudio.exe to create an ai folder and
 restart. Only RF-DETR inference is accelerated by CUDA.
 See app/models/rf-detr-small/NOTICE.txt for model credits.
