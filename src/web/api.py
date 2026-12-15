@@ -696,7 +696,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 raise ValueError('A selected car is outside the track limits. Edit the limits or the selection.')
             joint = TrafficTracker.try_create(first, boxes, background, meta['fps'],
                                               (lambda p: allowed(p, first_index)) if allowed else None,
-                                              request.learn_appearance)
+                                              request.learn_appearance, last-first_index)
             if joint is None and len(boxes) > 1:
                 joint = JointTracker(first, boxes, background, meta['fps'])
             motion = None if joint else MotionLock.try_create(first, boxes[0], background, meta['fps'])

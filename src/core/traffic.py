@@ -307,7 +307,9 @@ class _Car:
 class TrafficTracker:
     """Associate one or more selections with a shared field of bright vehicles."""
     @classmethod
-    def try_create(cls, image, boxes, background, fps, allowed=None, learn_appearance=False):
+    def try_create(cls, image, boxes, background, fps, allowed=None, learn_appearance=False, frames=None):
+        """frames: the number of frames that follow image, if known. The tracker
+        then does not collect training data for a fit after the last frame."""
         foreground = _Foreground(background)
         road = foreground.road
         regions = foreground.extract(image)
@@ -329,9 +331,9 @@ class TrafficTracker:
         if not any(sum(.35*s.area <= r.area <= 2.8*s.area and
                        math.dist(s.point, r.point) < 12*s.size for r in plausible) >= 3 for s in seeds):
             return None
-        return cls(image, boxes, foreground, fps, seeds, plausible, learn_appearance)
+        return cls(image, boxes, foreground, fps, seeds, plausible, learn_appearance, frames)
 
-    def __init__(self, first, boxes, foreground, fps, seeds, regions, learn_appearance=False):
+    def __init__(self, first, boxes, foreground, fps, seeds, regions, learn_appearance=False, frames=None):
         self.foreground, self.previous = foreground, regions
         self.cars = [_Car(seed, foreground.road.shape, fps) for seed in seeds]
         self.initial_samples = [HybridTrackSample(0, (x+w/2, y+h/2), (x, y, w, h), "initialized")
@@ -344,8 +346,10 @@ class TrafficTracker:
         # tracking. With it, a car that the motion gates cannot recover may
         # return on appearance alone.
         self.appearance = None
-        self.learner = Learner(foreground.road.shape[1]) if learn_appearance and len(seeds) > 1 else None
-        self.fit_at = [max(2, round(s*fps)) for s in FIT_SECONDS]
+        # Fit only in the range. Stop learning after the last fit.
+        self.fit_at = [f for f in (max(2, round(s*fps)) for s in FIT_SECONDS) if frames is None or f <= frames]
+        self.learner = (Learner(foreground.road.shape[1])
+                        if learn_appearance and len(seeds) > 1 and self.fit_at else None)
         self.seed_vectors = [s.embedding(first, foreground.gain) for s in seeds]
         self.revisions = {}
         self.strays = {}

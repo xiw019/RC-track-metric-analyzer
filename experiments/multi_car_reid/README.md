@@ -202,6 +202,7 @@ below are for the CPU:
 - The `describe()` color histogram makes its eight corner weights as an outer product. The output is bit-identical and 37 % faster.
 - The cost matrix checks the scale and contrast limits for all pairs with numpy. `cost()` runs only for the other pairs.
 - The self-check of the appearance model runs every 200 training steps, not every 300. On the test clip the first check already passes, so training stops 100 steps earlier (approximately 0.17 s). The results are the same. A check every 100 steps stopped too early: the weaker model decreased the 720p recall from .996 to .952.
+- The tracker gets the length of the range. It does no fit after the last frame and stops the appearance learner after the last fit that it can do. On the 27 s test clip the 40 s fit cannot occur. Before this change, the learner kept crops for that fit for 0.07 s. For a range shorter than 5 s the tracker makes no learner. The tracks are identical at 720p and 1080p.
 
 A CUDA version of the foreground step was also made with torch. Its output
 was identical to OpenCV, but it was not faster than the CPU pipeline. The
