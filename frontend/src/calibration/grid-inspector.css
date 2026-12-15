@@ -361,6 +361,7 @@
 }
 .gi-rail > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 11px;
   align-content: start;
 }
@@ -424,6 +425,11 @@
 }
 .gi-picker select {
   flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.gi-picker button {
+  flex: none;
 }
 .gi-modal button.gi-worst {
   font-size: 12px;
