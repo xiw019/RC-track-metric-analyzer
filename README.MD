@@ -28,7 +28,9 @@ Support for **Linux** is on the roadmap.
 
 **Set the finish line while you wait.** While Studio follows the cars, choose **Place the line** and drag across one lane on the overhead map. Lap times are ready when tracking finishes.
 
-**A timing desk in Replay.** The top row shows the best lap, its three sectors and the gap to the lap you compare with. On the map, blue marks where the lap gains time and amber where it loses it. White diamonds mark braking points. Below the video:
+**A timing desk in Replay.** Pick a sector in the top row to pause at its start. Drag across the Compare chart or use the arrow keys to check both speeds and the time gap at the same place on the track. In Consistency, select any sector of the ideal lap to open its original lap at that sector. On the map, blue marks where the lap gains time and amber where it loses it. White diamonds mark braking points.
+
+**Analysis tabs below the video**
 
 - **Laps** ranks every car by best lap, gap, average of clean laps, best five average, best three laps in a row, consistency, top speed and maximum G. A top speed or maximum G must hold for 0.1 s, so a single bad frame cannot set a record. Pick a bar to replay a lap.
 - **Compare** plots speed and the time gap along the lap, corner by corner.

@@ -1,11 +1,15 @@
-import { useState } from "react";
-import type { CarChrono, Lap, Result, ResultCar } from "../types";
+import { memo, useState } from "react";
+import type { CarChrono, Chrono, Lap, LapTrace, Result, ResultCar } from "../types";
 import { carColor } from "./paths";
-import { displaySpeed } from "./speedColors";
+import { displaySpeed, speedLabel } from "./speedColors";
 import { useReplayDisplay } from "./ReplayDisplay";
 import {
   bestLap,
   gapTrace,
+  positionAt,
+  sectorStart,
+  traceSeconds,
+  valueAt,
   seconds,
   signed,
   trace,
@@ -17,6 +21,8 @@ type Props = {
   focus: ResultCar;
   shown?: Lap;
   compare?: LapRef;
+  onInspect: (lap: Lap, elapsed: number) => void;
+  onShowFrame: () => void;
   onCar: (id: number) => void;
   onLap: (car: number, lap?: Lap) => void;
 };
@@ -28,7 +34,7 @@ const sd = (xs: number[]) => {
   return Math.sqrt(mean(xs.map((x) => (x - m) ** 2)));
 };
 
-export default function RaceTabs(props: Props) {
+export default function RaceTabs({ frame, ...props }: Props & { frame: number }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Laps");
   return (
     <section className="race-tabs" aria-label="Race analysis">
@@ -46,14 +52,19 @@ export default function RaceTabs(props: Props) {
         ))}
       </div>
       <div className="rt-panel" role="tabpanel" aria-label={tab}>
-        {tab === "Laps" && <LapsTab {...props} />}
-        {tab === "Compare" && <CompareTab {...props} />}
-        {tab === "Braking" && <BrakingTab {...props} />}
-        {tab === "Consistency" && <ConsistencyTab {...props} />}
+        {tab === "Laps" && <StaticLapsTab {...props} />}
+        {tab === "Compare" && <CompareTab frame={frame} {...props} />}
+        {tab === "Braking" && <StaticBrakingTab {...props} />}
+        {tab === "Consistency" && <StaticConsistencyTab {...props} />}
       </div>
     </section>
   );
 }
+
+// The standings, braking points and ideal lap do not change on every video frame.
+const StaticLapsTab = memo(LapsTab);
+const StaticBrakingTab = memo(BrakingTab);
+const StaticConsistencyTab = memo(ConsistencyTab);
 
 function stats(result: Result, car: ResultCar): CarChrono | undefined {
   return result.chrono?.cars[car.id];
@@ -198,58 +209,110 @@ function NeedsScale() {
   );
 }
 
-function CompareTab({ result, focus, shown, compare }: Props) {
+function CompareTab({ result, focus, shown, compare, frame, onInspect, onShowFrame }: Props & { frame: number }) {
   const { unit } = useReplayDisplay();
   const ch = result.chrono;
   const a = shown && trace(ch, { car: focus.id, lap: shown.lap_number });
   const b = trace(ch, compare);
   const rival = result.cars.find((c) => c.id === compare?.car);
-  if (!ch?.distance || !ch.length || !a || !b || !rival) return <NeedsScale />;
+  if (!result.calibration || !shown) return <NeedsScale />;
+  if (!ch?.distance || !ch.length)
+    return (
+      <div className="rt-card">
+        <p>Studio needs a reference lap with clear crossings and a reliable path. Check the finish line and tracking coverage above.</p>
+      </div>
+    );
+  if (!a || !b || !rival || !compare)
+    return (
+      <div className="rt-card">
+        <p>Compare needs two laps with enough tracked positions. Choose another lap above or track a longer interval.</p>
+      </div>
+    );
+
+  const elapsed = traceSeconds(shown, frame);
+  const position = positionAt(a, elapsed ?? 0);
+  const distance = valueAt(ch.distance, position).toFixed(2) + " m";
+  const gap = signed((elapsed ?? 0) - valueAt(b.time, position)) + " s";
+  const color = carColor(focus.id);
+  const n = a.time.length - 1;
+  return (
+    <div className="rt-card">
+      <div className="rt-head">
+        <h3>{focus.name} lap {shown.lap_number} against {rival.name} lap {compare.lap}</h3>
+        <div className="rt-legend">
+          <span><i style={{ background: color }} />{focus.name} · Lap {shown.lap_number}</span>
+          <span><i style={{ background: "#fff" }} />{rival.name} · Lap {compare.lap}</span>
+        </div>
+      </div>
+      <div className="compare-readout">
+        {elapsed == null ? <span>Choose a point on the chart to inspect this lap.</span> : (
+          <>
+            <b>{distance}</b>
+            <span style={{ color }}>{focus.name} L{shown.lap_number} · {speedLabel(valueAt(a.speed, position), unit)}</span>
+            <span>{rival.name} L{compare.lap} · {speedLabel(valueAt(b.speed, position), unit)}</span>
+            <strong className="compare-gap">Gap {gap}</strong>
+            <button type="button" className="text-btn" onClick={onShowFrame}>Show frame {frame}</button>
+          </>
+        )}
+      </div>
+      <div className="compare-plot">
+        <ComparisonPlot a={a} b={b} length={ch.length} corners={ch.corners}
+          color={color} name={focus.name} otherName={rival.name} />
+        {elapsed != null && <i style={{ left: (position / n) * 100 + "%" }} />}
+        <input type="range" min={0} max={n} value={Math.round(position)}
+          aria-label="Position along the lap" aria-valuetext={distance + ", gap " + gap}
+          onChange={(e) => onInspect(shown, a.time[e.currentTarget.valueAsNumber])}
+          onClick={(e) => { if (e.currentTarget.valueAsNumber === 0) onInspect(shown, 0); }}
+        />
+      </div>
+      <p className="rt-note">Drag across either curve to pause the video at that point. The top chart shows speed. A positive gap below means the selected lap is slower.</p>
+    </div>
+  );
+}
+
+const ComparisonPlot = memo(function ComparisonPlot({ a, b, length, corners, color, name, otherName }: {
+  a: LapTrace;
+  b: LapTrace;
+  length: number;
+  corners: Chrono["corners"];
+  color: string;
+  name: string;
+  otherName: string;
+}) {
+  const { unit } = useReplayDisplay();
   const W = 900,
     top = 28,
     speedH = 150,
     gapTop = 226,
     gapH = 90,
-    n = ch.distance.length - 1;
+    n = a.time.length - 1;
   const x = (i: number) => (i / n) * W;
-  const vmax = Math.max(...a.speed, ...b.speed) * 1.08;
+  const vmax = Math.max(0.01, ...a.speed, ...b.speed) * 1.08;
   const vy = (v: number) => top + speedH - (v / vmax) * speedH;
   const gap = gapTrace(a, b);
   const gmax = Math.max(0.05, ...gap.map(Math.abs));
   const gy = (g: number) => gapTop + gapH / 2 - (g / gmax) * (gapH / 2);
   const line = (ys: number[]) => ys.map((y, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y.toFixed(1)).join("");
-  const at = (d: number) => (d / ch.length!) * W;
+  const at = (d: number) => (d / length) * W;
   return (
-    <div className="rt-card">
-      <div className="rt-head">
-        <h3>
-          {focus.name} lap {shown!.lap_number} against {rival.name} lap {compare!.lap}
-        </h3>
-        <div className="rt-legend">
-          <span><i style={{ background: carColor(focus.id) }} />{focus.name}</span>
-          <span><i style={{ background: "#fff" }} />{rival.name}</span>
-        </div>
-      </div>
       <svg className="chart" viewBox={`0 0 ${W} ${gapTop + gapH + 24}`} role="img"
-        aria-label={`Speed and time gap along the lap, ${focus.name} against ${rival.name}`}>
-        {ch.corners?.map((c) => (
+        aria-label={`Speed and time gap along the lap, ${name} against ${otherName}`}>
+        {corners?.map((c) => (
           <g key={c.name}>
             <path d={`M${at(c.distance)} 4V${gapTop + gapH}`} stroke="var(--line)" strokeDasharray="3 4" />
             <text x={at(c.distance) + 4} y={14}>{c.name}</text>
           </g>
         ))}
         <path d={line(b.speed.map(vy))} fill="none" stroke="#fff" strokeOpacity=".7" strokeWidth="2" />
-        <path d={line(a.speed.map(vy))} fill="none" stroke={carColor(focus.id)} strokeWidth="2.5" />
+        <path d={line(a.speed.map(vy))} fill="none" stroke={color} strokeWidth="2.5" />
         <text x={W - 4} y={top - 6} textAnchor="end">Top {(displaySpeed(vmax / 1.08, unit) ?? 0).toFixed(0)} {unit}</text>
         <path d={`M0 ${gy(0)}H${W}`} stroke="var(--line)" />
         <path d={line(gap.map(gy))} fill="none" stroke="var(--amber)" strokeWidth="2" />
-        <text x={4} y={gapTop - 10}>Time gap: up is slower</text>
+        <text x={4} y={gapTop - 10}>Time lost above zero</text>
         <text x={W - 4} y={gy(gap[n]) - 6} textAnchor="end">{signed(gap[n])} s</text>
       </svg>
-      <p className="rt-note">Speed along the lap at the top. The line below shows the gap building up corner by corner.</p>
-    </div>
   );
-}
+});
 
 function BrakingTab({ result, focus, compare }: Props) {
   const { unit } = useReplayDisplay();
@@ -322,7 +385,7 @@ function BrakingTab({ result, focus, compare }: Props) {
   );
 }
 
-function ConsistencyTab({ result, focus, onLap }: Props) {
+function ConsistencyTab({ result, focus, onLap, onInspect, onShowFrame }: Props) {
   const ch = result.chrono;
   const cars = result.cars.filter((c) => c.laps.length);
   if (!cars.length)
@@ -389,7 +452,7 @@ function ConsistencyTab({ result, focus, onLap }: Props) {
       <div className="rt-card">
         <div className="rt-head">
           <h3>Ideal lap for {focus.name}</h3>
-          <p>Your best sectors put together.</p>
+          <p>Pick a sector to see where your best time came from.</p>
         </div>
         {ideal && own ? (
           <>
@@ -398,13 +461,22 @@ function ConsistencyTab({ result, focus, onLap }: Props) {
               <span>{(own.lap_time - ideal.time).toFixed(3)} s quicker than your best</span>
             </div>
             <div className="ideal-parts">
-              {ideal.sectors.map((s, k) => (
-                <div key={k}>
-                  Sector {k + 1}
-                  <b>{seconds(s.time)}</b>
-                  Lap {s.lap}
-                </div>
-              ))}
+              {ideal.sectors.map((s, k) => {
+                const lap = focus.laps.find((l) => l.lap_number === s.lap);
+                const source = mine?.laps[s.lap];
+                return (
+                  <button key={k} type="button" disabled={!lap || !source}
+                    onClick={() => {
+                      if (!lap || !source) return;
+                      onInspect(lap, sectorStart(source, k));
+                      onShowFrame();
+                    }}>
+                    Sector {k + 1}
+                    <b>{seconds(s.time)}</b>
+                    Lap {s.lap}
+                  </button>
+                );
+              })}
             </div>
           </>
         ) : (

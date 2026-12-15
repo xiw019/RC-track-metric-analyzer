@@ -6,10 +6,15 @@ import {
   floorToOverhead,
   gainColors,
   gapAt,
+  positionAt,
   GAIN,
   LOSS,
   sectorDeltas,
+  sectorStart,
   signed,
+  traceFrame,
+  traceSeconds,
+  valueAt,
 } from "../src/replay/chrono.ts";
 
 const lap = (n, t) => ({ lap_number: n, start_frame: 0, end_frame: 1, lap_time: t });
@@ -36,6 +41,34 @@ test("the live gap compares the time at the same place on the track", () => {
 
 test("slow laps are left out as mistakes", () => {
   assert.deepEqual(cleanLaps([10, 10.2, 11, 9.9]), [true, true, false, true]);
+});
+
+test("sector jumps use the original frame range of the source lap", () => {
+  const run = { ...lap(2, 10), start_frame: 960, end_frame: 1560 };
+  const profile = { sectors: [2.217, 3.6, 4.183] };
+  const jumps = profile.sectors.map((_, i) => traceFrame(run, sectorStart(profile, i)));
+  assert.deepEqual(jumps, [960, 1093, 1309]);
+  assert.equal(traceFrame(run, -0.01), 960);
+  assert.equal(traceFrame(run, 10.003), 1560);
+  assert.equal(traceSeconds(run, 959), undefined);
+  assert.equal(traceSeconds(run, 1561), undefined);
+  for (let f = 960; f <= 1560; f++) {
+    assert.equal(traceFrame(run, traceSeconds(run, f)), f);
+  }
+});
+
+test("chart and live gap compare the same distance even with uneven pacing", () => {
+  const mine = { time: [0, 1, 3, 7, 10] };
+  const theirs = { time: [0, 2, 4, 8, 9] };
+  const i = positionAt(mine, 2);
+  assert.equal(i, 1.5);
+  assert.equal(valueAt([0, 10, 20, 30, 40], i), 15);
+  assert.equal(valueAt([10, 14, 20, 18, 12], i), 17);
+  assert.equal(gapAt(mine, theirs, 2), -1);
+  assert.equal(gapAt(mine, theirs, 10), 1);
+  assert.equal(positionAt(mine, 10.001), 4);
+  assert.equal(positionAt(mine, 0), 0);
+  assert.equal(positionAt({ time: [0, 1, 1, 2] }, 1), 2);
 });
 
 test("floor positions map onto the overhead picture", () => {

@@ -86,15 +86,15 @@ const lessons = {
       <>
         <p>
           The top of <b>Replay</b> shows the best lap, its three sectors and
-          the lap it is compared with. On the map, blue is where you gain time
+          the comparison lap. Pick a sector to pause at its start. On the map, blue is where you gain time
           and amber is where you lose it. White diamonds mark where the car
           started braking.
         </p>
         <p>
           Below the video, <b>Laps</b> ranks every car. Pick a bar to replay a
-          lap. <b>Compare</b>, <b>Braking</b> and <b>Consistency</b> show
-          where the time goes. <b>More data</b> holds car close-ups and
-          tracking quality.
+          lap. Drag across the <b>Compare</b> chart to inspect both speeds
+          at the same point. In <b>Consistency</b>, pick a sector of the ideal
+          lap to see the original run.
         </p>
       </>
     ),

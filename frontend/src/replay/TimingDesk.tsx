@@ -1,15 +1,17 @@
-import { Braces, Download, FileSpreadsheet, Flag, Grid3X3, Pentagon, Route } from "lucide-react";
+import { memo, useCallback, useMemo } from "react";
+import { Braces, Download, FileSpreadsheet, Flag, Grid3X3, Pentagon, Route, SkipForward } from "lucide-react";
 import Popup from "../Popup";
 import type { Lap, Result, ResultCar } from "../types";
-import { lapElapsed } from "./records";
 import { carColor } from "./paths";
 import {
-  bestLap,
   gapAt,
   seconds,
   sectorDeltas,
+  sectorStart,
   signed,
   trace,
+  traceFrame,
+  traceSeconds,
   type LapRef,
 } from "./chrono";
 import "./timing-desk.css";
@@ -22,8 +24,8 @@ type Props = {
   selected?: Lap;
   compare?: LapRef;
   frame: number;
-  fps: number;
   locked: boolean;
+  onInspect: (lap: Lap, elapsed: number) => void;
   onLap: (car: number, lap?: Lap) => void;
   onCompare: (ref: LapRef) => void;
   onFinish?: () => void;
@@ -33,7 +35,7 @@ type Props = {
 
 const key = (car: number, lap: number) => car + ":" + lap;
 
-function LapSelect({
+const LapSelect = memo(function LapSelect({
   cars,
   value,
   label,
@@ -55,6 +57,7 @@ function LapSelect({
         onChange(car, lap);
       }}
     >
+      {!value && <option value="" disabled>Choose a lap</option>}
       {cars.map((car) => (
         <optgroup key={car.id} label={car.name}>
           {car.laps.map((lap) => {
@@ -62,7 +65,7 @@ function LapSelect({
             return (
               id !== skip && (
                 <option key={id} value={id}>
-                  {car.name}, lap {lap.lap_number} · {seconds(lap.lap_time)}
+                  {car.name}, lap {lap.lap_number} · {seconds(lap.lap_time)}{lap.estimated ? " Est." : ""}
                 </option>
               )
             );
@@ -71,7 +74,7 @@ function LapSelect({
       ))}
     </select>
   );
-}
+});
 
 export default function TimingDesk({
   result,
@@ -81,7 +84,7 @@ export default function TimingDesk({
   selected,
   compare,
   frame,
-  fps,
+  onInspect,
   locked,
   onLap,
   onCompare,
@@ -95,12 +98,16 @@ export default function TimingDesk({
   const mine = shown && trace(chrono, { car: focus.id, lap: shown.lap_number });
   const theirs = trace(chrono, compare);
   const deltas = mine ? sectorDeltas(mine, theirs) : [];
-  const live =
-    shown && mine && theirs && frame >= shown.start_frame && frame <= shown.end_frame
-      ? gapAt(mine, theirs, lapElapsed(shown, frame, fps))
-      : null;
-  const isBest = shown && shown === bestLap(focus);
-  const withLaps = result.cars.filter((c) => c.laps.length);
+  const elapsed = shown && traceSeconds(shown, frame);
+  const live = mine && theirs && elapsed != null ? gapAt(mine, theirs, elapsed) : null;
+  const gap = live ?? (shown && rivalLap ? shown.lap_time - rivalLap.lap_time : null);
+  const withLaps = useMemo(() => result.cars.filter((c) => c.laps.length), [result.cars]);
+  const allEstimated = useMemo(() => withLaps.length > 0 &&
+    withLaps.every((c) => c.laps.every((l) => l.estimated)), [withLaps]);
+  const chooseLap = useCallback((car: number, lap: number) =>
+    onLap(car, withLaps.find((c) => c.id === car)?.laps.find((l) => l.lap_number === lap)),
+  [onLap, withLaps]);
+  const chooseRival = useCallback((car: number, lap: number) => onCompare({ car, lap }), [onCompare]);
   return (
     <section className="timing-desk" aria-label="Lap timing">
       <div className="td-lap">
@@ -109,7 +116,7 @@ export default function TimingDesk({
           <span>
             <i style={{ background: carColor(focus.id) }} />
             {shown
-              ? (isBest && !selected ? "Best lap for " : `Lap ${shown.lap_number} for `) + focus.name
+              ? (!selected ? "Best lap for " : `Lap ${shown.lap_number} for `) + focus.name
               : focus.name + " has no full lap yet"}
           </span>
           {withLaps.length > 0 && (
@@ -117,23 +124,28 @@ export default function TimingDesk({
               cars={withLaps}
               label="Lap to show"
               value={shown ? key(focus.id, shown.lap_number) : ""}
-              onChange={(car, lap) =>
-                onLap(car, result.cars.find((c) => c.id === car)?.laps.find((l) => l.lap_number === lap))
-              }
+              onChange={chooseLap}
             />
           )}
         </div>
       </div>
-      {mine && (
+      {mine && shown && (
         <div className="td-sectors">
           {mine.sectors.map((t, i) => {
             const d = deltas[i];
+            const start = sectorStart(mine, i);
+            const current = elapsed != null && frame >= traceFrame(shown, start) &&
+              (i === mine.sectors.length - 1 || frame < traceFrame(shown, start + t));
             return (
-              <div key={i} className="td-sector" data-trend={d == null ? undefined : d <= 0 ? "gain" : "loss"}>
-                <span>Sector {i + 1}</span>
+              <button type="button" key={i} className="td-sector"
+                aria-current={current ? "step" : undefined}
+                title={`Pause at the start of sector ${i + 1}`}
+                onClick={() => onInspect(shown, start)}
+                data-trend={d == null ? undefined : d <= 0 ? "gain" : "loss"}>
+                <span>Sector {i + 1} <SkipForward size={13} aria-hidden="true" /></span>
                 <strong>{seconds(t)}</strong>
                 {d != null && <small>{signed(d)}</small>}
-              </div>
+              </button>
             );
           })}
         </div>
@@ -142,7 +154,7 @@ export default function TimingDesk({
         <div className="td-compare">
           <span>
             Compared with
-            {!mine && <b className={rivalLap.lap_time >= shown.lap_time ? "gain" : "loss"}>
+            {(!mine || !theirs) && <b className={rivalLap.lap_time >= shown.lap_time ? "gain" : "loss"}>
               {" "}{signed(shown.lap_time - rivalLap.lap_time)} s
             </b>}
           </span>
@@ -151,14 +163,14 @@ export default function TimingDesk({
             label="Lap to compare with"
             value={key(rival.id, rivalLap.lap_number)}
             skip={key(focus.id, shown.lap_number)}
-            onChange={(car, lap) => onCompare({ car, lap })}
+            onChange={chooseRival}
           />
         </div>
       )}
-      {live != null && (
-        <div className="td-live" data-trend={live <= 0 ? "gain" : "loss"} title="Gap to the compared lap at this moment">
-          <span>Now</span>
-          <strong>{signed(live)}</strong>
+      {mine && theirs && gap != null && (
+        <div className="td-live" data-trend={gap <= 0 ? "gain" : "loss"}>
+          <span>{live == null ? "Lap gap" : "Now"}</span>
+          <strong>{signed(gap)}</strong>
           <small>s</small>
         </div>
       )}
@@ -213,6 +225,16 @@ export default function TimingDesk({
           </a>
         </Popup>
       </div>
+      {result.calibration && !chrono?.distance && allEstimated && (
+        <div className="td-warning">
+          <span>Every lap includes an estimated crossing. For sector times, place the line where cars stay in view.</span>
+          {onFinish && (
+            <button type="button" className="text-btn" disabled={locked} onClick={onFinish}>
+              <Flag size={15} /> Move the finish line
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

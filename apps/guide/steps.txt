@@ -87,7 +87,10 @@ the guide at any time without losing your work.
     Below the video, Laps ranks every car by best lap, average, best five,
     best three in a row, consistency, top speed and maximum G. Top speed
     and maximum G must hold for 0.1 s. Pick a bar to replay that lap.
-    Compare, Braking and Consistency show where the time goes. More data
+    Pick a sector to pause at its start. Drag across the Compare chart
+    to check both speeds and the gap at the same place on the track.
+    In Consistency, select an ideal sector to see the lap it came from.
+    Braking shows how repeatable each braking point is. More data
     holds the car cameras, tracking coverage and frame data. Choose
     Full session to leave the lap. Change the telemetry channel below the
     video. On the camera, open Overlays to choose instruments and graphics.
