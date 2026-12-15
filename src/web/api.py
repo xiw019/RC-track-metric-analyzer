@@ -27,7 +27,8 @@ from ..core.hybrid_tracker import HybridSingleObjectTracker
 from ..core.motion_lock import MotionLock
 from ..core.homography import HomographyTransform, RectangleSpec
 from ..core.lap_detector import LapDetector
-from ..core.bird import TrackPlane, acceleration, file_key, read_optional
+from ..core.bird import TrackPlane, file_key, read_optional
+from ..core.motion import measure
 from ..core.tile_fit import fit_tiles, inspect_tiles
 from ..core.seam_detection import detect_seams
 from ..core.grid_detection import detect_grid, grid_views
@@ -177,35 +178,15 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = No
         point = vec[:2] / vec[2] / 100  # Homography uses 100 pixels per metre.
         return point.tolist() if np.all(np.isfinite(point)) else None
     for car in output['cars']:
-        measured_window = []
-        previous = None
-        speeds = []
-        distance = 0.0
         for row in car['samples']:
-            row['speed'] = None
             row['world'] = None if row.get('state') == 'lost' else project(row, row['frame'])
             if 'recovery' in row:
                 recovery = row['recovery']
                 row['recovery'] = dict(recovery, world=project(recovery, row['frame']))
-            if matrix is not None:
-                if row['observed'] and row['world'] is not None:
-                    point = row['world']
-                    if previous and row['frame'] == previous[0] + 1 and row.get('state') != 'corrected':
-                        distance += math.dist(point, previous[1])
-                    else:
-                        measured_window = []
-                    measured_window.append((row['frame'], point))
-                    measured_window = measured_window[-5:]
-                    if len(measured_window) >= 2:
-                        first = measured_window[0]
-                        row['speed'] = math.dist(point, first[1]) * fps / (row['frame'] - first[0]) * 3.6
-                        speeds.append(row['speed'])
-                    previous = (row['frame'], point)
-                else:
-                    previous = None
-                    measured_window = []
+        # One centered fit per sample gives speed, acceleration and G. It never bridges a gap.
+        distance, _ = measure(car['samples'], fps)
+        speeds = [row['speed'] for row in car['samples'] if row['speed'] is not None]
         laps = []
-        acceleration(car['samples'], fps)
         if len(finish) == 2:
             detector = LapDetector(*finish)
             laps = detector.detect_session_laps(car['samples'], fps, world=plane is not None)

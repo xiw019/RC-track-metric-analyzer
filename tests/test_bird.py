@@ -30,7 +30,8 @@ class BirdTests(unittest.TestCase):
                      state='corrected' if i==32 else 'tracked') for i in range(49)]
         acceleration(rows, 30)
         self.assertEqual(rows[24]['phase'],'steady')
-        for i in (11,15,16,17,21,29,31,32,34):
+        # Exact positions use the shortest window: three samples on each side at 30 fps.
+        for i in (13,15,16,17,19,29,31,32,34):
             self.assertIsNone(rows[i]['accel'])
 
     def test_registration_and_ground_anchor(self):

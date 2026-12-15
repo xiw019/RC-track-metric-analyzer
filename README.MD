@@ -182,16 +182,22 @@ Green indicates acceleration above +1.5 m/s², red indicates deceleration below 
 
 Replay shows the selected car's estimated acceleration on the track plane. Choose **G meter** in **Overlays** to show or hide the camera overlay. The dot moves up while speeding up, down while slowing, and toward the direction of the turn. The trace covers the last 0.45 seconds. The outer ring scales to the car's highest measured value and stays fixed while seeking.
 
-The meter uses the same uninterrupted observation window as the acceleration colors. The software fits the slope of the unwrapped direction of travel and estimates speed over that window. The CSV and JSON exports include these fields.
+Speed, acceleration and the G values come from one calculation. Around each frame, the software fits a cubic curve to the ground positions of an uninterrupted observation window. The fit gives the velocity and the acceleration at that frame, with no time lag. Forward is the direction of travel: `g_long` is positive when the car accelerates and negative when it brakes.
+
+The window is 0.08 to 0.22 seconds on each side of the frame. The software measures the position jitter of each car and selects the window from it. Exact positions get a short window, which keeps the peaks of hard braking and tight corners. Positions with more jitter get a longer window.
+
+Studio uses the frame rate and the frame count that it decodes from the recording. Some phone MOV files report a frame rate that is too low. For these files Studio reads all frame time stamps one time.
+
+The CSV and JSON exports include these fields.
 
 | Field | Meaning |
 | --- | --- |
 | `g_long` | Rate of change of speed divided by 9.80665 m/s² |
-| `g_lat` | Speed times signed turn rate in radians per second divided by 9.80665 m/s² |
+| `g_lat` | Acceleration at right angles to the direction of travel divided by 9.80665 m/s², positive in right turns |
 | `g_total` | Magnitude of the two horizontal components, excluding gravity |
 | `turn_rate_dps` | Turn rate in degrees per second, positive for right turns |
 
-The meter needs a calibrated track. It leaves gaps near stops (below 0.35 m/s), unreliable changes in direction, missed frames and manual resets. The estimates reflect the path of the tracked point. They can differ from body-mounted sensor readings, particularly during a slide. Calibration error and tracking jitter affect the values, and short peaks can be smoothed out.
+The meter needs a calibrated track. It leaves gaps near stops (below 0.35 m/s), missed frames and manual resets. The estimates reflect the path of the tracked point. They can differ from body-mounted sensor readings, particularly during a slide. Calibration error and tracking jitter affect the values, and short peaks can be smoothed out.
 
 ## Run Studio from source
 
