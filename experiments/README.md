@@ -1,7 +1,6 @@
 # Multi-car tracking experiments
 
-This directory keeps experimental tracking pipelines separate from the current
-SAM2 UI.  The shared association layer lives in `src/core/mot.py` and accepts
+This directory keeps experimental tracking pipelines separate from Studio.  The shared association layer lives in `src/core/mot.py` and accepts
 observations from background subtraction, a learned detector, a keypoint model,
 ReID embeddings, or fiducial markers.
 
@@ -67,7 +66,7 @@ An exact initial box can be supplied as `--bbox 957,430,30,20`.  Use
 `--reference trajectory.csv` for a repeatable pixel-error comparison and
 `--no-video` for a compute-only run.
 
-The script also accepts the extracted-frame directory used by the current SAM2
+The script also accepts the extracted-frame directory used by the earlier SAM2
 pipeline.  Supply its frame rate with `--fps` so an annotated video has the
 correct timing.
 

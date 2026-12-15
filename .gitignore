@@ -1,12 +1,7 @@
-# Cache and generated files
-cache/
-cache/exports/
-cache/frames/
-cache/output/
+# Generated files
 __pycache__/
 *.pyc
 *.pyo
-.gradio/
 
 # Media files
 *.jpg

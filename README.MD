@@ -245,7 +245,7 @@ python desktop.py --open
 | `python desktop.py --open` | [Single-user Studio](http://127.0.0.1:8787/) | `local_data/users/local/` |
 | `python studio.py` | [Account-based Studio](http://127.0.0.1:8000/) | `data/users/<username>/` |
 
-Both servers listen on localhost. Account mode uses `data/users.json` and each account's video library. Register through the legacy Gradio app. After a successful rerun Studio keeps the prior result as `previous.json`.
+Both servers listen on localhost. Account mode uses `data/users.json` and each account's video library. Create an account with `python -c "from src.auth.users import UserManager; print(UserManager('data/users.json').register('name', 'password'))"`. After a successful rerun Studio keeps the prior result as `previous.json`.
 
 Git excludes recordings, model checkpoints, installed runtimes and binaries. To enable CPU detection from source, install `onnxruntime` and supply `models/rf-detr-small/mini-z.onnx`. The build steps below cover exporting this model. CUDA requires compatible PyTorch, Torchvision, Transformers and Safetensors packages and the RF-DETR Small checkpoint. OpenCV tracking works without the model.
 
@@ -253,7 +253,7 @@ With single-user Studio running, use `python export_session.py` or `python expor
 
 ### Frontend development
 
-Run `python studio.py`, then `npm run dev` inside `frontend`. Vite proxies `/api` to the local backend. For normal use, build the frontend and let FastAPI serve it from the same origin. Run `python -m unittest discover -s tests -v` for backend/workflow checks and `npm run build` for TypeScript and production compilation.
+Run `python studio.py`, then `npm run dev` inside `frontend`. Vite proxies `/api` to the local backend. For normal use, build the frontend and let FastAPI serve it from the same origin. Run `python -m unittest discover -s tests -v` for backend checks and `npm run build` for TypeScript and production compilation.
 
 ### Building the Windows app
 
@@ -281,136 +281,6 @@ The script builds the React interface and downloads a standalone CPython 3.11 th
 
 To include **Find cars**, RF-DETR gap review and Apple GPU acceleration, download [Roboflow/rf-detr-small](https://huggingface.co/Roboflow/rf-detr-small) into `models/rf-detr-small`, export it with `python windows/export_onnx.py` in an environment with PyTorch, Transformers and ONNX Runtime, then rebuild. The script's random-input check can report a few swapped low-confidence boxes. Those are near-ties in the detector's query ranking, not a different model. Without the model the app still tracks a car you select by hand. Use `--app-only` to skip the disk image, `--skip-web` to reuse `frontend/dist`, and `--gpl` to point to the GPLv3 text shipped with FFmpeg. Homebrew's FFmpeg copy is used by default when it is installed.
 
-## Original RC Track Analyzer
-
-The original Gradio app uses Meta's SAM2 for segmentation and tracking. It supports registration, per-user libraries, a second calibration rectangle, lap reports and rendered MP4 exports. These instructions apply to `main.py` and `run_demo.py`.
-
-### Installation
-
-```bash
-git clone --branch experiment/multi-car-tracking https://github.com/xiw019/RC-track-metric-analyzer.git
-cd RC-track-metric-analyzer
-pip install -r requirements.txt
-```
-
-### Usage
-
-**Launch Gradio**
-
-```bash
-python main.py
-```
-
-**Choose a port and model**
-
-```bash
-python main.py --port 8080 --model facebook/sam2.1-hiera-small
-```
-
-**CLI demo**
-
-```bash
-# Interactive point selection
-python run_demo.py --video your_video.mp4
-
-# Pre-defined points
-python run_demo.py --video your_video.mp4 --points "100,200" "300,400"
-```
-
-### Processing pipeline
-
-```
-Video Input → Frame Extraction → Calibration → SAM2 Tracking → BEV Trajectory → Lap Detection → Metrics Export
-```
-
-### Web workspace
-
-1. **Video & cars** — Upload or load a recording, choose **Prepare video**, then click a car in the large selection frame. Add another car when needed and choose **Track selected cars**. Selection corrections and frame-saving options are collapsed by default.
-2. **Track calibration** — Mark four corners of a measured rectangle and enter its width and height. Choose **Apply calibration**. A second rectangle, map dimensions, manual coordinates, and saved calibration are optional panels. Calibration belongs to each recording. Recalibrate after moving the camera.
-3. **Analysis** — Choose **Build session report** to populate plots and lap timing (when a finish line exists). Switching the lap selector refreshes the plots. Use the Overview, Lap times, Detailed plots, and Export sections for the corresponding outputs.
-
-The Gradio workspace uses SAM2 tracking. The hybrid selected-car tracker remains available through `experiments/hybrid_selected_car.py`.
-
-### Calibration example
-
-![Calibration example](docs/example_calibration.png)
-
-The calibration step uses two rectangles of known real-world dimensions (shown as cyan R1 and orange R2) to compute a homography transform. You also place a start/finish line (magenta) and select the object to track (red dot).
-
-This is especially convenient for **Mini-Z** and similar small-scale RC tracks, where the interlocking track tiles are a standard **50 × 50 cm** — you can simply use the tile edges as calibration rectangles without any extra setup.
-
-For **larger-scale RC cars** (1/10, 1/8, etc.) running on bigger tracks, place physical calibration markers (e.g. tape squares or cones) at known positions on the track and measure their real-world coordinates.
-
-### Homography transformation
-
-![Homography transformation example](docs/homography_transformation_example.png)
-
-The homography transforms the side-view camera footage into a birds-eye-view (BEV), correcting for perspective distortion. The grid overlay (1 m spacing) confirms that the real-world scale is preserved — objects and distances in the BEV match their actual physical measurements.
-
-### Trajectory & metrics
-
-![Metrics example](docs/metric_example.png)
-
-The legacy report includes three visualizations.
-
-- **BEV trajectory overlay** — the car's path color-coded by acceleration (green), braking (red), and constant speed (yellow), with the start/finish line marked as S/F
-- **Speed profile** — speed in km/h over time
-- **G-Force profile** — longitudinal and lateral G-forces over time
-
-### Legacy project structure
-
-```
-rc-track-analyzer/
-├── main.py                  # Gradio web UI entry point
-├── run_demo.py              # CLI demo script
-├── config.py                # Configuration settings
-├── requirements.txt
-└── src/
-    ├── auth/                # User authentication
-    ├── core/
-    │   ├── tracker.py       # SAM2-based object tracking
-    │   ├── homography.py    # BEV transformation
-    │   ├── trajectory.py    # Kinematics & visualization
-    │   └── lap_detector.py  # Start/finish line crossing & lap detection
-    ├── ui/
-    │   ├── app.py           # Gradio layout & event wiring
-    │   ├── session.py       # Per-user session state
-    │   ├── helpers.py       # Shared drawing/annotation helpers
-    │   ├── tab_video.py     # Tab 1 – Video upload & frame extraction
-    │   ├── tab_homography.py# Tab 2 – Calibration & start/finish line
-    │   ├── tab_tracking.py  # Tab 3 – SAM2 object selection & tracking
-    │   └── tab_results.py   # Tab 4 – Plots, lap data, animation, export
-    └── utils/
-        └── drawing.py       # Drawing utilities
-```
-
-### Legacy configuration
-
-The legacy app reads these defaults from `config.py`.
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `model_id` | `facebook/sam2.1-hiera-tiny` | SAM2 model variant |
-| `resolution` | `50` | BEV pixels per meter |
-| `trail_length` | `50` | Trajectory trail length (frames) |
-| `server_port` | `7860` | Gradio server port |
-
-Choose a SAM2 variant with `--model`.
-
-| Model | Approx. VRAM | Notes |
-|-------|-------------|-------|
-| `facebook/sam2.1-hiera-tiny` | ~2–3 GB | Default – fast, good for most use cases |
-| `facebook/sam2.1-hiera-small` | ~3–4 GB | Better accuracy, moderate cost |
-| `facebook/sam2.1-hiera-base-plus` | ~5–6 GB | High accuracy |
-| `facebook/sam2.1-hiera-large` | ~7–8 GB | Best accuracy, needs more VRAM |
-
-### Legacy requirements
-
-- Python 3.8+
-- CUDA-capable GPU recommended (4 GB+ VRAM for the tiny model and 8 GB+ for larger variants)
-- CPU-only mode is supported but significantly slower
-- See `requirements.txt` for dependencies
-
 ## Contributing
 
 Report bugs and request features through GitHub Issues. Pull requests are welcome.
@@ -422,5 +292,4 @@ The project uses the [Apache License 2.0](LICENSE). Bundled third-party componen
 ## Acknowledgments
 
 - [Roboflow RF-DETR](https://github.com/roboflow/rf-detr) for car detection and gap review
-- [Meta SAM2](https://github.com/facebookresearch/sam2) for the segmentation model
 - Inspired by professional motorsport telemetry systems

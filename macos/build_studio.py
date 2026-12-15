@@ -102,7 +102,7 @@ def studio():
             relative = source.relative_to(ROOT)
             if not source.is_file() or "__pycache__" in source.parts or source.name == ".DS_Store":
                 continue
-            if package == "src" and (source.suffix not in (".py", ".npz") or "ui" in relative.parts):
+            if package == "src" and source.suffix not in (".py", ".npz"):
                 continue
             (app / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, app / relative)

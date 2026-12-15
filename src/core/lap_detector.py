@@ -203,31 +203,3 @@ class LapDetector:
             lines.append(f"Spread:   {delta:.3f}s")
 
         return "\n".join(lines)
-
-
-# ── Utility: filter trajectories by lap ─────────────────────────────────
-
-
-def filter_trajectories_by_lap(
-    raw_trajectories: Dict[int, List[Tuple[int, float, float]]],
-    laps_by_obj: Dict[int, List[Lap]],
-    lap_number: int,        # 0 = all laps
-) -> Dict[int, List[Tuple[int, float, float]]]:
-    """
-    Return a copy of *raw_trajectories* trimmed to the requested lap.
-
-    If *lap_number* is 0 the trajectories are returned unchanged.
-    """
-    if lap_number == 0:
-        return raw_trajectories
-
-    filtered: Dict[int, List[Tuple[int, float, float]]] = {}
-    for obj_id, traj in raw_trajectories.items():
-        obj_laps = laps_by_obj.get(obj_id, [])
-        if lap_number <= len(obj_laps):
-            lap = obj_laps[lap_number - 1]
-            filtered[obj_id] = traj[lap.traj_start_idx:lap.traj_end_idx + 1]
-        else:
-            # Object doesn't have this many laps — include everything
-            filtered[obj_id] = traj
-    return filtered

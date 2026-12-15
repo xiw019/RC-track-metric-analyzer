@@ -1,4 +1,4 @@
-# Runtime packages bundled in the Mac app. The Gradio/SAM2 app uses ../requirements.txt.
+# Runtime packages bundled in the Mac app. To run Studio from source, see ../requirements.txt.
 numpy>=1.24,<3
 opencv-contrib-python>=4.8,<5
 fastapi>=0.128,<1

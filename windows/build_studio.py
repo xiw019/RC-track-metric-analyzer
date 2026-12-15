@@ -67,7 +67,7 @@ def build_app(pkg):
         for source in (ROOT/package).rglob('*'):
             if not source.is_file() or '__pycache__' in source.parts:
                 continue
-            if package=='src' and (source.suffix not in ('.py','.npz') or 'ui' in source.relative_to(ROOT).parts):
+            if package=='src' and source.suffix not in ('.py','.npz'):
                 continue
             dest = app/source.relative_to(ROOT)
             dest.parent.mkdir(exist_ok=True,parents=True)

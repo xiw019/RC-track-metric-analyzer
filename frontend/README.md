@@ -6,7 +6,6 @@ The desktop application and local server load `src/Studio.tsx`. The standalone r
 * `calibration` handles the lens, driving mask, grid and tile fit.
 * `library` groups local recordings and lets users find them by folder or file name.
 * `replay` draws the video overlays, camera views and charts. It also owns lap timing and CSV export.
-* `legacy` keeps the earlier interface separate from both current entries.
 
 Run `npm ci` in this directory to install dependencies. Use `npm run build` to check the types and create the desktop assets in `dist`. Run `node --experimental-strip-types --test tests/*.test.mjs` to check replay logic.
 
