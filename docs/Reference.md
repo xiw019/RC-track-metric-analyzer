@@ -1,6 +1,6 @@
 # How to read a replay
 
-[Studio home](../README.MD) · [First practice session](Practice.md) · [Tracking gaps](#tracking-gaps) · [Speed and acceleration](#speed-and-acceleration) · [Exports](#exports)
+[Studio home](../README.MD) · [First practice session](Practice.md) · [Replay walkthrough](Replay.md) · [Tracking gaps](#tracking-gaps) · [Speed and acceleration](#speed-and-acceleration) · [Exports](#exports)
 
 A fixed camera and a finish line are enough to time laps. Add a floor scale to compare speed through a turn. Before drawing conclusions, check the selected car in the video at each crossing and after any close pass.
 
@@ -18,7 +18,7 @@ A fixed camera and a finish line are enough to time laps. Add a floor scale to c
 
 Choose the lap you want to study first. Then choose the reference under **Compared with**. Studio subtracts the reference time from the selected time at the same position on the circuit. A positive value means you took longer to get there.
 
-Suppose your gap is +0.300 s entering a bend and +0.100 s leaving it. You gained **0.200 s** through that bend and still trail by **0.100 s**. The map can show a blue gain while the total gap stays positive. Amber indicates a loss. White diamonds mark braking points. Use the video to check whether the driver had a clear lane.
+Suppose your gap is +0.300 s entering a bend and +0.100 s leaving it. You gained **0.200 s** through that bend and still trail by **0.100 s**. The map can show a blue gain while the total gap stays positive. [Follow the change at turns 6 and 7 in a real comparison.](Replay.md#2-find-the-swing) Amber indicates a loss. White diamonds mark braking points. Use the video to check whether the driver had a clear lane.
 
 Without a floor scale, **Compared with** shows the difference between the two complete lap times. With a scale and enough observations, you can see how that gap changed along the way.
 
@@ -95,4 +95,4 @@ Choose **km/h** or **mph** in **Overlays**. Exported speeds stay in km/h. Missin
 * **Export** saves frame data as CSV or JSON. Pixel coordinates refer to the original frame. Keep the source footage so you can verify an unusual reading later.
 * **PNG** saves the current overhead map and legend.
 
-[Try the Hong Kong example](Practice.md#hong-kong-race-example) · [Return to Studio](../README.MD)
+[Read a sample lap export](Replay.md#read-a-sample-export) · [Try the Hong Kong example](Practice.md#hong-kong-race-example) · [Return to Studio](../README.MD)

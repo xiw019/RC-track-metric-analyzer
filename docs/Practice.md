@@ -1,6 +1,6 @@
 # Your first practice session
 
-[Studio home](../README.MD) · [Measurement guide](Reference.md) · [Hong Kong race example](#hong-kong-race-example)
+[Studio home](../README.MD) · [Replay walkthrough](Replay.md) · [Measurement guide](Reference.md) · [Hong Kong race example](#hong-kong-race-example)
 
 Start with one question. **Which car carried more speed through the hairpin?** You will choose a short interval, check the floor scale and compare the cars at the same spot.
 
@@ -29,13 +29,17 @@ In **Track**, wait for the map. Compare a nearby tile and a distant one against 
 * **No grid.** Mark the top left, top right, bottom right and bottom left corners of a rectangle. For four tiles across and three down, enter **4** and **3**. At 50 cm per tile this is **2 m by 1.5 m**. Choose **Map my track**.
 * **Other surfaces.** Use **Enter a size** for a rectangle with known dimensions in meters. If you only need timing, select **Skip, laps only**. Use a fixed camera for this option.
 
+**Check the result.** The selected square should line up with the same tile on both sides of the view. A barrier can appear offset because its top sits above the floor.
+
+![A measured tile sits between the parallel seams on the overhead map](showcase/Overhead.png)
+
 ## 3. Cars
 
 ![White and Red are selected. The dashed box over the purple car shows an unselected candidate.](lessons/Cars.png)
 
 Set the interval before choosing cars. For a quick test, pause at the first clear frame and choose **30 s** under **Analysis range**. For a precise interval, mark the first frame with **I** and the last with **O**. Both endpoints are included. The time fields also accept seconds or a frame such as `F120`.
 
-Choose **Preview range**. You need two passes for a complete lap, so extend the selection if necessary. Changing the first frame clears the car boxes after confirmation.
+**Example with a five minute recording.** Suppose the first clear pass occurs at 01:13. Set the start to `01:10.000` and the end to `01:40.000`. Choose **Preview range**. Count passes in the same direction and extend the selection through a third pass to compare two complete laps. Changing the first frame clears the car boxes after confirmation.
 
 In **Cars**, choose **Follow this car** for the white car and the red car. Name them **White** and **Red**. Leave the purple car out. Draw a tight box around a missed car if needed. Confirm the button reads **Follow 2 cars**, then press it.
 
@@ -70,7 +74,7 @@ Source footage by [M.A.R.A Auto](https://www.youtube.com/@maraauto). Watch the [
 
 ### What we measured
 
-Both Windows 0.4.2 runs, one on CPU and one on an RTX 5090, gave these rounded times for the local clip. The times are examples. Different cuts, finish lines and selections can change them.
+Windows 0.4.3 produced the same rounded times on CPU and an RTX 5090 for this local clip. The times are examples. Different cuts, finish lines and selections can change them.
 
 | Car | Lap 1 | Lap 2 | Best |
 | --- | ---: | ---: | ---: |
@@ -81,6 +85,6 @@ Both Windows 0.4.2 runs, one on CPU and one on an RTX 5090, gave these rounded t
 
 **Why is Red lap 1 estimated?** A crossing fell between reliable observations. Try moving the gate to a visible section. Compare the new timing with the original export.
 
-**Want to compare corners?** Add a floor scale and set the line on the map. Timing alone cannot supply speed, sectors or a distance chart. The new line can change the lap times.
+**Want to compare corners?** Add a floor scale and set the line on the map. Timing alone cannot supply speed, sectors or a distance chart. The [calibrated replay](Replay.md) uses another finish line on the same straight. Follow its charts to find where Green lost the lead and [compare the two timing setups](Replay.md#why-the-two-examples-give-different-gaps).
 
 [Return to Studio](../README.MD) · [How measurements work](Reference.md)
