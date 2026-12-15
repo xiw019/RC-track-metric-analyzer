@@ -120,16 +120,24 @@ def link_unique(chains, regions, t, width):
     A region wanted by two chains ends both: bodies that touch are ambiguous.
     """
     claims = {}
-    for a, chain in enumerate(chains):
-        if chain.end != t-1:
-            continue
-        guess = (chain.last[0]+chain.velocity[0], chain.last[1]+chain.velocity[1])
-        gate = max(6., .8*chain.size, 1.2*math.hypot(*chain.velocity), width/210.)
-        near = [b for b, r in enumerate(regions)
-                if math.dist(guess, r.point) <= gate and .6 <= r.size/chain.size <= 1.6
-                and .45 <= r.area/max(1, chain.area) <= 2.2]
-        if len(near) == 1:
-            claims.setdefault(near[0], []).append(a)
+    active = [a for a, chain in enumerate(chains) if chain.end == t-1]
+    if active and regions:
+        c = [chains[a] for a in active]
+        guess = np.array([(ch.last[0]+ch.velocity[0], ch.last[1]+ch.velocity[1]) for ch in c])
+        size = np.array([ch.size for ch in c])
+        area = np.array([max(1, ch.area) for ch in c])
+        gate = np.maximum.reduce([np.full(len(c), 6.), .8*size,
+                                  1.2*np.hypot(*np.array([ch.velocity for ch in c]).T),
+                                  np.full(len(c), width/210.)])
+        points = np.array([r.point for r in regions])
+        rsize = np.array([r.size for r in regions], float)
+        rarea = np.array([r.area for r in regions], float)
+        dist = np.hypot(guess[:, None, 0]-points[None, :, 0], guess[:, None, 1]-points[None, :, 1])
+        ratio = rsize[None]/size[:, None]
+        grow = rarea[None]/area[:, None]
+        ok = (dist <= gate[:, None]) & (.6 <= ratio) & (ratio <= 1.6) & (.45 <= grow) & (grow <= 2.2)
+        for k in np.flatnonzero(ok.sum(1) == 1):
+            claims.setdefault(int(np.flatnonzero(ok[k])[0]), []).append(active[k])
     joined = {}
     for b, owners in claims.items():
         if len(owners) == 1:

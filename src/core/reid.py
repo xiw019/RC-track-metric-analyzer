@@ -26,11 +26,10 @@ def describe(patch: np.ndarray, foreground: np.ndarray) -> np.ndarray:
     rgb = pixels * 4
     low = rgb.astype(np.int32)
     part = rgb - low
-    hist = np.zeros(125, np.float32)
-    for corner in _CORNERS:
-        bins = np.minimum(low + corner, 4) @ _STRIDES
-        weights = np.where(corner, part, 1 - part).prod(axis=1)
-        hist += np.bincount(bins, weights, minlength=125)
+    # All eight corners of the trilinear kernel in one pass.
+    bins = (np.minimum(low[:, None, :] + _CORNERS, 4) * _STRIDES).sum(axis=2)
+    weights = np.where(_CORNERS.astype(bool), part[:, None, :], 1 - part[:, None, :]).prod(axis=2)
+    hist = np.bincount(bins.ravel(), weights.ravel(), minlength=125).astype(np.float32)
 
     # The major axis has an arbitrary sign. Pool a view and its half turn,
     # keeping both the symmetric appearance and asymmetry of the paint.
