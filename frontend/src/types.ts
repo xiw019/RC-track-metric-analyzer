@@ -130,6 +130,8 @@ export type Result = {
     high: number;
     low: number;
     reid?: { model: string; views: number[]; reidentified: number };
+    appearance_status?: "active" | "short" | "fallback" | "unavailable" | "off";
+    appearance_returns?: number;
   };
   cars: ResultCar[];
   start_frame: number;

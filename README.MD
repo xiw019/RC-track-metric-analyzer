@@ -12,6 +12,10 @@ Support for **macOS** and **Linux** is on the roadmap.
 
 ## Source preview
 
+**Learn car appearance.** Select at least two cars and a range longer than five seconds. Open **Tracking settings** to turn this option on or off. On a fixed camera view with clear traffic, Studio uses the CPU to learn from short paths in the recording. It checks that the model can distinguish cars visible at the same time. If that check fails or there are too few examples, standard tracking continues. The model stays in memory for this run. Detector weights remain unchanged.
+
+In **Replay**, check **Appearance model** under **Tracking coverage**. An active model can help resolve close passes even when it records no returns. The return count covers only cars recovered through that model, across the whole selection. Use **Review** to check individual ReID matches for the selected car.
+
 If the usual tile search fails or you discard its proposal, choose **Try dotted seams on interlocking mats**. This optional search looks for rows of dark dots along the joints and accounts for differences in lighting across the floor. It can take longer. The feature is available from the development branch after version 0.3.5.
 
 ## What's new in 0.3.5

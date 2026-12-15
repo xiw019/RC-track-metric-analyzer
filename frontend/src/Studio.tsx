@@ -55,7 +55,8 @@ import { sameCenter, selectionTarget, type Suggestion } from "./analysis/selecti
 import RaceCharts from "./replay/RaceCharts";
 import BirdView from "./replay/BirdView";
 import LensPanel from "./calibration/LensPanel";
-import EnginePanel, { type DeviceInfo, type EngineOptions } from "./analysis/EnginePanel";
+import EnginePanel, { type DeviceInfo } from "./analysis/EnginePanel";
+import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
 import DriveMask from "./calibration/DriveMask";
 import type { BirdProjection } from "./types";
 import TileFit from "./calibration/TileFit";
@@ -218,16 +219,6 @@ function uploadFile(f: File, progress: (n: number) => void) {
     form.append("file", f);
     xhr.send(form);
   });
-}
-const engineKey = "studio.engine.3";
-function enginePreferences(): EngineOptions {
-  const defaults: EngineOptions = { device: "auto", rf_detr: true, bidirectional: true };
-  try {
-    const obj = JSON.parse(localStorage.getItem(engineKey) ?? "null");
-    if (obj && ["auto", "cuda", "cpu"].includes(obj.device))
-      return {device: obj.device, rf_detr: obj.rf_detr !== false, bidirectional: obj.bidirectional !== false};
-  } catch { /* Keep the defaults when settings are unavailable. */ }
-  return defaults;
 }
 
 function App() {
@@ -570,10 +561,10 @@ function Workspace({
   const matches = suggestions.map(s => frame === start ? selectionTarget(cars, active, s.bbox) : undefined);
   const scanFrame = ranged || cars.length ? start : frame;
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
-  const [options, setOptions] = useState<EngineOptions>(enginePreferences);
+  const [options, setOptions] = useState(enginePreferences);
   const checking = !device && !probeError;
   const analysis = {
-    ...options,
+    bidirectional: options.bidirectional,
     device: options.device === "cuda" && !device?.cuda_available ? "auto" : options.device,
     rf_detr: options.rf_detr && !!device?.rf_detr,
   };
@@ -910,6 +901,7 @@ function Workspace({
                 end_frame: last,
                 cars: selected,
                 ...analysis,
+                learn_appearance: selected.length > 1 && options.learn_appearance,
                 keep_prefix: keep,
               }),
         }),
@@ -1378,9 +1370,10 @@ function Workspace({
                 <p>Check identities in Replay after close passes.</p>
               )}
               <EnginePanel info={device} options={options} disabled={locked} error={probeError}
+                multiple={cars.length > 1} shortClip={end - start <= Math.round(5 * v.fps)}
                 onChange={next => {
                   setOptions(next);
-                  try { localStorage.setItem(engineKey, JSON.stringify(next)); } catch { /* Session only. */ }
+                  saveEnginePreferences(next);
                 }} />
               <button
                 className="cta fill"

@@ -35,7 +35,8 @@
   white-space: nowrap;
   font: 12px var(--mono);
 }
-.ep-hardware > p {
+.ep-hardware > p,
+.ep-appearance > p {
   margin-top: 3px;
   font-size: 12px;
   line-height: 1.45;

@@ -1,5 +1,7 @@
 # Multi-car identity: learned appearance with motion
 
+See the [Windows integration check](windows.md) for a separate test using two selected cars and the original 1080p60 clip.
+
 This report gives the method and the results of the `perf/multi-car-tracking`
 branch. The branch starts from RC Track Studio 0.3.5 (commit `2da563b`). Versions
 0.3.4 and 0.3.5 do not change the tracker, so the 0.3.3 results below apply
