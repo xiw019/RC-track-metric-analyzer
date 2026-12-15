@@ -136,7 +136,7 @@ const helpSteps = [
   ],
   [
     "Calibrate the track",
-    "Mark a large rectangle clockwise from the top left. Enter the number of 50 cm tiles across and down. Choose Refine with 50 cm tiles, then Auto-detect seams. Review the marks before applying. Click the points badge in Replay to inspect the fit.",
+    "Choose Find tiles automatically, or mark a large rectangle clockwise from the top left and enter the number of 50 cm tiles across and down. Then choose Refine with 50 cm tiles and Auto-detect seams. Review the marks before applying. Click the points badge in Replay to inspect the fit.",
   ],
   [
     "Compare both views",
@@ -1013,6 +1013,28 @@ function Workspace({
         }),
       );
     });
+  // The result is a draft on the current frame. The user reviews and saves it.
+  const autoCalibrate = () =>
+    task(async () => {
+      const found = await api<
+        Pick<Cal, "points" | "width" | "height" | "reference" | "tile_points">
+      >(base + "/calibration/auto?reference=" + frame, { method: "POST" });
+      setTiles(true);
+      setCal({
+        ...cal,
+        points: found.points,
+        width: found.width,
+        height: found.height,
+        reference: found.reference,
+        tile_points: found.tile_points,
+        use_grid: false,
+      });
+      setNotice(
+        "Found " +
+          (found.tile_points?.length ?? 0) +
+          " seam crossings. Check them in Edit tile fit, then save.",
+      );
+    });
   const applyTiles = async (candidate: Cal) => {
     setPlaying(false);
     setBusy(true);
@@ -1567,6 +1589,19 @@ function Workspace({
             </div>
             {mode === "scale" ? (
               <>
+                {!grid && (
+                  <button
+                    type="button"
+                    className="tf-open"
+                    disabled={locked || cal.finish.length === 1}
+                    onClick={() => void autoCalibrate()}
+                    title="Find the 50 cm tile seams in this frame without marking corners"
+                  >
+                    <ScanSearch size={16} />
+                    {busy ? "Working…" : "Find tiles automatically"}
+                    <ChevronRight size={15} />
+                  </button>
+                )}
                 <div className="segments dimension-mode">
                   <button aria-pressed={tiles} onClick={() => setTiles(true)}>
                     Mini-Z · 50 cm

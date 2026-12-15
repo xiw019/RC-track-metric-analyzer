@@ -126,11 +126,22 @@ In **Replay**, click the points and RMS badge to see how the calibration lines u
 
 *The cyan grid follows the floor plane. Green dots mark the 16 measured intersections. In this example, the grid predicted held-out points with a root mean square error of 2.50 cm. Radial correction did not improve the fit consistently enough for Studio to apply it.*
 
-For a new recording, choose four visible corners spanning at least 3 × 3 tiles if possible. Enter the tile counts, then choose **Refine with 50 cm tiles → Auto-detect seams**. A recording with a preset grid can start directly from **Calibrate → Auto-detect seams**. Studio chooses four measured corners from the preset and searches the image for additional seams. The detector samples local image contrast in both grid directions and rejects intersections that disagree with the floor plane.
+For a new recording, go to the frame that you want to use and choose **Calibrate → Find tiles automatically**. Studio finds the seams between the 50 cm tiles in the camera image. You do not mark corners. The search takes approximately 5 to 10 seconds. The result is a draft: four blue corners on measured seam crossings, the number of tiles between them, and as many as 96 seam crossings. Choose **Edit tile fit** to examine the points, then save the calibration. Studio saves nothing until you save.
+
+The automatic search uses these rules:
+
+- With a camera that does not move, Studio makes one clean image from frames of the full recording. Cars and compression noise go out of this image.
+- Each point is the measured crossing of two seams. A crossing below a rail, a sticker or a car gives no point.
+- The search continues across lens distortion, because each new crossing is predicted only from the crossings near it.
+- If the floor has no clear seams, or if two different grids agree equally well with the image, Studio gives no result. Mark four corners as an alternative.
+
+Make sure that one grid square is one tile. If two adjacent tiles have the same shade along a full row, their seam can be invisible, and the scale can be wrong by a factor of two. The automatic search was tested on dark Mini-Z foam tiles from three recordings at two venues. A camera on a tripod gives the best result.
+
+To mark the grid manually, choose four visible corners spanning at least 3 × 3 tiles if possible. Enter the tile counts, then choose **Refine with 50 cm tiles → Auto-detect seams**. A recording with a preset grid can start directly from **Calibrate → Auto-detect seams**. Studio chooses four measured corners from the preset and searches the image for additional seams. The detector samples local image contrast in both grid directions and rejects intersections that disagree with the floor plane.
 
 Review the candidates in the reference frame. Use the actual seam, even when the guide misses it. Move, add or remove points and check their column and row numbers. The top-left corner starts at (0, 0). Points to its left or above it can have negative indices. Use 12 to 96 points in total, covering at least three tiles on both axes. **Preview fit** leaves the current calibration unchanged. **Fit & apply** saves the custom scale and recalculates the replay. The original preset remains available through **Track grid**.
 
-The fit rejects inconsistent points and compares a plane projection with a projection that also corrects radial distortion. A radial term is used only when it consistently improves predictions for held-out intersections. The reported RMS in centimeters measures the agreement of accepted ground points under leave-one-out validation. It does not measure vehicle position or speed accuracy. Raised rails, posts and car roofs can still appear displaced. The projection cannot recover floor sections outside the frame.
+The fit rejects inconsistent points and compares a plane projection with a projection that also corrects radial distortion. A radial term is used only when it consistently improves predictions for held-out intersections. A wide action camera can need a radial coefficient near −0.08. Seams near the frame edge are counted after this correction, so distortion does not cause good points to be rejected. The reported RMS in centimeters measures the agreement of accepted ground points under leave-one-out validation. It does not measure vehicle position or speed accuracy. Raised rails, posts and car roofs can still appear displaced. The projection cannot recover floor sections outside the frame.
 
 ### Optional camera calibration
 

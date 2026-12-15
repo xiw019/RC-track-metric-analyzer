@@ -48,13 +48,14 @@ def _error(uv, xy, H):
 
 
 def _solve(uv, xy, size):
-    # Golden-section search over modest residual distortion in processed footage.
-    # Bound the negative side to keep the mapping monotonic through the corners.
+    # Golden-section search over residual distortion in processed footage.
+    # Wide action cameras need about -.08. The mapping stays monotonic through
+    # the corners of a 16:9 frame down to -.25.
     def cost(k):
         corrected = _correct(uv, _lens(size, k))
         err = _error(corrected,xy,_fit(corrected,xy))
         return np.mean(err**2)
-    a,b = -.065, .105
+    a,b = -.15, .105
     ratio = (math.sqrt(5)-1)/2
     l,r = b-ratio*(b-a),a+ratio*(b-a)
     cl,cr = cost(l),cost(r)
@@ -108,6 +109,16 @@ def _calibrate(points, size, lens_json):
     if H is None:
         raise ValueError("No consistent grid found. Check the tile numbers.")
     inliers = _error(initial,xy,H) < .19
+    if lens is None and inliers.sum() >= 12:
+        # Lens distortion moves good seams near the frame edge off a flat plane.
+        # Count them again after a radial correction before any are rejected.
+        try:
+            curved = _correct(uv,_lens(size,_solve(uv[inliers],xy[inliers],size)))
+            wider = _error(curved,xy,_fit(curved[inliers],xy[inliers])) < .19
+            if wider.sum() > inliers.sum():
+                inliers = wider
+        except ValueError:
+            pass
     if inliers.sum() < max(12, .8*len(uv)):
         raise ValueError("Too many seams disagree. Check the row and column numbers and add more points.")
     uv,xy = uv[inliers],xy[inliers]
@@ -137,7 +148,7 @@ def _calibrate(points, size, lens_json):
             and np.median(radial) < np.median(plain)
             and np.std(coeffs) < .45 * abs(np.mean(coeffs))):
         k = _solve(uv,xy,size)
-        if -.064 < k < .104:
+        if -.149 < k < .104:
             k1, selected, method = float(k), trial, 'radial'
             lens = _lens(size,k1)
     if not math.isfinite(selected) or selected > .15:

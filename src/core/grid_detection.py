@@ -1,0 +1,608 @@
+"""Find a Mini-Z tile grid in one camera image without seed points.
+
+Floor seams are weak edges next to much stronger rails and walls. Pairs of
+adjacent weak lines propose single tiles. Each proposal must then grow into a
+lattice of measured seam crossings, so a proposal is only a place to look.
+A pixel in the result is always the measured crossing of two seams, never
+a point that the lattice only predicts.
+"""
+from __future__ import annotations
+
+import math
+
+import cv2
+import numpy as np
+
+from .seam_detection import _HALF, _OFFSETS, _PITCH, _patches
+from .tile_fit import _correct, _error, _lens, _solve
+
+_WORK = 1280        # long side used to propose tiles
+_REACH = 4          # crossings within this many tiles predict the next one
+_JUMP = 3           # rails and stickers hide crossings: look this far past them
+_LIMIT = 40         # tiles from the seed in any direction
+_MAX_POINTS = 96    # the tile fit accepts at most this many
+
+
+def stack_frames(frames, reference=0):
+    """Median of the frames after each one is aligned to the reference frame.
+
+    Moving cars and compression noise hide seams in a single frame. A frame is
+    used only if it aligns well, so a hand-held clip keeps its nearby frames
+    and a fixed camera keeps them all. Pixels stay in reference coordinates.
+    """
+    base = frames[reference]
+    scale = 640 / max(base.shape[:2])
+
+    def small(frame):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        return cv2.GaussianBlur(gray, (0, 0), 1.).astype(np.float32)
+
+    target = small(base)
+    size = np.diag([scale, scale, 1.])
+    stop = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 60, 1e-5)
+    aligned = [base]
+    for k, frame in enumerate(frames):
+        if k == reference or frame.shape != base.shape:
+            continue
+        try:
+            score, warp = cv2.findTransformECC(target, small(frame), np.eye(3, dtype=np.float32),
+                                               cv2.MOTION_HOMOGRAPHY, stop, None, 5)
+        except cv2.error:
+            continue
+        if score < .9:
+            continue
+        matrix = np.linalg.inv(size) @ warp.astype(np.float64) @ size
+        moved = cv2.warpPerspective(frame, matrix, base.shape[1::-1],
+                                    flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                    borderMode=cv2.BORDER_REPLICATE)
+        if np.median(np.abs(small(moved) - target)) < 4:
+            aligned.append(moved)
+    if len(aligned) < 3:
+        return base
+    return np.median(np.stack(aligned), axis=0).astype(np.uint8)
+
+
+def _weak_edges(gray):
+    """Faint edge pixels and their line angles, away from rails, walls and people."""
+    scale = min(1., _WORK / max(gray.shape))
+    if scale < 1:
+        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    smooth = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), 2.)
+    gx, gy = cv2.Scharr(smooth, cv2.CV_32F, 1, 0), cv2.Scharr(smooth, cv2.CV_32F, 0, 1)
+    strong = cv2.dilate((np.hypot(gx, gy) > 6*32).astype(np.uint8), np.ones((9, 9), np.uint8))
+    edges = cv2.Canny(cv2.convertScaleAbs(smooth), 4, 10, L2gradient=True)
+    edges[strong > 0] = 0
+    y, x = np.nonzero(edges)
+    # A seam runs at right angles to the brightness gradient.
+    angle = (np.arctan2(gy[y, x], gx[y, x]) + np.pi/2) % np.pi
+    return np.column_stack((x, y)).astype(np.float64), angle, scale
+
+
+def _cross(a, b):
+    """Intersection of two lines given as (point, unit direction)."""
+    (p, d), (q, e) = a, b
+    det = d[0]*e[1] - d[1]*e[0]
+    if abs(det) < .2:
+        return None
+    t = ((q[0]-p[0])*e[1] - (q[1]-p[1])*e[0]) / det
+    return p + t*d
+
+
+def _window_lines(points, angle, corner, window):
+    """Seam lines through one window as (point, direction, strength)."""
+    inside = np.flatnonzero(np.all((points >= corner) & (points < corner + window), axis=1))
+    if len(inside) < 60:
+        return []
+    # Two dominant directions in a 6 degree circular histogram.
+    bins = np.bincount((angle[inside] / np.pi * 30).astype(int) % 30, minlength=30).astype(float)
+    soft = bins + .5*(np.roll(bins, 1) + np.roll(bins, -1))
+    first = int(soft.argmax())
+    gap = np.minimum((np.arange(30) - first) % 30, (first - np.arange(30)) % 30)
+    second = int(np.where(gap >= 5, soft, 0).argmax())
+    centre = corner + window/2
+    lines = []
+    for peak in (first, second):
+        middle = (peak + .5) * np.pi / 30
+        turn = (angle[inside] - middle + np.pi/2) % np.pi - np.pi/2
+        group = points[inside[np.abs(turn) < np.radians(14)]]
+        if len(group) < 25:
+            continue
+        # The true direction gives the sharpest profile across the seams.
+        best = None
+        for delta in np.radians(np.arange(-8, 9, 2)):
+            theta = middle + delta
+            normal = np.array([-math.sin(theta), math.cos(theta)])
+            offset = (group - centre) @ normal
+            profile = np.bincount(((offset + window) / 2).astype(int), minlength=window).astype(float)
+            profile = np.convolve(profile, [.5, 1, .5], 'same')
+            sharp = float(np.square(profile).sum())
+            if best is None or sharp > best[0]:
+                best = sharp, theta, normal, profile
+        _, theta, normal, profile = best
+        direction = np.array([math.cos(theta), math.sin(theta)])
+        for k in range(len(profile)):
+            if (profile[k] >= 25 and profile[k] > profile[max(0, k-3):k].max(initial=0)
+                    and profile[k] >= profile[k+1:k+4].max(initial=0)):
+                lines.append((centre + normal*(2*k + 1 - window), direction, profile[k]))
+    return lines
+
+
+def _mean_direction(lines, guide):
+    total = np.zeros(2)
+    for _, direction, strength in lines:
+        total += strength * direction * (1 if direction @ guide >= 0 else -1)
+    return total / np.linalg.norm(total)
+
+
+def _proposals(points, angle, shape):
+    """Parallelograms between adjacent seam lines of two directions."""
+    h, w = shape
+    window, step = 140, 70
+    cells = {}
+    for gy, y0 in enumerate(range(0, max(1, h - step), step)):
+        for gx, x0 in enumerate(range(0, max(1, w - step), step)):
+            found = _window_lines(points, angle, np.array([x0, y0], float), window)
+            if found:
+                cells[gx, gy] = found
+    quads = []
+    for (gx, gy), own in cells.items():
+        centre = np.array([gx*step + window/2, gy*step + window/2])
+        pool = [line for dx in (-1, 0, 1) for dy in (-1, 0, 1) for line in cells.get((gx+dx, gy+dy), [])]
+        lead = max(own, key=lambda line: line[2])[1]
+        first = [line for line in pool if abs(line[1] @ lead) > math.cos(math.radians(12))]
+        other = [line for line in pool if abs(line[1] @ lead) < math.cos(math.radians(30))]
+        if len(first) < 2 or len(other) < 2:
+            continue
+        main = max(other, key=lambda line: line[2])[1]
+        other = [line for line in other if abs(line[1] @ main) > math.cos(math.radians(12))]
+        ordered = []
+        for family, guide in ((first, lead), (other, main)):
+            # One direction for the family. A single short line is too noisy.
+            direction = _mean_direction(family, guide)
+            normal = np.array([-direction[1], direction[0]])
+            rows = sorted((float((line[0] - centre) @ normal), line[2]) for line in family)
+            merged = []
+            for offset, strength in rows:
+                if merged and offset - merged[-1][0] < 9:
+                    weight = merged[-1][1] + strength
+                    merged[-1] = ((merged[-1][0]*merged[-1][1] + offset*strength) / weight, weight)
+                else:
+                    merged.append((offset, strength))
+            ordered.append((direction, normal, [m[0] for m in merged if m[1] >= 60]))
+        (d1, n1, o1), (d2, n2, o2) = ordered
+        for a, b in zip(o1, o1[1:]):
+            for c, d in zip(o2, o2[1:]):
+                if not (12 < b - a < 220 and 12 < d - c < 220):
+                    continue
+                corners = [_cross((centre + n1*u, d1), (centre + n2*v, d2))
+                           for u, v in ((a, c), (b, c), (b, d), (a, d))]
+                if any(p is None for p in corners):
+                    continue
+                quad = np.float32(corners)
+                if (np.all((quad >= 0) & (quad < (w, h))) and cv2.contourArea(quad) > 150
+                        and np.all(np.abs(quad.mean(axis=0) - centre) < window)):
+                    quads.append(quad)
+    return quads
+
+
+def _local(known, index):
+    """Homography from tile indices to pixels using nearby measured crossings."""
+    near = [(k, p) for k, p in known.items()
+            if max(abs(k[0]-index[0]), abs(k[1]-index[1])) <= _REACH and k != tuple(index)]
+    if len(near) < 4:
+        return None, 0
+    src = np.float64([k for k, _ in near])
+    if len(np.unique(src[:, 0])) < 2 or len(np.unique(src[:, 1])) < 2:
+        return None, 0
+    centred = src - src.mean(axis=0)
+    if np.linalg.matrix_rank(centred, tol=.1) < 2:
+        return None, 0
+    dst = np.float64([p for _, p in near])
+    if len(near) == 4:
+        hull = cv2.convexHull(src.astype(np.float32), returnPoints=False)
+        if len(hull) < 4:
+            return None, 0
+        matrix = cv2.getPerspectiveTransform(src.astype(np.float32), dst.astype(np.float32))
+    else:
+        matrix = cv2.findHomography(src, dst, 0)[0]
+    if matrix is None or not np.isfinite(matrix).all():
+        return None, 0
+    return matrix, len(near)
+
+
+def _seam(patch, usable):
+    """Seam offset and strength along x. Rows under a rail or sticker do not count."""
+    p, ok = patch[4:-4, :], usable[4:-4, :]
+    p = (p[:, :-2] + 2*p[:, 1:-1] + p[:, 2:]) * .25
+    ok = ok[:, :-2] & ok[:, 1:-1] & ok[:, 2:]
+    j = _HALF - 1 + _OFFSETS
+    middle, left, right = p[:, j], p[:, j-4], p[:, j+4]
+    seen = ok[:, j] & ok[:, j-4] & ok[:, j+4]
+    rows = seen.sum(axis=0)
+    enough = rows >= .4 * len(p)
+    if enough.mean() < .7:
+        return 0., 0.
+    groove = np.abs(middle - .5*(left + right))
+    step = .6 * np.abs(left - right)
+    profile = (np.minimum(9., np.maximum(groove, step)) * seen).sum(axis=0) / np.maximum(rows, 1)
+    background = np.percentile(profile[enough], 25)
+    # No evidence where a rail covers the strip.
+    profile = np.where(enough, profile, background)
+    peak = profile.max()
+    cutoff = background + .64*(peak - background)
+    weights = np.maximum(profile - cutoff, 0.)
+    offset = (weights @ _OFFSETS) / max(weights.sum(), 1e-6)
+    return offset / _PITCH, (peak - background) / (background + 1.)
+
+
+def _crossing(gray, matrix, index, floor):
+    """Offset of the seam crossing near an index, in tiles, or None.
+
+    The same test as seam_detection, but a rail, sticker or car in the patch
+    hides only the rows it covers and not the whole crossing.
+    """
+    patch = _patches(gray, matrix, np.float64([index]))[0].astype(np.float32)
+    gx, gy = cv2.Sobel(patch, cv2.CV_32F, 1, 0) / 8, cv2.Sobel(patch, cv2.CV_32F, 0, 1) / 8
+    hidden = (np.hypot(gx, gy) > 22) | (np.abs(patch - floor) > 50) | (patch <= 0)
+    usable = cv2.dilate(hidden.astype(np.uint8), np.ones((7, 7), np.uint8)) == 0
+    if usable.mean() < .4:
+        return None
+    dx, sx = _seam(patch, usable)
+    dy, sy = _seam(patch.T, usable.T)
+    quality = min(sx, sy) * math.sqrt(max(sx, sy))
+    if quality > .53 and min(sx, sy) > .35 and max(abs(dx), abs(dy)) < .17:
+        return dx, dy, quality
+    return None
+
+
+def _sample(gray, matrix, index, floor):
+    """Measure the seam crossing at one index, or return None."""
+    x, y = index
+    z = x*matrix[2, 0] + y*matrix[2, 1] + matrix[2, 2]
+    if abs(z) < 1e-9:
+        return None
+    matrix = matrix / z if z > 0 else -matrix / abs(z)
+    h, w = gray.shape
+    grid = np.float64([[x, y]])
+    uv = cv2.perspectiveTransform(grid[:, None, :], matrix)[0, 0]
+    jac = matrix[:2, :2] - np.outer(uv, matrix[2, :2])
+    pitch = np.linalg.svd(jac, compute_uv=False)
+    if not (4 < uv[0] < w-4 and 4 < uv[1] < h-4 and pitch[1] > 7 and pitch[0] < 1.2*max(h, w)):
+        return None
+    try:
+        mark = _crossing(gray, matrix, (x, y), floor)
+    except cv2.error:
+        return None
+    if mark is None:
+        return None
+    pixel = cv2.perspectiveTransform(np.float64([[[x + mark[0], y + mark[1]]]]), matrix)[0, 0]
+    if not (0 <= pixel[0] < w and 0 <= pixel[1] < h):
+        return None
+    return pixel, mark[2]
+
+
+def _grow(gray, known, floor, budget=600):
+    """Add neighbouring crossings while the image supports them."""
+    tried = {}
+    while len(known) < budget:
+        steps = range(-_JUMP, _JUMP + 1)
+        frontier = {(i+a, j+b) for i, j in known for a in steps for b in steps} - set(known)
+        added = False
+        # Nearest first: a close crossing improves the prediction of a far one.
+        def gap(index):
+            return min(max(abs(index[0]-i), abs(index[1]-j)) for i, j in known)
+        for index in sorted(frontier, key=lambda k: (gap(k), k)):
+            if max(map(abs, index)) > _LIMIT:
+                continue
+            matrix, support = _local(known, index)
+            # Try again only when more neighbours give a better prediction.
+            if matrix is None or tried.get(index, 0) >= support:
+                continue
+            tried[index] = support
+            found = _sample(gray, matrix, index, floor)
+            if found:
+                known[index] = found[0]
+                added = True
+        if not added:
+            break
+    return known
+
+
+def _prune(known):
+    """Remove crossings that their neighbours do not predict."""
+    while len(known) >= 8:
+        worst, drop = .14, None
+        for index, pixel in known.items():
+            matrix, support = _local(known, index)
+            if matrix is None:
+                if support == 0 and len(known) > 4:
+                    worst, drop = math.inf, index
+                continue
+            try:
+                back = cv2.perspectiveTransform(np.float64([[pixel]]), np.linalg.inv(matrix))[0, 0]
+            except np.linalg.LinAlgError:
+                continue
+            error = float(np.linalg.norm(back - index))
+            if error > worst:
+                worst, drop = error, index
+        if drop is None:
+            break
+        del known[drop]
+    return known
+
+
+def _halves(gray, known, floor):
+    """Share of half-tile positions that hold a seam crossing, per axis."""
+    counts = np.zeros((2, 2))
+    for index in known:
+        matrix, _ = _local(known, index)
+        if matrix is None:
+            continue
+        for axis in (0, 1):
+            shifted = (index[0] + .5*(axis == 0), index[1] + .5*(axis == 1))
+            counts[axis, 1] += 1
+            counts[axis, 0] += _sample(gray, matrix, shifted, floor) is not None
+    return counts[:, 0] / np.maximum(counts[:, 1], 1), counts[:, 1]
+
+
+def _whole_tiles(gray, known, floor):
+    """Correct a lattice that counts two tiles, or half a tile, as one."""
+    for _ in range(3):
+        share, tested = _halves(gray, known, floor)
+        changed = False
+        for axis in (0, 1):
+            step = (1, 0) if axis == 0 else (0, 1)
+            # How often a crossing has its next neighbour, for comparison.
+            usual = np.mean([(i + step[0], j + step[1]) in known for i, j in known])
+            if tested[axis] >= 8 and share[axis] > max(.3, .6*usual):
+                # Seams between the lattice lines: the real tile is smaller.
+                known = {((2*i, j) if axis == 0 else (i, 2*j)): p for (i, j), p in known.items()}
+                changed = True
+        if not changed:
+            break
+        known = _prune(_grow(gray, known, floor))
+    for axis in (0, 1):
+        values = np.array([k[axis] for k in known])
+        if len(values) < 8:
+            continue
+        odd = values % 2 == 1
+        rare = int(odd.mean() < .5)
+        # Lines of one parity are almost empty: the real tile is larger.
+        # A rail edge or a sticker gives a few crossings there, not half of them.
+        if (odd == rare).mean() < .25:
+            keep = 1 - rare
+            known = {((i - keep)//2, j) if axis == 0 else (i, (j - keep)//2): p
+                     for (i, j), p in known.items() if (i, j)[axis] % 2 == keep}
+    return known
+
+
+def _snap(gray, quad):
+    """Move a rough tile proposal onto the nearest seams on each side.
+
+    A proposal has good directions but poor spacing. Rectify the floor around
+    it and take the seams from edge profiles along both axes.
+    """
+    cell, span = 40, 6
+    seeds = np.float32([[0, 0], [1, 0], [1, 1], [0, 1]])
+    matrix = cv2.getPerspectiveTransform(seeds, quad.astype(np.float32)).astype(np.float64)
+    low = .5 - span/2
+    to_seed = np.float64([[1/cell, 0, low], [0, 1/cell, low], [0, 0, 1]])
+    view = matrix @ to_seed
+    corners = cv2.perspectiveTransform(np.float64([[[0, 0], [span*cell, 0], [span*cell, span*cell],
+                                                    [0, span*cell]]]), view)[0]
+    if not np.isfinite(corners).all() or not cv2.isContourConvex(corners.astype(np.float32)):
+        return None
+    flat = cv2.warpPerspective(gray, view, (span*cell, span*cell),
+                               flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=0)
+    seen = cv2.warpPerspective(np.full(gray.shape, 255, np.uint8), view, (span*cell, span*cell),
+                               flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP, borderValue=0) > 0
+    smooth = cv2.GaussianBlur(flat.astype(np.float32), (0, 0), 1.5)
+    edges = []
+    for axis in (0, 1):
+        step = np.abs(cv2.Scharr(smooth, cv2.CV_32F, 1 - axis, axis)) / 32
+        strong = cv2.dilate((step > 7).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+        usable = seen & ~strong
+        step = np.where(usable, np.minimum(step, 3.), 0)
+        # A seam crosses most of the view. Texture and specks do not.
+        profile = step.sum(axis=axis) / np.maximum(usable.sum(axis=axis), span*cell/3)
+        profile = np.convolve(profile, np.ones(3)/3, 'same')
+        level = np.median(profile) + 1.2*(np.percentile(profile, 90) - np.median(profile)) * .5
+        peaks = [k for k in range(7, len(profile)-7)
+                 if profile[k] > level and profile[k] == profile[k-7:k+8].max()]
+        middle = span*cell/2
+        before = [k for k in peaks if k <= middle]
+        after = [k for k in peaks if k > middle]
+        if not before or not after:
+            return None
+        a, b = before[-1], after[0]
+        if not .4*cell < b - a < 2.6*cell:
+            return None
+        edges.append((a, b))
+    (x0, x1), (y0, y1) = edges
+    box = np.float64([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]])
+    return cv2.perspectiveTransform(box, view)[0].astype(np.float32)
+
+
+def _around(gray, matrix, floor):
+    known = {}
+    for i in range(-1, 3):
+        for j in range(-1, 3):
+            found = _sample(gray, matrix, (i, j), floor)
+            if found:
+                known[(i, j)] = found[0]
+    return known
+
+
+def _lattice(gray, quad, floor):
+    seeds = np.float32([[0, 0], [1, 0], [1, 1], [0, 1]])
+    matrix = cv2.getPerspectiveTransform(seeds, quad.astype(np.float32)).astype(np.float64)
+    known = _around(gray, matrix, floor)
+    # A proposal is only roughly right. Refit it to the seams it leads to.
+    for _ in range(3):
+        if len(known) < 6:
+            break
+        src, dst = np.float64(list(known)), np.float64(list(known.values()))
+        fitted = cv2.findHomography(src, dst, cv2.RANSAC, 3.)[0]
+        if fitted is None or not np.isfinite(fitted).all():
+            break
+        again = _around(gray, fitted, floor)
+        if len(again) <= len(known):
+            break
+        known = again
+    known = _prune(known)
+    if len(known) < 4:
+        return None
+    known = _prune(_grow(gray, known, floor))
+    if len(known) < 12:
+        return known
+    return _whole_tiles(gray, known, floor)
+
+
+def _same(a, b):
+    """True when two lattices share most of their crossings."""
+    first = np.float64(list(a.values()))
+    shared = sum(np.min(np.linalg.norm(first - p, axis=1)) < 4 for p in b.values())
+    return shared > .5 * min(len(a), len(b))
+
+
+def _consistent(known, size):
+    """Keep crossings that agree with one floor plane and one lens."""
+    keys = list(known)
+    uv, xy = np.float64([known[k] for k in keys]), np.float64(keys) * .5
+    plane, mask = cv2.findHomography(uv, xy, cv2.RANSAC, .19, maxIters=1200, confidence=.999)
+    if plane is None or mask.sum() < 12:
+        return {}
+    inside = mask.ravel() > 0
+    try:
+        lens = _lens(size, _solve(uv[inside], xy[inside], size))
+        flat = _correct(uv, lens)
+        fitted = cv2.findHomography(flat[inside], xy[inside], 0)[0]
+        keep = _error(flat, xy, fitted) < .1
+    except (ValueError, cv2.error):
+        keep = inside
+    return {k: known[k] for k, ok in zip(keys, keep) if ok}
+
+
+def _rectangle(known):
+    """Widest rectangle whose four corners were all measured."""
+    best, choice = 0., None
+    keys = sorted(known)
+    for a in keys:
+        for c in keys:
+            cols, rows = c[0] - a[0], c[1] - a[1]
+            if cols < 1 or rows < 1:
+                continue
+            b, d = (c[0], a[1]), (a[0], c[1])
+            if b not in known or d not in known:
+                continue
+            quad = np.float32([known[a], known[b], known[c], known[d]])
+            if not cv2.isContourConvex(quad):
+                continue
+            score = cols * rows * math.sqrt(cv2.contourArea(quad)) * math.sqrt(min(cols, rows) / max(cols, rows))
+            if score > best:
+                best, choice = score, (a, b, c, d)
+    return choice
+
+
+def _oriented(known, corners):
+    """Renumber so the rectangle starts at its upper left and runs clockwise."""
+    a, b, c, d = corners
+    pixels = [np.asarray(known[k]) for k in (a, b, c, d)]
+    ring = [a, b, c, d]
+    area = sum(p[0]*q[1] - q[0]*p[1] for p, q in zip(pixels, pixels[1:] + pixels[:1]))
+    if area < 0:  # counter-clockwise on screen
+        ring, pixels = [a, d, c, b], [pixels[0], pixels[3], pixels[2], pixels[1]]
+    def rightward(k):
+        edge = pixels[(k+1) % 4] - pixels[k]
+        return edge[0] / (np.linalg.norm(edge) + 1e-9)
+    start = max(range(4), key=rightward)
+    ring = ring[start:] + ring[:start]
+    origin, right, down = np.array(ring[0]), np.array(ring[1]), np.array(ring[3])
+    ex, ey = right - origin, down - origin
+    cols, rows = int(abs(ex).sum()), int(abs(ey).sum())
+    ex, ey = ex // cols, ey // rows
+    renamed = {}
+    for key, pixel in known.items():
+        delta = np.array(key) - origin
+        renamed[(int(delta @ ex), int(delta @ ey))] = pixel
+    return renamed, cols, rows
+
+
+def _spread(known, fixed, limit):
+    """Pick well separated crossings so the fit covers the whole floor."""
+    keys = [k for k in known if k not in fixed]
+    chosen = list(fixed)
+    if not keys:
+        return chosen
+    points = np.float64([known[k] for k in keys])
+    distance = np.min(np.linalg.norm(points[:, None] - np.float64([known[k] for k in chosen])[None], axis=2), axis=1)
+    while len(chosen) < limit and np.isfinite(distance).any() and distance.max() > 0:
+        pick = int(distance.argmax())
+        chosen.append(keys[pick])
+        distance = np.minimum(distance, np.linalg.norm(points - points[pick], axis=1))
+        distance[pick] = -math.inf
+    return chosen
+
+
+def detect_grid(frame, attempts=40):
+    """Return a tile calibration for a frame, or None when the floor is unclear.
+
+    The result has four clockwise corners of a measured rectangle (`points`),
+    its size in tiles (`cols`, `rows`) and up to 96 `tile_points`, each
+    [pixel_x, pixel_y, column, row]. The first four tile points are the
+    corners. The caller must show the result to the user before it is saved.
+    """
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+    edges, angle, scale = _weak_edges(gray)
+    quads = _proposals(edges, angle, (round(gray.shape[0]*scale), round(gray.shape[1]*scale)))
+    if not quads:
+        return None
+    seeds = np.float32([[0, 0], [1, 0], [1, 1], [0, 1]])
+    ranked = []
+    for quad in quads:
+        quad = _snap(gray, quad / scale)
+        if quad is None or not np.all((quad >= 0) & (quad < gray.shape[::-1])):
+            continue
+        matrix = cv2.getPerspectiveTransform(seeds, quad)
+        try:
+            floor = float(np.median(_patches(gray, matrix, seeds)))
+        except cv2.error:
+            continue
+        near = np.float64([[i, j] for i in range(-1, 3) for j in range(-1, 3)])
+        hits = sum(_sample(gray, matrix.astype(np.float64), tuple(p), floor) is not None for p in near)
+        if hits >= 4:
+            ranked.append((hits, len(ranked), quad, floor))
+    ranked.sort(key=lambda r: (-r[0], r[1]))
+    results = []
+    for _, _, quad, floor in ranked[:attempts]:
+        # A tile inside a lattice that is already grown gives nothing new.
+        if any(all(np.min(np.linalg.norm(np.float64(list(r.values())) - p, axis=1)) < 6 for p in quad)
+               for r in results):
+            continue
+        known = _lattice(gray, quad, floor)
+        if not known or len(known) < 12:
+            continue
+        twin = next((k for k, r in enumerate(results) if _same(known, r)), None)
+        if twin is None:
+            results.append(known)
+        elif len(known) > len(results[twin]):
+            results[twin] = known
+    results.sort(key=len, reverse=True)
+    if not results or len(results[0]) < 16:
+        return None
+    # Two different lattices with similar support: do not guess.
+    if len(results) > 1 and len(results[1]) > .6 * len(results[0]):
+        return None
+    known = _consistent(results[0], gray.shape[::-1])
+    if len(known) < 16:
+        return None
+    corners = _rectangle(known)
+    if corners is None:
+        return None
+    known, cols, rows = _oriented(known, corners)
+    fixed = [(0, 0), (cols, 0), (cols, rows), (0, rows)]
+    order = _spread(known, fixed, _MAX_POINTS)
+    marks = [[float(known[k][0]), float(known[k][1]), int(k[0]), int(k[1])] for k in order]
+    return dict(points=[m[:2] for m in marks[:4]], cols=cols, rows=rows,
+                tile_points=marks, found=len(known))

@@ -89,6 +89,31 @@ class StudioTests(unittest.TestCase):
         for route in ('inspect','detect'):
             self.assertEqual(self.client.post(url+'/calibration/'+route,json=body).status_code,404)
 
+    def test_automatic_tile_grid_is_a_draft_until_saved(self):
+        url = f'/api/videos/{self.id}'
+        corners = [(0,0),(6,0),(6,4),(0,4)]
+        tiles = [[20+20*i,10+20*j,i,j] for i,j in corners + [(i,j) for i in range(1,6) for j in range(1,4)]]
+        found = dict(points=[t[:2] for t in tiles[:4]], cols=6, rows=4, tile_points=tiles, found=len(tiles))
+        with patch('src.web.api.detect_grid',return_value=found) as detect:
+            result = self.client.post(url+'/calibration/auto?reference=4')
+        self.assertEqual(result.status_code,200,result.text)
+        self.assertEqual(detect.call_args.args[0].shape,(100,160,3))
+        draft = result.json()
+        self.assertEqual((draft['width'],draft['height'],draft['reference']),(3,2,4))
+        self.assertEqual(draft['tile_points'],tiles)
+        self.assertEqual(draft['fit']['used'],len(tiles))
+        self.assertIsNone(self.client.get(url).json()['calibration'])
+        # The draft is a valid calibration when the user saves it.
+        body = {k: draft[k] for k in ('points','width','height','reference','tile_points')} | dict(use_grid=False)
+        self.assertEqual(self.client.put(url+'/calibration',json=body).status_code,200)
+        # The test clip has no floor. A grid that cannot be fitted is refused too.
+        self.assertEqual(self.client.post(url+'/calibration/auto').status_code,422)
+        with patch('src.web.api.detect_grid',return_value=found | dict(tile_points=tiles[:8])):
+            self.assertEqual(self.client.post(url+'/calibration/auto').status_code,422)
+        self.assertEqual(self.client.post(url+'/calibration/auto?reference=12').status_code,422)
+        self.login('bobby')
+        self.assertEqual(self.client.post(url+'/calibration/auto').status_code,404)
+
     def test_final_frame_cannot_start_tracking(self):
         body={'frame':11,'cars':[{'id':1,'name':'Car','bbox':[40,40,20,15]}]}
         response=self.client.post(f'/api/videos/{self.id}/track',json=body)
