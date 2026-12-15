@@ -2,9 +2,9 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.4.0 runs on Macs with Apple silicon running macOS 14 or later. Version 0.3.6 runs on Windows 10 and 11 for x64 PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.4.1 runs on Macs with Apple silicon running macOS 14 or later. Version 0.3.6 runs on Windows 10 and 11 for x64 PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
-[Download for Windows x64](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/RC-Track-Studio-0.3.6-Windows-x64-Setup.exe) · [Download for Mac with Apple silicon](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.0-macos/RC-Track-Studio-0.4.0-macOS-arm64.dmg)
+[Download for Windows x64](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/RC-Track-Studio-0.3.6-Windows-x64-Setup.exe) · [Download for Mac with Apple silicon](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.1-macos/RC-Track-Studio-0.4.1-macOS-arm64.dmg)
 
 Support for **Linux** is on the roadmap.
 
@@ -12,7 +12,11 @@ Support for **Linux** is on the roadmap.
 
 *On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
-## What's new in 0.4.0
+## What's new in 0.4.1
+
+**Trimmed iPhone clips.** A clip trimmed on an iPhone keeps hidden frames from before the cut. Studio now finds them on import and converts the clip once to a constant frame rate at full size. Before, such clips could stop with "Cannot decode frame", play back one frame at a time and time laps about 3.5% too long. Import an affected clip again to fix it.
+
+### New in 0.4.0
 
 **Three steps: Track, Cars, Replay.** Add a video and Studio starts looking for the 50 cm tiles straight away. When it finds them, it maps the track and shows it from above beside your video, with the matched grid drawn on the camera image. Choose **Looks right, choose cars** to go on, **Scan again** to look once more or **Adjust the grid** to fine-tune it. If it cannot find the tiles, it asks you to mark four tile corners, or to skip and time laps without speed.
 
@@ -31,7 +35,7 @@ Laps more than 7% slower than the car's median lap count as mistakes and stay ou
 
 **Settings.** One page groups the track settings for this video, car tracking options and experimental features. Interlocking foam mats and technical details such as grid error and frame numbers are off by default.
 
-Version 0.4.0 is available for macOS. Windows users can stay on 0.3.6 until the Windows build is updated.
+Version 0.4.1 is available for macOS. Windows users can stay on 0.3.6 until the Windows build is updated.
 
 ### New in 0.3.7
 
@@ -109,7 +113,7 @@ Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a se
 
 ## Install on macOS
 
-Use a Mac with Apple silicon and macOS 14 or later. Download [RC-Track-Studio-0.4.0-macOS-arm64.dmg](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.0-macos/RC-Track-Studio-0.4.0-macOS-arm64.dmg) from the [Mac release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.0-macos), open it and drag **RC Track Studio** to Applications. You can also build the app yourself (see [Building the Mac app](#building-the-mac-app)).
+Use a Mac with Apple silicon and macOS 14 or later. Download [RC-Track-Studio-0.4.1-macOS-arm64.dmg](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.1-macos/RC-Track-Studio-0.4.1-macOS-arm64.dmg) from the [Mac release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.1-macos), open it and drag **RC Track Studio** to Applications. You can also build the app yourself (see [Building the Mac app](#building-the-mac-app)).
 
 The Mac app is a native window around the same local engine and interface as the Windows app. All processing stays on your Mac. OpenCV tracking, calibration and telemetry work the same as on Windows.
 
