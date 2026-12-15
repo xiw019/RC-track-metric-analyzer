@@ -1,51 +1,181 @@
-# RC Track Analyzer
+# RC Track Studio
 
-A computer vision tool for analyzing RC car track performance using Meta's **SAM2** for object segmentation and tracking—no GPS device required.
+Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-## Motivation
+**Windows x64 · Version 0.3.0** runs locally. The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
-Installing GPS devices on small-scale RC cars for performance overlay (like 1:1 race cars) is impractical. This project solves that by:
-- Using **SAM2** to track and segment RC cars from video footage
-- Supporting **side-mounted cameras** with homography transformation for birds-eye-view (BEV) conversion
-- Computing trajectories, speed, and acceleration metrics
-- Detecting **lap times** via a virtual start/finish line
+![Lap 3 replay with synchronized camera and overhead views, lap times, a G meter and the speed chart](docs/studio-replay.png)
 
-Simply place your camera on the side of the track, mark reference points, and let the analyzer do the rest.
+*On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
-## Features
+## What's new in 0.3.0
 
-- **Point-and-click object selection** – Click on RC cars to track
-- **Homography transformation** – Convert side-view footage to birds-eye-view
-- **Start/Finish line & lap detection** – Draw a virtual line on the frame; lap times, best lap, and averages are computed automatically
-- **Per-lap filtering** – View trajectory plots and animations for a specific lap
-- **Kinematics analysis** – Speed, acceleration, and distance metrics
-- **Trajectory visualization** – Color-coded acceleration/braking zones
-- **Data export** – JSON and CSV formats for further analysis
-- **Multi-user web UI** – Gradio interface with login/registration and per-user data isolation
+- **Find cars offline.** RF-DETR suggests cars in a paused frame. Confirm a box to start tracking, or draw your own.
+- **Choose the right device.** Studio tests CUDA before recommending a compatible NVIDIA GPU. The Windows base package includes CPU inference.
+- **Follow up to six cars.** Studio uses motion and appearance to match cars between frames. Draw track limits to exclude spectators and movement outside the course.
+- **Review missed frames.** Studio checks gaps from both directions and can search them again with RF-DETR. The lap clock can estimate a missed finish-line crossing while leaving uncertain telemetry blank.
 
-## Quick Start
+[Install on Windows](#install-on-windows) · [Analyze a race](#analyze-a-race) · [Inspect calibration](#using-mini-z-seams-as-a-calibration-grid) · [Run from source](#run-studio-from-source)
+
+## Install on Windows
+
+Use Windows 10 or 11 with .NET Framework 4.8 and the Microsoft Edge WebView2 Evergreen Runtime.
+
+| Choose | Setup |
+| --- | --- |
+| **CPU** | Run `RC-Track-Studio-0.3.0-Windows-x64-Setup.exe`. The base app includes RF-DETR Small with a Mini-Z classifier, ONNX Runtime, Python, OpenCV and FFmpeg. |
+| **NVIDIA GPU** | Put the matching `RC-Track-Studio-0.3.0-AI.zip` beside the installer before running it. Allow 6 GB of disk space. Setup checks the ZIP against the SHA-256 digest embedded in that build. |
+| **Portable** | Extract the application ZIP and open `RCTrackStudio.exe`. For NVIDIA acceleration, unpack the matching AI ZIP so its `ai` folder sits beside the executable. Restart Studio. |
+
+### Choose the inference device
+
+Leave **Auto** selected to test the graphics adapter and use CUDA when available. Studio runs a small calculation in a separate process and caches the result for the session. Choose **GPU** or **CPU** to override Auto. The GPU option requires the NVIDIA pack and a successful CUDA test.
+
+Acceleration applies to **Find cars** and RF-DETR gap review. If a GPU gap scan fails, Studio retries on the CPU. Decoding, OpenCV tracking and telemetry run on the CPU. On one RTX 5090 system the initial device check took about 10 seconds and the first model load took about 20 seconds. Startup times vary.
+
+Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a self-contained library, create an empty `portable.flag` beside the extracted executable before launch. That copy uses the adjacent `Library` directory. Close the app before copying sessions between the two locations.
+
+## Analyze a race
+
+1. **Import video.** Drop in an MP4, MOV, AVI, MKV or WebM file up to 512 MB. A fixed camera with a clear view of the finish line works best.
+2. **Calibrate.** Mark a large rectangle on the floor, clockwise from the upper left. Enter the number of 50 cm tiles across and down, or use custom dimensions in meters. Draw a finish line across one lane and save. Use **Auto-detect seams** to refine the projection.
+3. **Set track limits** to exclude obstacles and movement outside the course. Save the drivable area before tracking.
+4. **Track.** Pause on a clear frame and choose **Find cars**. Click a dashed suggestion or draw a box. Select up to six cars on the same frame and start tracking.
+5. **Replay.** Choose a lap or the fastest time to play that interval. Select **Full session** to return to the recording. Click the overhead path or a telemetry chart to seek. The camera, overhead view and charts share one playhead.
+6. **Customize and export.** In **Overlays**, toggle the car path, tracking boxes, frame number, mini map, speed, acceleration, G meter, lap clock and fastest lap. Save the overhead map as PNG or export frame data as CSV or JSON.
+
+![Find cars with a suggested Mini-Z, Auto using an RTX 5090 and bidirectional tracking enabled](docs/studio-tracking.png)
+
+*Select the dashed box to accept the suggestion. The 99% score applies to this detection in the paused frame. The device selector shows which processor will run RF-DETR.*
+
+## How tracking works
+
+- **Find cars** runs RF-DETR on the paused frame. It checks up to 72 overlapping image crops, filters static objects using other frames and proposes up to six boxes. Click a suggestion or draw a box. A stationary or heavily occluded car may need manual selection.
+- **Identity matching.** With several selected cars, Studio pools foreground and local tracker proposals. It uses ByteTrack-style two-stage assignment, Hungarian matching, an interacting multiple model (IMM) filter with two Kalman motion models and an online color and template descriptor for re-identification. The appearance model is learned from this clip. Cars with similar paint can still swap identities.
+- **Track limits** appears after calibration. Outline the drivable surface in the overhead view and add exclusion areas. Save and start tracking again. Camera registration maps detections onto that plane. Unaligned frames skip this test. Changing floor geometry or the lens profile resets the limits.
+- **RF-DETR gap detection** searches up to ten frames after a camera observation. Only a visually detected, motion-consistent sequence between two observations can become an RF-confirmed measurement. **Bidirectional tracking** checks bounded gaps using optical flow in both directions. Positions with insufficient evidence stay missing. A manual correction after a gap can anchor the lap clock.
+- **Manual correction** lets you reselect a single car when it returns. Resuming keeps earlier observations and starts a new speed window. Rerunning a multi-car session replaces previous results.
+- **Scan gaps** uses the options under Track. Select **Rescan gaps** to repeat the review after changing them. JSON and CSV distinguish `rf-confirmed` and `bidirectional` positions from unconfirmed predictions. Keep the original video for visual verification. Measured coverage alone cannot establish identity accuracy.
+
+## Timing, calibration and telemetry
+
+### Timing through tracking gaps
+
+Two consecutive passes across the finish line in the same direction define a lap. If the car disappears, Studio uses the last and next reliable positions of the same car. When the straight segment between them intersects the finish line, Studio assumes constant speed to estimate the crossing time. Both laps sharing that crossing show **Est.** and count in the fastest-lap ranking. A gap elsewhere keeps the original crossing times. Studio infers at most one crossing per gap and never extrapolates outside the observations. Millisecond display precision can exceed video accuracy.
+
+Telemetry remains blank when observations are missing. Use the channel selector for speed, acceleration, longitudinal G, lateral G, combined G and turn rate.
+
+### Using Mini-Z seams as a calibration grid
+
+Each tile measures 0.50 × 0.50 m. Some recordings have a premarked full-track grid. Turn off **Track grid** to go back to the original four corners or to create a custom fit. The finish line is independent of the grid.
+
+In **Replay**, click the points and RMS badge to see how the calibration lines up with the camera image. You can also choose **Calibrate → Inspect calibration**. Toggle the fitted grid, observed marks or offsets. Click a point to inspect its residual in the full fit. The overall RMS comes from separate fits that each leave one point out.
+
+![Calibration inspection with 16 measured tile intersections overlaid on the camera view and a 2.50 cm validation RMS](docs/studio-calibration.png)
+
+*The cyan grid follows the floor plane. Green dots mark the 16 measured intersections. In this example, the grid predicted held-out points with a root mean square error of 2.50 cm. Radial correction did not improve the fit consistently enough for Studio to apply it.*
+
+For a new recording, choose four visible corners spanning at least 3 × 3 tiles if possible. Enter the tile counts, then choose **Refine with 50 cm tiles → Auto-detect seams**. A recording with a preset grid can start directly from **Calibrate → Auto-detect seams**. Studio chooses four measured corners from the preset and searches the image for additional seams. The detector samples local image contrast in both grid directions and rejects intersections that disagree with the floor plane.
+
+Review the candidates in the reference frame. Use the actual seam, even when the guide misses it. Move, add or remove points and check their column and row numbers. The top-left corner starts at (0, 0). Points to its left or above it can have negative indices. Use 12 to 96 points in total, covering at least three tiles on both axes. **Preview fit** leaves the current calibration unchanged. **Fit & apply** saves the custom scale and recalculates the replay. The original preset remains available through **Track grid**.
+
+The fit rejects inconsistent points and compares a plane projection with a projection that also corrects radial distortion. A radial term is used only when it consistently improves predictions for held-out intersections. The reported RMS in centimeters measures the agreement of accepted ground points under leave-one-out validation. It does not measure vehicle position or speed accuracy. Raised rails, posts and car roofs can still appear displaced. The projection cannot recover floor sections outside the frame.
+
+### Optional camera calibration
+
+For a separate lens calibration, download the 10 × 7 square checkerboard in **Calibrate**. Print it on A4 landscape and mount it flat. Use the same camera lens, zoom, stabilization, resolution, frame rate and processing as your race footage. Keep the camera fixed. Record 10–25 seconds while moving the whole board from the center to the edges and varying its distance and tilt. The solver needs at least ten usable views. A saved board calibration takes priority over the radial estimate from the floor. Its reprojection error is in pixels.
+
+### Reading acceleration
+
+The app aligns frames to a reference before projecting to the floor. If no features can be matched, it assumes a fixed camera and flags this in the footer. Gaps in tracking, alignment failures and manual corrections interrupt the measurement. The speed display uses up to five frames. Acceleration estimates the slope of scalar speed over roughly 0.18 seconds on either side of the frame, with at least five frames per side. It does not measure steering forces, throttle or brake input.
+
+Green indicates acceleration above +1.5 m/s², red indicates deceleration below −1.5 m/s² and cyan indicates the range in between. Gray means too few continuous observations. The CSV fields `accel_m_s2` and `phase` use the same convention. The original footage and raw image coordinates are preserved.
+
+### G meter
+
+Replay shows the selected car's estimated acceleration on the track plane. Choose **G meter** in **Overlays** to show or hide the camera overlay. The dot moves up while speeding up, down while slowing, and toward the direction of the turn. The trace covers the last 0.45 seconds. The outer ring scales to the car's highest measured value and stays fixed while seeking.
+
+The meter uses the same uninterrupted observation window as the acceleration colors. The software fits the slope of the unwrapped direction of travel and estimates speed over that window. The CSV and JSON exports include these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `g_long` | Rate of change of speed divided by 9.80665 m/s² |
+| `g_lat` | Speed times signed turn rate in radians per second divided by 9.80665 m/s² |
+| `g_total` | Magnitude of the two horizontal components, excluding gravity |
+| `turn_rate_dps` | Turn rate in degrees per second, positive for right turns |
+
+The meter needs a calibrated track. It leaves gaps near stops (below 0.35 m/s), unreliable changes in direction, missed frames and manual resets. The estimates reflect the path of the tracked point. They can differ from body-mounted sensor readings, particularly during a slide. Calibration error and tracking jitter affect the values, and short peaks can be smoothed out.
+
+## Run Studio from source
+
+Use a Python 3.11 environment, Node.js with npm and FFmpeg on your PATH. Build the React interface and start the local FastAPI server from the repository root.
+
+```powershell
+python -m pip install -r requirements.txt
+cd frontend
+npm ci
+npm run build
+cd ..
+python desktop.py --open
+```
+
+| Local mode | Address | Session storage |
+| --- | --- | --- |
+| `python desktop.py --open` | [Single-user Studio](http://127.0.0.1:8787/) | `local_data/users/local/` |
+| `python studio.py` | [Account-based Studio](http://127.0.0.1:8000/) | `data/users/<username>/` |
+
+Both servers listen on localhost. Account mode uses `data/users.json` and each account's video library. Register through the legacy Gradio app. After a successful rerun Studio keeps the prior result as `previous.json`.
+
+Git excludes recordings, model checkpoints, installed runtimes and binaries. To enable CPU detection from source, install `onnxruntime` and supply `models/rf-detr-small/mini-z.onnx`. The build steps below cover exporting this model. CUDA requires compatible PyTorch, Torchvision, Transformers and Safetensors packages and the RF-DETR Small checkpoint. OpenCV tracking works without the model.
+
+With single-user Studio running, use `python export_session.py` or `python export_session.py recording.mov`. Each export creates a new folder under `local_data/exports/` containing the private recording, an offline replay and telemetry files.
+
+### Frontend development
+
+Run `python studio.py`, then `npm run dev` inside `frontend`. Vite proxies `/api` to the local backend. For normal use, build the frontend and let FastAPI serve it from the same origin. Run `python -m unittest discover -s tests -v` for backend/workflow checks and `npm run build` for TypeScript and production compilation.
+
+### Building the Windows app
+
+On the configured Windows development machine install the frontend dependencies with `npm ci` in `frontend`. Use the project's x64 Conda Python 3.11 from the repository root. Supply the local RF-DETR Small checkpoint under `models/rf-detr-small`, the Transformers runtime under `runtime`, and the base Python ONNX Runtime package. These large inputs are outside Git.
+
+```powershell
+python -I -B windows/package_runtime.py
+python -I -B windows/export_onnx.py
+# Optional NVIDIA pack. Build it first so setup can verify the matching ZIP.
+python -I -B windows/package_ai.py
+python -I -B windows/build_studio.py --skip-runtime
+```
+
+The final build stages ONNX automatically. The script reads the pinned Microsoft.Web.WebView2 1.0.4402.50 NuGet package from Downloads or `--sdk`, and uses the .NET Framework C# compiler. See `windows/package_runtime.py` for native dependencies, FFmpeg and license file inputs. The installer and portable ZIP are written to `local_data`. For local validation, run the installer with `/extract "C:\path\to\new-folder"` to unpack without installing.
+
+## Original RC Track Analyzer
+
+The original Gradio app uses Meta's SAM2 for segmentation and tracking. It supports registration, per-user libraries, a second calibration rectangle, lap reports and rendered MP4 exports. These instructions apply to `main.py` and `run_demo.py`.
 
 ### Installation
 
 ```bash
-git clone https://github.com/your-username/rc-track-analyzer.git
-cd rc-track-analyzer
+git clone --branch experiment/multi-car-tracking https://github.com/xiw019/RC-track-metric-analyzer.git
+cd RC-track-metric-analyzer
 pip install -r requirements.txt
 ```
 
 ### Usage
 
-**Web UI (recommended):**
+**Launch Gradio**
+
 ```bash
 python main.py
 ```
 
-**With options:**
+**Choose a port and model**
+
 ```bash
 python main.py --port 8080 --model facebook/sam2.1-hiera-small
 ```
 
-**CLI demo:**
+**CLI demo**
+
 ```bash
 # Interactive point selection
 python run_demo.py --video your_video.mp4
@@ -54,21 +184,19 @@ python run_demo.py --video your_video.mp4
 python run_demo.py --video your_video.mp4 --points "100,200" "300,400"
 ```
 
-## How It Works
+### Processing pipeline
 
 ```
 Video Input → Frame Extraction → Calibration → SAM2 Tracking → BEV Trajectory → Lap Detection → Metrics Export
 ```
 
-### Step-by-step workflow
+### Web workspace
 
-1. **Upload video** – Record your RC track from a fixed camera position
-2. **Calibrate (Homography)** – Mark 4 corners of a known rectangle on the track and enter its real-world dimensions in meters. The system computes a perspective transform to BEV.
-3. **Draw start/finish line** – Switch to *Start/Finish Line* mode and click two points on the frame to define the line
-4. **Select objects** – Switch to the Tracking tab, click on RC cars to track
-5. **Run tracking** – SAM2 segments and tracks objects across all frames
-6. **View results** – Generate BEV trajectory plots with speed/acceleration overlays
-7. **Detect laps** – Click *Detect Laps* to get per-object lap times, best lap, averages, and spread. Use the lap selector to filter plots and animations to a single lap.
+1. **Video & cars** — Upload or load a recording, choose **Prepare video**, then click a car in the large selection frame. Add another car when needed and choose **Track selected cars**. Selection corrections and frame-saving options are collapsed by default.
+2. **Track calibration** — Mark four corners of a measured rectangle and enter its width and height. Choose **Apply calibration**. A second rectangle, map dimensions, manual coordinates, and saved calibration are optional panels. Calibration belongs to each recording. Recalibrate after moving the camera.
+3. **Analysis** — Choose **Build session report** to populate plots and lap timing (when a finish line exists). Switching the lap selector refreshes the plots. Use the Overview, Lap times, Detailed plots, and Export sections for the corresponding outputs.
+
+The Gradio workspace uses SAM2 tracking. The hybrid selected-car tracker remains available through `experiments/hybrid_selected_car.py`.
 
 ### Calibration example
 
@@ -78,7 +206,7 @@ The calibration step uses two rectangles of known real-world dimensions (shown a
 
 This is especially convenient for **Mini-Z** and similar small-scale RC tracks, where the interlocking track tiles are a standard **50 × 50 cm** — you can simply use the tile edges as calibration rectangles without any extra setup.
 
-For **larger-scale RC cars** (1/10, 1/8, etc.) running on bigger tracks, the same approach works: just place physical calibration markers (e.g. tape squares or cones) at known positions on the track and measure their real-world coordinates.
+For **larger-scale RC cars** (1/10, 1/8, etc.) running on bigger tracks, place physical calibration markers (e.g. tape squares or cones) at known positions on the track and measure their real-world coordinates.
 
 ### Homography transformation
 
@@ -90,12 +218,13 @@ The homography transforms the side-view camera footage into a birds-eye-view (BE
 
 ![Metrics example](docs/metric_example.png)
 
-After tracking and homography, the system produces:
+The legacy report includes three visualizations.
+
 - **BEV trajectory overlay** — the car's path color-coded by acceleration (green), braking (red), and constant speed (yellow), with the start/finish line marked as S/F
 - **Speed profile** — speed in km/h over time
 - **G-Force profile** — longitudinal and lateral G-forces over time
 
-## Project Structure
+### Legacy project structure
 
 ```
 rc-track-analyzer/
@@ -122,9 +251,9 @@ rc-track-analyzer/
         └── drawing.py       # Drawing utilities
 ```
 
-## Configuration
+### Legacy configuration
 
-Key settings in `config.py`:
+The legacy app reads these defaults from `config.py`.
 
 | Setting | Default | Description |
 |---------|---------|-------------|
@@ -133,7 +262,7 @@ Key settings in `config.py`:
 | `trail_length` | `50` | Trajectory trail length (frames) |
 | `server_port` | `7860` | Gradio server port |
 
-Available SAM2 model variants (pass via `--model`):
+Choose a SAM2 variant with `--model`.
 
 | Model | Approx. VRAM | Notes |
 |-------|-------------|-------|
@@ -142,18 +271,16 @@ Available SAM2 model variants (pass via `--model`):
 | `facebook/sam2.1-hiera-base-plus` | ~5–6 GB | High accuracy |
 | `facebook/sam2.1-hiera-large` | ~7–8 GB | Best accuracy, needs more VRAM |
 
-## Requirements
+### Legacy requirements
 
 - Python 3.8+
-- CUDA-capable GPU recommended (4 GB+ VRAM for the tiny model; 8 GB+ for larger variants)
+- CUDA-capable GPU recommended (4 GB+ VRAM for the tiny model and 8 GB+ for larger variants)
 - CPU-only mode is supported but significantly slower
 - See `requirements.txt` for dependencies
 
 ## Contributing
 
-Contributions are welcome! Feel free to:
-- Report bugs and request features via Issues
-- Submit Pull Requests
+Report bugs and request features through GitHub Issues. Pull requests are welcome.
 
 ## License
 
@@ -161,5 +288,6 @@ MIT License – see [LICENSE](LICENSE) for details.
 
 ## Acknowledgments
 
+- [Roboflow RF-DETR](https://github.com/roboflow/rf-detr) for car detection and gap review
 - [Meta SAM2](https://github.com/facebookresearch/sam2) for the segmentation model
 - Inspired by professional motorsport telemetry systems

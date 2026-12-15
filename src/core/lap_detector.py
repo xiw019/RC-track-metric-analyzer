@@ -1,37 +1,43 @@
-"""
-Lap detection module — detects start/finish line crossings in trajectories.
+"""Time finite gate crossings in image or ground space, marking estimates across tracking gaps."""
 
-Works in image-space: the user draws a line on the video frame, and crossings
-are detected by checking trajectory segments against that line.
-"""
+from bisect import bisect_left
+from dataclasses import dataclass
+import math
+from typing import Dict, List, Tuple
 
 import numpy as np
-from typing import List, Tuple, Dict, Optional
-from dataclasses import dataclass
 
 
 @dataclass
 class Lap:
-    """Represents a single detected lap."""
+    """One timed interval. Frame indices round up to the next video frame."""
     lap_number: int
     start_frame: int
     end_frame: int
-    start_time: float       # seconds from video start
-    end_time: float         # seconds from video start
-    lap_time: float         # seconds
-    traj_start_idx: int     # index into trajectory list
-    traj_end_idx: int       # index into trajectory list
+    start_time: float       # interpolated seconds from video start
+    end_time: float
+    lap_time: float
+    traj_start_idx: int     # into the original, unfiltered trajectory
+    traj_end_idx: int
+    has_gaps: bool = False
+    missing_frames: int = 0
+    estimated: bool = False
+    start_estimated: bool = False
+    end_estimated: bool = False
+
+
+@dataclass(frozen=True)
+class _Crossing:
+    index: int
+    frame: int
+    at: float               # fractional frame at the line
+    positive: bool
+    missed: int             # cumulative missing frames before this crossing frame
+    estimated: bool         # interpolated across one or more unobserved frames
 
 
 class LapDetector:
-    """
-    Detects laps by finding start/finish line crossings in a trajectory.
-
-    The line is defined by two image-space points.  Crossings are detected
-    using segment–segment intersection tests on the raw image-space trajectory.
-    Only crossings in a consistent direction are counted to avoid
-    back-and-forth noise.
-    """
+    """Time consecutive passes in the same direction across a finite line."""
 
     def __init__(
         self,
@@ -41,70 +47,120 @@ class LapDetector:
         self.line_pt1 = np.array(line_pt1, dtype=np.float64)
         self.line_pt2 = np.array(line_pt2, dtype=np.float64)
 
-    # ── Geometry helpers ─────────────────────────────────────────────────
+    def _events(self, observations):
+        """Yield crossings, with None marking any break in timing continuity.
 
-    @staticmethod
-    def _cross2d(a: np.ndarray, b: np.ndarray) -> float:
-        """2-D cross product (scalar)."""
-        return float(a[0] * b[1] - a[1] * b[0])
-
-    def _segments_intersect(
-        self, p1: np.ndarray, p2: np.ndarray
-    ) -> Tuple[bool, float]:
+        A missed stretch is a straight, constant-speed segment between two
+        observations for lap timing only. It can yield at most one crossing.
+        No extrapolation at either end, no shared segment across a manual reset,
+        and no assumption that a car completed an invisible extra lap.
         """
-        Check if trajectory segment (p1→p2) crosses the start/finish line.
+        ax, ay = self.line_pt1.tolist()
+        dx, dy = (self.line_pt2 - self.line_pt1).tolist()
+        length2 = dx*dx + dy*dy
+        if not math.isfinite(length2) or length2 <= 1e-16:
+            return
+        previous = None
+        prior_side = 0.
+        missed = 0
+        for index, frame, point, restart in observations:
+            x, y = point[0] - ax, point[1] - ay
+            if not (math.isfinite(x) and math.isfinite(y)):
+                previous = None
+                yield None
+                continue
+            # u runs from 0 to 1 along the finite gate. v changes sign across it.
+            u, v = (dx*x + dy*y) / length2, (dx*y - dy*x) / length2
+            if abs(v) < 1e-10:
+                v = 0.
+            if restart or (previous is not None and frame <= previous[1]):
+                previous = None
+                yield None
+            if previous is None:
+                prior_side = 0.
+            else:
+                prev_i, prev_frame, pu, pv = previous
+                span = frame - prev_frame
+                if pv * v < 0:
+                    fraction = pv / (pv - v)
+                    if -1e-10 <= pu + fraction * (u - pu) <= 1 + 1e-10:
+                        at = prev_frame + fraction * span
+                        # Symmetric brackets can land an epsilon past an integer.
+                        crossing = max(prev_frame + 1, math.ceil(at - 1e-10))
+                        before = missed + crossing - prev_frame - 1
+                        yield _Crossing(index, crossing, at, v > 0, before, span > 1)
+                elif pv == 0:
+                    # A sample exactly on the line needs observations on opposite
+                    # sides. A touch or lengthwise slide is not a gate passage.
+                    if prior_side * v < 0 and -1e-10 <= pu <= 1 + 1e-10:
+                        yield _Crossing(prev_i, prev_frame, float(prev_frame), v > 0, missed, False)
+                    elif v == 0 and max(pu, u) >= 0 and min(pu, u) <= 1:
+                        yield None
+                prior_side = pv
+                missed += span - 1
+            previous = index, frame, u, v
 
-        Returns:
-            (intersects, cross_sign)  —  cross_sign encodes which side the
-            trajectory exits on and is used to enforce uni-directional laps.
-        """
-        a, b = self.line_pt1, self.line_pt2
-        d = b - a
+    def _time(self, observations, fps, min_frames):
+        if not (math.isfinite(fps) and fps > 0):
+            raise ValueError("Lap timing needs a positive frame rate.")
+        laps = []
+        start = None
+        for end in self._events(observations):
+            if (start is not None and end is not None and end.positive == start.positive
+                    and end.at - start.at >= min_frames):
+                # Count gaps on [start_frame, end_frame), matching the CSV.
+                # A shared estimated boundary affects BOTH neighboring laps.
+                missing = end.missed - start.missed
+                estimated = start.estimated or end.estimated
+                laps.append(Lap(
+                    lap_number=len(laps) + 1,
+                    start_frame=start.frame, end_frame=end.frame,
+                    start_time=start.at / fps, end_time=end.at / fps,
+                    lap_time=(end.at - start.at) / fps,
+                    traj_start_idx=start.index, traj_end_idx=end.index,
+                    has_gaps=missing > 0 or estimated, missing_frames=missing,
+                    estimated=estimated, start_estimated=start.estimated,
+                    end_estimated=end.estimated,
+                ))
+            start = end
+        return laps
 
-        d1 = self._cross2d(d, p1 - a)
-        d2 = self._cross2d(d, p2 - a)
+    def detect_session_laps(self, samples, video_fps: float, *, world: bool) -> List[Lap]:
+        """Only measured positions can anchor a crossing or a timing estimate."""
+        def observations():
+            restart = False
+            in_gap = False
+            for i, row in enumerate(samples):
+                state = row.get('state')
+                measured = row['observed'] and (not world or row.get('world') is not None)
+                # Re-selecting a missing car provides the far timing anchor.
+                # A correction during uninterrupted tracking starts a new run.
+                if state == 'initialized' or (state == 'corrected' and not (in_gap and measured)):
+                    restart = True
+                in_gap = not measured
+                if in_gap:
+                    continue
+                point = row['world'] if world else (row['x'], row['y'])
+                yield i, row['frame'], point, restart
+                restart = False
 
-        # Both on same side → no crossing
-        if d1 * d2 > 0:
-            return False, 0.0
-
-        e = p2 - p1
-        d3 = self._cross2d(e, a - p1)
-        d4 = self._cross2d(e, b - p1)
-
-        if d3 * d4 > 0:
-            return False, 0.0
-
-        return True, d2
-
-    # ── Public API ───────────────────────────────────────────────────────
+        laps = self._time(observations(), video_fps, max(1., .5 * video_fps))
+        # Interpolated events can occur before the next observed sample.
+        for lap in laps:
+            if lap.start_estimated:
+                lap.traj_start_idx = bisect_left(samples, lap.start_frame, key=lambda r: r['frame'])
+            if lap.end_estimated:
+                lap.traj_end_idx = bisect_left(samples, lap.end_frame, key=lambda r: r['frame'])
+        return laps
 
     def detect_crossings(
         self,
         trajectory: List[Tuple[int, float, float]],
     ) -> List[Tuple[int, int, float]]:
-        """
-        Detect every crossing of the start/finish line.
-
-        Args:
-            trajectory: [(frame_idx, x, y), …] in image space
-
-        Returns:
-            [(traj_index, frame_idx, cross_sign), …]
-        """
-        crossings: List[Tuple[int, int, float]] = []
-
-        for i in range(len(trajectory) - 1):
-            f1, x1, y1 = trajectory[i]
-            f2, x2, y2 = trajectory[i + 1]
-
-            ok, sign = self._segments_intersect(
-                np.array([x1, y1]), np.array([x2, y2])
-            )
-            if ok:
-                crossings.append((i + 1, f2, sign))
-
-        return crossings
+        """Return the original trajectory index, crossing frame and direction sign."""
+        data = ((i, f, (x, y), False) for i, (f, x, y) in enumerate(trajectory))
+        return [(c.index, c.frame, 1. if c.positive else -1.)
+                for c in self._events(data) if c is not None]
 
     def detect_laps(
         self,
@@ -112,58 +168,9 @@ class LapDetector:
         video_fps: float = 30.0,
         min_lap_frames: int = 30,
     ) -> List[Lap]:
-        """
-        Detect laps from trajectory line-crossings.
-
-        Only crossings in the *same* direction as the first crossing are
-        counted, and a minimum frame gap is enforced to suppress noise.
-
-        Args:
-            trajectory:     [(frame_idx, x, y), …]
-            video_fps:      Frames per second (for time computation)
-            min_lap_frames: Minimum frame gap between valid crossings
-
-        Returns:
-            Ordered list of :class:`Lap` objects.
-        """
-        crossings = self.detect_crossings(trajectory)
-        if not crossings:
-            return []
-
-        # Use first crossing's sign as reference direction
-        ref_positive = crossings[0][2] > 0
-
-        valid: List[Tuple[int, int, float]] = []
-        for idx, frame, sign in crossings:
-            if (sign > 0) != ref_positive:
-                continue
-            if valid and (frame - valid[-1][1]) < min_lap_frames:
-                continue
-            valid.append((idx, frame, sign))
-
-        if len(valid) < 2:
-            return []
-
-        laps: List[Lap] = []
-        for i in range(len(valid) - 1):
-            s_idx, s_frame, _ = valid[i]
-            e_idx, e_frame, _ = valid[i + 1]
-
-            s_time = s_frame / video_fps
-            e_time = e_frame / video_fps
-
-            laps.append(Lap(
-                lap_number=i + 1,
-                start_frame=s_frame,
-                end_frame=e_frame,
-                start_time=s_time,
-                end_time=e_time,
-                lap_time=e_time - s_time,
-                traj_start_idx=s_idx,
-                traj_end_idx=e_idx,
-            ))
-
-        return laps
+        """Time a raw trajectory of (frame, x, y) observations."""
+        data = ((i, f, (x, y), False) for i, (f, x, y) in enumerate(trajectory))
+        return self._time(data, video_fps, min_lap_frames)
 
     # ── Formatting ───────────────────────────────────────────────────────
 
@@ -177,13 +184,16 @@ class LapDetector:
 
         lines = [f"Laps detected: {len(laps)}", ""]
         for lap in laps:
-            marker = "  ★ BEST" if lap is best else ""
+            marker = "  (estimated)" if lap.estimated else ""
+            if lap is best:
+                marker += "  ★ BEST"
             lines.append(
                 f"  Lap {lap.lap_number}: {lap.lap_time:.3f}s "
                 f"(frames {lap.start_frame}–{lap.end_frame}){marker}"
             )
 
-        lines.append(f"\nBest Lap: #{best.lap_number} — {best.lap_time:.3f}s")
+        suffix = " (estimated)" if best.estimated else ""
+        lines.append(f"\nBest Lap: #{best.lap_number} — {best.lap_time:.3f}s{suffix}")
 
         if len(laps) > 1:
             avg = sum(l.lap_time for l in laps) / len(laps)

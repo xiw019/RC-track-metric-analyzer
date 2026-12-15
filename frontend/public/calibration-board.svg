@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 297 210">
+  <title>RC Track Studio — 10 × 7 squares, 9 × 6 inner corners</title>
+  <desc>Print on flat A4 landscape paper at actual size. Each square is 23 mm.</desc>
+  <rect width="297" height="210" fill="white"/>
+  <g transform="translate(33.5 24.5) scale(23)" fill="black">
+    <path d="M0 0h1v1H0z M2 0h1v1H2z M4 0h1v1H4z M6 0h1v1H6z M8 0h1v1H8z
+             M1 1h1v1H1z M3 1h1v1H3z M5 1h1v1H5z M7 1h1v1H7z M9 1h1v1H9z
+             M0 2h1v1H0z M2 2h1v1H2z M4 2h1v1H4z M6 2h1v1H6z M8 2h1v1H8z
+             M1 3h1v1H1z M3 3h1v1H3z M5 3h1v1H5z M7 3h1v1H7z M9 3h1v1H9z
+             M0 4h1v1H0z M2 4h1v1H2z M4 4h1v1H4z M6 4h1v1H6z M8 4h1v1H8z
+             M1 5h1v1H1z M3 5h1v1H3z M5 5h1v1H5z M7 5h1v1H7z M9 5h1v1H9z
+             M0 6h1v1H0z M2 6h1v1H2z M4 6h1v1H4z M6 6h1v1H6z M8 6h1v1H8z"/>
+  </g>
+</svg>

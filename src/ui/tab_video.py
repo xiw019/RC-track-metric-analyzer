@@ -165,7 +165,7 @@ class VideoHandlers:
         return (
             frame,
             f"{nf} frames ready ({s.video_fps:.1f} fps). "
-            "Proceed to Calibration tab.",
+            "Click a car in the selection frame to start tracking.",
             gr.update(interactive=True),                                     # calc_btn
             frame,                                                           # homo_img
             gr.update(interactive=True),                                     # new_btn

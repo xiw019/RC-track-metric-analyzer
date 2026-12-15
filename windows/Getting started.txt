@@ -1,0 +1,53 @@
+RC TRACK STUDIO     /     Windows x64     /     0.3.0
+
+Start RCTrackStudio.exe on Windows 10 or 11 with the Microsoft Edge WebView2
+Evergreen Runtime and .NET Framework 4.8. The app includes its own analysis
+and video runtimes. It does not require an Anaconda environment, Node.js or
+a separate browser session. Keep the files together.
+
+1   Import a video. In Track, pause on a clear frame. Choose Find cars and
+    click a dashed RF-DETR match, or draw your own box. Use Add car for
+    another vehicle. Studio follows up to six cars and matches
+    positions and paint patterns to maintain each car's identity.
+
+    Auto tests your NVIDIA GPU when the CUDA pack is installed. With a
+    successful test, RF-DETR gap detection uses the GPU. Choose CPU to run
+    the included ONNX model instead. The first GPU check and model load can
+    take 30 seconds or more. Bidirectional tracking checks missing frames using
+    video from both sides. Unconfirmed matches stay out of telemetry.
+
+2   Open Calibrate. Choose the corners of a large rectangle of Mini-Z tiles,
+    clockwise from the upper left. Enter the number of 50 cm tiles across and
+    down. Use Refine with 50 cm tiles to detect more seams and preview the fit.
+
+    After saving calibration, use Track limits to outline the racing surface.
+    Close the shape, draw exclusions for obstacles and save. Start a new
+    tracking run to apply the limits. Recalibration can reset the boundary.
+
+3   In Finish line, mark two endpoints across a single lane. Save calibration.
+    Two crossings in the same direction define a timed lap. The fastest time
+    includes estimated crossings. Est. means Studio used constant speed along
+    a straight segment between observations to estimate when the car crossed.
+    No timing is inferred before the first or after the last observation.
+
+4   In Replay select a lap or the fastest lap to play that interval. Choose
+    Full session to leave the lap. Change the telemetry channel below the
+    video. On the camera, open Overlays to choose instruments and graphics.
+    The G meter reflects motion in the plane of the track, excluding gravity.
+    Missing samples remain blank. Recording frame rate, tracking and floor
+    calibration limit accuracy even when times display three decimal places.
+
+Installed recordings and sessions are stored locally in
+%LOCALAPPDATA%\RC Track Studio\Library. In portable mode (portable.flag next
+to the executable), use the Library folder next to the executable.
+Close the app before copying or backing up these folders. Reinstalling the
+app does not erase your library.
+
+The Windows installer includes CPU RF-DETR. For GPU support, keep the
+matching RC-Track-Studio-0.3.0-AI.zip next to the setup executable when
+installing. The installer verifies and unpacks it. For a portable copy,
+extract the add-on next to RCTrackStudio.exe to create an ai folder and
+restart. Only RF-DETR inference is accelerated by CUDA.
+See app/models/rf-detr-small/NOTICE.txt for model credits.
+See LICENSE, WebView2-LICENSE.txt, WebView2-NOTICE.txt and python\THIRD-PARTY.txt
+for software credits and notices.

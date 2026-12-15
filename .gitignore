@@ -33,6 +33,8 @@ app.log
 
 # Environment
 .env
+.env.*
+!.env.example
 .venv/
 venv/
 
@@ -44,3 +46,15 @@ Thumbs.db
 users.json
 *.secret
 *.credentials
+
+# Independent web workspace
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+data/users/
+local_data/
+models/
+runtime/
+*.MOV
+*.webm
+/RCTrackStudio.exe

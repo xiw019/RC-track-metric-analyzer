@@ -1,0 +1,65 @@
+"""Checks for paused-frame proposals without loading model weights."""
+import unittest
+from unittest.mock import Mock
+
+import numpy as np
+
+from src.core.rf_recovery.search import LONG_EDGE, MAX_CROPS, search
+
+
+def hit(x, y, score=.96):
+    return dict(x=x, y=y, score=score, bbox=[x-9, y-6, 18, 12])
+
+
+class PausedSearchTests(unittest.TestCase):
+    def setUp(self):
+        self.bg = np.zeros((360, 640), np.uint8)
+        self.frame = np.zeros((*self.bg.shape, 3), np.uint8)
+        self.frame[100:116, 220:242] = 220
+
+    def test_needs_reference_and_foreground(self):
+        detector = Mock()
+        self.assertEqual(search(self.frame, [], detector), [])
+        self.assertEqual(search(self.frame, [self.frame[:, :, 0]], detector), [])
+        detector.assert_not_called()
+        with self.assertRaises(ValueError):
+            search(self.frame, [self.bg[:30]], detector)
+
+    def test_no_detections_or_weak_detections_stay_empty(self):
+        for guess in [None, hit(231, 108, .52), hit(231, 108, np.nan), hit(-1, 108)]:
+            detector = Mock(return_value=guess)
+            self.assertEqual(search(self.frame, [self.bg], detector), [])
+            self.assertTrue(detector.called)
+
+    def test_overlapping_crops_keep_best_and_pad_box(self):
+        detector = Mock(side_effect=[hit(230, 108), hit(232, 109, .99)] + [None]*MAX_CROPS)
+        selection, = search(self.frame, [self.bg], detector)
+        self.assertEqual(selection["x"], 232)
+        self.assertAlmostEqual(selection["score"], .99)
+        self.assertGreater(selection["bbox"][2], 18)
+        self.assertGreater(selection["bbox"][3], 12)
+        for call in detector.call_args_list:
+            frame, prior, gray, refs = call.args
+            self.assertEqual(prior[2], 9)
+            self.assertEqual(frame.shape[:2], gray.shape)
+            self.assertEqual(gray.shape, refs[0].shape)
+
+    def test_scale_back_clip_and_limit_work(self):
+        frame = np.full((1440, 2560, 3), 240, np.uint8)
+        guesses = [hit(2, 3, .999)] + [hit(x, 120) for x in range(50, 800, 68)]
+        detector = Mock(side_effect=guesses + [None]*MAX_CROPS)
+        boxes = search(frame, [np.zeros(frame.shape[:2], np.uint8)], detector)
+        self.assertEqual(len(boxes), 6)
+        self.assertEqual(boxes[0]["bbox"][:2], [0, 0])
+        self.assertEqual((boxes[1]["x"], boxes[1]["y"]), (100, 240))
+        self.assertLessEqual(detector.call_count, MAX_CROPS)
+        for call in detector.call_args_list:
+            self.assertLessEqual(max(call.args[0].shape[:2]), LONG_EDGE)
+        for box in boxes:
+            x, y, w, h = box["bbox"]
+            self.assertTrue(0 <= x < x+w <= 2560)
+            self.assertTrue(0 <= y < y+h <= 1440)
+
+
+if __name__ == "__main__":
+    unittest.main()

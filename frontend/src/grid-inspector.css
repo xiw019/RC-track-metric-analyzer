@@ -1,0 +1,352 @@
+.gi-modal {
+  padding: 0;
+  width: min(96vw, 1580px);
+  max-width: calc(100vw - 12px);
+  max-height: 95svh;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid #38404b;
+  border-radius: 16px;
+  box-shadow: 0 18px 65px #0009;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 13px;
+}
+.gi-modal::backdrop {
+  background: #040709ce;
+  backdrop-filter: blur(5px);
+}
+.gi-header,
+.gi-tools,
+.gi-toggles,
+.gi-zoom,
+.gi-key,
+.gi-key span,
+.gi-picker,
+.gi-message,
+.gi-modal button:not(.gi-mark),
+.gi-rail dl div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gi-modal button:not(.gi-mark) {
+  justify-content: center;
+  padding: 7px 9px;
+  color: #c7d0dc;
+  border-radius: 7px;
+}
+.gi-modal button:not(.gi-mark):enabled:hover {
+  color: white;
+  background: var(--hover);
+}
+.gi-header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--panel);
+  padding: 11px 16px 11px 20px;
+  border-bottom: 1px solid var(--line);
+  gap: 16px;
+}
+.gi-header button {
+  margin-left: auto;
+}
+.gi-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 295px;
+}
+.gi-media {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #07090c;
+}
+.gi-tools,
+.gi-key {
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  background: #101318;
+  font-size: 12px;
+}
+.gi-tools {
+  border-bottom: 1px solid var(--line);
+}
+.gi-zoom {
+  margin-left: auto;
+  gap: 1px;
+  font: 12px var(--mono);
+}
+.gi-toggles {
+  gap: 3px;
+}
+.gi-toggles i,
+.gi-key i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.gi-toggles button {
+  --dot-color: var(--cyan);
+}
+.gi-toggles button:nth-child(2) {
+  --dot-color: var(--accent);
+}
+.gi-toggles button:nth-child(3) {
+  --dot-color: var(--amber);
+}
+.gi-toggles button[aria-pressed="true"] {
+  background: var(--raised);
+}
+.gi-toggles button[aria-pressed="true"] i {
+  color: var(--dot-color);
+}
+.gi-toggles button[aria-pressed="false"] i {
+  background: none;
+  border: 1px solid #87919e;
+}
+.gi-viewport {
+  margin-block: auto;
+  position: relative;
+  overflow: auto;
+  max-height: 67svh;
+  width: 100%;
+  display: flex;
+  align-items: safe center;
+  overscroll-behavior: contain;
+}
+.gi-image {
+  flex: none;
+  margin-inline: auto;
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+}
+.gi-image img,
+.gi-image svg,
+.gi-message {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.gi-message {
+  justify-content: center;
+  color: var(--muted);
+  background: #0c0e11;
+}
+.gi-image svg {
+  filter: drop-shadow(0 0 1px #04060c);
+}
+.gi-mark,
+.gi-fitted {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+}
+.gi-fitted {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--amber);
+  box-shadow: 0 0 0 1px #000a;
+  pointer-events: none;
+}
+.gi-mark {
+  width: 19px;
+  height: 19px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.gi-mark:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  box-shadow:
+    0 0 0 1.5px #101418,
+    0 0 4px 1px #0008;
+  border-radius: 50%;
+}
+.gi-mark[aria-pressed="true"],
+.gi-mark:hover,
+.gi-mark:focus-visible {
+  z-index: 2;
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 3px #000b;
+}
+.gi-mark span {
+  position: absolute;
+  color: #080b0e;
+  background: white;
+  border-radius: 4px;
+  padding: 2px 4px;
+  box-shadow: 0 1px 3px #0008;
+  font: 700 11px var(--mono);
+  pointer-events: none;
+}
+.gi-excluded {
+  color: #ff796f;
+}
+.gi-key {
+  gap: 7px 18px;
+  padding: 11px 17px;
+  border-top: 1px solid var(--line);
+  color: #bcc6d2;
+}
+.gi-key i {
+  color: var(--accent);
+}
+.gi-key span:nth-child(2) i {
+  height: 2px;
+  width: 14px;
+  border-radius: 0;
+  color: var(--cyan);
+}
+.gi-key span:nth-child(3) i {
+  color: var(--amber);
+  border: 2px solid currentColor;
+  background: transparent;
+}
+.gi-key span.gi-reject i {
+  color: #ff796f;
+  background: currentColor;
+}
+.gi-rail {
+  min-width: 0;
+  border-left: 1px solid var(--line);
+  padding: 17px 18px;
+}
+.gi-rail > div {
+  display: grid;
+  gap: 11px;
+  align-content: start;
+}
+.gi-rail > div + div {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.gi-rail h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.gi-stats {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  color: var(--muted);
+  font-size: 12px;
+}
+.gi-stats strong {
+  display: block;
+  margin-top: 4px;
+  font: 600 22px/1.2 var(--numbers);
+  color: var(--text);
+}
+.gi-stats div + div strong {
+  color: var(--accent);
+}
+.gi-stats small {
+  font-size: 15px;
+  font-weight: 400;
+}
+.gi-rail p {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.gi-rail dl {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  color: #bac3ce;
+  font-size: 12px;
+}
+.gi-rail dl div {
+  justify-content: space-between;
+}
+.gi-rail dd {
+  margin: 0;
+  color: var(--text);
+  font: 12px var(--mono);
+}
+.gi-rail [data-fit="true"] dd {
+  color: var(--accent);
+}
+.gi-picker select,
+.gi-picker button {
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: #0f1216;
+  border: 1px solid #333a44;
+  font-size: 12px;
+}
+.gi-picker select {
+  flex: 1;
+}
+.gi-modal button.gi-worst {
+  font-size: 12px;
+  color: var(--amber);
+  background: #ffb35b0c;
+  border: 1px solid #ffb35b2b;
+}
+@media (max-width: 910px) {
+  .gi-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gi-rail {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 19px;
+  }
+  .gi-rail > div + div {
+    border-top: 0;
+    margin: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 610px) {
+  .gi-header {
+    padding: 8px 10px 8px 14px;
+  }
+  .gi-header h2 {
+    font-size: 14px;
+  }
+  .gi-header small {
+    display: none;
+  }
+  .gi-tools {
+    padding: 5px 7px;
+    gap: 4px;
+  }
+  .gi-tools button:not(.gi-mark) {
+    padding: 7px 6px;
+    font-size: 11px;
+  }
+  .gi-key {
+    font-size: 11px;
+    padding: 8px 11px;
+    gap: 6px 12px;
+  }
+  .gi-rail {
+    display: flex;
+    flex-direction: column-reverse;
+    padding: 14px;
+  }
+  .gi-rail > div + div {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 14px;
+  }
+}
+@media (max-width: 366px) {
+  .gi-toggles i {
+    display: none;
+  }
+  .gi-toggles button[aria-pressed="true"] {
+    color: var(--accent);
+  }
+}
