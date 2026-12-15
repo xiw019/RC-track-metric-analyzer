@@ -20,6 +20,8 @@ In **Replay**, check **Appearance model** under **Tracking coverage**. An active
 
 If the grid is unclear, choose **Mark corners**. Follow the four prompts, enter the tile counts and select **Find seams from corners** to look for more intersections. You can also save just the four corners. Track limits and the finish line are separate steps. This workflow is available in the development branch after version 0.3.5.
 
+**Set the finish line from above.** After saving the scale, choose **Set finish line** in Track. If you already have a replay, choose **Finish line** on the overhead map. Drag across one lane or click its two edges. Adjust the endpoints and choose **Save finish line** to update lap times for every car using the existing trajectories.
+
 ## What's new in 0.3.5
 
 **Find the tile grid.** On tracks with 50 cm tiles, Studio can start calibration without manual corners. Inspect the proposed grid over the camera image. Adjust individual points or discard the draft before saving.
@@ -149,6 +151,14 @@ For other scenes with several selected cars, Studio pools foreground detections 
 - **Scan gaps** uses the options under Track. Select **Rescan gaps** to repeat the review after changing them. JSON and CSV distinguish `rf-confirmed` and `bidirectional` positions from unconfirmed predictions. Keep the original video for visual verification. Measured coverage alone cannot establish identity accuracy.
 
 ## Timing, calibration and telemetry
+
+### Placing a finish line on the overhead map
+
+In the source preview, you can set a line before tracking or add it to an existing replay. In **Replay**, select a car to see its full path while placing the line. Choose a clear section that the car passes once per lap. Keep both endpoints on the visible track and avoid crossing an adjacent lane. The displayed length uses the saved track scale.
+
+Zoom in and drag A or B to adjust the line. **Undo** reverses the last edit. To remove a saved line, choose **Clear line** and then **Remove finish line**. Saving updates each car's laps and fastest time without running vehicle detection again. The saved track limits stay in place.
+
+Choose **Camera view** to place the line on the original video. Without a saved scale, **Set finish line** opens the camera view directly. A fixed camera can time laps this way.
 
 ### Timing through tracking gaps
 

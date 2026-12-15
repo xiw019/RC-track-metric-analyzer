@@ -58,6 +58,8 @@ import LensPanel from "./calibration/LensPanel";
 import EnginePanel, { type DeviceInfo } from "./analysis/EnginePanel";
 import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
 import DriveMask from "./calibration/DriveMask";
+import OverheadFinish from "./calibration/OverheadFinish";
+import { floorLine } from "./calibration/finishLine";
 import type { BirdProjection } from "./types";
 import TileFit from "./calibration/TileFit";
 import AutoTiles, { GridShortcut } from "./calibration/AutoTiles";
@@ -142,7 +144,7 @@ const helpSteps = [
   ],
   [
     "Time and replay a lap",
-    "Under Calibrate, draw a finish line across one lane. A fixed camera can time laps without a scale. Select a time in Car records to replay that lap or download the car's path as CSV. An estimated crossing assumes constant speed through a gap.",
+    "Choose Finish line on the overhead map and mark both sides of one lane. Drag the endpoints to adjust them. A fixed camera can also time laps without a scale. Select a time in Car records to replay that lap or download the car's path as CSV. An estimated crossing assumes constant speed through a gap.",
   ],
   [
     "Choose overlays and telemetry",
@@ -565,6 +567,7 @@ function Workspace({
   const matches = suggestions.map(s => frame === start ? selectionTarget(cars, active, s.bbox) : undefined);
   const scanFrame = ranged || cars.length ? start : frame;
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
+  const [finishView, setFinishView] = useState<BirdProjection | null>(null);
   const [options, setOptions] = useState(enginePreferences);
   const checking = !device && !probeError;
   const analysis = {
@@ -1010,11 +1013,51 @@ function Workspace({
     () => JSON.stringify(cal) !== JSON.stringify(saved),
     [cal, saved],
   );
+  function openFinish() {
+    if (locked) return;
+    if (!calibrated || updated) {
+      switchMode("finish");
+      if (calibrated && updated) setNotice("Save or reset the current draft before using the overhead view.");
+      return;
+    }
+    void task(async () => {
+      try {
+        setFinishView(result?.bird ?? await api<BirdProjection>(base + "/overhead"));
+      } catch {
+        switchMode("finish");
+        setNotice("Overhead view unavailable. Mark the line on the camera image.");
+      }
+    });
+  }
+  async function saveOverheadFinish(points: Point[]) {
+    if (!finishView) return;
+    setBusy(true);
+    try {
+      const value = await api<Cal>(base + "/calibration/finish", {
+        method: "PUT",
+        body: JSON.stringify(floorLine(finishView, points)),
+      });
+      setSaved(value);
+      setCal(value);
+      setLap(undefined);
+      if (result) {
+        try {
+          setResult(await api<Result>(base + "/results"));
+        } catch {
+          setError("Finish line saved. Reopen this recording to refresh lap times.");
+          return;
+        }
+      }
+      setNotice(points.length ? (result ? "Finish line saved. Lap times updated for all cars." : "Finish line saved.") : "Finish line cleared.");
+    } finally {
+      setBusy(false);
+    }
+  }
   const records = mode === "review" && focus && result && (
     <CarRecords
       result={result} video={v} frame={frame} focus={focus} selected={selectedLap}
       onCar={focusCar} onLap={selectLap}
-      onFinish={locked ? undefined : () => switchMode("finish")}
+      onFinish={locked ? undefined : openFinish}
     />
   );
   return (
@@ -1022,6 +1065,16 @@ function Workspace({
       {renaming && nameTarget && (
         <CarNameDialog car={nameTarget} saved={savedName} save={saveName}
           close={() => setRenaming(false)} />
+      )}
+      {finishView && (
+        <OverheadFinish
+          view={finishView}
+          car={result?.bird ? focus : undefined}
+          hasLine={saved.finish.length === 2}
+          onClose={() => setFinishView(null)}
+          onCamera={() => { setFinishView(null); switchMode("finish"); }}
+          onSave={saveOverheadFinish}
+        />
       )}
       {limitsView && (
         <DriveMask view={limitsView} value={saved.drive_mask}
@@ -1208,6 +1261,7 @@ function Workspace({
         />
         {mode === "review" && focus && result?.bird && (
           <BirdView
+            onFinish={locked ? undefined : openFinish}
             lap={selectedLap}
             car={focus}
             view={result.bird}
@@ -1220,7 +1274,7 @@ function Workspace({
           <LapTiming
             car={focus} frame={frame} fps={v.fps} selected={selectedLap}
             hasFinish={result.bird.finish.length === 2}
-            onSelect={selectLap} onFinish={() => switchMode("finish")}
+            onSelect={selectLap} onFinish={openFinish}
             locked={locked}
           />
         )}
@@ -1412,7 +1466,7 @@ function Workspace({
                     : "Start tracking"}
               </button>
               <div className="setup-links">
-                <button className="cal-state" onClick={() => switchMode("finish")}
+                <button className="cal-state" onClick={openFinish}
                   title="Mark a finish line to time each car">
                   {saved.finish.length === 2 ? <CheckCircle2 size={15} /> : <Flag size={15} />}
                   {saved.finish.length === 2 ? "Finish line set" : "Set finish line"}
@@ -1466,6 +1520,11 @@ function Workspace({
                 seek={seek}
                 onApply={applyTiles}
               />
+            )}
+            {mode === "finish" && calibrated && !updated && (
+              <button className="tf-open" type="button" onClick={openFinish}>
+                <TrackMap size={16} /> Set on overhead map <ChevronRight size={15} />
+              </button>
             )}
             {!autoScale && (
               <>

@@ -161,6 +161,18 @@ def _calibrate(points, size, lens_json):
     return matrix, lens, info
 
 
+def camera_pixels(xy, inverse, correction):
+    """Map floor positions to distorted pixels on the original reference frame."""
+    pixels = _project(np.asarray(xy, np.float64), inverse)
+    if correction is not None:
+        K, D = np.float64(correction['K']), np.float64(correction['D'])
+        rays = np.column_stack((pixels, np.ones(len(pixels)))) @ np.linalg.inv(K).T
+        pixels = cv2.projectPoints(rays, np.zeros(3), np.zeros(3), K, D)[0][:, 0]
+    if not np.isfinite(pixels).all():
+        raise ValueError("Could not project these points back onto the camera.")
+    return pixels
+
+
 def inspect_tiles(points, size, reference=0, lens=None, shape=None):
     """Render the saved fit back onto the original, distorted camera image."""
     matrix, correction, info = fit_tiles(points, size, lens)
@@ -171,14 +183,7 @@ def inspect_tiles(points, size, reference=0, lens=None, shape=None):
     inverse = np.linalg.inv(matrix)
 
     def camera(xy):
-        pixels = _project(xy, inverse)
-        if correction is not None:
-            K, D = np.float64(correction['K']), np.float64(correction['D'])
-            rays = np.column_stack((pixels, np.ones(len(pixels)))) @ np.linalg.inv(K).T
-            pixels = cv2.projectPoints(rays, np.zeros(3), np.zeros(3), K, D)[0][:, 0]
-        if not np.isfinite(pixels).all():
-            raise ValueError("Could not project this grid back onto the camera.")
-        return pixels.round(3).tolist()
+        return camera_pixels(xy, inverse, correction).round(3).tolist()
 
     inliers = np.delete(marks[:, 2:], info['rejected'], axis=0).astype(int)
     low, high = (np.zeros(2, int), np.asarray(shape, int)) if shape else (

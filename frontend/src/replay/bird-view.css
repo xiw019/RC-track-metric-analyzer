@@ -85,8 +85,18 @@
   border-radius: 7px;
   color: #cdd2dc;
 }
-.bird-player .bv-actions button:first-child {
+.bird-player .bv-actions button:not(:last-child) {
   padding: 0 7px;
+}
+.bird-player .bv-actions .bv-finish {
+  color: var(--accent);
+  background: #c1fb5010;
+  border: 1px solid #c1fb5033;
+}
+@container (max-width: 640px) {
+  .bird-player .bv-actions .bv-finish span {
+    display: none;
+  }
 }
 .bird-player .bv-options button {
   padding: 0 10px;

@@ -28,7 +28,7 @@ from ..core.hybrid_tracker import HybridSingleObjectTracker
 from ..core.motion_lock import MotionLock
 from ..core.homography import HomographyTransform, RectangleSpec
 from ..core.lap_detector import LapDetector
-from ..core.bird import TrackPlane, acceleration, file_key, read_optional
+from ..core.bird import FloorProjection, TrackPlane, acceleration, file_key, read_optional
 from ..core.tile_fit import fit_tiles, inspect_tiles
 from ..core.seam_detection import detect_seams
 from ..core.grid_detection import detect_grid, grid_attempts, grid_views
@@ -79,6 +79,13 @@ class TrackRequest(AnalysisOptions):
     rf_detr: bool = False
     keep_prefix: bool = False
     learn_appearance: bool = True
+
+class OverheadLine(BaseModel):
+    """Endpoints in floor metres, independent of the current map crop."""
+    model_config = ConfigDict(allow_inf_nan=False, extra='forbid')
+    plane_key: str = Field(pattern='^[0-9a-f]{24}$')
+    finish: list[tuple[float, float]] = Field(max_length=2)
+
 
 class TimingLine(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
@@ -661,6 +668,31 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         except (RuntimeError, ImportError, ValueError, OSError, cv2.error) as exc:
             raise HTTPException(422, 'RF-DETR could not scan this frame. Try a manual box.') from exc
 
+    @app.put('/api/videos/{video_id}/calibration/finish')
+    def overhead_finish(video_id: str, body: OverheadLine, username=Depends(user)):
+        path = video(username, video_id)
+        if len(body.finish) not in (0, 2) or any(abs(n) > 1e5 for p in body.finish for n in p):
+            raise HTTPException(422, 'Select two endpoints on the track or clear the line.')
+        folder = artifact(username, video_id, 'calibration.json').parent
+        with lock:
+            cal = calibration(username, video_id)
+            if not cal:
+                raise HTTPException(422, 'Calibrate the track first.')
+            try:
+                plane = FloorProjection(path, folder, cal, matrix_for(cal))
+                if plane.plane_key != body.plane_key:
+                    raise HTTPException(409, 'Calibration changed. Reopen the overhead view.')
+                line = TimingLine(finish=plane.reference_pixels(body.finish), finish_reference=plane.reference)
+                line.validate_line(video_metadata(path))
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            except (cv2.error, np.linalg.LinAlgError):
+                raise HTTPException(422, 'Could not map the line. Try the camera view.')
+            cal.finish, cal.finish_reference = line.finish, line.finish_reference
+            atomic_json(folder / 'calibration.json', cal.model_dump())
+        return cal
+
+    @app.get('/api/videos/{video_id}/overhead')
     @app.get('/api/videos/{video_id}/limits')
     def limits_preview(video_id: str, username=Depends(user)):
         cal = calibration(username, video_id)
@@ -675,7 +707,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 plane.render(data, video_id)
                 return dict(data['bird'], maskOrigin=mask_origin(plane, data['bird']))
         except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
-            raise HTTPException(422, 'Check the track calibration before drawing limits.') from exc
+            raise HTTPException(422, 'Check the track calibration before opening the overhead view.') from exc
 
     def publish(job, username, video_id, path, result, options, offset, allowed, start_at=0):
         def progress(fraction, message):

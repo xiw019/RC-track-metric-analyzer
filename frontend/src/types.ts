@@ -1,5 +1,6 @@
 export type Point = [number, number];
 export type BirdProjection = {
+  planeKey: string;
   fit?: TileFitStats | null;
   gridOrigin: Point;
   maskOrigin?: Point;

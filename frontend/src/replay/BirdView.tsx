@@ -3,6 +3,7 @@ import type { MouseEvent } from "react";
 import {
   Clock3,
   Download,
+  Flag,
   Grid3X3,
   LoaderCircle,
   Maximize,
@@ -14,6 +15,7 @@ import { bySamples, frameRange } from "./paths";
 import "./bird-view.css";
 
 const sessionPaths = bySamples(buildPaths);
+export const overheadPath = (car: ResultCar) => sessionPaths(car.samples).outline;
 
 type Props = {
   lap?: Lap;
@@ -22,6 +24,7 @@ type Props = {
   frame: number;
   fps: number;
   seek: (n: number) => void;
+  onFinish?: () => void;
 };
 const categories = {
   accel: ["Accelerating", "#c1fb50"],
@@ -121,33 +124,35 @@ function drawGrid(
 function paint(
   ctx: CanvasRenderingContext2D,
   view: BirdProjection,
-  paths: ReturnType<typeof buildPaths>,
+  paths: ReturnType<typeof buildPaths> | null,
   unit: number,
 ) {
   ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+  if (paths) {
+    ctx.strokeStyle = "rgba(5,9,14,.85)";
+    ctx.lineWidth = 6 * unit;
+    ctx.stroke(paths.outline);
+    ctx.lineWidth = 3.1 * unit;
+    for (const run of paths.runs) {
+      ctx.strokeStyle = categories[run.phase][1];
+      ctx.stroke(run.d);
+    }
+  }
+  // A saved timing line stays visible when the driver hides the racing path.
   if (view.finish.length === 2) {
     ctx.lineCap = "butt";
     ctx.beginPath();
     ctx.moveTo(...view.finish[0]);
     ctx.lineTo(...view.finish[1]);
     ctx.strokeStyle = "#11141c";
-    ctx.lineWidth = 5 * unit;
+    ctx.lineWidth = 6 * unit;
     ctx.stroke();
+    ctx.lineWidth = 3.5 * unit;
     ctx.setLineDash([5 * unit, 5 * unit]);
-    ctx.strokeStyle = "#f9fafb";
+    ctx.strokeStyle = "#ffbd5b";
     ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.lineCap = "round";
-  }
-  ctx.strokeStyle = "rgba(5,9,14,.85)";
-  ctx.lineWidth = 6 * unit;
-  ctx.stroke(paths.outline);
-  ctx.lineWidth = 3.1 * unit;
-  for (const run of paths.runs) {
-    ctx.strokeStyle = categories[run.phase][1];
-    ctx.stroke(run.d);
   }
   ctx.restore();
 }
@@ -237,7 +242,7 @@ function savePng(
   }, "image/png");
 }
 
-export default function BirdView({ car, view, frame, fps, seek, lap }: Props) {
+export default function BirdView({ car, view, frame, fps, seek, lap, onFinish }: Props) {
   const root = useRef<HTMLElement>(null),
     image = useRef<HTMLImageElement>(null),
     overlay = useRef<HTMLCanvasElement>(null);
@@ -313,7 +318,7 @@ export default function BirdView({ car, view, frame, fps, seek, lap }: Props) {
     if (!ctx) return;
     ctx.clearRect(0, 0, view.width, view.height);
     if (grid) drawGrid(ctx, view, view.width / width);
-    if (show) paint(ctx, view, visible, view.width / Math.max(480, width));
+    paint(ctx, view, show ? visible : null, view.width / Math.max(480, width));
   }, [visible, view, width, grid, show]);
   useEffect(() => {
     setCursor(undefined);
@@ -376,6 +381,17 @@ export default function BirdView({ car, view, frame, fps, seek, lap }: Props) {
           )}
         </div>
         <div className="bv-actions">
+          <button
+            type="button"
+            className="bv-finish"
+            aria-label="Set finish line on overhead map"
+            title="Set finish line on overhead map"
+            disabled={!ready || !onFinish}
+            onClick={onFinish}
+          >
+            <Flag size={15} />
+            <span>Finish line</span>
+          </button>
           <button
             type="button"
             aria-label="Download overhead map as PNG"

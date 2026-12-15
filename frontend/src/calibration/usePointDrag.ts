@@ -20,7 +20,10 @@ type Grip = {
 };
 
 // The preview stays local. One completed gesture creates one undo step.
-export function usePointDrag(video: Video, move?: Move) {
+export function usePointDrag(
+  video: Pick<Video, "width" | "height">,
+  move?: Move,
+) {
   const grip = useRef<Grip | null>(null);
   const dragged = useRef(false);
   const [drag, setDrag] = useState<{ index: number; point: Point } | null>(

@@ -1,0 +1,182 @@
+.of-modal {
+  width: min(94vw, 1220px);
+  max-width: calc(100vw - 12px);
+  max-height: 95svh;
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid #38404b;
+  border-radius: 16px;
+  box-shadow: 0 18px 65px #0009;
+  font-size: 13px;
+  overscroll-behavior: contain;
+}
+.of-modal::backdrop {
+  background: #040709ce;
+  backdrop-filter: blur(5px);
+}
+.of-modal header,
+.of-toolbar,
+.of-zoom,
+.of-modal footer,
+.of-modal button,
+.of-hint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.of-modal header,
+.of-modal footer {
+  padding: 12px 18px;
+}
+.of-modal header {
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.of-modal header small {
+  color: var(--muted);
+}
+.of-modal header button,
+.of-zoom,
+.of-modal footer button:nth-last-child(2) {
+  margin-left: auto;
+}
+.of-modal button:not(.of-end) {
+  justify-content: center;
+  min-height: 32px;
+  border-radius: 7px;
+  padding: 7px 10px;
+}
+.of-modal button:not(.cta, .of-end) {
+  color: #c7d0dc;
+}
+.of-modal button:not(.cta, .of-end):enabled:hover {
+  background: var(--hover);
+  color: white;
+}
+.of-modal .of-toolbar button[aria-pressed="true"] {
+  color: var(--cyan);
+  background: #68ecff12;
+}
+.of-toolbar button span {
+  max-width: 205px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.of-toolbar {
+  background: #101318;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+}
+.of-zoom {
+  gap: 1px;
+  font: 12px var(--mono);
+}
+.of-viewport {
+  display: flex;
+  position: relative;
+  overflow: auto;
+  max-height: 60svh;
+  background: #080b0f;
+  overscroll-behavior: contain;
+}
+.of-plane {
+  flex: none;
+  overflow: hidden;
+  position: relative;
+  margin-inline: auto;
+  user-select: none;
+}
+.of-plane[data-draw="true"] {
+  cursor: crosshair;
+}
+.of-plane img,
+.of-plane > svg,
+.of-plane canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.of-plane .of-end {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: 24px;
+  width: 24px;
+  justify-content: center;
+  border: 2px solid white;
+  color: var(--amber);
+  box-shadow: 0 0 0 2px #000a;
+  background: #1013188a;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+}
+.of-end:disabled {
+  pointer-events: none;
+}
+.of-end:active {
+  cursor: grabbing;
+}
+.of-end::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.of-end span {
+  position: absolute;
+  background: var(--amber);
+  color: #15100a;
+  padding: 2px 5px;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px #000c;
+  font: 700 12px var(--mono);
+  pointer-events: none;
+}
+.of-hint {
+  justify-content: space-between;
+  padding: 12px 18px;
+  color: var(--muted);
+}
+.of-hint strong {
+  font: 600 13px var(--mono);
+  color: var(--amber);
+  white-space: nowrap;
+}
+.of-modal p[role="alert"] {
+  color: var(--amber);
+  margin: 0 18px 10px;
+}
+.of-modal footer {
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.of-modal footer button.cta {
+  padding: 10px 16px;
+}
+@media (max-width: 610px) {
+  .of-modal header small {
+    display: none;
+  }
+  .of-modal header,
+  .of-modal footer,
+  .of-hint,
+  .of-toolbar {
+    padding: 8px;
+  }
+  .of-modal button:not(.of-end) {
+    font-size: 12px;
+    padding: 7px;
+    gap: 4px;
+  }
+  .of-toolbar button span {
+    max-width: 88px;
+  }
+  .of-modal footer button.cta {
+    flex: auto;
+  }
+}
