@@ -18,7 +18,7 @@ import {
   Check,
   LoaderCircle,
   X,
-  HelpCircle,
+  BookOpen,
   FolderOpen,
   Monitor,
   FileSpreadsheet,
@@ -71,6 +71,7 @@ import LapTiming from "./replay/LapTiming";
 import CarRecords from "./replay/CarRecords";
 import type { Lap } from "./types";
 import "./pit.css";
+import { QuickGuide, SessionGuide, useGuide } from "./guide/QuickGuide";
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
 type SearchResult = { candidates: Suggestion[]; device: "cpu" | "cuda"; fallback: boolean };
@@ -121,82 +122,6 @@ const logo = (
     </b>
   </div>
 );
-const helpSteps = [
-  [
-    "Import a recording",
-    "Drop a video into the workspace or select Import video. Open the recording menu to search by name or group races into folders. Draft marks unfinished setups you can resume until you close the app or reload the page.",
-  ],
-  [
-    "Choose the analysis range and cars",
-    "Pick 10 s, 30 s or 1 min at the playhead. For precise cuts, press I and O or type times or frame numbers. Preview range plays just the selected frames. Full video resets the range.",
-  ],
-  [
-    "Find cars and restore gaps",
-    "Choose Find cars and click up to six thumbnails or dashed boxes. Click a selected car to focus it. To draw another box manually, choose Add car first. Tracking settings lets you choose a device and review gaps from both directions.",
-  ],
-  [
-    "Calibrate the track",
-    "Studio looks for the track grid while you choose cars. Select Review grid and check that each square matches a 50 cm tile. Drag a mark to a seam crossing and release it to update the fit before saving. If the seams are unclear, mark a rectangle clockwise from the top left and enter the dimensions.",
-  ],
-  [
-    "Compare both views",
-    "Replay links the camera and overhead views. Click the colored path or speed chart to jump to a frame. Gray sections lack enough data to estimate acceleration.",
-  ],
-  [
-    "Time and replay a lap",
-    "Choose Finish line on the overhead map and mark both sides of one lane. Drag the endpoints to adjust them. A fixed camera can also time laps without a scale. Select a time in Car records to replay that lap or download the car's path as CSV. An estimated crossing assumes constant speed through a gap.",
-  ],
-  [
-    "Choose overlays and telemetry",
-    "When you track several cars, select a camera card to switch cars at the current frame. A gap hides the closeup until tracking resumes. Choose Car cameras in Overlays to hide or show the row. Click a telemetry graph to seek.",
-  ],
-  [
-    "Read the G meter",
-    "The dot moves up as the car speeds up and down as it slows. Left and right follow the direction of the turn. The total combines both components. Turn rate follows the path and can differ from body rotation during a slide. Low speed or a gap can leave the meter blank.",
-  ],
-  [
-    "Review and export",
-    "If tracking breaks, open Frame data and reselect the car when it comes back into view. Candidate detections do not count toward speed. Export a PNG from Overhead or download CSV and JSON data from Export.",
-  ],
-];
-function Help({ close }: { close: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
-  return (
-    <dialog
-      className="guide"
-      ref={ref}
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === ref.current) close();
-      }}
-    >
-      <article>
-        <div className="line">
-          <h2>Quick guide</h2>
-          <button className="icon-btn" aria-label="Close guide" onClick={close}>
-            <X size={18} />
-          </button>
-        </div>
-        {helpSteps.map(([title, copy], i) => (
-          <div className="instruction" key={title}>
-            <b>0{i + 1}</b>
-            <div>
-              <strong>{title}</strong>
-              <p>{copy}</p>
-            </div>
-          </div>
-        ))}
-        <div className="keys">
-          <kbd>Space</kbd> Play or pause <kbd>←</kbd>
-          <kbd>→</kbd> Step one frame
-        </div>
-      </article>
-    </dialog>
-  );
-}
 function uploadFile(f: File, progress: (n: number) => void) {
   return new Promise<Video>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -231,8 +156,8 @@ function App() {
     [session, setSession] = useState<Session>();
   const [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
-    [locked, setLock] = useState(false),
-    [help, setHelp] = useState(false);
+    [locked, setLock] = useState(false);
+  const guide = useGuide();
   const [transfer, progress] = useState<number | null>(null),
     [drag, setDrag] = useState(false);
   const [device, setDevice] = useState<DeviceInfo | null>(null);
@@ -406,12 +331,13 @@ function App() {
             {user.desktop ? "On device" : user.username}
           </span>
           <button
-            className="icon-btn"
+            className="tour-link"
             title="Quick guide"
             aria-label="Quick guide"
-            onClick={() => setHelp(true)}
+            aria-haspopup="dialog"
+            onClick={guide.show}
           >
-            <HelpCircle size={19} />
+            <BookOpen size={18} /><span>Quick guide</span>
           </button>
           <input
             hidden
@@ -441,6 +367,7 @@ function App() {
                 run(async () => {
                   await api("/logout", { method: "POST" });
                   drafts.clear();
+                  guide.stop();
                   setUser(null);
                   setSession(undefined);
                   setLibrary([]);
@@ -469,6 +396,7 @@ function App() {
           <Workspace
             key={session.video.id}
             initial={session}
+            guide={guide}
             drafts={drafts}
             device={device}
             probeError={probeError}
@@ -482,7 +410,7 @@ function App() {
                 <FolderOpen size={30} />
               </div>
               <h1>Import a track video</h1>
-              <p>Drag a video here or choose a file from your computer.</p>
+              <p>Use a fixed camera with the whole circuit in view. Drop your video here to begin.</p>
               <button
                 className="cta"
                 onClick={(e) => {
@@ -494,6 +422,12 @@ function App() {
                 Choose video
               </button>
               <small>MP4 · MOV · AVI · MKV · WebM · 512 MB max</small>
+              <button className="tour-start" aria-haspopup="dialog" onClick={e => {
+                e.stopPropagation();
+                guide.show();
+              }}>
+                <BookOpen size={17} /> See how to time your first lap <ChevronRight size={15} />
+              </button>
             </section>
           )
         )}
@@ -504,12 +438,13 @@ function App() {
           Drop to import video
         </div>
       )}
-      {help && <Help close={() => setHelp(false)} />}
+      {!session && guide.open && <QuickGuide guide={guide} initial="Video" choose={choose} />}
     </div>
   );
 }
 function Workspace({
   initial,
+  guide,
   drafts,
   device,
   probeError,
@@ -517,6 +452,7 @@ function Workspace({
   external,
 }: {
   initial: Session;
+  guide: ReturnType<typeof useGuide>;
   drafts: Map<string, Draft>;
   device: DeviceInfo | null;
   probeError: string;
@@ -631,8 +567,8 @@ function Workspace({
     return () => clearTimeout(tid);
   }, [notice]);
   useEffect(() => {
-    if (external) setPlaying(false);
-  }, [external]);
+    if (external || guide.open) setPlaying(false);
+  }, [external, guide.open]);
   useEffect(() => {
     onLock(!!job || busy);
   }, [job, busy]);
@@ -1173,6 +1109,29 @@ function Workspace({
           </Popup>
         )}
       </div>
+      {(guide.open || guide.following) && (
+        <SessionGuide
+          guide={guide}
+          locked={locked}
+          progress={{
+            mode, ranged, calibrated, changed: updated,
+            longVideo: v.duration > 30,
+            grid: trackGrid.state.kind,
+            corners: cal.points.length,
+            finishPoints: cal.finish.length,
+            lineSaved: saved.finish.length === 2,
+            lineChanged: updated && (cal.finish_reference !== saved.finish_reference ||
+              JSON.stringify(cal.finish) !== JSON.stringify(saved.finish)),
+            cars: cars.length,
+            tracking: !!job,
+            laps: focus?.laps.length ?? 0,
+            detector: !!device?.rf_detr,
+          }}
+          grid={() => trackGrid.state.kind === "ready" ? openGridSetup() : switchMode("scale")}
+          finish={openFinish}
+          track={() => switchMode("select")}
+        />
+      )}
       {busy && !job && (
         <div className="banner" role="status">
           <LoaderCircle className="spin" size={15} />

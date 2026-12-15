@@ -1,7 +1,15 @@
-1   Import a video. In Track, pause where you want to start. To try a short
-    interval, choose 10 s, 30 s or 1 min. Press I and O to mark the first
-    and last frames yourself. Choose Preview range to watch the interval
-    before analysis. Full video resets the selection.
+Open Quick guide in the toolbar to see all five steps. Choose Import and
+follow along for a new video or Guide me on my video for an open recording.
+Select the step number to see its illustration. You can close the guide at
+any time without losing your work.
+
+1   Video
+
+    Keep the camera fixed with the entire track and finish straight in view.
+    Avoid pans and zooms. Import a video and pause with the cars in view.
+    In Track, try a short interval of 10 s, 30 s or 1 min. Press I and O to
+    set the first and last frames yourself. Choose Preview range to watch
+    your selection. Full video resets the range.
 
     Open the recording menu and choose the folder icon beside a video.
     Enter a new folder name or select an existing one. Choose Save folder.
@@ -9,6 +17,42 @@
     The video and its analysis stay in place. Draft marks unfinished work.
     Switch videos to resume an interval, car selection or manual marks in
     this session. Closing or reloading Studio clears unfinished drafts.
+
+2   Scale
+
+    Studio searches for 50 cm tiles automatically. Choose Review grid.
+    Check that one square covers exactly one tile. Drag a mark to
+    a seam crossing and release it to update the fit. Zoom in for precision.
+    Press Esc during a drag to cancel it or choose Undo move afterward.
+    Choose Save calibration to apply the fit or Discard to mark the
+    corners yourself. You can adjust a saved custom grid later in
+    Inspect calibration.
+
+    If Studio cannot find a reliable grid, try another frame or follow
+    the prompts to mark a rectangle clockwise from the upper left. Enter
+    the tile counts across and down. Choose Find seams from corners to
+    check more intersections, or save just the four corners. For other
+    surfaces, choose Custom size and enter measurements in meters.
+
+    After saving calibration, use Track limits to outline the racing surface.
+    Close the shape, draw exclusions for obstacles and save. Start a new
+    tracking run to apply the limits. Recalibration can reset the boundary.
+
+3   Finish
+
+    After calibration, choose Set finish line in Track or Finish line on
+    the overhead map in Replay. Click both edges of a single lane or drag
+    across it. Use the selected car's path as a guide. Zoom in and drag A
+    or B to adjust the line. Save finish line updates laps for every car
+    using the existing tracks. Choose Camera view to use the original
+    video. A fixed camera can time laps without a scale.
+
+    Two crossings in the same direction define a timed lap. The fastest time
+    includes estimated crossings. Est. means Studio used constant speed along
+    a straight segment between observations to estimate when the car crossed.
+    No timing is inferred before the first or after the last observation.
+
+4   Cars
 
     Choose Find cars on the first frame. Click a thumbnail or dashed box
     for each car. A repeat click selects the existing car. You can also
@@ -31,37 +75,12 @@
     Run tracking again to apply these changes to an older recording.
 
 @DEVICE@
-2   Studio searches for 50 cm tiles while you select cars. Choose Review
-    grid and check that one square covers exactly one tile. Drag a mark to
-    a seam crossing and release it to update the fit. Zoom in for precision.
-    Press Esc during a drag to cancel it or choose Undo move afterward.
-    Choose Save calibration to apply the fit or Discard to mark the
-    corners yourself. You can adjust a saved custom grid later in
-    Inspect calibration.
+    Check the car count and duration on the green tracking button.
+    Press it to start the analysis. Replay opens when the run finishes.
 
-    If Studio cannot find a reliable grid, try another frame or follow
-    the prompts to mark a rectangle clockwise from the upper left. Enter
-    the tile counts across and down. Choose Find seams from corners to
-    check more intersections, or save just the four corners. For other
-    surfaces, choose Custom size and enter measurements in meters.
+5   Replay
 
-    After saving calibration, use Track limits to outline the racing surface.
-    Close the shape, draw exclusions for obstacles and save. Start a new
-    tracking run to apply the limits. Recalibration can reset the boundary.
-
-3   After calibration, choose Set finish line in Track or Finish line on
-    the overhead map in Replay. Click both edges of a single lane or drag
-    across it. Use the selected car's path as a guide. Zoom in and drag A
-    or B to adjust the line. Save finish line updates laps for every car
-    using the existing tracks. Choose Camera view to use the original
-    video. A fixed camera can time laps without a scale.
-
-    Two crossings in the same direction define a timed lap. The fastest time
-    includes estimated crossings. Est. means Studio used constant speed along
-    a straight segment between observations to estimate when the car crossed.
-    No timing is inferred before the first or after the last observation.
-
-4   In Replay select a lap or the fastest lap to play that interval. Choose
+    Select a time or Best in Car records to replay a lap. Choose
     Full session to leave the lap. Change the telemetry channel below the
     video. On the camera, open Overlays to choose instruments and graphics.
     The G meter reflects motion in the plane of the track, excluding gravity.
@@ -73,9 +92,7 @@
     current frame. A gap clears that image until tracking resumes. Choose
     Car cameras in Overlays to hide or show the row.
 
-    With a fixed camera you can time laps without measuring the track.
-    In Calibrate choose Finish line, mark one lane and save the line.
-    Select a time in Car records to replay that lap. Choose Path for the
+    Click the speed chart to inspect a turn in the video. Choose Path for the
     full trajectory of one car or the download icon beside a lap for just
     that interval. Laps CSV includes all cars. Under Overlays, enable
     All car trails to compare their recent paths.

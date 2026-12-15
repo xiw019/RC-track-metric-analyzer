@@ -94,6 +94,8 @@ The app is signed ad hoc and not notarized by Apple. The first time you open a d
 
 ## Analyze a race
 
+**Quick guide in the development build.** Open the book icon in the toolbar or choose **See how to time your first lap** on the welcome screen. Browse five illustrated steps offline. Choose **Import and follow along** for a new video or **Guide me on my video** for an open recording. The strip above the video suggests the next step. Click its step number for the illustration, or close the strip to continue on your own.
+
 1. **Import video.** Drop in an MP4, MOV, AVI, MKV or WebM file up to 512 MB. A fixed camera with a clear view of the finish line works best.
 2. **Set scale and lap timing.** On a track with 50 cm tiles, choose **Review grid** and check the proposed scale before saving. For other surfaces, mark a rectangle and enter its measured size. Choose **Set finish line** and mark a single lane. With a fixed camera, you can time laps even without a scale.
 3. **Set track limits if needed.** After calibration, outline the drivable area to exclude obstacles and movement outside the course. Save the boundary before tracking.

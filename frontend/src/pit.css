@@ -142,7 +142,6 @@ option {
 .monitor-actions button,
 .frame-link,
 .menu-label,
-.keys,
 .observed,
 .set-scale {
   display: flex;
@@ -1176,9 +1175,6 @@ h2 .text-btn {
   background: #000a;
   backdrop-filter: blur(3px);
 }
-.guide article {
-  padding: 22px 26px;
-}
 .guide h2 {
   font-size: 19px;
 }
@@ -1207,25 +1203,6 @@ h2 .text-btn {
 }
 .name-editor [role=alert] {
   color: var(--amber);
-}
-.instruction {
-  display: flex;
-  gap: 17px;
-  margin: 19px 0;
-}
-.instruction > b {
-  font: 600 15px/1.5 var(--mono);
-  color: var(--accent);
-}
-.instruction p {
-  margin-top: 4px;
-}
-.keys {
-  font-size: 12px;
-  color: var(--muted);
-  border-top: 1px solid var(--line);
-  padding-top: 18px;
-  flex-wrap: wrap;
 }
 kbd {
   font: 12px var(--mono);
