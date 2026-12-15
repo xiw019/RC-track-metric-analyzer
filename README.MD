@@ -2,9 +2,9 @@
 
 Turn trackside video into a synchronized race replay. Pick a car, measure the track using Mini-Z tile seams and jump straight to the fastest lap. Compare the camera view with the overhead racing line, then scrub the speed and G-force charts to see where the car gained or lost time.
 
-**Version 0.3.6 runs on Windows 10 and 11 for x64 PCs and on Macs with Apple silicon running macOS 14 or later.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
+**Version 0.3.7 runs on Macs with Apple silicon running macOS 14 or later. Version 0.3.6 runs on Windows 10 and 11 for x64 PCs.** The packaged app needs no onboard sensor, separate Python installation or cloud account.
 
-[Download for Windows x64](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/RC-Track-Studio-0.3.6-Windows-x64-Setup.exe) · [Download for Mac with Apple silicon](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6-macos/RC-Track-Studio-0.3.6-macOS-arm64.dmg)
+[Download for Windows x64](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6/RC-Track-Studio-0.3.6-Windows-x64-Setup.exe) · [Download for Mac with Apple silicon](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.7-macos/RC-Track-Studio-0.3.7-macOS-arm64.dmg)
 
 Support for **Linux** is on the roadmap.
 
@@ -12,7 +12,15 @@ Support for **Linux** is on the roadmap.
 
 *On lap 3, the car takes the hairpin at 11.1 km/h with an estimated 1.92 g of lateral acceleration. The 99.6% coverage means Studio recorded a position in 524 of 526 frames. Check the video to confirm it followed the right car.*
 
-## What's new in 0.3.6
+## What's new in 0.3.7
+
+**Quick guide.** Open the book icon in the toolbar or choose **See how to time your first lap** on the welcome screen. Browse five illustrated steps offline, from a fixed camera recording to a timed lap. Choose **Import and follow along** for a new video or **Guide me on my video** for an open recording. The strip above the video suggests the next step.
+
+**New look.** Studio and the in-app guides use a graphite and blue theme.
+
+Version 0.3.7 is available for macOS. Windows users can stay on 0.3.6, which has the same tracking and calibration features.
+
+### New in 0.3.6
 
 **Learn car appearance.** Select at least two cars and a range longer than five seconds. Open **Tracking settings** to turn this option on or off. On a fixed camera view with clear traffic, Studio uses the CPU to learn from short paths in the recording. It checks that the model can distinguish cars visible at the same time. If that check fails or there are too few examples, standard tracking continues. The model stays in memory for this run. Detector weights remain unchanged.
 
@@ -82,7 +90,7 @@ Installed sessions live under `%LOCALAPPDATA%\RC Track Studio\Library`. For a se
 
 ## Install on macOS
 
-Use a Mac with Apple silicon and macOS 14 or later. Download [RC-Track-Studio-0.3.6-macOS-arm64.dmg](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.6-macos/RC-Track-Studio-0.3.6-macOS-arm64.dmg) from the [Mac release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.6-macos), open it and drag **RC Track Studio** to Applications. You can also build the app yourself (see [Building the Mac app](#building-the-mac-app)).
+Use a Mac with Apple silicon and macOS 14 or later. Download [RC-Track-Studio-0.3.7-macOS-arm64.dmg](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.7-macos/RC-Track-Studio-0.3.7-macOS-arm64.dmg) from the [Mac release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.3.7-macos), open it and drag **RC Track Studio** to Applications. You can also build the app yourself (see [Building the Mac app](#building-the-mac-app)).
 
 The Mac app is a native window around the same local engine and interface as the Windows app. All processing stays on your Mac. OpenCV tracking, calibration and telemetry work the same as on Windows.
 
@@ -94,7 +102,7 @@ The app is signed ad hoc and not notarized by Apple. The first time you open a d
 
 ## Analyze a race
 
-**Quick guide in the development build.** Open the book icon in the toolbar or choose **See how to time your first lap** on the welcome screen. All five illustrated steps are on one page and work offline. Choose **Import and follow along** for a new video or **Guide me on my video** for an open recording. The strip above the video suggests the next step. Click its step number for the illustration, or close the strip to continue on your own.
+**Quick guide.** Open the book icon in the toolbar or choose **See how to time your first lap** on the welcome screen. All five illustrated steps are on one page and work offline. Choose **Import and follow along** for a new video or **Guide me on my video** for an open recording. The strip above the video suggests the next step. Click its step number for the illustration, or close the strip to continue on your own.
 
 1. **Import video.** Drop in an MP4, MOV, AVI, MKV or WebM file up to 512 MB. A fixed camera with a clear view of the finish line works best.
 2. **Set scale and lap timing.** On a track with 50 cm tiles, choose **Review grid** and check the proposed scale before saving. For other surfaces, mark a rectangle and enter its measured size. Choose **Set finish line** and mark a single lane. With a fixed camera, you can time laps even without a scale.
