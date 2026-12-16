@@ -10,7 +10,13 @@ Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after au
 
 [Studio](../frontend/src/Studio.tsx) retains the selected activity ID when the driver opens a Run. The [Run list](../frontend/src/activity/RunList.tsx) presents the links. Each available link supplies one ID and a display label to the report selector. The original filename stays on the video. Opening a different source keeps the current report mounted until the replacement loads successfully. Returning home disposes the workbench and refreshes the catalogue.
 
-A drop on Sessions uploads one asset. The client then submits the local date, a proposed Session name and the asset ID to `POST /api/activities/import`. The server creates the Session, Run 1 and source binding in one catalogue transaction. A failed transaction leaves the uploaded asset available in Link video. Dropping inside that form selects an asset for the existing Run instead.
+Each video import uploads one asset before writing the catalogue. The destination determines which command follows.
+
+* On the empty workspace or the Session list, the client sends the local date, proposed Session name and asset ID to `POST /api/activities/import`. This creates a Session with Run 1 and its first source.
+* On an open Session, a drop or **Add run from video** sends `version` and `asset_id` to `POST /api/activities/{key}/runs/import`. The server appends a named Run and its first source in one transaction. The Session version advances once. A stale version returns 409 and a failed write leaves no partial Run.
+* Inside **Link video**, a drop selects media for an existing Run. **Add source** confirms the interval.
+
+The editor opens the new source from the saved Session. If a catalogue write fails, the uploaded asset remains available in **Link video**.
 
 ## Runtime and dependencies
 
@@ -73,7 +79,7 @@ Suppose an original recording has 2400 frames. Use frames 0 through 1199 for the
 
 ## HTTP contracts
 
-The new workspace uses twelve catalogue paths. Paths below are relative to `/api`. See [activities](../src/web/routes/activities.py), [track publication](../src/web/routes/track_library.py) and the running application's `/openapi.json` for request fields.
+Paths below are relative to `/api`. See [activities](../src/web/routes/activities.py), [track publication](../src/web/routes/track_library.py) and the running application's `/openapi.json` for request fields.
 
 ```text
 GET POST    /events
@@ -82,6 +88,7 @@ GET POST    /activities
 POST        /activities/import
 GET PUT     /activities/{key}
 POST        /activities/{key}/runs
+POST        /activities/{key}/runs/import
 PUT         /activities/{key}/runs/{run_id}
 PUT         /activities/{key}/order
 POST        /activities/{key}/runs/{run_id}/sources

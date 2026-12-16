@@ -4,9 +4,11 @@ This guide follows Windows 0.4.9. In the published 0.4.8 app, open **Sessions an
 
 ## Start with a video
 
-Drop one video anywhere on **Sessions** or select **New session from video**. Studio creates **Session 1** in an empty catalogue, uses your local date and opens **Run 1**. Each later import creates another Session. The suggested number starts at the current count plus one and skips occupied names. Use **Edit session** to set the name, track or Event.
+Drop one video on the empty workspace or the Session list, or select **New session from video**. Studio creates **Session 1** in an empty catalogue, uses your local date and opens **Run 1**. The suggested number starts at the current count plus one and skips occupied names. Use **Edit session** to set the name, track or Event.
 
-For a second outing on the same day, choose **New run** in the existing Session. Drop the video into **Link video**, check the interval and choose **Add source**. That form attaches your selection to the chosen Run.
+In the development build, drop the next video on the open Session or choose **Add run from video**. Studio saves the next Run and its source together. If someone edits the Session during upload, reload it and check the Run list. The uploaded recording is available through **Link video**.
+
+To choose an interval or use Windows 0.4.9, select **New run** in the existing Session. Open **Link video**, choose the recording, check the interval and select **Add source**.
 
 ## A Thursday at A Track
 

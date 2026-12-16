@@ -14,6 +14,8 @@
 
 **Activity workspace · 16 December 2026.** This development branch implements optional Events, activity Sessions, ordered Runs, independent video links and a versioned Digital Track library. Read the [implementation and verification notes](docs/ActivityWorkspace.md) and [project checklist](docs/ProjectChecklist.md). Cross camera registration and combined analysis remain future work.
 
+**Run imports in development.** Preserve the three [drop targets](docs/ActivityWorkspace.md#start-with-a-video). For an open Session, use `POST /api/activities/{key}/runs/import` with the observed version and uploaded asset ID. Keep the Run and first source in one transaction. Verify a stale edit, concurrent requests and a failed write with [API tests](tests/test_activity_api.py). Exercise both entry points in [Chrome](frontend/tests/runActivities.mjs).
+
 ## Start here in a new workspace
 
 Read [agent responsibilities](AGENTS.md) and the latest user request first. Check the actual branch, edits and recent work from other devices. Remote references may be stale. The activity baseline was `f349167` above `81f18f2` and `6c2d88b`. Commit `3ef6fb2` made new Run names optional. Check [the 0.4.8 validation record](docs/ActivityWorkspace.md#windows-verification) before changing these contracts. The older engineering roadmap below has its own priority numbers.
