@@ -2,7 +2,7 @@
 
 Organize practice and race days by Session. Add a Run for each outing and use a fixed camera recording to measure lap times, racing lines and telemetry for up to six RC cars. Compare two laps at the same place on the track and replay the corner where the gap changed. Studio runs locally without a transponder or cloud account.
 
-[Windows x64 installer · 0.4.9](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.9/RC-Track-Studio-0.4.9-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8-macos/RC-Track-Studio-0.4.8-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
+[Windows x64 installer · 0.4.9](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.9/RC-Track-Studio-0.4.9-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.9](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.9-macos/RC-Track-Studio-0.4.9-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
 [Time your first lap](#time-your-first-lap) · [Compare two laps](docs/Replay.md) · [Save and export](#keep-your-results) · [Troubleshooting](#troubleshooting) · [Build from source](docs/Development.md)
 
@@ -24,9 +24,9 @@ Use **Track library** to publish a layout from calibrated Track Limits. Select a
 
 **Upgrading from 0.4.8** · Existing linked Runs stay available. Choose **Link video** to reuse an older recording and track it in the Run. Studio leaves older recording results and ZIP files on disk. Review historical archives in 0.4.8 before upgrading.
 
-**Mac 0.4.8** · Open **Sessions and runs** to plan a practice day. This build still includes standalone recording analysis and **Saved sessions**. The screenshots below show Studio 0.4.7. Use the language button to switch between English and Simplified Chinese.
+**Mac 0.4.9** · The Mac app matches Windows 0.4.9. The screenshots below show Studio 0.4.7. Use the language button to switch between English and Simplified Chinese.
 
-[Windows release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9) · [Mac release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8-macos) · [System architecture](docs/Architecture.md)
+[Windows release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9) · [Mac release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9-macos) · [System architecture](docs/Architecture.md)
 
 ## Review a session
 
@@ -151,7 +151,7 @@ Installed sessions live in `%LOCALAPPDATA%\RC Track Studio\Library`. Quit Studio
 
 ## Install on macOS
 
-Use a Mac with Apple silicon and macOS 14 or later. Download the [disk image](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8-macos/RC-Track-Studio-0.4.8-macOS-arm64.dmg), check the [release files](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8-macos) and drag RC Track Studio into Applications. The package uses an ad hoc signature and has no Apple notarization. See the Mac release for first launch instructions.
+Use a Mac with Apple silicon and macOS 14 or later. Download the [disk image](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.9-macos/RC-Track-Studio-0.4.9-macOS-arm64.dmg), check the [release files](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9-macos) and drag RC Track Studio into Applications. The package uses an ad hoc signature and has no Apple notarization. See the Mac release for first launch instructions.
 
 Use **File → Show Library in Finder** to find recordings in `~/Library/Application Support/RC Track Studio/Library`. Quit the app before making a backup. Logs are in `~/Library/Logs/RC Track Studio`.
 
