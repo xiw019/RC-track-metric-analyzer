@@ -30,9 +30,7 @@ const documentSource = layout
   );
 
 type Props = {
-  archived?: boolean;
-  onReports?: () => void;
-  onActivities?: () => void;
+  onActivities: () => void;
   data: ReturnType<typeof recordingSession>;
   library: AnalysisChoice[];
   choose: (id: string) => void;
@@ -60,19 +58,13 @@ export default function AnalysisDesk(props: Props) {
       >
         Retry
       </button>
-      {props.archived ? (
-        <button onClick={() => props.exit("review", props.data.first)}>
-          Back to reports
-        </button>
-      ) : (
-        <button onClick={props.onActivities}>Back to sessions</button>
-      )}
+      <button onClick={props.onActivities}>Back to runs</button>
     </section>
   ) : (
     <iframe
       key={attempt}
       ref={frame}
-      title="Session analysis"
+      title="Run analysis"
       srcDoc={documentSource}
       style={{
         position: "fixed",

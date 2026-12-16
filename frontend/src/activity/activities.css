@@ -132,42 +132,19 @@
 .actEdit {
   max-width: 800px;
 }
-.activities .recordings {
-  min-width: 0;
-  max-width: 960px;
+.actDrop {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--control-radius);
+}
+.activities > header .actImport {
+  border: 1px solid var(--line);
+  padding: 8px 14px;
+}
+.activities > progress {
   width: 100%;
-  margin-inline: auto;
-  padding: 24px;
-}
-.activities .recordings .menu {
-  position: static;
-  max-height: none;
-  padding: 0;
-  border: none;
-  box-shadow: none;
-  width: 100%;
-  max-width: none;
-}
-.activities .recordings .recording-search {
-  display: flex;
-}
-.activities .recordings .recording-search input:not([hidden]) {
-  border: 0;
-  padding: 0;
-  background: none;
-}
-.activities .recording-row button {
-  justify-content: flex-start;
-  border: none;
-}
-.activities .recording-row button:first-child {
-  flex: 1;
-}
-.activities .recording-info {
-  flex: 1;
-}
-.activities .recordings .organize {
-  padding: 10px;
 }
 .activities .actStatus {
   padding: 8px 18px;
@@ -412,11 +389,11 @@ form.actBar {
   .actBody .actRail {
     position: static;
   }
-  .activities .recordings {
-    padding: 12px;
-  }
   .activities > header .push {
     display: none;
+  }
+  .activities > header .actImport {
+    flex-basis: 100%;
   }
   .activities > header button {
     flex: 1 1 42%;

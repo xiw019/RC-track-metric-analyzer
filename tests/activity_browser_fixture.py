@@ -17,7 +17,8 @@ def check_activities():
         data = json.loads(calibration.read_bytes())
         # Older outlines predate the automatic check flag.
         data.pop('limits_checked')
-        data['drive_mask'] = dict(outer=[[0, 0], [6, 0], [6, 3.2], [0, 3.2]], holes=[])
+        # Manual calibration centers the rectangle at (10, 15) metres.
+        data['drive_mask'] = dict(outer=[[7, 13.4], [13, 13.4], [13, 16.6], [7, 16.6]], holes=[])
         calibration.write_text(json.dumps(data), encoding='utf-8')
         for path in (library / 'videos' / 'Oval.avi', studio / 'tracks.json', calibration):
             originals[path] = sha256(path.read_bytes()).digest()

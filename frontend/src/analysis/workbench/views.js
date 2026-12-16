@@ -63,13 +63,7 @@ function timing() {
   );
 }
 function report() {
-  context(
-    d.linked ? "Run report" : "Analysis report",
-    (archived ? "" : btn("Save report", "reports()")) +
-      carSelect() +
-      btn("Watch replay", "go(2)") +
-      next(),
-  );
+  context("Run report", carSelect() + btn("Watch replay", "go(2)") + next());
   let left = split("1fr", "minmax(0,1fr) auto", [
     block(
       head("Classification", "Ranked by best lap") +

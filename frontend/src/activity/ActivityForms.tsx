@@ -1,7 +1,13 @@
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Upload } from "lucide-react";
 import { api } from "../api";
-import type { Library, Video } from "../types";
+import type { VideoAsset } from "../types";
 import {
   localDate,
   rangeInput,
@@ -245,21 +251,53 @@ export function RunForm({
 export type UploadVideo = (
   file: File,
   progress: (n: number) => void,
-) => Promise<Video>;
+) => Promise<VideoAsset>;
 
 export function LinkForm({
-  library,
   upload,
   save,
   close,
   act,
-}: Props & { library: Library; upload: UploadVideo }) {
+}: Props & { upload: UploadVideo }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [asset, setAsset] = useState("");
+  const [assets, setAssets] = useState<VideoAsset[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api<VideoAsset[]>("/videos", { signal })
+      .then((rows) => {
+        if (!signal.aborted)
+          setAssets((uploaded) => [
+            ...uploaded,
+            ...rows.filter((v) => !uploaded.some((item) => item.id === v.id)),
+          ]);
+      })
+      .catch(() => {
+        if (!signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, []);
   const [first, setFirst] = useState(""),
     [last, setLast] = useState("");
   const [transfer, setTransfer] = useState<number>();
   const range = rangeInput(first, last);
+  function addFile(file: File) {
+    act(async () => {
+      setTransfer(0);
+      try {
+        const video = await upload(file, setTransfer);
+        setAssets((items) => [
+          video,
+          ...items.filter((v) => v.id !== video.id),
+        ]);
+        setAsset(video.id);
+      } finally {
+        setTransfer(undefined);
+      }
+    });
+  }
   return (
     <Form
       title="Link video"
@@ -268,47 +306,60 @@ export function LinkForm({
       disabled={!asset || !range}
       save={() => asset && range && save({ asset_id: asset, ...range })}
     >
-      <p>
-        Choose a recording or upload one. Uploads stay in the library even if
-        you cancel.
-      </p>
-      <div className="actBar">
-        <label>
-          Recording
-          <select value={asset} onChange={(e) => setAsset(e.target.value)}>
-            <option value="">Choose video</option>
-            {library.map((v) => (
-              <option translate="no" key={v.id} value={v.id}>
-                {recordingName(v.name)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" onClick={() => fileInput.current?.click()}>
-          <Upload size={14} />
-          Upload video
-        </button>
-        <input
-          ref={fileInput}
-          hidden
-          type="file"
-          accept=".mp4,.mov,.avi,.webm,.mkv"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file)
-              act(async () => {
-                setTransfer(0);
-                try {
-                  setAsset((await upload(file, setTransfer)).id);
-                } finally {
-                  setTransfer(undefined);
-                }
-              });
-          }}
-        />
+      <div
+        className="actDrop"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.currentTarget.closest("fieldset:disabled")) return;
+          const files = e.dataTransfer.files;
+          if (files.length === 1) addFile(files[0]);
+          if (files.length > 1)
+            act(async () => {
+              throw new Error("Import one video at a time.");
+            });
+        }}
+      >
+        <p>
+          Choose a video or drop one here. Uploaded files remain available for
+          other runs.
+        </p>
+        {failed && (
+          <p role="alert">
+            Could not load existing videos. Reopen this form to retry.
+          </p>
+        )}
+        <div className="actBar">
+          <label>
+            Recording
+            <select value={asset} onChange={(e) => setAsset(e.target.value)}>
+              <option value="">Choose video</option>
+              {assets.map((v) => (
+                <option translate="no" key={v.id} value={v.id}>
+                  {recordingName(v.name)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" onClick={() => fileInput.current?.click()}>
+            <Upload size={14} />
+            Upload video
+          </button>
+          <input
+            ref={fileInput}
+            hidden
+            type="file"
+            accept=".mp4,.mov,.avi,.webm,.mkv"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) addFile(file);
+            }}
+          />
+        </div>
+        {transfer != null && <progress value={transfer} max={1} />}
       </div>
-      {transfer != null && <progress value={transfer} max={1} />}
       <p>
         Frames include both endpoints. Leave both blank for the entire video.
       </p>

@@ -103,7 +103,6 @@ export function recordingSession(v: Video, r: Result | null) {
   return {
     basic: !aligned,
     key: v.id,
-    linked: v.source_start != null,
     title: v.name.replace(/^[a-f0-9]{8}_/i, ""),
     fps: v.fps,
     frames: v.frames,

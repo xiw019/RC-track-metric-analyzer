@@ -82,7 +82,6 @@ const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
 const confirmAction = (message: string) => window.confirm(tr(message));
 
 export default function Workspace({
-  showShelf,
   showActivities,
   library,
   openRecording,
@@ -92,13 +91,11 @@ export default function Workspace({
   device,
   probeError,
   onLock,
-  onTracked,
   external,
   settingsOpen,
   closeSettings,
 }: {
   initial: EditorState;
-  showShelf: (current?: Video) => void;
   showActivities: () => void;
   library: AnalysisChoice[];
   openRecording: (id: string) => void;
@@ -107,7 +104,6 @@ export default function Workspace({
   device: DeviceInfo | null;
   probeError: string;
   onLock: (busy: boolean) => void;
-  onTracked: (id: string) => void;
   external: boolean;
   settingsOpen: boolean;
   closeSettings: () => void;
@@ -367,7 +363,6 @@ export default function Workspace({
     cancelled: () => setNotice("Canceled. Previous results were kept."),
     complete(res) {
       setResult(res);
-      onTracked(v.id);
       openAnalysis();
       setMode("review");
       restoreCars(res);
@@ -811,7 +806,6 @@ export default function Workspace({
           key={sessionData.limits?.length ? "limits" : "plain"}
           data={sessionData}
           library={library}
-          onReports={() => showShelf(result ? v : undefined)}
           onActivities={showActivities}
           choose={openRecording}
           exit={(next, position) => {
@@ -971,24 +965,12 @@ export default function Workspace({
           })}
         </nav>
         <div className="push" />
-        {result && mode === "review" && (
-          <button
-            className="fit-indicator"
-            disabled={locked || updated}
-            onClick={() => {
-              setPlaying(false);
-              showShelf(v);
-            }}
-          >
-            Save report
-          </button>
-        )}
         <button
           className="fit-indicator"
           disabled={!!job || busy || external || finding}
           onClick={showActivities}
         >
-          {v.source_start != null ? "Back to runs" : "Back to sessions"}
+          Back to runs
         </button>
         {result && mode === "review" && (
           <TimingActions

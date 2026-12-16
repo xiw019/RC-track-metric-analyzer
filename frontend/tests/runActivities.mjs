@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 
@@ -28,12 +29,42 @@ try {
     return response.json();
   }
   const opened = [];
+  const legacy = [];
   const calibrationWrites = [];
   page.on("request", (req) => {
+    if (new URL(req.url()).pathname.includes("/sessions"))
+      legacy.push(req.url());
+    if (req.url() === origin + "/api/videos") opened.push(req.url());
     if (req.method() === "PUT" && req.url().includes("/calibration"))
       calibrationWrites.push(req.url());
     if (req.url().startsWith(origin + "/api/videos/")) opened.push(req.url());
   });
+  async function measure(id) {
+    const response = await page.request.post(
+      origin + "/api/videos/" + id + "/track",
+      {
+        data: {
+          frame: 0,
+          end_frame: 45,
+          bidirectional: false,
+          device: "cpu",
+          cars: [{ id: 7, name: "Amber", bbox: [101, 36, 14, 14] }],
+        },
+      },
+    );
+    assert.ok(response.ok(), await response.text());
+    const job = await response.json();
+    for (let n = 0; n < 300; n++) {
+      const next = await read("jobs/" + job.id);
+      if (next.status === "done") return;
+      assert.ok(
+        ["running", "queued"].includes(next.status),
+        JSON.stringify(next),
+      );
+      await page.waitForTimeout(100);
+    }
+    assert.fail("Tracking did not finish");
+  }
   async function expectHome() {
     await button("New session").waitFor();
     assert.equal(await page.locator("iframe").count(), 0);
@@ -58,27 +89,32 @@ try {
       await field("Last frame").fill("200");
     }
     await button("Add source").click();
-    await button(clipped ? "Open run" : "Open report", run(name)).waitFor();
+    await button("Open run", run(name)).waitFor();
   }
 
   await page.goto(origin);
   await expectHome();
   assert.deepEqual(opened, []);
   await heading("Start your first session").waitFor();
-  await button("Saved reports").click();
-  await page.getByText("No reports saved yet.").waitFor();
-  await button("Close", page.locator(".shelf")).click();
+  assert.equal(await button("Saved reports").count(), 0);
+  assert.equal(await button("Recordings").count(), 0);
   await createSession("Practice");
   const [empty] = await read("activities");
   assert.equal(empty.event_id, null);
   assert.deepEqual(empty.runs, []);
 
+  await linkRecording("Warmup");
+  const warmup = (await read("activities"))[0].runs[0].sources[0];
+  assert.equal(warmup.tracked, false);
+  await measure(warmup.id);
+  await page.reload();
+  await button("Open report", run("Warmup")).waitFor();
   await button("Track library").click();
   await field("Track name").fill("A Track");
   await button("Create track").click();
   await field("Layout name").fill("Oval");
   await button("Add layout").click();
-  await select("Reference video").selectOption({ label: "Oval.avi" });
+  await select("Reference run").selectOption({ value: warmup.id });
   await button("Publish revision").click();
   await home.getByRole("img", { name: "Track limits" }).waitFor();
 
@@ -97,7 +133,6 @@ try {
   await button("Save changes").click();
   await home.getByText("Thursday Club", { exact: true }).waitFor();
 
-  await linkRecording("Warmup");
   await linkRecording("Test tires", true);
   const assets = run("Test tires").locator("details");
   assert.ok(!(await assets.locator(".actSource").isVisible()));
@@ -123,7 +158,7 @@ try {
   assert.deepEqual([clip.start_frame, clip.end_frame], [100, 200]);
 
   await button("Track library").click();
-  await select("Reference video").selectOption({ value: full.id });
+  await select("Reference run").selectOption({ value: full.id });
   await button("Publish revision").click();
   await home.getByText("v2", { exact: true }).waitFor();
   const [venue] = await read("track-library");
@@ -138,7 +173,7 @@ try {
     ),
     button("Open report", run("Warmup")).click(),
   ]);
-  assert.equal((await result.json()).cars[0].laps.length, 2);
+  assert.equal((await result.json()).cars[0].samples.length, 46);
   await home.waitFor({ state: "hidden" });
   assert.equal(
     await frame.locator("#ctx > select option:checked").innerText(),
@@ -149,12 +184,7 @@ try {
     "Thursday Practice / Warmup",
     "Thursday Practice / Test tires",
   ]);
-  await button("Save report", frame).click();
-  assert.equal(
-    await page.locator("#sessionName").inputValue(),
-    "Thursday Practice / Warmup",
-  );
-  await button("Close", page.locator(".shelf")).click();
+  assert.equal(await button("Save report", frame).count(), 0);
   await switcher.selectOption("1");
   await button("Back to runs", page).click();
   await heading("Thursday Practice").waitFor();
@@ -207,9 +237,14 @@ try {
     await select("Recording").selectOption({ label: "Oval.avi" });
     if (last) await field("Last frame").fill(last);
     await button("Add source").click();
-    await button("Open report", run("Run 1")).waitFor();
+    await run("Run 1").waitFor();
   }
   await run("Run 1").locator(".actSource").nth(1).waitFor();
+  const race = (await read("activities")).find((s) => s.name === "Race");
+  assert.ok(race.runs[0].sources.every((s) => !s.tracked));
+  await measure(race.runs[0].sources[0].id);
+  await page.reload();
+  await home.locator(".actPick").filter({ hasText: "Race" }).click();
   await button("Open report", run("Run 1")).click();
   await switcher.waitFor();
   assert.deepEqual(await switcher.locator("option").allTextContents(), [
@@ -219,7 +254,7 @@ try {
   await button("Sessions", frame).click();
   await heading("Race").waitFor();
 
-  // The original import path should still work after leaving a linked Run.
+  // A drop inside the source form stays in the selected Run.
   await home
     .locator(".actPick")
     .filter({ hasText: "Thursday Practice" })
@@ -229,26 +264,63 @@ try {
   await button("Back to runs", page).click();
   await heading("Thursday Practice").waitFor();
   assert.deepEqual(calibrationWrites, []);
-  await button("Recordings").click();
-  const [chooser] = await Promise.all([
-    page.waitForEvent("filechooser"),
-    button("Import video").click(),
-  ]);
-  await chooser.setFiles(
-    join(process.env.RC_STUDIO_DATA, "users", "local", "videos", "Oval.avi"),
+  const path = join(
+    process.env.RC_STUDIO_DATA,
+    "users",
+    "local",
+    "videos",
+    "Oval.avi",
   );
-  await button("Back to sessions", page).waitFor();
-  assert.equal((await read("videos")).length, 2);
+  async function drop(target) {
+    const dataTransfer = await page.evaluateHandle(
+      (base64) => {
+        const transfer = new DataTransfer();
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        transfer.items.add(
+          new File([bytes], "Oval.avi", { type: "video/avi" }),
+        );
+        return transfer;
+      },
+      (await readFile(path)).toString("base64"),
+    );
+    await target.dispatchEvent("dragover", { dataTransfer });
+    await target.dispatchEvent("drop", { dataTransfer });
+    await dataTransfer.dispose();
+  }
+  await button("Link video", run("Test tires")).click();
+  await drop(home.locator(".actDrop"));
+  await button("Add source").click();
+  await run("Test tires").locator(".actSource").nth(1).waitFor();
   const saved = await read("activities");
   assert.equal(saved.length, 2);
-  assert.deepEqual(
-    saved.find((item) => item.id === activity.id),
-    activity,
+  const changed = saved.find((s) => s.id === activity.id);
+  assert.deepEqual(changed.runs[0], activity.runs[0]);
+  assert.deepEqual(changed.runs[1].sources[0], clip);
+  assert.notEqual(changed.runs[1].sources[1].asset_id, clip.asset_id);
+  assert.equal(changed.runs[1].sources[1].tracked, false);
+
+  await drop(home);
+  await button("Back to runs", page).waitFor();
+  assert.equal(
+    await page.locator(".editorName").innerText(),
+    "Session 3 / Run 1",
   );
-  assert.deepEqual(await read("sessions"), []);
+  await button("Back to runs", page).click();
+  await heading("Session 3").waitFor();
+  const [created, ...prior] = await read("activities");
+  assert.deepEqual(prior, saved);
+  assert.equal(created.runs.length, 1);
+  assert.equal(created.runs[0].sources.length, 1);
+  const [source] = created.runs[0].sources;
+  assert.notEqual(source.id, source.asset_id);
+  assert.ok(opened.includes(origin + "/api/videos/" + source.id));
+  assert.ok(!opened.includes(origin + "/api/videos/" + source.asset_id));
+  await page.reload();
+  await heading("Session 3").waitFor();
+  assert.deepEqual(legacy, []);
   assert.deepEqual(errors, []);
   console.log(
-    "Activity checks passed for two Sessions, separate Run views and a pinned map.",
+    "Activity checks passed for Run imports, separate measurements and a pinned map.",
   );
 } finally {
   await browser.close();

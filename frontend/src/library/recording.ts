@@ -4,7 +4,7 @@ import type { restoreDraft } from "./drafts";
 export type AnalysisChoice = Pick<Video, "id" | "name">;
 
 export type EditorState = {
-  runs?: AnalysisChoice[];
+  runs: AnalysisChoice[];
   fresh?: boolean;
   video: Video;
   result: Result | null;

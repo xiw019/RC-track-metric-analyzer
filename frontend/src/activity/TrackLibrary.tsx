@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Map as MapIcon, Plus } from "lucide-react";
-import { recordingName, type Track } from "./model";
+import type { Track } from "./model";
 
 type Props = {
   tracks: Track[];
@@ -91,8 +91,8 @@ export default function TrackLibrary({ tracks, library, publish }: Props) {
       <div className="actMain">
         <h2 translate="no">{track?.name}</h2>
         <p>
-          Choose a video with a calibrated track and saved limits to publish a
-          map. Older versions stay available.
+          Publish a map from a Run with a calibrated track and saved limits.
+          Earlier revisions stay available.
         </p>
         {track && (
           <>
@@ -144,12 +144,12 @@ export default function TrackLibrary({ tracks, library, publish }: Props) {
                     }}
                   >
                     <label>
-                      Reference video
+                      Reference run
                       <select required name="video" defaultValue="">
-                        <option value="">Choose video</option>
+                        <option value="">Choose a run</option>
                         {library.map((v) => (
                           <option translate="no" value={v.id} key={v.id}>
-                            {recordingName(v.name)}
+                            {v.name}
                           </option>
                         ))}
                       </select>
@@ -157,7 +157,7 @@ export default function TrackLibrary({ tracks, library, publish }: Props) {
                     <button>Publish revision</button>
                   </form>
                 ) : (
-                  <p>Import a video to publish a map.</p>
+                  <p>Link a video to a Run before publishing a map.</p>
                 )}
               </section>
             ))}

@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   clipRange,
   initialActivity,
+  nextSessionName,
   localDate,
   mapSources,
   rangeInput,
@@ -119,4 +120,9 @@ test("run choices keep link identity, filter missing assets and distinguish repe
       ["three", "Practice / Run 3 / 2 · A.mov"],
     ],
   );
+});
+
+test("direct imports pick a free Session name without relabeling older visits", () => {
+  assert.equal(nextSessionName([]), "Session 1");
+  assert.equal(nextSessionName([{name: " session 2 "}]), "Session 3");
 });

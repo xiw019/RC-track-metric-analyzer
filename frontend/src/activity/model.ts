@@ -43,6 +43,13 @@ export function localDate(now = new Date()) {
   return local.toISOString().slice(0, 10);
 }
 
+export function nextSessionName(items: Pick<Activity, "name">[]) {
+  const used = new Set(items.map((item) => item.name.trim().toLowerCase()));
+  let number = items.length + 1;
+  while (used.has("session " + number)) number++;
+  return "Session " + number;
+}
+
 export function initialActivity(items: Activity[], recording?: string) {
   return (
     items.find((item) =>

@@ -1,4 +1,4 @@
-let d, libraryRows, choose, exit, settings, unit, archived, home;
+let d, runSources, choose, exit, settings, unit, home;
 function setUnits(index) {
   unit = index ? "mph" : "km/h";
   settings.setUnit(unit);
@@ -23,14 +23,14 @@ function esc(value) {
   return span.innerHTML;
 }
 function openRow(i) {
-  const item = libraryRows[i];
+  const item = runSources[i];
   if (item.id === d.key) go(1);
   else {
     halt();
     // Keep the displayed selection consistent if loading fails or is cancelled.
     const select = document.querySelector("#ctx > select");
     if (select)
-      select.value = String(libraryRows.findIndex((r) => r.id === d.key));
+      select.value = String(runSources.findIndex((r) => r.id === d.key));
     choose(item.id);
   }
 }
@@ -102,11 +102,8 @@ function unavailable(p) {
 function go(p) {
   if (unavailable(p)) return;
   if (p === 0) {
-    if (archived) leave("review");
-    else {
-      halt();
-      home();
-    }
+    halt();
+    home();
     return;
   }
   if (p === 5 || p === 6) {
@@ -239,9 +236,7 @@ window.mountDesk = ({
   choose: open,
   exit: close,
   display,
-  onReports: show,
   onActivities,
-  archived: saved = false,
 }) => {
   // Inline controls call a single public interface. Keep playback state private.
   window.desk = {
@@ -258,10 +253,6 @@ window.mountDesk = ({
     setUnits,
     play,
     seek,
-    reports() {
-      halt();
-      show();
-    },
     changeRate(next) {
       halt();
       rate = next;
@@ -271,7 +262,6 @@ window.mountDesk = ({
       paint();
     },
   };
-  archived = saved;
   settings = display;
   unit = display.unit;
   d = {
@@ -279,7 +269,7 @@ window.mountDesk = ({
     title: esc(data.title),
     cars: data.cars.map((c) => ({ ...c, name: esc(c.name), rawName: c.name })),
   };
-  libraryRows = library;
+  runSources = library;
   choose = open;
   exit = close;
   home = onActivities;
@@ -345,27 +335,21 @@ function chooseLap(i, j, where = page) {
   go(where);
 }
 function context(s, tools = "") {
-  const selector = archived
-    ? '<strong translate="no" style="max-width:22vw;text-overflow:ellipsis;overflow:hidden">' +
-      d.title +
-      "</strong>" +
-      small("Read only")
-    : '<select aria-label="' +
-      (d.linked ? "Run" : "Recording") +
-      '" style="max-width:24vw" onchange="desk.openRow(+this.value)">' +
-      libraryRows
-        .map(
-          (v, i) =>
-            '<option translate="no" value="' +
-            i +
-            '" ' +
-            (v.id === d.key ? "selected" : "") +
-            ">" +
-            esc(d.linked ? v.name : v.name.replace(/^[a-f0-9]{8}_/i, "")) +
-            "</option>",
-        )
-        .join("") +
-      "</select>";
+  const selector =
+    '<select aria-label="Run" style="max-width:24vw" onchange="desk.openRow(+this.value)">' +
+    runSources
+      .map(
+        (v, i) =>
+          '<option translate="no" value="' +
+          i +
+          '" ' +
+          (v.id === d.key ? "selected" : "") +
+          ">" +
+          esc(v.name) +
+          "</option>",
+      )
+      .join("") +
+    "</select>";
   $("ctx").innerHTML =
     selector +
     '<div class="vline"></div>' +

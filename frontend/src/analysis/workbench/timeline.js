@@ -11,21 +11,14 @@ function timelinePage() {
         : lapsTotal < 2
           ? "Two complete laps are needed for comparison."
           : "Some laps have incomplete distance data. All recorded times are shown.";
-  const action = archived
-    ? ""
-    : !d.hasCalibration
-      ? btn("Track setup", "go(5)", "action")
-      : !tracked
-        ? btn("Choose cars", "go(6)", "action")
-        : !d.hasFinish
-          ? btn("Place the line", "leave(&quot;finish&quot;)", "action")
-          : btn("Review tracking", "go(6)");
-  context(
-    d.linked ? "Run report" : "Recording timeline",
-    (tracked && !archived ? btn("Save report", "reports()") : "") +
-      (tracked ? carSelect() : "") +
-      action,
-  );
+  const action = !d.hasCalibration
+    ? btn("Track setup", "go(5)", "action")
+    : !tracked
+      ? btn("Choose cars", "go(6)", "action")
+      : !d.hasFinish
+        ? btn("Place the line", "leave(&quot;finish&quot;)", "action")
+        : btn("Review tracking", "go(6)");
+  context("Run report", (tracked ? carSelect() : "") + action);
   const cameraView = block(
     head("Camera", num(d.duration, 1) + " s　 /　 " + num(d.fps, 1) + " fps") +
       canvas("cam"),
@@ -87,13 +80,13 @@ function timelinePage() {
       )
     : add("No complete laps");
   const side = block(
-    head(d.linked ? "Run report" : "Analysis report") +
+    head("Run report") +
       summary +
       head("Lap times", lapsTotal ? "Select a lap to jump" : "") +
       '<div class="block">' +
       times +
       "</div>" +
-      (!tracked && !archived
+      (!tracked
         ? add(
             btn("Choose cars", "go(6)") + " " + btn("Track setup", "go(5)"),
             "detail",

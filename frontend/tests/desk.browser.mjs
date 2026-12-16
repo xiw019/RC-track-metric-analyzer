@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Run against an isolated library whose first recording has two comparable laps.
+// Run against an isolated library whose first Run has two comparable laps.
 // The caller owns the Playwright browser, login, artifacts and test data.
 export async function checkDesk(page, capture = async () => {}) {
   const frame = page.frameLocator("iframe").first();
@@ -87,8 +87,7 @@ export async function checkDesk(page, capture = async () => {}) {
     await capture("zh");
     await get("[data-language]").click();
     await get("#slider").press("Escape");
-    await page.locator(".actMedia").click();
-    await page.locator(".recording-row button").first().click();
+    await page.locator(".actRun .actOpen").first().click();
     await get("#lap00").waitFor();
     assert.deepEqual(requests, []);
   } finally {

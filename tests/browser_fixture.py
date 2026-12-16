@@ -1,5 +1,6 @@
 """Run the built Studio against an isolated recording with two measured laps."""
 
+from datetime import date
 import math
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import cv2
 import numpy as np
 import uvicorn
 
+from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.api import create_api
 from src.web.services.recording_store import RecordingStore
 
@@ -45,18 +47,31 @@ def seed(root: Path):
     car = dict(id=7, name='Amber', bbox=samples[0]['bbox'], samples=samples)
     store.atomic_json(store.artifact('local', video_id, 'tracks.json'),
                       dict(video=video, start_frame=0, end_frame=frames - 1, cars=[car]))
-    # This fixture represents completed setup. Legacy calibration triggers a write on open.
+    # The activity exercise also uses this standalone result to check isolation.
     store.atomic_json(store.artifact('local', video_id, 'calibration.json'),
                       dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
                            height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
+
+    return video_id, car, video
+
+
+def measured_run(root, asset, car, video):
+    store = RecordingStore(root)
+    workspace = ActivityWorkspace(store, 'local')
+    linked, _ = workspace.import_session('Oval practice', date(2026, 12, 17), asset)
+    view = linked.runs[0].sources[0].id
+    store.atomic_json(store.artifact('local', view, 'tracks.json'),
+                      dict(video=dict(video, id=view), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
 
 
 def main(runner='frontend/tests/runDesk.mjs', setup=None, verify=None):
     with tempfile.TemporaryDirectory() as directory, socket.socket() as listener:
         os.environ['RC_STUDIO_DATA'] = directory
-        seed(Path(directory))
+        fixture = seed(Path(directory))
         if setup:
             setup(Path(directory))
+        else:
+            measured_run(Path(directory), *fixture)
         listener.bind(('127.0.0.1', 0))
         url = f'http://127.0.0.1:{listener.getsockname()[1]}'
         app = create_api(desktop=True)
