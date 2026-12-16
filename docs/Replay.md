@@ -10,7 +10,7 @@ The example uses [M.A.R.A Auto’s 2023 Kyosho Mini Z Cup recording in Hong Kong
 
 ![Report shows four timed laps. Red lap 2 is quickest, while Green has the strongest first sector.](showcase/SessionReport.png)
 
-1. Open **Run overview** in the development build. Earlier versions call it **Report**. In **Classification**, Red leads with **10.123 s**. Green’s best is **10.198 s**.
+1. Open **Run overview** in Windows 0.4.11. Earlier versions call it **Report**. In **Classification**, Red leads with **10.123 s**. Green’s best is **10.198 s**.
 2. In **Lap times**, select Green’s first lap to open **Lap Analysis**. Play it slowly and check that the green marker stays on the right car.
 3. Check **Red L2** in the lap list alongside **Green L1**. Set **Reference** to **Red L2**. You can also compare two laps by the same driver.
 

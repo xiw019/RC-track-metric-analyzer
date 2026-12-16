@@ -14,7 +14,7 @@ A fixed camera and a finish line are enough to time laps. Add a floor scale to c
 | Can I repeat my best lap? | **Run overview → Sector potential** | Check which laps supplied your best sectors. |
 | Did the names swap? | **Run overview → Recorded video** | Watch the paint on both cars before and after contact. |
 
-These paths follow the development build. For the detailed **Laps**, **Compare**, **Braking** and **Consistency** tabs, open **All tools → Session details**.
+These paths follow Windows 0.4.11. For the detailed **Laps**, **Compare**, **Braking** and **Consistency** tabs, open **All tools → Session details**.
 
 ### Read the gap
 

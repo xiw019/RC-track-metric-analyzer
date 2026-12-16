@@ -1,12 +1,12 @@
 # RC Track Studio engineering handoff
 
-**Source 0.4.10** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
+**Source 0.4.11** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
 
-**Platform builds** · [Windows 0.4.10](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.10) and [macOS 0.4.9 build 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9-macos.1). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+**Platform builds** · [Windows 0.4.11](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.11) and [macOS 0.4.9 build 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9-macos.1). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
 
 **Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
-**Run replay on the development branch.** Open Run overview for source playback. Lap Analysis combines lap selection, two video views, sectors, maps and telemetry. Only the focus and reference use video decoders. Additional laps overlay measured traces from the same source. Read [verification and rollback](frontend/README.md#run-replay-verification) before editing the workbench. The desktop installers listed above still use the earlier navigation.
+**Run replay in Windows 0.4.11.** Open Run overview for source playback. Lap Analysis combines lap selection, two video views, sectors, maps and telemetry. Only the focus and reference use video decoders. Additional laps overlay measured traces from the same source. Read [verification and rollback](frontend/README.md#run-replay-verification) before editing the workbench. The macOS installer still uses the earlier navigation.
 
 **Local verification.** Start with `python dev.py changed` for current edits. After committing, include the branch with `python dev.py changed --base origin/main`. The [four levels](docs/Development.md#choose-a-check) keep routine work focused. Preserve all [release checks](RELEASING.md#release-verification).
 
@@ -174,7 +174,7 @@ Start with Python 3.11 and Node.js 22.18 or later. Use the isolated preview desc
 Apply the detailed comparisons below to affected workflows and every release. Capture a baseline on the same machine with the same inputs. Record the commit, device, frame range, car selections and options. Keep the raw result, export digests and screenshots local.
 
 1. Compare full results and the OpenAPI document against the baseline. Hash CSV and JSON responses for the same saved recordings. On fresh imports, allow only the generated fields `video.id`, `bird.planeKey` and `bird.image` to differ when present. Investigate any other change before accepting it.
-2. In Chrome, cover Report, Track Metric, Lap Analysis, Telemetry and Sessions at 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Check Escape, playback, units, language persistence and reopening a measured Run. Keep the zero write assertion for [completed setup](tests/browser_fixture.py). Check older recordings separately on copies. A stored outline already satisfies the automatic limits check. Reopening it should issue no calibration write even when the original file omits the check flag.
+2. In Chrome, cover Run overview, Lap Analysis, video playback, telemetry and Sessions at 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Check Escape, playback, units, language persistence and reopening a measured Run. Keep the zero write assertion for [completed setup](tests/browser_fixture.py). Check older recordings separately on copies. A stored outline already satisfies the automatic limits check. Reopening it should issue no calibration write even when the original file omits the check flag.
 3. For releases and changes to native packaging, extract a private build, test a cold launch and reopen the library. Record which of CPU, CUDA, macOS and the native Windows host actually ran. Keep release publication and desktop installation separate from ordinary code validation.
 
 ### Historical comparison points
