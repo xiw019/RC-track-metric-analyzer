@@ -30,9 +30,14 @@ export function generateCircuit(
       view.width * scale,
       view.height * scale,
     );
+    // Track limits in tile units close a layout that has no outer rail.
+    const left = Math.round((grid.origin[0] - view.gridOrigin[0]) / grid.pitch),
+      top = Math.round((grid.origin[1] - view.gridOrigin[1]) / grid.pitch);
+    const limits = outer!.map(([x, y]): Point => [x * 2 - left, y * 2 - top]);
     return reconstruct(
       grid,
       ctx.getImageData(0, 0, buffer.width, buffer.height),
+      limits,
     );
   } catch {
     // An unavailable or protected image still permits a trace only replay.

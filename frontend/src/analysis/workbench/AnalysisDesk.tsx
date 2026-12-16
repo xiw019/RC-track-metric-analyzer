@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
 import { speedTicks, speedStops, trends } from "../../replay/speedColors";
+import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
 import { attachLanguage, toggleLanguage, tr } from "../../locale/Language";
 import { useRef, useEffect, useState } from "react";
 import type { Library } from "../../types";
@@ -109,6 +110,8 @@ export default function AnalysisDesk(props: Props) {
               speedTicks,
               speedStops,
               trends,
+              generateCircuit,
+              drawCircuit,
               setUnit: (next: typeof unit) =>
                 changeDisplay({ mode, unit: next }),
             },

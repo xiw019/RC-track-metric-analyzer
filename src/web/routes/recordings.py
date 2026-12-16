@@ -121,8 +121,10 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
 
     def reset_mask(username, video_id):
         cal = store.calibration(username, video_id)
-        if cal and cal.drive_mask:
+        if cal and (cal.drive_mask or cal.limits_checked):
+            # A new lens changes the floor projection. Detect the limits again.
             cal.drive_mask = None
+            cal.limits_checked = False
             store.atomic_json(store.artifact(username, video_id, 'calibration.json'), cal.model_dump())
 
     @app.post('/api/videos/{video_id}/lens')

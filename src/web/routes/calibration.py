@@ -176,8 +176,19 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
         except ValueError as exc:
             raise HTTPException(422, str(exc))
         folder = store.artifact(username, video_id, 'calibration.json').parent
+        projection = ('points', 'width', 'height', 'reference', 'tile_points', 'use_grid')
+
+        def settled(old):
+            """Limits already detected, drawn or cleared for this projection."""
+            return bool(old and (old.limits_checked or old.drive_mask)
+                        and all(getattr(old, k) == getattr(body, k) for k in projection))
+
+        if not auto_limits:
+            # The track limits editor: an explicit outline, or an explicit clear.
+            body.limits_checked = True
         suggestion = None
-        if auto_limits and not body.drive_mask:
+        detect = auto_limits and not body.drive_mask and not settled(store.calibration(username, video_id))
+        if detect:
             try:
                 plane = FloorProjection(store.video(username, video_id), folder, body, matrix_for(body))
                 suggestion = suggest_limits(plane)
@@ -185,14 +196,16 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
                 pass  # Optional limits must never prevent a valid calibration.
         with store.lock:
             old = store.calibration(username, video_id)
-            if not old and auto_limits and not body.drive_mask:
-                body.drive_mask = suggestion
-            elif old and auto_limits and not body.drive_mask:
-                body.drive_mask = old.drive_mask
+            if auto_limits and not body.drive_mask:
+                if settled(old):
+                    body.drive_mask, body.limits_checked = old.drive_mask, True
+                elif detect:
+                    # Detected once, also for calibrations saved before detection existed.
+                    body.drive_mask, body.limits_checked = suggestion, True
             if old and old.drive_mask and body.drive_mask == old.drive_mask:
-                projection = ('points', 'width', 'height', 'reference', 'tile_points', 'use_grid')
                 if any(getattr(old, k) != getattr(body, k) for k in projection):
-                    body.drive_mask = None
+                    # Limits drawn on another projection no longer fit. Detect again.
+                    body.drive_mask, body.limits_checked = None, False
             store.atomic_json(store.artifact(username, video_id, 'calibration.json'), body.model_dump())
         return body
 

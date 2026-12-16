@@ -74,7 +74,11 @@ function railEvidence(
   return total / 16;
 }
 
-export function reconstruct(grid: Grid, image: ImageData): Circuit | undefined {
+export function reconstruct(
+  grid: Grid,
+  image: ImageData,
+  limits?: Point[],
+): Circuit | undefined {
   const { cols, rows } = grid;
   const key = (x: number, y: number, vertical: boolean) =>
     2 * (y * (cols + 1) + x) + Number(vertical);
@@ -165,7 +169,8 @@ export function reconstruct(grid: Grid, image: ImageData): Circuit | undefined {
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < cols; x++)
       if (!outside.has(tile(x, y))) tiles.push([x, y]);
-  if (tiles.length < cols * rows * 0.55) return;
+  if (tiles.length < cols * rows * 0.55)
+    return limits && openCircuit(grid, image, limits, [...edges.values()]);
   const rails = [...edges.values()].filter(
     ({ x, y, vertical }) =>
       !outside.has(tile(x, y)) ||
@@ -175,4 +180,115 @@ export function reconstruct(grid: Grid, image: ImageData): Circuit | undefined {
   if (rails.length < 2 * (cols + rows) + 4 || rails.length > tiles.length * 1.6)
     return;
   return { ...grid, tiles, rails };
+}
+
+// Some layouts have no outer rail: the mat simply ends at the floor. The
+// detected track limits then close the circuit. Keep neutral mat tiles inside
+// them, which excludes bright floor, coloured surroundings and dark cables.
+function openCircuit(
+  grid: Grid,
+  image: ImageData,
+  limits: Point[],
+  edges: Rail[],
+): Circuit | undefined {
+  const { cols, rows } = grid;
+  const id = (x: number, y: number) => y * cols + x;
+  const mat = new Set<number>();
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++)
+      if (within(limits, x + 0.5, y + 0.5) && matTile(image, x, y))
+        mat.add(id(x, y));
+  // The largest connected area is the mat. Separate pieces are floor.
+  let largest: number[] = [];
+  const seen = new Set<number>();
+  for (const start of mat) {
+    if (seen.has(start)) continue;
+    const part: number[] = [],
+      stack = [start];
+    seen.add(start);
+    while (stack.length) {
+      const t = stack.pop()!;
+      part.push(t);
+      const x = t % cols,
+        y = (t - x) / cols;
+      for (const [u, v] of [
+        [x - 1, y],
+        [x + 1, y],
+        [x, y - 1],
+        [x, y + 1],
+      ]) {
+        const k = id(u, v);
+        if (u >= 0 && v >= 0 && u < cols && v < rows && mat.has(k) && !seen.has(k)) {
+          seen.add(k);
+          stack.push(k);
+        }
+      }
+    }
+    if (part.length > largest.length) largest = part;
+  }
+  // Fill enclosed holes, such as tiles under a cable or a parked car.
+  const keep = new Set(largest),
+    outside = new Set<number>(),
+    stack: Point[] = [[-1, -1]];
+  const cell = (x: number, y: number) => (y + 1) * (cols + 2) + x + 1;
+  while (stack.length) {
+    const [x, y] = stack.pop()!;
+    if (x < -1 || y < -1 || x > cols || y > rows || outside.has(cell(x, y)))
+      continue;
+    if (x >= 0 && y >= 0 && x < cols && y < rows && keep.has(id(x, y)))
+      continue;
+    outside.add(cell(x, y));
+    stack.push([x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]);
+  }
+  const tiles: Point[] = [];
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++)
+      if (!outside.has(cell(x, y))) tiles.push([x, y]);
+  const track = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < cols && y < rows && !outside.has(cell(x, y));
+  const rails = edges.filter(
+    ({ x, y, vertical }) =>
+      track(x, y) || track(vertical ? x - 1 : x, vertical ? y : y - 1),
+  );
+  // Require a substantial mat with rails inside it, not a bare floor.
+  if (
+    tiles.length < cols * rows * 0.3 ||
+    rails.length < cols + rows ||
+    rails.length > tiles.length * 1.6
+  )
+    return;
+  return { ...grid, tiles, rails };
+}
+
+// RCP tiles are grey, light or dark. White floor, coloured surroundings and
+// black cables or shadows are not.
+function matTile(image: ImageData, x: number, y: number) {
+  const { data, width } = image;
+  const levels: number[] = [];
+  let count = 0;
+  for (let v = 8; v < resolution - 8; v += 2)
+    for (let u = 8; u < resolution - 8; u += 2) {
+      const i =
+        4 * (((y + 1) * resolution + v) * width + (x + 1) * resolution + u);
+      const r = data[i],
+        g = data[i + 1],
+        b = data[i + 2];
+      count++;
+      if (Math.max(r, g, b) - Math.min(r, g, b) < 36) levels.push(g);
+    }
+  if (levels.length <= count * 0.6) return false;
+  levels.sort((a, b) => a - b);
+  const level = levels[levels.length >> 1];
+  return level >= 45 && level <= 205;
+}
+
+function within(polygon: Point[], px: number, py: number) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, yi] = polygon[i],
+      [xj, yj] = polygon[j];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi)
+      inside = !inside;
+  }
+  return inside;
 }

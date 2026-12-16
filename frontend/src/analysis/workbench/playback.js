@@ -29,11 +29,14 @@ function paint() {
     if (
       !$("map").points ||
       $("map").lastWidth !== $("map").clientWidth ||
-      $("map").lastHeight !== $("map").clientHeight
+      $("map").lastHeight !== $("map").clientHeight ||
+      $("map").lastCircuit !== circuit()
     ) {
       course("map", "accel");
       $("map").lastWidth = $("map").clientWidth;
       $("map").lastHeight = $("map").clientHeight;
+      // The circuit appears once the overhead image has loaded.
+      $("map").lastCircuit = circuit();
     }
     put("speed", num(speed(curr(a)?.[4]), 1));
     let j = at(a, frame);

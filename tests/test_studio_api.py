@@ -1,6 +1,7 @@
 import asyncio
 import csv
 import io
+import json
 import os
 import subprocess
 import tempfile
@@ -326,6 +327,43 @@ class StudioTests(unittest.TestCase):
             removed = self.client.put(url+'/calibration', json=dict(cal, drive_mask=None)).json()
             self.assertIsNone(removed['drive_mask'])
             self.assertIsNone(self.client.put(auto, json=cal).json()['drive_mask'])
+
+    def test_detect_limits_once_for_calibrations_saved_before_detection(self):
+        from src.core.drivable import DriveMask
+        url = f'/api/videos/{self.id}'
+        cal = dict(points=[[20,20],[100,20],[100,70],[20,70]], width=.8, height=.5)
+        auto = url + '/calibration?auto_limits=true'
+        found = DriveMask(outer=[[-.15,-.15],[1.3,-.15],[1.3,.75],[-.15,.75]])
+        self.client.put(url+'/calibration', json=cal).raise_for_status()
+        # A calibration file from 0.4.4 has neither limits nor the checked flag.
+        path = next((self.root/'users'/'alice').rglob('calibration.json'))
+        legacy = json.loads(path.read_text())
+        legacy.pop('limits_checked')
+        path.write_text(json.dumps(legacy))
+        self.assertFalse(self.client.get(url).json()['calibration']['limits_checked'])
+        with patch('src.web.routes.calibration.detect_limits', return_value=found) as detect:
+            saved = self.client.put(auto, json=cal).json()
+            self.assertEqual(saved['drive_mask'], found.model_dump(mode='json'))
+            self.assertTrue(saved['limits_checked'])
+            # The driver clears the limits. Later saves never detect them again.
+            cleared = self.client.put(url+'/calibration', json=dict(saved, drive_mask=None)).json()
+            self.assertIsNone(cleared['drive_mask'])
+            self.assertIsNone(self.client.put(auto, json=cleared).json()['drive_mask'])
+            self.assertEqual(detect.call_count, 1)
+            # A new projection invalidates the decision and detects again.
+            moved = self.client.put(auto, json=dict(cleared, width=1)).json()
+            self.assertEqual(moved['drive_mask'], found.model_dump(mode='json'))
+            self.assertEqual(detect.call_count, 2)
+        with patch('src.web.routes.calibration.detect_limits', return_value=None) as detect:
+            # Nothing found is also a decision. Opening the recording again does not retry.
+            missing = self.client.put(url+'/calibration', json=dict(moved, drive_mask=None, width=.8)).json()
+            missing['limits_checked'] = False
+            path.write_text(json.dumps(missing))
+            first = self.client.put(auto, json=missing).json()
+            self.assertIsNone(first['drive_mask'])
+            self.assertTrue(first['limits_checked'])
+            self.client.put(auto, json=first).raise_for_status()
+            self.assertEqual(detect.call_count, 1)
 
     def test_boundary_failure_does_not_block_mapping(self):
         url = f'/api/videos/{self.id}'

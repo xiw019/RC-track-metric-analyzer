@@ -99,22 +99,57 @@ function lapline(ctx, i, j, xy, color, w) {
   let l = laps(i)[j];
   trail(ctx, i, fl(l.start), fl(l.end), xy, color, w);
 }
+// The reconstructed circuit for the loaded overhead image, if the tile fit
+// and track limits allow one. It is computed once per image.
+let circuitImage, circuitShape;
+function circuit() {
+  if (
+    !d.bird ||
+    !settings?.generateCircuit ||
+    !image.naturalWidth ||
+    image.getAttribute("src") !== d.bird.image
+  )
+    return;
+  if (circuitImage !== d.bird.image) {
+    circuitImage = d.bird.image;
+    circuitShape = settings.generateCircuit(d.bird, d.limits, image);
+  }
+  return circuitShape;
+}
 function course(id, mode = "compare", run = d) {
   const el = $(id),
     [ctx, w, h] = setup(el),
+    track = circuit(),
     xs = run.path.map((p) => p[0]),
-    ys = run.path.map((p) => p[1]),
-    x = Math.min(...xs),
+    ys = run.path.map((p) => p[1]);
+  if (track) {
+    // Circuit pixels to metres from the grid origin, as used by the path.
+    const left = (track.origin[0] - d.origin[0]) / d.ppm,
+      top = (track.origin[1] - d.origin[1]) / d.ppm,
+      size = track.pitch / d.ppm;
+    xs.push(left, left + track.cols * size);
+    ys.push(top, top + track.rows * size);
+  }
+  const x = Math.min(...xs),
     y = Math.min(...ys),
     vw = Math.max(...xs) - x,
     vh = Math.max(...ys) - y;
-  const trans = fit(w, h, vw, vh, Math.min(w, h) * 0.105),
+  const trans = fit(w, h, vw, vh, Math.min(w, h) * (track ? 0.05 : 0.105)),
     xy = ([u, v]) => trans.xy([u - x, v - y]),
     points = run.path.map(xy);
   el.points = points;
   let lw = clamp(trans.s * 0.58, 16, 62);
-  line(ctx, points, "#545454", lw + 2);
-  line(ctx, points, "#282828", lw);
+  if (track) {
+    ctx.save();
+    ctx.translate(trans.l, trans.t);
+    ctx.scale(trans.s / d.ppm, trans.s / d.ppm);
+    ctx.translate(-d.origin[0] - x * d.ppm, -d.origin[1] - y * d.ppm);
+    settings.drawCircuit(ctx, track);
+    ctx.restore();
+  } else {
+    line(ctx, points, "#545454", lw + 2);
+    line(ctx, points, "#282828", lw);
+  }
 
   line(ctx, points, "#626262", 1, [5, 6]);
   if (mode === "report")

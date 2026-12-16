@@ -118,6 +118,9 @@ export function recordingSession(v: Video, r: Result | null) {
       (calibration?.finish ?? r?.timing?.finish ?? v.timing?.finish)?.length ===
       2,
     image: bird?.image,
+    // The virtual circuit needs the projection and track limits.
+    bird,
+    limits: calibration?.drive_mask?.outer,
     origin: bird?.gridOrigin,
     ppm: bird?.ppm,
     finish: bird?.finish ?? [],

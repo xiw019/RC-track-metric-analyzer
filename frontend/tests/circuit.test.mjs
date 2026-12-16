@@ -78,3 +78,35 @@ test("Open boundaries, blank images and a perimeter alone retain the plain path"
   blank.data.fill(0);
   assert.equal(reconstruct(grid, blank), undefined);
 });
+
+test("Track limits close a mat that has no outer rail", () => {
+  const width = (grid.cols + 2) * resolution,
+    height = (grid.rows + 2) * resolution;
+  const data = new Uint8ClampedArray(width * height * 4);
+  // Bright floor everywhere, a grey mat inside, rails inside the mat only.
+  for (let p = 0; p < width * height; p++) data.set([240, 236, 228, 255], 4 * p);
+  for (let y = 1; y < grid.rows - 1; y++)
+    for (let x = 1; x < grid.cols - 1; x++)
+      for (let v = 0; v < resolution; v++)
+        for (let u = 0; u < resolution; u++)
+          data.set([90, 92, 96, 255], 4 * (((y + 1) * resolution + v) * width + (x + 1) * resolution + u));
+  function rail(x, y, vertical) {
+    for (let i = 0; i < resolution; i++)
+      data.set([235, 235, 235, 255], 4 * (((y + 1) * resolution + (vertical ? i : 0)) * width + (x + 1) * resolution + (vertical ? 0 : i)));
+  }
+  for (let x = 2; x < 6; x++) rail(x, 2, false), rail(x, 4, false);
+  for (let y = 2; y < 4; y++) rail(2, y, true), rail(6, y, true);
+  const image = { width, height, data };
+  assert.equal(reconstruct(grid, image), undefined);
+  const limits = [[0.5, 0.5], [grid.cols - 0.5, 0.5], [grid.cols - 0.5, grid.rows - 0.5], [0.5, grid.rows - 0.5]];
+  const open = reconstruct(grid, image, limits);
+  assert.equal(open.tiles.length, (grid.cols - 2) * (grid.rows - 2));
+  // The 12 inner rails, plus the mat edge against the floor as the outline.
+  const edge = ({ x, y, vertical }) =>
+    vertical ? x === 1 || x === grid.cols - 1 : y === 1 || y === grid.rows - 1;
+  assert.equal(open.rails.filter((e) => !edge(e)).length, 12);
+  assert.equal(open.rails.filter(edge).length, 2 * (grid.cols - 2 + grid.rows - 2));
+  // Bright floor inside the limits is never track.
+  data.fill(240);
+  assert.equal(reconstruct(grid, image, limits), undefined);
+});

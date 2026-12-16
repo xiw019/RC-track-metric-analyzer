@@ -45,7 +45,8 @@ export function useCalibration(
   );
   const storeCalibration = (candidate: Cal) =>
     api<Cal>(
-      base + "/calibration" + (saved.points.length ? "" : "?auto_limits=true"),
+      // The engine detects limits once and keeps limits that were drawn or cleared.
+      base + "/calibration?auto_limits=true",
       {
         method: "PUT",
         body: JSON.stringify(candidate),

@@ -211,6 +211,28 @@ export default function Workspace({
     cal,
     mode,
   ]);
+  // Recordings calibrated before automatic track limits existed get one
+  // detection when opened. The engine marks the calibration as checked, so
+  // limits drawn or cleared by the driver are never replaced.
+  const backfilled = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!calibrated || updated || saved.limits_checked || job || external)
+      return;
+    if (backfilled.current === v.id) return;
+    const id = (backfilled.current = v.id);
+    storeCalibration(saved)
+      .then(async (value) => {
+        if (current.current !== id) return;
+        commitCalibration(value);
+        if (!value.drive_mask?.outer.length || !result) return;
+        const refreshed = await api<Result>(base + "/results");
+        if (current.current === id) setResult(refreshed);
+      })
+      .catch(() => {});
+  }, [v.id, calibrated, saved.limits_checked, !!job, external]);
+  // The recording on screen, for requests that finish after a switch.
+  const current = useRef(v.id);
+  current.current = v.id;
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
   const [options, setOptions] = useState(enginePreferences);
   const checking = !device && !probeError;
@@ -764,6 +786,9 @@ export default function Workspace({
     return (
       <Suspense fallback={<p>Opening session…</p>}>
         <AnalysisDesk
+          // The desk reads its data once. Limits detected after opening an
+          // older recording remount it, so the virtual circuit can appear.
+          key={sessionData.limits?.length ? "limits" : "plain"}
           data={sessionData}
           library={library}
           showLibrary={surface === "library"}
