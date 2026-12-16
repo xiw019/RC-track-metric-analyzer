@@ -10,6 +10,7 @@ import type { recordingSession } from "./session";
 import theme from "../../theme.css?raw";
 import layout from "./desk.html?raw";
 import styles from "./desk.css?raw";
+import * as selection from "./selection";
 import * as alignment from "./alignment";
 import channels from "./channels.js?raw";
 import controls from "./controls.js?raw";
@@ -90,6 +91,7 @@ export default function AnalysisDesk(props: Props) {
             ...props,
             display: {
               alignment,
+              selection,
               unit,
               toggleLanguage,
               tr,

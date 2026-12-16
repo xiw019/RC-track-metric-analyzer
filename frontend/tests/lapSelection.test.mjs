@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  fastest,
+  promote,
+  toggle,
+} from "../src/analysis/workbench/selection.ts";
+
+const a = { car: 0, lap: 0 },
+  b = { car: 1, lap: 0 },
+  c = { car: 0, lap: 1 };
+test("Focus and reference swaps preserve every overlay and the original list", () => {
+  const laps = [a, b, c];
+  assert.deepEqual(promote(laps, c, 0), [c, b, a]);
+  assert.deepEqual(promote(laps, a, 1), [b, a, c]);
+  assert.deepEqual(promote(laps, c, 1), [a, c, b]);
+  assert.deepEqual(laps, [a, b, c]);
+});
+test("Selection uses both car and lap and can return to one or no laps", () => {
+  const laps = toggle([a], b);
+  assert.deepEqual(toggle(laps, { ...a }), [b]);
+  assert.deepEqual(toggle([b], b), []);
+  assert.deepEqual(promote([a], c, 0), [c, a]);
+  assert.deepEqual(promote([a], a, 1), [a]);
+});
+test("Quick comparison ranks whole laps without reordering the source", () => {
+  const car = { laps: [9, 7, 12, 8].map((total) => ({ total })) };
+  assert.deepEqual(fastest([car]), [{ car: 0, lap: 3 }, c, a]);
+  assert.deepEqual(fastest([car, { laps: [{ total: 8 }] }]), [b, c]);
+  assert.equal(car.laps[0].total, 9);
+});

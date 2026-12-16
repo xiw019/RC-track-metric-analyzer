@@ -21,6 +21,8 @@
 
 ## Workspace refinements
 
+* [ ] **Workspace** Combine Run overview, source replay and lap comparison. Baseline `2b4a91d`. Keep incomplete timing on the source timeline.
+
 * [x] **Coordinator** Prepare Windows 0.4.10 from `9738b45`. Follow the [release checks](../RELEASING.md#release-verification) and [Trash recovery steps](ActivityWorkspace.md#trash-verification).
 
 * [x] **Workspace** Keep Back to runs visible on narrow screens. Baseline `5bb2f13`. [Chrome checks](../frontend/tests/runActivities.mjs) verify button size and placement at 1366, 540 and 390 pixels and return to the selected Session. Revert this change independently of Trash.
