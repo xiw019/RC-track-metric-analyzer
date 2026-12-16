@@ -138,6 +138,13 @@ class ActivitySession:
         _unique((run.id for run in self.runs), "Run ID")
         _unique((s.id for run in self.runs for s in run.sources), "source link ID in this Session")
 
+    def next_run_name(self) -> str:
+        number = len(self.runs) + 1
+        taken = {run.name.strip().casefold() for run in self.runs}
+        while f"run {number}" in taken:
+            number += 1
+        return f"Run {number}"
+
     def add_run(self, run: Run) -> ActivitySession:
         return replace(self, runs=(*self.runs, run))
 

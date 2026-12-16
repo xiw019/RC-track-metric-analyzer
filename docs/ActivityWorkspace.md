@@ -5,7 +5,7 @@ This guide covers the development branch through `b274eaa`. See the [checklist](
 ## A Thursday at A Track
 
 1. Choose **Sessions and runs** on the welcome screen or from the recording menu. Create **Thursday Practice** with the local date and venue. Leave Event and map empty. If several Sessions belong to a race meeting, give them the same Event.
-2. Choose **New run** once per outing. For example, create Warmup, New tires and Final setup. Names and positions can change without changing identity.
+2. Choose **New run** once per outing. Leave the name blank for **Run 1**, **Run 2** and so on, or enter a name such as Warmup. Each Session numbers new Runs by their position and skips names already in use. Reordering leaves saved names intact.
 3. Choose **Link video**. Upload a clip or select a recording in the library. Both frame bounds are inclusive. A continuous video can supply several Runs. Add another link to the same Run for a second camera.
 4. Choose **Open run** beside the desired source. Use the existing editor, tracking and analysis tools. Reopen the activity to switch sources. The original quick import still works independently.
 5. Set Track Limits in a calibrated view. Open **Track library**, create a Track and Layout, select the reference video or Run and choose **Publish revision**. Edit the Session to select that revision. Publishing another revision leaves the original selection intact.

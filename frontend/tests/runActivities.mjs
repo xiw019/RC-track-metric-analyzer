@@ -136,6 +136,9 @@ try {
 
   await createSession("Race");
   assert.equal(await dialog.locator(".actRun").count(), 0);
+  await button("New run").click();
+  await button("Create run").click();
+  await run("Run 1").waitFor();
   await page.reload();
   await openActivities();
   await dialog
@@ -149,7 +152,12 @@ try {
   await button("新建出车").waitFor();
   await dialog.locator(".actPick").filter({ hasText: "Race" }).click();
   await heading("Race").waitFor();
-  assert.equal(await dialog.locator(".actRun").count(), 0);
+  await run("Run 1").waitFor();
+  await button("新建出车").click();
+  await field("出车名称").fill("   ");
+  await button("创建出车").click();
+  await run("Run 2").waitFor();
+  assert.equal(await dialog.locator(".actRun").count(), 2);
   await button("English").click();
   await button("New session").waitFor();
 

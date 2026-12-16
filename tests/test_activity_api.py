@@ -68,6 +68,27 @@ class ActivityApiTests(unittest.TestCase):
         self.asset = self.client.get('/api/videos').json()[0]['id']
         return path
 
+    def test_default_run_names_are_local_stable_and_skip_existing_names(self):
+        self.setup_runs(0)
+        runs = self.url + '/runs'
+        first = self.post(runs, version=1, notes='Initial setup')
+        self.assertEqual(first['runs'][0]['name'], 'Run 1')
+        self.assertEqual(first['runs'][0]['notes'], 'Initial setup')
+        self.assertEqual(self.client.post(runs, json=dict(version=1)).status_code, 409)
+        second = self.post(runs, version=2, name='   ')
+        self.assertEqual(second['runs'][1]['name'], 'Run 2')
+        third = self.post(runs, version=3, name='  run 4  ')
+        order = [r['id'] for r in reversed(third['runs'])]
+        response = self.client.put(self.url + '/order', json=dict(version=4, ids=order))
+        self.assertEqual(response.status_code, 200)
+        saved = self.post(runs, version=5, name='')
+        self.assertEqual([r['name'] for r in saved['runs']], ['run 4', 'Run 2', 'Run 1', 'Run 5'])
+        self.assertEqual(self.client.put(runs + '/' + order[0], json=dict(version=6, name='')).status_code, 422)
+        self.open_app()
+        self.assertEqual(self.client.get(self.url).json(), saved)
+        self.setup_runs(0)
+        self.assertEqual(self.post(self.url + '/runs', version=1)['runs'][0]['name'], 'Run 1')
+
     def test_event_membership_order_rename_and_reopen(self):
         event = self.post('/api/events', name='Club')
         activity = self.setup_runs(3)

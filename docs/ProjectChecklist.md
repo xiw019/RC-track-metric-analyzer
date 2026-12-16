@@ -19,6 +19,10 @@
 * [x] **Application** Pin an owner scoped published revision to an activity. Reject an unknown revision.
 * [x] **Workspace** Select a saved revision or start with a venue name. Exercise the library in the browser.
 
+## Workspace refinements
+
+* [x] **Workspace** Give new Runs a default name within each Session. The [API tests](../tests/test_activity_api.py) cover omitted names, collisions and reordering. The [Chrome exercise](../frontend/tests/runActivities.mjs) creates unnamed Runs in both languages and checks persistence. Baseline `a8126ab`. Reverting the change restores required input and keeps saved names.
+
 ## Later work
 
 * [ ] **Mapping** Review geometry in a map editor and support photo inputs.

@@ -49,6 +49,10 @@ class RunDraft(ActivityName, Revision):
     notes: str = Field('', max_length=4000)
 
 
+class RunCreate(RunDraft):
+    name: str = Field('', max_length=120, pattern=r'^[^\x00-\x1f\x7f]*$')
+
+
 class RunOrder(Revision):
     ids: list[str]
 
@@ -111,9 +115,9 @@ def register_activities(app: FastAPI, user, store: RecordingStore):
         return save(ws, replace(session, **body.model_dump(exclude={'version'})), body.version)
 
     @app.post('/api/activities/{key}/runs', status_code=201)
-    def new_run(key: str, body: RunDraft, ws=current):
+    def new_run(key: str, body: RunCreate, ws=current):
         session, _ = ws.catalogue.get(key)
-        run = Run(secrets.token_hex(12), body.name, body.notes)
+        run = Run(secrets.token_hex(12), body.name or session.next_run_name(), body.notes)
         return save(ws, session.add_run(run), body.version)
 
     @app.put('/api/activities/{key}/order')

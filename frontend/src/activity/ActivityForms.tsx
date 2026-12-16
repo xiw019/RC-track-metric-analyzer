@@ -227,9 +227,10 @@ export function RunForm({
         <input
           autoFocus
           name="name"
-          required
+          required={!!run}
+          placeholder={run ? undefined : "Automatic"}
           maxLength={80}
-          pattern=".*\S.*"
+          pattern={run ? ".*\\S.*" : undefined}
           defaultValue={run?.name}
         />
       </label>
