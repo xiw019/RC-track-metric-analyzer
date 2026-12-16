@@ -1,5 +1,7 @@
 """Characterize the public result, archive and export formats without a tracker."""
 
+import csv
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,8 @@ from zipfile import ZipFile
 
 from fastapi.testclient import TestClient
 
+from src.analysis.recorded import RecordedAnalysis
+from src.analysis.trajectory_csv import trajectory_csv
 from src.web.api import create_api
 from src.web.services.recording_store import RecordingStore
 
@@ -73,6 +77,29 @@ class ContractTests(unittest.TestCase):
             '8,40,2.0,2,3,tracked,1,,,,,,,,,,,,,,,,,,,"\'=A,1",0\r\n'
         ).encode())
 
+    def test_two_cars_share_name_and_lap_number_but_keep_separate_times(self):
+        result = measured(self.key)
+        second = measured(self.key)['cars'][0]
+        second['id'] = 2
+        second['laps'][0]['lap_time'] = .75
+        result['cars'].append(second)
+        analysis = RecordedAnalysis(result)
+        with patch('src.analysis.recorded.Telemetry', side_effect=AssertionError):
+            rows = list(csv.DictReader(io.StringIO(trajectory_csv(analysis))))
+        crossing = [(r['car_id'], r['lap_number'], r['lap_time_s']) for r in rows if r['frame'] == '20']
+        self.assertEqual(crossing, [('8', '1', '0.5123456789'), ('2', '1', '0.75')])
+
+    def test_legacy_result_uses_route_identity_without_adding_json_fields(self):
+        result = measured(self.key)
+        del result['video']['id']
+        del result['cars'][0]['id']
+        original = json.dumps(result)
+        with patch('src.web.services.result_service.analyse', return_value=result):
+            saved = self.client.post(self.url + '/sessions', json={'name': 'Old'})
+            self.assertEqual(saved.status_code, 201)
+            self.assertEqual(saved.json()['laps'], 2)
+            self.assertEqual(self.client.get(self.url + '/export/json').content, original.encode())
+
     def test_existing_archive_opens_without_video_or_measurement(self):
         self.video.unlink()
         self.archives.mkdir()
@@ -89,11 +116,37 @@ class ContractTests(unittest.TestCase):
         before = path.read_bytes()
         with patch('src.web.services.result_service.analyse', side_effect=AssertionError):
             url = '/api/sessions/' + key
-            self.assertEqual(self.client.get(url).json(), dict(metadata=meta, available=False, result=result))
+            stored = self.client.get(url).json()
+            self.assertEqual(stored, dict(metadata=meta, available=False, result=result))
+            analysis = RecordedAnalysis(stored['result'], session_id=stored['metadata']['id'])
+            self.assertEqual((analysis.session.id, analysis.session.recording_id), (key, self.key))
+            self.assertIs(analysis.session, analysis.session)
             self.assertEqual(self.client.get(url + '/bird.jpg').content, b'original image')
             self.video.write_bytes(b'replacement')
             self.assertFalse(self.client.get(url).json()['available'])
         self.assertEqual(path.read_bytes(), before)
+
+    def test_two_snapshots_keep_independent_images_and_leave_live_result_intact(self):
+        result = measured(self.key)
+        image = 'b' * 24 + '.jpg'
+        live_url = f'{self.url}/bird/{image}'
+        folder = self.video.parent.parent / 'studio' / self.key
+        (folder / ('bird-' + image)).write_bytes(b'overhead')
+        result['bird'] = dict(image=live_url, extra=42)
+        with patch('src.web.services.result_service.analyse', return_value=result):
+            keys = []
+            for name in ('First', 'Second'):
+                saved = self.client.post(self.url + '/sessions', json={'name': name})
+                self.assertEqual(saved.status_code, 201)
+                keys.append(saved.json()['id'])
+                self.assertEqual(result['bird']['image'], live_url)
+            self.assertNotEqual(*keys)
+            for key in keys:
+                url = '/api/sessions/' + key
+                snapshot = self.client.get(url).json()
+                self.assertTrue(snapshot['available'])
+                self.assertEqual(snapshot['result']['bird'], dict(image=url + '/bird.jpg', extra=42))
+                self.assertEqual(self.client.get(url + '/bird.jpg').content, b'overhead')
 
     def test_new_archive_keeps_version_members_and_unknown_fields(self):
         result = measured(self.key)

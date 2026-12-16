@@ -15,7 +15,7 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
 
     @app.get('/api/videos/{video_id}/results')
     def results(video_id: str, username=current_user):
-        return JSONResponse(service.result_for(username, video_id))
+        return JSONResponse(service.result_for(username, video_id).payload)
 
     @app.patch('/api/videos/{video_id}/cars/{car_id}')
     def rename_car(video_id: str, car_id: int, body: CarName, username=current_user):

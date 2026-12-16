@@ -3,11 +3,15 @@
 import copy
 import unittest
 
-from src.analysis.recorded import recorded_session
+from src.analysis.recorded import RecordedAnalysis, recorded_session
 from src.domain.race import Lap, Session, Vehicle
 
 
 class RaceTests(unittest.TestCase):
+    def test_passthrough_does_not_project_unrecognized_archive_data(self):
+        legacy = {'extension': {'precision': 1.23456789}}
+        self.assertIs(RecordedAnalysis(legacy, session_id='saved').payload, legacy)
+
     def test_timing_without_recording_or_geometry(self):
         lap = Lap(number=1, duration_s=9.000004)
         session = Session('practice', (Vehicle(7, 'Red', (lap,)),))

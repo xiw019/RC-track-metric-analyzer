@@ -4,8 +4,26 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import cached_property
 
 from ..domain.race import DistanceTrace, Evidence, Lap, Session, Telemetry, Track, Vehicle
+
+
+@dataclass(frozen=True)
+class RecordedAnalysis:
+    """Keep the wire format intact. Build the domain view only for analysis consumers."""
+
+    payload: dict
+    session_id: str | None = None
+
+    @cached_property
+    def session(self) -> Session:
+        return recorded_session(self.payload, session_id=self.session_id)
+
+    def vehicle_rows(self) -> Iterator[tuple[Vehicle, list[dict]]]:
+        """Pair each vehicle with its original rows, including pixel and recovery data."""
+        for vehicle, source in zip(self.session.vehicles, self.payload['cars'], strict=True):
+            yield vehicle, source['samples']
 
 
 def _evidence(row: dict) -> Evidence:
@@ -71,10 +89,12 @@ def recorded_session(result: dict, *, session_id: str | None = None) -> Session:
     chrono = result.get('chrono') or {}
     profiles = chrono.get('cars') or {}
     vehicles = []
-    for car in result['cars']:
-        traces = profiles.get(str(car['id']), {}).get('laps') or {}
+    for index, car in enumerate(result['cars'], 1):
+        # Match the positional key used by analyse_race for older recordings.
+        car_id = car.get('id', index)
+        traces = profiles.get(str(car_id), {}).get('laps') or {}
         vehicles.append(Vehicle(
-            id=car['id'],
+            id=car_id,
             name=car.get('name', ''),
             laps=tuple(_lap(row, traces) for row in car['laps']),
             telemetry=_RecordedSamples(car['samples'], video['fps']),
@@ -94,7 +114,7 @@ def recorded_session(result: dict, *, session_id: str | None = None) -> Session:
         )
     return Session(
         id=session_id if session_id is not None else video['id'],
-        recording_id=video['id'],
+        recording_id=video.get('id'),
         fps=video['fps'],
         vehicles=tuple(vehicles),
         track=track,

@@ -4,7 +4,9 @@
 
 **Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
-**Browser coverage.** Commit `60c0d2a` adds the P1.3 Chrome exercise. Run `python dev.py browser` separately from the full unit suite. The other roadmap items remain proposals.
+**Browser coverage.** Commit `60c0d2a` adds the P1.3 Chrome exercise. Run `python dev.py browser` separately from the full unit suite.
+
+**Race data.** This branch implements the P0.3 read path. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
 
 ## Start here in a new workspace
 
@@ -64,7 +66,7 @@ The Windows installer was refreshed under the existing v0.4.6 tag by explicit re
 * [Saved sessions](src/web/saved_sessions.py) store a version 1 ZIP containing `metadata.json`, `results.json` and an optional `bird.jpg`. The source video stays in the library. Opening a snapshot reads its stored results and checks source size and modification time for playback availability. Saving verifies the recording revision before and after creating the result.
 * [The workbench session](frontend/src/analysis/workbench/session.ts) converts results into display data. Observed samples supply measured telemetry. Incomplete distance traces fall back to the timeline. Distance comparison requires complete profiles, at least two laps, a usable projection and a valid reference path of 201 points.
 
-Preserve these different lifetimes. A new domain model should describe the race data that they share. Keep draft controls, browser objects and file handles with their existing owners.
+Preserve these different lifetimes. [Session](src/domain/race.py) describes the race data they share. Keep draft controls, browser objects and file handles with their existing owners.
 
 ## Proposed roadmap
 
@@ -98,7 +100,7 @@ Have the factory return an initialized adapter. Define how it exposes initial sa
 
 ### P0.3 · Define a shared race data model
 
-Start with a read path. Map one existing result into typed values and compare the original exports before changing any caller. A proposed dependency direction follows.
+The [recording adapter](src/analysis/recorded.py) maps existing results into typed values on demand. [Trajectory CSV](src/analysis/trajectory_csv.py) uses the domain for lap assignment. Snapshot counts also use the model. JSON and stored results retain all original fields. Keep the following dependency direction as the work continues.
 
 * **Presentation** owns React views, playback controls, localization and Canvas renderers.
 * **Application** coordinates session loading, tracking, calibration and analysis. It decides when a job may run and when results become visible.
