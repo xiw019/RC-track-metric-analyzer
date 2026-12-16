@@ -149,6 +149,49 @@
 .activities .actStatus {
   padding: 8px 18px;
 }
+.activities .trashDelete {
+  padding-inline: 9px;
+  color: var(--muted);
+}
+.activities .trashDelete:is(:hover, :focus-visible),
+.activities .trashMove {
+  color: var(--negative);
+  border-color: currentColor;
+}
+.activities .actTrash {
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+.actTrash h2,
+.actTrash ul {
+  margin: 0;
+  padding: 0;
+}
+.actTrash .trashTarget,
+.actTrash li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.actTrash strong,
+.actTrash small {
+  display: block;
+  margin-block: 4px;
+}
+.actTrash small {
+  color: var(--subtle);
+}
+.actTrash p {
+  line-height: 1.55;
+  margin: 16px 0;
+}
+.trashNotice {
+  background: var(--raised);
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
 .activities :where(button) {
   border-radius: var(--control-radius);
   border: 1px solid var(--line);
@@ -393,7 +436,10 @@ form.actBar {
     display: none;
   }
   .activities > header .actImport {
-    flex-basis: 100%;
+    flex: 1 1 auto;
+  }
+  .activities > header .trashOpen {
+    flex: 0 0 auto;
   }
   .activities > header button {
     flex: 1 1 42%;
