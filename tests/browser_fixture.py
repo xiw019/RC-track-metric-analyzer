@@ -51,10 +51,12 @@ def seed(root: Path):
                            height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
 
 
-def main():
+def main(runner='frontend/tests/runDesk.mjs', setup=None, verify=None):
     with tempfile.TemporaryDirectory() as directory, socket.socket() as listener:
         os.environ['RC_STUDIO_DATA'] = directory
         seed(Path(directory))
+        if setup:
+            setup(Path(directory))
         listener.bind(('127.0.0.1', 0))
         url = f'http://127.0.0.1:{listener.getsockname()[1]}'
         app = create_api(desktop=True)
@@ -67,13 +69,15 @@ def main():
                 if not worker.is_alive() or time.monotonic() > deadline:
                     raise RuntimeError('Browser fixture server did not start')
                 time.sleep(0.05)
-            subprocess.run(['node', 'frontend/tests/runDesk.mjs', url], check=True, timeout=180)
+            subprocess.run(['node', runner, url], check=True, timeout=180)
         finally:
             app.state.stop_previews.set()
             server.should_exit = True
             worker.join(20)
             if worker.is_alive():
                 raise RuntimeError('Browser fixture server did not stop')
+        if verify:
+            verify(Path(directory))
 
 
 if __name__ == '__main__':
