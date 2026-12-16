@@ -1,0 +1,95 @@
+import type { Video } from "../types";
+
+export const sessionKinds = {
+  practice: "Practice",
+  testing: "Testing",
+  qualifying: "Qualifying",
+  race: "Race",
+};
+
+type Named = { id: string; name: string };
+export type Source = Named & {
+  asset_id: string;
+  available: boolean;
+  tracked: boolean;
+  start_frame: number | null;
+  end_frame: number | null;
+};
+export type Run = Named & { notes: string; sources: Source[] };
+export type Activity = Named & {
+  version: number;
+  date: string;
+  kind: keyof typeof sessionKinds;
+  event_id: string | null;
+  track_name: string;
+  track_revision_id: string | null;
+  notes: string;
+  runs: Run[];
+};
+export type Track = Named & {
+  layouts: (Named & {
+    revisions: {
+      id: string;
+      number: number;
+      outer: number[][];
+      holes: number[][][];
+    }[];
+  })[];
+};
+export type RaceEvent = Named & { version: number };
+
+export function localDate(now = new Date()) {
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+}
+
+export function initialActivity(items: Activity[], recording?: string) {
+  return (
+    items.find((item) =>
+      item.runs.some((run) =>
+        run.sources.some((source) => source.id === recording),
+      ),
+    ) ?? items[0]
+  );
+}
+
+export function rangeInput(first: string, last: string) {
+  const start_frame = first.trim() ? Number(first) : null;
+  const end_frame = last.trim() ? Number(last) : null;
+  if (
+    [start_frame, end_frame].some(
+      (f) => f != null && (!Number.isSafeInteger(f) || f < 0),
+    ) ||
+    (end_frame != null && end_frame <= (start_frame ?? 0))
+  )
+    return null;
+  return { start_frame, end_frame };
+}
+
+export function clipRange(
+  video: Pick<Video, "source_start" | "source_end" | "frames">,
+) {
+  return {
+    first: video.source_start ?? 0,
+    last: video.source_end ?? video.frames - 1,
+  };
+}
+
+export const recordingName = (name: string) =>
+  name.replace(/^[a-f0-9]{8}_/i, "");
+
+export function revisions(tracks: Track[]) {
+  return tracks.flatMap((track) =>
+    track.layouts.flatMap((layout) =>
+      layout.revisions.map((revision) => ({
+        id: revision.id,
+        track: track.name,
+        label: [track.name, layout.name, "v" + revision.number].join(" / "),
+      })),
+    ),
+  );
+}
+
+export function updated<T extends Named>(items: T[], item: T) {
+  return [item, ...items.filter((existing) => existing.id !== item.id)];
+}
