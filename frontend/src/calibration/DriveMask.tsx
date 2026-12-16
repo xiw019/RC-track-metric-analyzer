@@ -47,6 +47,20 @@ function inside([x, y]: Point, ring: Point[]) {
   return hit;
 }
 
+export function LimitsOutline({ view, value }: { view: BirdProjection; value: DriveMaskData }) {
+  if (!view.maskOrigin || !value.outer.length) return null;
+  const [ox, oy] = view.maskOrigin;
+  return (
+    <svg viewBox={`0 0 ${view.width} ${view.height}`} aria-hidden="true">
+      {[value.outer, ...value.holes].map((ring, i) => (
+        <polygon key={i} fill="none" stroke={i ? "var(--negative)" : "var(--accent)"}
+          strokeWidth={view.width / 280}
+          points={ring.map(([x, y]) => [(x - ox) * view.ppm, (y - oy) * view.ppm]).join(" ")} />
+      ))}
+    </svg>
+  );
+}
+
 export default function DriveMask({ view, value, onClose, onSave }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const maskId = useId();
@@ -57,7 +71,11 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const sketch = history[history.length - 1];
-  const { outer, holes, draft } = sketch;
+  const [drag, setDrag] = useState<{ index: number; point: Point } | null>(null);
+  const { holes, draft } = sketch;
+  const outer = drag
+    ? sketch.outer.map((p, i) => i === drag.index ? drag.point : p)
+    : sketch.outer;
   const excluding = !!outer.length;
   const ink = excluding ? "var(--negative)" : "var(--accent)";
   const { width, height, ppm } = view;
@@ -138,8 +156,9 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
     );
   }
 
-  function locate(e: MouseEvent<SVGSVGElement>): Point | null {
-    const transform = e.currentTarget.getScreenCTM();
+  function locate(e: MouseEvent<SVGElement>): Point | null {
+    const svg = e.currentTarget.ownerSVGElement ?? e.currentTarget;
+    const transform = (svg as SVGSVGElement).getScreenCTM();
     if (!transform) return null;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
       transform.inverse(),
@@ -172,7 +191,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
       }}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (busy) return;
+        if (busy || drag) return;
         if (
           ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") ||
           e.key === "Backspace"
@@ -203,7 +222,20 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
           {excluding ? <CircleOff size={16} /> : <Pentagon size={16} />}
           {excluding ? "Exclude area" : "Outer boundary"}
         </span>
-        <small>{draft.length} points</small>
+        <small>{draft.length || outer.length} points</small>
+        <button
+          type="button"
+          disabled={busy || !!drag || !!draft.length || image !== "ready"}
+          onClick={() => {
+            if (!view.suggestedLimits?.outer.length) {
+              setError("No clear RCP boundary found. Draw the outline by hand.");
+              return;
+            }
+            update({ ...empty, outer: view.suggestedLimits.outer, holes });
+          }}
+        >
+          <ScanLine size={15} /> Detect boundary
+        </button>
         <button
           type="button"
           onClick={undo}
@@ -269,6 +301,31 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
                 mask={`url(#${maskId})`}
               />
               <polygon points={points(outer)} fill="none" stroke="var(--accent)" />
+              {!draft.length && !busy && outer.map((p, i) => {
+                const [cx, cy] = px(p);
+                return (
+                  <circle key={i} className="dm-handle" cx={cx} cy={cy} r={r * 1.4}
+                    fill="var(--accent)" stroke="#11161b"
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => {
+                      if (!e.isPrimary || e.button !== 0) return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setDrag({ index: i, point: p });
+                    }}
+                    onPointerMove={(e) => {
+                      if (drag?.index !== i || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                      const point = locate(e);
+                      if (point) setDrag({ index: i, point });
+                    }}
+                    onPointerUp={(e) => {
+                      if (drag?.index !== i || !e.isPrimary) return;
+                      setDrag(null);
+                      if (drag.point !== sketch.outer[i]) update({ ...sketch, outer });
+                    }}
+                    onLostPointerCapture={() => setDrag(null)}
+                  />
+                );
+              })}
               {holes.map((h, i) => (
                 <polygon
                   key={i}
@@ -320,7 +377,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
             (draft.length
               ? "Click along the edge. Return to the first point or choose Close shape."
               : excluding
-                ? "Add exclusions around islands or barriers, or save the boundary."
+                ? "Drag a point to adjust the boundary. Click inside to exclude an island or barrier."
                 : "Click around the outside of the track. Use at least three points.")}
         </p>
         {holes.length > 0 && (
@@ -354,7 +411,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
         <button
           type="button"
           disabled={
-            busy || !!draft.length || image !== "ready" || history.length === 1
+            busy || !!drag || !!draft.length || image !== "ready" || history.length === 1
           }
           className="dm-save"
           onClick={save}

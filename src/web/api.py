@@ -38,6 +38,7 @@ from ..core.rf_recovery import available
 from ..core.rf_recovery.search import reference_frames
 from ..core.acceleration import probe_device
 from ..core.drivable import DriveMask, drive_guard, mask_origin
+from ..core.track_limits import detect_limits
 from ..core.joint_tracker import JointTracker
 from ..core.frame_reader import median_background, read_frames, tracking_frames
 from ..core.traffic import TrafficTracker
@@ -601,8 +602,14 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             atomic_json(artifact(username, video_id, 'timing.json'), body.model_dump())
         return body
 
+    def suggest_limits(plane):
+        try:
+            return detect_limits(read_frame(plane.video, plane.reference), plane)
+        except (ValueError, OSError, HTTPException, cv2.error, np.linalg.LinAlgError):
+            return None
+
     @app.put('/api/videos/{video_id}/calibration')
-    def save_calibration(video_id: str, body: Calibration, username=Depends(user)):
+    def save_calibration(video_id: str, body: Calibration, auto_limits: bool = False, username=Depends(user)):
         meta = video_metadata(video(username, video_id))
         body.validate_line(meta)
         if body.reference >= meta['frames']:
@@ -624,8 +631,20 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             raise HTTPException(422, 'Could not fit these seams. Check the marked points.') from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc))
+        folder = artifact(username, video_id, 'calibration.json').parent
+        suggestion = None
+        if auto_limits and not body.drive_mask:
+            try:
+                plane = FloorProjection(video(username, video_id), folder, body, matrix_for(body))
+                suggestion = suggest_limits(plane)
+            except (ValueError, OSError, cv2.error, np.linalg.LinAlgError):
+                pass  # Optional limits must never prevent a valid calibration.
         with lock:
             old = calibration(username, video_id)
+            if not old and auto_limits and not body.drive_mask:
+                body.drive_mask = suggestion
+            elif old and auto_limits and not body.drive_mask:
+                body.drive_mask = old.drive_mask
             if old and old.drive_mask and body.drive_mask == old.drive_mask:
                 projection = ('points','width','height','reference','tile_points','use_grid')
                 if any(getattr(old, k) != getattr(body, k) for k in projection):
@@ -701,7 +720,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
 
     @app.get('/api/videos/{video_id}/overhead')
     @app.get('/api/videos/{video_id}/limits')
-    def limits_preview(video_id: str, username=Depends(user)):
+    def limits_preview(video_id: str, detect: bool = False, username=Depends(user)):
         cal = calibration(username, video_id)
         if not cal:
             raise HTTPException(422, 'Calibrate the track first.')
@@ -710,9 +729,14 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 # Only the calibration image is needed to draw the track boundary.
                 plane = TrackPlane(video(username, video_id), artifact(username, video_id, 'calibration.json').parent,
                                    cal, matrix_for(cal), frame_range=(cal.reference, cal.reference))
+                suggestion = suggest_limits(plane) if detect else None
+                boundary = list(cal.drive_mask.outer) if cal.drive_mask else []
+                if suggestion:
+                    boundary.extend(suggestion.outer)
                 data = dict(cars=[])
-                plane.render(data, video_id)
-                return dict(data['bird'], maskOrigin=mask_origin(plane, data['bird']))
+                plane.render(data, video_id, boundary=boundary)
+                return dict(data['bird'], maskOrigin=mask_origin(plane, data['bird']),
+                            suggestedLimits=suggestion)
         except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
             raise HTTPException(422, 'Check the track calibration before opening the overhead view.') from exc
 
@@ -930,7 +954,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 plane = TrackPlane(video(username, video_id), path.parent, cal, matrix_for(cal),
                                    frame_range=tracked_range(raw))
                 result = analyse(raw, cal, plane)
-                plane.render(result, video_id)
+                plane.render(result, video_id, boundary=cal.drive_mask.outer if cal.drive_mask else [])
                 result["bird"]["maskOrigin"] = mask_origin(plane, result["bird"])
                 return result
             except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:

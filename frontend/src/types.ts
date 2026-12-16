@@ -4,6 +4,7 @@ export type BirdProjection = {
   fit?: TileFitStats | null;
   gridOrigin: Point;
   maskOrigin?: Point;
+  suggestedLimits?: Cal["drive_mask"];
   image: string;
   width: number;
   height: number;

@@ -84,7 +84,7 @@ class MotionLock:
         self.near = np.ones((5,5),np.uint8)
         self.far = np.ones((9,9),np.uint8)
 
-    def _spots(self, image, t):
+    def _foreground(self, image, t):
         now = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         short = cv2.dilate(self.memory[-min(self.lag,len(self.memory))], self.near)
         long = cv2.dilate(self.memory[0],self.far)
@@ -96,7 +96,9 @@ class MotionLock:
             local = np.s_[max(0,y-r):y+r,max(0,x-r):x+r]
             bg[local] = cv2.min(bg[local],self.anchor[local])
         self.memory.append(now)
-        diff = cv2.subtract(now,bg)
+        return now, bg, cv2.subtract(now, bg)
+
+    def _spots(self, image, now, bg, diff):
         mask = cv2.bitwise_and(cv2.threshold(diff,24,255,cv2.THRESH_BINARY)[1],
                                cv2.threshold(now,self.brightness,255,cv2.THRESH_BINARY)[1])
         mask = cv2.morphologyEx(mask,cv2.MORPH_CLOSE,self.close)
@@ -121,10 +123,68 @@ class MotionLock:
                 continue
             yield Spot(x+w*.5,y+h*.5,w,h,contrast,area,floor,chroma)
 
+    def _small_target(self, image, bg, diff, forecast, gate, dt, speed, allowed):
+        """Keep following a shrinking car through a bright patch of floor.
+
+        Only look locally while the last measured velocity is still useful.
+        These weaker observations never enter the global search for a lost car.
+        """
+        if (dt > 3 or speed < max(2., 1.8 * self.stride)
+                or self.size > .03 * self.width or self._edge(self.last) < self.size):
+            return None
+        # A post can hide half the car for a frame. Don't let that fragment
+        # collapse the whole search window or reject the next complete box.
+        scale = max(self.size, .010 * self.width)
+        radius = min(gate, max(.85 * scale, .65 * speed, 6.) * dt)
+        pad = math.ceil(radius + 1.2 * scale)
+        cx, cy = map(round, forecast)
+        x0, y0 = max(0, cx - pad), max(0, cy - pad)
+        x1, y1 = min(self.width, cx + pad + 1), min(self.height, cy + pad + 1)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        crop = np.s_[y0:y1, x0:x1]
+        evidence = cv2.threshold(diff[crop], 15, 255, cv2.THRESH_BINARY)[1]
+        # Thin posts split the visible body. Join nearby fragments along the
+        # direction of travel, but score only pixels with measured motion.
+        span = min(11, 2 * max(1, round(.21 * scale)) + 1)
+        shape = (3, span) if abs(self.velocity[0]) >= abs(self.velocity[1]) else (span, 3)
+        mask = cv2.morphologyEx(evidence, cv2.MORPH_CLOSE, np.ones(shape, np.uint8))
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+        match = None
+        for k in range(1, count):
+            x, y, w, h, area = map(int, stats[k])
+            if (w < 4 or h < 2 or w > 8 * h or h > 2 * w or area < max(10, .25 * w * h)
+                    or not .43 * self.size <= max(w, h) <= 1.85 * scale):
+                continue
+            point = (x0 + x + w * .5, y0 + y + h * .5)
+            if math.dist(point, forecast) > radius or (allowed and not allowed(point)):
+                continue
+            step = tuple((a - b) / dt for a, b in zip(point, self.last))
+            if (math.hypot(*step) > max(scale, 2.2 * speed)
+                    or sum(a * b for a, b in zip(step, self.velocity)) < .28 * speed**2):
+                continue
+            active = (labels[y:y+h, x:x+w] == k) & (evidence[y:y+h, x:x+w] != 0)
+            area = int(active.sum())
+            if area < max(10, .18*w*h):
+                continue
+            sl = np.s_[y0+y:y0+y+h, x0+x:x0+x+w]
+            contrast = float(diff[sl][active].mean())
+            floor = float(bg[sl][active].mean())
+            if contrast < 24 or floor > 202 or floor + contrast < self.brightness:
+                continue
+            chroma = float(np.ptp(image[sl][active].mean(axis=0)))
+            if chroma > 45:
+                continue
+            if match is not None:
+                return None  # Two plausible bodies. Leave the gap for offline review.
+            match = Spot(*point, w, h, contrast, area, floor, chroma)
+        return match
+
     def _measure(self, spot, t, state):
         dt = t-self.last_index
         measured = tuple((x-y)/dt for x,y in zip(spot.point,self.last))
-        self.velocity = tuple(.78*a+.22*b for a,b in zip(measured,self.velocity)) if dt<=2 else (0.,0.)
+        # Keep a short measured displacement through a two frame occlusion.
+        self.velocity = tuple(.78*a+.22*b for a,b in zip(measured,self.velocity)) if dt<=3 else (0.,0.)
         self.last, self.last_index = spot.point,t
         self.size = .55*spot.size+.45*self.size if dt<=2 else spot.size
         w = min(self.width,max(spot.width+6,1.22*self.size))
@@ -142,7 +202,8 @@ class MotionLock:
         velocity = math.hypot(*self.velocity)
         forecast = tuple(x + v*min(3,dt) for x,v in zip(self.last,self.velocity))
         gate = max(19*self.stride,1.06*self.size,velocity*1.07) * (1+.47*(dt-1))
-        spots = [s for s in self._spots(image, t) if allowed is None or allowed(s.point)]
+        now, bg, diff = self._foreground(image, t)
+        spots = [s for s in self._spots(image, now, bg, diff) if allowed is None or allowed(s.point)]
         spot = None
         if dt<=4:
             def cost(s):
@@ -152,6 +213,12 @@ class MotionLock:
             nearby = [s for s in spots if math.dist(s.point,forecast)<=gate
                       and math.dist(s.point,self.last)<=max(2.4*self.size,48*self.stride,1.8*velocity)*dt]
             spot = min(nearby,key=cost,default=None)
+            if spot is None or spot.size < .6 * self.size:
+                local = self._small_target(image, bg, diff, forecast, gate, dt, velocity, allowed)
+                if local and (spot is None or (
+                    local.size > spot.size and math.dist(spot.point, local.point) < .55 * local.size
+                )):
+                    spot = local
         if spot is not None:
             self.pending = None
             return self._measure(spot,t,'tracked' if dt==1 else 'reacquired')

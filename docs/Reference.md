@@ -43,7 +43,9 @@ The automatic grid assumes 50 cm tiles. First check the number of spaces between
 
 **What if straight seams look curved?** Studio tests a radial correction against the floor marks. For a separate lens profile, print the 10 × 7 square checkerboard on A4 landscape and mount it flat. Use the same lens, zoom, stabilization, resolution and frame rate. Keep the camera fixed and move the whole board from the center to the edges for 10 to 25 seconds. Vary distance and tilt. The solver needs at least ten usable views. A saved board profile takes priority over the floor estimate. Its error is in pixels.
 
-**Why is Studio following activity beside the track?** After calibration, use **Track limits** to draw the driving area and exclude people, pits or neighboring lanes. Save and run tracking again. Changing the floor geometry or lens profile clears the limits.
+**Why is Studio following activity beside the track?** When you first map a track, Studio looks for a dark RCP mat and red and white rails. It applies an outer boundary when it finds a clear outline. Check the outline in the overhead view. If detection fails, tracking stays unrestricted.
+
+Open **Track limits** to drag the points or choose **Detect boundary** to preview a new outline. Use **Clear** to draw your own. Click inside the outline to exclude islands, pits or adjacent lanes. Save the limits and run tracking again. To turn limits off, choose **Clear** and then **Remove limits**. Changing the floor geometry or lens profile clears the limits.
 
 ## Tracking gaps
 

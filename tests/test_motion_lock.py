@@ -60,3 +60,54 @@ class MotionLockTests(unittest.TestCase):
             s=tracker.update(self.frame(point),t)
             self.assertTrue(s.observed)
             self.assertAlmostEqual(s.point[0],point[0],delta=4)
+
+
+class DistantCarTests(unittest.TestCase):
+    def setUp(self):
+        self.floor = np.full((240, 1280, 3), 60, np.uint8)
+        self.floor[:, 235:] = 174
+        self.tracker = MotionLock.try_create(
+            self.frame((190, 105)), (178, 99, 24, 12), self.floor, 30)
+        for t in range(1, 5):
+            row = self.tracker.update(self.frame((190 + t * 10, 105)), t)
+            self.assertTrue(row.observed)
+
+    def frame(self, *points):
+        frame = self.floor.copy()
+        for x, y in points:
+            cv2.rectangle(frame, (x - 6, y - 2), (x + 6, y + 2), (211, 211, 211), -1)
+        return frame
+
+    def test_faint_car_crosses_bright_tiles_without_global_reentry(self):
+        for t in range(5, 14):
+            x = 190 + t * 10
+            row = self.tracker.update(self.frame((x, 105)), t)
+            self.assertTrue(row.observed)
+            self.assertAlmostEqual(row.point[0], x, delta=1)
+        self.assertIsNone(self.tracker.pending)
+
+    def test_two_missing_frames_stay_unobserved_then_motion_resumes(self):
+        for t in (5, 6):
+            self.assertFalse(self.tracker.update(self.frame(), t).observed)
+        for t in (7, 8):
+            x = 190 + t * 10
+            self.assertTrue(self.tracker.update(self.frame((x, 105)), t).observed)
+
+    def test_track_limits_apply_to_faint_candidates(self):
+        row = self.tracker.update(self.frame((240, 105)), 5, allowed=lambda p: p[0] < 235)
+        self.assertFalse(row.observed)
+
+    def test_two_plausible_cars_leave_a_gap(self):
+        self.assertFalse(self.tracker.update(self.frame((240, 99), (240, 111)), 5).observed)
+
+    def test_unrelated_motion_cannot_trigger_a_global_match(self):
+        for t in range(5, 13):
+            self.assertFalse(self.tracker.update(self.frame((640 + t * 10, 105)), t).observed)
+            self.assertIsNone(self.tracker.confirmed)
+
+    def test_post_splitting_the_body_keeps_the_center(self):
+        image = self.frame((240, 105))
+        image[:, 239:242] = self.floor[:, 239:242]
+        row = self.tracker.update(image, 5)
+        self.assertTrue(row.observed)
+        self.assertAlmostEqual(row.point[0], 240, delta=1)

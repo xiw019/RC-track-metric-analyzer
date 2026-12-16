@@ -47,7 +47,7 @@ import BirdView from "./replay/BirdView";
 import LensPanel from "./calibration/LensPanel";
 import type { DeviceInfo } from "./analysis/EnginePanel";
 import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
-import DriveMask from "./calibration/DriveMask";
+import DriveMask, { LimitsOutline } from "./calibration/DriveMask";
 import OverheadFinish from "./calibration/OverheadFinish";
 import { floorLine } from "./calibration/finishLine";
 import type { BirdProjection } from "./types";
@@ -908,11 +908,16 @@ function Workspace({
         }),
       );
     });
-  const applyCalibration = async (candidate: Cal, stay = false) => {
-    const value = await api<Cal>(base + "/calibration", {
+  const storeCalibration = (candidate: Cal) =>
+    api<Cal>(base + "/calibration" + (saved.points.length ? "" : "?auto_limits=true"), {
       method: "PUT",
       body: JSON.stringify(candidate),
     });
+  const mappingNotice = (value: Cal) => value.drive_mask?.outer.length
+    ? "Track mapped. Check the outline in Track limits."
+    : "Track mapped without limits. Draw a boundary in Track limits if needed.";
+  const applyCalibration = async (candidate: Cal, stay = false) => {
+    const value = await storeCalibration(candidate);
     setSaved(value);
     setCal(value);
     trackGrid.manual();
@@ -929,7 +934,7 @@ function Workspace({
     }
     setAdjusting(false);
     if (!stay) switchMode(calibrationReturn.current);
-    setNotice("Calibration saved.");
+    setNotice(saved.points.length ? "Calibration saved." : mappingNotice(value));
   };
   const lineOnly = mode === "finish" && !saved.points.length && !cal.points.length;
   const save = () => task(async () => {
@@ -996,7 +1001,7 @@ function Workspace({
     if (result) setResult(await api<Result>(base + "/results"));
   };
   const openLimits = () => task(async () => {
-    setLimitsView(result?.bird ?? await api<BirdProjection>(base + "/limits"));
+    setLimitsView(await api<BirdProjection>(base + "/limits?detect=true"));
   });
   const calNames =
     mode === "finish"
@@ -1055,17 +1060,14 @@ function Workspace({
     autoMapped.current = true;
     rescan.current = false;
     void task(async () => {
-      const value = await api<Cal>(base + "/calibration", {
-        method: "PUT",
-        body: JSON.stringify(proposal),
-      });
+      const value = await storeCalibration(proposal);
       setSaved(value);
       setCal(value);
       setTiles(true);
       trackGrid.manual();
       if (result) setResult(await api<Result>(base + "/results"));
       if (mode === "scale") seek(value.reference ?? 0);
-      setNotice("Track mapped from the floor tiles.");
+      setNotice(mappingNotice(value));
     });
   }, [proposal]);
   useEffect(() => {
@@ -1261,10 +1263,10 @@ function Workspace({
           })}
         </nav>
         <div className="push" />
-        {prefs.technical && calibrated && (
+        {calibrated && (
           <button className="fit-indicator track-limits-toggle" onClick={openLimits}
             disabled={locked || updated}
-            title={updated ? "Save your calibration before editing limits" : "Draw the track boundary and exclude obstacles in the overhead view"}>
+            title={updated ? "Save your calibration before editing limits" : "Detect or edit the track boundary and exclude obstacles"}>
             <Pentagon size={15} /> Track limits{saved.drive_mask?.outer.length ? " · On" : ""}
           </button>
         )}
@@ -1463,6 +1465,7 @@ function Workspace({
               note={verified?.changed ? "Save to update this view" : overhead && showGrid ? "50 cm grid" : undefined}
             >
               {overhead && showGrid && <FloorGrid view={overhead} />}
+              {overhead && saved.drive_mask && <LimitsOutline view={overhead} value={saved.drive_mask} />}
             </TrackFromAbove>
           </div>
           <div className="flow-actions">

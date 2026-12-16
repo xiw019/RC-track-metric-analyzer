@@ -288,6 +288,39 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.delete(url+'/lens').status_code,200)
         self.assertIsNone(self.client.get(url).json()['lens'])
 
+    def test_detect_limits_on_first_save_and_preview_without_overwriting(self):
+        from src.core.drivable import DriveMask
+        url = f'/api/videos/{self.id}'
+        cal = dict(points=[[20,20],[100,20],[100,70],[20,70]], width=.8, height=.5)
+        first = DriveMask(outer=[[-.15,-.15],[1.3,-.15],[1.3,.75],[-.15,.75]])
+        auto = url + '/calibration?auto_limits=true'
+        with patch('src.web.api.detect_limits', return_value=first):
+            saved = self.client.put(auto, json=cal).json()
+        self.assertEqual(saved['drive_mask'], first.model_dump(mode='json'))
+        manual = dict(outer=[[0,0],[.8,0],[.8,.5],[0,.5]], holes=[])
+        self.client.put(url+'/calibration', json=dict(cal, drive_mask=manual)).raise_for_status()
+        with patch('src.web.api.detect_limits', return_value=first):
+            view = self.client.get(url+'/limits?detect=true').json()
+            self.assertEqual(view['suggestedLimits'], saved['drive_mask'])
+            for point in first.outer:
+                for n, dimension in enumerate(('width', 'height')):
+                    pixel = (point[n] - view['maskOrigin'][n]) * view['ppm']
+                    self.assertTrue(0 <= pixel < view[dimension])
+            self.assertEqual(self.client.get(url).json()['calibration']['drive_mask'], manual)
+            self.assertEqual(self.client.put(auto, json=cal).json()['drive_mask'], manual)
+            removed = self.client.put(url+'/calibration', json=dict(cal, drive_mask=None)).json()
+            self.assertIsNone(removed['drive_mask'])
+            self.assertIsNone(self.client.put(auto, json=cal).json()['drive_mask'])
+
+    def test_boundary_failure_does_not_block_mapping(self):
+        url = f'/api/videos/{self.id}'
+        cal = dict(points=[[0,0],[100,0],[100,80],[0,80]], width=1, height=.8)
+        with patch('src.web.api.detect_limits', side_effect=ValueError('no mat')):
+            result = self.client.put(url+'/calibration?auto_limits=true', json=cal)
+            self.assertEqual(result.status_code, 200)
+            self.assertIsNone(result.json()['drive_mask'])
+            self.assertIsNone(self.client.get(url+'/limits?detect=true').json()['suggestedLimits'])
+
     def test_mask_before_tracking_and_device_and_search(self):
         url = f'/api/videos/{self.id}'
         with patch("src.web.api.probe_device", return_value={"recommended":"cuda"}):

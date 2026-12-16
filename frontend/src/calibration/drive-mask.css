@@ -84,6 +84,14 @@
 .dm-map > * {
   pointer-events: none;
 }
+.dm-map .dm-handle {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+.dm-map .dm-handle:active {
+  cursor: grabbing;
+}
 .dm-map polyline,
 .dm-map polygon,
 .dm-map circle {

@@ -163,7 +163,7 @@ class TrackPlane(FloorProjection):
             return None
         return pos
 
-    def _viewport(self, cars):
+    def _viewport(self, cars, boundary=()):
         if self.bounds is not None:
             low, high = np.zeros(2), self.bounds.copy()
             margin = .022 * max(high)
@@ -178,6 +178,10 @@ class TrackPlane(FloorProjection):
                 low = np.minimum(low, np.maximum(points.min(axis=0), a-pad))
                 high = np.maximum(high, np.minimum(points.max(axis=0), b+pad))
             margin = .085 * max(high-low)
+        if boundary:
+            limits = np.asarray(boundary)
+            low = np.minimum(low, limits.min(axis=0))
+            high = np.maximum(high, limits.max(axis=0))
         span = high - low + 2 * margin
         span = np.maximum(span, span.max() * .34)
         ppm = min(1680 / span[0], 1152 / span[1])
@@ -221,8 +225,8 @@ class TrackPlane(FloorProjection):
             return np.maximum(np.minimum(a,b), np.minimum(np.maximum(a,b),c))
         return stack[frames.index(self.reference)] if len(stack) == len(frames) else stack[0]
 
-    def render(self, output, video_id):
-        start, ppm, (w,h) = self._viewport(output['cars'])
+    def render(self, output, video_id, *, boundary=()):
+        start, ppm, (w,h) = self._viewport(output['cars'], boundary)
         def px(p):
             return np.round((np.asarray(p) - start) * ppm, 3).tolist()
         for car in output['cars']:
