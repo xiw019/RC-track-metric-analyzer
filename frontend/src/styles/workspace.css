@@ -1,0 +1,228 @@
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(338px, 26vw, 394px);
+  gap: 18px;
+  align-items: stretch;
+}
+.desk > .race-player {
+  align-self: start;
+}
+.desk + .race-charts {
+  margin-top: 18px;
+}
+.pane {
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  padding: clamp(18px, 1.55vw, 25px);
+  display: flex;
+  flex-direction: column;
+}
+.foot {
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 18px 3px 28px;
+  flex-wrap: wrap;
+}
+.banner {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: 10px;
+  color: var(--subtle);
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  font-size: 13px;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.banner.warn {
+  background: #291f17;
+  border-color: #4b3421;
+  color: #ffbf84;
+}
+.banner button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+}
+.shell > .banner:first-child {
+  margin: 18px 0 0;
+}
+.banner progress {
+  accent-color: var(--accent);
+  height: 6px;
+  flex: 1;
+  max-width: 380px;
+  min-width: 40px;
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.inspector {
+  justify-content: space-between;
+  gap: 17px;
+}
+.car-choose {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-width: 54%;
+  font-size: 13px;
+}
+.car-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 60%;
+  min-width: 0;
+}
+.car-controls .car-choose {
+  max-width: none;
+  min-width: 0;
+}
+.car-controls .icon-btn {
+  flex: none;
+  width: 30px;
+}
+.car-choose select {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 5px 29px 5px 25px;
+  width: 100%;
+  font:
+    600 13px/1.5 "Segoe UI",
+    sans-serif;
+  background: var(--raised);
+  text-overflow: ellipsis;
+}
+.car-choose i,
+.car-choose svg {
+  position: absolute;
+  pointer-events: none;
+  left: 10px;
+}
+.car-choose svg {
+  left: auto;
+  right: 9px;
+  color: var(--muted);
+}
+.readout > .line {
+  color: var(--muted);
+  font-size: 13px;
+}
+.observed {
+  gap: 6px;
+  color: var(--positive);
+  font-size: 12px;
+}
+.observed i {
+  background: currentColor;
+  width: 6px;
+  height: 6px;
+}
+.observed.pending,
+.candidate {
+  color: var(--amber);
+}
+.speed {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 3px 0 9px;
+}
+.speed strong {
+  font: 700 clamp(54px, 4.8vw, 75px)/1.08 var(--numbers);
+  letter-spacing: -0.025em;
+}
+.speed em {
+  font: 500 16px/1 var(--numbers);
+  color: var(--subtle);
+}
+.tangent {
+  margin-left: auto;
+  align-self: center;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
+.tangent b {
+  display: block;
+  margin-top: 4px;
+  font: 600 13px/1.3 var(--numbers);
+}
+.tangent[data-phase="accel"] {
+  color: var(--positive);
+}
+.tangent[data-phase="decel"] {
+  color: var(--negative);
+}
+.tangent[data-phase="steady"] {
+  color: var(--cyan);
+}
+.mini-grid {
+  gap: 8px;
+}
+.fit-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.fit-indicator svg,
+.fit-indicator:hover {
+  color: var(--accent);
+}
+.fit-indicator span {
+  color: var(--muted);
+}
+.fit-report {
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 12px;
+}
+.fit-report .line {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.fit-report b {
+  font-weight: 600;
+  color: var(--text);
+}
+.fit-report p {
+  line-height: 1.5;
+}
+.fit-report .line span {
+  color: var(--accent);
+}
+@media (max-width: 890px), (min-width: 961px) and (max-width: 1170px) {
+  .fit-indicator span {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .fit-indicator:not(.track-limits-toggle) {
+    display: none;
+  }
+}
+.tile-size {
+  margin-top: -7px;
+  color: var(--muted);
+}

@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import type { Cal, Video } from "../types";
 import GridInspector from "./GridInspector";
-import { TileEditor, tileMap } from "./TileFit";
+import { TileEditor } from "./TileFit";
+import { tileMap } from "./tileGeometry";
 import GridMoves from "./GridMoves";
 import type { useTrackGrid } from "./useTrackGrid";
 import "./auto-tiles.css";
