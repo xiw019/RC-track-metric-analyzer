@@ -2,11 +2,13 @@
 
 **Baseline reviewed on 16 December 2026** · Windows v0.4.6 · source commit `ef219b3` · PR #6
 
+**Branch review on 16 December 2026.** P0.1 is implemented locally on `refactor/p0.1-tracking-jobs` against `d2d9063`. It has not been merged or released. The remaining roadmap items are proposals. See the [queue validation notes](docs/TrackingQueue.md) for evidence, known limitations and rollback.
+
 ## Start here in a new workspace
 
-Start with a design review unless the current request specifies a different task. The previous refactor has shipped. The roadmap below describes proposals. No architecture changes are part of this handoff.
+Start with a design review unless the current request specifies a different task. The previous modularization has shipped. P0.1 awaits review on this branch.
 
-For a short first review, focus on **P0.1**. Follow the calls from [the three job endpoints](src/web/routes/tracking.py) to [TrackingJobs](src/web/services/tracking_jobs.py), then inspect [the service tests](tests/test_web_services.py). Defer changes to the tracker and archive format.
+For a short first review, compare **P0.1** with `d2d9063`. Follow the calls from [the three job endpoints](src/web/routes/tracking.py) to [TrackingJobs](src/web/services/tracking_jobs.py), then inspect [the service tests](tests/test_web_services.py). Defer changes to the tracker and archive format.
 
 > Read this handoff, [the previous regression report](docs/Refactoring.md) and the current code. Check the branch, local edits and changes since `ef219b3`. Trace one tracking request and one saved session through the application. Recommend the smallest first change, list its affected files, explain what could break, and propose tests and a rollback. Present the plan before editing code.
 
@@ -68,7 +70,7 @@ The priority groups describe impact. Use each numbered item as a review boundary
 
 ### P0.1 · Encapsulate the job queue
 
-**Recommended first change.** [Tracking routes](src/web/routes/tracking.py) read `queue.jobs`, submit work through `queue.executor` and set a private cancellation event. [Car renaming](src/web/routes/results.py) and [snapshot saving](src/web/saved_sessions.py) also inspect job dictionaries. Every caller has to know what counts as active work.
+**Implemented on this branch.** [Tracking routes](src/web/routes/tracking.py) now request public snapshots and detection through [TrackingJobs](src/web/services/tracking_jobs.py). [Car renaming](src/web/routes/results.py) and [snapshot saving](src/web/saved_sessions.py) use the same recording guard. The original review sequence follows for comparison with the baseline.
 
 1. Characterize status lookup, cancellation and listing with two owners. Then move these three operations into `TrackingJobs`. Candidate methods are `status(owner, job_id)`, `cancel(owner, job_id)` and `active(owner)`. Return public snapshots without the owner, event or other private fields.
 2. Move detection submission behind a queue method. Keep frame searches and tracking on the same worker. Preserve the distinction between global worker occupancy and access to one user's recording.

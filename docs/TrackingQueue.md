@@ -1,0 +1,46 @@
+# Tracking queue validation
+
+16 December 2026 · Local branch `refactor/p0.1-tracking-jobs` · Product version 0.4.6
+
+The starting point was `d2d9063`. Commit `062226f` captured HTTP behaviour before implementation. Commit `c25fd7a` moved ownership into TrackingJobs and replaced the service test that wrote directly into the internal job dictionary.
+
+## Contract
+
+Each application instance has one worker and retains the latest accepted tracking or recovery job. Public snapshots contain id, video_id, status, progress and message. Only the owner may see or cancel a job. Cancellation requests set an event. The worker publishes a terminal state once it observes the request. A queued job that never starts during shutdown also reaches a cancelled state.
+
+An active tracking or recovery job blocks further tracking and frame detection across owners. A scan already in progress can have a tracking request queued behind it. Scans do not appear in the job list. Renaming and saving check both owner and recording. The recording guard holds the existing regular lock while renaming or reading one revision. The snapshot calculation runs between two guarded revision reads. Never acquire that same lock from inside the guard. Detection waits and worker joins happen outside the lock.
+
+## Checks performed
+
+| Check | Baseline | Branch |
+| :--- | :--- | :--- |
+| Full Python suite | 234 passed | 239 passed |
+| Frontend suite | 88 passed | 88 passed |
+| TypeScript and production bundle | Passed | Passed |
+| CPU run on 2362 source frames | 27.50 s | 26.51 s |
+| Synchronous slider median for both speed units | 0.3 ms | 0.3 ms |
+| JavaScript heap after the viewport exercise and collection | 6.52 MB | 6.51 MB |
+
+The four new HTTP tests passed on the original code. Ten focused tests passed on the implementation. They covered cancellation just before publication, two owners, a scan ahead of tracking, a failed worker and retry, revision conflicts, recovery and shutdown. The full command was `python dev.py check`. The focused API group alone omits service tests.
+
+Run performance comparisons on the same machine with identical libraries and device settings. The CPU exercise used an existing calibration, one saved selection, motion lock, ONNX detection and bidirectional review. It included polling. Raw trajectories, measured results and CSV and JSON bytes matched. One run per revision does not establish a speed increase. Polling now reads consistent snapshots under the recording lock. Concurrent file operations can delay progress updates.
+
+The comparison used three private recording copies with four vehicles, 9856 sample rows and 21 laps. Complete result objects and six export hashes matched on clean copies. A deterministic synthetic clip also matched for raw tracks, results, both exports and OpenAPI. The API schema had 33 paths with frontend serving disabled. Enabling frontend serving adds two static routes.
+
+### Projection cache caveat
+
+A subsequent comparison after Find cars changed a generated overhead URL. The same sequence reproduced the effect on the original revision and on this branch. The frame search uses a single frame projection. The next full read replaces alignment.npz and changes its modification time, which participates in the image key. Alignment content, JPEG bytes and every other result field matched. Preserve cache timestamps for strict comparison. Investigate any difference before accepting it.
+
+### Browser exercise
+
+An isolated Chrome runner called checkDesk using English first. It observed requests from before navigation. Four viewport sizes covered 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Both units matched all six readings at 201 positions each. Browsing analysis sent no write request. Seventeen of 21 captures matched exactly. The largest difference was below 0.0004 percent of pixels.
+
+Additional checks covered Escape, playback, switching language and reloading, opening a different recording, saving and reopening an archive, manual addition, a real CPU car search and cancelling tracking with the published file unchanged. An injected HTTP 422 left one working analysis frame and no editor. Windows logged preview connection resets during browsing on both revisions. The isolated servers stopped. No tracking worker remained after the CPU run.
+
+The browser harness and private fixtures stayed outside Git. Browser CI remains a separate task. Full recalibration, fresh tracking of the other two recordings, long running memory tests, CUDA, macOS, a native desktop launch and an actual upgrade were outside this run. The Windows suite used disposable fixtures.
+
+## Open risks and rollback
+
+A new accepted job still replaces the preceding terminal status, so a slow poller may receive 404. A failed second file write can replace the earlier backup even when the published result survives. Both behaviours were reproduced before refactoring. Address retention and file recovery independently before changing their semantics.
+
+To remove the implementation while keeping the HTTP tests, revert `c25fd7a` on the review branch and update these notes. The service test adaptation is part of that commit. Revert `062226f` as well only if removing the characterization tests. No recording, archive, model or installer migration is involved.
