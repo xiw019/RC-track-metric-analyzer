@@ -84,6 +84,7 @@ const confirmAction = (message: string) => window.confirm(tr(message));
 
 export default function Workspace({
   showShelf,
+  showActivities,
   library,
   openRecording,
   initial,
@@ -99,6 +100,7 @@ export default function Workspace({
 }: {
   initial: Session;
   showShelf: (current?: Video) => void;
+  showActivities: () => void;
   library: Library;
   openRecording: (id: string) => void;
   guide: ReturnType<typeof useGuide>;
@@ -128,7 +130,9 @@ export default function Workspace({
     setSurface(target);
   }
   const [frame, setFrame] = useState(
-    () => draft?.frame ?? (result ? reviewFrame(result, v.fps) : 0),
+    () =>
+      draft?.frame ??
+      (result ? reviewFrame(result, v.fps) : (v.source_start ?? 0)),
   );
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(0.5);
@@ -406,6 +410,11 @@ export default function Workspace({
     else if (trackGrid.state.kind === "searching") trackGrid.manual();
   }
   function changeRange(first: number, last: number, seekTo: number) {
+    if (v.source_start != null && v.source_end != null) {
+      first = Math.max(first, v.source_start);
+      last = Math.min(last, v.source_end);
+      seekTo = Math.max(first, Math.min(last, seekTo));
+    }
     if (locked || first < 0 || first >= last || last >= v.frames) return;
     if (first !== start && cars.length) {
       if (
@@ -486,6 +495,10 @@ export default function Workspace({
     if (mode !== "select" || locked || playing) return;
     setError("");
     setNotice("");
+    if (frame < (v.source_start ?? 0)) {
+      setError("Choose a frame within this run.");
+      return;
+    }
     if (frame >= end) {
       setError(
         "Choose a frame before the end of the range or extend the range.",
@@ -793,6 +806,7 @@ export default function Workspace({
           library={library}
           showLibrary={surface === "library"}
           onSessions={() => showShelf(result ? v : undefined)}
+          onActivities={showActivities}
           choose={openRecording}
           exit={(next, position) => {
             setSurface("editor");

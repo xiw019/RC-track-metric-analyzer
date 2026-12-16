@@ -1,0 +1,146 @@
+"""Activity endpoints are separate from the version 1 snapshot API."""
+
+from __future__ import annotations
+
+import secrets
+from dataclasses import replace
+from datetime import date
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from ...domain.activity import ActivitySession, Event, Run
+from ..services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
+from ..services.activity_workspace import ActivityWorkspace
+from ..services.recording_store import RecordingStore
+from ..services.track_library import TrackLibrary
+
+
+class ActivityName(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=120, pattern=r'^[^\x00-\x1f\x7f]+$')
+
+
+class Revision(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    version: int = Field(strict=True, ge=1)
+
+
+class EventUpdate(ActivityName, Revision):
+    pass
+
+
+class ActivityDraft(ActivityName):
+    date: date
+    kind: Literal['practice', 'testing', 'qualifying', 'race'] = 'practice'
+    event_id: str | None = Field(None, pattern='^[a-f0-9]{24}$')
+    track_name: str = Field('', max_length=120)
+    notes: str = Field('', max_length=4000)
+    track_revision_id: str | None = Field(None, pattern='^[a-f0-9]{24}$')
+
+
+class ActivityUpdate(ActivityDraft, Revision):
+    pass
+
+
+class RunDraft(ActivityName, Revision):
+    notes: str = Field('', max_length=4000)
+
+
+class RunCreate(RunDraft):
+    name: str = Field('', max_length=120, pattern=r'^[^\x00-\x1f\x7f]*$')
+
+
+class RunOrder(Revision):
+    ids: list[str]
+
+
+class LinkDraft(Revision):
+    asset_id: str = Field(pattern='^[a-f0-9]{24}$')
+    start_frame: int | None = Field(None, strict=True, ge=0)
+    end_frame: int | None = Field(None, strict=True, ge=0)
+
+
+def register_activities(app: FastAPI, user, store: RecordingStore):
+    tracks = TrackLibrary(store)
+
+    def workspace(owner: str = Depends(user)):
+        return ActivityWorkspace(store, owner)
+
+    current = Depends(workspace)
+
+    @app.exception_handler(NotFound)
+    @app.exception_handler(Conflict)
+    @app.exception_handler(CatalogueUnavailable)
+    async def catalogue_error(request, exc):
+        status = 404 if isinstance(exc, NotFound) else 409 if isinstance(exc, Conflict) else 503
+        return JSONResponse({'detail': str(exc)}, status_code=status)
+
+    @app.get('/api/events')
+    def events(ws=current):
+        return ws.catalogue.events()
+
+    @app.post('/api/events', status_code=201)
+    def new_event(body: ActivityName, ws=current):
+        return ws.catalogue.save_event(Event(secrets.token_hex(12), body.name))
+
+    @app.put('/api/events/{key}')
+    def edit_event(key: str, body: EventUpdate, ws=current):
+        return ws.catalogue.save_event(Event(key, body.name), body.version)
+
+    @app.get('/api/activities')
+    def activities(ws=current):
+        return ws.present(ws.catalogue.activities())
+
+    @app.get('/api/activities/{key}')
+    def activity(key: str, ws=current):
+        return ws.present([ws.catalogue.get(key)])[0]
+
+    def save(ws, session, version=None):
+        revision = session.track_revision_id
+        if revision and tracks.revision(ws.owner, revision) is None:
+            raise NotFound('Track revision not found.')
+        saved = ws.catalogue.save(session, version)
+        return ws.present([(session, saved)])[0]
+
+    @app.post('/api/activities', status_code=201)
+    def new_activity(body: ActivityDraft, ws=current):
+        return save(ws, ActivitySession(id=secrets.token_hex(12), **body.model_dump()))
+
+    @app.put('/api/activities/{key}')
+    def edit_activity(key: str, body: ActivityUpdate, ws=current):
+        session, _ = ws.catalogue.get(key)
+        return save(ws, replace(session, **body.model_dump(exclude={'version'})), body.version)
+
+    @app.post('/api/activities/{key}/runs', status_code=201)
+    def new_run(key: str, body: RunCreate, ws=current):
+        session, _ = ws.catalogue.get(key)
+        run = Run(secrets.token_hex(12), body.name or session.next_run_name(), body.notes)
+        return save(ws, session.add_run(run), body.version)
+
+    @app.put('/api/activities/{key}/order')
+    def reorder_runs(key: str, body: RunOrder, ws=current):
+        session, _ = ws.catalogue.get(key)
+        try:
+            ordered = session.reorder_runs(body.ids)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return save(ws, ordered, body.version)
+
+    @app.put('/api/activities/{key}/runs/{run_id}')
+    def edit_run(key: str, run_id: str, body: RunDraft, ws=current):
+        session, _ = ws.catalogue.get(key)
+        if not any(r.id == run_id for r in session.runs):
+            raise NotFound('Run not found.')
+        runs = tuple(replace(r, name=body.name, notes=body.notes) if r.id == run_id else r for r in session.runs)
+        return save(ws, replace(session, runs=runs), body.version)
+
+    @app.post('/api/activities/{key}/runs/{run_id}/sources', status_code=201)
+    def attach_source(key: str, run_id: str, body: LinkDraft, ws=current):
+        try:
+            record = ws.attach(key, run_id, body.asset_id, body.start_frame, body.end_frame, body.version)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(422, 'Check the recording, frame range and saved analysis.') from exc
+        return ws.present([record])[0]

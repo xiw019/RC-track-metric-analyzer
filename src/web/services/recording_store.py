@@ -11,6 +11,7 @@ from ..schemas import (
     Calibration,
     TimingLine,
 )
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, RecordingView
 from .track_publication import recover_publications
 
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
@@ -37,11 +38,32 @@ class RecordingStore:
             if p.is_file() and not p.is_symlink() and p.suffix.lower() in VIDEO_EXTENSIONS
         }
 
-    def video(self, username, video_id):
-        path = self.listing(username).get(video_id)
+    def _resolve(self, username: str, video_id: str) -> tuple[Path | None, RecordingView | None]:
+        files = self.listing(username)
+        if video_id in files:
+            return files[video_id], None
+        # Linked views share original media. Their own ID scopes all mutable files.
+        view = ActivityCatalogue(self.data_root / 'users' / username).view(video_id)
+        if view is None:
+            return None, None
+        path = files.get(view.asset_id)
+        return (path, view) if view.available(path) else (None, None)
+
+    def find_video(self, username, video_id) -> Path | None:
+        """Playback is optional when opening a saved analysis."""
+        try:
+            return self._resolve(username, video_id)[0]
+        except CatalogueUnavailable:
+            return None
+
+    def recording(self, username: str, video_id: str) -> tuple[Path, RecordingView | None]:
+        path, view = self._resolve(username, video_id)
         if path is None:
             raise HTTPException(404, 'Recording not found.')
-        return path
+        return path, view
+
+    def video(self, username, video_id):
+        return self.recording(username, video_id)[0]
 
     def artifact(self, username, video_id, name):
         self.video(username, video_id)

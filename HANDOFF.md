@@ -1,29 +1,40 @@
 # RC Track Studio engineering handoff
 
-**Windows v0.4.7** / Integration commit `60c0d2a` / Previous Windows release `ef219b3`
+**Source 0.4.8** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
+
+**Platform builds** · [Windows 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8) and [macOS 0.4.7 build 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.7-macos.2). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
 
 **Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
-**Browser coverage.** Commit `60c0d2a` adds the P1.3 Chrome exercise. Run `python dev.py browser` separately from the full unit suite. The other roadmap items remain proposals.
+**Browser coverage.** Commit `60c0d2a` adds the P1.3 Chrome exercise. Run `python dev.py browser` separately from the full unit suite.
+
+**Race data.** Commit `81f18f2` completes the P0.3 read path on the development branch. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
+
+**Activity workspace · 16 December 2026.** This development branch implements optional Events, activity Sessions, ordered Runs, independent video links and a versioned Digital Track library. Read the [implementation and verification notes](docs/ActivityWorkspace.md) and [project checklist](docs/ProjectChecklist.md). Cross camera registration and combined analysis remain future work.
 
 ## Start here in a new workspace
 
-Start with a design review unless the current request specifies a different task. Begin the next architecture review at the boundary between a saved session and its analysis data.
-
-For a short first review, compare **P0.1** with `d2d9063`. Follow the calls from [the three job endpoints](src/web/routes/tracking.py) to [TrackingJobs](src/web/services/tracking_jobs.py), then inspect [the service tests](tests/test_web_services.py). Defer changes to the tracker and archive format.
-
-> Read this handoff, [the previous regression report](docs/Refactoring.md) and the current code. Check the branch, local edits and changes since `ef219b3`. Trace one tracking request and one saved session through the application. Recommend the smallest first change, list its affected files, explain what could break, and propose tests and a rollback. Present the plan before editing code.
-
-Run these commands at the repository root. They only inspect the checkout.
+Read [agent responsibilities](AGENTS.md) and the latest user request first. Check the actual branch, edits and recent work from other devices. Remote references may be stale. The activity baseline was `f349167` above `81f18f2` and `6c2d88b`. Commit `3ef6fb2` made new Run names optional. Check [the 0.4.8 validation record](docs/ActivityWorkspace.md#windows-verification) before changing these contracts. The older engineering roadmap below has its own priority numbers.
 
 ```powershell
 git status
-git log ef219b3..HEAD
-git log v0.4.6..HEAD
+git branch
+git log 6c2d88b..HEAD
+git log HEAD..origin/main
 git show HEAD:VERSION
 ```
 
-If the history has advanced, use current code to resolve differences. Preserve work already in the checkout. Read [Development](docs/Development.md) for environment setup, [frontend notes](frontend/README.md) for module ownership and [Releasing](RELEASING.md) before any release work.
+Read [Development](docs/Development.md) for setup, [frontend notes](frontend/README.md) for module ownership and [Releasing](RELEASING.md) before release work. Keep the tracking lab separate.
+
+## Next task for an agent
+
+**D1 · Map review.** Follow [Sessions, Runs and Assets](docs/SessionPlan.md) and the [Digital Track sequence](docs/DigitalTrack.md#delivery-sequence). Check scope with the latest user instructions.
+
+1. Trace [revision publication](src/web/services/track_library.py), [the library UI](frontend/src/activity/TrackLibrary.tsx) and [activity reference validation](src/web/routes/activities.py). Preserve the difference between local camera calibration and a fixed map.
+2. Review an editable metric outline before publishing a new revision. Check an RCP example and a layout without a grid. Preserve earlier revisions and existing Session selections. Test invalid geometry and cancel without writing.
+3. Keep registration, timing changes and spatial comparisons separate. Verify manual registration against withheld measurements before evaluating automatic matching. The three regression videos alone cannot validate physical accuracy.
+
+Use a separate branch and focused commits. Record baseline, tests, omissions, risks and rollback in the checklist. Follow the verification section below. Keep recordings and local data private. Wait for explicit authorization before merging, pushing, releasing or updating a desktop installation.
 
 ## Product direction and scope
 
@@ -32,7 +43,7 @@ Drivers want to compare laps, understand where they gain or lose time, and retur
 Keep two workflows distinct.
 
 1. **Prepare data.** Import a fixed camera video, choose the analysis interval, detect the RCP tile grid, adjust points or mark them manually, review the projection and finish line, select and name cars, then track.
-2. **Use data.** Open the report, review Track Metric, compare laps, inspect Telemetry and export results. Opening a recording or archive for analysis must not start detection or tracking.
+2. **Use data.** Open the report, review Track Metric, compare laps, inspect Telemetry and export results. Opening an archive should read stored data. Opening a recording must not start vehicle detection or tracking. Older calibration data can trigger a track limits check in [Workspace](frontend/src/Workspace.tsx).
 
 For the proposed refactor, preserve visible behavior, English and Simplified Chinese labels, data formats, API responses, export precision, tracking decisions and calibration mathematics. Treat detection accuracy work, model training and new features as separate projects. Future inputs could include EZLap timing, live camera feeds and external telemetry. They motivate the data model, but there is no approved integration or mobile delivery in this plan.
 
@@ -58,13 +69,14 @@ The Windows installer was refreshed under the existing v0.4.6 tag by explicit re
 5. The worker reviews gaps, checks cancellation under the recording lock and publishes the result. A successful rerun preserves the previous track in `previous.json`. The UI [polls the job](frontend/src/analysis/useTrackingJob.ts) and opens analysis on completion.
 6. [ResultService](src/web/services/result_service.py) loads raw tracks and calls [measurements](src/web/measurements.py). Projection uses its own lock. The [export routes](src/web/routes/exports.py) consume the same result service.
 
-### Three meanings of session
+### Existing uses of Session
 
 * [The editor session](frontend/src/library/recording.ts) contains a video, optional result, job and draft. This is transient UI state.
 * [Saved sessions](src/web/saved_sessions.py) store a version 1 ZIP containing `metadata.json`, `results.json` and an optional `bird.jpg`. The source video stays in the library. Opening a snapshot reads its stored results and checks source size and modification time for playback availability. Saving verifies the recording revision before and after creating the result.
 * [The workbench session](frontend/src/analysis/workbench/session.ts) converts results into display data. Observed samples supply measured telemetry. Incomplete distance traces fall back to the timeline. Distance comparison requires complete profiles, at least two laps, a usable projection and a valid reference path of 201 points.
+* [The domain Session](src/domain/race.py) describes measured race data. It borrows channels through the recording adapter. It has no activity editing or persistence lifecycle.
 
-Preserve these different lifetimes. A new domain model should describe the race data that they share. Keep draft controls, browser objects and file handles with their existing owners.
+* [ActivitySession](src/domain/activity.py) owns the ordered Runs for a visit. The workspace uses `/api/activities`. Keep `/api/sessions` dedicated to version 1 ZIP snapshots.
 
 ## Proposed roadmap
 
@@ -98,7 +110,7 @@ Have the factory return an initialized adapter. Define how it exposes initial sa
 
 ### P0.3 · Define a shared race data model
 
-Start with a read path. Map one existing result into typed values and compare the original exports before changing any caller. A proposed dependency direction follows.
+The [recording adapter](src/analysis/recorded.py) maps existing results into typed values on demand. [Trajectory CSV](src/analysis/trajectory_csv.py) uses the domain for lap assignment. Snapshot counts also use the model. JSON and stored results retain all original fields. Keep the following dependency direction as the work continues.
 
 * **Presentation** owns React views, playback controls, localization and Canvas renderers.
 * **Application** coordinates session loading, tracking, calibration and analysis. It decides when a job may run and when results become visible.
@@ -128,7 +140,7 @@ Define the mount data and callbacks first. Move pure transformations into typed 
 
 The [frontend workflow](.github/workflows/frontend.yml) runs Node tests and `python dev.py browser`. The latter builds the frontend, creates a [temporary recording](tests/browser_fixture.py) and opens the real API in Chrome. The [engine workflow](.github/workflows/engine.yml) runs Python tests on Windows.
 
-The [runner](frontend/tests/runDesk.mjs) calls [checkDesk](frontend/tests/desk.browser.mjs) at four viewport sizes. The fixture supplies known tracks so the browser can exercise lap calculations and display without a detector. Continue to test real tracking separately on private copies. Keep recordings and model weights out of Git and public CI artifacts.
+The [desk runner](frontend/tests/runDesk.mjs) calls [checkDesk](frontend/tests/desk.browser.mjs) at four viewport sizes. The [activity runner](frontend/tests/runActivities.mjs) verifies Session switching, independent source links, pinned revisions and quick import. The fixtures supply known tracks. Continue to test real tracking separately on private copies. Keep recordings and model weights out of Git and public CI artifacts.
 
 **Local validation.** Changing the displayed speed in a disposable copy of the production bundle failed the first telemetry assertion. Chrome and the API shut down after the failure. The original build passed. The frontend workflow passed on GitHub Actions at `60c0d2a`.
 
@@ -163,7 +175,7 @@ python dev.py browser
 ```
 
 3. Compare full results and the OpenAPI document against the baseline. Hash CSV and JSON responses for the same saved recordings. On fresh imports, allow only the generated fields `video.id`, `bird.planeKey` and `bird.image` to differ when present. Investigate any other change before accepting it.
-4. Run the browser exercise separately. Cover Report, Track Metric, Lap Analysis, Telemetry and Sessions at 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Check Escape, playback, units, language persistence and reopening an archive. Verify that browsing analysis sends no write requests.
+4. Run the browser exercise separately. Cover Report, Track Metric, Lap Analysis, Telemetry and Sessions at 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Check Escape, playback, units, language persistence and reopening an archive. Keep the zero write assertion for [completed setup](tests/browser_fixture.py). Check older recordings separately on copies. Some existing outlines trigger repeated calibration requests on reload. Compare those writes against the baseline.
 5. For a change to native packaging, extract a private build, test a cold launch and reopen the library. Record which of CPU, CUDA, macOS and the native Windows host actually ran. Keep release publication and desktop installation separate from ordinary code validation.
 
 ### Historical comparison points

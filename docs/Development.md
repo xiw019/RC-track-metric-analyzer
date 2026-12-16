@@ -1,6 +1,6 @@
 # Build and test Studio
 
-Read the [engineering handoff](../HANDOFF.md) for the shipped baseline, proposed architecture work and checks for each change.
+Read the [system architecture](Architecture.md) for runtime and data ownership. The [engineering handoff](../HANDOFF.md) covers the shipped baseline, open work and checks for each change.
 
 See the [module guide and regression checks](Refactoring.md) for the editor, analysis renderer, API and tracking worker.
 
@@ -24,11 +24,11 @@ Open [the development preview](http://127.0.0.1:5173/) to work on a feature. Rea
 | Command | What it runs |
 | --- | --- |
 | `python dev.py web` | Frontend tests, TypeScript and a production build |
-| `python dev.py browser` | Production build and a Chrome exercise with a temporary recording |
+| `python dev.py browser` | Production build and two Chrome exercises in isolated libraries |
 | `python dev.py tracking` | Car search, identity, tracking and recovery |
 | `python dev.py grid` | Tile detection, lens and calibration |
 | `python dev.py metrics` | Projection, lap timing and telemetry |
-| `python dev.py api` | API and video integration tests |
+| `python dev.py api` | Video API, activity model, source isolation, track library and analysis contracts |
 | `python dev.py windows` | Packaging, upgrade and version checks |
 | `python dev.py engine` | Full Python suite |
 | `python dev.py check` | Frontend and Python checks in parallel |
@@ -36,7 +36,7 @@ Open [the development preview](http://127.0.0.1:5173/) to work on a feature. Rea
 
 Use focused checks while editing. GitHub Actions runs the relevant checks on pushes and pull requests. Interface changes run on Linux. Engine, desktop and test changes run on Windows. Each workflow also has a manual trigger. New work cancels older runs for the same branch or pull request. The workflows have read access only. They never publish a release or upload footage, weights or installers.
 
-Run `python dev.py browser` separately from `check`. Install Google Chrome on the test machine. The runner uses the existing Chrome installation and builds the interface before opening a temporary library on a private loopback port. A generated oval recording provides two laps with different speeds. The runner checks playback, language persistence, units, telemetry, saving a session and opening it again. It needs no model or personal recording. The frontend workflow also runs this command on Linux.
+Run `python dev.py browser` separately from `check`. Install Google Chrome on the test machine. The runner builds the interface before opening temporary libraries on private loopback ports. A generated oval recording provides two laps with different speeds. The first exercise checks playback, language persistence, units, telemetry, saving a snapshot and opening it again. The second covers the [activity workspace](ActivityWorkspace.md), including shared video links and a pinned layout revision. Neither needs a model or a personal recording. The frontend workflow also runs this command on Linux.
 
 Only use `pack` on a configured [Windows build machine](#building-the-windows-app). The command runs the frontend build, runtime preparation and GPU archive checksum in parallel. It reuses compressed runtime files only after checking every name and file digest. It always rebuilds the app and verifies the finished archive. The local build does not install anything or update an existing release.
 
@@ -81,6 +81,8 @@ To edit the guide, start in `frontend/src/guide/QuickGuide.tsx`. The step order 
 The engine lives in `src/` and the interface in `frontend/`. `apps/` only packages them. `apps/entry.py` starts the engine inside both desktop apps, `apps/common.py` stages the same files for each build, and `apps/windows` and `apps/macos` hold the native window, installer and build script for each platform. The user guide in each app is assembled from the shared steps in `apps/guide/steps.txt` and a short platform part. Both platforms share the version in `VERSION`. See [RELEASING.md](../RELEASING.md) for branches, tags and how each platform is released.
 
 ### Building the Windows app
+
+For the first 0.4.8 build, regenerate the runtime. The earlier Windows bundle excluded SQLite. The runtime probe now writes and reopens a temporary database using both Python executables with an isolated search path. Confirm the extracted installer can also create and reopen a Session before publishing.
 
 On the configured Windows development machine install the frontend dependencies with `npm ci` in `frontend`. Use the project's x64 Conda Python 3.11 from the repository root. Supply the local RF-DETR Small checkpoint under `models/rf-detr-small`, the Transformers runtime under `runtime`, and the base Python ONNX Runtime package. These large inputs are outside Git.
 

@@ -56,6 +56,8 @@ export type Cal = {
   finish: Point[];
 };
 export type Video = {
+  source_start?: number;
+  source_end?: number;
   timing?: Pick<Cal, "finish" | "finish_reference"> | null;
   grid?: Point | null;
   lens?: { rms: number; views: number; K: number[][]; D: number[] } | null;

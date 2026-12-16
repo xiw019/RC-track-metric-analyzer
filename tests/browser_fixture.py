@@ -45,15 +45,18 @@ def seed(root: Path):
     car = dict(id=7, name='Amber', bbox=samples[0]['bbox'], samples=samples)
     store.atomic_json(store.artifact('local', video_id, 'tracks.json'),
                       dict(video=video, start_frame=0, end_frame=frames - 1, cars=[car]))
+    # This fixture represents completed setup. Legacy calibration triggers a write on open.
     store.atomic_json(store.artifact('local', video_id, 'calibration.json'),
                       dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
-                           height=3.2, finish=[[160, 10], [160, 60]], use_grid=False))
+                           height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
 
 
-def main():
+def main(runner='frontend/tests/runDesk.mjs', setup=None, verify=None):
     with tempfile.TemporaryDirectory() as directory, socket.socket() as listener:
         os.environ['RC_STUDIO_DATA'] = directory
         seed(Path(directory))
+        if setup:
+            setup(Path(directory))
         listener.bind(('127.0.0.1', 0))
         url = f'http://127.0.0.1:{listener.getsockname()[1]}'
         app = create_api(desktop=True)
@@ -66,13 +69,15 @@ def main():
                 if not worker.is_alive() or time.monotonic() > deadline:
                     raise RuntimeError('Browser fixture server did not start')
                 time.sleep(0.05)
-            subprocess.run(['node', 'frontend/tests/runDesk.mjs', url], check=True, timeout=180)
+            subprocess.run(['node', runner, url], check=True, timeout=180)
         finally:
             app.state.stop_previews.set()
             server.should_exit = True
             worker.join(20)
             if worker.is_alive():
                 raise RuntimeError('Browser fixture server did not stop')
+        if verify:
+            verify(Path(directory))
 
 
 if __name__ == '__main__':

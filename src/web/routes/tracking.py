@@ -55,13 +55,17 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
 
     @app.post('/api/videos/{video_id}/track')
     def track(video_id: str, body: TrackRequest, username=current_user):
-        meta = media.video_metadata(store.video(username, video_id))
+        path, view = store.recording(username, video_id)
+        meta = media.video_metadata(path)
         if body.frame >= meta['frames'] - 1:
             raise HTTPException(
                 422,
                 'Choose an earlier frame and select the car again. Tracking needs at least two frames; the final frame cannot be a starting point.',
             )
-        last = meta['frames'] - 1
+        last = view.last if view else meta['frames'] - 1
+        if view and (body.frame < view.first or body.frame >= last or
+                     (body.end_frame is not None and body.end_frame > last)):
+            raise HTTPException(422, 'Keep tracking within the selected Run interval.')
         if body.keep_prefix:
             saved = read_optional(store.artifact(username, video_id, 'tracks.json'))
             if not saved or len(body.cars) != 1 or len(saved['cars']) != 1:

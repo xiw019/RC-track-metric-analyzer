@@ -2,7 +2,7 @@
 
 Turn a fixed camera recording into lap times, racing lines and telemetry for up to six RC cars. Compare two laps at the same place on the track and replay the corner where the gap changed. Studio runs locally without a transponder or cloud account.
 
-[Windows x64 installer · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7/RC-Track-Studio-0.4.7-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7-macos.2/RC-Track-Studio-0.4.7-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
+[Windows x64 installer · 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8/RC-Track-Studio-0.4.8-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7-macos.2/RC-Track-Studio-0.4.7-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
 [Time your first lap](#time-your-first-lap) · [Compare two laps](docs/Replay.md) · [Save and export](#keep-your-results) · [Troubleshooting](#troubleshooting) · [Build from source](docs/Development.md)
 
@@ -23,9 +23,13 @@ Turn a fixed camera recording into lap times, racing lines and telemetry for up 
 | An analyzed recording | Open **Sessions**, select the recording and choose **Open report**. [Read the results](#review-a-session). |
 | A result to keep | Choose **Save session** in **Report** before changing the finish line or tracking again. [See what gets saved](#keep-your-results). |
 
-The walkthrough follows **Studio 0.4.7** on [Windows](#install-on-windows) and [Mac](#install-on-macos). Use the language button to switch between English and Simplified Chinese.
+The screenshots show Studio 0.4.7. The recording workflow remains available in [Windows 0.4.8](#install-on-windows) and [Mac 0.4.7](#install-on-macos). Use the language button to switch between English and Simplified Chinese.
 
-**What changed in 0.4.7?** Studio remembers recent tracking outcomes when a new run starts. Cancelling an older job leaves the new one alone. After an interrupted save, Studio checks for unfinished work and restores the previous backup when safe. [Windows release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.7)
+**New in Windows 0.4.8** · [Release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8) · [System architecture](docs/Architecture.md)
+
+Open **Sessions and runs** to plan a practice or race. Create a Session with the venue and date. Add one Run per outing. Leave the name blank for **Run 1**, **Run 2** and so on. Link a whole recording or select a frame range. Each link keeps its own calibration and tracking results.
+
+Use **Track library** to publish a layout from calibrated Track Limits and select a version for the Session. You can review each recording independently. Camera alignment across Runs is still planned. **Save session** in Report keeps its original purpose of saving a snapshot. [Follow the Thursday practice example](docs/ActivityWorkspace.md#a-thursday-at-a-track).
 
 ## Review a session
 
@@ -138,13 +142,13 @@ Studio uses [RF-DETR](https://github.com/roboflow/rf-detr) for car detection and
 
 ## Install on Windows
 
-Use Windows 10 or 11 on an x64 PC with .NET Framework 4.8 and Microsoft Edge WebView2. Close Studio before upgrading. The [installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7/RC-Track-Studio-0.4.7-Windows-x64-Setup.exe) is unsigned. Compare its SHA256 digest with the [published checksum](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7/SHA256SUMS.txt).
+Use Windows 10 or 11 on an x64 PC with .NET Framework 4.8 and Microsoft Edge WebView2. Close Studio before upgrading. The [installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8/RC-Track-Studio-0.4.8-Windows-x64-Setup.exe) is unsigned. Compare its SHA256 digest with the [published checksum](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8/SHA256SUMS.txt).
 
 * **CPU.** The installer includes the detector, Python, ONNX Runtime, OpenCV and FFmpeg. No separate developer tools are needed.
 * **NVIDIA.** Select **Download NVIDIA GPU pack from GitHub** in Setup. Allow 10 GB of free space for the 3.03 GB download and extraction. If the download fails, you can continue on CPU.
 * **Upgrades.** Setup updates existing shortcuts and removes older installations after the new files are in place. Your recordings and sessions stay in the library. If an older copy is still open, close it and launch the new version to finish cleanup. Portable copies and folders with extra files stay in place.
-* **Offline GPU setup.** Save [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside Setup. Keep both filenames unchanged. Version 0.4.7 reuses the 0.3.0 GPU pack. Setup joins and verifies the archive before extraction.
-* **Portable use.** Run `RC-Track-Studio-0.4.7-Windows-x64-Setup.exe /extract "C:\Studio"` with an empty destination. To include GPU support, place the parts beside Setup first. Create an empty `portable.flag` beside `RCTrackStudio.exe` before opening it to keep the library there.
+* **Offline GPU setup.** Save [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside Setup. Keep both filenames unchanged. Version 0.4.8 reuses the 0.3.0 GPU pack. Setup joins and verifies the archive before extraction.
+* **Portable use.** Run `RC-Track-Studio-0.4.8-Windows-x64-Setup.exe /extract "C:\Studio"` with an empty destination. To include GPU support, place the parts beside Setup first. Create an empty `portable.flag` beside `RCTrackStudio.exe` before opening it to keep the library there.
 
 Installed sessions live in `%LOCALAPPDATA%\RC Track Studio\Library`. Quit Studio before copying the library.
 

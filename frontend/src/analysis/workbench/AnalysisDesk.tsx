@@ -33,6 +33,7 @@ type Props = {
   archived?: boolean;
   showLibrary?: boolean;
   onSessions?: () => void;
+  onActivities?: () => void;
   data: ReturnType<typeof recordingSession>;
   library: Library;
   choose: (id: string) => void;

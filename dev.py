@@ -24,7 +24,7 @@ GROUPS = {
                 "motion_lock ort_detector reacquire rf_recovery tracking_engine traffic",
     "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment",
     "metrics": "bird chrono frame_reader g_meter session_laps",
-    "api": "studio_api",
+    "api": "studio_api activity activity_api track_library analysis_contract race_domain",
     "windows": "ai_install payload release windows_upgrade",
 }
 
@@ -58,8 +58,9 @@ def web():
 def browser():
     dependencies()
     run(shutil.which("npm") or "npm", "run", "build", cwd=WEB)
-    subprocess.run([interpreter(), "-B", "tests/browser_fixture.py"], cwd=ROOT,
-                   env=dict(os.environ, PYTHONPATH=str(ROOT)), check=True)
+    for fixture in ("browser_fixture.py", "activity_browser_fixture.py"):
+        subprocess.run([interpreter(), "-B", f"tests/{fixture}"], cwd=ROOT,
+                       env=dict(os.environ, PYTHONPATH=str(ROOT)), check=True)
 
 
 def engine(group):

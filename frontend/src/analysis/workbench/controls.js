@@ -236,13 +236,22 @@ window.mountDesk = ({
   exit: close,
   display,
   onSessions: show,
+  onActivities: showActivities,
   archived: saved = false,
   showLibrary = false,
 }) => {
   // Inline controls call a single public interface. Keep playback state private.
   window.desk = {
     go,
-    openRow,
+    openRow(index) {
+      if (index === -1) {
+        halt();
+        $("ctx").querySelector("select").value = String(
+          libraryRows.findIndex((v) => v.id === d.key),
+        );
+        showActivities();
+      } else openRow(index);
+    },
     leave,
     selectCar,
     chooseLap,
@@ -359,7 +368,7 @@ function context(s, tools = "") {
             "</option>",
         )
         .join("") +
-      "</select>";
+      '<option value="-1">Sessions and runs</option></select>';
   $("ctx").innerHTML =
     (page ? selector : "<strong>Session library</strong>") +
     '<div class="vline"></div>' +

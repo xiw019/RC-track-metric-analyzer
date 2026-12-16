@@ -19,7 +19,7 @@ type Saved = {
   available: boolean;
   result: Result & { video: Video };
 };
-type Props = { current?: Video; close: () => void };
+type Props = { current?: Video; close: () => void; showActivities: () => void };
 
 function SavedReview({ record, back }: { record: Saved; back: () => void }) {
   const { metadata: m, result: r, available } = record;
@@ -65,7 +65,11 @@ function SavedReview({ record, back }: { record: Saved; back: () => void }) {
   );
 }
 
-export default function SessionShelf({ current, close }: Props) {
+export default function SessionShelf({
+  current,
+  close,
+  showActivities,
+}: Props) {
   const modal = useRef<HTMLDialogElement>(null);
   const [rows, setRows] = useState<RecordInfo[]>([]);
   const [opened, setOpened] = useState<Saved>();
@@ -142,6 +146,9 @@ export default function SessionShelf({ current, close }: Props) {
               Close
             </button>
           </div>
+          <button disabled={busy} onClick={showActivities}>
+            Sessions and runs
+          </button>
           {current && (
             <form
               onSubmit={(e) => {

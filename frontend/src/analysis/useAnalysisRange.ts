@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { clipRange } from "../activity/model";
 import type { Session } from "../library/recording";
 import type { Result, Video } from "../types";
 export function useAnalysisRange(
@@ -8,8 +9,11 @@ export function useAnalysisRange(
   frame: number,
   carCount: number,
 ) {
-  const [start, setStart] = useState(draft?.start ?? result?.start_frame ?? 0),
-    [end, setEnd] = useState(draft?.end ?? result?.end_frame ?? v.frames - 1),
+  const { first, last } = clipRange(v);
+  const [start, setStart] = useState(
+      draft?.start ?? result?.start_frame ?? first,
+    ),
+    [end, setEnd] = useState(draft?.end ?? result?.end_frame ?? last),
     [correcting, setCorrecting] = useState(draft?.correcting ?? false);
   const savedEnd = result?.end_frame ?? v.frames - 1;
   const ranged = start > 0 || end < v.frames - 1;

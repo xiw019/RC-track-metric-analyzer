@@ -36,7 +36,7 @@ def _store(target, meta, result, bird):
         temporary.unlink(missing_ok=True)
 
 
-def register_saved_sessions(app, user, videos_dir, listing, video, result_for, idle_recording):
+def register_saved_sessions(app, user, videos_dir, find_video, video, result_for, idle_recording):
     def directory(owner):
         return videos_dir(owner).parent / "sessions"
 
@@ -65,7 +65,7 @@ def register_saved_sessions(app, user, videos_dir, listing, video, result_for, i
     @app.get("/api/sessions/{key}")
     def open_saved(key: str, username=Depends(user)):
         meta = json.loads(read(username, key, "metadata.json"))
-        source = listing(username).get(meta["video_id"])
+        source = find_video(username, meta["video_id"])
         return dict(metadata=meta, available=bool(source and stamp(source) == meta["source"]),
                     result=json.loads(read(username, key, "results.json")))
 
@@ -84,7 +84,8 @@ def register_saved_sessions(app, user, videos_dir, listing, video, result_for, i
                     "tracks.json", "calibration.json", "timing.json", "lens.json", "floor.json"))]
 
         before = revision()
-        result = result_for(username, video_id)
+        analysis = result_for(username, video_id)
+        result = analysis.payload
         key = secrets.token_hex(12)
         bird = None
         if result.get("bird"):
@@ -96,12 +97,14 @@ def register_saved_sessions(app, user, videos_dir, listing, video, result_for, i
                 bird = (folder / ("bird-" + match[1] + ".jpg")).read_bytes()
             except OSError as exc:
                 raise HTTPException(409, "Refresh the overhead view before saving.") from exc
-            result["bird"]["image"] = "/api/sessions/" + key + "/bird.jpg"
+            # Only the archive owns this URL. Share the large sample arrays unchanged.
+            result = dict(result, bird=dict(result["bird"], image=f"/api/sessions/{key}/bird.jpg"))
         if before != revision():
             raise HTTPException(409, "The recording changed. Reopen it before saving.")
+        session = analysis.session
         meta = dict(id=key, name=body.name, created=time.time(), video_id=video_id,
                     recording=source.name, source=before[0], version=1,
-                    cars=len(result["cars"]), laps=sum(len(c["laps"]) for c in result["cars"]))
+                    cars=len(session.vehicles), laps=session.lap_count)
         try:
             directory(username).mkdir(parents=True, exist_ok=True)
             _store(directory(username) / (key + ".zip"), meta, result, bird)

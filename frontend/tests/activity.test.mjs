@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  clipRange,
+  initialActivity,
+  localDate,
+  mapSources,
+  rangeInput,
+  revisions,
+  updated,
+} from "../src/activity/model.ts";
+
+test("a track can use the calibration of an available Run independently of its original recording", () => {
+  const sources = [
+    { id: "camera", name: "12345678_A.mov", available: true },
+    { id: "missing", name: "B.mov", available: false },
+  ];
+  const runs = [{ name: "Warmup", sources }];
+  assert.deepEqual(mapSources([{ name: "Thursday", runs }]), [
+    { id: "camera", name: "Thursday / Warmup / A.mov" },
+  ]);
+});
+
+test("use the driving day even when local time crosses the UTC date", () => {
+  assert.equal(localDate(new Date(2026, 11, 17, 23, 59)), "2026-12-17");
+  assert.equal(localDate(new Date(2026, 11, 17, 0, 1)), "2026-12-17");
+});
+
+test("inclusive clip bounds and unknown ends retain source frame numbers", () => {
+  assert.deepEqual(rangeInput("", ""), { start_frame: null, end_frame: null });
+  assert.deepEqual(rangeInput("0", "1"), { start_frame: 0, end_frame: 1 });
+  assert.deepEqual(rangeInput("400", ""), {
+    start_frame: 400,
+    end_frame: null,
+  });
+  assert.deepEqual(rangeInput("", "399"), {
+    start_frame: null,
+    end_frame: 399,
+  });
+  for (const [first, last] of [
+    ["", "0"],
+    ["2", "1"],
+    ["25", "25"],
+    ["-1", ""],
+    ["5.2", "8"],
+    ["NaN", "9"],
+  ]) {
+    assert.equal(rangeInput(first, last), null);
+  }
+  assert.deepEqual(clipRange({ frames: 900 }), { first: 0, last: 899 });
+  assert.deepEqual(
+    clipRange({ frames: 900, source_start: 400, source_end: 720 }),
+    { first: 400, last: 720 },
+  );
+});
+
+test("select the exact link even when sessions share a recording and name", () => {
+  const activity = (id) => ({
+    id,
+    name: "Practice",
+    runs: [{ sources: [{ id: "view" + id, asset_id: "car" }] }],
+  });
+  const items = [activity("1"), activity("2")];
+  assert.equal(initialActivity(items, "view2"), items[1]);
+  assert.equal(initialActivity(items, "car"), items[0]);
+  assert.equal(initialActivity([], "none"), undefined);
+  const renamed = { ...items[1], name: "Thursday" };
+  assert.deepEqual(updated(items, renamed), [renamed, items[0]]);
+  assert.equal(items[1].name, "Practice");
+});
+
+test("track picker keeps older revisions available with stable identity", () => {
+  const list = revisions([
+    {
+      name: "Oval",
+      layouts: [
+        {
+          name: "Club",
+          revisions: [
+            { id: "old", number: 1 },
+            { id: "latest", number: 2 },
+          ],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    list.map((v) => [v.id, v.label]),
+    [
+      ["old", "Oval / Club / v1"],
+      ["latest", "Oval / Club / v2"],
+    ],
+  );
+});

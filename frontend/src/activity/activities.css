@@ -1,0 +1,220 @@
+dialog.activities {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--panel-radius);
+  padding: 0;
+  width: min(950px, 96vw);
+  max-height: 90dvh;
+  margin: auto;
+  overflow: auto;
+  box-shadow: 0 25px 80px #0008;
+}
+.activities::backdrop {
+  background: var(--scrim);
+}
+.activities > header,
+.activities button,
+.actBar,
+.actSource,
+.actActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.activities > header {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  background: var(--panel);
+  top: 0;
+  z-index: 1;
+  flex-wrap: wrap;
+}
+.activities .actStatus {
+  padding: 8px 18px;
+}
+.activities button {
+  border-radius: var(--control-radius);
+  border: 1px solid var(--line);
+  padding: 7px 12px;
+  gap: 6px;
+  justify-content: center;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.activities button:not(.cta):enabled:hover {
+  background: var(--hover);
+}
+.activities button[aria-pressed="true"] {
+  background: var(--raised);
+  border-color: var(--border-strong);
+}
+.activities button[aria-pressed="true"] svg,
+.actRun h3 small {
+  color: var(--grid-mark);
+}
+.activities .banner {
+  margin: 14px;
+}
+.actBody {
+  display: grid;
+  grid-template-columns: minmax(200px, 29%) minmax(0, 1fr);
+  min-height: min(60dvh, 540px);
+  margin: 0;
+}
+.actRail {
+  min-height: inherit;
+  background: var(--inset);
+  border-right: 1px solid var(--line);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.actRail > h2 {
+  margin-bottom: 6px;
+}
+.actRail form {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.actRail button.actPick {
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-color: transparent;
+  border-left: 2px solid transparent;
+  padding: 10px;
+  gap: 3px;
+}
+.actRail button.actPick[aria-pressed="true"] {
+  border-left-color: var(--grid-mark);
+}
+.actMain {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.actMain h2 {
+  font-size: 18px;
+}
+.actMain h3 {
+  font-size: 15px;
+}
+.actActions {
+  justify-content: flex-end;
+}
+.actEdit {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.activities label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--subtle);
+  min-width: 0;
+}
+.activities :is(input:not([hidden]), textarea, select) {
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--text);
+  background: var(--inset);
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+}
+.activities textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+.actFields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.actBar {
+  flex-wrap: wrap;
+}
+form.actBar {
+  align-items: flex-end;
+}
+.actBar > :first-child,
+.actSource > div {
+  flex: 1;
+  min-width: 110px;
+}
+.actRun {
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--accent-soft);
+  border-radius: var(--panel-radius);
+}
+.actNotes {
+  white-space: pre-wrap;
+}
+.actRun > :not(:first-child) {
+  margin-top: 12px;
+}
+.actSource {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  flex-wrap: wrap;
+}
+.actSource strong,
+.actSource small {
+  display: block;
+  font-size: 13px;
+}
+.actMaps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.actMaps figure {
+  text-align: center;
+  margin: 0;
+  width: 110px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.actMaps svg {
+  background: var(--inset);
+  height: 75px;
+  width: 100%;
+}
+@media (max-width: 680px) {
+  .actBody {
+    grid-template-columns: 100%;
+    min-height: 0;
+  }
+  .actMain {
+    padding: 16px;
+  }
+  .actRail {
+    min-height: 0;
+    max-height: 26dvh;
+    overflow: auto;
+    border-bottom: 1px solid var(--line);
+  }
+  .activities > header {
+    gap: 6px;
+    padding: 8px;
+  }
+  .activities button {
+    padding: 6px;
+  }
+  .actFields {
+    grid-template-columns: 100%;
+  }
+}

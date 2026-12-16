@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 from fastapi import HTTPException
 
+from ...analysis.recorded import RecordedAnalysis
 from ...core.bird import TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for
@@ -17,7 +18,10 @@ class ResultService:
     def __init__(self, store: RecordingStore):
         self.store = store
 
-    def result_for(self, username, video_id):
+    def result_for(self, username: str, video_id: str) -> RecordedAnalysis:
+        return RecordedAnalysis(self._measure(username, video_id), session_id=video_id)
+
+    def _measure(self, username: str, video_id: str) -> dict:
         path = self.store.artifact(username, video_id, 'tracks.json')
         if not path.exists():
             raise HTTPException(404, 'No tracking results yet.')
