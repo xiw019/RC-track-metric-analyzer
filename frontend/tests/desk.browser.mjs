@@ -33,6 +33,7 @@ export async function checkDesk(page, capture = async () => {}) {
       await page.setViewportSize({ width, height });
       for (const n of [1, 2, 3, 4, 0]) {
         await tab(n);
+        assert.equal(await page.locator("iframe").count(), 1);
         assert.equal(await page.locator(".stepper,.race-player").count(), 0);
         if (n === 2) await get("#slider").fill("355");
         if (n > 2) await get("#slider").fill("84");
@@ -42,7 +43,9 @@ export async function checkDesk(page, capture = async () => {}) {
     }
     await tab(4);
     for (const unit of ["mph", "km/h"]) {
+      const position = await get("#slider").inputValue();
       await frame.getByRole("button", { name: unit, exact: true }).click();
+      assert.equal(await get("#slider").inputValue(), position);
       const readings = await get("#slider").evaluate((input) => {
         const w = input.ownerDocument.defaultView;
         const canvas = input.ownerDocument.getElementById("chart");
@@ -76,9 +79,11 @@ export async function checkDesk(page, capture = async () => {}) {
       assert.notEqual(readings.trace[0][1], readings.trace.at(-1)[1]);
       stats.push({ unit, ...readings });
     }
+    const position = await get("#slider").inputValue();
     await get("[data-language]").click();
-    await page.waitForTimeout(300);
+    await frame.getByRole("button", { name: "English", exact: true }).waitFor();
     assert.equal(await get("[data-language]").innerText(), "English");
+    assert.equal(await get("#slider").inputValue(), position);
     await capture("zh");
     await get("[data-language]").click();
     await get("#slider").press("Escape");

@@ -45,7 +45,7 @@ An isolated Chrome runner called checkDesk using English first. It observed requ
 
 Additional checks covered Escape, playback, switching language and reloading, opening a different recording, saving and reopening an archive, manual addition, a real CPU car search and cancelling tracking with the published file unchanged. An injected HTTP 422 left one working analysis frame and no editor. Windows logged preview connection resets during browsing on both revisions. The isolated servers stopped. No tracking worker remained after the CPU run.
 
-The browser harness and private fixtures stayed outside Git. Browser CI remains a separate task. Full recalibration, fresh tracking of the other two recordings, long running memory tests, CUDA, macOS, a native desktop launch and an actual upgrade were outside this run. The Windows suite used disposable fixtures.
+The private browser harness and fixtures stayed outside Git. Full recalibration, fresh tracking of the other two recordings, long running memory tests, CUDA, macOS, a native desktop launch and an actual upgrade were outside the initial queue run. The Windows suite used disposable fixtures.
 
 ## Track publication and recovery
 
@@ -62,17 +62,26 @@ The failed write test first demonstrated loss of the previous generation on the 
 
 ### CPU regression evidence
 
-Three identical sets of private copies used the same initial boxes, calibration, appearance options and CPU provider. Each revision ran the full tracker and gap review for all three videos. Raw tracks, result responses, lap times and CSV and JSON hashes matched the CPU baseline exactly. Separately, clean reads of the three existing recordings matched the historical reference across 9856 sample rows, 21 laps and six exports. No tracking thread remained after each run.
+Private copies used the same initial boxes, calibration, appearance options and CPU provider. Each revision ran the full tracker and gap review for all three videos. Raw tracks, result responses, lap times and CSV and JSON hashes matched the CPU baseline exactly. Separately, clean reads of the three existing recordings matched the historical reference across 9856 sample rows, 21 laps and six exports. No tracking thread remained after each run.
 
 | Revision | 0174 | White | Hong Kong |
 | :--- | ---: | ---: | ---: |
 | Queue baseline | 30.53 s | 23.96 s | 29.54 s |
 | Terminal retention | 28.29 s | 24.21 s | 30.33 s |
 | Publication recovery | 28.79 s | 24.53 s | 29.54 s |
+| Browser automation | 28.54 s | 24.02 s | 29.06 s |
 
 Timings include polling. Some checks ran concurrently. Treat them as observations only.
 
+## Browser automation
+
+The browser branch starts at `ccce083`. Run `python dev.py browser` with Google Chrome installed. The synthetic fixture supplies known positions to the real measurement service. The runner compares six displayed fields with the response at 201 positions in each speed unit. It also checks playhead continuity, language persistence, playback and opening a saved session. A disposable bundle with an extra unit of speed failed at position zero. The runner removed its temporary library after the failure and left no worker thread.
+
+The branch passed 250 Python tests and 88 frontend tests. The private browser exercise again matched all 2412 readings. Across 21 screenshots the largest difference was below 0.001 percent of pixels. The slider median was 0.4 ms and the collected JavaScript heap ended at 6.52 MB. These short observations cannot exclude a slow leak.
+
 ## Rollback
+
+Revert the browser commit to remove the workflow step and its development dependency. The production runtime and recording format are unchanged.
 
 Stop new jobs and let the current implementation resolve pending recovery before reverting the publication change. Preserve any unresolved staging directory and the corresponding recording files together. Older revisions do not understand pending recovery. No saved ZIP migration is needed.
 

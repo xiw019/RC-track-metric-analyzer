@@ -24,6 +24,7 @@ Open [the development preview](http://127.0.0.1:5173/) to work on a feature. Rea
 | Command | What it runs |
 | --- | --- |
 | `python dev.py web` | Frontend tests, TypeScript and a production build |
+| `python dev.py browser` | Production build and a Chrome exercise with a temporary recording |
 | `python dev.py tracking` | Car search, identity, tracking and recovery |
 | `python dev.py grid` | Tile detection, lens and calibration |
 | `python dev.py metrics` | Projection, lap timing and telemetry |
@@ -34,6 +35,8 @@ Open [the development preview](http://127.0.0.1:5173/) to work on a feature. Rea
 | `python dev.py pack` | Local Windows installer in `local_data/preview-build/` |
 
 Use focused checks while editing. GitHub Actions runs the relevant checks on pushes and pull requests. Interface changes run on Linux. Engine, desktop and test changes run on Windows. Each workflow also has a manual trigger. New work cancels older runs for the same branch or pull request. The workflows have read access only. They never publish a release or upload footage, weights or installers.
+
+Run `python dev.py browser` separately from `check`. Install Google Chrome on the test machine. The runner uses the existing Chrome installation and builds the interface before opening a temporary library on a private loopback port. A generated oval recording provides two laps with different speeds. The runner checks playback, language persistence, units, telemetry, saving a session and opening it again. It needs no model or personal recording. The frontend workflow also runs this command on Linux.
 
 Only use `pack` on a configured [Windows build machine](#building-the-windows-app). The command runs the frontend build, runtime preparation and GPU archive checksum in parallel. It reuses compressed runtime files only after checking every name and file digest. It always rebuilds the app and verifies the finished archive. The local build does not install anything or update an existing release.
 

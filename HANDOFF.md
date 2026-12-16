@@ -2,9 +2,11 @@
 
 **Baseline reviewed on 16 December 2026** · Windows v0.4.6 · source commit `ef219b3` · PR #6
 
-**Branch review on 16 December 2026.** P0.1 is implemented locally on `refactor/p0.1-tracking-jobs` against `d2d9063`. It has not been merged or released. The remaining roadmap items are proposals. See the [queue validation notes](docs/TrackingQueue.md) for evidence, known limitations and rollback.
+**Branch review on 16 December 2026.** P0.1 is implemented locally on `refactor/p0.1-tracking-jobs` against `d2d9063`. The changes below await review. See the [queue validation notes](docs/TrackingQueue.md) for evidence, known limitations and rollback.
 
 **Reliability follow up.** The local branches `refactor/job-history` and `refactor/track-publication` build on P0.1 in that order. Delayed polls can read recent terminal snapshots. An interrupted track replacement can recover the prior backup at startup. See the same validation notes before switching to older code.
+
+**Browser coverage.** The local branch `test/workbench-browser` follows the reliability changes. It implements P1.3 with a synthetic fixture and a separate Chrome check. The other roadmap items remain proposals.
 
 ## Start here in a new workspace
 
@@ -126,11 +128,11 @@ Define the mount data and callbacks first. Move pure transformations into typed 
 
 ### P1.3 · Automate browser regression coverage
 
-The [frontend workflow](.github/workflows/frontend.yml) runs Node tests and a production build. The [engine workflow](.github/workflows/engine.yml) runs Python tests on Windows. The [browser exercise](frontend/tests/desk.browser.mjs) exports `checkDesk` and requires a caller. The current Node test pattern does not run it. The prior regression relied on a local harness. A fresh clone needs a browser runner and fixture before this exercise is reproducible.
+The [frontend workflow](.github/workflows/frontend.yml) runs Node tests and `python dev.py browser`. The latter builds the frontend, creates a [temporary recording](tests/browser_fixture.py) and opens the real API in Chrome. The [engine workflow](.github/workflows/engine.yml) runs Python tests on Windows.
 
-Create a deterministic fixture using synthetic data with two comparable laps. Start an isolated server, open the fixture in English, pass the page to `checkDesk`, collect console failures and close the browser and worker even on failure. The current helper loops through four viewport sizes. Run that matrix or parameterize it for a smaller CI smoke test. Keep real recordings and model weights out of Git and public CI artifacts.
+The [runner](frontend/tests/runDesk.mjs) calls [checkDesk](frontend/tests/desk.browser.mjs) at four viewport sizes. The fixture supplies known tracks so the browser can exercise lap calculations and display without a detector. Continue to test real tracking separately on private copies. Keep recordings and model weights out of Git and public CI artifacts.
 
-**Acceptance.** A broken language callback, a duplicated editor, an unexpected write or changed telemetry should fail the test. Deliberately introduce one failure locally to prove the check catches it, then revert that test mutation. Keep CI checks separate from public release actions.
+**Local validation.** Changing the displayed speed in a disposable copy of the production bundle failed the first telemetry assertion. Chrome and the API shut down after the failure. The original build passed. Remote execution still needs verification on GitHub Actions.
 
 ### P1.4 · Make Windows upgrades reproducible
 
@@ -159,6 +161,7 @@ python dev.py metrics
 python dev.py web
 python dev.py windows
 python dev.py check
+python dev.py browser
 ```
 
 3. Compare full results and the OpenAPI document against the baseline. Hash CSV and JSON responses for the same saved recordings. On fresh imports, allow only the generated fields `video.id`, `bird.planeKey` and `bird.image` to differ when present. Investigate any other change before accepting it.

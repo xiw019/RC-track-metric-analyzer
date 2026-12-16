@@ -4,6 +4,9 @@ on:
     paths:
       - '.github/workflows/frontend.yml'
       - 'dev.py'
+      - 'requirements*.txt'
+      - 'src/**'
+      - 'tests/browser_fixture.py'
       - 'frontend/**'
       - 'docs/Practice.md'
       - 'apps/guide/**'
@@ -11,6 +14,9 @@ on:
     paths:
       - '.github/workflows/frontend.yml'
       - 'dev.py'
+      - 'requirements*.txt'
+      - 'src/**'
+      - 'tests/browser_fixture.py'
       - 'frontend/**'
       - 'docs/Practice.md'
       - 'apps/guide/**'
@@ -38,4 +44,11 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --prefix frontend
       - run: npm test --prefix frontend
-      - run: npm run build --prefix frontend
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: 'requirements*.txt'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: google-chrome --version
+      - run: python dev.py browser

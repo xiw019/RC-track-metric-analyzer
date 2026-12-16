@@ -55,6 +55,13 @@ def web():
     run(npm, "run", "build", cwd=WEB)
 
 
+def browser():
+    dependencies()
+    run(shutil.which("npm") or "npm", "run", "build", cwd=WEB)
+    subprocess.run([interpreter(), "-B", "tests/browser_fixture.py"], cwd=ROOT,
+                   env=dict(os.environ, PYTHONPATH=str(ROOT)), check=True)
+
+
 def engine(group):
     if group in GROUPS:
         modules = [f"test_{name}" for name in GROUPS[group].split()]
@@ -152,7 +159,7 @@ def preview(open_browser):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", nargs="?", default="preview",
-                        choices=["preview", "check", "web", "engine", *GROUPS, "pack"])
+                        choices=["preview", "check", "web", "browser", "engine", *GROUPS, "pack"])
     parser.add_argument("--no-open", action="store_true", help="Keep the preview in the terminal")
     args = parser.parse_args()
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
@@ -172,6 +179,8 @@ def main():
             core.result()
     elif args.command == "web":
         web()
+    elif args.command == "browser":
+        browser()
     else:
         engine(args.command)
 

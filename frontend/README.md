@@ -2,6 +2,8 @@
 
 Start with `python dev.py` from the repository root for a live preview with its own recording library. Use `python dev.py web` to test and build the interface.
 
+Run `python dev.py browser` from the repository root to exercise the built workbench in Google Chrome. Install the [development dependencies](../docs/Development.md) first. The [browser runner](tests/runDesk.mjs) compares rendered telemetry with API data at 201 positions in both speed units. The [shared exercise](tests/desk.browser.mjs) also accepts a private runner with a screenshot callback. Keep private recordings and captures outside Git.
+
 The desktop application and local server load `src/main.tsx`, which mounts `src/Studio.tsx`. The standalone review uses `src/Offline.tsx`. Both entries share the data types and theme at the root of `src`.
 
 * Studio.tsx owns recording requests, app settings and the library. Keep the current session mounted until the next recording loads successfully.
