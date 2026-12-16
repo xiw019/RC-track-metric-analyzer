@@ -1,0 +1,35 @@
+:root {
+  color-scheme: dark;
+  --bg: #141414;
+  --inset: #111111;
+  --panel: #1a1a1a;
+  --raised: #232323;
+  --hover: #333333;
+  --line: #393939;
+  --text: #ecece8;
+  --muted: #aeaeae;
+  --primary: #e9e9e6;
+  --primary-hover: #ffffff;
+  --on-primary: #151515;
+  --accent: #e8e8e5;
+  --accent-soft: #ffffff0c;
+  --accent-tint: #ffffff16;
+  --accent-line: #ffffff38;
+  --accent-ring: #ffffff72;
+  --grid-mark: #ffcb65;
+  --positive: #62dfa2;
+  --negative: #ff796d;
+  --cyan: #e2ded4;
+  --amber: #ffcb65;
+  --panel-radius: 4px;
+  --mono: "Cascadia Mono", Consolas, monospace;
+  --numbers: "Bahnschrift", "Segoe UI", Arial, sans-serif;
+  --surface-deep: #090909;
+  --surface-highlight: #414141;
+  --subtle: #c9c9c8;
+  --border-strong: #525252;
+  --scrim: #070707ce;
+  --best: #ceacff;
+  --focus: #ffcb65;
+  --control-radius: 3px;
+}

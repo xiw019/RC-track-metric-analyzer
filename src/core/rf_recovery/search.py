@@ -8,7 +8,8 @@ from .gating import MIN_DISCOVERY_SCORE, SIDE
 
 LONG_EDGE = 1280
 MAX_CROPS = 72
-MAX_CARS = 6
+# Discovery offers a shortlist. Only the cars selected by the user are tracked.
+MAX_SUGGESTIONS = 12
 
 
 def reference_frames(frame, start, last, fps):
@@ -126,11 +127,11 @@ def search(frame_bgr, backgrounds_gray: list, detector, *, allowed=None) -> list
                                bbox=[x0, y0, x1-x0, y1-y0]))
     result = []
     for candidate in sorted(candidates, key=lambda hit: -hit["score"]):
-        # Reject spectators before they can displace a valid car from the top six.
+        # Apply track limits before spending a slot on a suggestion.
         if allowed is not None and not allowed((candidate["x"], candidate["y"])):
             continue
         if not any(_duplicate(candidate, previous) for previous in result):
             result.append(candidate)
-            if len(result) == MAX_CARS:
+            if len(result) == MAX_SUGGESTIONS:
                 break
     return result

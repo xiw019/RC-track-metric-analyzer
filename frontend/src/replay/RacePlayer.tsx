@@ -1,4 +1,3 @@
-import MetricDivider from "./MetricDivider";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed } from "./speedColors";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -44,10 +43,8 @@ import {
 
 export type Mode = "review" | "select" | "scale" | "finish";
 type Props = {
-  onMedia?: (media: HTMLVideoElement | HTMLImageElement | null) => void;
   playbackRate?: number;
   onRate?: (rate: number) => void;
-  metric?: boolean;
   previewUrl?: string;
   video: Video;
   frame: number;
@@ -190,10 +187,8 @@ type Selection = {
 };
 type Stroke = ReactPointer<SVGSVGElement>;
 export default function RacePlayer({
-  onMedia,
   playbackRate,
   onRate,
-  metric = false,
   previewUrl,
   video: v,
   frame,
@@ -228,7 +223,7 @@ export default function RacePlayer({
     [fallback, setFallback] = useState(false),
     [loaded, setLoaded] = useState(-1),
     [failed, setFailed] = useState(-1);
-  const [layers, changeLayers] = useCameraOverlays(metric);
+  const [layers, changeLayers] = useCameraOverlays();
   const { unit: speedUnit } = useReplayDisplay();
   const [localRate, setLocalRate] = useState(0.5),
     [zoom, setZoom] = useState(false),
@@ -239,6 +234,8 @@ export default function RacePlayer({
     [theater, setTheater] = useState(false);
   const [lens, setLens] = useState(false),
     [drag, setDrag] = useState<Selection | null>(null);
+  // Pointer events can arrive before React has rendered the canceled preview.
+  const stroke = useRef<Selection | null>(null);
   const [displayWidth, setDisplayWidth] = useState(900);
   const [previewRange, setPreviewRange] = useState(false);
   const interval = previewRange && playing ? range : undefined;
@@ -301,7 +298,7 @@ export default function RacePlayer({
         scale +
         ")"
       : "none";
-  const cameras = review && layers.cameras && result && (metric || result.cars.length > 1);
+  const cameras = review && layers.cameras && result;
   const timed = !!result?.cars.some((car) => car.laps.length > 0);
   const gate = result?.timing?.finish ??
     (!result?.bird || result.bird.fixed ? result?.calibration?.finish : undefined);
@@ -315,11 +312,6 @@ export default function RacePlayer({
     : undefined;
   const preview = ready && !fallback,
     canPlay = preview || (fallback && !previewUrl && failed !== frame);
-  useEffect(() => {
-    if (!onMedia) return;
-    onMedia(preview ? el.current : fallback ? still.current : null);
-    return () => onMedia(null);
-  }, [onMedia, preview, fallback]);
   const draft =
     drag &&
     drag.frame === frame &&
@@ -515,6 +507,22 @@ export default function RacePlayer({
   function hideLens() {
     if (canvas.current) canvas.current.hidden = true;
   }
+  function cancelStroke() {
+    stroke.current = null;
+    setDrag(null);
+    hideLens();
+  }
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && stroke.current) cancelStroke();
+    };
+    window.addEventListener("keydown", escape, true);
+    window.addEventListener("blur", cancelStroke);
+    return () => {
+      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("blur", cancelStroke);
+    };
+  }, []);
   function showLens(e: Stroke) {
     const source = preview ? el.current : still.current,
       glass = canvas.current;
@@ -574,16 +582,19 @@ export default function RacePlayer({
     if (!e.isPrimary || e.button !== 0 || !editable || !inFrame()) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const origin = point(e);
-    setDrag({ origin, cursor: origin, frame, id: e.pointerId, mode });
+    stroke.current = { origin, cursor: origin, frame, id: e.pointerId, mode };
+    setDrag(stroke.current);
     showLens(e);
   }
   function complete(e: Stroke) {
-    if (!drag || e.pointerId !== drag.id) return;
+    const start = stroke.current;
+    if (!start || e.pointerId !== start.id) return;
+    stroke.current = null;
     setDrag(null);
-    if (!editable || !inFrame() || drag.frame !== frame || drag.mode !== mode)
+    if (!editable || !inFrame() || start.frame !== frame || start.mode !== mode)
       return;
     const end = point(e),
-      bbox = boxBetween(drag.origin, end);
+      bbox = boxBetween(start.origin, end);
     if (
       mode === "select" &&
       onBox &&
@@ -610,7 +621,7 @@ export default function RacePlayer({
           <h3>Camera</h3>
           <div className="rp-heading-data">
             <span style={{ color: carColor(focus.id) }} title={focus.name}>{focus.name}</span>
-            {!metric && !layers.speed && (
+            {!layers.speed && (
               <strong>
                 {displaySpeed(sample?.observed ? sample.speed : null, speedUnit)?.toFixed(1) ?? "—"}{" "}
                 <small>{speedUnit}</small>
@@ -645,7 +656,6 @@ export default function RacePlayer({
               layers={layers}
               change={changeLayers}
               calibrated={!!result?.calibration}
-              focusWindow={metric}
               multi={(result?.cars.length ?? 0) > 1}
               hasGate={gate?.length === 2}
               overhead={!!result?.bird}
@@ -666,10 +676,8 @@ export default function RacePlayer({
       )}
       {cameras && (
         <div className="car-cameras" role="group" aria-label="Car cameras">
-          {metric && <h3>Car focus <small>{result.cars.length}</small></h3>}
           {result.cars.map((car) => (
             <CarCamera
-              metric={metric}
               key={car.id}
               car={car}
               color={carColor(car.id)}
@@ -679,15 +687,14 @@ export default function RacePlayer({
               frame={frame}
               playing={playing}
               source={preview ? el : loaded === frame && failed !== frame ? still : null}
-              showSpeed={(metric || layers.speed) && !!result.calibration}
-              showClock={(metric || layers.clock) && timed}
+              showSpeed={layers.speed && !!result.calibration}
+              showClock={layers.clock && timed}
               showBest={layers.best}
               lap={car.id === focus?.id ? clip : undefined}
             />
           ))}
         </div>
       )}
-      {metric && cameras && <MetricDivider kind="focus" />}
       <div className="rp-screen">
         <div
           ref={viewport}
@@ -755,17 +762,17 @@ export default function RacePlayer({
               onPointerMove={(e) => {
                 showLens(e);
                 if (
-                  drag &&
-                  e.pointerId === drag.id &&
+                  e.pointerId === stroke.current?.id &&
                   onBox &&
                   mode === "select"
-                )
-                  setDrag({ ...drag, cursor: point(e) });
+                ) {
+                  setDrag({ ...stroke.current, cursor: point(e) });
+                }
               }}
               onPointerLeave={hideLens}
-              onPointerCancel={() => {
-                setDrag(null);
-                hideLens();
+              onPointerCancel={cancelStroke}
+              onLostPointerCapture={(e) => {
+                if (stroke.current?.id === e.pointerId) cancelStroke();
               }}
               onPointerUp={complete}
               onClick={() => {
@@ -826,7 +833,7 @@ export default function RacePlayer({
                 })}
               {mode === "select" && !playing && suggestions?.map((box, i) =>
                 box && <Box key={i} unit={unit} width={v.width} box={box} dashed
-                  color="var(--cyan)" name={"Found " + (i + 1)} />)}
+                  color="var(--cyan)" name={"#" + (i + 1)} />)}
               {mode === "select" &&
                 frame === start &&
                 cars.map((car) => (

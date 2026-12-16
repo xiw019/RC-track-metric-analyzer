@@ -52,7 +52,7 @@
   overscroll-behavior: contain;
 }
 .tf-modal::backdrop {
-  background: #05070bcd;
+  background: #070707cd;
   backdrop-filter: blur(4px);
 }
 .tf-modal button {
@@ -61,7 +61,7 @@
 }
 .tf-modal button:not(.cta, .tf-dot) {
   padding: 7px 10px;
-  color: #c7d1dc;
+  color: var(--subtle);
 }
 .tf-modal button:not(.cta, .tf-dot):not(:disabled):hover {
   color: #fff;
@@ -93,7 +93,7 @@
 }
 .tf-media {
   min-width: 0;
-  background: #07090c;
+  background: var(--surface-deep);
   display: flex;
   flex-direction: column;
 }
@@ -139,7 +139,7 @@
   display: block;
 }
 .tf-loading {
-  background: #080b0f;
+  background: var(--surface-deep);
   justify-content: center;
   color: var(--muted);
   text-align: center;
@@ -169,7 +169,7 @@
   height: 16px;
   padding: 1px 3px;
   background: var(--grid-mark);
-  color: #080b0e;
+  color: var(--surface-deep);
   border-radius: 4px;
   font: 700 11px/14px var(--mono);
   box-shadow: 0 1px 3px #0008;

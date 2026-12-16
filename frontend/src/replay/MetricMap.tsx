@@ -50,7 +50,6 @@ type Props = {
   max: number | null;
   seek: (frame: number) => void;
   onCar: (id: number) => void;
-  reset: number;
 };
 
 const clamp = (v: number, min: number, max: number) =>
@@ -74,7 +73,6 @@ export default function MetricMap({
   max,
   seek,
   onCar,
-  reset,
 }: Props) {
   const { unit } = useReplayDisplay();
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -111,7 +109,7 @@ export default function MetricMap({
   useLayoutEffect(() => {
     setZoom(fit);
     setFull(false);
-  }, [reset, view]);
+  }, [view]);
   useLayoutEffect(() => {
     setHover(undefined);
   }, [points, full]);

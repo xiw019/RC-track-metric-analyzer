@@ -12,7 +12,7 @@
   overscroll-behavior: contain;
 }
 .of-modal::backdrop {
-  background: #040709ce;
+  background: var(--scrim);
   backdrop-filter: blur(5px);
 }
 .of-modal header,
@@ -48,7 +48,7 @@
   padding: 7px 10px;
 }
 .of-modal button:not(.cta, .of-end) {
-  color: #c7d0dc;
+  color: var(--subtle);
 }
 .of-modal button:not(.cta, .of-end):enabled:hover {
   background: var(--hover);
@@ -56,7 +56,7 @@
 }
 .of-modal .of-toolbar button[aria-pressed="true"] {
   color: var(--cyan);
-  background: #68ecff12;
+  background: var(--accent-tint);
 }
 .of-toolbar button span {
   max-width: 205px;
@@ -78,7 +78,7 @@
   position: relative;
   overflow: auto;
   max-height: 60svh;
-  background: #080b0f;
+  background: var(--surface-deep);
   overscroll-behavior: contain;
 }
 .of-plane {
@@ -109,7 +109,7 @@
   border: 2px solid white;
   color: var(--amber);
   box-shadow: 0 0 0 2px #000a;
-  background: #1013188a;
+  background: #1313138a;
   border-radius: 50%;
   cursor: grab;
   touch-action: none;

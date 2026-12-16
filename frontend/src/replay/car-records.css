@@ -79,7 +79,7 @@
 .cr-driver b {
   font: 700 12px var(--mono);
   padding: 2px 5px;
-  color: #0b1015;
+  color: var(--inset);
   background: var(--car);
   border-radius: 4px;
 }
@@ -92,7 +92,7 @@
 .cr-row button:last-child {
   flex: none;
   padding-inline: 6px;
-  color: #c1cbd6;
+  color: var(--subtle);
   font-size: 12px;
 }
 .cr-summary {
@@ -107,7 +107,7 @@
   stroke-linejoin: round;
 }
 .cr-summary small {
-  color: #b6c2cf;
+  color: var(--subtle);
   font-size: 12px;
 }
 .cr-fast {
@@ -127,7 +127,7 @@
 .cr-row button:first-child {
   flex: 1;
   font: 13px var(--mono);
-  color: #bdc6d2;
+  color: var(--subtle);
   padding: 7px 3px;
 }
 .cr-row strong {

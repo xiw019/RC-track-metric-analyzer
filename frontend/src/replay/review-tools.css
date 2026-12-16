@@ -1,124 +1,3 @@
-:root {
-  --best: #b996ff;
-}
-.timing-desk {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px 18px;
-  padding: 14px 0 16px;
-}
-.td-lap {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-}
-.td-time {
-  font: 700 48px/1 var(--numbers);
-  letter-spacing: -0.01em;
-  color: var(--positive);
-}
-.td-pick,
-.td-compare {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-.td-pick > span,
-.td-compare > span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.td-pick i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
-.timing-desk select {
-  height: 36px;
-  max-width: 240px;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  font-weight: 600;
-  cursor: pointer;
-}
-.td-sectors {
-  display: flex;
-  gap: 8px;
-  max-width: 100%;
-}
-.td-sectors .td-sector {
-  text-align: left;
-  flex: 1 1 104px;
-  min-width: 0;
-}
-.td-sector > span {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  white-space: nowrap;
-}
-.td-sector[aria-current] {
-  background: var(--accent-tint);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-}
-.td-sector[aria-current] > span {
-  color: var(--accent);
-}
-.td-sector,
-.td-live {
-  display: grid;
-  min-width: 104px;
-  padding: 7px 12px 6px;
-  border-radius: 10px;
-  background: var(--panel);
-  border-bottom: 3px solid var(--line);
-}
-.td-sector > span,
-.td-live > span {
-  color: var(--muted);
-  font-size: 12px;
-}
-.td-sector strong,
-.td-live strong {
-  font: 600 22px/1.15 var(--numbers);
-}
-.td-sector small {
-  font: 600 13px var(--numbers);
-}
-.td-sector[data-trend="gain"] {
-  border-color: var(--positive);
-}
-.td-sector[data-trend="loss"] {
-  border-color: var(--amber);
-}
-.td-sector[data-trend="gain"] small,
-.td-live[data-trend="gain"] strong,
-.td-compare .gain {
-  color: var(--positive);
-}
-.td-sector[data-trend="loss"] small,
-.td-live[data-trend="loss"] strong,
-.td-compare .loss {
-  color: var(--amber);
-}
-.td-live {
-  grid-template-columns: auto auto;
-  align-items: baseline;
-  column-gap: 4px;
-  min-width: 105px;
-  border-bottom-color: transparent;
-}
-.td-live > span {
-  grid-column: 1 / -1;
-}
 .td-actions {
   display: flex;
   gap: 8px;
@@ -326,7 +205,7 @@
 .lap-bars .bar {
   width: 100%;
   border-radius: 5px 5px 2px 2px;
-  background: #5b6c86;
+  background: var(--muted);
   outline-offset: 2px;
 }
 .lap-bars button[data-kind="best"] .bar {
@@ -500,21 +379,12 @@
   color: var(--muted);
   font-size: 13px;
 }
-.td-sector:hover,
 .ideal-parts button:enabled:hover {
   background: var(--hover);
   color: var(--accent);
 }
 @media (max-width: 540px) {
-  .td-sector > span svg {
-    display: none;
-  }
-  .td-sector, .ideal-parts button {
-    padding-inline: 7px;
-  }
-  .timing-desk select {
-    max-width: 100%;
-  }
+  .ideal-parts button {padding-inline: 7px;}
   .rt-bar {
     overflow-x: auto;
   }

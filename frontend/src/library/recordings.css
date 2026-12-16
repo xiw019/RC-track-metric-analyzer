@@ -59,6 +59,18 @@
   min-width: 0;
   padding-left: 20px;
 }
+.recording-info {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.recording-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+.recording-row .recording-meta:empty {
+  display: none;
+}
 .recording-row .organize {
   width: 36px;
   flex: none;

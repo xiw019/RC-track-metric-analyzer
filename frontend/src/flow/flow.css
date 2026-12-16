@@ -121,6 +121,19 @@
   color: var(--muted);
 }
 
+.cp-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.cp-actions .text-btn {
+  padding: 0 12px;
+  height: 39px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--raised);
+}
 .car-picker {
   display: flex;
   flex-direction: column;
@@ -130,6 +143,19 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(128px, 100%), 1fr));
   gap: 8px;
+  max-height: clamp(400px, 63vh, 680px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cp-suggestion {
+  position: absolute;
+  left: 9px;
+  top: 9px;
+  padding: 2px 5px;
+  font: 700 12px var(--mono);
+  color: #111111;
+  background: var(--cyan);
+  border-radius: 4px;
 }
 .cp-card {
   position: relative;
@@ -181,9 +207,10 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  color: #0e131b;
+  color: #111111;
   font-size: 12px;
 }
+.cp-redraw,
 .cp-remove {
   position: absolute;
   right: 10px;
@@ -193,8 +220,16 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #0e131bcc;
+  background: #111111cc;
   cursor: pointer;
+}
+.cp-redraw {
+  right: 36px;
+}
+.cp-redraw:hover,
+.cp-remove:hover {
+  background: var(--primary);
+  color: var(--on-primary);
 }
 .cp-cards:empty {
   display: none;
@@ -229,7 +264,7 @@
   height: 100%;
   width: 40%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent), #b5e2ff, var(--accent));
+  background: linear-gradient(90deg, var(--accent), #fff, var(--accent));
   animation: car-sweep 1.5s ease-in-out infinite alternate;
 }
 @keyframes car-sweep {
@@ -398,7 +433,7 @@
 }
 .stepper button[aria-current="step"] b {
   background: var(--accent);
-  color: #0e131b;
+  color: #111111;
 }
 .stepper button:disabled {
   opacity: 0.5;
@@ -499,11 +534,12 @@
 }
 .switch[aria-checked="true"] {
   background: var(--primary);
+  color: var(--on-primary);
   border-color: var(--primary);
 }
 .switch[aria-checked="true"]::after {
   transform: translateX(18px);
-  background: #fff;
+  background: var(--on-primary);
 }
 .switch:disabled {
   opacity: 0.45;

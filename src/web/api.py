@@ -12,7 +12,6 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from dataclasses import asdict
 from typing import Literal
 from pathlib import Path
 
@@ -21,15 +20,15 @@ import numpy as np
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ConfigDict
 
 from ..auth import UserManager
+from .saved_sessions import register_saved_sessions
 from ..core.hybrid_tracker import HybridSingleObjectTracker
 from ..core.motion_lock import MotionLock
-from ..core.homography import HomographyTransform, RectangleSpec
-from ..core.lap_detector import LapDetector
-from ..core.chrono import analyse_race
-from ..core.bird import FloorProjection, TrackPlane, acceleration, file_key, read_optional
+from .measurements import analyse, matrix_for
+from .schemas import (AnalysisOptions, Calibration, CarName, Credentials, OverheadLine,
+                      RecordingFolder, TimingLine, TrackRequest)
+from ..core.bird import FloorProjection, TrackPlane, file_key, read_optional
 from ..core.tile_fit import fit_tiles, inspect_tiles
 from ..core.seam_detection import detect_seams
 from ..core.grid_detection import detect_grid, grid_attempts, grid_views
@@ -37,7 +36,7 @@ from ..core.lens_calibration import calibrate_video
 from ..core.rf_recovery import available
 from ..core.rf_recovery.search import reference_frames
 from ..core.acceleration import probe_device
-from ..core.drivable import DriveMask, drive_guard, mask_origin
+from ..core.drivable import drive_guard, mask_origin
 from ..core.track_limits import detect_limits
 from ..core.joint_tracker import JointTracker
 from ..core.frame_reader import median_background, read_frames, tracking_frames
@@ -48,73 +47,6 @@ from .camera import camera_info
 
 ROOT = Path(__file__).resolve().parents[2]
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
-
-class Credentials(BaseModel):
-    username: str = Field(min_length=1, max_length=20)
-    password: str = Field(min_length=1, max_length=256)
-
-class CarName(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, allow_inf_nan=False)
-    name: str = Field(min_length=1, max_length=40, pattern=r'^[^\x00-\x1f\x7f]+$')
-
-
-class RecordingFolder(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
-    name: str = Field(max_length=60, pattern=r'^[^\x00-\x1f\x7f/\\]*$')
-
-
-class Car(CarName):
-    id: int = Field(ge=1, le=99)
-    bbox: tuple[float, float, float, float]
-
-class AnalysisOptions(BaseModel):
-    device: Literal["auto", "cpu", "cuda"] = "auto"
-    rf_detr: bool = True
-    bidirectional: bool = True
-
-
-class TrackRequest(AnalysisOptions):
-    frame: int = Field(ge=0, strict=True)
-    # Inclusive source frame numbers keep playback and exported times in sync.
-    end_frame: int | None = Field(default=None, ge=1, strict=True)
-    cars: list[Car] = Field(min_length=1, max_length=6)
-    rf_detr: bool = False
-    keep_prefix: bool = False
-    learn_appearance: bool = True
-
-class OverheadLine(BaseModel):
-    """Endpoints in floor metres, independent of the current map crop."""
-    model_config = ConfigDict(allow_inf_nan=False, extra='forbid')
-    plane_key: str = Field(pattern='^[0-9a-f]{24}$')
-    finish: list[tuple[float, float]] = Field(max_length=2)
-
-
-class TimingLine(BaseModel):
-    model_config = ConfigDict(allow_inf_nan=False)
-    finish: list[tuple[float, float]] = Field(max_length=2)
-    finish_reference: int = Field(default=0, ge=0)
-
-    def validate_line(self, meta):
-        if self.finish_reference >= meta['frames']:
-            raise HTTPException(422, 'The finish frame is outside the video range.')
-        if len(self.finish) not in (0, 2):
-            raise HTTPException(422, 'A finish line needs two endpoints.')
-        if any(not (0 <= x < meta['width'] and 0 <= y < meta['height']) for x, y in self.finish):
-            raise HTTPException(422, 'Points must be inside the video.')
-        if self.finish and math.dist(*self.finish) < 2:
-            raise HTTPException(422, 'Finish line endpoints must be distinct.')
-
-
-class Calibration(TimingLine):
-    points: list[tuple[float, float]] = Field(min_length=4, max_length=4)
-    width: float = Field(gt=0, le=1000)
-    height: float = Field(gt=0, le=1000)
-    finish: list[tuple[float, float]] = Field(default_factory=list, max_length=2)
-    reference: int = Field(default=0, ge=0)
-    use_grid: bool = True
-    drive_mask: DriveMask | None = None
-    tile_points: list[tuple[float,float,int,int]] | None = Field(default=None, min_length=12, max_length=96)
-
 
 def video_metadata(path: Path) -> dict:
     cap = cv2.VideoCapture(str(path))
@@ -147,87 +79,6 @@ def read_frame(path: Path, index: int) -> np.ndarray:
         return frame
     finally:
         cap.release()
-
-
-def matrix_for(cal: Calibration) -> np.ndarray:
-    points = np.array(cal.points, dtype=np.float32)
-    if not cv2.isContourConvex(points) or abs(cv2.contourArea(points)) < 4:
-        raise ValueError('Select four distinct corners around a rectangle, in order.')
-    transform = HomographyTransform(resolution=100)
-    transform.image_points = cal.points
-    ok, message = transform.compute(RectangleSpec(cal.width, cal.height))
-    if not ok:
-        raise ValueError(message)
-    return transform.matrix
-
-
-def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = None,
-            *, timing: TimingLine | None = None) -> dict:
-    """Estimate speed only across contiguous measured samples; never bridge occlusion."""
-    # Copy the records we annotate. A failed projection can retry on the raw samples.
-    output = dict(result, cars=[dict(car, samples=[row.copy() for row in car['samples']])
-                                for car in result['cars']])
-    fps = result['video']['fps']
-    matrix = matrix_for(cal) if cal else None
-    line = cal or timing
-    finish = plane.finish if plane else line.finish if line else []
-    if timing and not cal:
-        output['timing'] = timing.model_dump()
-    def project(row, frame):
-        if plane:
-            return plane.world((row['x'], row['y']), frame)
-        if matrix is None:
-            return None
-        vec = matrix @ np.array([row['x'], row['y'], 1.0])
-        if abs(vec[2]) < 1e-9:
-            return None
-        point = vec[:2] / vec[2] / 100  # Homography uses 100 pixels per metre.
-        return point.tolist() if np.all(np.isfinite(point)) else None
-    for car in output['cars']:
-        measured_window = []
-        previous = None
-        speeds = []
-        distance = 0.0
-        for row in car['samples']:
-            row['speed'] = None
-            row['world'] = None if row.get('state') == 'lost' else project(row, row['frame'])
-            if 'recovery' in row:
-                recovery = row['recovery']
-                row['recovery'] = dict(recovery, world=project(recovery, row['frame']))
-            if matrix is not None:
-                if row['observed'] and row['world'] is not None:
-                    point = row['world']
-                    if previous and row['frame'] == previous[0] + 1 and row.get('state') != 'corrected':
-                        distance += math.dist(point, previous[1])
-                    else:
-                        measured_window = []
-                    measured_window.append((row['frame'], point))
-                    measured_window = measured_window[-5:]
-                    if len(measured_window) >= 2:
-                        first = measured_window[0]
-                        row['speed'] = math.dist(point, first[1]) * fps / (row['frame'] - first[0]) * 3.6
-                        speeds.append(row['speed'])
-                    previous = (row['frame'], point)
-                else:
-                    previous = None
-                    measured_window = []
-        laps = []
-        acceleration(car['samples'], fps)
-        if len(finish) == 2:
-            detector = LapDetector(*finish)
-            laps = detector.detect_session_laps(car['samples'], fps, world=plane is not None)
-        best = min(laps, key=lambda lap: lap.lap_time, default=None)
-        car['laps'] = [asdict(lap) for lap in laps]
-        car['stats'] = dict(top_speed=max(speeds) if speeds else None,
-                            best_lap_number=best.lap_number if best else None,
-                            best_lap_time=best.lap_time if best else None,
-                            best_lap_estimated=best.estimated if best else None,
-                            average_speed=float(np.mean(speeds)) if speeds else None,
-                            measured_distance=distance if cal else None,
-                            observed_fraction=sum(s['observed'] for s in car['samples']) / max(1, len(car['samples'])))
-    output['chrono'] = analyse_race(output['cars'], fps)
-    output['calibration'] = cal.model_dump() if cal else None
-    return output
 
 
 def create_api(data_root: Path | None = None, users_file: Path | None = None, frontend_dir: Path | None = None,
@@ -360,7 +211,9 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
             folders = recording_folders(videos_dir(username).parent / 'folders.json') or {}
         rows = [(key, path.name, path.stat()) for key, path in listing(username).items()]
         rows.sort(key=lambda row: row[2].st_mtime, reverse=True)
-        return [dict(id=key, name=name, size=stat.st_size, folder=folders.get(key, ''))
+        studio = data_root / 'users' / username / 'studio'
+        return [dict(id=key, name=name, size=stat.st_size, folder=folders.get(key, ''),
+                     modified=stat.st_mtime, tracked=(studio / key / 'tracks.json').is_file())
                 for key, name, stat in rows]
 
     @app.put('/api/videos/{video_id}/folder')
@@ -961,6 +814,8 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
                 result = analyse(raw, cal)
                 result['bird_error'] = str(exc) if isinstance(exc, ValueError) else 'Could not generate the overhead view. Check the video and calibration.'
                 return result
+
+    register_saved_sessions(app, user, videos_dir, listing, video, result_for, lock, jobs)
 
     @app.get('/api/videos/{video_id}/results')
     def results(video_id: str, username=Depends(user)):

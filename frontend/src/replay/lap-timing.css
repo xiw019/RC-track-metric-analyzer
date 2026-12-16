@@ -29,7 +29,7 @@
   border-radius: 5px;
   padding: 2px 6px;
   background: var(--raised);
-  color: #cbd2db;
+  color: var(--subtle);
   font: 600 12px/1.4 var(--numbers);
 }
 .lt-finish,
@@ -45,7 +45,7 @@
 }
 .lt-finish {
   font-size: 12px;
-  color: #b6c1cf;
+  color: var(--subtle);
   padding-block: 2px;
 }
 .lt-finish:hover:not(:disabled) {
@@ -66,7 +66,7 @@
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
-  color: #b3bdcb;
+  color: var(--subtle);
   white-space: nowrap;
 }
 .lt-clock {
@@ -89,7 +89,7 @@
 .lt-progress {
   height: 2px;
   border-radius: 2px;
-  background: #313b47;
+  background: var(--line);
   margin-top: 5px;
   overflow: hidden;
 }
@@ -149,7 +149,7 @@
   flex: none;
   border: 1px solid var(--line);
   background: var(--panel);
-  color: #c8d2df;
+  color: var(--subtle);
   border-radius: 9px;
   font-size: 12px;
   height: 58px;
@@ -212,7 +212,7 @@
 }
 .lt-picker button:hover:not(:disabled) {
   background: var(--hover);
-  border-color: #657180;
+  border-color: var(--muted);
 }
 .lt-picker button:focus-visible {
   outline-offset: 1px;

@@ -23,6 +23,14 @@ type Props = {
   moved: (id: string, folder: string) => void;
 };
 const title = (v: Recording | Video) => v.name.replace(/^[a-f0-9]{8}_/, "");
+const dateFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", year: "numeric", hour: "numeric",
+  minute: "2-digit", second: "2-digit", hour12: false,
+});
+
+function recordingTime(item: Recording) {
+  return item.modified == null ? "" : dateFormat.format(item.modified * 1000);
+}
 
 function FolderDialog({
   item,
@@ -74,7 +82,7 @@ function FolderDialog({
           <h2 id="folder-title">
             <FolderInput size={18} /> Organize recording
           </h2>
-          <p>{title(item)}</p>
+          <p translate="no">{title(item)}</p>
         </div>
         <label>
           Folder name
@@ -150,7 +158,11 @@ function RecordingList({
   const [query, setQuery] = useState("");
   const search = query.trim().toLowerCase();
   const groups = new Map<string, Library>();
+  const copies = new Map<string, number>();
+  const stamp = (item: Recording) => title(item) + "/" + Math.floor(item.modified ?? 0);
   for (const item of library) {
+    const key = stamp(item);
+    copies.set(key, (copies.get(key) ?? 0) + 1);
     const folder = item.folder || "";
     if (
       search &&
@@ -186,7 +198,7 @@ function RecordingList({
           <summary>
             <ChevronRight size={14} />
             <Folder size={15} />
-            <span>{name || "Ungrouped"}</span>
+            <span translate={name ? "no" : "yes"}>{name || "Ungrouped"}</span>
             <small>{rows.length}</small>
           </summary>
           {rows.map((item) => (
@@ -202,7 +214,16 @@ function RecordingList({
                 ) : (
                   <FileVideo size={16} />
                 )}
-                <span>{title(item)}</span>
+                <span className="recording-info">
+                  <span translate="no">{title(item)}</span>
+                  <span className="recording-meta">
+                    {[
+                      item.tracked == null ? "" : item.tracked ? "Analyzed" : "Not analyzed",
+                      recordingTime(item),
+                      copies.get(stamp(item))! > 1 ? "#" + item.id.slice(0, 6) : "",
+                    ].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
                 {hasDraft(item.id) ? (
                   <small className="recording-draft" title="Unfinished setup stays here until you close this session">Draft</small>
                 ) : <small>{(item.size / 1048576).toFixed(1)} MB</small>}

@@ -4,14 +4,14 @@ import {
   ChevronRight,
   Flag,
   LoaderCircle,
-  MousePointerSquareDashed,
+  Pencil,
   Plus,
   ScanSearch,
   X,
 } from "lucide-react";
 import type { BirdProjection, Car, Video } from "../types";
 import { carColor } from "../replay/paths";
-import { cropForCar, type Suggestion } from "../analysis/selection";
+import { cropForCar, maxCars, type Suggestion } from "../analysis/selection";
 import "./flow.css";
 
 export function FlowHead({
@@ -88,7 +88,7 @@ export function TrackFromAbove({
   );
 }
 
-type Pick = { suggestion?: Suggestion; car?: Car };
+type Pick = { suggestion?: Suggestion; car?: Car; number?: number };
 
 export function CarPicker({
   video,
@@ -103,6 +103,7 @@ export function CarPicker({
   onFind,
   pick,
   focus,
+  redraw,
   rename,
   remove,
   range,
@@ -120,14 +121,15 @@ export function CarPicker({
   onFind: () => void;
   pick: (s: Suggestion) => void;
   focus: (id: number) => void;
+  redraw: (id: number) => void;
   rename: (id: number, name: string) => void;
   remove: (id: number) => void;
   range: ReactNode;
   footer: ReactNode;
 }) {
   const picks: Pick[] = [
-    ...cars.map((car) => ({ car, suggestion: suggestions.find((_, i) => matches[i]?.id === car.id) })),
-    ...suggestions.filter((_, i) => !matches[i]).map((suggestion) => ({ suggestion })),
+    ...cars.map((car) => ({ car })),
+    ...suggestions.flatMap((suggestion, i) => matches[i] ? [] : [{ suggestion, number: i + 1 }]),
   ];
   const found = suggestions.length;
   return (
@@ -140,30 +142,11 @@ export function CarPicker({
           <div role="progressbar" aria-label="Car detection" />
         </div>
       )}
-      <div className="cp-cards" role="group" aria-label="Cars" aria-busy={finding}>
-        {picks.map(({ car, suggestion }, i) => (
-          <CarCard
-            key={car ? "car" + car.id : "s" + i}
-            video={video}
-            image={"/api/videos/" + video.id + "/frames/" + (car ? imageFrame : frame)}
-            bbox={(car ?? suggestion)!.bbox}
-            car={car}
-            onPick={() => suggestion && pick(suggestion)}
-            onFocus={() => car && focus(car.id)}
-            rename={(name) => car && rename(car.id, name)}
-            remove={() => car && remove(car.id)}
-          />
-        ))}
-      </div>
       {!finding && (
         <div className="cp-hint">
-          <MousePointerSquareDashed size={16} />
-          <span>
-            {found || cars.length
-              ? "Missing a car? Draw a box around it in the video."
-              : scanned
-                ? "No cars found on this frame. Try another frame, or draw a box around each car."
-                : "Draw a box around each car in the video, or click its centre."}
+          <span role="status">
+            {cars.length} of {maxCars} selected
+            {scanned && (found ? ` · ${found} detected` : !cars.length && " · No cars detected")}
           </span>
           {canFind && (
             <button type="button" className="text-btn" onClick={onFind}>
@@ -172,6 +155,24 @@ export function CarPicker({
           )}
         </div>
       )}
+      <div className="cp-cards" role="group" aria-label="Cars" aria-busy={finding}>
+        {picks.map(({ car, suggestion, number }) => (
+          <CarCard
+            key={car ? "car" + car.id : "s" + number}
+            number={number}
+            video={video}
+            image={"/api/videos/" + video.id + "/frames/" + (car ? imageFrame : frame)}
+            bbox={(car ?? suggestion)!.bbox}
+            car={car}
+            onPick={() => suggestion && pick(suggestion)}
+            onFocus={() => car && focus(car.id)}
+            onRedraw={() => car && redraw(car.id)}
+            full={cars.length >= maxCars}
+            rename={(name) => car && rename(car.id, name)}
+            remove={() => car && remove(car.id)}
+          />
+        ))}
+      </div>
       <div className="cp-range" inert={finding}>
         <h3>How much of the video?</h3>
         {range}
@@ -182,12 +183,15 @@ export function CarPicker({
 }
 
 function CarCard({
+  number,
   video,
   image,
   bbox,
   car,
   onPick,
   onFocus,
+  onRedraw,
+  full,
   rename,
   remove,
 }: {
@@ -195,8 +199,11 @@ function CarCard({
   image: string;
   bbox: Car["bbox"];
   car?: Car;
+  number?: number;
   onPick: () => void;
   onFocus: () => void;
+  onRedraw: () => void;
+  full: boolean;
   rename: (name: string) => void;
   remove: () => void;
 }) {
@@ -209,8 +216,9 @@ function CarCard({
   );
   if (!car)
     return (
-      <button type="button" className="cp-card" onClick={onPick}>
+      <button type="button" className="cp-card" disabled={full} onClick={onPick}>
         {thumb}
+        <b className="cp-suggestion">#{number}</b>
         <span className="cp-follow">
           <Plus size={14} /> Follow this car
         </span>
@@ -220,6 +228,10 @@ function CarCard({
     <div className="cp-card" data-picked style={{ borderColor: carColor(car.id) }} onClick={onFocus}>
       {thumb}
       <b className="cp-badge" style={{ background: carColor(car.id) }}>{car.id}</b>
+      <button type="button" className="cp-redraw" aria-label={"Redraw box for " + car.name}
+        title={"Redraw box for " + car.name} onClick={(e) => { e.stopPropagation(); onRedraw(); }}>
+        <Pencil size={13} />
+      </button>
       <button type="button" className="cp-remove" aria-label={"Stop following " + car.name} onClick={(e) => { e.stopPropagation(); remove(); }}>
         <X size={14} />
       </button>

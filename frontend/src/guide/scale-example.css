@@ -64,7 +64,7 @@
   border-radius: 50%;
   box-shadow:
     0 0 0 3px var(--primary),
-    0 0 0 7px #8db9ff4d,
+    0 0 0 7px var(--accent-line),
     0 2px 7px #000a;
 }
 .tile-handle:active {
@@ -75,7 +75,7 @@
   margin-top: 5px;
   padding: 6px 12px;
   min-height: 38px;
-  color: #c8d7ea;
+  color: var(--subtle);
   border-top: 1px solid var(--line);
 }
 .tile-caption span svg {

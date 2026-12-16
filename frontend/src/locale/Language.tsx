@@ -1,0 +1,162 @@
+import { useSyncExternalStore } from "react";
+import { zh } from "./zh";
+const key = "rcTrack.language";
+const listeners = new Set<() => void>();
+let chinese = false;
+try {
+  chinese = localStorage.getItem(key) === "zh-Hans";
+} catch {
+  /* private window */
+}
+function subscribe(fn: () => void) {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+export function toggleLanguage() {
+  chinese = !chinese;
+  try {
+    localStorage.setItem(key, chinese ? "zh-Hans" : "en");
+  } catch {
+    /* session only */
+  }
+  for (const fn of listeners) fn();
+}
+export function LanguageSwitch() {
+  const active = useSyncExternalStore(subscribe, () => chinese);
+  return (
+    <button className="language-toggle" translate="no" onClick={toggleLanguage}>
+      {active ? "English" : "简体中文"}
+    </button>
+  );
+}
+const patterns: [RegExp, string][] = [
+  [
+    /^(\d+) tile corners matched\. Check the grid near the camera and at the far end of the track\.$/,
+    "匹配了 $1 个地垫角点，请检查赛道近端和远端的网格。",
+  ],
+  [/^50 cm tiles, (\d+) corners matched$/, "50 cm 地垫，匹配了 $1 个角点"],
+  [/^Analyzed · (.+)$/, "已分析 · $1"],
+  [/^Not analyzed · (.+)$/, "未分析 · $1"],
+  [/^Best lap (\d+)$/, "最快圈 L$1"],
+  [/^Follow (\d+) cars?$/, "追踪 $1 台车"],
+  [/^(\d+) of (\d+) selected$/, "已选 $1 / $2 台车"],
+  [/^(\d+) recordings$/, "$1 段录像"],
+  [
+    /^(\d+) corners matched\. Check the grid near the camera and at the far end\.$/,
+    "匹配了 $1 个角点，请检查近端和远端网格。",
+  ],
+  [
+    /^Recorded timing \/ (\d+) of (\d+) laps contain tracking gaps$/,
+    "计时记录 / 共 $2 圈，$1 圈有追踪缺口",
+  ],
+  [/^Dashed lines show tracking gaps · (.+)$/, "虚线表示追踪缺口 · $1"],
+  [/^Compared with best lap (\d+)$/, "对照最快圈 L$1"],
+  [/^Best lap (\d+)$/, "最快圈 L$1"],
+  [/^Max (km\/h|mph)$/, "极速 $1"],
+  [
+    /^Track (\d+) cars? from F(\d+) through F(\d+) using (.+)\? This replaces the saved tracks for this video\. The video and calibration will stay intact\.$/,
+    "从 F$2 到 F$3 重新追踪 $1 台车？将替换当前录像的工作轨迹。已保存的独立场次、录像和校准不受影响。",
+  ],
+  [
+    /^Resume from F(\d+) through F(\d+)\? This keeps earlier frames in the saved range\.$/,
+    "从 F$1 继续追踪至 F$2？将保留此前的帧。",
+  ],
+  [/^Tracking (\d+) \/ (\d+) frames(.*)$/, "正在追踪 $1 / $2 帧$3"],
+  [/^(\d+) points$/, "$1 个点"],
+  [/^Redraw box for (.+)$/, "重新框选 $1"],
+  [/^Remove (.+) from selection$/, "取消选择 $1"],
+  [/^Select (.+) for telemetry$/, "查看 $1 的 Telemetry"],
+  [/^(\d+) laps$/, "$1 圈"],
+];
+export function tr(value: string): string {
+  if (!chinese || !/[a-zA-Z]/.test(value)) return value;
+  const original = value.trim(),
+    s = original.replace(/\s+/g, " ");
+  if (!s) return value;
+  let translated = Object.hasOwn(zh, s) ? zh[s] : undefined;
+  if (!translated)
+    for (const [regex, replacement] of patterns) {
+      if (regex.test(s)) {
+        translated = s.replace(regex, replacement);
+        break;
+      }
+    }
+  return translated ? value.replace(original, () => translated!) : value;
+}
+
+// The editor and the analysis document both update labels during playback.
+// Remember original strings per node. Never replace elements, focus, or input values.
+export function attachLanguage(doc: Document, names: string[] = []) {
+  const labels = new WeakMap<Node, { source: string; rendered: string }>();
+  const attrs = ["title", "aria-label", "placeholder", "alt"];
+  function update(n: Node, value: string, write: (s: string) => void) {
+    const prior = labels.get(n);
+    const source = prior?.rendered === value ? prior.source : value;
+    if (!/[a-zA-Z]/.test(source) && !prior) return;
+    const rendered = names.includes(source.trim()) ? source : tr(source);
+    if (rendered !== source) labels.set(n, { source, rendered });
+    else labels.delete(n);
+    if (value !== rendered) write(rendered);
+  }
+  function translate(node: Node) {
+    const parent = node.nodeType === 1 ? (node as Element) : node.parentElement;
+    if (
+      !parent ||
+      parent.closest(
+        'script,style,textarea,[translate="no"],[contenteditable="true"]',
+      )
+    )
+      return;
+    if (node.nodeType === 3) {
+      if (parent.tagName === "OPTION" && !parent.hasAttribute("value")) return;
+      const t = node as Text;
+      if (chinese || labels.has(t)) update(t, t.data, (s) => (t.data = s));
+    } else if (node.nodeType === 1) {
+      for (const a of attrs) {
+        const attr = parent.getAttributeNode(a);
+        if (attr) update(attr, attr.value, (s) => (attr.value = s));
+      }
+    }
+  }
+  function scan(node: Node) {
+    translate(node);
+    if (node.nodeType !== 1) return;
+    const tree = doc.createTreeWalker(node, 5);
+    while (tree.nextNode()) translate(tree.currentNode);
+  }
+  function apply() {
+    doc.documentElement.lang = chinese ? "zh-Hans" : "en";
+    if (doc.body) scan(doc.body);
+    doc.querySelectorAll("[data-language]").forEach((node) => {
+      node.textContent = chinese ? "English" : "简体中文";
+    });
+  }
+  const observer = new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.type === "childList") {
+        for (const n of Array.from(r.addedNodes)) {
+          if (n.nodeType === 1 && (n as Element).matches("[data-language]")) {
+            n.textContent = chinese ? "English" : "简体中文";
+          }
+          if (chinese) scan(n);
+        }
+      } else if (chinese) translate(r.target);
+    }
+    // The navigation bar can be rebuilt while a session is open.
+  });
+  observer.observe(doc, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: attrs,
+  });
+  const unsubscribe = subscribe(apply);
+  apply();
+  return () => {
+    observer.disconnect();
+    unsubscribe();
+  };
+}

@@ -52,8 +52,8 @@ export function FloorGrid({ view }: { view: BirdProjection }) {
           <rect
             width={step}
             height={step}
-            stroke="#9ae2ff"
-            opacity=".66"
+            stroke="#f3f0df"
+            opacity=".48"
             fill="none"
             strokeWidth={view.width / 700}
           />

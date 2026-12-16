@@ -28,12 +28,8 @@ type Layer = keyof LayersState;
 const preferenceKey = "rc-track-studio.camera-layers.v1";
 const keys = Object.keys(defaults) as Layer[];
 
-const metricDefaults = {
-  ...defaults, trails: true, frame: false, speed: false, acceleration: false,
-  meter: false, clock: false, best: false,
-};
-function readPreferences(metric: boolean) {
-  const layers = { ...(metric ? metricDefaults : defaults) };
+function readPreferences() {
+  const layers = { ...defaults };
   try {
     const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? "{}");
     for (const key of keys)
@@ -43,8 +39,8 @@ function readPreferences(metric: boolean) {
   }
   return layers;
 }
-export function useCameraOverlays(metric = false) {
-  const [layers, setLayers] = useState(() => readPreferences(metric));
+export function useCameraOverlays() {
+  const [layers, setLayers] = useState(readPreferences);
   const change = useCallback((next: LayersState) => {
     setLayers(next);
     try {
@@ -61,7 +57,6 @@ type ChooserProps = {
   change: (next: LayersState) => void;
   calibrated: boolean;
   multi: boolean;
-  focusWindow?: boolean;
   hasGate: boolean;
   overhead: boolean;
   timed: boolean;
@@ -71,7 +66,6 @@ export const OverlayChooser = memo(function OverlayChooser({
   change,
   calibrated,
   multi,
-  focusWindow,
   hasGate,
   overhead,
   timed,
@@ -167,7 +161,7 @@ export const OverlayChooser = memo(function OverlayChooser({
               <legend>Tracking</legend>
               {toggle("path", "Car trail", !(multi && layers.trails))}
               {toggle("boxes", "Tracking boxes")}
-              {(multi || focusWindow) && toggle("cameras", "Car focus")}
+              {toggle("cameras", "Car focus")}
               {multi && toggle("trails", "All car trails")}
               {hasGate && toggle("gate", "Finish line")}
               {toggle("frame", "Frame number")}
@@ -192,7 +186,7 @@ export const OverlayChooser = memo(function OverlayChooser({
           </div>
           <div className="co-actions">
             <button type="button" onClick={() => {
-              change({ ...(focusWindow ? metricDefaults : defaults) });
+              change({ ...defaults });
               changeDisplay(displaySettings());
             }}>
               <RotateCcw size={13} /> Reset defaults

@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import numpy as np
 
-from src.core.rf_recovery.search import LONG_EDGE, MAX_CROPS, reference_frames, search
+from src.core.rf_recovery.search import LONG_EDGE, MAX_CROPS, MAX_SUGGESTIONS, reference_frames, search
 
 
 def hit(x, y, score=.96):
@@ -61,17 +61,17 @@ class PausedSearchTests(unittest.TestCase):
         cars = search(self.frame, [self.bg], detector)
         self.assertEqual([car["x"] for car in cars], [230, 260])
 
-    def test_track_limits_apply_before_the_six_car_limit(self):
-        detector = Mock(return_value=[hit(x, 108, .99 - x/10000) for x in range(50, 401, 50)])
+    def test_more_candidates_than_tracking_slots_survive_filtering(self):
+        detector = Mock(return_value=[hit(x, 108, .99 - x/10000) for x in range(50, 501, 50)])
         cars = search(self.frame, [self.bg], detector, allowed=lambda point: point[0] > 100)
-        self.assertEqual([car["x"] for car in cars], list(range(150, 401, 50)))
+        self.assertEqual([car["x"] for car in cars], list(range(150, 501, 50)))
 
     def test_scale_back_clip_and_limit_work(self):
         frame = np.full((1440, 2560, 3), 240, np.uint8)
         guesses = [hit(2, 3, .999)] + [hit(x, 120) for x in range(50, 800, 68)]
         detector = Mock(side_effect=guesses + [None]*MAX_CROPS)
         boxes = search(frame, [np.zeros(frame.shape[:2], np.uint8)], detector)
-        self.assertEqual(len(boxes), 6)
+        self.assertEqual(len(boxes), MAX_SUGGESTIONS)
         self.assertEqual(boxes[0]["bbox"][:2], [0, 0])
         self.assertEqual((boxes[1]["x"], boxes[1]["y"]), (100, 240))
         self.assertLessEqual(detector.call_count, MAX_CROPS)

@@ -65,7 +65,7 @@ const lessons = {
       </>
     ),
     question: "What if my car has no card?",
-    tip: "Draw a tight box around it on the first frame of the range. If the cars overlap, choose a clearer starting frame. Moving the start clears the current selection. Studio can follow up to six cars.",
+    tip: "Choose Add manually and draw a tight box around the car. Keep drawing to add more cars, up to six. To adjust an existing box, select the pencil on that car’s card. Moving the start clears your selection.",
   },
   Finish: {
     title: "Draw the line across one lane",

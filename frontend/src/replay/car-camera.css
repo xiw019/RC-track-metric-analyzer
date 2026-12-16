@@ -39,7 +39,7 @@
   justify-self: start;
   border-radius: 4px;
   background: var(--car);
-  color: #090c11;
+  color: var(--surface-deep);
   font: 750 12px/17px var(--mono);
 }
 .cc-name {
@@ -54,7 +54,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  color: #bdc6d1;
+  color: var(--subtle);
   font: 600 11px/1 var(--mono);
   text-transform: uppercase;
   white-space: nowrap;
@@ -116,7 +116,7 @@
   grid-row: 1 / 4;
   height: 100%;
   border-radius: 4px;
-  background: #0b0e13;
+  background: var(--inset);
   overflow: hidden;
   color: var(--muted);
 }

@@ -4,7 +4,32 @@ import {
   floorLine,
   lineLength,
   mapPoint,
+  nearbyPass,
 } from "../src/calibration/finishLine.ts";
+
+test("A wide pass just beyond either end warns only for a matching observed crossing", () => {
+  const gate = [[0, 0], [100, 0]];
+  const car = { name: "Pink", samples: [
+    { frame: 0, bev: [50, -5], observed: true },
+    { frame: 1, bev: [50, 5], observed: true },
+    { frame: 8, bev: [110, -5], observed: true },
+    { frame: 9, bev: [114, 5], observed: true },
+  ] };
+  assert.deepEqual(nearbyPass([car], gate, 100), { name: "Pink", end: "B" });
+  assert.deepEqual(nearbyPass([car], [...gate].reverse(), 100), { name: "Pink", end: "A" });
+  assert.equal(nearbyPass([car], [[0, 0], [125, 0]], 100), undefined);
+  assert.equal(nearbyPass([car], [[0, 0], [70, 0]], 100), undefined);
+  assert.equal(nearbyPass([car], [], 100), undefined);
+  car.samples[3].observed = false;
+  assert.equal(nearbyPass([car], gate, 100), undefined);
+  car.samples[3].observed = true;
+  car.samples[3].frame = 10;
+  assert.equal(nearbyPass([car], gate, 100), undefined);
+  car.samples[3].frame = 9;
+  car.samples[3].bev[1] = -8;
+  car.samples[2].bev[1] = 8;
+  assert.equal(nearbyPass([car], gate, 100), undefined);
+});
 
 const map = {
   width: 1200,

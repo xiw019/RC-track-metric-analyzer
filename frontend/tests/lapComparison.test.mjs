@@ -1,108 +1,168 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  align,
-  channelData,
-  comparisonPair,
-  closestIndex,
-  mapProjection,
-  worldLine,
-} from "../src/replay/lapComparison.ts";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { recordingSession } from "../src/analysis/workbench/session.ts";
 
-function fixture() {
-  const a = { lap_number: 1, start_frame: 400, end_frame: 404, lap_time: 4.00003 };
-  const b = { lap_number: 1, start_frame: 1300, end_frame: 1304, lap_time: 5 };
-  const cars = [
-    { id: 7, laps: [a], samples: [] },
-    { id: 9, laps: [b], samples: [] },
-  ];
-  const profile = (secs) => ({
-    time: [0, secs / 4, secs / 2, secs],
-    speed: [16.09344, 18, 22, 17],
-    sectors: [1, 1, secs - 2],
-  });
-  const course = {
-    length: 20,
-    path: [
-      [0, 0],
-      [1, 0],
-      [1, 2],
-      [0, 0],
-    ],
-    cars: {
-      7: { laps: { 1: profile(4) } },
-      9: { laps: { 1: profile(5) } },
+// Exercise the same scripts that the desktop embeds. Layout and media decoding
+// belong to browser tests, but routing and alignment need no device or video.
+const source = ["controls", "visuals", "views", "timeline", "playback"]
+  .map((name) =>
+    readFileSync(
+      new URL("../src/analysis/workbench/" + name + ".js", import.meta.url),
+      "utf8",
+    ),
+  )
+  .join("\n");
+function desk(input, archived = false) {
+  const events = [],
+    calls = [],
+    nodes = new Map();
+  const context = {
+    Image: class {},
+    window: { addEventListener() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => "#aaaaaa" }),
+    cancelAnimationFrame() {},
+    document: {
+      createElement() {
+        return {
+          get innerHTML() {
+            return this.textContent;
+          },
+        };
+      },
+      body: { appendChild() {} },
+      documentElement: {},
+      querySelector() {
+        return null;
+      },
+      getElementById(id) {
+        return nodes.get(id) ?? null;
+      },
     },
   };
-  return { cars, course, a, get: () => comparisonPair(course, cars, cars[0], a, { car: 9, lap: 1 }) };
-}
-test("same lap number on two cars keeps the independent frame origins and finish precision", () => {
-  const { get, cars } = fixture();
-  for (const c of cars) {
-    c.samples = [0, 1, 2, 3, 4].map((i) => ({ frame: c.laps[0].start_frame + i, observed: true }));
-  }
-  const { a, b } = get();
-  const left = align(a),
-    right = align(b);
-  assert.deepEqual(
-    left.samples.map((s) => s.frame),
-    [400, 401, 402, 404],
+  for (const id of ["main", "ctx", "tools", "primary", "foot"])
+    nodes.set(id, { style: {} });
+  const ui = runInNewContext(
+    source +
+      "\npaint=()=>{};({mount:window.mountDesk,go,openRow,channelAt,loc,elapsed,page:()=>page,unavailable})",
+    context,
   );
-  assert.deepEqual(
-    right.samples.map((s) => s.frame),
-    [1300, 1301, 1302, 1304],
-  );
-  assert.equal(left.times.at(-1), 4.00003);
-  assert.equal(a.profile.time.at(-1), 4);
-});
-test("incomplete or mismatched lap data leaves session review available", () => {
-  const { get, cars, course, a } = fixture();
-  assert.equal(comparisonPair(course, cars, cars[0], a, { car: 7, lap: 1 }), undefined);
-  assert.equal(comparisonPair(undefined, cars, cars[0], a, { car: 9, lap: 1 }), undefined);
-  const profile = course.cars[9].laps[1];
-  profile.time[2] = 0;
-  assert.equal(get(), undefined);
-  profile.time[2] = 2.5;
-  profile.speed.pop();
-  assert.equal(get(), undefined);
-  delete course.cars[9].laps[1];
-  assert.equal(get(), undefined);
-});
-test("gaps and predictions never acquire measured telemetry", () => {
-  const { get, cars } = fixture();
-  cars[0].samples = [399, 400, 402, 404, 405].map((frame) => ({
-    frame,
-    observed: frame !== 402,
-    g_lat: -1.2,
-    accel: 2,
-  }));
-  const run = align(get().a);
-  assert.deepEqual(
-    run.rows.map((s) => s.frame),
-    [400, 402, 404],
-  );
-  assert.deepEqual(channelData(run, "Speed", "km/h"), [16.09344, null, null, 17]);
-  assert.equal(channelData(run, "Speed", "mph")[0], 10);
-  assert.deepEqual(channelData(run, "Accel", "mph"), [2, null, null, 2]);
-  assert.deepEqual(channelData(run, "Lateral G", "km/h"), [-1.2, null, null, -1.2]);
-});
-test("map preserves aspect ratio, skips unobserved outliers and breaks at corrections", () => {
-  const rows = [0, 1, 2, 3, 4].map((frame) => ({
-    frame,
-    world: frame === 2 ? [5000, 9000] : [frame, frame],
-    observed: frame !== 2,
-    state: frame === 4 ? "corrected" : "tracked",
-  }));
-  const project = mapProjection(
-    [
-      [0, 0],
-      [4, 4],
+  ui.mount({
+    data: input,
+    library: [
+      { id: "test", name: "Demo" },
+      { id: "next", name: "Other" },
     ],
-    [rows],
+    choose: (id) => calls.push(id),
+    exit: (mode) => events.push(mode),
+    archived,
+    display: { unit: "mph" },
+  });
+  return { ui, events, calls, nodes };
+}
+const video = {
+  id: "test",
+  name: "Test",
+  fps: 10,
+  frames: 1500,
+  duration: 150,
+  width: 640,
+};
+function fixture() {
+  const profile = {
+    time: Array.from({ length: 201 }, (_, i) => i / 50),
+    speed: Array(201).fill(16.09344),
+    sectors: [1, 1, 2],
+  };
+  const cars = [400, 1300].map((start, i) => ({
+    id: 7 + i,
+    name: "Car " + i,
+    stats: { top_speed: 17, best_lap_time: 4, observed_fraction: 0.9 },
+    laps: [
+      {
+        lap_number: 1,
+        start_frame: start,
+        end_frame: start + 40,
+        lap_time: 4.00003,
+      },
+    ],
+    samples: [0, 20].map((n) => ({
+      frame: start + n,
+      observed: n === 0,
+      speed: 16.09344,
+      g_lat: -1.2,
+      x: 6,
+      y: 8,
+      accel: 2,
+    })),
+  }));
+  return {
+    cars,
+    start_frame: 0,
+    bird: { finish: [] },
+    chrono: {
+      length: 20,
+      path: Array(201).fill([0, 0]),
+      cars: { 7: { laps: { 1: profile } }, 8: { laps: { 1: profile } } },
+    },
+  };
+}
+
+test("Same lap numbers on different cars preserve frame origin and finish precision", () => {
+  const { ui } = desk(recordingSession(video, fixture()));
+  assert.equal(ui.loc(0, 0), 400);
+  assert.equal(ui.loc(1, 0), 1300);
+  assert.equal(ui.elapsed(0, 200), 4.00003);
+});
+test("Predictions and missing frames never acquire measured telemetry", () => {
+  const { ui } = desk(recordingSession(video, fixture()));
+  assert.equal(ui.channelAt(0, 0, 4), 10);
+  assert.equal(ui.channelAt(0, 0, 7), -1.2);
+  assert.equal(ui.channelAt(0, 0, 5), 2);
+  for (const x of [50, 100])
+    for (const k of [4, 5, 6, 7]) assert.equal(ui.channelAt(0, x, k), null);
+});
+test("A reversed time axis leaves all cars in the workspace", () => {
+  const data = fixture();
+  data.chrono.cars[7].laps[1].time[10] = 0;
+  const { ui, nodes } = desk(recordingSession(video, data));
+  assert.equal(ui.page(), 1);
+  assert.match(nodes.get("main").innerHTML, /Car 1/);
+  assert.ok(ui.unavailable(3));
+});
+test("Opening another recording never exits into the editor", () => {
+  for (const data of [null, fixture(), { ...fixture(), chrono: null }]) {
+    const { ui, events, calls } = desk(recordingSession(video, data));
+    ui.go(0);
+    ui.openRow(1);
+    assert.deepEqual(calls, ["next"]);
+    assert.deepEqual(events, []);
+    ui.openRow(0);
+    assert.equal(ui.page(), 1);
+    ui.go(0);
+    assert.equal(ui.page(), 0);
+    ui.go(5);
+    ui.go(6);
+    assert.deepEqual(events, ["scale", "select"]);
+  }
+});
+test("Untracked clips allow replay while comparison and telemetry remain disabled", () => {
+  const { ui, nodes } = desk(recordingSession(video, null));
+  ui.go(2);
+  ui.go(3);
+  ui.go(4);
+  assert.equal(ui.page(), 2);
+  assert.match(nodes.get("main").innerHTML, /id="cam"/);
+  assert.doesNotMatch(nodes.get("main").innerHTML, /id="bird"/);
+});
+test("Read only sessions return to saved sessions without exposing editing actions", () => {
+  const { ui, nodes, events } = desk(
+    recordingSession(video, { ...fixture(), chrono: null }),
+    true,
   );
-  assert.deepEqual(project([2, 2]), [300, 206]);
-  assert.deepEqual(project([0, 0]), [150, 56]);
-  assert.equal(worldLine(rows, project).match(/M/g).length, 3);
-  assert.equal(closestIndex([undefined, [10, 10], [15, 5]], [16, 7]), 2);
-  assert.equal(closestIndex([undefined, [10, 10]], [160, 160]), undefined);
+  assert.doesNotMatch(nodes.get("tools").innerHTML, /All tools|Track setup/);
+  assert.doesNotMatch(nodes.get("ctx").innerHTML, /Save session/);
+  ui.go(0);
+  assert.deepEqual(events, ["review"]);
 });

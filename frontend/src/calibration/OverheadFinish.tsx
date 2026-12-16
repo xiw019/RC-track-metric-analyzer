@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   Check,
@@ -14,13 +14,14 @@ import {
 } from "lucide-react";
 import type { BirdProjection, Point, ResultCar } from "../types";
 import { overheadPath } from "../replay/BirdView";
-import { lineLength, mapPoint } from "./finishLine";
+import { lineLength, mapPoint, nearbyPass } from "./finishLine";
 import { usePointDrag } from "./usePointDrag";
 import "./overhead-finish.css";
 
 type Props = {
   view: BirdProjection;
   car?: ResultCar;
+  cars?: ResultCar[];
   hasLine: boolean;
   onClose: () => void;
   onCamera: () => void;
@@ -32,6 +33,7 @@ type Start = { id: number; point: Point; x: number; y: number };
 export default function OverheadFinish({
   view,
   car,
+  cars,
   hasLine,
   onClose,
   onCamera,
@@ -49,6 +51,7 @@ export default function OverheadFinish({
   const [zoom, setZoom] = useState(1);
   const [showPath, setShowPath] = useState(true);
   const points = steps[steps.length - 1];
+  const near = useMemo(() => nearbyPass(cars, points, view.ppm), [cars, points, view.ppm]);
   const changed = steps.length > 1;
   const clear = points.length === 0 && hasLine && changed;
   const enabled = ready && !saving;
@@ -320,11 +323,13 @@ export default function OverheadFinish({
       </div>
       <div className="of-hint" role="status">
         <span>
-          {points.length === 2
-            ? "Drag A or B to adjust the line across one lane."
+          {near && !drag && !preview
+            ? near.name + " passed just beyond " + near.end + ". Check that the line spans the full lane."
+            : points.length === 2
+            ? "Drag A or B to cover the full width of one lane."
             : points.length === 1
               ? "Place B on the opposite edge of the same lane."
-              : "Click both edges of one lane or drag across it."}
+              : "Draw across the full width of one lane, from edge to edge."}
         </span>
         {span > 0 && <strong>{(span / view.ppm).toFixed(2)} m</strong>}
       </div>

@@ -1,0 +1,91 @@
+dialog.shelf {
+  margin: auto;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  width: min(790px, 94vw);
+  max-height: 90vh;
+  padding: 22px;
+  overflow: auto;
+}
+.shelf::backdrop {
+  background: var(--scrim);
+}
+.shelfHead,
+.shelf form,
+.shelfItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.shelf button {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  cursor: pointer;
+}
+.shelf button:not(.cta):hover {
+  background: var(--hover);
+}
+.shelf form {
+  margin-top: 20px;
+}
+.shelf input {
+  background: var(--inset);
+  padding: 9px 10px;
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+.shelf p,
+.shelf small,
+.shelf time {
+  display: block;
+  color: var(--muted);
+  margin: 12px 0;
+}
+.shelf .shelfItem {
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  border-width: 1px 0 0;
+}
+.shelfItem > span:first-child {
+  flex: 1;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.shelfItem small {
+  margin: 3px 0;
+}
+.shelfCar {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.shelf video,
+.shelf img {
+  max-width: 100%;
+  max-height: 42vh;
+}
+.shelf:has(iframe) {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  padding: 0;
+}
+.language-toggle {
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  font: inherit;
+  color: var(--text);
+  padding: 6px 9px;
+}
+.language-toggle:hover {
+  background: var(--hover);
+}

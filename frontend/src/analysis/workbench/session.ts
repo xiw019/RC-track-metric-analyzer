@@ -1,0 +1,123 @@
+import {
+  speedCeiling,
+  speedColor,
+  speedFraction,
+  trendFor,
+} from "../../replay/speedColors.ts";
+import type { Result, Video } from "../../types";
+
+function frameSamples(v: Video, car: Result["cars"][number], ceiling: number) {
+  const samples = new Array<(number | null | string)[] | null>(v.frames).fill(
+    null,
+  );
+  for (const s of car.samples) {
+    if (!s.observed) continue;
+    samples[s.frame] = [
+      s.x,
+      s.y,
+      ...(s.world ?? [null, null]),
+      s.speed,
+      s.accel ?? null,
+      s.g_long ?? null,
+      s.g_lat ?? null,
+      speedColor(speedFraction(s.speed, ceiling)),
+      trendFor(s).color,
+    ];
+  }
+  return samples;
+}
+
+// All recordings share one timeline. Aligned traces unlock comparison only
+// when every recorded lap is represented, including laps from slower cars.
+export function recordingSession(v: Video, r: Result | null) {
+  const chrono = r?.chrono,
+    bird = r?.bird,
+    calibration = r?.calibration ?? v.calibration;
+  const ceiling = r ? (speedCeiling(r.cars) ?? 3) : 3;
+  let count = 0,
+    complete = true,
+    hasSpeed = false;
+  const cars = (r?.cars ?? []).map((car) => {
+    const measured = chrono?.cars?.[String(car.id)];
+    const samples = frameSamples(v, car, ceiling);
+    if (!hasSpeed)
+      hasSpeed = car.samples.some(
+        (s) => s.observed && Number.isFinite(s.speed),
+      );
+    if (!car.laps.length) complete = false;
+    const laps = car.laps.map((l) => {
+      count++;
+      const trace = measured?.laps?.[String(l.lap_number)];
+      if (
+        !trace ||
+        !validSeries(trace.time, 201) ||
+        !validSeries(trace.speed, 201) ||
+        !validSeries(trace.sectors, 3) ||
+        !Number.isFinite(l.lap_time) ||
+        l.lap_time <= 0 ||
+        l.end_frame <= l.start_frame ||
+        trace.time.some((t, i) => i > 0 && t < trace.time[i - 1])
+      )
+        complete = false;
+      return {
+        n: l.lap_number,
+        start: l.start_time ?? l.start_frame / v.fps,
+        end: l.end_time ?? l.end_frame / v.fps,
+        total: l.lap_time,
+        miss: l.missing_frames ?? 0,
+        est: !!l.estimated,
+        sec: trace?.sectors,
+        time: trace?.time,
+        speed: trace?.speed,
+      };
+    });
+    return {
+      name: car.name,
+      stats: car.stats,
+      samples,
+      laps,
+      consistency: measured?.stats?.consistency,
+    };
+  });
+  const aligned =
+    complete &&
+    count >= 2 &&
+    !!bird &&
+    !!chrono &&
+    Number.isFinite(chrono.length) &&
+    (chrono.length ?? 0) > 0 &&
+    chrono.path?.length === 201 &&
+    chrono.path.every((p) => validSeries(p, 2));
+  return {
+    basic: !aligned,
+    key: v.id,
+    title: v.name.replace(/^[a-f0-9]{8}_/i, ""),
+    fps: v.fps,
+    frames: v.frames,
+    first: r?.start_frame ?? 0,
+    last: r?.end_frame ?? v.frames - 1,
+    duration: v.duration,
+    width: v.width,
+    cars,
+    ceiling,
+    hasSpeed,
+    hasCalibration: !!calibration?.points?.length,
+    hasFinish:
+      (calibration?.finish ?? r?.timing?.finish ?? v.timing?.finish)?.length ===
+      2,
+    image: bird?.image,
+    origin: bird?.gridOrigin,
+    ppm: bird?.ppm,
+    finish: bird?.finish ?? [],
+    turns: chrono?.corners ?? [],
+    length: chrono?.length,
+    path: chrono?.path,
+  };
+}
+function validSeries(series: unknown, length: number) {
+  return (
+    Array.isArray(series) &&
+    series.length === length &&
+    series.every(Number.isFinite)
+  );
+}

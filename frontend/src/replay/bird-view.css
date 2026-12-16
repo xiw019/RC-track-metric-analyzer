@@ -88,7 +88,7 @@
   font-size: 12px;
   white-space: nowrap;
   border-radius: 7px;
-  color: #cdd2dc;
+  color: var(--subtle);
 }
 .bird-player .bv-actions button:not(:last-child) {
   padding: 0 7px;
@@ -127,7 +127,7 @@
   container-type: size;
   flex: 1 0 auto;
   overflow: hidden;
-  background: #07080a;
+  background: var(--surface-deep);
 }
 .bird-player:fullscreen .bv-stage,
 .bird-player.bv-theater .bv-stage {
@@ -166,7 +166,7 @@
   pointer-events: none;
   border: 3px solid white;
   box-shadow:
-    0 0 0 2px #060910dc,
+    0 0 0 2px #090909dc,
     0 0 0 7px #ffffff37,
     0 3px 10px #0009;
 }
@@ -174,7 +174,7 @@
   width: 10px;
   height: 10px;
   border-width: 2px;
-  box-shadow: 0 0 0 1.5px #07080a;
+  box-shadow: 0 0 0 1.5px var(--surface-deep);
 }
 .bird-player .bv-hover span {
   position: absolute;
@@ -182,7 +182,7 @@
   left: 50%;
   display: block;
   padding: 7px 9px;
-  background: #101418f5;
+  background: #141414f5;
   color: #fff;
   font: 12px var(--mono);
   border: 1px solid #ffffff28;
@@ -197,7 +197,7 @@
   transform: translate(-50%, -50%);
   padding: 10px 13px;
   gap: 8px;
-  background: #0b0d10e0;
+  background: #0d0d0de0;
   font-size: 13px;
   border-radius: 8px;
   text-align: center;
@@ -229,7 +229,7 @@
   justify-content: space-between;
   font: 12px/1.4 var(--mono);
   gap: 12px;
-  color: #c6ccd4;
+  color: var(--subtle);
   min-height: 26px;
 }
 .bird-player .bv-legend > span {
@@ -265,7 +265,7 @@
   height: 12px;
   border-radius: 2px;
   background: white;
-  box-shadow: 0 0 0 1px #0b1321, 0 1px 4px #0008;
+  box-shadow: 0 0 0 1px var(--bg), 0 1px 4px #0008;
 }
 .bird-player .bv-scale {
   margin-left: auto;
@@ -279,12 +279,12 @@
 }
 .bird-player .bv-scale {
   gap: 7px;
-  color: #c1c9d6;
+  color: var(--subtle);
   white-space: nowrap;
 }
 .bird-player .bv-scale i {
   height: 6px;
-  border: 1.5px solid #c1c9d6;
+  border: 1.5px solid var(--subtle);
   border-top: 0;
   transform: translateY(-2px);
 }

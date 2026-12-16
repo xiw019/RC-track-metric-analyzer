@@ -51,6 +51,20 @@ class StudioTests(unittest.TestCase):
         self.client.post('/api/logout')
         self.assertEqual(self.client.get('/api/videos').status_code,401)
 
+    def test_duplicate_recordings_report_separate_saved_results(self):
+        other = self.client.post('/api/videos', files={'file': ('race.avi', self.payload, 'video/x-msvideo')})
+        second = other.json()['id']
+        root = self.root / 'users' / 'alice'
+        saved = root / 'studio' / self.id / 'tracks.json'
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text('{}', encoding='utf8')
+        rows = {r['id']: r for r in self.client.get('/api/videos').json()}
+        self.assertEqual(set(rows), {self.id, second})
+        self.assertTrue(rows[self.id]['tracked'])
+        self.assertFalse(rows[second]['tracked'])
+        for r in rows.values():
+            self.assertEqual(r['modified'], (root / 'videos' / r['name']).stat().st_mtime)
+
     def test_recording_folders_preserve_files_and_stay_private(self):
         url = f'/api/videos/{self.id}/folder'
         original, = self.client.get('/api/videos').json()
@@ -357,6 +371,58 @@ class StudioTests(unittest.TestCase):
             time.sleep(.025)
         self.assertEqual(job['status'], 'done', job)
         return self.client.get(f'/api/videos/{self.id}/results').json()
+
+    def test_saved_session_is_immutable_across_edits_and_restart(self):
+        from unittest.mock import patch
+        url = f'/api/videos/{self.id}'
+        cal = dict(points=[[0,0],[100,0],[100,80],[0,80]], width=1, height=.8,
+                   finish=[[35,20],[35,65]])
+        self.assertEqual(self.client.put(url+'/calibration',json=cal).status_code,200)
+        selection = dict(frame=2, cars=[dict(id=1,name='A',bbox=[24,40,20,15])])
+        original = self.wait_for_result(self.client.post(url+'/track',json=selection))
+        image = self.client.get(original['bird']['image']).content
+        saved = self.client.post(url+'/sessions',json=dict(name='  练习 A  '))
+        self.assertEqual(saved.status_code,201,saved.text)
+        key = '/api/sessions/'+saved.json()['id']
+        self.assertEqual(self.client.patch(url+'/cars/1',json=dict(name='B')).status_code,200)
+        cal['finish'] = [[39,20],[39,65]]
+        self.assertEqual(self.client.put(url+'/calibration',json=cal).status_code,200)
+        self.wait_for_result(self.client.post(url+'/track',json=selection | dict(end_frame=7)))
+        for jpg in (self.root/'users'/'alice'/'studio'/self.id).glob('bird-*.jpg'):
+            jpg.unlink()
+        with TestClient(create_api(self.root, serve_frontend=False)) as client:
+            client.post('/api/login',json=dict(username='alice',password='test-password-123'))
+            with patch('src.web.api.analyse',side_effect=AssertionError('Recomputed saved data')):
+                data = client.get(key).json()
+            self.assertEqual(data['metadata']['name'],'练习 A')
+            self.assertTrue(data['available'])
+            original['bird']['image'] = key+'/bird.jpg'
+            self.assertEqual(original,data['result'])
+            self.assertEqual(client.get(key+'/bird.jpg').content,image)
+        self.login('bobby')
+        self.assertEqual(self.client.get('/api/sessions').json(),[])
+        for route in (key,key+'/bird.jpg'):
+            self.assertEqual(self.client.get(route).status_code,404)
+
+    def test_failed_session_save_leaves_no_partial_record(self):
+        from unittest.mock import patch
+        url = f'/api/videos/{self.id}'
+        save = url+'/sessions'
+        self.assertEqual(self.client.post(save,json=dict(name='Test')).status_code,404)
+        self.wait_for_result(self.client.post(url+'/track',json=dict(
+            frame=2,cars=[dict(id=1,name='A',bbox=[24,40,20,15])])))
+        for name in (' ', 'x'*81):
+            self.assertEqual(self.client.post(save,json=dict(name=name)).status_code,422)
+        with patch('src.web.saved_sessions.os.replace', side_effect=OSError('disk full')):
+            self.assertEqual(self.client.post(save,json=dict(name='Test')).status_code,500)
+        self.assertEqual(list((self.root/'users'/'alice'/'sessions').iterdir()),[])
+        keys = [self.client.post(save,json=dict(name='Test')).json()['id'] for _ in range(2)]
+        self.assertNotEqual(*keys)
+        source, = (self.root/'users'/'alice'/'videos').iterdir()
+        source.unlink()
+        data = self.client.get('/api/sessions/'+keys[0]).json()
+        self.assertFalse(data['available'])
+        self.assertEqual(data['result']['cars'][0]['name'],'A')
 
     def test_analysis_range_is_inclusive_and_keeps_source_times(self):
         from src.web.api import read_frames

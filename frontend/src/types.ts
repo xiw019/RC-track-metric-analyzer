@@ -178,4 +178,11 @@ export type Job = {
   progress: number;
   message: string;
 };
-export type Library = { id: string; name: string; size: number; folder?: string }[];
+export type Library = {
+  id: string;
+  name: string;
+  size: number;
+  folder?: string;
+  modified?: number;
+  tracked?: boolean;
+}[];

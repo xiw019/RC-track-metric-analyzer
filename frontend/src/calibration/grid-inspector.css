@@ -155,7 +155,7 @@
   font-size: 13px;
 }
 .gi-modal::backdrop {
-  background: #040709ce;
+  background: var(--scrim);
   backdrop-filter: blur(5px);
 }
 .gi-header,
@@ -175,7 +175,7 @@
 .gi-modal button:not(.gi-mark) {
   justify-content: center;
   padding: 7px 9px;
-  color: #c7d0dc;
+  color: var(--subtle);
   border-radius: 7px;
 }
 .gi-modal button:not(.gi-mark):enabled:hover {
@@ -202,7 +202,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: #07090c;
+  background: var(--surface-deep);
 }
 .gi-tools,
 .gi-key {
@@ -246,7 +246,7 @@
 }
 .gi-toggles button[aria-pressed="false"] i {
   background: none;
-  border: 1px solid #87919e;
+  border: 1px solid var(--muted);
 }
 .gi-viewport {
   margin-block: auto;
@@ -280,7 +280,7 @@
   background: var(--bg);
 }
 .gi-image svg {
-  filter: drop-shadow(0 0 1px #04060c);
+  filter: drop-shadow(0 0 1px var(--surface-deep));
 }
 .gi-mark,
 .gi-fitted {
@@ -308,7 +308,7 @@
   height: 6px;
   background: currentColor;
   box-shadow:
-    0 0 0 1.5px #101418,
+    0 0 0 1.5px var(--bg),
     0 0 4px 1px #0008;
   border-radius: 50%;
 }
@@ -322,7 +322,7 @@
 }
 .gi-mark span {
   position: absolute;
-  color: #080b0e;
+  color: var(--surface-deep);
   background: white;
   border-radius: 4px;
   padding: 2px 4px;
@@ -337,7 +337,7 @@
   gap: 7px 18px;
   padding: 11px 17px;
   border-top: 1px solid var(--line);
-  color: #bcc6d2;
+  color: var(--subtle);
 }
 .gi-key i {
   color: var(--grid-mark);
@@ -404,7 +404,7 @@
   display: grid;
   gap: 5px;
   margin: 0;
-  color: #bac3ce;
+  color: var(--subtle);
   font-size: 12px;
 }
 .gi-rail dl div {

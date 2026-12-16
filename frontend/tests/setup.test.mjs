@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cropForCar, selectionTarget } from "../src/analysis/selection.ts";
+import { cropForCar, placeCar, selectionTarget } from "../src/analysis/selection.ts";
 import { captureDraft, restoreDraft } from "../src/library/drafts.ts";
 
 const green = { id: 1, name: "Green", bbox: [20, 20, 20, 10] };
@@ -19,12 +19,50 @@ const initial = {
   cal,
 };
 
-test("Distinct detections append while a repeat focuses the original car", () => {
-  assert.equal(selectionTarget([green], 1, red.bbox), undefined);
-  assert.equal(selectionTarget([green, red], 2, green.bbox), green);
-  assert.equal(selectionTarget([green, red], 1, [93, 67, 24, 18]), red);
-  assert.equal(selectionTarget([green, red], 1), green);
-  assert.equal(selectionTarget([green, red], 0), undefined);
+test("Drawing more cars preserves existing detections, names and saved boxes", () => {
+  const second = placeCar([green], red.bbox);
+  assert.deepEqual(second.cars, [green, { ...red, name: "Car 02" }]);
+  assert.equal(second.active, 2);
+  const third = placeCar([green, red], [66, 22, 19, 11]);
+  assert.deepEqual(third.cars.slice(0, 2), [green, red]);
+  assert.equal(third.active, 3);
+});
+
+test("A slightly different box for the same car focuses it without a duplicate", () => {
+  const cars = [green, red];
+  const box = [93, 69, 28, 18];
+  assert.equal(selectionTarget(cars, box), red);
+  assert.equal(selectionTarget([green], red.bbox), undefined);
+  assert.deepEqual(placeCar(cars, box), { cars, active: 2 });
+  assert.equal(placeCar(cars, [110, 70, 18, 12]).cars.length, 3);
+});
+
+test("Only explicit redraw changes a box and it cannot replace another car", () => {
+  const box = [80, 52, 17, 15];
+  const next = placeCar([green, red], box, red.id);
+  assert.deepEqual(next.cars, [green, { ...red, bbox: box }]);
+  assert.equal(next.active, 2);
+  assert.ok(placeCar([green, red], green.bbox, red.id).error);
+  assert.ok(placeCar([green], box, red.id).error);
+});
+
+test("The sixth car can be redrawn and a removed slot can be reused", () => {
+  let cars = [];
+  for (let i = 0; i < 6; i++)
+    cars = placeCar(cars, [20 * i, 15, 16, 8]).cars;
+  const box = [10, 40, 16, 8];
+  assert.ok(placeCar(cars, box).error);
+  assert.equal(placeCar(cars, box, 6).cars.length, 6);
+  assert.equal(placeCar(cars, cars[3].bbox).active, 4);
+  const added = placeCar(cars.filter((c) => c.id !== 2), box);
+  assert.deepEqual(added.cars.map((c) => c.id), [1, 2, 3, 4, 5, 6]);
+  assert.equal(added.active, 2);
+});
+
+test("Resuming a correction keeps the first name without reusing it for subsequent cars", () => {
+  const corrected = placeCar([], red.bbox, undefined, green);
+  assert.deepEqual(corrected.cars, [{ ...green, bbox: red.bbox }]);
+  assert.equal(placeCar(corrected.cars, green.bbox, undefined, green).active, 2);
 });
 
 test("Car thumbnails stay within the frame even at a corner", () => {

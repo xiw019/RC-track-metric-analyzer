@@ -7,22 +7,51 @@ export type Suggestion = {
   y: number;
 };
 
-export function sameCenter(
+export const maxCars = 6;
+
+// A hand drawn box and a detection rarely have identical centres. Require
+// each centre to fall inside the other box, so adjacent cars stay separate.
+function sameCar(
   [x, y, w, h]: Car["bbox"],
   [u, v, a, b]: Car["bbox"],
 ) {
-  return Math.hypot(x + w / 2 - u - a / 2, y + h / 2 - v - b / 2) < 1;
+  return (
+    Math.abs(x + w / 2 - u - a / 2) < Math.min(w, a) / 2 &&
+    Math.abs(y + h / 2 - v - b / 2) < Math.min(h, b) / 2
+  );
 }
 
-// A new detection is additive. Manual placement still adjusts the active box.
-export function selectionTarget(
+export function selectionTarget(cars: Car[], box: Car["bbox"]) {
+  return cars.find((car) => sameCar(car.bbox, box));
+}
+
+// Focusing a car never grants permission to replace its box.
+export function placeCar(
   cars: Car[],
-  active: number,
-  detection?: Car["bbox"],
+  bbox: Car["bbox"],
+  redrawId?: number,
+  prior?: Pick<Car, "id" | "name">,
 ) {
-  return cars.find((car) =>
-    detection ? sameCenter(car.bbox, detection) : car.id === active,
-  );
+  const editing = cars.find((car) => car.id === redrawId);
+  if (redrawId !== undefined && !editing)
+    return { error: "Select the car you want to adjust." };
+  const duplicate = cars.find((car) => car.id !== redrawId && sameCar(car.bbox, bbox));
+  if (duplicate) {
+    if (editing) return { error: "That box belongs to " + duplicate.name + ". Draw a box around " + editing.name + "." };
+    return { cars, active: duplicate.id };
+  }
+  if (editing) {
+    return {
+      cars: cars.map((car) => car === editing ? { ...car, bbox } : car),
+      active: editing.id,
+    };
+  }
+  if (cars.length >= maxCars) return { error: "You can select up to six cars." };
+  const seed = !cars.length ? prior : undefined;
+  let id = seed?.id ?? 1;
+  while (cars.some((car) => car.id === id)) id++;
+  const name = seed?.name ?? "Car " + String(id).padStart(2, "0");
+  return { cars: [...cars, { id, name, bbox }].sort((a, b) => a.id - b.id), active: id };
 }
 
 export function cropForCar(

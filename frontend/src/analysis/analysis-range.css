@@ -1,5 +1,5 @@
 .race-player .ar-marked .rp-rail div {
-  background: #788494;
+  background: var(--muted);
 }
 .ar-marked .ar-window {
   position: absolute;

@@ -14,7 +14,7 @@
   box-shadow: 0 18px 65px #000a;
 }
 .dm-modal::backdrop {
-  background: #040709ce;
+  background: var(--scrim);
   backdrop-filter: blur(5px);
 }
 .dm-modal header,
@@ -44,7 +44,7 @@
 }
 .dm-modal button {
   justify-content: center;
-  color: #d0d8e3;
+  color: var(--subtle);
   background-color: var(--raised);
   font-weight: 550;
   padding: 7px 11px;
@@ -72,7 +72,7 @@
   position: relative;
   display: grid;
   place-items: center;
-  background-color: #07090c;
+  background-color: var(--surface-deep);
 }
 .dm-map {
   display: block;
@@ -112,7 +112,7 @@
 }
 .dm-notes p {
   margin: 0;
-  color: #c2cad5;
+  color: var(--subtle);
 }
 .dm-notes p[role="alert"] {
   color: #ff9d91;

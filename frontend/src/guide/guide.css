@@ -15,7 +15,7 @@
 .tour-link {
   flex: none;
   padding: 0 8px;
-  color: #c9d1dc;
+  color: var(--subtle);
   border-radius: 8px;
 }
 .tour-link:hover,
@@ -69,7 +69,7 @@
   margin-top: 12px;
 }
 .tour nav button {
-  color: #b4bfcc;
+  color: var(--subtle);
   transition: background-color 0.15s;
   padding: 8px 0 11px;
   border-bottom: 2px solid transparent;
@@ -79,7 +79,7 @@
   color: var(--accent);
 }
 .tour nav span {
-  border: 1px solid #4b5260;
+  border: 1px solid var(--border-strong);
   width: 22px;
   line-height: 20px;
   border-radius: 50%;
@@ -168,7 +168,7 @@
   font-variant-numeric: tabular-nums;
 }
 .tour p {
-  color: #c7cfd9;
+  color: var(--subtle);
   font-size: 14px;
   line-height: 1.55;
 }
@@ -216,7 +216,7 @@
 }
 .tour-hint p {
   flex: 1;
-  color: #c8d7ea;
+  color: var(--subtle);
   font-size: 13px;
 }
 .tour-hint .icon-btn {

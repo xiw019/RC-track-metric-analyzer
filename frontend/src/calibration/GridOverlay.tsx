@@ -21,7 +21,7 @@ export default function GridOverlay({
           points={line.map((p) => p.join(",")).join(" ")}
           pointerEvents="none"
           stroke="var(--cyan)"
-          opacity=".85"
+          opacity=".7"
           strokeWidth={1.35 * unit}
         />
       ))}
@@ -34,7 +34,7 @@ export default function GridOverlay({
               r={3 * unit}
               pointerEvents="none"
               fill={data.rejected.includes(i) ? "var(--negative)" : "var(--grid-mark)"}
-              stroke="#101822"
+              stroke="#151515"
               strokeWidth={unit}
             />
             <circle

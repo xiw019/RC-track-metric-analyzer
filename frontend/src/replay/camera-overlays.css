@@ -70,7 +70,7 @@
   cursor: pointer;
 }
 .co-option:has(input:disabled) {
-  color: #8f9ba9;
+  color: var(--muted);
   cursor: default;
 }
 .co-option input {
@@ -81,7 +81,7 @@
   height: 16px;
   width: 28px;
   border-radius: 20px;
-  background: #434c58;
+  background: var(--border-strong);
   margin: 0;
 }
 .co-option input:checked {
@@ -127,7 +127,7 @@
   position: absolute;
   pointer-events: none;
   color: white;
-  background: #0b1016dc;
+  background: #101010dc;
   border: 1px solid #fff2;
   border-radius: clamp(7px, 1.5cqw, 12px);
   font-variant-numeric: tabular-nums;
@@ -186,7 +186,7 @@
   letter-spacing: -0.02em;
 }
 .co-readings small {
-  color: #d2d9e2;
+  color: var(--subtle);
   min-width: 2.5em;
   font-size: 0.85em;
 }

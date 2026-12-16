@@ -1,29 +1,6 @@
+@import "./theme.css";
+
 :root {
-  color-scheme: dark;
-  --bg: #0e131b;
-  --inset: #111822;
-  --panel: #171e28;
-  --raised: #212b39;
-  --hover: #2b3747;
-  --line: #303c4c;
-  --text: #edf2f9;
-  --muted: #a4b0c1;
-  --primary: #275ecc;
-  --primary-hover: #3169d2;
-  --on-primary: #fff;
-  --accent: #8db9ff;
-  --accent-soft: #7aaaff12;
-  --accent-tint: #7aaaff24;
-  --accent-line: #7aaaff45;
-  --accent-ring: #7aaaff85;
-  --grid-mark: #edf6ff;
-  --positive: #60d3a9;
-  --negative: #f4867e;
-  --cyan: #7ecce6;
-  --amber: #f1bb72;
-  --panel-radius: 10px;
-  --mono: "Cascadia Mono", Consolas, monospace;
-  --numbers: "Bahnschrift", "Segoe UI", Arial, sans-serif;
   --edge: clamp(18px, 3.2vw, 62px);
   font:
     14px/1.5 "Segoe UI Variable",
@@ -184,7 +161,7 @@ option {
   letter-spacing: 0.035em;
 }
 .brand b span {
-  color: #bfd0e7;
+  color: var(--subtle);
   font-weight: 500;
 }
 .divider {
@@ -219,7 +196,7 @@ option {
   height: 34px;
   width: 34px;
   justify-content: center;
-  color: #bcc3cd;
+  color: var(--subtle);
   border-radius: 8px;
 }
 .icon-btn:hover {
@@ -256,7 +233,7 @@ option {
   max-width: 100%;
   border-radius: 8px;
   padding: 0 11px;
-  color: #e0e4ea;
+  color: var(--text);
   font-size: 13px;
 }
 .pop-btn strong {
@@ -359,7 +336,7 @@ option {
   justify-content: center;
   gap: 8px;
   border-radius: 7px;
-  color: #acb4c0;
+  color: var(--muted);
   font-size: 13px;
   white-space: nowrap;
 }
@@ -385,7 +362,7 @@ option {
   width: 3px;
   height: 3px;
   border-radius: 9px;
-  background: #626976;
+  background: var(--muted);
 }
 .desk {
   display: grid;
@@ -411,7 +388,7 @@ option {
 .foot {
   gap: 10px;
   font-size: 12px;
-  color: #89919d;
+  color: var(--muted);
   padding: 18px 3px 28px;
   flex-wrap: wrap;
 }
@@ -419,7 +396,7 @@ option {
   background: var(--accent-soft);
   border: 1px solid var(--accent-line);
   border-radius: 10px;
-  color: #c1d8ff;
+  color: var(--subtle);
   margin: 0 0 16px;
   padding: 12px 16px;
   font-size: 13px;
@@ -505,7 +482,7 @@ option {
   color: var(--muted);
 }
 .readout > .line {
-  color: #a8b0bb;
+  color: var(--muted);
   font-size: 13px;
 }
 .observed {
@@ -534,7 +511,7 @@ option {
 }
 .speed em {
   font: 500 16px/1 var(--numbers);
-  color: #b4bdc8;
+  color: var(--subtle);
 }
 .tangent {
   margin-left: auto;
@@ -622,7 +599,7 @@ option {
   margin-inline: 2px;
 }
 .tach i {
-  background: #333940;
+  background: var(--line);
   flex: 1;
   border-radius: 1px;
 }
@@ -653,7 +630,7 @@ option {
   align-items: center;
   gap: 7px;
   font-size: 12px;
-  color: #a6afbb;
+  color: var(--muted);
   margin-bottom: 6px;
 }
 .metrics strong {
@@ -678,7 +655,7 @@ option {
   height: 4px;
   border-radius: 3px;
   overflow: hidden;
-  background: #353c44;
+  background: var(--line);
 }
 .coverage > div {
   height: 100%;
@@ -748,7 +725,7 @@ option {
   justify-content: center;
   padding: 9px 6px;
   border-radius: 8px;
-  color: #d8dfe7;
+  color: var(--text);
   gap: 7px;
   border: 1px solid var(--line);
 }
@@ -833,14 +810,14 @@ button.tr[aria-current="true"] {
   justify-items: center;
   gap: 11px;
   padding: 26px 10px;
-  border: 1px dashed #434b56;
+  border: 1px dashed var(--border-strong);
   border-radius: 12px;
   color: var(--muted);
   font-size: 13px;
   background: var(--inset);
 }
 .empty-selection svg {
-  color: #79838f;
+  color: var(--muted);
 }
 .chips {
   display: flex;
@@ -871,7 +848,7 @@ button.tr[aria-current="true"] {
 .chips button:last-child {
   background: transparent;
   border-style: dashed;
-  border-color: #48515b;
+  border-color: var(--border-strong);
 }
 .pair {
   display: grid;
@@ -939,7 +916,7 @@ h2 .text-btn {
   font-weight: 550;
 }
 .toggle svg {
-  color: #b1bbc8;
+  color: var(--subtle);
 }
 .toggle input {
   margin: 0 0 0 auto;
@@ -947,7 +924,7 @@ h2 .text-btn {
   width: 34px;
   height: 19px;
   border-radius: 12px;
-  background: #454d56;
+  background: var(--border-strong);
   cursor: pointer;
   transition: background-color 0.15s;
 }
@@ -999,7 +976,7 @@ h2 .text-btn {
   border: 1px solid var(--line);
   font-size: 13px;
   font-weight: 600;
-  color: #f3f5f8;
+  color: var(--text);
 }
 .rf-find small {
   margin-left: auto;
@@ -1094,7 +1071,7 @@ h2 .text-btn {
   place-items: center;
   font: 14px var(--mono);
   border-radius: 50%;
-  border: 1px solid #424952;
+  border: 1px solid var(--border-strong);
   width: 29px;
   height: 29px;
 }
@@ -1103,7 +1080,7 @@ h2 .text-btn {
   border-color: var(--accent);
 }
 .steps [data-step="done"] b {
-  color: #0d1113;
+  color: var(--inset);
   background: var(--accent);
   border-color: var(--accent);
 }
@@ -1129,7 +1106,7 @@ h2 .text-btn {
 .landing {
   min-height: min(65svh, 560px);
   margin: 6vh 0 0;
-  border: 1px dashed #444c56;
+  border: 1px dashed var(--border-strong);
   border-radius: 20px;
   background: radial-gradient(ellipse at 50% 40%, var(--raised), var(--panel) 66%);
   cursor: pointer;
@@ -1158,7 +1135,7 @@ h2 .text-btn {
   position: fixed;
   inset: 0;
   z-index: 120;
-  background: #0e131bea;
+  background: #101010ea;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1204,7 +1181,7 @@ h2 .text-btn {
   font-size: 15px;
   margin-top: 9px;
   padding: 0 11px;
-  border: 1px solid #414851;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--inset);
   user-select: text;
@@ -1214,7 +1191,7 @@ h2 .text-btn {
 }
 kbd {
   font: 12px var(--mono);
-  border: 1px solid #464b55;
+  border: 1px solid var(--border-strong);
   border-radius: 5px;
   color: var(--text);
   padding: 3px 6px;
@@ -1265,7 +1242,7 @@ kbd {
   .desk > .race-player {
     align-self: stretch;
     justify-content: center;
-    background: #090b0c;
+    background: var(--surface-deep);
   }
   .race-player .rp-deck {
     background: var(--panel);
@@ -1746,3 +1723,13 @@ kbd {
     transition: none !important;
   }
 }
+
+.studio:has(.shell > iframe) > .mast { display:none; }
+.shell:has(> iframe) > .banner {
+  position: fixed;
+  top: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2500;
+}
+.shell:has(> [role="status"]) iframe { pointer-events: none; }

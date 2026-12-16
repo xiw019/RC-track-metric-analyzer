@@ -1,7 +1,7 @@
 YOUR FIRST TIMED LAP
 
-Studio has three workspaces. Track measures the floor, Cars follows the
-vehicles you choose and Track Metric shows the results. These lessons take
+Track calibrates the floor. Cars follows the vehicles you choose. Track
+Metric shows the replay. These lessons take
 you through a short practice run. Open Guide to try the drawings without
 changing your recording.
 
@@ -109,6 +109,19 @@ changing your recording.
     Use Overlays to choose km/h or mph. Export saves frame data as CSV
     or JSON. Speeds in these files stay in km/h. Save a copy before
     analyzing a different interval of the same recording.
+
+REVIEW AND SAVE A SESSION
+
+    When two laps can be compared by distance, open Report to see your
+    sector times. Select a lap to replay it. Lap Analysis and Telemetry
+    keep the same track position as you switch views. Choose All tools
+    to return to setup, exports and editing.
+
+    Choose Save session and give the result a name. Reopen it from
+    Sessions. Changing the finish line or running tracking again leaves
+    this copy intact. Playback still needs the original video.
+
+    Switch between English and Simplified Chinese in the top bar.
 
 KEEP YOUR WORK
 

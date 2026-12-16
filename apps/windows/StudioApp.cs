@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("RC Track Studio")]
 [assembly: AssemblyDescription("Mini-Z video and lap telemetry")]
 [assembly: AssemblyProduct("RC Track Studio")]
-[assembly: AssemblyVersion("0.4.5.0")]
-[assembly: AssemblyFileVersion("0.4.5.0")]
+[assembly: AssemblyVersion("0.4.6.0")]
+[assembly: AssemblyFileVersion("0.4.6.0")]
 
 internal sealed class StudioWindow : Form {
     const string AppName = "RC Track Studio";
@@ -68,14 +68,14 @@ internal sealed class StudioWindow : Form {
 
     StudioWindow() {
         Text=AppName;
-        BackColor=Color.FromArgb(14,19,27);
+        BackColor=Color.FromArgb(20,20,20);
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition=FormStartPosition.CenterScreen;
         MinimumSize=new Size(680,500);
         Size=new Size(1480,1000);
         WindowState=FormWindowState.Maximized;
         status.Dock=DockStyle.Fill;
-        status.ForeColor=Color.FromArgb(141,185,255);
+        status.ForeColor=Color.FromArgb(236,236,232);
         status.TextAlign=ContentAlignment.MiddleCenter;
         status.Font=new Font("Segoe UI",17,FontStyle.Bold);
         status.Text="RC  TRACK  STUDIO\r\n\r\nStarting local analysis…";
