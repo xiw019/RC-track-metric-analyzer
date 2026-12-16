@@ -82,6 +82,8 @@ The engine lives in `src/` and the interface in `frontend/`. `apps/` only packag
 
 ### Building the Windows app
 
+For the first 0.4.8 build, regenerate the runtime. The earlier Windows bundle excluded SQLite. The runtime probe now writes and reopens a temporary database using both Python executables with an isolated search path. Confirm the extracted installer can also create and reopen a Session before publishing.
+
 On the configured Windows development machine install the frontend dependencies with `npm ci` in `frontend`. Use the project's x64 Conda Python 3.11 from the repository root. Supply the local RF-DETR Small checkpoint under `models/rf-detr-small`, the Transformers runtime under `runtime`, and the base Python ONNX Runtime package. These large inputs are outside Git.
 
 ```powershell

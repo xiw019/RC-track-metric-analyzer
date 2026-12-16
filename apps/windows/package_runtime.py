@@ -36,7 +36,7 @@ WHEELS = (
     "annotated-types", "annotated-doc",
 )
 NATIVE_PACKAGES = (
-    "python", "libzlib", "bzip2", "xz", "openssl", "libffi", "libexpat", "vc14_runtime",
+    "python", "libzlib", "bzip2", "xz", "openssl", "libffi", "libexpat", "vc14_runtime", "sqlite",
 )
 
 
@@ -52,13 +52,13 @@ def python_runtime(dst: Path) -> None:
     ):
         copy(PREFIX / name, dst / name)
     for name in (
-        "ffi.dll", "libexpat.dll", "libbz2.dll", "liblzma.dll",
+        "ffi.dll", "libexpat.dll", "libbz2.dll", "liblzma.dll", "sqlite3.dll",
         "libcrypto-3-x64.dll", "libssl-3-x64.dll",
     ):
         copy(PREFIX / "Library/bin" / name, dst / name)
     for mod in (
         "_asyncio", "_bz2", "_ctypes", "_decimal", "_elementtree", "_hashlib",
-        "_lzma", "_multiprocessing", "_overlapped", "_queue", "_socket", "_ssl",
+        "_lzma", "_multiprocessing", "_overlapped", "_queue", "_socket", "_sqlite3", "_ssl",
         "_uuid", "_zoneinfo", "pyexpat", "select", "unicodedata",
     ):
         copy(PREFIX / "DLLs" / (mod + ".pyd"), dst / "DLLs" / (mod + ".pyd"))
@@ -70,7 +70,7 @@ def python_runtime(dst: Path) -> None:
     )
     lib = PREFIX / "Lib"
     skip = {"__pycache__", "test", "tests", "tkinter", "turtledemo", "ensurepip",
-            "idlelib", "venv", "sqlite3", "site-packages", "distutils", "lib2to3"}
+            "idlelib", "venv", "site-packages", "distutils", "lib2to3"}
     with zipfile.ZipFile(dst / "python311.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for directory, dirs, files in os.walk(lib):
             dirs[:] = sorted(set(dirs) - skip)
@@ -150,6 +150,14 @@ try:
     assert all(pathlib.Path(p).resolve().is_relative_to(root) for p in sys.path), sys.path
     import ssl, ctypes, asyncio, importlib.util, zlib, bz2, lzma, pyexpat
     import uvicorn, fastapi, numpy as np, cv2, multipart
+    import sqlite3
+    from contextlib import closing
+    catalogue = stamp.with_suffix(".sqlite3")
+    with closing(sqlite3.connect(catalogue)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS runs (name TEXT)")
+        db.execute("INSERT INTO runs VALUES (?)", (sys.executable,))
+    with closing(sqlite3.connect(catalogue)) as db:
+        assert db.execute("SELECT name FROM runs ORDER BY rowid DESC LIMIT 1").fetchone() == (sys.executable,)
     assert importlib.util.find_spec("torch") is None
     app = fastapi.FastAPI()
     config = uvicorn.Config(app, host="127.0.0.1", log_config=None)
