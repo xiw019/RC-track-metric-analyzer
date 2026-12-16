@@ -92,6 +92,9 @@ export function recordingSession(v: Video, r: Result | null) {
       laps,
       average: measured?.stats?.average,
       consistency: measured?.stats?.consistency,
+      // Held peaks are steadier than single-frame maxima.
+      peak: measured?.top_speed ?? car.stats.top_speed,
+      maxG: measured?.max_g,
     };
   });
   const aligned =

@@ -64,7 +64,9 @@ let selection = [],
   boxes = true,
   trackLayer = 0,
   channels = [4, 0],
-  sorted = false;
+  sorted = false,
+  // The overview summary shows the fastest car until expanded to every car.
+  summaryOpen = false;
 let page = 1,
   a = 0,
   frame = 0,
@@ -314,6 +316,10 @@ window.mountDesk = ({
     },
     sort() {
       sorted = !sorted;
+      render();
+    },
+    toggleSummary() {
+      summaryOpen = !summaryOpen;
       render();
     },
     setLayer(index) {

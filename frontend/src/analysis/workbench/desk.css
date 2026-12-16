@@ -415,6 +415,76 @@ strong,
 .pace > div:last-child {
   border: 0;
 }
+/* Overview summary: the fastest car, or every car when expanded. */
+.summaryBar {
+  background: var(--panel);
+  padding: 8px 0 6px;
+}
+.summaryToggle {
+  white-space: nowrap;
+}
+.summaryTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.summaryTable th {
+  text-align: right;
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 2px 12px;
+  white-space: nowrap;
+}
+.summaryTable th:first-child,
+.summaryTable td:first-child {
+  text-align: left;
+  padding-left: 14px;
+}
+.summaryTable th.groupLabel {
+  text-align: left;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-left: 1px solid #3b3b3b;
+}
+.summaryTable td {
+  text-align: right;
+  padding: 5px 12px;
+  white-space: nowrap;
+  border-top: 1px solid #2c2c2c;
+}
+.summaryTable td:nth-child(7),
+.summaryTable th:nth-child(7) {
+  border-left: 1px solid #3b3b3b;
+}
+.summaryTable tr.lead td {
+  background: #ffffff08;
+}
+.summaryTable i {
+  color: var(--muted);
+  font-size: 11px;
+  margin-left: 3px;
+}
+.summaryTools {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.summaryTools small {
+  display: inline;
+  margin: 0;
+}
+.summaryTools b {
+  color: var(--text, #eee);
+  font-size: 12px;
+}
+.summaryTools .summaryToggle {
+  margin: 0 0 0 10px;
+}
 .pace small {
   display: block;
   margin-bottom: 3px;
@@ -847,7 +917,7 @@ header .brand {
   align-content: start;
   overflow: auto;
 }
-:is(.overview, .analysis) :is(.stack, .pace, .transport, .parts) {
+:is(.overview, .analysis) :is(.stack, .pace, .summaryBar, .transport, .parts) {
   border: 1px solid var(--line);
   border-radius: 7px;
   min-width: 0;

@@ -80,6 +80,82 @@ const quickButton = () =>
         : "Fastest three",
     "quickCompare()",
   );
+// Lap and speed metrics for one car, in the order the summary shows them.
+function carMetrics(i) {
+  const times = laps(i).map((l) => l.total);
+  const top = times.length ? Math.min(...times) : null;
+  const length = Number.isFinite(d.length) && d.length > 0 ? d.length : null;
+  return {
+    laps: [
+      ["Timed laps", times.length],
+      ["Best lap", num(top), "s", i === order()[0] ? A : W],
+      ["Average lap", num(c(i).average), "s"],
+      ["Ideal lap", num(ideal(i)), "s", G],
+      ["Consistency", num(c(i).consistency, 1), "%"],
+    ],
+    speed: [
+      ["Peak speed", num(speed(c(i).peak), 1), unit],
+      ["Average speed", num(speed(c(i).stats.average_speed), 1), unit],
+      [
+        "Best lap speed",
+        num(speed(length && top && (length / top) * 3.6), 1),
+        unit,
+      ],
+      ["Distance tracked", num(c(i).stats.measured_distance, 1), "m"],
+      ["Peak G", num(c(i).maxG, 2), "g"],
+    ],
+    length,
+  };
+}
+// One table for every case: the fastest car alone, or every car when
+// expanded. Collapsing changes only the number of rows.
+function summary() {
+  const fastest = order()[0];
+  const multi = d.cars.length > 1;
+  const open = multi && summaryOpen;
+  const rows = (open ? order() : [fastest]).map((i) => [i, carMetrics(i)]);
+  const heads = rows[0][1];
+  const toggle = multi
+    ? '<button class="flat summaryToggle" onclick="desk.toggleSummary()" aria-expanded="' +
+      open +
+      '">' +
+      (open
+        ? "<span>Fastest car only</span> ▴"
+        : "<span>All cars</span> · " + d.cars.length + " ▾") +
+      "</button>"
+    : "";
+  const cell = ([, v, u = "", t = W]) =>
+    '<td><strong style="color:' + t + '">' + v + "</strong><i>" + u + "</i></td>";
+  return add(
+    '<table class="summaryTable"><thead><tr><th class="groupLabel">' +
+      (multi && !open ? "Fastest car" : "") +
+      '</th><th colspan="5" class="groupLabel">Lap times</th>' +
+      '<th colspan="5" class="groupLabel"><span>Speed and distance</span>' +
+      '<span class="summaryTools">' +
+      small("Lap length") +
+      "<b>" +
+      num(heads.length, 1) +
+      "</b><i>m</i>" +
+      toggle +
+      "</span></th></tr><tr><th>Car</th>" +
+      [...heads.laps, ...heads.speed].map(([l]) => "<th>" + l + "</th>").join("") +
+      "</tr></thead><tbody>" +
+      rows
+        .map(
+          ([i, r]) =>
+            "<tr" +
+            (open && i === fastest ? ' class="lead"' : "") +
+            "><td>" +
+            label(i) +
+            "</td>" +
+            [...r.laps, ...r.speed].map(cell).join("") +
+            "</tr>",
+        )
+        .join("") +
+      "</tbody></table>",
+    "summaryBar",
+  );
+}
 function report() {
   const single = d.cars.length === 1;
   context(
@@ -98,25 +174,7 @@ function report() {
           )
         : ""),
   );
-  const metrics = band([
-    ["Timed laps", allLaps().length],
-    ["Best lap", num(best()), "s", A],
-    ...(single
-      ? [
-          ["Average lap", num(c(a).average), "s"],
-          ["Ideal lap", num(ideal(a)), "s", G],
-          ["Consistency", num(c(a).consistency, 1), "%"],
-        ]
-      : [
-          ["Fastest car", c(order()[0]).name, "", cols[order()[0]]],
-          [
-            "Peak speed",
-            num(speed(Math.max(...d.cars.map((r) => r.stats.top_speed))), 1),
-            unit,
-          ],
-          ["Reference length", num(d.length, 1), "m"],
-        ]),
-  ]);
+  const metrics = summary();
   const right = block(
     head("Current cars", "Speed") +
       add(
