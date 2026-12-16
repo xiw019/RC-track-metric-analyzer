@@ -20,5 +20,5 @@ Findings are in [RESULTS.md](RESULTS.md). Experimental engines for `--engine`:
 `auto` is what Studio does by default.
 
 Studio's own environment is enough for these. `reid_bench`, `reid_online`, `guard*`, `stress`,
-`mot_track` and `sam_track` also need scipy, scikit-learn, torch, transformers, trackers and supervision.
+`mot_track`, `multicue` and `sam_track` (with `--memory samurai|dam|samurai-drm`) also need scipy, scikit-learn, torch, transformers, trackers and supervision.
 Install those in a separate environment: supervision can replace the OpenCV build that has CSRT.

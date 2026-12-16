@@ -48,8 +48,9 @@ Far views, 0.5 s tracklets, 5 cars, two clips, tested after 65 s:
 | 60 s | 98.3 % | 96.3 % |
 
 `identity_guard` learns this way and undoes swaps. It fixed 24 of 24 injected swaps on the held-out
-clip (median 1.6 s), but did not help in the stress test, and made JointTracker worse on one clip
-(57 % to 48 %). Real failures are mostly "on the wrong thing", not "two cars exchanged". Not recommended as is.
+clip (median 1.6 s), but did not help in the stress test. An earlier note
+here said it made JointTracker worse on clip 2 (57 % to 48 %). That came only from the ambiguous car
+described below; without it both runs score 51 %. Real failures are mostly "on the wrong thing", not "two cars exchanged". Not recommended as is.
 DINOv2 features added nothing over Studio's `describe` there.
 
 ## Single car: `duo --stabilize`
@@ -61,8 +62,54 @@ floor from about frame 2890) / 99.5, IMG_0160 82.7 / 99.5, demo1 98.7 / 99.2 %.
 ## Other methods
 
 - General trackers (ByteTrack, OC-SORT, BoT-SORT, C-BIoU) on Studio's foreground with the track mask:
-  6-53 % correct over 2 min. The link from anonymous IDs to cars is our own simple layer, and the reference is
+  8-53 % correct over 2 min (clip 2 without its ambiguous car). The link from anonymous IDs to cars is our own simple layer, and the reference is
   TrafficTracker itself.
-- SAM 2.1 tiny: about 1.8 s per frame, and it moved from a white car to a red one.
 - Automatic track mask from dark mat and red rails: can cut a narrow distant lane, so use it only for global search.
 - Detection is not the limit for bright cars: 96-100 % recall below 18 px. RF-DETR on crops: 84-91 %.
+
+## Recent papers, tried on these videos
+
+Clip 1 starts at frame 6000 and clip 2 at 15000. **Clip 2, car 4 is excluded:** its start box holds two
+white cars, so engines may rightly follow different ones. The reference is TrafficTracker.
+
+### Memory rules for SAM 2.1 tiny (`sam_memory`)
+
+20 s per clip, every second frame, pretrained weights, no tuning. Share of correct samples:
+
+| memory | source | clip 1 | clip 2 |
+|---|---|---|---|
+| SAM 2.1 as released | | 90.4 % | 99.9 % |
+| SAMURAI, motion-aware choice and memory | arXiv 2411.11922 | 90.2 % | 99.8 % |
+| DAM4SAM, distractor memory | CVPR 2025 | 84.4 % | 79.1 % |
+| SAMURAI + distractor memory | idea of arXiv 2512.22624 | 74.1 % | 64.0 % |
+
+- None beat the released memory here. The gap between SAM 2.1 and SAMURAI is too small to mean anything.
+- Crops show SAM 2.1 and SAMURAI both moving from a white car to the red one in clip 1.
+- About 1.5-1.8 s per frame for 5 cars on CPU when run alone, so not usable live.
+- These are our ports, checked against the public code but not against the authors' published scores.
+  Skipping every second frame doubles the motion per step, which may hurt the motion and memory rules.
+  Two clips of one race are too few to judge the papers themselves.
+
+### Multi-cue association (`multicue`)
+
+Motion, enlarged-box IoU and appearance in one cost, low-score rescue and a protected appearance
+memory, after the idea of arXiv 2611.00105. 2 min per clip, weights chosen on clip 1:
+
+| | clip 1 (tuned) | clip 2, 4 cars |
+|---|---|---|
+| correct | 82.8 % | 99.7-99.9 % per car |
+
+- Appearance matters most: with motion only, two of five cars in clip 1 and two of four in clip 2 are lost early.
+- Low-score rescue changed nothing. Memory protection helped slightly on clip 1 and not on clip 2.
+- It uses Studio's own detections and appearance vector, and it is still behind TrafficTracker on clip 1.
+
+### What was read
+
+| paper | read | used |
+|---|---|---|
+| SAMURAI 2411.11922 | method sections, config and code | ported |
+| DAM4SAM | public code only | ported |
+| Memory design study 2512.22624 | method sections; conclusion as a summary | hybrid idea |
+| UAV multi-cue 2611.00105 | abstract only | idea only, formulas are ours |
+| MoTRa, IJCAI 2026 | most of it | no: needs end-to-end training, no code found |
+| PerTrack | not read, behind a login | no |
