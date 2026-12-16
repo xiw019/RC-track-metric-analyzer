@@ -15,7 +15,10 @@ export async function checkDesk(page, capture = async () => {}) {
     );
     await page.waitForTimeout(350);
   };
-  await get("#lap00").waitFor({ timeout: 45000 });
+  await get("#lap0_0").waitFor({ timeout: 45000 });
+  assert.equal(await get("#primary button").count(), 2);
+  await get("#lap0_0 input").check();
+  await get(".overviewTables input").nth(1).check();
   const requests = [];
   const listen = (request) => {
     if (request.method() !== "GET" && request.url().includes("/api/"))
@@ -31,17 +34,23 @@ export async function checkDesk(page, capture = async () => {}) {
       [2560, 1370],
     ]) {
       await page.setViewportSize({ width, height });
-      for (const n of [1, 2, 3, 4]) {
+      for (const n of [0, 1]) {
         await tab(n);
         assert.equal(await page.locator("iframe").count(), 1);
         assert.equal(await page.locator(".stepper,.race-player").count(), 0);
-        if (n === 2) await get("#slider").fill("355");
-        if (n > 2) await get("#slider").fill("84");
+        if (n === 0) await get("#slider").fill("355");
+        if (n === 1) await get("#slider").fill("84");
         await page.waitForTimeout(400);
         await capture(width + "_" + n);
       }
     }
-    await tab(4);
+    await tab(1);
+    await get("#focusA").waitFor();
+    await get("#focusB").waitFor();
+    await frame
+      .getByRole("button", { name: "Acceleration", exact: true })
+      .click();
+    await frame.getByRole("button", { name: "Lat G", exact: true }).click();
     for (const unit of ["mph", "km/h"]) {
       const position = await get("#slider").inputValue();
       await frame.getByRole("button", { name: unit, exact: true }).click();
@@ -88,7 +97,7 @@ export async function checkDesk(page, capture = async () => {}) {
     await get("[data-language]").click();
     await get("#slider").press("Escape");
     await page.locator(".actRun .actOpen").first().click();
-    await get("#lap00").waitFor();
+    await get("#lap0_0").waitFor();
     assert.deepEqual(requests, []);
   } finally {
     page.off("request", listen);

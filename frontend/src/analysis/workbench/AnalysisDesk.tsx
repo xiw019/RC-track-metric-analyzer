@@ -10,6 +10,7 @@ import type { recordingSession } from "./session";
 import theme from "../../theme.css?raw";
 import layout from "./desk.html?raw";
 import styles from "./desk.css?raw";
+import { replayHistory } from "./history";
 import * as selection from "./selection";
 import * as alignment from "./alignment";
 import channels from "./channels.js?raw";
@@ -30,6 +31,8 @@ const documentSource = layout
       [controls, visuals, channels, views, timeline, playback].join("\n") +
       "})()</script>",
   );
+
+const historyFor = replayHistory();
 
 type Props = {
   onActivities: () => void;
@@ -70,6 +73,7 @@ export default function AnalysisDesk(props: Props) {
       key={attempt}
       ref={frame}
       title="Run analysis"
+      allowFullScreen
       srcDoc={documentSource}
       style={{
         position: "fixed",
@@ -90,6 +94,7 @@ export default function AnalysisDesk(props: Props) {
           child.mountDesk({
             ...props,
             display: {
+              ...historyFor(props.data),
               alignment,
               selection,
               unit,

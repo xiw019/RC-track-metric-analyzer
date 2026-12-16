@@ -4,7 +4,7 @@ function paintFocusSpeeds() {
   );
 }
 function usesFrames() {
-  return d.basic || page === 2;
+  return page !== 3;
 }
 const put = (id, s) => {
   const el = $(id);
@@ -21,82 +21,69 @@ function paint() {
   }
 
   if (page === 1) {
-    course("map", "report");
-    paceGraph();
-  }
-  if (page === 2) {
-    overhead("bird");
-    if (
-      !$("map").points ||
-      $("map").lastWidth !== $("map").clientWidth ||
-      $("map").lastHeight !== $("map").clientHeight ||
-      $("map").lastCircuit !== circuit()
-    ) {
-      course("map", "accel");
-      $("map").lastWidth = $("map").clientWidth;
-      $("map").lastHeight = $("map").clientHeight;
-      // The circuit appears once the overhead image has loaded.
-      $("map").lastCircuit = circuit();
+    if (trackLayer === 1) overhead("bird");
+    else course("map", trackLayer === 2 ? "accel" : "report");
+    const graph = $("pacegraph");
+    const key = [
+      graph.clientWidth,
+      graph.clientHeight,
+      devicePixelRatio,
+      document.documentElement.lang,
+    ].join("|");
+    if (graph.layout !== key) {
+      paceGraph();
+      graph.layout = key;
     }
-    put("speed", num(speed(curr(a)?.[4]), 1));
-    let j = at(a, frame);
-    put("nowLap", j < 0 ? "—" : laps(a)[j].n);
-    paintFocusSpeeds();
-    const selected = j >= 0 ? $("lap" + a + j) : null;
-    if (!selected?.classList.contains("sel")) {
-      document.querySelector("tr.sel")?.classList.remove("sel");
-      selected?.classList.add("sel");
-      selected?.scrollIntoView({ block: "nearest" });
-    }
-    put("where", time(frame) + " / " + num(d.duration) + " s");
-    $("slider").value = frame;
-  }
-  if (page === 3 || page === 4) {
-    if (page === 3) {
-      course("map");
-      chart("chart", [4, 0]);
-      $("compareLive").innerHTML =
-        chip(co(0)) +
-        num(channelAt(0, q, 4), 1) +
-        " " +
-        unit +
-        "　　 " +
-        chip(co(1)) +
-        num(channelAt(1, q, 4), 1) +
-        " " +
-        unit +
-        "　　 Δ　" +
-        tint(sg(diff(q)) + " s", tone(diff(q)));
-      put("rfocusB", num(elapsed(1, q)) + " s");
-      if (activePart !== 3 && activePart !== sec(q) - 1) {
-        activePart = sec(q) - 1;
-        for (let i = 0; i < 4; i++)
-          $("part" + i).classList.toggle("sel", i === activePart);
+    d.cars.forEach((_, i) => {
+      const j = at(i);
+      put("liveSpeed" + i, num(speed(curr(i)?.[4]), 1) + " " + unit);
+      put(
+        "liveLap" + i,
+        j < 0
+          ? "—"
+          : "L" +
+              laps(i)[j].n +
+              " · " +
+              num(frame / d.fps - laps(i)[j].start) +
+              " s",
+      );
+      const jump = $("jump" + i);
+      if (jump.currentLap !== j) {
+        jump.currentLap = j;
+        jump.disabled = j < 0;
+        jump.onclick = j < 0 ? null : () => singleLap(i, j, true);
       }
-    } else {
-      chart("chart", [4, 5, 7, 0]);
-      meter();
-      put("speed", num(channelAt(0, q, 4), 1));
-      put("dist", num((q * d.length) / 200, 1));
-      put("acc", num(channelAt(0, q, 5), 2));
-      put("lat", num(channelAt(0, q, 7), 2));
-      put("long", num(channelAt(0, q, 6), 2));
-      put("gap", sg(diff(q)));
-      $("gap").style.color = tone(diff(q));
-    }
-    put("rfocusA", num(elapsed(0, q)) + " s");
-    put(
-      "where",
-      "S" +
-        sec(q) +
-        "　 " +
-        num((d.length * q) / 200, 1) +
-        " / " +
-        num(d.length, 1) +
-        " m",
-    );
-    $("slider").value = q;
+    });
+    put("where", time(frame) + " / " + time(d.last) + " s");
+    $("slider").value = frame;
+    return;
   }
+  course("map");
+  chart("chart", selectedChannels());
+  meter();
+  put("speed", num(channelAt(0, q, 4), 1));
+  put("dist", num((q * d.length) / 200, 1));
+  put("acc", num(channelAt(0, q, 5), 2));
+  put("lat", num(channelAt(0, q, 7), 2));
+  put("long", num(channelAt(0, q, 6), 2));
+  if (selection.length > 1) {
+    put("gap", sg(diff(q)));
+    $("gap").style.color = tone(diff(q));
+  }
+  for (let i = 0; i < 4; i++)
+    $("part" + i).classList.toggle("sel", i === sec(q) - 1);
+  put(
+    "where",
+    "S" +
+      sec(q) +
+      "　 " +
+      num((d.length * q) / 200, 1) +
+      " / " +
+      num(d.length, 1) +
+      " m",
+  );
+  put("elapsed", num(elapsed(0, q)) + " / " + num(race(0).total) + " s");
+  $("slider").value = q;
 }
 function halt() {
   playing = false;
@@ -105,15 +92,19 @@ function halt() {
 }
 function seek(v) {
   halt();
-  if (page === 3) activePart = -1;
   if (usesFrames()) frame = clamp(Math.round(v), d.first, d.last);
   else q = clamp(v);
   paint();
 }
 function part(j) {
-  seek(j === 3 ? 0 : (j * 200) / 3);
-  activePart = j;
-  for (let i = 0; i < 4; i++) $("part" + i).classList.toggle("sel", j === i);
+  seek(j === 3 ? 200 : (j * 200) / 3);
+}
+function step(direction) {
+  if (usesFrames()) seek(frame + direction);
+  else {
+    const t = elapsed(0, q) + direction / d.fps;
+    seek(t <= 0 ? 0 : t >= race(0).total ? 200 : byTime(t));
+  }
 }
 function turn(i) {
   seek((d.turns[i].distance / d.length) * 200);
@@ -146,10 +137,15 @@ function play() {
   token = requestAnimationFrame(tick);
 }
 function player() {
-  $("foot").className = "";
-  $("foot").innerHTML =
-    '<button id="play" class="action" onclick="desk.play()">▶　Play</button><select aria-label="Playback speed" onchange="desk.changeRate(+this.value)">' +
-    [0.25, 0.5, 1]
+  const target = $("transport") ?? $("foot");
+  target.className = "transport";
+  const toggle = (label, event, active) =>
+    btn(label, event, active ? "flat on" : "flat");
+  target.innerHTML =
+    '<button id="play" class="action" onclick="desk.play()">▶　Play</button>' +
+    '<button class="flat" aria-label="Previous frame" onclick="desk.step(-1)">◀Ⅰ</button><button class="flat" aria-label="Next frame" onclick="desk.step(1)">Ⅰ▶</button>' +
+    '<select aria-label="Playback speed" onchange="desk.changeRate(+this.value)">' +
+    [0.25, 0.5, 1, 2]
       .map(
         (v) =>
           "<option " +
@@ -161,40 +157,67 @@ function player() {
           "×</option>",
       )
       .join("") +
-    '</select><span id="where" style="min-width:155px"></span><input id="slider" aria-label="Position" type="range" min="' +
+    '</select><span id="' +
+    (usesFrames() ? "where" : "elapsed") +
+    '"></span><input id="slider" aria-label="Position" type="range" min="' +
     (usesFrames() ? d.first : 0) +
     '" max="' +
     (usesFrames() ? d.last : 200) +
     '" step="any" oninput="desk.seek(+this.value)">' +
-    small(usesFrames() ? "←　→　 Frame" : "Drag the chart or use ←　→");
+    (page === 3 && selection.length > 1
+      ? toggle(
+          distanceSync ? "Distance sync" : "Time sync",
+          "toggleSync()",
+          true,
+        )
+      : "") +
+    (page === 3 ? toggle("Follow zoom", "toggleFollow()", follow) : "") +
+    toggle("Tracking boxes", "toggleBoxes()", boxes);
   if ($("chart")) pointer("chart", (x, y, el) => seek(el.xq(x)));
 }
 function render() {
   halt();
-  // Decode only the streams used by the open tab.
-  if ((d.basic || page !== 1) && !videos[0].src)
-    videos[0].src = "/api/videos/" + d.key + "/preview";
-  if (page === 3 && !videos[1].src) videos[1].src = videos[0].src;
-  const nav = pages.map((name, i) => {
-    const reason = unavailable(i);
-    return reason
-      ? '<button disabled title="' + reason + '">' + name + "</button>"
-      : btn(name, "go(" + i + ")", page === i ? "on" : "");
-  });
-  $("primary").innerHTML = nav.slice(0, 5).join("");
+  updateColors();
+  if (!videos[0].src) videos[0].src = "/api/videos/" + d.key + "/preview";
+  if (page === 3 && selection.length > 1) {
+    if (!videos[1].src) videos[1].src = videos[0].src;
+  } else if (videos[1].src) {
+    videos[1].removeAttribute("src");
+    videos[1].load();
+  }
+  $("primary").innerHTML =
+    btn("Run overview", "go(1)", page === 1 ? "on" : "") +
+    (d.basic
+      ? btn("Replay", "go(2)", page === 2 ? "on" : "")
+      : btn("Lap Analysis", "go(3)", page === 3 ? "on" : ""));
   $("tools").innerHTML =
-    nav.slice(5).join("") +
+    btn("Track setup", "go(5)", "") +
+    btn("Tracking", "go(6)", "") +
     btn("All tools", "leave(&quot;review&quot;)", "") +
-    '<button data-language translate="no" onclick="desk.changeLanguage()">简体中文</button>';
+    '<button data-language translate="no" onclick="desk.changeLanguage()">简体中文</button>' +
+    '<button class="back" onclick="desk.go(0)"><span aria-hidden="true">← </span><span>Back to runs</span></button>';
+  const main = $("main");
+  const next = d.basic ? "basic" : page === 1 ? "overview" : "analysis";
+  const previous = main.className;
+  const scroll = main.scrollTop;
+  const list = document.querySelector(".lapRail .block");
+  const offset = list?.scrollTop;
+  const table = document.querySelector(".overviewTables .block");
+  const rowOffset = table?.scrollTop;
+  main.className = next;
   if (d.basic) timelinePage();
-  else [report, replay, compare, telemetry][page - 1]();
-  paint();
-  if (page === 3)
+  else if (page === 1) report();
+  else compare();
+  main.scrollTop = previous === next ? scroll : 0;
+  if (offset != null)
+    document.querySelector(".lapRail .block")?.scrollTo(0, offset);
+  else if (page === 3)
     document
       .querySelector(".rowpick.sel")
       ?.scrollIntoView({ block: "nearest" });
-  if (!d.basic && page === 1)
-    $("lap" + a + fst(a))?.scrollIntoView({ block: "nearest" });
+  if (rowOffset != null)
+    document.querySelector(".overviewTables .block")?.scrollTo(0, rowOffset);
+  paint();
 }
 window.onresize = () => {
   if (d) paint();
@@ -207,11 +230,15 @@ window.onkeydown = (e) => {
   }
   if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
     e.preventDefault();
-    seek((usesFrames() ? frame : q) + (e.key === "ArrowLeft" ? -1 : 1));
+    step(e.key === "ArrowLeft" ? -1 : 1);
   }
 };
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && e.target.tagName !== "SELECT") {
+  if (
+    e.key === "Escape" &&
+    !document.fullscreenElement &&
+    e.target.tagName !== "SELECT"
+  ) {
     go(0);
   }
 });

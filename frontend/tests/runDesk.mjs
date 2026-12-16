@@ -71,7 +71,30 @@ try {
   assert.deepEqual(errors, []);
 
   const frame = page.frameLocator("iframe").first();
-  await frame.locator("#primary button").nth(2).click();
+  assert.equal(await frame.locator(".overviewTables input:checked").count(), 2);
+  await frame.locator("#primary button").last().click();
+  assert.equal(await frame.locator("#slider").inputValue(), "200");
+  await frame.locator("#primary button").first().click();
+  const atFrame = Math.round(
+    (result.cars[0].laps[0].start_time + 1) * result.video.fps,
+  );
+  await frame.locator("#slider").fill(String(atFrame));
+  await frame.locator("#jump0").click();
+  assert.match(await frame.locator("#elapsed").textContent(), /^1\.0/);
+  await frame.locator("#primary button").first().click();
+  await frame.locator("#lap0_0 td").nth(2).click();
+  await frame.locator("#focusA").waitFor();
+  assert.equal(await frame.locator("#focusB").count(), 0);
+  await frame.locator(".rowpick input").nth(1).check();
+  await frame.locator("#focusB").waitFor();
+  await frame.locator("#part2").click();
+  assert.match(await frame.locator("#where").textContent(), /^S3/);
+  await frame.locator("select[aria-label='Reference lap']").selectOption("0");
+  assert.match(await frame.locator("#focusB + .tag").textContent(), /L1/);
+  await frame
+    .getByRole("button", { name: "Distance sync", exact: true })
+    .click();
+  await frame.getByRole("button", { name: "Time sync", exact: true }).click();
   const slider = frame.locator("#slider");
   await slider.fill("50");
   await frame.locator("#play").click();
@@ -83,7 +106,13 @@ try {
     { timeout: 5000 },
   );
   await frame.locator("#play").click();
-  await frame.locator("#primary button").nth(1).click();
+  await player.waitForFunction(() =>
+    [...document.querySelectorAll("video")].every(
+      (v) => v.readyState >= 2 && !v.seeking,
+    ),
+  );
+  await frame.locator("#primary button").first().click();
+  assert.equal(await frame.locator("video[src]").count(), 1);
   assert.equal(
     await frame.getByRole("button", { name: "Save report" }).count(),
     0,
@@ -96,7 +125,7 @@ try {
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   await page.reload();
   await openRun();
-  await frame.locator("#lap00").waitFor();
+  await frame.locator("#lap0_0").waitFor();
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   assert.equal(await page.locator("iframe").count(), 1);
   assert.deepEqual(writes, []);

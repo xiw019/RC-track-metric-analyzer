@@ -1,3 +1,4 @@
+import { replayHistory } from "../src/analysis/workbench/history.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -28,4 +29,25 @@ test("Quick comparison ranks whole laps without reordering the source", () => {
   assert.deepEqual(fastest([car]), [{ car: 0, lap: 3 }, c, a]);
   assert.deepEqual(fastest([car, { laps: [{ total: 8 }] }]), [b, c]);
   assert.equal(car.laps[0].total, 9);
+});
+
+test("Bookmarks stay with one source and expire when its timing changes", () => {
+  const open = replayHistory();
+  const run = {
+    key: "first",
+    first: 0,
+    last: 27,
+    cars: [{ laps: [{ n: 1, start: 0, end: 2 }] }],
+  };
+  const selection = [{ ...a }];
+  open(run).remember({ selection, position: 75, frame: 14 });
+  selection[0].car = 2;
+  assert.equal(open({ ...run, key: "other" }).bookmark, undefined);
+  assert.deepEqual(open(run).bookmark, {
+    selection: [a],
+    position: 75,
+    frame: 14,
+  });
+  assert.equal(open({ ...run, last: 26 }).bookmark, undefined);
+  assert.equal(open(run).bookmark, undefined);
 });
