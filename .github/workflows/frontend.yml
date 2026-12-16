@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/frontend.yml'
       - 'dev.py'
+      - 'qa_plan.py'
       - 'requirements*.txt'
       - 'src/**'
       - 'tests/browser_fixture.py'
@@ -15,6 +16,7 @@ on:
     paths:
       - '.github/workflows/frontend.yml'
       - 'dev.py'
+      - 'qa_plan.py'
       - 'requirements*.txt'
       - 'src/**'
       - 'tests/browser_fixture.py'
