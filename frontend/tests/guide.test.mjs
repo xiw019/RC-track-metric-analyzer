@@ -99,7 +99,7 @@ test("Lessons follow the recording workflow, including finish placement during t
   ];
   assert.deepEqual(sequence, [...steps]);
   assert.equal(hint(map).action, "track");
-  assert.equal(hint({ ...map, hasReplay: true }).label, "Back to Replay");
+  assert.equal(hint({ ...map, hasReplay: true }).label, "Back to Track Metric");
   assert.equal(hint({ ...scale, tracking: true }).action, undefined);
   assert.equal(hint({ ...timed, tracking: true }).step, "Cars");
 });

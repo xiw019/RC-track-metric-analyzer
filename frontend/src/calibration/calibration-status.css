@@ -1,0 +1,37 @@
+.track-desk[data-scanning="true"] .rp-view::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+      transparent 38%,
+      #92c9ff33 49.5%,
+      #b5e2ff 50%,
+      transparent 50.5%
+    )
+    0 0 / 100% 200%;
+  pointer-events: none;
+  animation: rcp-scan 2.4s ease-in-out infinite alternate;
+}
+.track-desk[data-scanning="true"] .rp-screen::before {
+  content: "Calibrating track";
+  position: absolute;
+  z-index: 2;
+  left: 14px;
+  bottom: 14px;
+  padding: 5px 11px;
+  border-radius: 5px;
+  color: #d8eaff;
+  background: #07152adb;
+  font-weight: 600;
+  pointer-events: none;
+}
+@keyframes rcp-scan {
+  to {
+    background-position: 0 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .track-desk[data-scanning="true"] .rp-view::after {
+    animation: none;
+  }
+}

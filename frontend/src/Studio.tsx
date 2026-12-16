@@ -1,3 +1,6 @@
+import TrackMetric from "./replay/TrackMetric";
+import { FloorGrid, useVerifiedGrid } from "./calibration/VerifiedGrid";
+import CalibrationStatus from "./calibration/CalibrationStatus";
 import { ReplayDisplay } from "./replay/ReplayDisplay";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -63,7 +66,7 @@ import "./pit.css";
 import { QuickGuide, SessionGuide, useGuide } from "./guide/QuickGuide";
 import Settings, { type TrackSettings } from "./flow/Settings";
 import { usePreferences } from "./flow/preferences";
-import { CarPicker, FinishWhileTracking, FlowHead, Milestones, TrackFromAbove } from "./flow/Flow";
+import { CarPicker, FinishWhileTracking, FlowHead, TrackFromAbove } from "./flow/Flow";
 import TimingDesk from "./replay/TimingDesk";
 import RaceTabs from "./replay/RaceTabs";
 import { bestLap, defaultComparison, floorToOverhead, gainColors, trace, traceFrame, type LapRef } from "./replay/chrono";
@@ -502,6 +505,7 @@ function Workspace({
   const prefs = usePreferences();
   const [adjusting, setAdjusting] = useState(false);
   const [trackBird, setTrackBird] = useState<BirdProjection | null>(null);
+  const [mapFailed, setMapFailed] = useState(false);
   const [compareRef, setCompare] = useState<LapRef>();
   const autoMapped = useRef(false);
   const rescan = useRef(false);
@@ -906,7 +910,7 @@ function Workspace({
         }),
       );
     });
-  const applyCalibration = async (candidate: Cal) => {
+  const applyCalibration = async (candidate: Cal, stay = false) => {
     const value = await api<Cal>(base + "/calibration", {
       method: "PUT",
       body: JSON.stringify(candidate),
@@ -926,7 +930,7 @@ function Workspace({
         seek(reviewFrame(refreshed, v.fps));
     }
     setAdjusting(false);
-    switchMode(calibrationReturn.current);
+    if (!stay) switchMode(calibrationReturn.current);
     setNotice("Calibration saved.");
   };
   const lineOnly = mode === "finish" && !saved.points.length && !cal.points.length;
@@ -966,7 +970,7 @@ function Workspace({
   const steps: [Mode, string][] = [
     ["scale", "Track"],
     ["select", "Cars"],
-    ["review", "Replay"],
+    ["review", "Track Metric"],
   ];
   const k = mode === "finish" ? "finish" : "points";
   const calibrated = !!saved.points.length;
@@ -1062,15 +1066,18 @@ function Workspace({
       setTiles(true);
       trackGrid.manual();
       if (result) setResult(await api<Result>(base + "/results"));
+      if (mode === "scale") seek(value.reference ?? 0);
       setNotice("Track mapped from the floor tiles.");
     });
   }, [proposal]);
   useEffect(() => {
     if (!calibrated || updated) return;
     let live = true;
+    setTrackBird(null);
+    setMapFailed(false);
     api<BirdProjection>(base + "/overhead")
       .then((view) => live && setTrackBird(view))
-      .catch(() => live && setTrackBird(null));
+      .catch(() => live && setMapFailed(true));
     return () => {
       live = false;
     };
@@ -1083,6 +1090,7 @@ function Workspace({
     void findCars();
   }, [mode, device, locked, checking]);
   function scanAgain() {
+    setShowGrid(true);
     autoMapped.current = false;
     rescan.current = true;
     setPlaying(false);
@@ -1146,9 +1154,42 @@ function Workspace({
   const searching = trackGrid.state.kind === "searching";
   const trackGuided =
     !job && mode === "scale" && !adjusting && (calibrated || trackGrid.state.kind !== "manual");
-  const lockPlayer = trackGuided;
+  const [showGrid, setShowGrid] = useState(true);
+  const verified = useVerifiedGrid(v, saved, trackGuided && !updated && !searching);
+  const gridEdits = trackGuided ? (showGrid ? verified : undefined) : autoScale ? trackGrid.edits : undefined;
+  const overhead = calibrated && !searching ? result?.bird ?? trackBird : null;
+  const scanFailed = trackGrid.state.kind === "manual" && trackGrid.state.message;
   const firstEnd = Math.min(v.frames - 1, start + Math.round(30 * v.fps));
   const rangeKind = end === v.frames - 1 ? "whole" : end === firstEnd ? "first" : "part";
+  const player = (
+    <RacePlayer
+      metric={!job && mode === "review" && !!result?.bird}
+      gridPreview={!locked && !playing && gridEdits?.data.reference === frame ? gridEdits : undefined}
+      suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
+      range={mode === "select" ? { start, end, change: changeRange } : undefined}
+      lap={selectedLap}
+      onCar={focusCar}
+      onExitLap={() => selectLap()}
+      {...{
+        frame,
+        setFrame,
+        playing,
+        setPlaying,
+        seek,
+        mode,
+        result,
+        focus,
+        cars,
+        start,
+        cal,
+        click,
+        active,
+      }}
+      onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
+      disabled={locked || autoScale || trackGuided}
+      video={v}
+    />
+  );
   const records = mode === "review" && focus && result && (
     <CarRecords
       result={result} video={v} frame={frame} focus={focus} selected={selectedLap}
@@ -1322,7 +1363,7 @@ function Workspace({
         <FlowHead
           title={"Following " + listNames(cars.length ? cars : result?.cars ?? [])}
           sub={
-            Math.round(job.progress * 100) + "% done. Replay opens here when it finishes." +
+            Math.round(job.progress * 100) + "% done. Track Metric opens here when it finishes." +
             (prefs.technical && job.message ? " " + job.message : "")
           }
         >
@@ -1360,26 +1401,9 @@ function Workspace({
         </div>
       )}
       {!job && trackGuided && (
-        <FlowHead
-          title={searching ? "Looking for your track" : "Track found"}
-          sub={
-            searching
-              ? "Studio is finding the 50 cm floor tiles so it can measure distance and speed."
-              : !calibrated
-                ? "Drawing your track from above…"
-                : saved.tile_points?.length
-                  ? `${saved.tile_points.length} tile corners matched. Check that the grid sits on the tiles, then choose your cars.`
-                  : "Your track is mapped. Check that the grid sits on the tiles, then choose your cars."
-          }
-        >
-          <Milestones
-            items={[
-              ["Video added", "done"],
-              ["Tiles found", searching ? "now" : "done"],
-              ["Track mapped", calibrated ? "done" : searching ? "wait" : "now"],
-            ]}
-          />
-        </FlowHead>
+        <CalibrationStatus searching={searching} calibrated={calibrated}
+          ready={!!overhead} failed={!searching && (!!scanFailed || (!overhead && mapFailed))}
+          count={saved.tile_points?.length} />
       )}
       {!job && (mode === "scale" || mode === "finish") && !trackGuided && (
         <FlowHead
@@ -1417,55 +1441,12 @@ function Workspace({
           }
         />
       )}
-      {!job && mode === "review" && focus && result && (
-        <TimingDesk
-          result={result}
-          base={base}
-          focus={focus}
-          shown={shownLap}
-          selected={selectedLap}
-          compare={compare}
-          frame={frame}
-          locked={locked}
-          onLap={showLap}
-          onInspect={inspectLap}
-          onCompare={setCompare}
-          onFinish={openFinish}
-          onLimits={calibrated && !updated ? openLimits : undefined}
-          onGrid={adjustGrid}
-        />
-      )}
       {job ? (
         <div className="desk">
           {result?.bird ?? trackBird ? (
             <TrackFromAbove view={result?.bird ?? trackBird} waiting="" note="Lap times appear when tracking finishes" />
           ) : (
-            <RacePlayer
-              gridPreview={autoScale && !locked && !playing && previewGrid?.reference === frame ? trackGrid.edits : undefined}
-              suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
-              range={mode === "select" ? { start, end, change: changeRange } : undefined}
-              lap={selectedLap}
-              onCar={focusCar}
-              onExitLap={() => selectLap()}
-              {...{
-                frame,
-                setFrame,
-                playing,
-                setPlaying,
-                seek,
-                mode,
-                result,
-                focus,
-                cars,
-                start,
-                cal,
-                click,
-                active,
-              }}
-              onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
-              disabled={locked || autoScale || lockPlayer}
-              video={v}
-            />
+            player
           )}
           <FinishWhileTracking
             hasLine={saved.finish.length === 2}
@@ -1475,103 +1456,55 @@ function Workspace({
         </div>
       ) : trackGuided ? (
         <>
-          <div className="desk track-desk">
-          <RacePlayer
-            gridPreview={autoScale && !locked && !playing && previewGrid?.reference === frame ? trackGrid.edits : undefined}
-            suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
-            range={undefined}
-            lap={selectedLap}
-            onCar={focusCar}
-            onExitLap={() => selectLap()}
-            {...{
-              frame,
-              setFrame,
-              playing,
-              setPlaying,
-              seek,
-              mode,
-              result,
-              focus,
-              cars,
-              start,
-              cal,
-              click,
-              active,
-            }}
-            onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
-            disabled={locked || autoScale || lockPlayer}
-            video={v}
-          />
+          <div className="desk track-desk" data-scanning={searching}>
+            {player}
             <TrackFromAbove
-              view={calibrated ? result?.bird ?? trackBird : null}
-              waiting={searching ? "Your track will appear here" : "Drawing your track from above…"}
-              note={calibrated ? "50 cm grid" : undefined}
-            />
+              view={overhead}
+              waiting={searching ? "Waiting for the floor scale" : mapFailed ? "Check the grid or mark four corners" : "Building the overhead view…"}
+              note={verified?.changed ? "Save to update this view" : overhead && showGrid ? "50 cm grid" : undefined}
+            >
+              {overhead && showGrid && <FloorGrid view={overhead} />}
+            </TrackFromAbove>
           </div>
           <div className="flow-actions">
-            <button type="button" className="text-btn" disabled={locked || searching} onClick={scanAgain}>
+            {overhead && (
+              <button type="button" className="text-btn" aria-pressed={showGrid}
+                onClick={() => setShowGrid(!showGrid)}>{showGrid ? "Hide grid" : "Show grid"}</button>
+            )}
+            {verified && verified.data.reference !== frame && (
+              <button type="button" className="text-btn" onClick={() => { setShowGrid(true); seek(verified.data.reference); }}>Show corners</button>
+            )}
+            {verified?.message && <span role="status">{verified.message}</span>}
+            {verified?.changed && (
+              <button type="button" className="text-btn" disabled={locked || verified.pending} onClick={verified.undo}>Undo</button>
+            )}
+            <button type="button" className="text-btn" disabled={locked || searching || verified?.pending || verified?.changed} onClick={scanAgain}>
               <RotateCcw size={15} /> Scan again
             </button>
-            <button type="button" className="text-btn" disabled={locked} onClick={adjustGrid}>
-              <TrackMap size={15} /> Adjust the grid
+            <button type="button" className="text-btn" disabled={locked || verified?.pending || verified?.changed} onClick={() => { if (searching) trackGrid.manual(); adjustGrid(); }}>
+              <TrackMap size={15} /> {searching ? "Mark four corners" : "Adjust the grid"}
             </button>
             <button
               type="button"
               className="cta"
-              disabled={!calibrated || locked}
-              onClick={() => switchMode(result ? "review" : "select")}
+              disabled={!calibrated || locked || searching || verified?.pending}
+              onClick={() => verified?.changed ? task(() => applyCalibration(verified.cal, true)) : switchMode(result ? "review" : "select")}
             >
-              {result ? "Looks right, back to Replay" : "Looks right, choose cars"} <ChevronRight size={16} />
+              {verified?.pending ? "Checking grid…" : verified?.changed ? "Save grid" : result ? "Looks right, back to Track Metric" : "Looks right, choose cars"} <ChevronRight size={16} />
             </button>
           </div>
         </>
+      ) : mode === "review" && focus && result?.bird ? (
+        <div ref={replayPane}>
+          <TrackMetric result={result} view={result.bird} car={focus} frame={frame}
+            fps={v.fps} lap={shownLap} selected={selectedLap} seek={seek} onCar={focusCar}
+            onLap={showLap} onInspect={inspectLap} onFinish={openFinish} locked={locked}>
+            {player}
+          </TrackMetric>
+        </div>
       ) : (
-        <div
-          ref={replayPane}
-          className={
-            "desk" +
-            (mode === "review" && focus && result?.bird ? " dual-review" : "")
-          }
-        >
-        <RacePlayer
-          gridPreview={autoScale && !locked && !playing && previewGrid?.reference === frame ? trackGrid.edits : undefined}
-          suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
-          range={mode === "select" ? { start, end, change: changeRange } : undefined}
-          lap={selectedLap}
-          onCar={focusCar}
-          onExitLap={() => selectLap()}
-          {...{
-            frame,
-            setFrame,
-            playing,
-            setPlaying,
-            seek,
-            mode,
-            result,
-            focus,
-            cars,
-            start,
-            cal,
-            click,
-            active,
-          }}
-          onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
-          disabled={locked || autoScale || lockPlayer}
-          video={v}
-        />
-        {mode === "review" && focus && result?.bird && (
-          <BirdView
-            onFinish={locked ? undefined : openFinish}
-            lap={selectedLap}
-            car={focus}
-            cars={result.cars}
-            view={result.bird}
-            fps={v.fps}
-            frame={frame}
-            seek={seek}
-            marks={marks}
-          />
-        )}
+        <div ref={replayPane} className="desk">
+          {player}
         {mode === "review" && focus && result ? (
           result.bird ? null : (
               <MonitorPanel
@@ -1994,6 +1927,24 @@ function Workspace({
         )}
         </div>
       )}
+      {!job && mode === "review" && focus && result && (
+        <TimingDesk
+          result={result}
+          base={base}
+          focus={focus}
+          shown={shownLap}
+          selected={selectedLap}
+          compare={compare}
+          frame={frame}
+          locked={locked}
+          onLap={showLap}
+          onInspect={inspectLap}
+          onCompare={setCompare}
+          onFinish={openFinish}
+          onLimits={calibrated && !updated ? openLimits : undefined}
+          onGrid={adjustGrid}
+        />
+      )}
       {!job && mode === "review" && focus && result && !result.bird && result.calibration && records}
       {mode === "review" && focus && (
         <RaceCharts
@@ -2022,8 +1973,21 @@ function Workspace({
       {!job && mode === "review" && focus && result?.bird && (
         <details className="more-data">
           <summary>
-            <ChevronRight size={16} /> More data <small>Car close-ups, tracking quality, frame data</small>
+            <ChevronRight size={16} /> More data <small>Map export, lap comparison, tracking quality, frame data</small>
           </summary>
+          <div className="tm-detail-map">
+            <BirdView
+              onFinish={locked ? undefined : openFinish}
+              lap={selectedLap}
+              car={focus}
+              cars={result.cars}
+              view={result.bird}
+              fps={v.fps}
+              frame={frame}
+              seek={seek}
+              marks={marks}
+            />
+          </div>
           <div className="desk dual-review">
         {mode === "review" && focus && result?.bird && (
           <LapTiming

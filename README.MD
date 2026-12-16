@@ -36,7 +36,7 @@ Click **Choose a race video** or drop a file onto Studio. MP4, MOV, AVI, MKV and
 | --- | --- |
 | ![Detected seam crossings with a blue point to adjust](docs/lessons/Scale.png) | ![The same tile becomes a square in the overhead grid](docs/showcase/Overhead.png) |
 
-In **Track**, check one tile close to the camera and one far away. Each square should cover one 50 cm tile. If both match, choose **Looks right, choose cars**. Otherwise open **Adjust the grid** and drag a mark to the seam crossing. Press Esc to cancel a drag.
+In **Track**, **RCP Tile Detection** finds corners, sets the floor scale and builds the overhead view. Check one tile close to the camera and one far away. Each square should cover one 50 cm tile. If both match, choose **Looks right, choose cars**. Otherwise drag a mark onto the right corner and choose **Save grid**. Use **Adjust the grid** for manual setup. Press Esc to cancel a drag.
 
 If Studio cannot find the grid, mark a rectangle clockwise from the top left. Four tiles across and three down measure 2 m by 1.5 m. For a different surface, choose **Enter a size** and enter measured dimensions in meters. **Skip, laps only** lets you time a fixed camera clip without speed readings.
 
@@ -61,11 +61,21 @@ Choose **Follow this car** for each car you want. Name the two selected cars **W
 
 With a map, select **Place the line** while Studio follows the cars. Drag from A to B across one clear straight as shown above. Keep the endpoints out of the next lane. Choose **Save finish line**.
 
-Already in Replay? Open **Track → Move the finish line**. Without a scale, use the camera view. Saving a new line recalculates all cars from the recorded paths, so you can try a different location without running detection again.
+Already in **Track Metric**? Open **Track → Move the finish line**. Without a scale, use the camera view. Saving a new line recalculates all cars from the recorded paths, so you can try a different location without running detection again.
 
-### 5. Replay a lap
+### 5. Review a lap in Track Metric
 
-Select a bar in **Laps**, then choose another lap under **Compared with**. Compare your own laps or switch to a rival. In Windows 0.4.3, choose a sector to pause at its start. Drag across **Compare** and select **Show frame** to see the matching moment in the video.
+The current source build calls this workspace **Track Metric**. Windows 0.4.3 calls it **Replay**.
+
+Select a driver in **Car focus**. Drag the dividers to resize the camera and both overhead views. The telemetry strip shows current and average speed, top speed, acceleration, G force, distance and best lap time.
+
+Both maps start on the selected driver's fastest lap. Choose a row in **Laps** to change both maps together. Hover over either line for a reading or click it to pause at that frame.
+
+* **Overhead** highlights estimated braking in yellow, orange and red. The color deepens as deceleration increases from 1.5 to 8 m/s². Video cannot distinguish brake input from coasting or cornering. Gaps in tracking interrupt the line.
+* **Overhead path** shows speed from red through yellow and blue to green. Switch to **Trend** to compare acceleration and slowing. Gray indicates a missing reading.
+* **Consistency** plots lap times for each driver. Amber rings indicate excluded laps. Select an ideal sector to inspect its source lap.
+
+Select a lap in **Laps**, then choose another lap under **Compared with**. Compare your own laps or switch to a rival. In Windows 0.4.3, choose a sector to pause at its start. Drag across **Compare** and select **Show frame** to see the matching moment in the video.
 
 Mac 0.4.2 includes the earlier guide and the analysis tabs. Use the video timeline there to inspect individual frames.
 
@@ -92,15 +102,15 @@ These charts use a calibrated run from [M.A.R.A Auto’s Hong Kong race recordin
 
 ![Green at 18.6 km/h. The G meter shows lateral acceleration and the coverage panel has one identity match to review.](docs/showcase/Telemetry.png)
 
-Open **More data** in a calibrated replay. Here Green is turning right at **18.6 km/h**. Its speed is nearly steady, yet the G meter reads **1.28 g** because the car is changing direction. The estimates come from the path in the video.
+Open **More data** in a calibrated session. Here Green is turning right at **18.6 km/h**. Its speed is nearly steady, yet the G meter reads **1.28 g** because the car is changing direction. The estimates come from the path in the video.
 
 | Camera and map controls | Practice speed chart |
 | --- | --- |
 | ![Overlay settings for speed units, trails, clocks and the G meter](docs/showcase/Controls.png) | ![A slow hairpin in red lines up with a trough in the example speed chart](docs/lessons/Replay.png) |
 
 * **Camera.** Use **Overlays** to show the selected car’s fading trail or every car’s trail. Toggle boxes, car cameras, lap clock, fastest lap, mini map and G meter.
-* **Overhead.** Choose **Speed** for red, yellow, blue and green in order of increasing speed. Choose **Trend** for slowing in red, steady speed in cyan and acceleration in green. Gray marks a missing reading.
-* **Lap comparison.** When two comparable laps are active, blue shows time gained and amber shows time lost. White diamonds indicate braking points. Check the legend before interpreting the colors.
+* **Overhead path.** Choose **Speed** for red, yellow, blue and green in order of increasing speed. Choose **Trend** for slowing in red, steady speed in cyan and acceleration in green. Gray marks a missing reading.
+* **Lap comparison.** Open **More data** to see the comparison map. When two comparable laps are active, blue shows time gained and amber shows time lost. White diamonds indicate braking points. Check the legend before interpreting the colors.
 * **Units.** Choose **km/h** or **mph** in **Overlays**. CSV and JSON keep speeds in km/h.
 
 ## Follow cars through traffic
@@ -124,7 +134,7 @@ Group recordings by track or date using the folder icon in the recording menu. A
 | Times for every car | **Car records → Laps CSV** |
 | One car or one lap | **Path** or the download button beside a lap |
 | All frames or the full analysis | **Export → Frame data** for CSV or **Full analysis** for JSON |
-| Overhead path with its legend | **PNG** on the map |
+| Overhead path with its legend | **More data** → **PNG** on the map |
 
 [Read a sample export](docs/Replay.md#read-a-sample-export) · [Field definitions and measurement limits](docs/Reference.md#speed-and-acceleration)
 

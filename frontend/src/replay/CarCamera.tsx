@@ -12,6 +12,7 @@ type Props = {
   car: ResultCar;
   color: string;
   selected: boolean;
+  metric?: boolean;
   onCar: (id: number) => void;
   video: Video;
   frame: number;
@@ -27,6 +28,7 @@ export default function CarCamera({
   car,
   color,
   selected,
+  metric,
   onCar,
   video,
   frame,
@@ -67,7 +69,7 @@ export default function CarCamera({
     if (!ctx) return;
     const { width, height } = ctx.canvas;
     const media = source?.current;
-    const box = cameraCrop(car.samples, frame, video);
+    const box = cameraCrop(car.samples, frame, video, metric ? 2.85 : undefined);
     if (!box || !media) {
       ctx.clearRect(0, 0, width, height);
       return;
@@ -106,7 +108,7 @@ export default function CarCamera({
       media.addEventListener("seeked", paint);
       return () => media.removeEventListener("seeked", paint);
     }
-  }, [source, car.samples, frame, video, playing]);
+  }, [source, car.samples, frame, video, playing, metric]);
 
   const number = String(car.id).padStart(2, "0");
   const label =

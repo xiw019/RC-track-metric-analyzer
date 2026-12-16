@@ -48,7 +48,7 @@ export function GridShortcut({
       <div role="status">
         <strong>
           {busy
-            ? "Finding track grid…"
+            ? "RCP Tile Detection · Calibrating track…"
             : ready
               ? edits?.changed
                 ? "Track grid adjusted"
@@ -114,7 +114,7 @@ export default function AutoTiles({
           onClick={() => retry()}
         >
           <ScanSearch size={17} />
-          Find tiles on F{frame}
+          RCP Tile Detection · F{frame}
           <ChevronRight size={15} />
         </button>
         {state.discarded && !partialLine && !cal.tile_points?.length && (
@@ -123,7 +123,7 @@ export default function AutoTiles({
             type="button"
             onClick={() => retry(true)}
           >
-            Try dotted seams only
+            Try dotted RCP tiles only
           </button>
         )}
         {partialLine && <small>Complete or clear the finish line first.</small>}
@@ -156,7 +156,7 @@ export default function AutoTiles({
         ) : (
           <>
             <strong>
-              <LoaderCircle className="spin" size={17} /> Finding track grid…
+              <LoaderCircle className="spin" size={17} /> RCP Tile Detection · Calibrating track…
             </strong>
             <p>Using frame {reference} and nearby views.</p>
             <small>

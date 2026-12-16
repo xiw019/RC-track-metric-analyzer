@@ -317,11 +317,11 @@ export default function TileFit({
           <Grid3X3 size={16} />
         )}
         {fromGrid
-          ? "Auto-detect seams"
+          ? "RCP Tile Detection"
           : cal.tile_points?.length
             ? "Edit tile fit"
             : searchFromCorners
-              ? "Find seams from corners"
+              ? "Find RCP tiles from corners"
               : "Refine with 50 cm tiles"}
         {cal.tile_points?.length ? (
           <small>{cal.tile_points.length} points</small>
@@ -505,7 +505,7 @@ export function TileEditor({
       setAutomatic(
         added
           ? added + " new candidates. Review the marks before applying."
-          : "No new seams found. Try four corners spanning at least 3 × 3 tiles, or add points by hand.",
+          : "No new RCP tile corners found. Try four corners spanning at least 3 × 3 tiles, or add points by hand.",
       );
     } catch (e) {
       setError((e as Error).message);
@@ -759,7 +759,7 @@ export function TileEditor({
               ) : (
                 <ScanSearch size={15} />
               )}
-              {scanning ? "Detecting…" : "Auto-detect seams"}
+              {scanning ? "Calibrating track…" : "RCP Tile Detection"}
             </button>
           </div>
           {automatic && (

@@ -39,7 +39,7 @@ const lessons = {
           leaves your video untouched.
         </p>
         <p>
-          In <b>Track</b>, check the automatic grid at both ends of the circuit.
+          In <b>Track</b>, let <b>RCP Tile Detection</b> calibrate the track. Check the grid at both ends of the circuit.
           Each square should cover one 50 cm tile. Choose <b>Looks right, choose cars</b>
           {" "}or use <b>Adjust the grid</b> to move a point onto a seam crossing.
         </p>
@@ -74,7 +74,7 @@ const lessons = {
         <p>
           With a map, choose <b>Place the line</b> while tracking runs.
           If you skipped the scale or tracking has finished, open <b>Track</b>
-          {" "}in <b>Replay</b> and choose <b>Move the finish line</b>.
+          {" "}in <b>Track Metric</b> and choose <b>Move the finish line</b>.
         </p>
         <p>
           Drag from A to B on a clear straight. Stop at the opposite edge
@@ -96,7 +96,7 @@ const lessons = {
           on the chart lines up with a red stretch on the map.
         </p>
         <p>
-          In <b>Replay</b>, pick a lap under <b>Laps</b> and a rival under
+          In <b>Track Metric</b>, pick a lap under <b>Laps</b>. The upper map highlights estimated braking from yellow to red. Coasting and turning can also slow the car. Read speed on the lower map. Click either line to inspect that frame. Choose a rival under
           <b> Compared with</b>. With a map, drag across <b>Compare</b> and choose
           <b> Show frame</b> to see the corner. A gap of <b>+0.158 s</b>
           {" "}means your lap is 0.158 seconds slower at that point.
@@ -198,7 +198,7 @@ export function QuickGuide({
                 onClick={() => go(name)}
               >
                 <span>{i + 1}</span>
-                {name}
+                {name === "Replay" ? "Track Metric" : name}
               </button>
             ))}
           </nav>
@@ -276,7 +276,7 @@ export function SessionGuide({
             title="Show illustrated instructions"
           >
             <BookOpen size={16} />
-            {steps.indexOf(hint.step) + 1} / {steps.length} · {hint.step}
+            {steps.indexOf(hint.step) + 1} / {steps.length} · {hint.step === "Replay" ? "Track Metric" : hint.step}
           </button>
           <p role="status">{hint.text}</p>
           {hint.action && (

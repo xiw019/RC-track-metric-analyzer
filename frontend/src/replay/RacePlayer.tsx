@@ -1,3 +1,4 @@
+import MetricDivider from "./MetricDivider";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed } from "./speedColors";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -43,6 +44,7 @@ import {
 
 export type Mode = "review" | "select" | "scale" | "finish";
 type Props = {
+  metric?: boolean;
   previewUrl?: string;
   video: Video;
   frame: number;
@@ -184,6 +186,7 @@ type Selection = {
 };
 type Stroke = ReactPointer<SVGSVGElement>;
 export default function RacePlayer({
+  metric = false,
   previewUrl,
   video: v,
   frame,
@@ -217,7 +220,7 @@ export default function RacePlayer({
     [fallback, setFallback] = useState(false),
     [loaded, setLoaded] = useState(-1),
     [failed, setFailed] = useState(-1);
-  const [layers, changeLayers] = useCameraOverlays();
+  const [layers, changeLayers] = useCameraOverlays(metric);
   const { unit: speedUnit } = useReplayDisplay();
   const [rate, setRate] = useState(0.5),
     [zoom, setZoom] = useState(false),
@@ -288,7 +291,7 @@ export default function RacePlayer({
         scale +
         ")"
       : "none";
-  const cameras = review && layers.cameras && result && result.cars.length > 1;
+  const cameras = review && layers.cameras && result && (metric || result.cars.length > 1);
   const timed = !!result?.cars.some((car) => car.laps.length > 0);
   const gate = result?.timing?.finish ??
     (!result?.bird || result.bird.fixed ? result?.calibration?.finish : undefined);
@@ -591,7 +594,7 @@ export default function RacePlayer({
           <h3>Camera</h3>
           <div className="rp-heading-data">
             <span style={{ color: carColor(focus.id) }} title={focus.name}>{focus.name}</span>
-            {!layers.speed && (
+            {!metric && !layers.speed && (
               <strong>
                 {displaySpeed(sample?.observed ? sample.speed : null, speedUnit)?.toFixed(1) ?? "—"}{" "}
                 <small>{speedUnit}</small>
@@ -626,6 +629,7 @@ export default function RacePlayer({
               layers={layers}
               change={changeLayers}
               calibrated={!!result?.calibration}
+              focusWindow={metric}
               multi={(result?.cars.length ?? 0) > 1}
               hasGate={gate?.length === 2}
               overhead={!!result?.bird}
@@ -646,8 +650,10 @@ export default function RacePlayer({
       )}
       {cameras && (
         <div className="car-cameras" role="group" aria-label="Car cameras">
+          {metric && <h3>Car focus <small>{result.cars.length}</small></h3>}
           {result.cars.map((car) => (
             <CarCamera
+              metric={metric}
               key={car.id}
               car={car}
               color={carColor(car.id)}
@@ -657,14 +663,15 @@ export default function RacePlayer({
               frame={frame}
               playing={playing}
               source={preview ? el : loaded === frame && failed !== frame ? still : null}
-              showSpeed={layers.speed && !!result.calibration}
-              showClock={layers.clock && timed}
+              showSpeed={(metric || layers.speed) && !!result.calibration}
+              showClock={(metric || layers.clock) && timed}
               showBest={layers.best}
               lap={car.id === focus?.id ? clip : undefined}
             />
           ))}
         </div>
       )}
+      {metric && cameras && <MetricDivider kind="focus" />}
       <div className="rp-screen">
         <div
           ref={viewport}

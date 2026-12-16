@@ -2,7 +2,7 @@
 
 [Studio home](../README.MD) · [First practice session](Practice.md) · [Measurement guide](Reference.md)
 
-Green carried more speed at the halfway point. Red still set the faster lap. Use the four tabs in **Replay** to work out where the gap changed and what to practice next.
+Green carried more speed at the halfway point. Red still set the faster lap. Use the four tabs in **Track Metric** (called **Replay** in Windows 0.4.3) to work out where the gap changed and what to practice next.
 
 These are screenshots of Windows 0.4.3 displaying a saved analysis of [M.A.R.A Auto’s 2023 Kyosho Mini Z Cup recording](https://www.youtube.com/watch?v=twyn-rsIvxg&t=26s). You can do the exercise from the charts alone. The laps took place at different times, so the gap compares elapsed times from each lap’s own start.
 

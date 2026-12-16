@@ -95,6 +95,7 @@ export function cameraCrop(
   samples: Sample[],
   frame: number,
   video: Pick<Video, "width" | "height">,
+  padding = 1.6,
 ) {
   const index = frame - (samples[0]?.frame ?? 0);
   const row = samples[index];
@@ -116,7 +117,7 @@ export function cameraCrop(
     Math.max(
       16,
       video.width * 0.02,
-      (1.6 * span) / weight,
+      (padding * span) / weight,
       row.bbox[2] * 1.2,
       row.bbox[3] * 1.5,
     ),

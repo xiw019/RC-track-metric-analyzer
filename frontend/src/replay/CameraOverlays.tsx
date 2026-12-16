@@ -27,8 +27,12 @@ type Layer = keyof LayersState;
 const preferenceKey = "rc-track-studio.camera-layers.v1";
 const keys = Object.keys(defaults) as Layer[];
 
-function readPreferences() {
-  const layers = { ...defaults };
+const metricDefaults = {
+  ...defaults, trails: true, frame: false, speed: false, acceleration: false,
+  meter: false, clock: false, best: false,
+};
+function readPreferences(metric: boolean) {
+  const layers = { ...(metric ? metricDefaults : defaults) };
   try {
     const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? "{}");
     for (const key of keys)
@@ -38,8 +42,8 @@ function readPreferences() {
   }
   return layers;
 }
-export function useCameraOverlays() {
-  const [layers, setLayers] = useState(readPreferences);
+export function useCameraOverlays(metric = false) {
+  const [layers, setLayers] = useState(() => readPreferences(metric));
   const change = useCallback((next: LayersState) => {
     setLayers(next);
     try {
@@ -56,6 +60,7 @@ type ChooserProps = {
   change: (next: LayersState) => void;
   calibrated: boolean;
   multi: boolean;
+  focusWindow?: boolean;
   hasGate: boolean;
   overhead: boolean;
   timed: boolean;
@@ -65,6 +70,7 @@ export const OverlayChooser = memo(function OverlayChooser({
   change,
   calibrated,
   multi,
+  focusWindow,
   hasGate,
   overhead,
   timed,
@@ -134,11 +140,11 @@ export const OverlayChooser = memo(function OverlayChooser({
         <div
           className="co-menu"
           role="dialog"
-          aria-label="Replay overlays"
+          aria-label="Camera overlays"
           id={id}
         >
           <div className="co-title">
-            Replay overlays
+            Camera overlays
             <button type="button" aria-label="Close overlays" onClick={close}>
               <X size={16} />
             </button>
@@ -160,7 +166,7 @@ export const OverlayChooser = memo(function OverlayChooser({
               <legend>Tracking</legend>
               {toggle("path", "Car trail", !(multi && layers.trails))}
               {toggle("boxes", "Tracking boxes")}
-              {multi && toggle("cameras", "Car cameras")}
+              {(multi || focusWindow) && toggle("cameras", "Car focus")}
               {multi && toggle("trails", "All car trails")}
               {hasGate && toggle("gate", "Finish line")}
               {toggle("frame", "Frame number")}
@@ -185,7 +191,7 @@ export const OverlayChooser = memo(function OverlayChooser({
           </div>
           <div className="co-actions">
             <button type="button" onClick={() => {
-              change({ ...defaults });
+              change({ ...(focusWindow ? metricDefaults : defaults) });
               changeDisplay(displaySettings());
             }}>
               <RotateCcw size={13} /> Reset defaults

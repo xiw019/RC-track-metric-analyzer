@@ -36,11 +36,11 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
     if (p.calibrated && !p.lineSaved)
       return {
         step: "Finish",
-        text: "Choose Place the line while Studio follows the cars, or add it later in Replay.",
+        text: "Choose Place the line while Studio follows the cars, or add it later in Track Metric.",
       };
     return {
       step: "Cars",
-      text: "Studio is following the cars. Replay will open when tracking finishes.",
+      text: "Studio is following the cars. Track Metric will open when tracking finishes.",
     };
   }
 
@@ -77,7 +77,7 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
       };
     return {
       step: "Replay",
-      text: "Choose a bar in Laps. With two comparable laps, drag across Compare to inspect the same turn.",
+      text: "Select a lap to compare braking and speed on the two maps. With two comparable laps, drag across Compare to inspect the same turn.",
     };
   }
 
@@ -85,14 +85,14 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
     if (p.grid === "searching")
       return {
         step: "Scale",
-        text: "Studio is looking for tile seams. Wait for the map or the four corner prompts.",
+        text: "RCP Tile Detection is calibrating the floor. Wait for the map or the four corner prompts.",
       };
     if (p.trackGuided && p.calibrated && !p.changed)
       return {
         step: "Scale",
         text: "Check one tile near the camera and another at the far end. If each fills one square, continue.",
         action: "track",
-        label: p.hasReplay ? "Back to Replay" : "Choose cars",
+        label: p.hasReplay ? "Back to Track Metric" : "Choose cars",
       };
     if (p.trackGuided && p.grid === "ready")
       return { step: "Scale", text: "Studio is building the overhead view. Check the grid when the map appears." };

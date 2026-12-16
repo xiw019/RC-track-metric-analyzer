@@ -261,7 +261,7 @@ export function FinishWhileTracking({
           {hasLine ? "Move it" : "Place the line"} <ChevronRight size={15} />
         </button>
       ) : (
-        <p className="muted">You can add it in Replay once the cars are followed.</p>
+        <p className="muted">You can add it in Track Metric once the cars are followed.</p>
       )}
       <p className="muted">
         You can skip this and add it later. Studio works out the laps without following the cars again.
