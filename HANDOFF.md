@@ -8,13 +8,11 @@
 
 **Race data.** Commit `81f18f2` completes the P0.3 read path on the development branch. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
 
-**Product planning · 16 December 2026.** Read [Sessions, Runs and Assets](docs/SessionPlan.md) first, then [Digital Track and camera registration](docs/DigitalTrack.md). These are design documents. The activity workspace, persistent track library and registration across recordings remain unimplemented.
+**Activity workspace · 16 December 2026.** This development branch implements optional Events, activity Sessions, ordered Runs, independent video links and a versioned Digital Track library. Read the [implementation and verification notes](docs/ActivityWorkspace.md) and [project checklist](docs/ProjectChecklist.md). Cross camera registration and combined analysis remain future work.
 
 ## Start here in a new workspace
 
-Follow the latest user request. The planning pass stops at documentation. When implementation is requested, start with **S1** in the [delivery sequence](docs/SessionPlan.md#delivery-sequence). The older P0 and P1 sections below document independent engineering work. Tracker adapters can wait.
-
-Run these commands at the repository root. They only inspect the checkout.
+Read [agent responsibilities](AGENTS.md) and the latest user request first. Check the actual branch, edits and recent work from other devices. Remote references may be stale. The activity baseline was `f349167` above `81f18f2` and `6c2d88b`. The last tested implementation was `b274eaa`. The older engineering roadmap below has its own priority numbers.
 
 ```powershell
 git status
@@ -24,20 +22,17 @@ git log HEAD..origin/main
 git show HEAD:VERSION
 ```
 
-The code reviewed for these plans was `81f18f2` on top of `6c2d88b`. Remote references may be stale. Check for work from other devices before choosing a base. Confirm the read model and both plans are present. Preserve local edits and keep the tracking lab separate. Read [Development](docs/Development.md) for setup, [frontend notes](frontend/README.md) for module ownership and [Releasing](RELEASING.md) before any release work.
+Read [Development](docs/Development.md) for setup, [frontend notes](frontend/README.md) for module ownership and [Releasing](RELEASING.md) before release work. Keep the tracking lab separate.
 
 ## Next task for an agent
 
-**Outcome.** Model one Thursday practice at A Track with three outings. The driver can start with an empty Session, without an Event, map or video. A Run can later reference several sources. Keep analysis and source ownership independent.
+**D1 · Map review.** Follow [Sessions, Runs and Assets](docs/SessionPlan.md) and the [Digital Track sequence](docs/DigitalTrack.md#delivery-sequence). Check scope with the latest user instructions.
 
-1. Trace [recording identity](src/web/services/recording_store.py), [result publication](src/web/services/tracking_jobs.py), [recorded analysis](src/analysis/recorded.py) and [saved snapshots](src/web/saved_sessions.py). Recording IDs currently derive from filenames. Results publish to one `tracks.json` per recording. Neither provides stable activity or Run identity.
-2. Characterize existing behavior with [domain tests](tests/test_race_domain.py) and [contract tests](tests/test_analysis_contract.py). For S1, add pure activity, Run and source link values beside [the measured model](src/domain/race.py). Keep the current `Session` import, payload and snapshot routes intact. Choose concrete names after inspecting callers.
-3. Test an empty Session, three independent Runs, two clips for one outing, one clip split at inclusive frame bounds, simultaneous cameras, timing without video and two cars sharing lap number 1. Verify stable IDs after rename or reorder. Reject inverted intervals. Preserve unknown source synchronization. A second camera must not create an extra Run or lap by itself.
-4. Stop S1 at the model boundary. Leave database choice, archive adoption, UI navigation, tracking, calibration and comparison math for separate reviews. Before S2, describe how two Runs can safely reference one recording without overwriting each other's results.
+1. Trace [revision publication](src/web/services/track_library.py), [the library UI](frontend/src/activity/TrackLibrary.tsx) and [activity reference validation](src/web/routes/activities.py). Preserve the difference between local camera calibration and a fixed map.
+2. Review an editable metric outline before publishing a new revision. Check an RCP example and a layout without a grid. Preserve earlier revisions and existing Session selections. Test invalid geometry and cancel without writing.
+3. Keep registration, timing changes and spatial comparisons separate. Verify manual registration against withheld measurements before evaluating automatic matching. The three regression videos alone cannot validate physical accuracy.
 
-**Delivery.** Use an independent branch and one focused commit per stage. Follow the verification checklist below. Record the tested commit, evidence, omissions, risks and rollback. Communicate in Chinese. Keep engineering files in English. Wait for explicit authorization before merging, pushing, publishing or updating a desktop installation.
-
-**Comparison point.** Local Windows checks at the read boundary passed 263 Python and 89 frontend tests plus the separate Chrome exercise. The private CPU run covered 9856 sample rows and 21 laps. See [the validation record](docs/RaceDomain.md#local-validation-on-windows). Capture a fresh baseline for each implementation stage. Those recordings alone do not validate camera registration.
+Use a separate branch and focused commits. Record baseline, tests, omissions, risks and rollback in the checklist. Follow the verification section below. Keep recordings and local data private. Wait for explicit authorization before merging, pushing, releasing or updating a desktop installation.
 
 ## Product direction and scope
 
@@ -79,7 +74,7 @@ The Windows installer was refreshed under the existing v0.4.6 tag by explicit re
 * [The workbench session](frontend/src/analysis/workbench/session.ts) converts results into display data. Observed samples supply measured telemetry. Incomplete distance traces fall back to the timeline. Distance comparison requires complete profiles, at least two laps, a usable projection and a valid reference path of 201 points.
 * [The domain Session](src/domain/race.py) describes measured race data. It borrows channels through the recording adapter. It has no activity editing or persistence lifecycle.
 
-The planned Session owns the activity and its Runs. Keep these lifetimes distinct. In particular, `/api/sessions` already serves version 1 ZIP snapshots. Preserve that contract when designing the workspace.
+* [ActivitySession](src/domain/activity.py) owns the ordered Runs for a visit. The workspace uses `/api/activities`. Keep `/api/sessions` dedicated to version 1 ZIP snapshots.
 
 ## Proposed roadmap
 
@@ -143,7 +138,7 @@ Define the mount data and callbacks first. Move pure transformations into typed 
 
 The [frontend workflow](.github/workflows/frontend.yml) runs Node tests and `python dev.py browser`. The latter builds the frontend, creates a [temporary recording](tests/browser_fixture.py) and opens the real API in Chrome. The [engine workflow](.github/workflows/engine.yml) runs Python tests on Windows.
 
-The [runner](frontend/tests/runDesk.mjs) calls [checkDesk](frontend/tests/desk.browser.mjs) at four viewport sizes. The fixture supplies known tracks so the browser can exercise lap calculations and display without a detector. Continue to test real tracking separately on private copies. Keep recordings and model weights out of Git and public CI artifacts.
+The [desk runner](frontend/tests/runDesk.mjs) calls [checkDesk](frontend/tests/desk.browser.mjs) at four viewport sizes. The [activity runner](frontend/tests/runActivities.mjs) verifies Session switching, independent source links, pinned revisions and quick import. The fixtures supply known tracks. Continue to test real tracking separately on private copies. Keep recordings and model weights out of Git and public CI artifacts.
 
 **Local validation.** Changing the displayed speed in a disposable copy of the production bundle failed the first telemetry assertion. Chrome and the API shut down after the failure. The original build passed. The frontend workflow passed on GitHub Actions at `60c0d2a`.
 

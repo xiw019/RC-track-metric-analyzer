@@ -4,20 +4,20 @@
 
 ## P0 · Event, Session and Run
 
-* [ ] **Domain · S1** Create a Session without an Event, map or media. Preserve identity through rename and Run reorder.
-* [ ] **Domain · S1** Cover split and shared clips, unknown synchronization, several cameras and local lap numbers.
-* [ ] **Application · S2** Persist optional Events, Sessions, Runs and source links. Reopen after restart. Isolate owners and reject stale writes.
-* [ ] **Application · S2** Verify interrupted transactions, explicit adoption, duplicate links, unavailable recordings and unchanged historical ZIP files.
-* [ ] **Application · S3** Track independent intervals in one recording. Protect the previous result on cancellation and avoid sharing mutable calibration or result files.
-* [ ] **Workspace · S3** Create, edit and reopen an activity. Link a recording to a Run, open the existing editor and return. Verify both languages and old quick import.
-* [ ] **Verification** Check the integrated tree with unit, API, production build, Chrome and private CPU regression evidence.
+* [x] **Domain · S1** Create a Session without an Event, map or media. Preserve identity through rename and Run reorder.
+* [x] **Domain · S1** Cover split and shared clips, unknown synchronization, several cameras and local lap numbers.
+* [x] **Application · S2** Persist optional Events, Sessions, Runs and source links. Reopen after restart. Isolate owners and reject stale writes.
+* [x] **Application · S2** Verify interrupted transactions, explicit adoption, duplicate links, unavailable recordings and unchanged historical ZIP files.
+* [x] **Application · S3** Track independent intervals in one recording. Protect the previous result on cancellation and avoid sharing mutable calibration or result files.
+* [x] **Workspace · S3** Create, edit and reopen an activity. Link a recording to a Run, open the existing editor and return. Verify both languages and old quick import.
+* [x] **Verification** Check the integrated tree with unit, API, production build, Chrome and private CPU regression evidence.
 
 ## P1 · Digital Track data foundation
 
-* [ ] **Track Library** Create a Track and Layout, publish a revision and keep earlier geometry readable.
-* [ ] **Track Library** Validate metric geometry for Mini Z and a circuit without a grid. Keep tile spacing optional.
-* [ ] **Application** Pin an owner scoped published revision to an activity. Reject an unknown revision.
-* [ ] **Workspace** Select a saved revision or start with a venue name. Exercise the library in the browser.
+* [x] **Track Library** Create a Track and Layout, publish a revision and keep earlier geometry readable.
+* [x] **Track Library** Validate metric geometry for Mini Z and a circuit without a grid. Keep tile spacing optional.
+* [x] **Application** Pin an owner scoped published revision to an activity. Reject an unknown revision.
+* [x] **Workspace** Select a saved revision or start with a venue name. Exercise the library in the browser.
 
 ## Later work
 
@@ -28,4 +28,10 @@
 
 ## Evidence
 
-The starting checkout is `f349167`. Record new runs here as each stage closes.
+Baseline `f349167`. See [Windows verification](ActivityWorkspace.md#windows-verification) for counts, comparison rules and exceptions. Follow [storage and recovery](ActivityWorkspace.md#storage-and-recovery) before rolling back.
+
+1. **Domain** · `9dc1d6e` introduced the [activity model tests](../tests/test_activity.py). Timing without video is a model case only.
+2. **Track Library** · `6b3eb88` added the [catalogue tests](../tests/test_track_library.py). Metric outlines can represent circuits without a grid. No accuracy claim follows from storing an outline.
+3. **Application** · `179ff44` introduced the [activity API tests](../tests/test_activity_api.py). `f796272` protects identity and snapshot access when metadata is damaged. `b274eaa` gives a linked view its own alignment cache when an existing result fits the interval.
+4. **Workspace** · `2ea7cd3` added the activity workflow. `f2b3547` exposes Run calibration in the library and keeps the active Session visible. See [frontend tests](../frontend/tests/activity.test.mjs).
+5. **Verification** · `ed8839d` added the [Chrome workflow](../frontend/tests/runActivities.mjs) to the browser command. Use `python dev.py check` and `python dev.py browser` on every integrated change. Keep private comparisons local.

@@ -1,6 +1,8 @@
 # Sessions, Runs and Assets
 
-**Product plan · 16 December 2026 · Proposed work**
+**Product plan · 16 December 2026**
+
+The [activity workspace](ActivityWorkspace.md) implements S1 through S3 and the catalogue portion of S4. Users explicitly link recordings and submit edits. Quick import remains independent. Automatic grouping, draft autosave, camera registration and combined analysis are still proposals.
 
 Read the [engineering handoff](../HANDOFF.md) for the current implementation and the next task. [Digital Track](DigitalTrack.md) defines how recordings from different cameras can share a map. The [race data guide](RaceDomain.md) describes what already works.
 
@@ -26,7 +28,7 @@ Thursday Practice                         Session
     Run 03    Suspension adjustment       Camera A in a new position
 ```
 
-Each Run can open its own tracking and analysis workspace. The Session overview compares the three outings. A change of camera position requires another registration. The track identity stays the same.
+Each linked source opens its own tracking and analysis workspace. A future Session overview could compare the three outings. A change of camera position requires another registration. The track identity stays the same.
 
 If the camera split Run 02 into two files, attach both to Run 02. If it recorded all three outings in one file, link three disjoint ranges to the same source. A second camera on Run 03 supplies another view of the same driving. Counting its laps twice would inflate the Session total.
 
@@ -74,13 +76,13 @@ A future Session dashboard, Garage, Event manager and new navigation need separa
 
 ## Compatibility and recovery
 
-Today [Session](../src/domain/race.py) is a measured read model. [RecordedAnalysis](../src/analysis/recorded.py) retains the original payload. The current recording ID, measured Session ID, saved ZIP ID and future activity ID have different lifetimes. Keep them separate even when some values happen to match. A working name such as `ActivitySession` avoids an immediate rename.
+[Session](../src/domain/race.py) is a measured read model. [RecordedAnalysis](../src/analysis/recorded.py) retains the original payload. Recording, measured Session, saved ZIP and [ActivitySession](../src/domain/activity.py) IDs have different lifetimes. Keep them separate even when some values happen to match.
 
 * Preserve [saved sessions](../src/web/saved_sessions.py) and the existing `/api/sessions` routes as version 1 snapshots. Preserve the original ZIP members, availability check, image URLs, response fields and exports. The new workspace needs a distinct contract.
 * Offer a read only preview of how existing recordings could appear as activities. Require an explicit adoption step before writing associations. Repeat adoption safely without creating duplicate links. Never infer a shared outing solely from a date, filename or snapshot title.
 * Keep legacy recordings and their artifacts in place. Existing `tracks.json` is recording scoped. Before enabling multiple Runs on one recording, prove that processing one interval cannot replace results for another. Pin immutable derived results or isolate outputs by Run and revision.
 * Autosave metadata independently of long jobs. Reject stale writes and discard late results whose input revision has changed. Cancellation, a crash or a full disk must leave the last complete revision readable. Keep source availability separate from access to stored analysis.
-* Decide between a small file catalogue and SQLite after testing owner isolation, concurrent edits, recovery, backup and query needs. Keep media out of the metadata store. No storage engine or migration format has been selected.
+* The implementation uses SQLite for activity and Track catalogues. Store media separately and preserve the original library. See [recovery guidance](ActivityWorkspace.md#storage-and-recovery).
 
 ## Delivery sequence
 
@@ -111,6 +113,6 @@ Start with compatible timing summaries. Add spatial overlays only for validated 
 * Should a quick import ask about grouping immediately or allow regrouping after import?
 * Should a Session allow two Layouts when the venue changes the course during a visit? Prefer separate Sessions initially.
 * Which source supplies official timing when a transponder and video disagree? Preserve both observations and their provenance.
-* Which storage option best supports recovery and shared sources? Which explicit action, if any, may remove unused media?
+* Which explicit action, if any, may remove unused media? How should a large library manage unused derived files?
 
 Defer automated driver identification, live feeds, transponder integration, native mobile clients and tracker selection changes to separate work.

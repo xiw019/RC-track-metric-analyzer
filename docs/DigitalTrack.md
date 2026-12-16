@@ -1,6 +1,8 @@
 # Digital Track and camera registration
 
-**Design proposal · 16 December 2026**
+**Design and delivery · 16 December 2026**
+
+The [activity workspace](ActivityWorkspace.md) includes the D1 catalogue, immutable revisions and outline previews. It lets a driver publish calibrated Track Limits and pin one revision to a Session. The API also accepts metric outlines without tiles. Editing geometry on a map, aligning cameras and comparing driving lines across Runs remain future work.
 
 This is the mapping portion of the [Session plan](SessionPlan.md). A driver should be able to visit A Track on Thursday, move the camera between outings and compare driving lines in the same corner. Each recording keeps its own calibration. A reusable map gives the corner a stable location.
 
