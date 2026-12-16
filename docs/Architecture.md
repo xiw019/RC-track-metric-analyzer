@@ -122,7 +122,7 @@ users/{owner}/
 
 ## Verification map
 
-Run `python dev.py check` and `python dev.py browser` separately. Use [development setup](Development.md) and [the private comparison procedure](RaceDomain.md#regression-procedure).
+Use [incremental checks](Development.md#choose-a-check) while editing. For release verification run `python dev.py release` and follow [the private comparison procedure](RaceDomain.md#regression-procedure).
 
 * [Activity values](../tests/test_activity.py) and [API cases](../tests/test_activity_api.py) cover identity, default names, split clips, cancellation, conflicting edits, failure recovery and owner boundaries.
 * [Track library tests](../tests/test_track_library.py) check metric geometry, revision history and ownership. [Analysis contracts](../tests/test_analysis_contract.py) protect original formats.

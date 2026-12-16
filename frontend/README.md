@@ -1,6 +1,6 @@
 # Studio frontend
 
-Start with `python dev.py` from the repository root for a live preview with its own recording library. Use `python dev.py web` to test and build the interface.
+Start with `python dev.py` from the repository root for a live preview with its own recording library. Use `python dev.py changed` for local edits. Frontend changes select Node tests, TypeScript and a production build. Use `python dev.py web` to request that scope explicitly. See [verification levels](../docs/Development.md#choose-a-check).
 
 Run `python dev.py browser` from the repository root to exercise the built workbench in Google Chrome. Install the [development dependencies](../docs/Development.md) first. The [browser runner](tests/runDesk.mjs) compares rendered telemetry with API data at 201 positions in both speed units. The [shared exercise](tests/desk.browser.mjs) also accepts a private runner with a screenshot callback. Keep private recordings and captures outside Git.
 

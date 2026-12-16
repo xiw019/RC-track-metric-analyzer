@@ -31,6 +31,14 @@
 
 * [x] **Workspace** Give new Runs a default name within each Session. The [API tests](../tests/test_activity_api.py) cover omitted names, collisions and reordering. The [Chrome exercise](../frontend/tests/runActivities.mjs) creates unnamed Runs in both languages and checks persistence. Baseline `a8126ab`. Reverting the change restores required input and keeps saved names.
 
+## Developer workflow
+
+* [x] **Coordinator** Add [tiered local checks](Development.md#choose-a-check) and change selection from `d4a1a60`. Preserve full release verification.
+
+`d631591` adds the planner and runner. `241a26f` preserves empty environment values for Git on Windows. The [selection tests](../tests/test_qa_plan.py) include temporary repositories, conflicts and failed builds. The [timing reference](Development.md#local-timing-reference) records the baseline and six scenarios. On Windows, `python dev.py release` passed 302 Python tests and 96 frontend tests, built the frontend once and passed both Chrome exercises in 131.2 seconds. This tooling change did not run private footage, platform builds or remote CI.
+
+To roll back, revert the environment fix and planner in that order and restore the previous documentation. Run the former check and browser commands separately.
+
 ## Later work
 
 * [ ] **Mapping** Review geometry in a map editor and support photo inputs.
@@ -46,4 +54,4 @@ Baseline `f349167`. See [Windows verification](ActivityWorkspace.md#windows-veri
 2. **Track Library** · `6b3eb88` added the [catalogue tests](../tests/test_track_library.py). Metric outlines can represent circuits without a grid. No accuracy claim follows from storing an outline.
 3. **Application** · `179ff44` introduced the [activity API tests](../tests/test_activity_api.py). `f796272` protects identity and snapshot access when metadata is damaged. `b274eaa` gives a linked view its own alignment cache when an existing result fits the interval.
 4. **Workspace** · `2ea7cd3` added the activity workflow. `f2b3547` exposes Run calibration in the library and keeps the active Session visible. See [frontend tests](../frontend/tests/activity.test.mjs).
-5. **Verification** · `ed8839d` added the [Chrome workflow](../frontend/tests/runActivities.mjs) to the browser command. Use `python dev.py check` and `python dev.py browser` on every integrated change. Keep private comparisons local.
+5. **Verification** · `ed8839d` added the [Chrome workflow](../frontend/tests/runActivities.mjs) to the browser command. Follow the [verification levels](Development.md#choose-a-check) for local edits, integration and releases. Keep private comparisons local.

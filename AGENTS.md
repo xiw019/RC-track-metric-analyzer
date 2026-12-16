@@ -15,6 +15,6 @@ Read [HANDOFF](HANDOFF.md) and [the project checklist](docs/ProjectChecklist.md)
 
 1. Claim one checklist item with a named owner and record the baseline commit. Agree on shared contracts before editing overlapping files.
 2. Implement a coherent change on an independent branch. Preserve local edits and keep each stage in a separate commit.
-3. Test the affected behavior, then run the [verification checklist](HANDOFF.md#verification-checklist). Use isolated copies of real inputs. Keep all recordings, weights, installers, local data and private captures out of Git.
+3. Use `python dev.py changed` for ordinary edits. Inspect `python dev.py changed --base origin/main --plan` for branch scope after committing. Use the [verification checklist](HANDOFF.md#verification-checklist) before integration and release. Report the commands actually run and any gaps. Keep recordings, weights, installers, local data and private captures out of Git.
 4. Link the evidence and record remaining risks before marking an item done. Record the recovery path. Return control to the coordinator for integration.
 5. Communicate with the user in Chinese. Write code, comments and project documents in English. Merge into main, push, release or update a desktop installation only when the user authorizes that action.
