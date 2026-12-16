@@ -1,6 +1,6 @@
 # Activity workspace
 
-This guide covers the development branch through `b274eaa`. See the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work. The installed Windows build is unchanged.
+This guide covers the 0.4.8 source workspace. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work. The installed Windows build is unchanged.
 
 ## A Thursday at A Track
 
@@ -46,7 +46,9 @@ To roll back this workspace, run the baseline `f349167` against a copy of the or
 
 ## Windows verification
 
-The baseline at `f349167` passed 263 Python and 89 frontend tests. The domain stage passed 271 and 89, the track stage 277 and 89, the activity API stage 283 and 89, and the integrated workspace stage 283 and 93. The integration at `f796272` passed 284 and 94. After the cache change at `b274eaa`, all eight activity API tests passed. The final `python dev.py check` passed 285 Python and 94 frontend tests and built the production frontend.
+**0.4.8 source check at `37dce90`.** Both version tests passed. The full `python dev.py check` passed 286 Python and 94 frontend tests and built the production frontend. Both Chrome exercises passed, including creating unnamed Runs in English and Simplified Chinese. Three real CPU recordings linked without supplied Run names reproduced the 9856 rows and 21 laps described below. The source check did not build a desktop installer.
+
+**Earlier checkpoints.** The baseline at `f349167` passed 263 Python and 89 frontend tests. The domain stage passed 271 and 89, the track stage 277 and 89, the activity API stage 283 and 89, and the integrated workspace stage 283 and 93. The integration at `f796272` passed 284 and 94. After the cache change at `b274eaa`, 285 Python and 94 frontend tests passed. The remaining measurements describe these earlier comparisons.
 
 * Run `python dev.py api` for [activity invariants](../tests/test_activity.py), [owner isolation and split clips](../tests/test_activity_api.py), [track revisions](../tests/test_track_library.py) and the existing analysis contracts. Checks include concurrent edits, transaction failure, missing media, stale bindings, damaged metadata, cancellation and restart. All 33 original OpenAPI paths and their existing definitions matched the baseline. Eleven paths were added.
 * Run `python dev.py browser` for [the analysis desk](../frontend/tests/runDesk.mjs) and [the activity workflow](../frontend/tests/runActivities.mjs). Both passed in Chrome. Coverage includes four report sizes, 2412 telemetry values, language changes, two Sessions, separate Run views, ordering, quick import and a Session pinned to v1 after v2 was published.

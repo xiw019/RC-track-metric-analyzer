@@ -1,6 +1,8 @@
 # RC Track Studio engineering handoff
 
-**Windows v0.4.7** / Integration commit `60c0d2a` / Previous Windows release `ef219b3`
+**Source 0.4.8** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
+
+**Published builds** · Windows v0.4.7 and macOS 0.4.7 build 2. Commit `37dce90` sets the shared product version and Windows assembly versions to 0.4.8. It does not publish a desktop build. Follow [Releasing](RELEASING.md) for platform releases.
 
 **Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
@@ -12,7 +14,7 @@
 
 ## Start here in a new workspace
 
-Read [agent responsibilities](AGENTS.md) and the latest user request first. Check the actual branch, edits and recent work from other devices. Remote references may be stale. The activity baseline was `f349167` above `81f18f2` and `6c2d88b`. The last tested implementation was `b274eaa`. The older engineering roadmap below has its own priority numbers.
+Read [agent responsibilities](AGENTS.md) and the latest user request first. Check the actual branch, edits and recent work from other devices. Remote references may be stale. The activity baseline was `f349167` above `81f18f2` and `6c2d88b`. Commit `3ef6fb2` made new Run names optional. Check [the 0.4.8 validation record](docs/ActivityWorkspace.md#windows-verification) before changing these contracts. The older engineering roadmap below has its own priority numbers.
 
 ```powershell
 git status

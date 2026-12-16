@@ -1,6 +1,6 @@
 # Race data and recorded analysis
 
-**Terminology.** This guide describes the implemented analysis model. The [Session plan](SessionPlan.md) introduces a separate activity that owns Runs. The [Digital Track design](DigitalTrack.md) describes reusable map revisions beyond the current recording geometry.
+**Terminology.** This guide describes the measured Session. The [activity workspace](ActivityWorkspace.md) stores the visit and its Runs. See the [architecture guide](Architecture.md#identity-and-ownership) for the distinction between a measured Track, a published layout revision and the camera calibration.
 
 [ResultService](../src/web/services/result_service.py) finishes measurement and projection before handing its result to [RecordedAnalysis](../src/analysis/recorded.py). Use `analysis.session` for lap and telemetry logic. Accessing it builds a [Session](../src/domain/race.py) once for that result. There is no cache across requests.
 

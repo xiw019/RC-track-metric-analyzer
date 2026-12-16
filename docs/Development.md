@@ -1,6 +1,6 @@
 # Build and test Studio
 
-Read the [engineering handoff](../HANDOFF.md) for the shipped baseline, proposed architecture work and checks for each change.
+Read the [system architecture](Architecture.md) for runtime and data ownership. The [engineering handoff](../HANDOFF.md) covers the shipped baseline, open work and checks for each change.
 
 See the [module guide and regression checks](Refactoring.md) for the editor, analysis renderer, API and tracking worker.
 

@@ -7,6 +7,7 @@ Run `python dev.py browser` from the repository root to exercise the built workb
 The desktop application and local server load `src/main.tsx`, which mounts `src/Studio.tsx`. The standalone review uses `src/Offline.tsx`. Both entries share the data types and theme at the root of `src`.
 
 * Studio.tsx owns recording requests, app settings and the library. Keep the current session mounted until the next recording loads successfully.
+* [ActivityWorkspace](src/activity/ActivityWorkspace.tsx) loads activities, Events and the track library. The [forms](src/activity/ActivityForms.tsx) submit edits. The server assigns blank Run names. Pass the source link ID into the editor so multiple Runs can share media with independent results. See [identity and ownership](../docs/Architecture.md#identity-and-ownership) and [the Chrome exercise](tests/runActivities.mjs).
 * Workspace.tsx coordinates the editor. The navigation reducer in `flow` separates the visible surface from the current editing step. Only the editor may start automatic calibration or car searches.
 * The hooks in `analysis` own range selection, vehicle selection, naming and detection. The outcome helpers choose the initial review frame and format completion diagnostics.
 * analysis/workbench/session.ts converts live and saved recordings into one timeline. Distance comparison requires complete traces. Missing data never changes the destination.

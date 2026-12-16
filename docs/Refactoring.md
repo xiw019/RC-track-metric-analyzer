@@ -13,9 +13,9 @@ The editor prepares data. Opening a recording for analysis should never start a 
 
 ## Server boundaries
 
-Each call to `create_api` builds one recording store, one result service and one tracking queue. Authentication, desktop access checks, static assets and shutdown belong to the application. The five modules in `src/web/routes` register recording, calibration, tracking, result and export handlers.
+Each call to `create_api` builds one recording store, one result service and one tracking queue. Authentication, desktop access checks, static assets and shutdown belong to the application. The seven route modules register recordings, calibration, tracking, results, exports, activities and the track library. Saved ZIP snapshots retain their separate registrar. See the [0.4.8 architecture](Architecture.md) for dependencies and write boundaries.
 
-Keep the shared recording lock around writes and the projection lock around overhead rendering. Tracking and frame detection use the same worker. A cancelled job must leave the previous published track intact. The samples module serializes observations and restores the saved prefix when a driver resumes tracking. Both live results and saved sessions use the same result service.
+Keep the shared recording lock around recording writes and the projection lock around overhead rendering. Tracking and frame detection use the same worker. A cancelled job must leave the previous published track intact. The samples module serializes observations and restores the saved prefix when a driver resumes tracking. Live results and snapshot creation use the same result service. Reopening a snapshot reads stored data.
 
 The tracking and calibration engines under `src/core` retain their original calculations. In particular, `TrafficTracker._reacquire` matches chains of observations against multiple cars. Any future optimization needs crowded examples with occlusions and known identities. The grid detector ranks proposals and limits the number of attempts. Profile proposal generation and lattice fitting separately before considering changes to that order.
 

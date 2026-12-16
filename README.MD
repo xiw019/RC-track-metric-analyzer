@@ -27,6 +27,8 @@ The walkthrough follows **Studio 0.4.7** on [Windows](#install-on-windows) and [
 
 **What changed in 0.4.7?** Studio remembers recent tracking outcomes when a new run starts. Cancelling an older job leaves the new one alone. After an interrupted save, Studio checks for unfinished work and restores the previous backup when safe. [Windows release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.7)
 
+**Building 0.4.8 from source?** Open **Sessions and runs** to organize a practice or race before importing video. Create a Run for each outing, link clips and pin a track layout. [Try the Thursday practice example](docs/ActivityWorkspace.md#a-thursday-at-a-track) or [explore the architecture](docs/Architecture.md). The installer links above still provide 0.4.7.
+
 ## Review a session
 
 ![Report ranks Red first at 10.123 s. Green has the faster ideal lap at 10.010 s.](docs/showcase/SessionReport.png)
