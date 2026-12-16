@@ -1,5 +1,6 @@
-import type { Lap, Point, Sample } from "../types";
+import type { Lap, Point, ResultCar, Sample } from "../types";
 import { frameRange } from "./paths.ts";
+import { lapAt } from "./records.ts";
 
 export const brakeMin = 1.5;
 export const brakeMax = 8;
@@ -31,9 +32,28 @@ export type TracePoint = {
   braking: boolean;
 };
 
-export function metricTrace(samples: Sample[], fps: number, lap?: Lap) {
-  const rows = lap
-    ? frameRange(samples, lap.start_frame, lap.end_frame)
+type Bounds = Pick<Lap, "start_frame" | "end_frame">;
+
+// Keep untimed portions of the recording separate from completed laps.
+export function playbackSection(car: ResultCar, frame: number, selected?: Lap) {
+  const pinned =
+    selected && frame >= selected.start_frame && frame <= selected.end_frame
+      ? selected
+      : undefined;
+  const lap = lapAt(car, frame, pinned);
+  if (lap || !car.laps.length) return { lap, bounds: lap };
+  let start_frame = car.samples[0]?.frame ?? frame;
+  let end_frame = car.samples.at(-1)?.frame ?? frame;
+  for (const l of car.laps) {
+    if (l.end_frame < frame) start_frame = Math.max(start_frame, l.end_frame);
+    if (l.start_frame > frame) end_frame = Math.min(end_frame, l.start_frame);
+  }
+  return { lap, bounds: { start_frame, end_frame } };
+}
+
+export function metricTrace(samples: Sample[], fps: number, bounds?: Bounds) {
+  const rows = bounds
+    ? frameRange(samples, bounds.start_frame, bounds.end_frame)
     : samples;
   const points: TracePoint[] = [];
   // Average positions only within an uninterrupted observation run.

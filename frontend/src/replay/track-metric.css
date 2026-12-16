@@ -190,6 +190,9 @@
   color: var(--accent);
   background: var(--accent-tint);
 }
+.tm-map h3 .tm-circuit[aria-pressed="true"] {
+  color: var(--accent);
+}
 .tm-surface {
   flex: 1;
   min-height: 0;

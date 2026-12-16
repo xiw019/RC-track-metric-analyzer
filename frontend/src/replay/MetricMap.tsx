@@ -34,9 +34,13 @@ import {
 import { useReplayDisplay } from "./ReplayDisplay";
 import { carColor, frameRange } from "./paths";
 import { traceSeconds, seconds } from "./chrono";
+import type { Circuit } from "./circuit";
+import { drawCircuit } from "./circuitLayer";
 
 type Props = {
   brake: boolean;
+  circuit?: Circuit;
+  onPhoto?: (image: HTMLImageElement) => void;
   estimates: Map<number, Estimate[]>;
   segments: Estimate[];
   view: BirdProjection;
@@ -46,7 +50,7 @@ type Props = {
   frame: number;
   fps: number;
   lap?: Lap;
-  selected: boolean;
+  best?: boolean;
   max: number | null;
   seek: (frame: number) => void;
   onCar: (id: number) => void;
@@ -59,6 +63,8 @@ const fit = { scale: 1, x: 0, y: 0 };
 
 export default function MetricMap({
   brake,
+  circuit,
+  onPhoto,
   estimates,
   segments,
   view,
@@ -68,7 +74,7 @@ export default function MetricMap({
   frame,
   fps,
   lap,
-  selected,
+  best,
   max,
   seek,
   onCar,
@@ -89,6 +95,8 @@ export default function MetricMap({
   const [zoom, setZoom] = useState(fit),
     [full, setFull] = useState(false);
   const [failed, setFailed] = useState("");
+  const [hiddenMap, setHiddenMap] = useState("");
+  const backdrop = !brake && hiddenMap !== view.image ? circuit : undefined;
   function move(scale: number, x: number, y: number) {
     const parent = surface.current!,
       el = canvas.current!;
@@ -143,6 +151,7 @@ export default function MetricMap({
     el.height = Math.round(view.height * scale);
     const ctx = el.getContext("2d")!;
     ctx.scale(scale, scale);
+    if (backdrop) drawCircuit(ctx, backdrop);
     ctx.lineCap = "round";
     const weight = view.width / 106;
     function stroke(a: Point, b: Point, color: string, width: number) {
@@ -165,7 +174,7 @@ export default function MetricMap({
           stroke(
             a.xy,
             b.xy,
-            pass ? color : "#263344",
+            pass ? color : backdrop ? "#101925" : "#263344",
             weight * (pass ? 1 : 2.5),
           );
         } else if (!pass) stroke(a.xy, b.xy, "#101520", weight * 1.85);
@@ -185,7 +194,7 @@ export default function MetricMap({
       ctx.setLineDash([weight * 0.75, weight * 0.65]);
       stroke(view.finish[0], view.finish[1], "white", weight * 0.44);
     }
-  }, [points, segments, view, brake, max, trend]);
+  }, [points, segments, view, brake, max, trend, backdrop]);
 
   function locate(e: React.PointerEvent) {
     const r = canvas.current!.getBoundingClientRect(),
@@ -213,10 +222,33 @@ export default function MetricMap({
   return (
     <section className={"tm-map" + (full ? " tm-full" : "")} aria-label={title}>
       <h3>
-        {brake ? <Layers size={15} /> : <Route size={15} />}
+        {brake ? (
+          <Layers size={15} />
+        ) : circuit ? (
+          <button
+            type="button"
+            className="tm-circuit"
+            aria-label="Virtual track"
+            aria-pressed={!!backdrop}
+            title={
+              backdrop
+                ? "Hide virtual track. Amber dashes mark inferred rails."
+                : "Show virtual track"
+            }
+            onClick={() => setHiddenMap(backdrop ? view.image : "")}
+          >
+            <Layers size={15} />
+          </button>
+        ) : (
+          <Route size={15} />
+        )}
         {title}
         <small>
-          {lap ? (selected ? "Lap " : "Best · L") + lap.lap_number : "Session"}
+          {lap
+            ? (best ? "Best · L" : "Lap ") + lap.lap_number
+            : brake && car.laps.length
+              ? "Partial lap"
+              : "Session"}
         </small>
         {brake ? (
           <span
@@ -317,7 +349,9 @@ export default function MetricMap({
         >
           {brake && failed !== view.image && (
             <img
+              key={view.image}
               src={view.image}
+              onLoad={(event) => onPhoto?.(event.currentTarget)}
               alt=""
               draggable={false}
               onError={() => setFailed(view.image)}

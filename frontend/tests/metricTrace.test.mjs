@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   metricTrace,
+  playbackSection,
   brakeColor,
   nearestPoint,
 } from "../src/replay/metricTrace.ts";
@@ -18,7 +19,52 @@ const sample = (frame, changes = {}) => ({
 const run = (count, first = 0) =>
   Array.from({ length: count }, (_, i) => sample(first + i));
 
-test("Both map layers use the requested lap and original recording frame numbers", () => {
+test("Braking follows playback across crossings and seeks in either direction", () => {
+  const first = {
+    lap_number: 1,
+    start_frame: 105,
+    end_frame: 116,
+    lap_time: 1.1,
+  };
+  const second = {
+    lap_number: 2,
+    start_frame: 116,
+    end_frame: 132,
+    lap_time: 1.6,
+  };
+  const car = { samples: run(40, 100), laps: [first, second] };
+  const current = (frame, selected) => playbackSection(car, frame, selected);
+  assert.equal(current(116).lap, second);
+  assert.equal(current(115).lap, first);
+  assert.equal(current(116, first).lap, first);
+  assert.equal(current(117, first).lap, second);
+  assert.equal(current(132).lap, second);
+  const points = metricTrace(car.samples, 10, current(125).bounds);
+  assert.equal(points[0].sample.frame, 116);
+  assert.equal(points.at(-1).sample.frame, 132);
+});
+
+test("Partial laps never show the fastest lap or the full recording", () => {
+  const car = {
+    samples: run(50, 200),
+    laps: [
+      { start_frame: 210, end_frame: 220 },
+      { start_frame: 230, end_frame: 240 },
+    ],
+  };
+  for (const [frame, start_frame, end_frame] of [
+    [204, 200, 210],
+    [225, 220, 230],
+    [241, 240, 249],
+  ]) {
+    const section = playbackSection(car, frame);
+    assert.equal(section.lap, undefined);
+    assert.deepEqual(section.bounds, { start_frame, end_frame });
+  }
+  assert.equal(playbackSection({ ...car, laps: [] }, 225).bounds, undefined);
+});
+
+test("The requested lap keeps original recording frame numbers", () => {
   const rows = run(20, 730);
   const points = metricTrace(rows, 60, { start_frame: 734, end_frame: 745 });
   assert.equal(points.length, 12);

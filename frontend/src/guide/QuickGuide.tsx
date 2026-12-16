@@ -96,7 +96,11 @@ const lessons = {
           on the chart lines up with a red stretch on the map.
         </p>
         <p>
-          In <b>Track Metric</b>, pick a lap under <b>Laps</b>. The upper map highlights estimated braking from yellow to red. Coasting and turning can also slow the car. Read speed on the lower map. Dashed lines show estimated positions during brief gaps. Click either line to inspect that frame. Choose a rival under
+          The upper map follows the current lap and highlights estimated braking
+          from yellow to red. Coasting and turning can also slow the car.
+          The lower map shows speed on your fastest lap. Pick a lap under
+          <b> Laps</b> to replay it on both maps. Dashed lines show estimated
+          positions during brief gaps. Click either line to inspect that frame. Choose a rival under
           <b> Compared with</b>. With a map, drag across <b>Compare</b> and choose
           <b> Show frame</b> to see the corner. A gap of <b>+0.158 s</b>
           {" "}means your lap is 0.158 seconds slower at that point.

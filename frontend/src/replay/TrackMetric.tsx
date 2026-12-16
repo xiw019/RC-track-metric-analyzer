@@ -17,11 +17,12 @@ import type { Lap, Result, ResultCar, BirdProjection } from "../types";
 import { carColor, frameRange } from "./paths";
 import { accelerationText, displaySpeed, speedCeiling } from "./speedColors";
 import { useReplayDisplay } from "./ReplayDisplay";
-import { fastest, lapAt, lapTable } from "./records";
+import { fastest, lapTable } from "./records";
 import { seconds, sectorStart, signed } from "./chrono";
-import { estimateGaps } from "./estimatedPath";
-import { metricTrace } from "./metricTrace";
+import { estimateGaps, type Estimate } from "./estimatedPath";
+import { metricTrace, playbackSection } from "./metricTrace";
 import MetricMap from "./MetricMap";
+import { generateCircuit } from "./circuitLayer";
 import MetricDivider from "./MetricDivider";
 import "./track-metric.css";
 
@@ -263,7 +264,9 @@ const Summary = memo(function Summary({
           <ChartNoAxesCombined size={15} />
           Consistency
           <span>
-            {score == null ? "Needs 3 clean laps" : score.toFixed(1) + "% score"}
+            {score == null
+              ? "Needs 3 clean laps"
+              : score.toFixed(1) + "% score"}
           </span>
         </h3>
         <div className="tm-analysis">
@@ -347,6 +350,28 @@ const Summary = memo(function Summary({
   );
 });
 
+function useMapTrace(
+  car: ResultCar,
+  fps: number,
+  gaps: Estimate[] | undefined,
+  bounds?: Pick<Lap, "start_frame" | "end_frame">,
+) {
+  const { start_frame, end_frame } = bounds ?? {};
+  return useMemo(() => {
+    const range =
+      start_frame !== undefined && end_frame !== undefined
+        ? { start_frame, end_frame }
+        : undefined;
+    const points = metricTrace(car.samples, fps, range);
+    const segments = range
+      ? gaps?.filter(
+          (g) => g.start >= range.start_frame && g.end <= range.end_frame,
+        )
+      : gaps;
+    return { points, segments: segments ?? [] };
+  }, [car.samples, fps, gaps, start_frame, end_frame]);
+}
+
 export default function TrackMetric(props: Props) {
   const {
     children,
@@ -362,9 +387,11 @@ export default function TrackMetric(props: Props) {
   } = props;
   const desk = useRef<HTMLDivElement>(null),
     [reset, setReset] = useState(0);
-  const points = useMemo(
-    () => metricTrace(car.samples, fps, lap),
-    [car.samples, lap, fps],
+  const [photo, setPhoto] = useState<HTMLImageElement>();
+  const outer = result.calibration?.drive_mask?.outer;
+  const circuit = useMemo(
+    () => generateCircuit(view, outer, photo),
+    [view, outer, photo],
   );
   const max = useMemo(() => speedCeiling(result.cars), [result.cars]);
   const estimates = useMemo(
@@ -377,23 +404,17 @@ export default function TrackMetric(props: Props) {
       ),
     [result.cars, fps, view.ppm],
   );
-  const segments = useMemo(() => {
-    const gaps = estimates.get(car.id) ?? [];
-    return lap
-      ? gaps.filter((g) => g.start >= lap.start_frame && g.end <= lap.end_frame)
-      : gaps;
-  }, [estimates, car.id, lap]);
+  const current = playbackSection(car, frame, selected);
+  const gaps = estimates.get(car.id);
+  const braking = useMapTrace(car, fps, gaps, current.bounds);
+  const speed = useMapTrace(car, fps, gaps, lap);
   const map = {
     estimates,
-    segments,
     view,
-    points,
     cars: result.cars,
     car,
     frame,
     fps,
-    lap,
-    selected: !!selected,
     max,
     seek,
     onCar,
@@ -415,7 +436,7 @@ export default function TrackMetric(props: Props) {
         <Summary
           result={result}
           car={car}
-          active={lapAt(car, frame, selected)}
+          active={current.lap}
           onLap={props.onLap}
           onCar={onCar}
           onInspect={props.onInspect}
@@ -426,9 +447,22 @@ export default function TrackMetric(props: Props) {
         />
         <MetricDivider kind="maps" />
         <div className="tm-maps">
-          <MetricMap {...map} brake />
+          <MetricMap
+            {...map}
+            {...braking}
+            brake
+            lap={current.lap}
+            onPhoto={setPhoto}
+          />
           <MetricDivider kind="split" />
-          <MetricMap {...map} brake={false} />
+          <MetricMap
+            {...map}
+            {...speed}
+            brake={false}
+            lap={lap}
+            best={!selected}
+            circuit={circuit}
+          />
         </div>
       </div>
     </div>
