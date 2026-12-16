@@ -6,13 +6,15 @@
 
 **Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
-**Browser coverage.** Commit `60c0d2a` adds the P1.3 Chrome exercise. Run `python dev.py browser` separately from the full unit suite.
+**Local verification.** Start with `python dev.py changed` for current edits. After committing, include the branch with `python dev.py changed --base origin/main`. The [four levels](docs/Development.md#choose-a-check) keep routine work focused. Preserve all [release checks](RELEASING.md#release-verification).
 
 **Race data.** Commit `81f18f2` completes the P0.3 read path on the development branch. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
 
 **Run analysis · 0.4.9.** Baseline `389fc05`. Drop a video on Sessions to create a dated Session and Run 1. Link video adds a source to a chosen Run. All Studio analysis, report navigation and exports require a source link. Keep the compatibility API disabled in Studio. Released 0.4.8 builds retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation) and [verification](docs/ActivityWorkspace.md#run-import-verification).
 
 **Activity workspace · 16 December 2026.** This development branch implements optional Events, activity Sessions, ordered Runs, independent video links and a versioned Digital Track library. Read the [implementation and verification notes](docs/ActivityWorkspace.md) and [project checklist](docs/ProjectChecklist.md). Cross camera registration and combined analysis remain future work.
+
+**Run imports in development.** Preserve the three [drop targets](docs/ActivityWorkspace.md#start-with-a-video). For an open Session, use `POST /api/activities/{key}/runs/import` with the observed version and uploaded asset ID. Keep the Run and first source in one transaction. Verify a stale edit, concurrent requests and a failed write with [API tests](tests/test_activity_api.py). Exercise both entry points in [Chrome](frontend/tests/runActivities.mjs).
 
 ## Start here in a new workspace
 
@@ -162,23 +164,14 @@ Once the domain can represent a timing only session, try a synthetic crossing lo
 
 Start with Python 3.11 and Node.js 22.18 or later. Use the isolated preview described in [Development](docs/Development.md). Keep test files under ignored local storage and work with copies of recordings.
 
-1. Capture the baseline on the same machine and with the same input. Record the commit, device, frame range, car selections and options. Save the raw result, export digests and screenshots locally.
-2. Run the focused commands below as needed. Finish with `python dev.py check` before handing off an implementation. The focused API command covers [Studio API tests](tests/test_studio_api.py). The full Python suite also includes [service tests](tests/test_web_services.py).
+1. While editing, use `python dev.py quick` for a smoke check or `python dev.py changed` for the affected modules. Inspect `--plan` when the scope is unclear. The default comparison excludes committed work. Use `--base origin/main` for a feature branch after fetching. Report which checks ran. A clean tree selects smoke tests.
+2. Before integration run `python dev.py check`. Include `python dev.py browser` for interaction changes. For releases use `python dev.py release` once to cover both commands with a single frontend build, then complete the [release checklist](RELEASING.md#release-verification). The tool does not publish or install anything.
 
-```powershell
-python dev.py api
-python dev.py tracking
-python dev.py grid
-python dev.py metrics
-python dev.py web
-python dev.py windows
-python dev.py check
-python dev.py browser
-```
+Apply the detailed comparisons below to affected workflows and every release. Capture a baseline on the same machine with the same inputs. Record the commit, device, frame range, car selections and options. Keep the raw result, export digests and screenshots local.
 
-3. Compare full results and the OpenAPI document against the baseline. Hash CSV and JSON responses for the same saved recordings. On fresh imports, allow only the generated fields `video.id`, `bird.planeKey` and `bird.image` to differ when present. Investigate any other change before accepting it.
-4. Run the browser exercise separately. Cover Report, Track Metric, Lap Analysis, Telemetry and Sessions at 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Check Escape, playback, units, language persistence and reopening an archive. Keep the zero write assertion for [completed setup](tests/browser_fixture.py). Check older recordings separately on copies. A stored outline already satisfies the automatic limits check. Reopening it should issue no calibration write even when the original file omits the check flag.
-5. For a change to native packaging, extract a private build, test a cold launch and reopen the library. Record which of CPU, CUDA, macOS and the native Windows host actually ran. Keep release publication and desktop installation separate from ordinary code validation.
+1. Compare full results and the OpenAPI document against the baseline. Hash CSV and JSON responses for the same saved recordings. On fresh imports, allow only the generated fields `video.id`, `bird.planeKey` and `bird.image` to differ when present. Investigate any other change before accepting it.
+2. In Chrome, cover Report, Track Metric, Lap Analysis, Telemetry and Sessions at 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Check Escape, playback, units, language persistence and reopening a measured Run. Keep the zero write assertion for [completed setup](tests/browser_fixture.py). Check older recordings separately on copies. A stored outline already satisfies the automatic limits check. Reopening it should issue no calibration write even when the original file omits the check flag.
+3. For releases and changes to native packaging, extract a private build, test a cold launch and reopen the library. Record which of CPU, CUDA, macOS and the native Windows host actually ran. Keep release publication and desktop installation separate from ordinary code validation.
 
 ### Historical comparison points
 

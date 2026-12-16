@@ -1,0 +1,144 @@
+"""Choose local checks without loading Studio, NumPy or OpenCV."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+import os
+from pathlib import Path
+import subprocess
+
+
+def changed_files(root: Path, base: str | None = None) -> set[str]:
+    """Include both sides of renames and changes hidden by later worktree edits."""
+    def git(*args):
+        try:
+            return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.PIPE,
+                                           env=os.environ.copy())
+        except subprocess.CalledProcessError as exc:
+            detail = os.fsdecode(exc.stderr).strip()
+            raise SystemExit(f"Cannot select tests. Git {args[0]} failed. {detail}") from None
+
+    if git("ls-files", "--unmerged", "-z"):
+        raise SystemExit("Resolve Git conflicts before selecting tests.")
+    start = "HEAD"
+    if base:
+        ref = git("rev-parse", "--verify", "--end-of-options", base + "^{commit}").strip()
+        start = git("merge-base", "HEAD", ref.decode("ascii")).decode("ascii").strip()
+    diff = ("diff", "--name-only", "--no-renames", "-z")
+    paths = [
+        git(*diff, "--cached", start, "--"),
+        git(*diff, "--"),
+        git("ls-files", "--others", "--exclude-standard", "-z"),
+    ]
+    return {os.fsdecode(item) for data in paths for item in data.split(b"\0") if item}
+
+
+@dataclass(frozen=True)
+class Plan:
+    modules: tuple[str, ...] = ()
+    all_python: bool = False
+    web: bool = False
+    build: bool = False
+    browser: bool = False
+
+    def describe(self) -> str:
+        steps = []
+        if self.all_python:
+            steps.append("all Python tests")
+        elif self.modules:
+            steps.append("Python " + ", ".join(self.modules))
+        if self.web:
+            steps.append("frontend tests")
+        if self.build:
+            steps.append("TypeScript and production build")
+        if self.browser:
+            steps.append("both Chrome exercises")
+        return " | ".join(steps)
+
+
+QUICK = Plan(("activity", "race_domain", "web_services", "release",
+              "activity_api.ActivityApiTests.test_studio_requires_run_sources_and_has_no_archive_routes"),
+             web=True)
+FULL = Plan(all_python=True, web=True, build=True)
+RELEASE = Plan(all_python=True, web=True, build=True, browser=True)
+
+
+GROUPS = {
+    "tracking": "acceleration appearance bidirectional car_search hybrid_tracker joint_tracker mot "
+                "motion_lock ort_detector reacquire rf_recovery tracking_engine traffic",
+    "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment track_limits",
+    "metrics": "bird chrono frame_reader g_meter session_laps",
+    "api": "studio_api activity activity_api track_library analysis_contract race_domain "
+           "web_services track_publication export_session",
+    "windows": "ai_install payload release windows_upgrade",
+}
+
+# Patterns match repository paths, including nested directories. Union every matching rule.
+ACTIVITY = "activity activity_api track_library"
+RESULTS = GROUPS["metrics"] + " analysis_contract race_domain export_session"
+RULES = (
+    ("src/domain/activity.py src/domain/track_library.py src/web/routes/activities.py "
+     "src/web/services/activity_catalogue.py src/web/services/activity_workspace.py "
+     "src/web/routes/track_library.py src/web/services/track_library.py", ACTIVITY),
+    ("src/analysis/*.py src/domain/race.py src/web/measurements.py src/web/services/result_service.py "
+     "src/web/routes/exports.py src/web/routes/results.py src/core/bird.py src/core/chrono.py "
+     "src/core/lap_detector.py", RESULTS),
+    ("src/domain/race.py", "activity"),
+    ("src/web/routes/tracking.py src/web/services/tracking_jobs.py",
+     "studio_api.StudioTests.test_job_visibility_and_cancellation_before_publication "
+     "studio_api.StudioTests.test_worker_failure_reaches_the_owner"),
+    ("src/core/bird.py src/core/homography.py", "bird drivable track_alignment track_limits session_laps"),
+    ("src/core/frame_reader.py src/web/services/media.py", "frame_reader bird web_services activity_api"),
+    ("src/core/grid_detection.py src/core/seam_detection.py src/web/routes/calibration.py", GROUPS["grid"]),
+    ("src/core/drivable.py src/core/track_limits.py src/core/tile_fit.py src/core/track_alignment.py "
+     "src/core/lens_calibration.py", "drivable track_limits tile_fit track_alignment lens_calibration bird"),
+    ("src/core/acceleration.py src/core/appearance.py src/core/bidirectional.py "
+     "src/core/hybrid_tracker.py src/core/joint_tracker.py "
+     "src/core/mot.py src/core/motion_lock.py src/core/refinement.py src/core/reid.py "
+     "src/core/rf_recovery/*.py src/core/traffic.py", GROUPS["tracking"]),
+    ("src/web/services/tracking_jobs.py src/web/services/tracking_samples.py "
+     "src/web/services/track_publication.py src/web/routes/tracking.py",
+     "web_services track_publication activity_api " + GROUPS["tracking"]),
+    ("src/web/services/recording_store.py src/web/routes/recordings.py src/web/saved_sessions.py "
+     "src/web/camera.py src/web/preview.py src/web/routes/calibration.py src/auth/*.py", GROUPS["api"]),
+    ("export_session.py", "export_session analysis_contract"),
+    ("apps/windows/* apps/macos/* apps/common.py apps/set_version.py VERSION tests/*.cs", GROUPS["windows"]),
+)
+
+
+def incremental(paths: set[str], root: Path) -> Plan:
+    modules = set()
+    web = build = browser = full = False
+    for path in paths:
+        if path in ("tests/activity_browser_fixture.py", "tests/browser_fixture.py") or (
+            path.startswith("frontend/tests/") and not path.endswith(".test.mjs")
+        ):
+            web = build = browser = True
+        elif path in ("frontend/package.json", "frontend/package-lock.json"):
+            full = browser = True
+        elif path.startswith("frontend/"):
+            web = build = True
+        elif path == "docs/Practice.md" or path.startswith("apps/guide/"):
+            web = True
+            modules.add("release")
+        elif path.lower().endswith(".md") and (path.startswith("docs/") or "/" not in path):
+            continue
+        elif path.startswith("tests/test_") and path.endswith(".py"):
+            name = Path(path).stem
+            if name.isidentifier() and path == f"tests/{name}.py" and (root / path).is_file():
+                modules.add(name.removeprefix("test_"))
+            else:
+                full = True
+        else:
+            matches = [tests for patterns, tests in RULES
+                       if any(fnmatchcase(path, pattern) for pattern in patterns.split())]
+            if not matches:
+                full = True
+            for tests in matches:
+                modules.update(tests.split())
+    if full:
+        return RELEASE if browser else FULL
+    if not web and not modules:
+        return QUICK
+    selected = sorted(name for name in modules if "." not in name or name.split(".")[0] not in modules)
+    return Plan(tuple(selected), web=web, build=build, browser=browser)

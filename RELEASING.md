@@ -31,6 +31,17 @@ python apps/set_version.py 0.3.7
 
 The script also updates the C# version strings, which the Windows compiler cannot read from `VERSION`. Both build scripts stop when these disagree, and `tests/test_release.py` checks them.
 
+## Release verification
+
+Run `python dev.py release` on the exact source being packaged. This command covers all Python tests, Node tests, TypeScript, the production build and both Chrome exercises. It reuses the fresh build within that command. A failed test or build stops the release check. It makes no GitHub or installation changes.
+
+Complete the remaining checks before marking a release verified.
+
+1. Confirm the intended commit and successful CI results. Record the machine, device, inputs and options.
+2. Use isolated copies of 0174, the white car and the Hong Kong pair. Compare raw samples, laps, telemetry, overhead images and CSV and JSON exports with the reference results. Follow the [comparison rules](HANDOFF.md#verification-checklist). Keep all private inputs and outputs outside Git.
+3. In the actual package, check automatic calibration, detection, manual selection, tracking, cancellation, report playback and reopening a Run. Verify supported devices and languages. Record any environment you could not test.
+4. For upgrades, verify backups, shortcut targets, version and library integrity. Keep installation on a personal machine separate from package testing. Follow the publication steps below and verify the public download.
+
 ## Releasing a platform
 
 Each platform is built, tested and published when it is ready. A platform can ship a version later than the other one, or skip it.

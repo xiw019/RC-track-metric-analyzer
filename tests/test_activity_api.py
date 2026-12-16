@@ -240,6 +240,71 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/activities/import', json=body).status_code, 404)
         self.assertEqual(self.client.get('/api/activities').json(), [])
 
+    def test_run_import_rolls_back_the_session_and_view_then_retries(self):
+        self.recording()
+        self.setup_runs(1)
+        before = self.post(self.links[0], version=2, asset_id=self.asset)
+        url = self.url + '/runs/import'
+        body = dict(version=before['version'], asset_id=self.asset)
+        original = before['runs'][0]['sources'][0]['id']
+        studio = self.home / 'studio'
+        db = self.home / 'activities.sqlite3'
+        conn = sqlite3.connect(db)
+        self.addCleanup(conn.close)
+        with conn:
+            conn.execute("""CREATE TRIGGER fail AFTER INSERT ON recording_views
+                            BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
+        self.assertEqual(self.client.post(url, json=body).status_code, 503)
+        self.assertEqual(self.client.get(self.url).json(), before)
+        self.assertEqual([p.name for p in studio.iterdir()], [original])
+        with conn:
+            self.assertEqual(conn.execute('SELECT id FROM recording_views').fetchall(), [(original,)])
+            conn.execute('DROP TRIGGER fail')
+        saved = self.post(url, **body)
+        self.assertEqual(saved['version'], before['version'] + 1)
+        previous, added = saved['runs']
+        self.assertEqual(previous, before['runs'][0])
+        self.assertEqual(added['name'], 'Run 2')
+        source, = added['sources']
+        self.assertNotEqual(source['id'], original)
+        self.assertEqual(source['asset_id'], self.asset)
+        self.assertTrue(source['available'])
+        self.assertFalse(source['tracked'])
+        self.assertEqual(self.client.post(url, json=body).status_code, 409)
+        self.open_app()
+        self.assertEqual(self.client.get(self.url).json(), saved)
+
+    def test_run_import_rejects_missing_unreadable_and_foreign_recordings(self):
+        self.recording()
+        before = self.setup_runs(0)
+        url = self.url + '/runs/import'
+        body = dict(version=before['version'], asset_id=self.asset)
+        self.assertEqual(self.client.post(url, json=dict(version=1)).status_code, 422)
+        self.assertEqual(self.client.post(url, json=dict(body, asset_id='0' * 24)).status_code, 404)
+        with patch('src.web.services.media.video_metadata', return_value={'frames': 1}):
+            self.assertEqual(self.client.post(url, json=body).status_code, 422)
+        self.assertEqual(self.client.get(self.url).json(), before)
+        self.login('bobby')
+        self.assertEqual(self.client.post(url, json=body).status_code, 404)
+        other = self.setup_runs(0)
+        self.assertEqual(self.client.post(self.url + '/runs/import', json=body).status_code, 404)
+        self.assertEqual(self.client.get(self.url).json(), other)
+
+    def test_concurrent_run_imports_publish_only_one_complete_run(self):
+        self.recording()
+        session = self.setup_runs(0)
+        body = dict(version=session['version'], asset_id=self.asset)
+        url = self.url + '/runs/import'
+        with ThreadPoolExecutor(2) as pool:
+            replies = list(pool.map(lambda _: self.client.post(url, json=body), range(2)))
+        self.assertEqual(sorted(r.status_code for r in replies), [201, 409])
+        saved = self.client.get(self.url).json()
+        self.assertEqual(saved['version'], 2)
+        run, = saved['runs']
+        self.assertEqual(run['name'], 'Run 1')
+        source, = run['sources']
+        self.assertEqual([p.name for p in (self.home / 'studio').iterdir()], [source['id']])
+
     def test_import_failure_leaves_no_empty_session_or_view(self):
         self.recording()
         self.setup_runs(0)

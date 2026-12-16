@@ -21,7 +21,7 @@ The tracking and calibration engines under `src/core` retain their original calc
 
 ## How to check a refactor
 
-1. Run `python dev.py check` from the repository root. This runs the engine tests, frontend tests and production build.
+1. Use [incremental checks](Development.md#choose-a-check) while editing. Run `python dev.py check` for integration or `python dev.py release` for full automated verification including Chrome. Apply the remaining checks to affected workflows and complete them for releases.
 2. Work on a copy of a recording library. Open an untracked recording, a partial analysis and a complete session. Test an unsuccessful load. Check that a previous session remains usable.
 3. With a Playwright page connected to an isolated instance, open an analysis with two comparable laps. Import `checkDesk` from `frontend/tests/desk.browser.mjs`. Call `await checkDesk(page)` with English selected. An optional second argument receives a capture name at each screenshot position. Compare each returned trace against the same recording in the baseline build.
 4. Compare the OpenAPI document and full results for each recording. Hash both CSV and JSON response bodies. For a fresh import, compare every field except the assigned video identifier, plane key and generated image URL.

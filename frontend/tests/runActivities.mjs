@@ -299,7 +299,7 @@ try {
   assert.notEqual(changed.runs[1].sources[1].asset_id, clip.asset_id);
   assert.equal(changed.runs[1].sources[1].tracked, false);
 
-  await drop(home);
+  await drop(home.locator(".sessionRail"));
   await button("Back to runs", page).waitFor();
   assert.equal(
     await page.locator(".editorName").innerText(),
@@ -317,8 +317,75 @@ try {
   assert.ok(!opened.includes(origin + "/api/videos/" + source.asset_id));
   await page.reload();
   await heading("Session 3").waitFor();
-  assert.deepEqual(legacy, []);
+  const writes = [];
+  const activityPath = "activities/" + created.id;
+  const importPath = origin + "/api/" + activityPath + "/runs/import";
+  page.on("request", (req) => {
+    if (
+      req.method() === "POST" &&
+      req.url().startsWith(origin + "/api/activities")
+    )
+      writes.push(req.url());
+  });
+  let previous = created;
+  for (const n of [2, 3]) {
+    if (n === 2) {
+      await drop(home.locator(".actMain"));
+    } else {
+      const [picker] = await Promise.all([
+        page.waitForEvent("filechooser"),
+        button("Add run from video").click(),
+      ]);
+      await picker.setFiles(path);
+    }
+    await button("Back to runs", page).waitFor();
+    assert.equal(
+      await page.locator(".editorName").innerText(),
+      "Session 3 / Run " + n,
+    );
+    assert.deepEqual(writes.splice(0), [importPath]);
+    const current = await read(activityPath);
+    assert.equal(current.version, previous.version + 1);
+    assert.deepEqual(current.runs.slice(0, -1), previous.runs);
+    const added = current.runs.at(-1);
+    assert.equal(added.sources.length, 1);
+    const [linked] = added.sources;
+    assert.notEqual(linked.id, linked.asset_id);
+    assert.ok(opened.includes(origin + "/api/videos/" + linked.id));
+    await button("Back to runs", page).click();
+    await heading("Session 3").waitFor();
+    previous = current;
+  }
+  assert.deepEqual(await read("activities"), [previous, ...prior]);
   assert.deepEqual(errors, []);
+
+  // A concurrent edit must leave the user in the Session without an empty Run.
+  const edit = await page.request.put(origin + "/api/" + activityPath, {
+    data: {
+      name: created.name,
+      date: created.date,
+      version: previous.version,
+      notes: "Another writer",
+    },
+  });
+  assert.equal(edit.status(), 200);
+  const conflict = page.waitForResponse(importPath);
+  await drop(home.locator(".actMain"));
+  assert.equal((await conflict).status(), 409);
+  await home.getByRole("alert").waitFor();
+  await expectHome();
+  assert.deepEqual(writes, [importPath]);
+  assert.deepEqual(await read(activityPath), await edit.json());
+  await page.reload();
+  await heading("Session 3").waitFor();
+  assert.equal(await home.locator(".actRun").count(), 3);
+  assert.deepEqual(legacy, []);
+  assert.deepEqual(
+    errors.filter(
+      (msg) => !msg.includes("Failed to load resource") || !msg.includes("409"),
+    ),
+    [],
+  );
   console.log(
     "Activity checks passed for Run imports, separate measurements and a pinned map.",
   );

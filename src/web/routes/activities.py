@@ -62,8 +62,11 @@ class RunOrder(Revision):
     ids: list[str]
 
 
-class LinkDraft(Revision):
+class RunImport(Revision):
     asset_id: str = Field(pattern='^[a-f0-9]{24}$')
+
+
+class LinkDraft(RunImport):
     start_frame: int | None = Field(None, strict=True, ge=0)
     end_frame: int | None = Field(None, strict=True, ge=0)
 
@@ -132,6 +135,14 @@ def register_activities(app: FastAPI, user, store: RecordingStore):
         session, _ = ws.catalogue.get(key)
         run = Run(secrets.token_hex(12), body.name or session.next_run_name(), body.notes)
         return save(ws, session.add_run(run), body.version)
+
+    @app.post('/api/activities/{key}/runs/import', status_code=201)
+    def import_run(key: str, body: RunImport, ws=current):
+        try:
+            record = ws.import_run(key, body.asset_id, body.version)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(422, 'Check the recording and frame range.') from exc
+        return ws.present([record])[0]
 
     @app.put('/api/activities/{key}/order')
     def reorder_runs(key: str, body: RunOrder, ws=current):

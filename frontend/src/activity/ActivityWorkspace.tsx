@@ -153,76 +153,42 @@ export default function ActivityWorkspace({
   const blocked = disabled || busy || !ready || !!panel;
   const file = useRef<HTMLInputElement>(null);
   const runFile = useRef<HTMLInputElement>(null);
-  // Where a dragged video will go: a new Run in the open Session, or a new Session.
   const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
-  function importVideo(files: FileList) {
+  function importVideo(files: FileList, into?: Activity) {
     if (blocked || !files.length) return;
     if (files.length !== 1) return setError("Import one video at a time.");
     const video = files[0];
-    const date = localDate();
+    const path = into
+      ? "/activities/" + into.id + "/runs/import"
+      : "/activities/import";
+    const draft = into
+      ? { version: into.version }
+      : { name: nextSessionName(items), date: localDate() };
     void act(async () => {
       progress(0);
       try {
         const asset = await upload(video, progress);
-        const created = await api<Activity>("/activities/import", {
+        const saved = await api<Activity>(path, {
           method: "POST",
-          body: JSON.stringify({
-            name: nextSessionName(items),
-            date,
-            asset_id: asset.id,
-          }),
+          body: JSON.stringify({ ...draft, asset_id: asset.id }),
         });
-        setItems((prev) => updated(prev, created));
-        select(created.id);
+        // Both import endpoints append one complete Run to the submitted version.
+        const source = saved.runs[into?.runs.length ?? 0]?.sources[0];
+        if (!source || source.asset_id !== asset.id)
+          throw new Error("The new run could not be found.");
+        setItems((prev) => updated(prev, saved));
+        select(saved.id);
         changeTab("sessions");
         search("");
-        await open(created.runs[0].sources[0].id, created);
+        await open(source.id, saved);
       } finally {
         progress(undefined);
       }
     });
   }
-  // A video for the Session on screen becomes its next Run, not a new Session.
-  function addRunFromVideo(files: FileList, into: Activity) {
-    if (blocked || !files.length) return;
-    if (files.length !== 1) return setError("Import one video at a time.");
-    const video = files[0];
-    void act(async () => {
-      progress(0);
-      try {
-        const asset = await upload(video, progress);
-        const withRun = await api<Activity>(
-          "/activities/" + into.id + "/runs",
-          { method: "POST", body: JSON.stringify({ version: into.version }) },
-        );
-        setItems((prev) => updated(prev, withRun));
-        const run = withRun.runs.find(
-          (r) => !into.runs.some((old) => old.id === r.id),
-        );
-        if (!run) throw new Error("The new run could not be found.");
-        const linked = await api<Activity>(
-          "/activities/" + into.id + "/runs/" + run.id + "/sources",
-          {
-            method: "POST",
-            body: JSON.stringify({ version: withRun.version, asset_id: asset.id }),
-          },
-        );
-        setItems((prev) => updated(prev, linked));
-        select(linked.id);
-        search("");
-        const source = linked.runs.find((r) => r.id === run.id)?.sources[0];
-        if (source) await open(source.id, linked);
-      } finally {
-        progress(undefined);
-      }
-    });
-  }
-  // Dropped on the open Session: add a Run. Elsewhere: create a Session.
   const target = (e: DragEvent) =>
-    session &&
-    e.target instanceof Element &&
-    e.target.closest(".actMain")
+    session && e.target instanceof Element && e.target.closest(".actMain")
       ? "run"
       : "session";
   useEffect(() => {
@@ -248,9 +214,10 @@ export default function ActivityWorkspace({
         document.querySelector("dialog[open]")
       )
         return;
-      if (target(e) === "run" && session)
-        addRunFromVideo(e.dataTransfer.files, session);
-      else importVideo(e.dataTransfer.files);
+      importVideo(
+        e.dataTransfer.files,
+        target(e) === "run" ? session : undefined,
+      );
     };
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
@@ -614,7 +581,7 @@ export default function ActivityWorkspace({
                             accept=".mp4,.mov,.avi,.webm,.mkv"
                             onChange={(e) => {
                               if (e.target.files)
-                                addRunFromVideo(e.target.files, session);
+                                importVideo(e.target.files, session);
                               e.target.value = "";
                             }}
                           />

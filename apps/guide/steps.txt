@@ -11,9 +11,9 @@ your lap times. Select a lap to replay it in Track Metric.
     Keep the camera still. Record at least three passes of the same car
     across that straight. This gives you two complete laps to compare.
 
-    Drop one video on Sessions to create a Session with Run 1. For the
-    next outing, choose New run and then Link video in that Session.
-    Choose Add source to confirm the link. Use MP4, MOV, AVI, MKV
+    Drop a video on the Session list to create a Session with Run 1.
+    For the next outing, drop a video on the open Session or choose
+    Add run from video. Use MP4, MOV, AVI, MKV
     or WebM up to 512 MB. A long recording is fine. You can select a short
     interval after the map is ready.
 

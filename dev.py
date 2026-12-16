@@ -1,4 +1,4 @@
-"""Run Studio locally, check a feature, or build a private Windows installer."""
+"""Run Studio locally, validate changes, or build a private Windows installer."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -14,19 +14,13 @@ import threading
 import time
 import urllib.request
 
+from qa_plan import FULL, GROUPS, QUICK, RELEASE, Plan, changed_files, incremental
+
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "frontend"
 API_PORT = 8790
 WEB_PORT = 5173
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-GROUPS = {
-    "tracking": "acceleration appearance bidirectional car_search hybrid_tracker joint_tracker mot "
-                "motion_lock ort_detector reacquire rf_recovery tracking_engine traffic",
-    "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment",
-    "metrics": "bird chrono frame_reader g_meter session_laps",
-    "api": "studio_api activity activity_api track_library analysis_contract race_domain",
-    "windows": "ai_install payload release windows_upgrade",
-}
 
 
 def interpreter():
@@ -48,30 +42,76 @@ def dependencies():
         run(shutil.which("npm") or "npm", "ci", cwd=WEB)
 
 
-def web():
+def web(build=True):
     dependencies()
     npm = shutil.which("npm") or "npm"
     run(npm, "test", cwd=WEB)
-    run(npm, "run", "build", cwd=WEB)
+    if build:
+        run(npm, "run", "build", cwd=WEB)
 
 
 def browser():
     dependencies()
     run(shutil.which("npm") or "npm", "run", "build", cwd=WEB)
+    browser_tests()
+
+
+def browser_tests():
     for fixture in ("browser_fixture.py", "activity_browser_fixture.py"):
         subprocess.run([interpreter(), "-B", f"tests/{fixture}"], cwd=ROOT,
                        env=dict(os.environ, PYTHONPATH=str(ROOT)), check=True)
 
 
-def engine(group):
-    if group in GROUPS:
-        modules = [f"test_{name}" for name in GROUPS[group].split()]
+def engine(selected=()):
+    if selected:
+        modules = [f"test_{name}" for name in selected]
         # Run modules by name from tests so an installed package named tests cannot shadow them.
         env = dict(os.environ, PYTHONPATH=str(ROOT))
         subprocess.run([interpreter(), "-B", "-m", "unittest", *modules],
                        cwd=ROOT / "tests", env=env, check=True)
     else:
         run(interpreter(), "-B", "-m", "unittest", "discover", "-s", "tests", "-v")
+
+
+def verify(plan: Plan):
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = []
+        if plan.all_python or plan.modules:
+            jobs.append(pool.submit(engine, plan.modules))
+        if plan.web:
+            jobs.append(pool.submit(web, plan.build))
+        for job in jobs:
+            job.result()
+    if plan.browser:
+        # Use the production assets built in this invocation only.
+        browser_tests()
+
+
+def validation(args):
+    if args.command == "changed":
+        files = changed_files(ROOT, args.base)
+        comparison = f"the common ancestor of HEAD and {args.base}" if args.base else "HEAD"
+        print(f"Compared with {comparison}. {len(files)} changed paths.", flush=True)
+        if not files:
+            print("No changes found. Selected the quick checks.")
+        if args.plan:
+            for filename in sorted(files):
+                print(f"  {filename!a}")
+        plan = incremental(files, ROOT)
+    else:
+        plan = {"quick": QUICK, "check": FULL, "release": RELEASE}[args.command]
+    if args.command == "changed" and plan.all_python:
+        print("Broad or unmapped changes require full verification.")
+    print(plan.describe(), flush=True)
+    if args.plan:
+        return
+    start = time.monotonic()
+    verify(plan)
+    elapsed = time.monotonic() - start
+    print(f"Automated checks ({args.command}) passed in {elapsed:.1f} seconds.")
+    if args.command == "release":
+        print("Release still requires private recordings, platform testing and download verification. "
+              "See RELEASING.md.")
 
 
 def api(path):
@@ -158,11 +198,22 @@ def preview(open_browser):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Use quick for a smoke test, changed for local edits, check for the full suite "
+               "and release to include Chrome. No validation command publishes or installs Studio.",
+    )
     parser.add_argument("command", nargs="?", default="preview",
-                        choices=["preview", "check", "web", "browser", "engine", *GROUPS, "pack"])
+                        choices=["preview", "quick", "changed", "check", "release", "web",
+                                 "browser", "engine", *GROUPS, "pack"])
+    parser.add_argument("--base", help="Include commits since the common ancestor with this Git reference")
+    parser.add_argument("--plan", action="store_true", help="Show the checks without running them")
     parser.add_argument("--no-open", action="store_true", help="Keep the preview in the terminal")
     args = parser.parse_args()
+    if args.base is not None and (args.command != "changed" or not args.base.strip()):
+        parser.error("Use --base with changed and a nonempty Git reference.")
+    if args.plan and args.command not in ("quick", "changed", "check", "release"):
+        parser.error("Use --plan with quick, changed, check or release.")
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     os.environ.setdefault("OPENCV_FOR_THREADS_NUM", "4")
     if args.command == "preview":
@@ -172,18 +223,16 @@ def main():
             parser.error("Build the Windows installer on Windows")
         dependencies()
         run(interpreter(), "-B", "apps/windows/build_studio.py", "--cache-runtime", "--output", "local_data/preview-build")
-    elif args.command == "check":
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            ui = pool.submit(web)
-            core = pool.submit(engine, "engine")
-            ui.result()
-            core.result()
+    elif args.command in ("quick", "changed", "check", "release"):
+        validation(args)
+    elif args.command == "engine":
+        engine()
     elif args.command == "web":
         web()
     elif args.command == "browser":
         browser()
     else:
-        engine(args.command)
+        engine(GROUPS[args.command].split())
 
 
 if __name__ == "__main__":
@@ -193,6 +242,6 @@ if __name__ == "__main__":
         try:
             main()
         except KeyboardInterrupt:
-            pass
+            raise SystemExit(130) from None
         except subprocess.CalledProcessError as exc:
             raise SystemExit(exc.returncode) from None
