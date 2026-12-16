@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { Map as MapIcon, Plus } from "lucide-react";
-import type { Library } from "../types";
 import { recordingName, type Track } from "./model";
 
 type Props = {
   tracks: Track[];
-  library: Library;
+  library: { id: string; name: string }[];
   publish: (path: string, body: object) => void;
 };
 

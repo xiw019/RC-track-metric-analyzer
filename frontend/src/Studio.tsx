@@ -119,7 +119,7 @@ export default function App() {
     setLibrary(rows);
     return rows;
   };
-  async function load(id: string, job?: Job, fresh = false) {
+  async function load(id: string, job?: Job, fresh = false, label?: string) {
     const video = await api<Video>("/videos/" + id);
     const result = video.tracked
       ? await api<Result>("/videos/" + id + "/results")
@@ -128,7 +128,7 @@ export default function App() {
       ? undefined
       : restoreDraft(drafts.get(id), video, result, recordingCal(video));
     setSession({
-      video,
+      video: label ? { ...video, name: label } : video,
       result,
       job,
       draft,
@@ -501,12 +501,12 @@ export default function App() {
             current={v?.id}
             library={library}
             close={() => setActivities(false)}
-            open={async (id) => {
+            open={async (id, label) => {
               if (pending.current || locked)
                 throw new Error("Finish tracking before switching runs.");
               pending.current = true;
               try {
-                if (id !== v?.id) await load(id);
+                if (id !== v?.id) await load(id, undefined, false, label);
                 setActivities(false);
               } finally {
                 pending.current = false;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowUp,
   CalendarDays,
   FileVideo,
   Flag,
@@ -12,7 +13,9 @@ import { LanguageSwitch } from "../locale/Language";
 import type { Library } from "../types";
 import {
   initialActivity,
+  mapSources,
   recordingName,
+  viewName,
   sessionKinds,
   updated,
   revisions,
@@ -32,6 +35,7 @@ import "./activities.css";
 
 type Panel =
   | { kind: "new" | "edit" }
+  | { kind: "event"; event: RaceEvent }
   | { kind: "run"; run?: Run }
   | { kind: "link"; run: Run };
 
@@ -39,7 +43,7 @@ type Props = {
   library: Library;
   upload: UploadVideo;
   current?: string;
-  open: (id: string) => Promise<void>;
+  open: (id: string, label: string) => Promise<void>;
   close: () => void;
 };
 
@@ -205,7 +209,7 @@ export default function ActivityWorkspace({
           {mapping ? (
             <TrackLibrary
               tracks={tracks}
-              library={library}
+              library={[...mapSources(items), ...library]}
               publish={(path, body) =>
                 void act(async () => {
                   const track = await api<Track>("/track-library" + path, {
@@ -247,7 +251,50 @@ export default function ActivityWorkspace({
                 ))}
               </div>
               <div className="actMain">
-                {panel?.kind === "new" || panel?.kind === "edit" ? (
+                {panel?.kind === "event" ? (
+                  <form
+                    className="actEdit"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const name = String(
+                        new FormData(e.currentTarget).get("name"),
+                      ).trim();
+                      if (!name) return;
+                      void act(async () => {
+                        const next = await api<RaceEvent>(
+                          "/events/" + panel.event.id,
+                          {
+                            method: "PUT",
+                            body: JSON.stringify({
+                              name,
+                              version: panel.event.version,
+                            }),
+                          },
+                        );
+                        setEvents((prev) => updated(prev, next));
+                        edit();
+                      });
+                    }}
+                  >
+                    <h2>Rename event</h2>
+                    <p>This name applies to every session in the event.</p>
+                    <label>
+                      Event name
+                      <input
+                        name="name"
+                        required
+                        maxLength={120}
+                        defaultValue={panel.event.name}
+                      />
+                    </label>
+                    <div className="actActions">
+                      <button type="button" onClick={() => edit()}>
+                        Cancel
+                      </button>
+                      <button className="cta">Save changes</button>
+                    </div>
+                  </form>
+                ) : panel?.kind === "new" || panel?.kind === "edit" ? (
                   <SessionForm
                     current={panel.kind === "edit" ? session : undefined}
                     close={() => edit()}
@@ -283,6 +330,11 @@ export default function ActivityWorkspace({
                         {event && <p translate="no">{event.name}</p>}
                         <p translate="no">{map?.label || session.track_name}</p>
                       </div>
+                      {event && !panel && (
+                        <button onClick={() => edit({ kind: "event", event })}>
+                          Rename event
+                        </button>
+                      )}
                       {!panel && (
                         <button onClick={() => edit({ kind: "edit" })}>
                           Edit session
@@ -357,6 +409,25 @@ export default function ActivityWorkspace({
                                 <small>{String(i + 1).padStart(2, "0")}</small>{" "}
                                 <span translate="no">{run.name}</span>
                               </h3>
+                              {i > 0 && (
+                                <button
+                                  aria-label="Move run up"
+                                  title="Move run up"
+                                  onClick={() => {
+                                    const ids = session.runs.map(
+                                      (item) => item.id,
+                                    );
+                                    ids.splice(i - 1, 2, ids[i], ids[i - 1]);
+                                    save(
+                                      "/" + session.id + "/order",
+                                      { ids },
+                                      "PUT",
+                                    );
+                                  }}
+                                >
+                                  <ArrowUp size={14} />
+                                </button>
+                              )}
                               <button
                                 onClick={() => edit({ kind: "run", run })}
                               >
@@ -405,7 +476,14 @@ export default function ActivityWorkspace({
                                 </div>
                                 <button
                                   disabled={!link.available}
-                                  onClick={() => void act(() => open(link.id))}
+                                  onClick={() =>
+                                    void act(() =>
+                                      open(
+                                        link.id,
+                                        viewName(session, run, link),
+                                      ),
+                                    )
+                                  }
                                 >
                                   Open run
                                 </button>

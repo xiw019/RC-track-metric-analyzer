@@ -81,9 +81,18 @@ try {
   await button("Save changes").click();
   await heading("Thursday Practice").waitFor();
   await dialog.getByText("Club night", { exact: true }).waitFor();
+  await button("Rename event").click();
+  await field("Event name").fill("Thursday Club");
+  await button("Save changes").click();
+  await dialog.getByText("Thursday Club", { exact: true }).waitFor();
 
   await linkRecording("Warmup");
   await linkRecording("Test tires", true);
+  await button("Move run up", run("Test tires")).click();
+  await button("Move run up", run("Warmup")).waitFor();
+  assert.equal((await read("activities"))[0].runs[0].name, "Test tires");
+  await button("Move run up", run("Warmup")).click();
+  await button("Move run up", run("Test tires")).waitFor();
   const [activity] = await read("activities");
   const [event] = await read("events");
   assert.equal(activity.id, empty.id);
@@ -98,6 +107,16 @@ try {
   assert.equal(clip.tracked, false);
   assert.deepEqual([clip.start_frame, clip.end_frame], [100, 200]);
 
+  await button("Track library").click();
+  await select("Reference video").selectOption({ value: full.id });
+  await button("Publish revision").click();
+  await dialog.getByText("v2", { exact: true }).waitFor();
+  const [venue] = await read("track-library");
+  const versions = venue.layouts[0].revisions;
+  assert.equal(versions[1].video_id, full.id);
+  assert.equal(activity.track_revision_id, versions[0].id);
+  await button("Sessions").click();
+
   const [result] = await Promise.all([
     page.waitForResponse(
       (r) => r.url() === origin + "/api/videos/" + full.id + "/results",
@@ -106,6 +125,10 @@ try {
   ]);
   assert.equal((await result.json()).cars[0].laps.length, 2);
   await dialog.waitFor({ state: "hidden" });
+  assert.equal(
+    await frame.locator("#ctx > select option:checked").innerText(),
+    "Thursday Practice / Warmup / Oval.avi",
+  );
   await openActivities();
   await button("Open run", run("Test tires")).click();
   await button("Back to runs", page).click();

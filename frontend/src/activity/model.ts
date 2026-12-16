@@ -78,6 +78,23 @@ export function clipRange(
 export const recordingName = (name: string) =>
   name.replace(/^[a-f0-9]{8}_/i, "");
 
+export function viewName(session: Activity, run: Run, source: Source) {
+  return [session.name, run.name, recordingName(source.name)].join(" / ");
+}
+
+export function mapSources(items: Activity[]) {
+  return items.flatMap((session) =>
+    session.runs.flatMap((run) =>
+      run.sources
+        .filter((source) => source.available)
+        .map((source) => ({
+          id: source.id,
+          name: viewName(session, run, source),
+        })),
+    ),
+  );
+}
+
 export function revisions(tracks: Track[]) {
   return tracks.flatMap((track) =>
     track.layouts.flatMap((layout) =>

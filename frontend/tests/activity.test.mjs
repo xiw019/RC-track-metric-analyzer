@@ -4,10 +4,22 @@ import {
   clipRange,
   initialActivity,
   localDate,
+  mapSources,
   rangeInput,
   revisions,
   updated,
 } from "../src/activity/model.ts";
+
+test("a track can use the calibration of an available Run independently of its original recording", () => {
+  const sources = [
+    { id: "camera", name: "12345678_A.mov", available: true },
+    { id: "missing", name: "B.mov", available: false },
+  ];
+  const runs = [{ name: "Warmup", sources }];
+  assert.deepEqual(mapSources([{ name: "Thursday", runs }]), [
+    { id: "camera", name: "Thursday / Warmup / A.mov" },
+  ]);
+});
 
 test("use the driving day even when local time crosses the UTC date", () => {
   assert.equal(localDate(new Date(2026, 11, 17, 23, 59)), "2026-12-17");
