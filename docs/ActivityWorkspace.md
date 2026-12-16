@@ -1,6 +1,6 @@
 # Activity workspace
 
-This guide covers the 0.4.8 source workspace. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work. The installed Windows build is unchanged.
+This guide covers the 0.4.8 workspace. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work.
 
 ## A Thursday at A Track
 
