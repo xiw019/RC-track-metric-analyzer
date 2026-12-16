@@ -1,108 +1,98 @@
-# How Green lost a 0.378 second lead
+# How Red gained 0.395 seconds in the final sector
 
 [Studio home](../README.MD) · [First practice session](Practice.md) · [Measurement guide](Reference.md)
 
-Green carried more speed at the halfway point. Red still set the faster lap. Use the four tabs in **Track Metric** (called **Replay** in Windows 0.4.3) to work out where the gap changed and what to practice next.
+Green was quicker in the first two sectors. Red still set the fastest lap. Use these Windows 0.4.7 screenshots to find where the advantage changed hands, then decide what to try at the next practice.
 
-These are screenshots of Windows 0.4.3 displaying a saved analysis of [M.A.R.A Auto’s 2023 Kyosho Mini Z Cup recording](https://www.youtube.com/watch?v=twyn-rsIvxg&t=26s). You can do the exercise from the charts alone. The laps took place at different times, so the gap compares elapsed times from each lap’s own start.
+The example uses [M.A.R.A Auto’s 2023 Kyosho Mini Z Cup recording in Hong Kong](https://www.youtube.com/watch?v=twyn-rsIvxg&t=26s). You can follow the exercise without importing the video. The two laps happened at different times. Each clock starts at its own crossing.
 
 ## 1. Pick two laps
 
-![The Laps table ranks Red first at 10.112 seconds and Green second at 10.187. The bars below show Green’s two laps.](showcase/Laps.png)
+![Report shows four timed laps. Red lap 2 is quickest, while Green has the strongest first sector.](showcase/SessionReport.png)
 
-In **Laps**, choose **Green** and select the first bar. Under **Compared with**, select **Red, lap 2**. For a solo run, choose another lap by the same driver.
+1. Open **Report**. In **Classification**, Red leads with **10.123 s**. Green’s best is **10.198 s**.
+2. In **Lap times**, select Green’s first lap to open **Track Metric**. Play it slowly and check that the green marker stays on the right car.
+3. Open **Lap Analysis**. Under **Select lap**, choose **Green L1**. Set **Reference** to **Red L2**. You can also compare two laps by the same driver.
 
-| Reading | Green | Red |
-| --- | ---: | ---: |
-| Best lap | 10.187 s | 10.112 s |
-| Top speed | 24.1 km/h | 23.8 km/h |
-| Maximum G | 2.21 g | 2.05 g |
+A star beside a lap marks missing observations. The ≈ symbol marks an estimated crossing. Check both crossings in the video before trusting a small margin.
 
-**Who won the speed comparison?** Green had the higher sustained top speed, but Red finished the lap 0.075 s sooner. The rankings require a peak to last at least 0.1 seconds. The live telemetry panel can show a higher, shorter peak.
-
-Only two laps per car are available here. The empty cells are expected. The consistency score requires three clean laps, and the best five average needs five laps.
+**Working with a shorter clip?** If you see a recording timeline, check the floor scale and finish line. Two timed laps can still lack the distance data needed for comparison. [Check the requirements](Reference.md#read-the-gap).
 
 ## 2. Find the swing
 
-![The timing strip compares three sectors. Green gains in sectors 1 and 2, then loses time in sector 3.](showcase/Sectors.png)
+![Green and Red at the same distance in Lap Analysis. Green gains time in S1 and S2 and loses 0.395 s in S3.](showcase/LapAnalysis.png)
 
-Select **Sector 2** to pause at its start. **Now** shows the cumulative gap at the current frame. Each sector card shows the difference over that entire sector. In this view Green is 0.159 s ahead at the paused frame.
+The **Sector times** table subtracts Red’s time from Green’s. A negative difference favors Green. Each sector row covers that sector alone.
 
-| Sector | Green’s time | Difference from Red |
-| --- | ---: | ---: |
-| 1 | 3.466 s | −0.163 s |
-| 2 | 3.355 s | −0.150 s |
-| 3 | 3.367 s | +0.387 s |
+| Sector | Green L1 | Red L2 | Green minus Red |
+| --- | ---: | ---: | ---: |
+| S1 | 3.469 s | 3.630 s | −0.161 s |
+| S2 | 3.352 s | 3.511 s | −0.159 s |
+| S3 | 3.377 s | 2.983 s | +0.395 s |
+| Lap | 10.198 s | 10.123 s | +0.075 s |
 
-**Start with sector 3.** Green gained roughly 0.313 s over the first two sectors. A loss of 0.387 s in the last sector erased the advantage. Studio rounds each displayed time separately, so adding the visible values can differ from the lap total by a millisecond.
+**Green gained 0.320 s in the first two sectors.** Red gained 0.395 s in the last one. That leaves Red ahead by 0.075 s. Studio calculates differences before rounding the displayed times, so subtracting two visible splits can differ by a millisecond.
 
-![At the midpoint of Compare, Green is ahead by 0.378 seconds. The lower curve rises sharply between turns 6 and 7.](showcase/Compare.png)
-
-1. Open **Compare**. The horizontal axis follows distance around a common reference lap. The upper lines show speed. The lower line shows Green’s elapsed time minus Red’s.
-2. Drag to **20.04 m**. At this position Green is traveling at **14.9 km/h** and Red at **13.8 km/h**. The gap reads **−0.378 s**.
-3. Follow the amber line from **T6** to **T7**. It climbs through zero. By the finish the gap reads **+0.075 s**, a loss of **0.453 s** from the midpoint.
-4. Choose **Show frame** at the start of that climb. Step through the turn using **←** and **→**. Check the car’s name, nearby traffic and the exit line before attributing the loss to driving technique.
-
-The chart compares speeds at a shared distance. The camera shows the actual video frame of the selected lap. A small difference between chart speed and frame speed is possible because the chart smooths and samples each path.
+1. Drag across **Speed and time gap** to **16.9 m**. The cameras show each car at the same distance. Green arrived in **4.108 s** and Red in **4.374 s**.
+2. Read the lower curve. The gap is **−0.266 s** from the start to the cursor. The highlighted S2 row shows **−0.159 s** for the entire sector. Both readings are correct.
+3. Select **S3** to jump to its start. Move right until the gap crosses zero. Compare the approaches and exits in the two cameras. Check for traffic and gaps in the racing lines.
+4. Switch to **Track Metric** to inspect the selected lap at that point in the recording. Check which car the marker follows after the turn.
 
 ## 3. Check the braking points
 
-![Seven corners in the Braking tab. Green’s two dots are close together at T2 and widely separated at T3.](showcase/Braking.png)
+![Telemetry shows speed, acceleration, lateral G and time gap at the same 16.9 m position.](showcase/DistanceTelemetry.png)
 
-In **Braking**, read each card from left to right. Farther left means the car began slowing earlier. Each dot marks a lap, and the vertical lines indicate the averages.
+Return to **Lap Analysis**, set the cursor to **16.9 m**, then switch to **Telemetry**. The same point stays selected. Green is moving at **14.9 km/h** and Red at **14.3 km/h**. Green is faster here, yet the gap later moves in Red’s favor.
 
-* **T2** and **T3** both show an average of **1.3 m** before the corner. At T2 the dots nearly overlap. At T3 they are far apart. The same average hides two different driving patterns.
-* **T7** shows closely grouped dots and an average minimum speed of **7.3 km/h** for Green. Compare the approach and exit with Red. A repeatable point can still cost time.
+Choose a corner below **Distance traces**. Compare where the speed starts falling, the minimum speed and where it rises again. A driver who slows earlier may still carry more speed onto the next straight. The video shows motion and cannot distinguish lifting off from applying the brakes.
 
-Studio infers slowing from video. Lifting off and applying the brakes can look alike. Two laps are enough to choose a turn to investigate. Record more laps before deciding whether a change works.
+For a summary across passes, open the working recording and choose **All tools → Session details → Braking**. Dots farther left indicate earlier slowing. Look at the spread as well as the average. Two laps suggest a question to investigate. Record more laps to test it.
 
 ## 4. Build an ideal lap
 
-![Green’s ideal lap takes sector 1 from lap 2 and sectors 2 and 3 from lap 1](showcase/Consistency.png)
+In **Report**, choose **Green**. The **Sector potential** table shows that Green’s quickest S1 came from lap 2. The quickest S2 and S3 came from lap 1.
 
-In **Consistency**, select the first sector of Green’s ideal lap. Windows 0.4.3 opens lap 2 at the start of that sector. Choose sector 2 to return to lap 1.
+| Green | Time |
+| --- | ---: |
+| Best recorded lap | 10.198 s |
+| Ideal lap combining the quickest sectors | 10.010 s |
+| Potential gain | 0.188 s |
 
-**3.277 + 3.355 + 3.367 = 9.999 seconds.** That is 0.188 s quicker than Green’s best complete lap. The ideal lap combines different passes. Green’s recorded personal best remains 10.187 s.
+Green’s ideal lap is quicker than Red’s best recorded lap. Green has yet to put those three sectors together in one pass. For the next session, try to repeat the entry from lap 2 without giving up the exit from lap 1.
 
-For the next practice session, keep the camera and finish line fixed. Record at least four passes to get three complete laps. Try to repeat the quicker first sector while holding the exit speed through T7. Compare the spread of clean laps as well as the single best time.
+Keep the camera and finish line fixed. Record at least four crossings to get three complete laps. **All tools → Session details → Consistency** lets you compare multiple passes. The consistency score needs three clean laps.
 
 ## 5. Check the records
 
-![The telemetry panel shows speed, lateral acceleration and an appearance match at frame 1407](showcase/Telemetry.png)
-
-Open **More data**. In this frame, Green is traveling at 18.6 km/h with a longitudinal reading of +0.03 g and a lateral reading of +1.28 g. A car can turn sharply while barely changing speed.
-
-**Check identity before exporting.** The panel reports 99.4% coverage and one match after a gap. Choose **Review F1407** to inspect the return. Watch the body color on either side of the interruption. Use the gap arrows to inspect other uncertain stretches.
+Choose **Report → Save session** and use a name you can recognize, such as **Hong Kong · First gate**. Reopen it under **Sessions → Saved sessions**. Return to the working recording before moving the finish line or exporting results.
 
 ### Why the two examples give different gaps
 
-Both examples use the Hong Kong start. They use different finish lines, so their laps begin and end at different moments. The positions below are approximate pixels on the first frame of the uncropped 1920 × 1080 clip, measured from the upper left.
+The [timing exercise](Practice.md#hong-kong-race-example) uses a camera line without a floor scale. This walkthrough uses a calibrated map and a different finish line. Each line starts the lap at a different point on the straight. Coordinates are approximate pixels from the upper left of the uncropped 1920 × 1080 clip.
 
-| Reading | This replay | [Timing exercise](Practice.md#hong-kong-race-example) |
+| Reading | Calibrated example in 0.4.7 | Earlier timing exercise |
 | --- | ---: | ---: |
 | Point A | (802, 724) | (1020, 680) |
 | Point B | (1026, 959) | (1275, 935) |
-| Green lap 1 | 10.187 s | 10.278 s |
-| Red lap 2 | 10.112 s | 10.120 s |
+| Green lap 1 | 10.198 s | 10.278 s |
+| Red lap 2 | 10.123 s | 10.120 s |
 | Gap | +0.075 s | +0.158 s |
 
-To try the calibrated setup, follow the [clip and car selection instructions](Practice.md#hong-kong-race-example), keep the floor grid and check a rectangle seven tiles across and six deep. This view used 3.5 m by 3 m. Place the line at the first pair of endpoints in the table. Small differences in the cut, grid fit or line placement can change the readings.
+To try the calibrated setup, follow the [clip and car selection instructions](Practice.md#hong-kong-race-example). Keep the floor grid and check a rectangle seven tiles across and six deep, measuring 3.5 m by 3 m. Use the first pair of endpoints above. The cut, grid fit and line placement can all affect the times.
 
 ### Read a sample export
 
-In **Car records**, choose **Laps CSV**. Here are the first laps from the **camera timing exercise** on CPU, shown side by side with times rounded to milliseconds.
+Choose **All tools → Export → Lap times**. These are the two laps from the calibrated example, shown side by side with times rounded to milliseconds.
 
 | CSV field | Green | Red |
 | --- | ---: | ---: |
-| `lap_number` | 1 | 1 |
-| `start_frame` | 72 | 118 |
-| `end_frame` | 689 | 893 |
-| `lap_time_s` | 10.278 | 12.922 |
-| `estimated` | 0 | 1 |
-| `missing_frames` | 1 | 6 |
+| `lap_number` | 1 | 2 |
+| `start_frame` | 83 | 899 |
+| `end_frame` | 694 | 1506 |
+| `lap_time_s` | 10.198 | 10.123 |
+| `estimated` | 0 | 0 |
+| `missing_frames` | 14 | 1 |
 
-Green has a missing frame, yet both crossings were observed. Red’s starting crossing was estimated. The location of a gap matters when you decide whether to trust a time.
+Both laps have missing positions, yet Studio observed both crossings for each car. The location of a gap matters. In **Export → Frame data**, check `observed` before reading `speed_kmh`. A blank speed is different from a stopped car.
 
-Use **Path** for one car’s trajectory or **Export → Frame data** for all cars. In the frame CSV, check `observed` before analyzing `speed_kmh`. The camera timing exercise has no floor scale, so its speed column is empty. [See the export field guide](Reference.md#exports).
-
-[Back to Studio](../README.MD) · [Repeat the first session](Practice.md)
+[Read the export field guide](Reference.md#exports) · [Repeat the first session](Practice.md) · [Back to Studio](../README.MD)

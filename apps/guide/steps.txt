@@ -1,9 +1,8 @@
 YOUR FIRST TIMED LAP
 
-Track calibrates the floor. Cars follows the vehicles you choose. Track
-Metric shows the replay. These lessons take
-you through a short practice run. Open Guide to try the drawings without
-changing your recording.
+Use Track setup to check the map and Tracking to choose cars. Open Guide
+to practice without changing your recording. After a run, Report shows
+your lap times. Select a lap to replay it in Track Metric.
 
 1   Video
 
@@ -43,8 +42,9 @@ changing your recording.
 
     In the illustration, White and Red have solid boxes. Choose Follow
     this car for each. Leave the dashed box out. Use names you can
-    recognize. Draw a tight box around any missing car. Check that the
-    button says Follow 2 cars and press it.
+    recognize. Choose Add manually and draw a tight box
+    around a missed car. Use the pencil on a card to replace its box.
+    Check that the button says Follow 2 cars and press it.
 
     Studio supports up to six cars. For similar paint, keep Tell similar
     cars apart enabled in Settings. Use more than five seconds of footage.
@@ -55,8 +55,8 @@ changing your recording.
 4   Finish
 
     With a map, choose Place the line while tracking runs. If you skipped
-    the scale or tracking has finished, open Track in Track Metric and choose
-    Move the finish line. Without a map, use the camera view.
+    the scale or tracking has finished, choose All tools, then Track,
+    then Move the finish line. Without a map, use the camera view.
 
     Pick a clear straight that every car passes once per lap. Drag from
     one edge of the lane to the other. Move A or B if the line reaches a
@@ -74,52 +74,39 @@ changing your recording.
     the speed chart or use the arrow keys. The white dot on the map shows
     where the car slows down. The drawing uses example speeds.
 
-    Pick a car in Car focus. Drag the dividers to resize the views.
-    Bird’s Eye View shows speed on the lap you are watching. As speed
-    rises, the line changes from red through yellow and blue to green.
-    Choose km/h or mph under Overlays.
+    In Report, select a row under Lap times to open Track Metric. Press
+    Play and check Car focus through a close pass. The marker should stay
+    on the same car. Choose km/h or mph in the toolbar.
 
-    Simulated Track starts on your fastest lap. Green shows acceleration,
-    cyan means steady speed and red shows deceleration. Hover to read
-    acceleration in m/s². Gray marks a missing reading. Coasting and
-    turning can also slow the car.
+    Bird’s eye view shows speed during the current lap. The simulated
+    racing line shows the selected driver’s best lap. Green indicates
+    acceleration, cyan means steady speed and red indicates slowing.
 
-    Select a row in Laps to replay it on both maps. Click either line to
-    pause at that frame. Use the X beside the lap number in Camera to
-    return to the whole session. When a circuit is available, use the
-    layers button to show or hide it. Amber dashes mark inferred rails.
-    White dashes estimate position during a brief tracking gap.
+COMPARE TWO LAPS
 
-    Example from the Hong Kong practice clip
-    Green lap 1 took 10.278 s. Red lap 2 took 10.120 s. With Green selected
-    and Red as the comparison, the gap at the finish is +0.158 s. A positive
-    gap means the selected lap took longer. Your recording will differ.
+    Choose a lap in Lap Analysis and set Reference to a second lap.
+    Select a sector to jump to its start. Drag across Speed and time gap.
+    The two cameras show each car at the same distance from the line.
 
-    With a map, select a sector to pause at its start. Drag across Compare
-    to read both speeds at the same position. Show frame returns to the
-    video. In Consistency, choose a sector of the ideal lap to see the
-    original run.
+    In the calibrated Hong Kong example, Green took 10.198 s on lap 1.
+    Red took 10.123 s on lap 2. With Green selected and Red as the
+    reference, the gap at the finish is +0.075 s. A positive gap means
+    the selected lap took longer to reach that point.
 
-    In More data, check the map legend. With two laps, blue means time gained
-    and amber means time lost. White diamonds indicate braking points.
-    With the speed legend, red is slowest and green is fastest. Trend
-    shows acceleration in green, steady speed in cyan and slowing in red.
-    Gray means there is no reading.
-
-    Use Overlays to choose km/h or mph. Export saves frame data as CSV
-    or JSON. Speeds in these files stay in km/h. Save a copy before
-    analyzing a different interval of the same recording.
+    Switch to Telemetry to inspect speed, acceleration and lateral G
+    at the same position. If Lap Analysis is unavailable, check the
+    floor scale and finish line. You need two laps with distance data.
 
 REVIEW AND SAVE A SESSION
 
-    When two laps can be compared by distance, open Report to see your
-    sector times. Select a lap to replay it. Lap Analysis and Telemetry
-    keep the same track position as you switch views. Choose All tools
-    to return to setup, exports and editing.
+    Before changing the line or running tracking again, choose Save
+    session in Report and give the result a name. Open Sessions and
+    choose Saved sessions to review the copy. Keep the original video
+    for playback. Use Back to sessions to leave the archive.
 
-    Choose Save session and give the result a name. Reopen it from
-    Sessions. Changing the finish line or running tracking again leaves
-    this copy intact. Playback still needs the original video.
+    From the working recording, choose All tools. Open Session details
+    for Braking and Consistency. Under Export, choose Lap times or
+    Frame data for CSV and Full analysis for JSON. Speeds stay in km/h.
 
     Switch between English and Simplified Chinese in the top bar.
 
