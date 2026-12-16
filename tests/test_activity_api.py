@@ -169,6 +169,34 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(url).json(), dict(stored, available=False))
         self.assertEqual(catalogue.read_bytes(), b'damaged')
 
+    def test_alignment_cache_is_optional_private_and_only_seeded_with_matching_tracks(self):
+        self.recording()
+        self.track(self.asset, 0)
+        self.setup_runs(3)
+        studio = self.home / 'studio'
+        cache = studio / self.asset / 'alignment.npz'
+        np.savez(cache, key='original')
+        original = cache.read_bytes()
+
+        def attach(index, **bounds):
+            session = self.post(self.links[index], asset_id=self.asset, version=4 + index, **bounds)
+            return studio / session['runs'][index]['sources'][0]['id']
+
+        private = attach(0) / cache.name
+        self.assertEqual(private.read_bytes(), original)
+        private.write_bytes(b'new calibration')
+        self.assertEqual(cache.read_bytes(), original)
+        self.assertFalse((attach(1, end_frame=11) / cache.name).exists())
+
+        def interrupted(source, destination):
+            destination.write_bytes(b'partial')
+            raise OSError('Interrupted copy')
+
+        with patch('src.web.services.activity_workspace.shutil.copyfile', interrupted):
+            folder = attach(2)
+        self.assertFalse((folder / cache.name).exists())
+        self.assertTrue((folder / 'tracks.json').exists())
+
     def test_cancel_linked_run_keeps_original_and_last_publication(self):
         self.recording()
         self.setup_runs(1)

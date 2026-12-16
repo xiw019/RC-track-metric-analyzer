@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import shutil
 from dataclasses import asdict
 from pathlib import Path
 
@@ -101,3 +102,12 @@ class ActivityWorkspace:
             raise ValueError('Unreadable tracking data.') from exc
         if view.first <= first <= last <= view.last:
             self.store.atomic_json(folder / 'tracks.json', result)
+            # The projection reader checks the source, anchors and interval before reuse.
+            # Copy a private cache so recalibrating either view cannot affect the other.
+            cache = origin / 'alignment.npz'
+            if cache.is_file() and not cache.is_symlink():
+                destination = folder / cache.name
+                try:
+                    shutil.copyfile(cache, destination)
+                except OSError:
+                    destination.unlink(missing_ok=True)
