@@ -313,7 +313,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url, local(url) else { return decisionHandler(.cancel) }
+        guard let url = action.request.url else { return decisionHandler(.cancel) }
+        // The analysis workspace renders in a frame built from srcdoc. Allow that inline
+        // document in subframes only; the window itself stays on the local engine.
+        let inline = url.absoluteString == "about:srcdoc" || url.absoluteString == "about:blank"
+        if inline && action.targetFrame?.isMainFrame == false { return decisionHandler(.allow) }
+        guard local(url) else { return decisionHandler(.cancel) }
         decisionHandler(action.shouldPerformDownload ? .download : .allow)
     }
 
