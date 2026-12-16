@@ -1,5 +1,7 @@
 # Build and test Studio
 
+See the [module guide and regression checks](Refactoring.md) for the editor, analysis renderer, API and tracking worker.
+
 [Studio home](../README.MD) · [Practice session](Practice.md) · [Release process](../RELEASING.md)
 
 ## Daily development

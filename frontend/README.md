@@ -5,13 +5,14 @@ Start with `python dev.py` from the repository root for a live preview with its 
 The desktop application and local server load `src/main.tsx`, which mounts `src/Studio.tsx`. The standalone review uses `src/Offline.tsx`. Both entries share the data types and theme at the root of `src`.
 
 * Studio.tsx owns recording requests, app settings and the library. Keep the current session mounted until the next recording loads successfully.
-* Workspace.tsx switches between analysis and editing. Only the editor may start automatic calibration or car searches. Completed tracking returns to analysis.
+* Workspace.tsx coordinates the editor. The navigation reducer in `flow` separates the visible surface from the current editing step. Only the editor may start automatic calibration or car searches.
+* The hooks in `analysis` own range selection, vehicle selection, naming and detection. The outcome helpers choose the initial review frame and format completion diagnostics.
 * analysis/workbench/session.ts converts live and saved recordings into one timeline. Distance comparison requires complete traces. Missing data never changes the destination.
-* analysis/workbench contains the analysis pages, drawing helpers and playback controls. The scripts share a document inside an iframe. Test them together in tests/lapComparison.test.mjs.
-* The analysis folder also contains the range editor, engine controls, job polling and car names.
-* `calibration` handles the lens, driving mask, grid and tile fit.
+* analysis/workbench contains the analysis pages, drawing helpers and playback controls. An iframe isolates the document. Its inline controls call `window.desk`. The alignment helpers convert between time and distance, while channels.js caches one chart layer per canvas. Test the scripts together in tests/lapComparison.test.mjs.
+* The imports in pit.css preserve the cascade across the files in `styles`.
+* `calibration` handles the lens, driving mask, grid and tile fit. The tile geometry helpers run without React. The finish line and calibration hooks manage separate editing steps.
 * `library` groups local recordings and lets users find them by folder or file name.
-* `replay` draws the video overlays, camera views and charts. It also owns lap timing and CSV export.
+* `replay` draws the video overlays, camera views and charts. Its playback clock synchronizes media frames and the still image fallback with the chosen lap or range.
 
 When changing navigation, try a raw recording, a single lap, a complete session and a failed load. Verify the editor is absent during analysis. Check the return path from track setup, car selection and export tools in both languages.
 
