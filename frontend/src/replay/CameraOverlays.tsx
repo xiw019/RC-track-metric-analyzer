@@ -5,7 +5,8 @@ import { ChevronDown, Layers, RotateCcw, X } from "lucide-react";
 import type { BirdProjection, Lap, ResultCar, Sample } from "../types";
 import GMeter from "./GMeter";
 import { fastest, lapAt, lapElapsed } from "./records";
-import { bySamples, cameraTrail, carColor } from "./paths";
+import { bySamples, cameraTrail, carColor, trailSeconds } from "./paths";
+import { estimateGaps, atFrame, between, dashSize, estimatedPosition } from "./estimatedPath";
 import "./camera-overlays.css";
 
 const defaults = {
@@ -217,16 +218,32 @@ type TrailProps = {
   car: ResultCar;
   frame: number;
   first: number;
+  last: number;
   fps: number;
   unit: number;
 };
 
 export const CameraTrail = memo(function CameraTrail({
-  car, frame, first, fps, unit,
+  car, frame, first, last, fps, unit,
 }: TrailProps) {
   const parts = cameraTrail(car.samples, frame, first, fps);
+  const gaps = useMemo(() => estimateGaps(car.samples, fps, car.stats.top_speed), [car, fps]);
+  const span = Math.max(1, Math.round(fps * trailSeconds));
+  const start = Math.max(first, frame - span);
   return (
     <g className="rp-trail" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      {between(gaps, start, frame).map(gap => {
+        if (gap.start < first || gap.end > last) return null;
+        const a = atFrame(gap, Math.max(start, gap.start));
+        const b = atFrame(gap, Math.min(frame, gap.end));
+        const dash = dashSize(gap, 2 * unit);
+        return <path key={gap.start} d={"M" + a.join(" ") + "L" + b.join(" ")}
+          stroke={carColor(car.id)} strokeLinecap="butt" strokeWidth={2.5 * unit}
+          strokeOpacity={1 - Math.max(0, frame - gap.end) / span}
+          strokeDasharray={dash + " " + dash}>
+          <title>Estimated position</title>
+        </path>;
+      })}
       {/* Paint outlines first so their caps never cut across the colored line. */}
       <g stroke="#080e18" opacity={0.72}>
         {parts.map(({ d, opacity }) => d && (
@@ -266,13 +283,20 @@ function MiniMap({
   view,
   samples,
   sample,
+  frame,
+  fps,
+  topSpeed,
 }: {
+  frame: number;
+  fps: number;
+  topSpeed: number | null;
   view: BirdProjection;
   samples: Sample[];
   sample?: Sample;
 }) {
   const line = miniMapPath(samples);
-  const dot = sample?.observed && sample.bev;
+  const gaps = useMemo(() => estimateGaps(samples, fps, topSpeed, view.ppm), [samples, fps, topSpeed, view.ppm]);
+  const dot = sample?.observed ? sample.bev : estimatedPosition(gaps, frame);
   const r = Math.max(view.width, view.height) / 27;
   return (
     <svg
@@ -281,7 +305,7 @@ function MiniMap({
       role="img"
       aria-label={
         dot
-          ? "Mini map with observed car position"
+          ? sample?.observed ? "Mini map with observed car position" : "Mini map with estimated position"
           : "Mini map without current position"
       }
     >
@@ -293,6 +317,10 @@ function MiniMap({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      {gaps.map(gap => (
+        <path key={gap.start} d={"M" + gap.from.join(" ") + "L" + gap.to.join(" ")}
+          fill="none" stroke="white" strokeWidth={r * 0.5} strokeDasharray={dashSize(gap, r * 0.5)} />
+      ))}
       {view.finish.length === 2 && (
         <polyline
           points={view.finish.map((p) => p.join(",")).join(" ")}
@@ -305,8 +333,9 @@ function MiniMap({
           cx={dot[0]}
           cy={dot[1]}
           r={r}
-          fill="var(--accent)"
-          stroke="#0c0e11"
+          fill={sample?.observed ? "var(--accent)" : "#0c0e11"}
+          stroke={sample?.observed ? "#0c0e11" : "white"}
+          strokeDasharray={sample?.observed ? undefined : r}
           strokeWidth={r * 0.45}
         />
       )}
@@ -385,7 +414,7 @@ export function CameraHud({
         <GMeter inset samples={samples} frame={frame} fps={fps} />
       )}
       {layers.map && view && (
-        <MiniMap view={view} samples={samples} sample={sample} />
+          <MiniMap view={view} samples={samples} sample={sample} frame={frame} fps={fps} topSpeed={car.stats.top_speed} />
       )}
       {calibrated && (layers.speed || layers.acceleration) && (
         <div className="co-readings">

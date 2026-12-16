@@ -71,7 +71,8 @@ Select a driver in **Car focus**. Drag the dividers to resize the camera and bot
 
 Both maps start on the selected driver's fastest lap. Choose a row in **Laps** to change both maps together. Hover over either line for a reading or click it to pause at that frame.
 
-* **Overhead** highlights estimated braking in yellow, orange and red. The color deepens as deceleration increases from 1.5 to 8 m/s². Video cannot distinguish brake input from coasting or cornering. Gaps in tracking interrupt the line.
+* **Overhead** highlights estimated braking in yellow, orange and red. The color deepens as deceleration increases from 1.5 to 8 m/s². Video cannot distinguish brake input from coasting or cornering.
+* **Dashed lines** show estimated positions between two sightings of the same car. Studio draws a straight segment only when both sightings are within half a second and the displacement is plausible. A hollow marker follows the estimate. Longer gaps and manual corrections break the line. This display does not change lap times or fill in missing speed and braking data.
 * **Overhead path** shows speed from red through yellow and blue to green. Switch to **Trend** to compare acceleration and slowing. Gray indicates a missing reading.
 * **Consistency** plots lap times for each driver. Amber rings indicate excluded laps. Select an ideal sector to inspect its source lap.
 

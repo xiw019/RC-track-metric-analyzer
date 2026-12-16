@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { BirdProjection, Point, ResultCar, Sample, Lap } from "../types";
 import { bySamples, frameRange } from "./paths";
+import { drawEstimates, estimateGaps, between, type Estimate } from "./estimatedPath";
 import {
   accelerationText, displaySpeed, speedCeiling, speedColor, speedFraction,
   speedLabel, speedStops, trendFor, trends, unknownSpeed,
@@ -186,6 +187,7 @@ function paint(
   max: number | null,
   mode: PathMode,
   unit: number,
+  estimates: Estimate[],
 ) {
   ctx.save();
   ctx.lineCap = "round";
@@ -196,6 +198,7 @@ function paint(
     ctx.stroke(paths.outline);
     ctx.lineWidth = 3.1 * unit;
     paintTrack(ctx, paths.positions, max, mode);
+    drawEstimates(ctx, estimates, 2.5 * unit);
   }
   // A saved timing line stays visible when the driver hides the racing path.
   if (view.finish.length === 2) {
@@ -222,6 +225,7 @@ function savePng(
   display: DisplaySettings,
   grid: boolean,
   interval: string,
+  estimates: Estimate[],
   failed: () => void,
 ) {
   // Use an independent export canvas so hidden layers or UI state never leak into the map.
@@ -251,7 +255,7 @@ function savePng(
   ctx.translate(left, 0);
   ctx.scale(W / view.width, H / view.height);
   if (grid) drawGrid(ctx, view, view.width / W);
-  paint(ctx, view, paths, max, display.mode, ((Math.max(W, 900) / 1000) * view.width) / W);
+  paint(ctx, view, paths, max, display.mode, ((Math.max(W, 900) / 1000) * view.width) / W, estimates);
   ctx.restore();
   ctx.scale(unit, unit);
   const y = H / unit;
@@ -265,6 +269,7 @@ function savePng(
     (display.mode === "trend"
       ? "Overhead   ·   Acceleration trend ±" + view.threshold + " m/s²"
       : "Overhead   ·   Speed (" + display.unit + ")") +
+      (estimates.length ? "   ·   Dashed = estimated" : "") +
       (grid && (view.ppm * W) / view.width >= 10 ? "   ·   50 cm grid" : ""),
     24,
     y + 60,
@@ -326,6 +331,14 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
     }
     return buildPaths(subset);
   }, [paths, start, end]);
+  const gaps = useMemo(
+    () => estimateGaps(car.samples, fps, car.stats.top_speed, view.ppm),
+    [car, fps, view.ppm],
+  );
+  const estimates = useMemo(() => {
+    const stop = end ?? lap?.end_frame ?? Infinity;
+    return between(gaps, start, stop).filter(g => g.start >= start && g.end <= stop);
+  }, [gaps, start, end, lap]);
   const gridAvailable =
     !!view.gridOrigin?.every(Number.isFinite) &&
     (view.ppm * width) / view.width >= 10;
@@ -383,9 +396,9 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
     ctx.clearRect(0, 0, view.width, view.height);
     if (grid) drawGrid(ctx, view, view.width / width);
     const unit = view.width / Math.max(480, width);
-    paint(ctx, view, show && !marks ? visible : null, max, mode, unit);
+    paint(ctx, view, show && !marks ? visible : null, max, mode, unit, estimates);
     if (show && marks) paintMarks(ctx, marks, unit);
-  }, [visible, view, width, grid, show, max, mode, marks]);
+  }, [visible, view, width, grid, show, max, mode, marks, estimates]);
   useEffect(() => {
     setCursor(undefined);
     setExportError(false);
@@ -415,7 +428,7 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
       const interval = (lap ? "   ·   Lap "+lap.lap_number : "") + (recent
         ? "   ·   " + clock(start / fps) + " – " + clock(frame / fps)
         : "");
-      savePng(image.current!, view, car, visible, max, { mode, unit }, grid, interval, () =>
+      savePng(image.current!, view, car, visible, max, { mode, unit }, grid, interval, estimates, () =>
         setExportError(true),
       );
     } catch {

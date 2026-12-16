@@ -53,21 +53,16 @@ export function metricTrace(samples: Sample[], fps: number, lap?: Lap) {
     });
   }
   for (let i = 0; i < points.length; i++) {
-    let x = 0,
-      y = 0,
-      n = 0;
-    for (let k = i; k >= 0 && k >= i - 3; k--) {
-      const p = points[k].sample.bev!;
-      x += p[0];
-      y += p[1];
-      n++;
-      if (!points[k].join) break;
-    }
-    for (let k = i + 1; k <= i + 3 && points[k]?.join; k++) {
-      const p = points[k].sample.bev!;
-      x += p[0];
-      y += p[1];
-      n++;
+    // A symmetric window keeps the actual anchors at gaps and lap boundaries.
+    let [x, y] = points[i].sample.bev!;
+    let n = 1;
+    for (let d = 1; d <= 3; d++) {
+      if (!points[i - d + 1].join || !points[i + d]?.join) break;
+      const a = points[i - d].sample.bev!;
+      const b = points[i + d].sample.bev!;
+      x += a[0] + b[0];
+      y += a[1] + b[1];
+      n += 2;
     }
     points[i].xy = [x / n, y / n];
   }

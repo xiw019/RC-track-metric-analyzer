@@ -761,7 +761,7 @@ export default function RacePlayer({
                 if (!all && !(layers.path && car.id === focus?.id)) return null;
                 return (
                   <CameraTrail key={car.id} car={car} frame={frame}
-                    first={first} fps={v.fps} unit={unit} />
+                    first={first} last={last} fps={v.fps} unit={unit} />
                 );
               })}
               {review && layers.gate && gate?.length === 2 && (

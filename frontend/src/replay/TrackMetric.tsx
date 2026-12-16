@@ -19,6 +19,7 @@ import { accelerationText, displaySpeed, speedCeiling } from "./speedColors";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { fastest, lapAt, lapTable } from "./records";
 import { seconds, sectorStart, signed } from "./chrono";
+import { estimateGaps } from "./estimatedPath";
 import { metricTrace } from "./metricTrace";
 import MetricMap from "./MetricMap";
 import MetricDivider from "./MetricDivider";
@@ -366,7 +367,25 @@ export default function TrackMetric(props: Props) {
     [car.samples, lap, fps],
   );
   const max = useMemo(() => speedCeiling(result.cars), [result.cars]);
+  const estimates = useMemo(
+    () =>
+      new Map(
+        result.cars.map((c) => [
+          c.id,
+          estimateGaps(c.samples, fps, c.stats.top_speed, view.ppm),
+        ]),
+      ),
+    [result.cars, fps, view.ppm],
+  );
+  const segments = useMemo(() => {
+    const gaps = estimates.get(car.id) ?? [];
+    return lap
+      ? gaps.filter((g) => g.start >= lap.start_frame && g.end <= lap.end_frame)
+      : gaps;
+  }, [estimates, car.id, lap]);
   const map = {
+    estimates,
+    segments,
     view,
     points,
     cars: result.cars,

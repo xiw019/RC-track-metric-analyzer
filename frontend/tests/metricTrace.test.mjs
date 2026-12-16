@@ -24,7 +24,8 @@ test("Both map layers use the requested lap and original recording frame numbers
   assert.equal(points.length, 12);
   assert.equal(points[0].sample.frame, 734);
   assert.equal(points.at(-1).sample.frame, 745);
-  assert.equal(points[0].xy[0], 735.5);
+  assert.equal(points[0].xy[0], 734);
+  assert.equal(points.at(-1).xy[0], 745);
   assert.equal(nearestPoint(points, 740, 0, 1)?.sample.frame, 740);
   assert.equal(nearestPoint(points, 800, 0, 5), undefined);
   assert.deepEqual(rows[4].bev, [734, 0]);

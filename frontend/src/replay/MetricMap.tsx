@@ -1,3 +1,9 @@
+import {
+  drawEstimates,
+  estimatedPosition,
+  nearestEstimate,
+  type Estimate,
+} from "./estimatedPath";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   Layers,
@@ -31,6 +37,8 @@ import { traceSeconds, seconds } from "./chrono";
 
 type Props = {
   brake: boolean;
+  estimates: Map<number, Estimate[]>;
+  segments: Estimate[];
   view: BirdProjection;
   points: TracePoint[];
   cars: ResultCar[];
@@ -51,6 +59,8 @@ const fit = { scale: 1, x: 0, y: 0 };
 
 export default function MetricMap({
   brake,
+  estimates,
+  segments,
   view,
   points,
   cars,
@@ -74,7 +84,7 @@ export default function MetricMap({
   const [hover, setHover] = useState<{
     x: number;
     y: number;
-    pt: TracePoint;
+    pt: { frame: number; point?: TracePoint };
   }>();
   const [zoom, setZoom] = useState(fit),
     [full, setFull] = useState(false);
@@ -170,30 +180,36 @@ export default function MetricMap({
           );
         }
       }
+    drawEstimates(ctx, segments, weight * 0.8);
     if (view.finish.length === 2) {
       ctx.setLineDash([weight * 0.75, weight * 0.65]);
       stroke(view.finish[0], view.finish[1], "white", weight * 0.44);
     }
-  }, [points, view, brake, max, trend]);
+  }, [points, segments, view, brake, max, trend]);
 
   function locate(e: React.PointerEvent) {
     const r = canvas.current!.getBoundingClientRect(),
       s = view.width / r.width;
-    return nearestPoint(
-      points,
-      (e.clientX - r.left) * s,
-      (e.clientY - r.top) * s,
-      16 * s,
-    );
+    const x = (e.clientX - r.left) * s,
+      y = (e.clientY - r.top) * s;
+    const point = nearestPoint(points, x, y, 16 * s);
+    const radius = point
+      ? Math.min(10 * s, Math.hypot(point.xy[0] - x, point.xy[1] - y))
+      : 10 * s;
+    const estimated = nearestEstimate(segments, x, y, radius);
+    if (estimated !== undefined) return { frame: estimated };
+    return point ? { frame: point.sample.frame, point } : undefined;
   }
   const title = brake ? "Overhead" : "Overhead path";
   const label =
     hover &&
-    (brake
-      ? hover.pt.braking
-        ? "Decel " + (-hover.pt.sample.accel!).toFixed(1) + " m/s²"
-        : "No braking estimate"
-      : speedLabel(hover.pt.sample.speed, unit));
+    (!hover.pt.point
+      ? "Estimated position"
+      : brake
+        ? hover.pt.point.braking
+          ? "Decel " + (-hover.pt.point.sample.accel!).toFixed(1) + " m/s²"
+          : "No braking estimate"
+        : speedLabel(hover.pt.point.sample.speed, unit));
   return (
     <section className={"tm-map" + (full ? " tm-full" : "")} aria-label={title}>
       <h3>
@@ -281,7 +297,7 @@ export default function MetricMap({
           drag.current = null;
           if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
           const pt = locate(e);
-          if (pt) seek(pt.sample.frame);
+          if (pt) seek(pt.frame);
         }}
       >
         <div
@@ -310,18 +326,23 @@ export default function MetricMap({
           <canvas ref={canvas} />
           {(brake ? cars : [car]).map((other) => {
             const row = frameRange(other.samples, frame, frame)[0];
-            if (!row?.observed || !row.bev) return null;
+            const estimated = !row?.observed;
+            const where = estimated
+              ? estimatedPosition(estimates.get(other.id) ?? [], frame)
+              : row.bev;
+            if (!where) return null;
             return (
               <button
                 key={other.id}
                 type="button"
                 className="tm-dot"
-                title={other.name}
+                data-estimated={estimated || undefined}
+                title={other.name + (estimated ? " · Estimated position" : "")}
                 aria-pressed={other.id === car.id}
                 style={{
                   background: brake ? carColor(other.id) : "white",
-                  left: (100 * row.bev[0]) / view.width + "%",
-                  top: (100 * row.bev[1]) / view.height + "%",
+                  left: (100 * where[0]) / view.width + "%",
+                  top: (100 * where[1]) / view.height + "%",
                   transform:
                     "translate(-50%,-50%) scale(" + 1 / zoom.scale + ")",
                 }}
@@ -335,15 +356,21 @@ export default function MetricMap({
           <output style={{ left: hover.x, top: hover.y }}>
             {label} ·{" "}
             {seconds(
-              lap
-                ? traceSeconds(lap, hover.pt.sample.frame)
-                : hover.pt.sample.frame / fps,
+              lap ? traceSeconds(lap, hover.pt.frame) : hover.pt.frame / fps,
             )}{" "}
             s
           </output>
         )}
       </div>
       <div className="tm-key">
+        {!!segments.length && (
+          <span
+            className="tm-estimated"
+            title="Dashed sections estimate position only"
+          >
+            Estimated
+          </span>
+        )}
         {trend ? (
           Object.values(trends)
             .slice(0, 3)

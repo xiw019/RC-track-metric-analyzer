@@ -74,7 +74,7 @@ export function carColor(id: number) {
 
 export const sessionTrace = bySamples(traces);
 
-const trailSeconds = 1.2;
+export const trailSeconds = 1.2;
 const fadeSteps = 24;
 
 // Age follows video time, including pauses, jumps and sparse offline samples.
