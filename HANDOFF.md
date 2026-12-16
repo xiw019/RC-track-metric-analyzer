@@ -1,16 +1,14 @@
 # RC Track Studio engineering handoff
 
-**Baseline reviewed on 16 December 2026** · Windows v0.4.6 · source commit `ef219b3` · PR #6
+**Windows v0.4.7** / Integration commit `60c0d2a` / Previous Windows release `ef219b3`
 
-**Branch review on 16 December 2026.** P0.1 is implemented locally on `refactor/p0.1-tracking-jobs` against `d2d9063`. The changes below await review. See the [queue validation notes](docs/TrackingQueue.md) for evidence, known limitations and rollback.
+**Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
-**Reliability follow up.** The local branches `refactor/job-history` and `refactor/track-publication` build on P0.1 in that order. Delayed polls can read recent terminal snapshots. An interrupted track replacement can recover the prior backup at startup. See the same validation notes before switching to older code.
-
-**Browser coverage.** The local branch `test/workbench-browser` follows the reliability changes. It implements P1.3 with a synthetic fixture and a separate Chrome check. The other roadmap items remain proposals.
+**Browser coverage.** Commit `60c0d2a` adds the P1.3 Chrome exercise. Run `python dev.py browser` separately from the full unit suite. The other roadmap items remain proposals.
 
 ## Start here in a new workspace
 
-Start with a design review unless the current request specifies a different task. The previous modularization has shipped. P0.1 awaits review on this branch.
+Start with a design review unless the current request specifies a different task. Begin the next architecture review at the boundary between a saved session and its analysis data.
 
 For a short first review, compare **P0.1** with `d2d9063`. Follow the calls from [the three job endpoints](src/web/routes/tracking.py) to [TrackingJobs](src/web/services/tracking_jobs.py), then inspect [the service tests](tests/test_web_services.py). Defer changes to the tracker and archive format.
 
@@ -38,7 +36,7 @@ Keep two workflows distinct.
 
 For the proposed refactor, preserve visible behavior, English and Simplified Chinese labels, data formats, API responses, export precision, tracking decisions and calibration mathematics. Treat detection accuracy work, model training and new features as separate projects. Future inputs could include EZLap timing, live camera feeds and external telemetry. They motivate the data model, but there is no approved integration or mobile delivery in this plan.
 
-## What shipped
+## Previous Windows release / v0.4.6
 
 PR #6 merged the work from `refactor/modularization` at `8f335db` into `main` at `ef219b3`. The comparison baseline before that work was `ce159ff`.
 
@@ -74,7 +72,7 @@ The priority groups describe impact. Use each numbered item as a review boundary
 
 ### P0.1 · Encapsulate the job queue
 
-**Implemented on this branch.** [Tracking routes](src/web/routes/tracking.py) now request public snapshots and detection through [TrackingJobs](src/web/services/tracking_jobs.py). [Car renaming](src/web/routes/results.py) and [snapshot saving](src/web/saved_sessions.py) use the same recording guard. The original review sequence follows for comparison with the baseline.
+**Integrated in v0.4.7.** [Tracking routes](src/web/routes/tracking.py) now request public snapshots and detection through [TrackingJobs](src/web/services/tracking_jobs.py). [Car renaming](src/web/routes/results.py) and [snapshot saving](src/web/saved_sessions.py) use the same recording guard. The original review sequence follows for comparison with the baseline.
 
 1. Characterize status lookup, cancellation and listing with two owners. Then move these three operations into `TrackingJobs`. Candidate methods are `status(owner, job_id)`, `cancel(owner, job_id)` and `active(owner)`. Return public snapshots without the owner, event or other private fields.
 2. Move detection submission behind a queue method. Keep frame searches and tracking on the same worker. Preserve the distinction between global worker occupancy and access to one user's recording.
@@ -132,7 +130,7 @@ The [frontend workflow](.github/workflows/frontend.yml) runs Node tests and `pyt
 
 The [runner](frontend/tests/runDesk.mjs) calls [checkDesk](frontend/tests/desk.browser.mjs) at four viewport sizes. The fixture supplies known tracks so the browser can exercise lap calculations and display without a detector. Continue to test real tracking separately on private copies. Keep recordings and model weights out of Git and public CI artifacts.
 
-**Local validation.** Changing the displayed speed in a disposable copy of the production bundle failed the first telemetry assertion. Chrome and the API shut down after the failure. The original build passed. Remote execution still needs verification on GitHub Actions.
+**Local validation.** Changing the displayed speed in a disposable copy of the production bundle failed the first telemetry assertion. Chrome and the API shut down after the failure. The original build passed. The frontend workflow passed on GitHub Actions at `60c0d2a`.
 
 ### P1.4 · Make Windows upgrades reproducible
 
