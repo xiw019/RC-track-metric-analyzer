@@ -6,26 +6,38 @@
 
 **Browser coverage.** Commit `60c0d2a` adds the P1.3 Chrome exercise. Run `python dev.py browser` separately from the full unit suite.
 
-**Race data.** This branch implements the P0.3 read path. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
+**Race data.** Commit `81f18f2` completes the P0.3 read path on the development branch. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
+
+**Product planning · 16 December 2026.** Read [Sessions, Runs and Assets](docs/SessionPlan.md) first, then [Digital Track and camera registration](docs/DigitalTrack.md). These are design documents. The activity workspace, persistent track library and registration across recordings remain unimplemented.
 
 ## Start here in a new workspace
 
-Start with a design review unless the current request specifies a different task. Begin the next architecture review at the boundary between a saved session and its analysis data.
-
-For a short first review, compare **P0.1** with `d2d9063`. Follow the calls from [the three job endpoints](src/web/routes/tracking.py) to [TrackingJobs](src/web/services/tracking_jobs.py), then inspect [the service tests](tests/test_web_services.py). Defer changes to the tracker and archive format.
-
-> Read this handoff, [the previous regression report](docs/Refactoring.md) and the current code. Check the branch, local edits and changes since `ef219b3`. Trace one tracking request and one saved session through the application. Recommend the smallest first change, list its affected files, explain what could break, and propose tests and a rollback. Present the plan before editing code.
+Follow the latest user request. The planning pass stops at documentation. When implementation is requested, start with **S1** in the [delivery sequence](docs/SessionPlan.md#delivery-sequence). The older P0 and P1 sections below document independent engineering work. Tracker adapters can wait.
 
 Run these commands at the repository root. They only inspect the checkout.
 
 ```powershell
 git status
-git log ef219b3..HEAD
-git log v0.4.6..HEAD
+git branch
+git log 6c2d88b..HEAD
+git log HEAD..origin/main
 git show HEAD:VERSION
 ```
 
-If the history has advanced, use current code to resolve differences. Preserve work already in the checkout. Read [Development](docs/Development.md) for environment setup, [frontend notes](frontend/README.md) for module ownership and [Releasing](RELEASING.md) before any release work.
+The code reviewed for these plans was `81f18f2` on top of `6c2d88b`. Remote references may be stale. Check for work from other devices before choosing a base. Confirm the read model and both plans are present. Preserve local edits and keep the tracking lab separate. Read [Development](docs/Development.md) for setup, [frontend notes](frontend/README.md) for module ownership and [Releasing](RELEASING.md) before any release work.
+
+## Next task for an agent
+
+**Outcome.** Model one Thursday practice at A Track with three outings. The driver can start with an empty Session, without an Event, map or video. A Run can later reference several sources. Keep analysis and source ownership independent.
+
+1. Trace [recording identity](src/web/services/recording_store.py), [result publication](src/web/services/tracking_jobs.py), [recorded analysis](src/analysis/recorded.py) and [saved snapshots](src/web/saved_sessions.py). Recording IDs currently derive from filenames. Results publish to one `tracks.json` per recording. Neither provides stable activity or Run identity.
+2. Characterize existing behavior with [domain tests](tests/test_race_domain.py) and [contract tests](tests/test_analysis_contract.py). For S1, add pure activity, Run and source link values beside [the measured model](src/domain/race.py). Keep the current `Session` import, payload and snapshot routes intact. Choose concrete names after inspecting callers.
+3. Test an empty Session, three independent Runs, two clips for one outing, one clip split at inclusive frame bounds, simultaneous cameras, timing without video and two cars sharing lap number 1. Verify stable IDs after rename or reorder. Reject inverted intervals. Preserve unknown source synchronization. A second camera must not create an extra Run or lap by itself.
+4. Stop S1 at the model boundary. Leave database choice, archive adoption, UI navigation, tracking, calibration and comparison math for separate reviews. Before S2, describe how two Runs can safely reference one recording without overwriting each other's results.
+
+**Delivery.** Use an independent branch and one focused commit per stage. Follow the verification checklist below. Record the tested commit, evidence, omissions, risks and rollback. Communicate in Chinese. Keep engineering files in English. Wait for explicit authorization before merging, pushing, publishing or updating a desktop installation.
+
+**Comparison point.** Local Windows checks at the read boundary passed 263 Python and 89 frontend tests plus the separate Chrome exercise. The private CPU run covered 9856 sample rows and 21 laps. See [the validation record](docs/RaceDomain.md#local-validation-on-windows). Capture a fresh baseline for each implementation stage. Those recordings alone do not validate camera registration.
 
 ## Product direction and scope
 
@@ -34,7 +46,7 @@ Drivers want to compare laps, understand where they gain or lose time, and retur
 Keep two workflows distinct.
 
 1. **Prepare data.** Import a fixed camera video, choose the analysis interval, detect the RCP tile grid, adjust points or mark them manually, review the projection and finish line, select and name cars, then track.
-2. **Use data.** Open the report, review Track Metric, compare laps, inspect Telemetry and export results. Opening a recording or archive for analysis must not start detection or tracking.
+2. **Use data.** Open the report, review Track Metric, compare laps, inspect Telemetry and export results. Opening an archive should read stored data. Opening a recording must not start vehicle detection or tracking. Older calibration data can trigger a track limits check in [Workspace](frontend/src/Workspace.tsx).
 
 For the proposed refactor, preserve visible behavior, English and Simplified Chinese labels, data formats, API responses, export precision, tracking decisions and calibration mathematics. Treat detection accuracy work, model training and new features as separate projects. Future inputs could include EZLap timing, live camera feeds and external telemetry. They motivate the data model, but there is no approved integration or mobile delivery in this plan.
 
@@ -60,13 +72,14 @@ The Windows installer was refreshed under the existing v0.4.6 tag by explicit re
 5. The worker reviews gaps, checks cancellation under the recording lock and publishes the result. A successful rerun preserves the previous track in `previous.json`. The UI [polls the job](frontend/src/analysis/useTrackingJob.ts) and opens analysis on completion.
 6. [ResultService](src/web/services/result_service.py) loads raw tracks and calls [measurements](src/web/measurements.py). Projection uses its own lock. The [export routes](src/web/routes/exports.py) consume the same result service.
 
-### Three meanings of session
+### Existing uses of Session
 
 * [The editor session](frontend/src/library/recording.ts) contains a video, optional result, job and draft. This is transient UI state.
 * [Saved sessions](src/web/saved_sessions.py) store a version 1 ZIP containing `metadata.json`, `results.json` and an optional `bird.jpg`. The source video stays in the library. Opening a snapshot reads its stored results and checks source size and modification time for playback availability. Saving verifies the recording revision before and after creating the result.
 * [The workbench session](frontend/src/analysis/workbench/session.ts) converts results into display data. Observed samples supply measured telemetry. Incomplete distance traces fall back to the timeline. Distance comparison requires complete profiles, at least two laps, a usable projection and a valid reference path of 201 points.
+* [The domain Session](src/domain/race.py) describes measured race data. It borrows channels through the recording adapter. It has no activity editing or persistence lifecycle.
 
-Preserve these different lifetimes. [Session](src/domain/race.py) describes the race data they share. Keep draft controls, browser objects and file handles with their existing owners.
+The planned Session owns the activity and its Runs. Keep these lifetimes distinct. In particular, `/api/sessions` already serves version 1 ZIP snapshots. Preserve that contract when designing the workspace.
 
 ## Proposed roadmap
 
@@ -165,7 +178,7 @@ python dev.py browser
 ```
 
 3. Compare full results and the OpenAPI document against the baseline. Hash CSV and JSON responses for the same saved recordings. On fresh imports, allow only the generated fields `video.id`, `bird.planeKey` and `bird.image` to differ when present. Investigate any other change before accepting it.
-4. Run the browser exercise separately. Cover Report, Track Metric, Lap Analysis, Telemetry and Sessions at 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Check Escape, playback, units, language persistence and reopening an archive. Verify that browsing analysis sends no write requests.
+4. Run the browser exercise separately. Cover Report, Track Metric, Lap Analysis, Telemetry and Sessions at 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Check Escape, playback, units, language persistence and reopening an archive. Keep the zero write assertion for [completed setup](tests/browser_fixture.py). Check older recordings separately on copies. Some existing outlines trigger repeated calibration requests on reload. Compare those writes against the baseline.
 5. For a change to native packaging, extract a private build, test a cold launch and reopen the library. Record which of CPU, CUDA, macOS and the native Windows host actually ran. Keep release publication and desktop installation separate from ordinary code validation.
 
 ### Historical comparison points

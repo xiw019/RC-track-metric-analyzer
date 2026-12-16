@@ -1,0 +1,92 @@
+# Digital Track and camera registration
+
+**Design proposal · 16 December 2026**
+
+This is the mapping portion of the [Session plan](SessionPlan.md). A driver should be able to visit A Track on Thursday, move the camera between outings and compare driving lines in the same corner. Each recording keeps its own calibration. A reusable map gives the corner a stable location.
+
+## What exists today
+
+* [Grid detection](../src/core/grid_detection.py) assigns local tile indices. [Tile fitting](../src/core/tile_fit.py) and [floor projection](../src/core/bird.py) currently use a tile spacing of 0.5 metres. The same local index can refer to different physical intersections in another recording.
+* [TrackPlane](../src/core/bird.py) accounts for camera motion within a recording. Its world coordinates are local to that calibration. An overhead image crop can move independently.
+* [Track limits](../src/core/track_limits.py) detects an outer mat boundary. [DriveMask](../src/core/drivable.py) supports excluded islands. [Virtual Circuit](../frontend/src/replay/circuit.ts) reconstructs rails for display and can infer edges. Rendered edges need review before they can become measured geometry.
+* [Race analysis](../src/core/chrono.py) builds a distance reference from an eligible fast lap in that result. Equal sample indices from two recordings need not describe the same physical location.
+
+These modules support a first prototype. They do not yet establish that two recordings agree in position, direction or distance.
+
+## Creating and managing a map
+
+1. Create a **Track** for the venue. Choose an existing **Layout** or start a draft for the physical course. Record the surface and known dimensions when available. Keep vehicle classes in the activity.
+2. Select a clear source view. Begin with a calibrated recording or a reference photo. Retain source identity, the frame and the measurements used for scale. A drawing with unknown scale can be a draft background. It cannot establish metric accuracy.
+3. Define a stable origin, axes, handedness and units in metres. Choose recognizable physical landmarks spread across the course. Store map geometry as points, polylines and polygons. Retain boundaries, barriers, islands and visible gaps. Mark inferred, measured and manually corrected geometry separately.
+4. Review the overlay and correct the draft. Check that the lane is continuous, the boundary is valid and the timing line crosses the intended lane. Allow incomplete maps. Record the area actually covered. Publish an immutable **Layout Revision** once the geometry has been checked.
+5. Pin the chosen revision in analysis history. Give driving direction, finish line and sectors a separate **Timing Configuration**. Record the reference path version used in comparisons. The map can outlive the recording that supplied it.
+
+For a corrected outline, publish another revision of the same Layout. For a physically rearranged course, create another Layout. Reversing direction changes the timing configuration. Moving a camera changes its registration. Renaming the venue changes no geometry. Preserve earlier analyses in every case. Retiring a map should hide it from new selections while leaving historical references readable.
+
+### Mini Z first, other touring cars supported by design
+
+**RCP.** An optional tile map records measured spacing, grid coordinates and shared rail edges. Use these as editing and matching aids. Resolve discrepancies with the reviewed vector geometry before publishing. Preserve the current 0.5 metre behavior for existing inputs until a separately tested change introduces other sizes.
+
+**Carpet and asphalt.** Accept measured ground landmarks, painted lines, curb footprints and manually surveyed boundaries without grid indices. Use the same geometry and registration outputs. A wider circuit may need several views, each with its own valid region.
+
+The first scope assumes a planar surface. Flag ramps, banking and overlapping levels that violate the assumption. Drawing import, a tile designer, physical markers and elevation models are options for later evaluation.
+
+## Registering a new recording
+
+Start from a Layout the driver selected. Searching an entire library for the right Layout is a separate problem. Register each view directly to one published revision. Chaining one Run through another would propagate errors.
+
+```text
+Source pixel and source frame
+    Existing camera calibration and motion handling
+Local floor position in metres
+    Registration for this source view and Layout Revision
+Shared map position in metres
+    Optional projection onto a versioned reference path
+Distance along the course and signed lateral offset
+```
+
+**Registration record.** Keep source Asset ID and revision, view or time interval, calibration revision, target Layout Revision, transform direction, method, matched landmarks, independent checks, valid area, status and reviewer decision. Preserve original source samples. If the camera moves beyond the existing motion model, split the view interval or invalidate the affected frames. Recheck registrations when either input revision changes.
+
+### Manual alignment
+
+Show the reference map beside the calibrated view. Ask for the same recognizable ground points in both views. Prefer widely separated points around the perimeter and inside the track. Leave extra locations unused during fitting for an independent check. Show the projected barriers and validation errors on top of the new view.
+
+For two calibrated metric planes, start with rotation and translation. Investigate a scale discrepancy before allowing a scale adjustment. A second unconstrained perspective warp can conceal calibration errors. Insufficient evidence should leave the source usable for local analysis.
+
+### Automatic alignment
+
+1. Extract stationary features from one or more clear frames. Mask vehicles, people and transient objects. Separate visible areas from unknown areas. Give inferred rails less weight than verified ground features.
+2. Generate candidates. For a regular grid, test quarter turns and plausible row and column offsets. For any surface, use distinctive barrier junctions, boundary geometry, markings or known landmarks. Optional markers can supply identities when their positions are known.
+3. Refine each candidate with robust correspondence checks. Evaluate support and conflicts only inside the visible overlap. A missing observation outside the camera view supplies no evidence of a missing rail.
+4. Validate with withheld landmarks, coverage across the course, scale, orientation, local error and the gap between the best two candidates. Test an entire tile shift and a reversed or mirrored view explicitly. A symmetric grid can fit several solutions equally well.
+5. Show the overlay and explain uncertainty. Let the driver select a candidate, add a landmark, start another Layout or continue without registration. Never overwrite the published map on a mismatch.
+
+### Quality and access
+
+* **Verified.** Independent checks support the transform for the declared region. Permit spatial comparisons within shared validated coverage.
+* **Review required.** Candidates disagree or independent evidence is weak. Show the uncertain areas and ask for a distinguishing landmark.
+* **Limited.** Only part of the track is reliable. Restrict overlays and measurements to validated overlap. Suppress unsupported whole lap conclusions.
+* **Unregistered.** Retain ordinary replay and available timing. Do not infer spatial differences from unrelated coordinates.
+
+A stale registration cannot authorize a new comparison. Keep its old result available with its original input versions. Human confirmation may resolve which landmark is which. It cannot supply missing measurement accuracy.
+
+## Comparing Runs
+
+A spatial overlay needs compatible map revisions and valid overlapping coverage. A distance comparison also needs a common reference path, direction, start and timing rules. Define longitudinal distance from the common start and signed lateral offset relative to that path. Resolve nearby parallel lanes using route order and continuity. Leave gaps when the lane is ambiguous.
+
+Keep the driver's actual travelled distance separate from reference distance. Preserve the existing per recording calculation and exports. Geometry alignment alone does not synchronize cameras or guarantee accurate vehicle locations. Check body height and viewpoint bias separately before interpreting small changes in racing line.
+
+## Delivery sequence
+
+1. **D1 · Map and editor.** Save and reopen a reviewed vector map. Prove a gridless circuit works alongside an RCP example. View old revisions after an edit. Roll back by hiding draft tools and retaining the catalogue.
+2. **D2 · Manual registration.** Align two views of one course, check withheld ground points and invalidate a stale camera calibration. Demonstrate a useful fallback with no map. Roll back by disabling the transform at the comparison boundary.
+3. **D3 · Benchmark.** Freeze reference cases and labels before tuning automatic acceptance. Separate tuning and evaluation captures. Record failures and uncertainty. No user data changes are needed.
+4. **D4 · Assisted and automatic registration.** Start with reviewed proposals. Enable automatic acceptance only after D3 supports an agreed error budget and ambiguity policy. Roll back to manual review without removing prior registrations.
+
+## Evidence required before automatic acceptance
+
+Capture the same physical Layout from different heights, directions, resolutions and crops. Include partial visibility, occlusion, lighting changes, repeated patterns, an almost symmetric layout and a genuinely different layout on the same floor. Include a surface without tiles. Measure independent ground locations across the map. Synthetic transformations can check coordinate conventions but cannot establish real accuracy.
+
+Report false acceptances and false rejections, review rate, independent error in millimetres, median and 95th percentile, coverage, regional bias, scale drift and error relative to vehicle and lane width. Report sample counts. Treat ambiguous matches as a reason to abstain. The earlier 15 mm mean and 30 mm percentile examples are research hypotheses. No precision guarantee or fixed acceptance threshold has been approved.
+
+The existing 0174, white car and Hong Kong recordings support regression of current analysis. Verify common layout, camera changes and ground truth before using any pair as registration evidence. Keep private images, footage, labels and weights outside Git.
