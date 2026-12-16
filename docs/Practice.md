@@ -8,13 +8,13 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 ## 1. Video
 
-**Development preview** · Drop a video on **Sessions** to start a dated Session with **Run 1**. To plan several outings, create a Session for the practice day and add a Run for each outing. Choose **Link video → Upload video → Add source**. Select **Open run** to continue with setup. You can create the Session before you film. Use **Guide** for a walkthrough.
+**Windows 0.4.9** · Drop a video on **Sessions** to start a dated Session with **Run 1**. To plan several outings, create a Session for the practice day and add a Run for each outing. Choose **Link video → Upload video → Add source**. Select **Open run** to continue with setup. You can create the Session before you film. Use **Guide** for a walkthrough.
 
 ![A landscape phone on a tripod covers the circuit](../frontend/src/guide/images/phone.webp)
 
 Raise the tripod until a car stays visible behind the closest barrier. Leave room around the outside turns. Lock the viewpoint and record the same car crossing the near straight three times. Keep filming a little past the last crossing.
 
-This guide follows Studio 0.4.7 on Windows and Mac. On the welcome screen, select **Choose a race video** or drop a clip into Studio. From an open recording, choose **Sessions → Import video**. Studio accepts MP4, MOV, AVI, MKV and WebM files up to 512 MB.
+The illustrations show Studio 0.4.7. In Mac 0.4.8, select **Choose a race video** or drop a clip into Studio. From an open recording, choose **Sessions → Import video**. Studio accepts MP4, MOV, AVI, MKV and WebM files up to 512 MB.
 
 **No clip yet?** Choose **See how to time your first lap** or [work through the race screenshots](Replay.md).
 
@@ -79,9 +79,9 @@ Read the speed and gap together. A car may be quicker at the apex but lose time 
 
 ## Keep your results
 
-In the development preview, press **Esc** and choose **Open report** on the Run to revisit its latest results. Use a new Run for the next outing. Export CSV or JSON before tracking again if you need a separate copy of the measurements.
+In Windows 0.4.9, press **Esc** and choose **Open report** on the Run to revisit its latest results. Use a new Run for the next outing. Export CSV or JSON before tracking again if you need a separate copy of the measurements.
 
-In the published app, choose **Report → Save session**, enter a name such as **Hairpin practice · Run 1**, then save. Press **Esc** to return to **Sessions** and open **Saved sessions**. Check that your copy shows the same lap times. Use **Back to sessions** to leave the archive. Keep the original recording for playback.
+In Mac 0.4.8, choose **Report → Save session**, enter a name such as **Hairpin practice · Run 1**, then save. Press **Esc** to return to **Sessions** and open **Saved sessions**. Check that your copy shows the same lap times. Use **Back to sessions** to leave the archive. Keep the original recording for playback.
 
 ## Hong Kong race example
 

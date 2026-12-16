@@ -62,7 +62,7 @@ Both servers listen on localhost. Account mode uses `data/users.json` and each a
 
 Git excludes recordings, model checkpoints, installed runtimes and binaries. To enable CPU detection from source, install `onnxruntime` and supply `models/rf-detr-small/mini-z.onnx`. The build steps below cover exporting this model. CUDA requires compatible PyTorch, Torchvision, Transformers and Safetensors packages and the RF-DETR Small checkpoint. OpenCV tracking works without the model.
 
-With local Studio running, use `python export_session.py` or `python export_session.py recording.mov`. Each export creates a new folder under `local_data/exports/` containing the private recording, an offline replay and telemetry files.
+With local Studio running, use `python export_session.py` for the first available tracked Run source or `python export_session.py recording.mov` for a specific recording. If multiple Runs share the file, supply one of the source IDs shown by the command. Each export creates a new folder under `local_data/exports/` containing the private recording, an offline replay and telemetry files.
 
 ### Frontend development
 

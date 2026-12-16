@@ -1,12 +1,12 @@
 # RC Track Studio architecture
 
-**Source version 0.4.8** · [Workspace walkthrough](ActivityWorkspace.md) · [Project checklist](ProjectChecklist.md) · [Engineering handoff](../HANDOFF.md)
+**Source version 0.4.9** · [Workspace walkthrough](ActivityWorkspace.md) · [Project checklist](ProjectChecklist.md) · [Engineering handoff](../HANDOFF.md)
 
 Start with one Thursday practice at A Track. The driver takes three outings, moves a camera and wants to revisit the first outing. The visit owns three Runs. A recording supplies observations, a published map identifies a layout, and each Run owns its latest results. Each has its own identity and lifetime.
 
 ## Session navigation
 
-The development preview opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Startup reads catalogue metadata and checks for active work. An active tracking job resumes in its editor. An idle launch leaves recording details and results unloaded.
+Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Startup reads catalogue metadata and checks for active work. An active tracking job resumes in its editor. An idle launch leaves recording details and results unloaded.
 
 [Studio](../frontend/src/Studio.tsx) retains the selected activity ID when the driver opens a Run. The [Run list](../frontend/src/activity/RunList.tsx) presents the links. Each available link supplies one ID and a display label to the report selector. The original filename stays on the video. Opening a different source keeps the current report mounted until the replacement loads successfully. Returning home disposes the workbench and refreshes the catalogue.
 

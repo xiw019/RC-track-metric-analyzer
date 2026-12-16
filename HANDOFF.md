@@ -1,8 +1,8 @@
 # RC Track Studio engineering handoff
 
-**Source 0.4.8** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
+**Source 0.4.9** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
 
-**Platform builds** · [Windows 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8) and [macOS 0.4.7 build 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.7-macos.2). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+**Platform builds** · [Windows 0.4.9](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9) and [macOS 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
 
 **Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
@@ -10,7 +10,7 @@
 
 **Race data.** Commit `81f18f2` completes the P0.3 read path on the development branch. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
 
-**Run analysis · development preview.** Baseline `389fc05`. Drop a video on Sessions to create a dated Session and Run 1. Link video adds a source to a chosen Run. All Studio analysis, report navigation and exports require a source link. Keep the compatibility API disabled in Studio. Released 0.4.8 builds retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation) and [verification](docs/ActivityWorkspace.md#run-import-verification).
+**Run analysis · 0.4.9.** Baseline `389fc05`. Drop a video on Sessions to create a dated Session and Run 1. Link video adds a source to a chosen Run. All Studio analysis, report navigation and exports require a source link. Keep the compatibility API disabled in Studio. Released 0.4.8 builds retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation) and [verification](docs/ActivityWorkspace.md#run-import-verification).
 
 **Activity workspace · 16 December 2026.** This development branch implements optional Events, activity Sessions, ordered Runs, independent video links and a versioned Digital Track library. Read the [implementation and verification notes](docs/ActivityWorkspace.md) and [project checklist](docs/ProjectChecklist.md). Cross camera registration and combined analysis remain future work.
 

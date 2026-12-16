@@ -21,6 +21,8 @@
 
 ## Workspace refinements
 
+* [x] **Coordinator** Prepare 0.4.9 from `953e26c`. [Offline export tests](../tests/test_export_session.py) cover shared recordings and missing media at `5707d72`. Follow the [platform release procedure](../RELEASING.md).
+
 * [x] **Workspace** Route direct video drops through a new Session and Run. Remove standalone analysis and snapshot controls. Baseline `389fc05`. See [validation and rollback](ActivityWorkspace.md#run-import-verification) for `3c98713` and `d2d2dc9`.
 
 * [x] **Workspace** Make Sessions the starting point, scope analysis to the selected Session and separate saved reports from live Sessions. Baseline `44b0a46`. See [validation and rollback for `4078518`](ActivityWorkspace.md#session-home-verification).

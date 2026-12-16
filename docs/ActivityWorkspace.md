@@ -1,6 +1,6 @@
 # Activity workspace
 
-This guide follows the development preview. In the published 0.4.8 app, open **Sessions and runs** first. The snapshot controls there are **Save session** and **Saved sessions**. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work.
+This guide follows Windows 0.4.9. In the published 0.4.8 app, open **Sessions and runs** first. The snapshot controls there are **Save session** and **Saved sessions**. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work.
 
 ## Start with a video
 
