@@ -6,7 +6,15 @@ The starting point was `d2d9063`. Commit `062226f` captured HTTP behaviour befor
 
 ## Contract
 
-Each application instance has one worker and retains the latest accepted tracking or recovery job. Public snapshots contain id, video_id, status, progress and message. Only the owner may see or cancel a job. Cancellation requests set an event. The worker publishes a terminal state once it observes the request. A queued job that never starts during shutdown also reaches a cancelled state.
+Each application instance has one worker. Public snapshots contain id, video_id, status, progress and message. Only the owner may see or cancel a job. Cancellation requests set an event. The worker publishes a terminal state once it observes the request. A queued job that never starts during shutdown also reaches a cancelled state.
+
+### Terminal status retention
+
+The queue now keeps up to 32 completed, failed or cancelled snapshots per owner for 15 minutes from completion. The limit and expiry bound memory and accommodate delayed polls. Expiry uses a monotonic clock. Reads never extend it. Expired entries become inaccessible immediately and are pruned on the next completion. Restarting the service clears history. Missing, expired and foreign IDs all return the same 404.
+
+Only active work appears in the list. Cancelling a terminal ID returns its original snapshot without affecting newer work. A completed job records a successful publication at that time. The recording results endpoint continues to serve the latest publication. Save a session to preserve a particular result.
+
+The history change started at `0ec86bc`. Delayed success, failure and cancellation polls failed on that revision and passed with retention. The full suite passed 241 Python and 88 frontend tests. All three CPU reruns matched the baseline for raw tracks, full responses and both exports. The browser matrix matched all 2412 telemetry values. Reverting this change restores the single job lookup and does not affect any stored results.
 
 An active tracking or recovery job blocks further tracking and frame detection across owners. A scan already in progress can have a tracking request queued behind it. Scans do not appear in the job list. Renaming and saving check both owner and recording. The recording guard holds the existing regular lock while renaming or reading one revision. The snapshot calculation runs between two guarded revision reads. Never acquire that same lock from inside the guard. Detection waits and worker joins happen outside the lock.
 
@@ -41,6 +49,6 @@ The browser harness and private fixtures stayed outside Git. Browser CI remains 
 
 ## Open risks and rollback
 
-A new accepted job still replaces the preceding terminal status, so a slow poller may receive 404. A failed second file write can replace the earlier backup even when the published result survives. Both behaviours were reproduced before refactoring. Address retention and file recovery independently before changing their semantics.
+A failed second file write can replace the earlier backup even when the published result survives. File recovery remains a separate change.
 
 To remove the implementation while keeping the HTTP tests, revert `c25fd7a` on the review branch and update these notes. The service test adaptation is part of that commit. Revert `062226f` as well only if removing the characterization tests. No recording, archive, model or installer migration is involved.

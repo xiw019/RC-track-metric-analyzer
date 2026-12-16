@@ -427,6 +427,8 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/jobs').json(), [])
         self.assertEqual(path.read_bytes(), before)
         self.assertFalse(path.with_name('previous.json').exists())
+        self.wait_for_result(self.client.post(url + '/track', json=body))
+        self.assertEqual(self.client.get(job_url).json()['status'], 'cancelled')
 
     def test_tracking_waits_for_frame_detection_on_the_same_worker(self):
         url = f'/api/videos/{self.id}'
@@ -463,6 +465,63 @@ class StudioTests(unittest.TestCase):
         self.assertEqual((job['status'], job['message']), ('error', 'Decode failed'))
         self.assertEqual(self.client.get('/api/jobs').json(), [])
         self.wait_for_result(self.client.post(url + '/track', json=body))
+        self.assertEqual(self.client.get('/api/jobs/' + job['id']).json(), job)
+
+    def test_terminal_status_survives_another_owner_and_a_late_cancel(self):
+        url = f'/api/videos/{self.id}'
+        body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
+        done = self.wait_for_job(self.client.post(url + '/track', json=body))
+        self.assertEqual(done['status'], 'done')
+        old = '/api/jobs/' + done['id']
+        self.login('bobby')
+        other = self.client.post('/api/videos', files={'file': ('second.avi', self.payload)})
+        other_url = '/api/videos/' + other.json()['id']
+        result = self.wait_for_job(self.client.post(other_url + '/track', json=body))
+        self.assertEqual(result['status'], 'done')
+        self.assertEqual(self.client.get(old).status_code, 404)
+        self.assertEqual(self.client.post(old + '/cancel').status_code, 404)
+        self.login('alice')
+        self.assertEqual(self.client.get(old).json(), done)
+        self.assertEqual(self.client.get('/api/jobs/' + result['id']).status_code, 404)
+        entered, release = threading.Event(), threading.Event()
+
+        def pause(*args, **kwargs):
+            entered.set()
+            self.assertTrue(release.wait(10))
+
+        with patch('src.web.services.tracking_jobs.review_gaps', pause):
+            retry = self.client.post(url + '/track', json=dict(body, end_frame=8))
+            try:
+                self.assertTrue(entered.wait(10))
+                self.assertEqual(self.client.post(old + '/cancel').json(), done)
+                self.assertEqual([j['id'] for j in self.client.get('/api/jobs').json()], [retry.json()['id']])
+            finally:
+                release.set()
+            self.assertEqual(self.wait_for_job(retry)['status'], 'done')
+        self.assertEqual(self.client.get(old).json(), done)
+        self.assertEqual(self.client.get(url + '/results').json()['end_frame'], 8)
+        self.assertEqual(self.client.get('/api/jobs').json(), [])
+
+    def test_job_retention_is_bounded_and_polling_does_not_extend_it(self):
+        from src.web.services import tracking_jobs
+
+        url = f'/api/videos/{self.id}/track'
+        body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
+        with (
+            patch.object(tracking_jobs, '_HISTORY_LIMIT', 2),
+            patch.object(tracking_jobs, 'monotonic', return_value=0) as clock,
+        ):
+            jobs = [self.wait_for_job(self.client.post(url, json=body)) for _ in range(3)]
+            self.assertEqual([j['status'] for j in jobs], ['done'] * 3)
+            first, second, latest = ['/api/jobs/' + j['id'] for j in jobs]
+            self.assertEqual(self.client.get(first).status_code, 404)
+            clock.return_value = tracking_jobs._HISTORY_SECONDS - 1
+            self.assertEqual(self.client.get(second).json(), jobs[1])
+            clock.return_value += 1
+            self.assertEqual(self.client.get(second).status_code, 404)
+            self.assertEqual(self.client.post(latest + '/cancel').status_code, 404)
+            self.assertEqual(self.wait_for_job(self.client.post(url, json=body))['status'], 'done')
+            self.assertEqual(self.client.get(latest).status_code, 404)
 
     def test_rename_during_snapshot_rejects_mixed_revisions(self):
         url = f'/api/videos/{self.id}'
