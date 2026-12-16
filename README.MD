@@ -2,7 +2,7 @@
 
 Turn a fixed camera recording into lap times, racing lines and telemetry for up to six RC cars. Compare two laps at the same place on the track and replay the corner where the gap changed. Studio runs locally without a transponder or cloud account.
 
-[Windows x64 installer · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7/RC-Track-Studio-0.4.7-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7-macos/RC-Track-Studio-0.4.7-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
+[Windows x64 installer · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7/RC-Track-Studio-0.4.7-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7-macos.1/RC-Track-Studio-0.4.7-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
 [Time your first lap](#time-your-first-lap) · [Compare two laps](docs/Replay.md) · [Save and export](#keep-your-results) · [Troubleshooting](#troubleshooting) · [Build from source](docs/Development.md)
 
@@ -150,7 +150,7 @@ Installed sessions live in `%LOCALAPPDATA%\RC Track Studio\Library`. Quit Studio
 
 ## Install on macOS
 
-Use a Mac with Apple silicon and macOS 14 or later. Download the [disk image](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7-macos/RC-Track-Studio-0.4.7-macOS-arm64.dmg), check the [release files](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.7-macos) and drag RC Track Studio into Applications. The package uses an ad hoc signature and has no Apple notarization. See the Mac release for first launch instructions.
+Use a Mac with Apple silicon and macOS 14 or later. Download the [disk image](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7-macos.1/RC-Track-Studio-0.4.7-macOS-arm64.dmg), check the [release files](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.7-macos.1) and drag RC Track Studio into Applications. The package uses an ad hoc signature and has no Apple notarization. See the Mac release for first launch instructions.
 
 Use **File → Show Library in Finder** to find recordings in `~/Library/Application Support/RC Track Studio/Library`. Quit the app before making a backup. Logs are in `~/Library/Logs/RC Track Studio`.
 
