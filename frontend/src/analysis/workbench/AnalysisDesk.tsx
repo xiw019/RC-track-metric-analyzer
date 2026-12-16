@@ -8,6 +8,8 @@ import type { recordingSession } from "./session";
 import theme from "../../theme.css?raw";
 import layout from "./desk.html?raw";
 import styles from "./desk.css?raw";
+import * as alignment from "./alignment";
+import channels from "./channels.js?raw";
 import controls from "./controls.js?raw";
 import visuals from "./visuals.js?raw";
 import views from "./views.js?raw";
@@ -21,9 +23,9 @@ const documentSource = layout
   .replace(
     "<!-- scripts -->",
     () =>
-      "<script>" +
-      [controls, visuals, views, timeline, playback].join("\n") +
-      "</script>",
+      '<script>(()=>{"use strict";' +
+      [controls, visuals, channels, views, timeline, playback].join("\n") +
+      "})()</script>",
   );
 
 type Props = {
@@ -100,6 +102,7 @@ export default function AnalysisDesk(props: Props) {
           child.mountDesk({
             ...props,
             display: {
+              alignment,
               unit,
               toggleLanguage,
               tr,

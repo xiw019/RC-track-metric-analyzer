@@ -70,7 +70,7 @@ function timing() {
 function library() {
   context(
     libraryRows.length + " recordings",
-    btn("Saved sessions", "halt();onSessions()") +
+    btn("Saved sessions", "sessions()") +
       btn("Import video", "choose(&quot;&quot;)", "action"),
   );
   const names = recordingRows();
@@ -117,7 +117,7 @@ function library() {
 function report() {
   context(
     "Session report",
-    (archived ? "" : btn("Save session", "halt();onSessions()")) +
+    (archived ? "" : btn("Save session", "sessions()")) +
       carSelect() +
       btn("Watch replay", "go(2)") +
       next(),
@@ -243,7 +243,7 @@ function chooseRef(k) {
 }
 const refs = () =>
   small("Reference") +
-  '<select aria-label="Reference lap" onchange="chooseRef(this.value)">' +
+  '<select aria-label="Reference lap" onchange="desk.chooseRef(this.value)">' +
   d.cars
     .map((r, i) =>
       r.laps
@@ -362,7 +362,7 @@ function telemetry() {
   );
   let right = block(
     head("Selected lap", small("Distance sync")) +
-      '<select aria-label="Selected lap" style="margin:8px 12px" onchange="chooseLap(...this.value.split(String.fromCharCode(44)).map(Number))">' +
+      '<select aria-label="Selected lap" style="margin:8px 12px" onchange="desk.chooseLap(...this.value.split(String.fromCharCode(44)).map(Number))">' +
       d.cars
         .map((r, i) =>
           r.laps

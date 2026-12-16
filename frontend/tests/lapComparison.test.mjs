@@ -2,11 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import * as alignment from "../src/analysis/workbench/alignment.ts";
 import { recordingSession } from "../src/analysis/workbench/session.ts";
 
 // Exercise the same scripts that the desktop embeds. Layout and media decoding
 // belong to browser tests, but routing and alignment need no device or video.
-const source = ["controls", "visuals", "views", "timeline", "playback"]
+const source = [
+  "controls",
+  "visuals",
+  "channels",
+  "views",
+  "timeline",
+  "playback",
+]
   .map((name) =>
     readFileSync(
       new URL("../src/analysis/workbench/" + name + ".js", import.meta.url),
@@ -15,16 +23,23 @@ const source = ["controls", "visuals", "views", "timeline", "playback"]
   )
   .join("\n");
 function desk(input, archived = false) {
+  const canvas = () => {
+    const ctx = new Proxy({}, { get: (obj, k) => obj[k] ?? (() => {}) });
+    return { clientWidth: 500, clientHeight: 360, getContext: () => ctx };
+  };
+  let languageChanges = 0;
   const events = [],
     calls = [],
     nodes = new Map();
   const context = {
+    devicePixelRatio: 1,
     Image: class {},
     window: { addEventListener() {} },
     getComputedStyle: () => ({ getPropertyValue: () => "#aaaaaa" }),
     cancelAnimationFrame() {},
     document: {
-      createElement() {
+      createElement(tag) {
+        if (tag === "canvas") return canvas();
         return {
           get innerHTML() {
             return this.textContent;
@@ -44,8 +59,9 @@ function desk(input, archived = false) {
   for (const id of ["main", "ctx", "tools", "primary", "foot"])
     nodes.set(id, { style: {} });
   const ui = runInNewContext(
-    source +
-      "\npaint=()=>{};({mount:window.mountDesk,go,openRow,channelAt,loc,elapsed,page:()=>page,unavailable})",
+    '(()=>{"use strict";' +
+      source +
+      '\npaint=()=>{};return ({draw:(x)=>{q=x;chart("chart",[4,5,7,0])},mount:window.mountDesk,go,openRow,channelAt,loc,elapsed,page:()=>page,unavailable});})()',
     context,
   );
   ui.mount({
@@ -57,9 +73,23 @@ function desk(input, archived = false) {
     choose: (id) => calls.push(id),
     exit: (mode) => events.push(mode),
     archived,
-    display: { unit: "mph" },
+    display: {
+      alignment,
+      tr: (x) => x,
+      toggleLanguage: () => languageChanges++,
+      setUnit() {},
+      unit: "mph",
+    },
   });
-  return { ui, events, calls, nodes };
+  nodes.set("chart", canvas());
+  return {
+    ui,
+    events,
+    calls,
+    nodes,
+    context,
+    languageChanges: () => languageChanges,
+  };
 }
 const video = {
   id: "test",
@@ -175,4 +205,32 @@ test("A partial session uses only the laps shown for the selected car", () => {
   const html = nodes.get("main").innerHTML;
   assert.doesNotMatch(html, /3\.123/);
   assert.equal(html.match(/4\.000/g).length, 3);
+});
+
+test("Telemetry reuses only the current sector and display settings", () => {
+  const { ui, context, nodes, languageChanges } = desk(
+    recordingSession(video, fixture()),
+  );
+  const canvas = nodes.get("chart");
+  const layer = (x) => {
+    ui.draw(x);
+    return canvas.background.layer;
+  };
+  const first = layer(0);
+  assert.equal(layer(12), first);
+  const second = layer(70);
+  assert.notEqual(second, first);
+  canvas.clientWidth++;
+  const larger = layer(72);
+  assert.notEqual(larger, second);
+  context.devicePixelRatio = 2;
+  assert.notEqual(layer(73), larger);
+  const scaled = layer(74);
+  context.window.desk.changeLanguage();
+  assert.equal(languageChanges(), 1);
+  context.document.documentElement.lang = "zh";
+  const translated = layer(75);
+  assert.notEqual(translated, scaled);
+  context.window.desk.setUnits(0);
+  assert.notEqual(layer(75), translated);
 });

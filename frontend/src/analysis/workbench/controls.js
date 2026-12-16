@@ -1,4 +1,4 @@
-let d, libraryRows, choose, exit, settings, unit, onSessions, archived;
+let d, libraryRows, choose, exit, settings, unit, archived;
 function setUnits(index) {
   unit = index ? "mph" : "km/h";
   settings.setUnit(unit);
@@ -77,11 +77,7 @@ const clamp = (n, l = 0, h = 200) => Math.min(h, Math.max(l, n)),
   sg = (v) => (v < 0 ? "−" : "+") + num(Math.abs(v)),
   tone = (v) => (v > 0 ? R : v < 0 ? G : W),
   fl = (t) => Math.round(d.fps * t),
-  time = (f) => num(f / d.fps),
-  frac = (arr, x) => {
-    let j = clamp(Math.floor(x), 0, 199);
-    return arr[j] + (arr[j + 1] - arr[j]) * (x - j);
-  };
+  time = (f) => num(f / d.fps);
 const c = (i) => d.cars[i],
   laps = (i) => c(i).laps,
   fst = (i) =>
@@ -93,30 +89,10 @@ const c = (i) => d.cars[i],
   curr = (i, f = frame) => c(i).samples[clamp(f, 0, d.frames - 1)],
   at = (i, f) =>
     laps(i).findIndex((l) => f / d.fps >= l.start && f / d.fps < l.end);
-function elapsed(i, x) {
-  const l = race(i),
-    j = Math.floor(x);
-  if (j === 66 || j === 133) {
-    const z = j === 66 ? 200 / 3 : 400 / 3,
-      t = l.sec[0] + (j === 133 ? l.sec[1] : 0);
-    return x <= z
-      ? l.time[j] + ((t - l.time[j]) * (x - j)) / (z - j)
-      : t + ((l.time[j + 1] - t) * (x - z)) / (j + 1 - z);
-  }
-  return x >= 200 ? l.total : frac(l.time, x);
-}
+const elapsed = (i, x) => settings.alignment.elapsedAt(race(i), x);
 const loc = (i, x = q) => fl(race(i).start + elapsed(i, x)),
   diff = (x) => elapsed(0, x) - elapsed(1, x);
-function byTime(t) {
-  let lo = 0,
-    hi = 200;
-  for (let k = 0; k < 22; k++) {
-    let m = (lo + hi) / 2;
-    if (elapsed(0, m) < t) lo = m;
-    else hi = m;
-  }
-  return hi;
-}
+const byTime = (t) => settings.alignment.positionAt(race(0), t);
 function unavailable(p) {
   if (!d.basic) return "";
   if (p === 3) return "Requires two laps with distance data";
@@ -161,7 +137,13 @@ function go(p) {
 const small = (t) => "<small>" + t + "</small>",
   chip = (color) => '<span class="chip" style="--c:' + color + '"></span>',
   btn = (label, event, k = "flat") =>
-    '<button class="' + k + '" onclick="' + event + '">' + label + "</button>",
+    '<button class="' +
+    k +
+    '" onclick="desk.' +
+    event +
+    '">' +
+    label +
+    "</button>",
   block = (body) => '<div class="stack">' + body + "</div>",
   head = (label, sub = "") =>
     '<div class="head"><span>' + label + "</span>" + small(sub) + "</div>",
@@ -220,7 +202,7 @@ function row(fields, event, sel = false, col = W, id = "") {
     '" style="--c:' +
     col +
     '" ' +
-    (event ? 'onclick="' + event + '"' : "") +
+    (event ? 'onclick="desk.' + event + '"' : "") +
     ">" +
     fields.map((v) => "<td>" + v + "</td>").join("") +
     "</tr>"
@@ -233,7 +215,7 @@ const switcher = (labels, cb, active) =>
     .join("") +
   "</div>";
 const carSelect = () =>
-  '<select aria-label="Active car" onchange="selectCar(+this.value)">' +
+  '<select aria-label="Active car" onchange="desk.selectCar(+this.value)">' +
   d.cars
     .map(
       (r, i) =>
@@ -257,7 +239,35 @@ window.mountDesk = ({
   archived: saved = false,
   showLibrary = false,
 }) => {
-  onSessions = show;
+  // Inline controls call a single public interface. Keep playback state private.
+  window.desk = {
+    go,
+    openRow,
+    leave,
+    selectCar,
+    chooseLap,
+    jumpToLap,
+    chooseRef,
+    inspect,
+    part,
+    turn,
+    setUnits,
+    play,
+    seek,
+    choose: open,
+    sessions() {
+      halt();
+      show();
+    },
+    changeRate(next) {
+      halt();
+      rate = next;
+    },
+    changeLanguage() {
+      settings.toggleLanguage();
+      paint();
+    },
+  };
   archived = saved;
   settings = display;
   unit = display.unit;
@@ -336,7 +346,7 @@ function context(s, tools = "") {
       d.title +
       "</strong>" +
       small("Read only")
-    : '<select aria-label="Session" style="max-width:24vw" onchange="openRow(+this.value)">' +
+    : '<select aria-label="Session" style="max-width:24vw" onchange="desk.openRow(+this.value)">' +
       libraryRows
         .map(
           (v, i) =>
