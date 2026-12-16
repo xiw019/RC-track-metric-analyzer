@@ -16,6 +16,7 @@ from ..services.activity_catalogue import CatalogueUnavailable, Conflict, NotFou
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.recording_store import RecordingStore
 from ..services.track_library import TrackLibrary
+from ..services.tracking_jobs import TrackingJobs
 
 
 class ActivityName(BaseModel):
@@ -71,7 +72,7 @@ class LinkDraft(RunImport):
     end_frame: int | None = Field(None, strict=True, ge=0)
 
 
-def register_activities(app: FastAPI, user, store: RecordingStore):
+def register_activities(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs):
     tracks = TrackLibrary(store)
 
     def workspace(owner: str = Depends(user)):
@@ -105,6 +106,38 @@ def register_activities(app: FastAPI, user, store: RecordingStore):
     @app.get('/api/activities/{key}')
     def activity(key: str, ws=current):
         return ws.present([ws.catalogue.get(key)])[0]
+
+    @app.get('/api/activity-trash')
+    def trash(ws=current):
+        return ws.catalogue.trash_items()
+
+    @app.post('/api/activity-trash/{entry}/restore')
+    def restore(entry: str, ws=current):
+        return ws.present([ws.catalogue.restore(entry)])[0]
+
+    def move_to_trash(ws, key: str, version: int, run_id: str | None = None):
+        session, latest = ws.catalogue.get(key)
+        if version != latest:
+            raise Conflict('This session changed. Reopen it before saving.')
+        position = None
+        runs = session.runs
+        if run_id is not None:
+            position = next((i for i, run in enumerate(runs) if run.id == run_id), None)
+            if position is None:
+                raise NotFound('Run not found.')
+            runs = (runs[position],)
+        sources = {link.id for run in runs for link in run.sources}
+        with queue.idle_recordings(ws.owner, sources, 'Finish tracking before moving this item to Trash.'):
+            entry, remaining = ws.catalogue.move_to_trash(session, version, position)
+        return dict(id=entry, session=ws.present([(remaining, version + 1)])[0] if remaining else None)
+
+    @app.post('/api/activities/{key}/trash')
+    def trash_session(key: str, body: Revision, ws=current):
+        return move_to_trash(ws, key, body.version)
+
+    @app.post('/api/activities/{key}/runs/{run_id}/trash')
+    def trash_run(key: str, run_id: str, body: Revision, ws=current):
+        return move_to_trash(ws, key, body.version, run_id)
 
     def save(ws, session, version=None):
         revision = session.track_revision_id

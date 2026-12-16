@@ -346,6 +346,84 @@ class ActivityApiTests(unittest.TestCase):
         self.assertFalse((folder / cache.name).exists())
         self.assertFalse((folder / 'tracks.json').exists())
 
+    def test_trash_restores_source_identity_reports_and_latest_session_edits(self):
+        raw = self.recording()
+        original = raw.read_bytes()
+        self.setup_runs(2)
+        self.post(self.links[0], version=3, asset_id=self.asset)
+        saved = self.post(self.links[1], version=4, asset_id=self.asset)
+        first, second = saved['runs']
+        video = '/api/videos/' + first['sources'][0]['id']
+        self.track(first['sources'][0]['id'], 0)
+        report = self.client.get(video + '/results')
+        self.assertEqual(report.status_code, 200)
+        deleted = self.client.post(self.url + '/runs/' + first['id'] + '/trash', json=dict(version=5))
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(deleted.json()['session'], dict(saved, version=6, runs=[second]))
+        self.assertEqual(self.client.get(video).status_code, 404)
+        self.assertEqual(self.client.get('/api/videos/' + second['sources'][0]['id']).status_code, 200)
+        self.assertEqual(self.client.post(self.url + '/trash', json=dict(version=5)).status_code, 409)
+        self.post(self.url + '/runs', version=6, name='Afternoon')
+        parent = self.client.post(self.url + '/trash', json=dict(version=7)).json()
+        self.assertIsNone(parent['session'])
+        self.assertEqual(self.client.get('/api/activities').json(), [])
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.open_app()
+        trash = '/api/activity-trash'
+        items = self.client.get(trash).json()
+        self.assertEqual([item['run_name'] for item in items], [None, first['name']])
+        restore_run = trash + '/' + deleted.json()['id'] + '/restore'
+        restore_session = trash + '/' + parent['id'] + '/restore'
+        self.login('bobby')
+        self.assertEqual(self.client.get(trash).json(), [])
+        self.assertEqual(self.client.post(restore_session).status_code, 404)
+        self.login('alice')
+        self.assertEqual(self.client.post(restore_run).status_code, 409)
+        self.assertEqual(self.client.post(restore_session).json()['version'], 8)
+        restored = self.client.post(restore_run).json()
+        self.assertEqual(restored['version'], 9)
+        self.assertEqual(restored['runs'][0]['id'], first['id'])
+        self.assertTrue(restored['runs'][0]['sources'][0]['tracked'])
+        self.assertEqual(restored['runs'][1], second)
+        self.assertEqual(restored['runs'][2]['name'], 'Afternoon')
+        self.assertEqual(self.client.get(video + '/results').json(), report.json())
+        self.assertEqual(raw.read_bytes(), original)
+        self.assertEqual(self.client.post(restore_run).status_code, 404)
+        self.assertEqual(self.client.get(trash).json(), [])
+
+    def test_trash_and_restore_roll_back_on_database_failure(self):
+        self.recording()
+        self.setup_runs(1)
+        before = self.post(self.links[0], version=2, asset_id=self.asset)
+        conn = sqlite3.connect(self.home / 'activities.sqlite3')
+        self.addCleanup(conn.close)
+        with conn:
+            conn.execute("""CREATE TRIGGER fail BEFORE INSERT ON activity_trash
+                            BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
+        self.assertEqual(self.client.post(self.url + '/trash', json=dict(version=3)).status_code, 503)
+        self.assertEqual(self.client.get(self.url).json(), before)
+        with conn:
+            conn.execute('DROP TRIGGER fail')
+            conn.execute("""CREATE TRIGGER fail BEFORE INSERT ON recording_views
+                            BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
+        entry = self.client.post(self.url + '/trash', json=dict(version=3)).json()['id']
+        restore = '/api/activity-trash/' + entry + '/restore'
+        self.assertEqual(self.client.post(restore).status_code, 503)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.client.get('/api/activity-trash').json()[0]['id'], entry)
+        with conn:
+            conn.execute('DROP TRIGGER fail')
+        self.assertEqual(self.client.post(restore).json(), dict(before, version=4))
+
+    def test_concurrent_trash_of_empty_run_has_one_winner(self):
+        saved = self.setup_runs(1)
+        url = self.url + '/runs/' + saved['runs'][0]['id'] + '/trash'
+        with ThreadPoolExecutor(2) as pool:
+            replies = list(pool.map(lambda _: self.client.post(url, json=dict(version=2)), range(2)))
+        self.assertEqual(sorted(r.status_code for r in replies), [200, 409])
+        self.assertEqual(len(self.client.get('/api/activity-trash').json()), 1)
+        self.assertEqual(self.client.get(self.url).json(), dict(saved, version=3, runs=[]))
+
     def test_cancel_linked_run_keeps_original_and_last_publication(self):
         self.recording()
         self.setup_runs(1)
@@ -368,6 +446,9 @@ class ActivityApiTests(unittest.TestCase):
             start = self.client.post('/api/videos/' + view + '/track', json=dict(frame=1, cars=[car]))
             job = '/api/jobs/' + start.json()['id']
             self.assertTrue(entered.wait(5))
+            for target in (self.url, self.url + '/runs/' + linked['runs'][0]['id']):
+                self.assertEqual(self.client.post(target + '/trash', json=dict(version=3)).status_code, 409)
+            self.assertEqual(self.client.get('/api/activity-trash').json(), [])
             self.assertEqual(self.client.post(job + '/cancel').status_code, 200)
             for _ in range(100):
                 if self.client.get(job).json()['status'] == 'cancelled':

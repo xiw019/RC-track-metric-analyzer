@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
 from contextlib import closing, contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date
 from pathlib import Path
 
@@ -93,6 +94,9 @@ class ActivityCatalogue:
                     db.execute('''CREATE TABLE IF NOT EXISTS recording_views (
                         id TEXT PRIMARY KEY, asset_id TEXT, name TEXT, size INTEGER,
                         modified INTEGER, first INTEGER, last INTEGER)''')
+                    db.execute('''CREATE TABLE IF NOT EXISTS activity_trash (
+                        id TEXT PRIMARY KEY, body TEXT NOT NULL, version INTEGER NOT NULL,
+                        position INTEGER, bindings TEXT NOT NULL, removed TEXT DEFAULT CURRENT_TIMESTAMP)''')
                 yield db
         except (sqlite3.Error, OSError, json.JSONDecodeError) as exc:
             raise CatalogueUnavailable('Could not access the activity library.') from exc
@@ -151,6 +155,72 @@ class ActivityCatalogue:
                 db.execute('''INSERT INTO recording_views VALUES
                     (:id, :asset_id, :name, :size, :modified, :first, :last)''', asdict(view))
         return (version or 0) + 1
+
+    def trash_items(self) -> list[dict]:
+        with self.transaction() as db:
+            if db is None or not db.execute("SELECT 1 FROM sqlite_master WHERE name='activity_trash'").fetchone():
+                return []
+            items = []
+            for row in db.execute('SELECT id, body, position, removed FROM activity_trash ORDER BY rowid DESC'):
+                saved = _activity(row['body'])
+                run = saved.runs[0] if row['position'] is not None else None
+                items.append(dict(id=row['id'], session_id=saved.id, session_name=saved.name,
+                                  date=saved.date, run_name=run.name if run else None,
+                                  run_count=len(saved.runs), removed=row['removed']))
+            return items
+
+    def move_to_trash(self, session: ActivitySession, version: int, position: int | None):
+        """Detach only the selected views. Files stay in their original directories."""
+        entry = secrets.token_hex(12)
+        with self.transaction(write=True) as db:
+            if position is None:
+                saved, remaining = session, None
+                changed = db.execute('DELETE FROM activities WHERE id=? AND version=?', (session.id, version))
+            else:
+                runs = session.runs
+                saved = replace(session, runs=(runs[position],))
+                remaining = replace(session, runs=runs[:position] + runs[position + 1:])
+                changed = db.execute('UPDATE activities SET body=?, version=version+1 WHERE id=? AND version=?',
+                                     (_document(remaining), session.id, version))
+            if not changed.rowcount:
+                raise Conflict('This session changed. Reopen it before saving.')
+            bindings = []
+            for run in saved.runs:
+                for source in run.sources:
+                    row = db.execute('SELECT * FROM recording_views WHERE id=?', (source.id,)).fetchone()
+                    if row is None or row['asset_id'] != source.asset_id:
+                        raise CatalogueUnavailable('Missing recording view. Check the activity library.')
+                    bindings.append(dict(row))
+                    db.execute('DELETE FROM recording_views WHERE id=?', (source.id,))
+            db.execute('INSERT INTO activity_trash (id, body, version, position, bindings) VALUES (?, ?, ?, ?, ?)',
+                       (entry, _document(saved), version, position, json.dumps(bindings)))
+        return entry, remaining
+
+    def restore(self, entry: str) -> tuple[ActivitySession, int]:
+        with self.transaction(write=True) as db:
+            row = db.execute('SELECT * FROM activity_trash WHERE id=?', (entry,)).fetchone()
+            if row is None:
+                raise NotFound('This item is no longer in Trash.')
+            saved = _activity(row['body'])
+            index = row['position']
+            if index is None:
+                version = row['version'] + 1
+                db.execute('INSERT INTO activities VALUES (?, ?, ?)', (saved.id, row['body'], version))
+            else:
+                # Merge into the latest parent so subsequent edits and new Runs survive.
+                parent = db.execute('SELECT body, version FROM activities WHERE id=?', (saved.id,)).fetchone()
+                if parent is None:
+                    raise Conflict('Restore the session first.')
+                current = _activity(parent['body'])
+                runs = current.runs
+                saved = replace(current, runs=runs[:index] + saved.runs + runs[index:])
+                version = parent['version'] + 1
+                db.execute('UPDATE activities SET body=?, version=? WHERE id=?',
+                           (_document(saved), version, saved.id))
+            db.executemany('''INSERT INTO recording_views VALUES
+                (:id, :asset_id, :name, :size, :modified, :first, :last)''', json.loads(row['bindings']))
+            db.execute('DELETE FROM activity_trash WHERE id=?', (entry,))
+        return saved, version
 
     def view(self, key: str) -> RecordingView | None:
         with self.transaction() as db:
