@@ -1104,7 +1104,7 @@ export default function Workspace({
           }
           sub={
             Math.round(job.progress * 100) +
-            "% done. Track Metric opens here when it finishes." +
+            "% done. Run analysis opens here when it finishes." +
             (prefs.technical && job.message ? " " + job.message : "")
           }
         >
@@ -1370,7 +1370,7 @@ export default function Workspace({
                 : verified?.changed
                   ? "Save grid"
                   : result
-                    ? "Looks right, back to Track Metric"
+                    ? "Looks right, back to Run analysis"
                     : "Looks right, choose cars"}{" "}
               <ChevronRight size={16} />
             </button>

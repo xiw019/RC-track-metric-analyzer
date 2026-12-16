@@ -34,15 +34,17 @@ Use **Track library** to publish a layout from calibrated Track Limits. Select a
 
 ## Review a session
 
+The development build has two analysis tabs. Screenshots from released versions show **Report**, **Track Metric** and **Telemetry** as separate views.
+
 ![Report ranks Red first at 10.123 s. Green has the faster ideal lap at 10.010 s.](docs/showcase/SessionReport.png)
 
 | Question | Open | Try this |
 | --- | --- | --- |
-| Who set the fastest lap? | **Report** | Read **Classification**, then select a row in **Lap times** to replay it. |
-| Did the tracker stay on the right car? | **Track Metric** | Watch **Car focus** through a close pass. Match the car to the overhead view. |
+| Who set the fastest lap? | **Run overview** | Read **Classification**, then select a row in **Lap times** to replay it. |
+| Did the tracker stay on the right car? | **Run overview** | Watch the tracking boxes through a close pass. Match the car to the overhead view. |
 | Where did I gain or lose time? | **Lap Analysis** | Pick a lap and a **Reference**. Select a sector, then drag across the gap chart. |
-| Did I slow down before the apex? | **Telemetry** | Choose a corner and follow speed, acceleration and lateral G through the turn. |
-| How close was I to my best possible lap? | **Report** | Compare the best lap with **Sector potential**. The ideal lap combines best splits from different passes. |
+| Did I slow down before the apex? | **Lap Analysis** | Choose a corner and follow speed, acceleration and lateral G through the turn. |
+| How close was I to my best possible lap? | **Run overview** | Compare the best lap with **Sector potential**. The ideal lap combines best splits from different passes. |
 
 With only one lap or incomplete distance data, Studio keeps the recording timeline and available lap times. **Lap Analysis** requires two comparable laps. Use **All tools** for detailed editing and exports. Press **Esc** while reviewing a recording to return to **Sessions**.
 
@@ -91,9 +93,9 @@ With a map, select **Place the line** while Studio follows the cars. Drag from A
 
 Already reviewing results? Open **All tools → Track → Move the finish line**. Without a scale, use the camera view. Saving a new line recalculates all cars from the recorded paths, so you can try a different location without running detection again.
 
-### 5. Review a lap in Track Metric
+### 5. Review a lap
 
-Open **Report** and select a lap. Press **Play** in **Track Metric**. **Bird’s eye view** follows the current lap and colors the path by speed. **Simulated racing line** shows the selected car’s best lap, with green for acceleration, cyan for steady speed and red for slowing. Check each legend before comparing colors.
+In **Run overview**, press **Play** to watch the recording. Click a row to open **Lap Analysis** for that lap. Check several rows and select **Compare laps** to overlay them. **Bird’s eye view** follows the current lap and colors the path by speed. **Acceleration** shows the selected car’s best lap, with green for acceleration, cyan for steady speed and red for slowing. Check each legend before comparing colors.
 
 For the detailed comparison controls, open **All tools → Session details**. Select a lap in **Laps**, choose a rival under **Compared with** and drag across **Compare**. Choose **Show frame** to inspect the video.
 
@@ -109,7 +111,7 @@ In **Lap Analysis**, select **Green L1** and set **Reference** to **Red L2**. Gr
 
 ![Telemetry at 16.9 m shows Green at 14.9 km/h with a time gap of minus 0.266 s.](docs/showcase/DistanceTelemetry.png)
 
-Switch from **Lap Analysis** to **Telemetry** at **16.9 m**. Green is 0.266 s ahead here. Its lateral acceleration is −1.46 g while its longitudinal acceleration is only 0.11 g. The car is changing direction quickly with little change in speed.
+In **Lap Analysis**, drag the chart to **16.9 m** and enable **Lat G** and **Long G**. Green is 0.266 s ahead here. Its lateral acceleration is −1.46 g while its longitudinal acceleration is only 0.11 g. The car is changing direction quickly with little change in speed.
 
 The traces come from the video. Slowing can reflect braking, coasting or turning. [Read the G meter](docs/Reference.md#g-meter) or [check a braking point](docs/Replay.md#3-check-the-braking-points).
 
@@ -121,7 +123,7 @@ Studio uses [RF-DETR](https://github.com/roboflow/rf-detr) for car detection and
 
 1. From the analysis workspace, choose **All tools**. In **Settings**, enable **Find cars again after a gap** to search after an obstruction. **Double-check gaps** follows the missing section from both directions.
 2. **Tell similar cars apart** learns from clear views in this clip. Similar paint, contact and long obstructions can still cause a swap.
-3. Watch both cars in **Track Metric** through the first close pass. Under **All tools**, use the arrows in **Tracking coverage** to visit gaps and **Review** to inspect a return. High coverage alone cannot confirm identity.
+3. Watch both cars in **Run overview** through the first close pass. Under **All tools**, use the arrows in **Tracking coverage** to visit gaps and **Review** to inspect a return. High coverage alone cannot confirm identity.
 
 [Review uncertain matches and estimated crossings](docs/Reference.md#tracking-gaps) · [Check the floor scale and exclude areas outside the track](docs/Reference.md#check-the-floor-scale)
 

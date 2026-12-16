@@ -6,6 +6,8 @@
 
 **Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
+**Run replay on the development branch.** Open Run overview for source playback. Lap Analysis combines lap selection, two video views, sectors, maps and telemetry. Only the focus and reference use video decoders. Additional laps overlay measured traces from the same source. Read [verification and rollback](frontend/README.md#run-replay-verification) before editing the workbench. The desktop installers listed above still use the earlier navigation.
+
 **Local verification.** Start with `python dev.py changed` for current edits. After committing, include the branch with `python dev.py changed --base origin/main`. The [four levels](docs/Development.md#choose-a-check) keep routine work focused. Preserve all [release checks](RELEASING.md#release-verification).
 
 **Race data.** Commit `81f18f2` completes the P0.3 read path on the development branch. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.

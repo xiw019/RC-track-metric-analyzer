@@ -10,9 +10,9 @@ The example uses [M.A.R.A Auto’s 2023 Kyosho Mini Z Cup recording in Hong Kong
 
 ![Report shows four timed laps. Red lap 2 is quickest, while Green has the strongest first sector.](showcase/SessionReport.png)
 
-1. Open **Report**. In **Classification**, Red leads with **10.123 s**. Green’s best is **10.198 s**.
-2. In **Lap times**, select Green’s first lap to open **Track Metric**. Play it slowly and check that the green marker stays on the right car.
-3. Open **Lap Analysis**. Under **Select lap**, choose **Green L1**. Set **Reference** to **Red L2**. You can also compare two laps by the same driver.
+1. Open **Run overview** in the development build. Earlier versions call it **Report**. In **Classification**, Red leads with **10.123 s**. Green’s best is **10.198 s**.
+2. In **Lap times**, select Green’s first lap to open **Lap Analysis**. Play it slowly and check that the green marker stays on the right car.
+3. Check **Red L2** in the lap list alongside **Green L1**. Set **Reference** to **Red L2**. You can also compare two laps by the same driver.
 
 A star beside a lap marks missing observations. The ≈ symbol marks an estimated crossing. Check both crossings in the video before trusting a small margin.
 
@@ -22,7 +22,7 @@ A star beside a lap marks missing observations. The ≈ symbol marks an estimate
 
 ![Green and Red at the same distance in Lap Analysis. Green gains time in S1 and S2 and loses 0.395 s in S3.](showcase/LapAnalysis.png)
 
-The **Sector times** table subtracts Red’s time from Green’s. A negative difference favors Green. Each sector row covers that sector alone.
+The sector display subtracts Red’s time from Green’s. A negative difference favors Green. Each sector row covers that sector alone.
 
 | Sector | Green L1 | Red L2 | Green minus Red |
 | --- | ---: | ---: | ---: |
@@ -33,16 +33,16 @@ The **Sector times** table subtracts Red’s time from Green’s. A negative dif
 
 **Green gained 0.320 s in the first two sectors.** Red gained 0.395 s in the last one. That leaves Red ahead by 0.075 s. Studio calculates differences before rounding the displayed times, so subtracting two visible splits can differ by a millisecond.
 
-1. Drag across **Speed and time gap** to **16.9 m**. The cameras show each car at the same distance. Green arrived in **4.108 s** and Red in **4.374 s**.
+1. With **Distance sync** on, drag across the speed chart to **16.9 m**. The cameras show each car at the same distance. Green arrived in **4.108 s** and Red in **4.374 s**.
 2. Read the lower curve. The gap is **−0.266 s** from the start to the cursor. The highlighted S2 row shows **−0.159 s** for the entire sector. Both readings are correct.
 3. Select **S3** to jump to its start. Move right until the gap crosses zero. Compare the approaches and exits in the two cameras. Check for traffic and gaps in the racing lines.
-4. Switch to **Track Metric** to inspect the selected lap at that point in the recording. Check which car the marker follows after the turn.
+4. Turn off **Follow zoom** to inspect the selected lap at that point in the recording. Check which car the marker follows after the turn.
 
 ## 3. Check the braking points
 
 ![Telemetry shows speed, acceleration, lateral G and time gap at the same 16.9 m position.](showcase/DistanceTelemetry.png)
 
-Return to **Lap Analysis**, set the cursor to **16.9 m**, then switch to **Telemetry**. The same point stays selected. Green is moving at **14.9 km/h** and Red at **14.3 km/h**. Green is faster here, yet the gap later moves in Red’s favor.
+In **Lap Analysis**, set the cursor to **16.9 m** and enable **Lat G** and **Long G**. The same point stays selected. Green is moving at **14.9 km/h** and Red at **14.3 km/h**. Green is faster here, yet the gap later moves in Red’s favor.
 
 Choose a corner below **Distance traces**. Compare where the speed starts falling, the minimum speed and where it rises again. A driver who slows earlier may still carry more speed onto the next straight. The video shows motion and cannot distinguish lifting off from applying the brakes.
 
@@ -50,7 +50,7 @@ For a summary across passes, open the working recording and choose **All tools �
 
 ## 4. Build an ideal lap
 
-In **Report**, choose **Green**. The **Sector potential** table shows that Green’s quickest S1 came from lap 2. The quickest S2 and S3 came from lap 1.
+In **Run overview**, choose **Green**. The **Sector potential** table shows that Green’s quickest S1 came from lap 2. The quickest S2 and S3 came from lap 1.
 
 | Green | Time |
 | --- | ---: |

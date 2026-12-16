@@ -21,7 +21,7 @@
 
 ## Workspace refinements
 
-* [ ] **Workspace** Combine Run overview, source replay and lap comparison. Baseline `2b4a91d`. Keep incomplete timing on the source timeline.
+* [x] **Workspace** Combine Run overview, source replay and lap comparison. Baseline `2b4a91d`. See [replay verification](../frontend/README.md#run-replay-verification) for `a6b95f2` and `ded3b78`. Incomplete timing stays on the source timeline.
 
 * [x] **Coordinator** Prepare Windows 0.4.10 from `9738b45`. Follow the [release checks](../RELEASING.md#release-verification) and [Trash recovery steps](ActivityWorkspace.md#trash-verification).
 

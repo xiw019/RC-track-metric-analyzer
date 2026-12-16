@@ -59,17 +59,17 @@ With a map, select **Place the line** while Studio follows the cars. After track
 
 The first pass starts the clock. The second pass in the same direction completes the lap. The third gives you another lap to compare. A line across two lanes can register unrelated passes. Move it and save again to recalculate without repeating detection.
 
-## 5. Track Metric
+## 5. Run analysis
 
 ![The hairpin lines up with a low point on the practice speed curve](lessons/Replay.png)
 
 In the updated **Guide**, choose **Straight**, then **Hairpin**. Drag the white marker along the chart. The dot on the map follows it. The curve illustrates relative speed on a rendered track. It contains no measurements from the Hong Kong race.
 
-For your own recording, start in **Report**. Select a row under **Lap times** to open **Track Metric**. Press **Play** and watch the car through the hairpin. The overhead view shows the current lap. The simulated racing line shows the selected driver’s best lap.
+In the development build, open **Run overview** to play the recording. Check the tracking boxes through the hairpin. The released versions and screenshots use the earlier **Report** and **Track Metric** tabs.
 
-1. Open **Lap Analysis** and choose your first lap in **Select lap**. Set **Reference** to a rival or another lap of your own.
-2. Pick the sector containing the hairpin. Drag across **Speed and time gap** to compare both cars at the same distance.
-3. Switch to **Telemetry**. Follow the speed curve through its lowest point and compare how early each car starts gaining speed on the exit.
+1. Click a row under **Lap times** to inspect one lap. For a comparison, check several rows and choose **Compare laps**.
+2. Set **Reference**. Select a sector and drag the chart to compare both cars at the same distance. Other selected laps remain visible on the map and chart.
+3. Toggle **Acceleration** or **Lat G** above the chart. Compare when each driver gains speed on exit. Turn off **Follow zoom** to see traffic around the car.
 
 ![The two cameras in Lap Analysis show Green and Red at 16.9 m on different laps.](showcase/LapAnalysis.png)
 

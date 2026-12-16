@@ -235,7 +235,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Mark four corners": "标记四个角",
   "Checking grid…": "正在检查网格…",
   "Save grid": "保存网格",
-  "Looks right, back to Track Metric": "确认并返回 Track Metric",
+  "Looks right, back to Run analysis": "确认并返回出车分析",
   "Looks right, choose cars": "确认并选车",
   "Wait for the hardware check to finish.": "请等待硬件检测完成。",
   "How much of the video": "视频分析区间",
@@ -326,8 +326,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Laps are timed each time a car crosses it.": "车辆每次过线都会计时。",
   "Move it": "移动终点线",
   "Place the line": "标出终点线",
-  "You can add it in Track Metric once the cars are followed.":
-    "也可等追踪结束后在 Track Metric 中添加。",
+  "You can add it in Run analysis once the cars are followed.":
+    "也可等追踪结束后在出车分析 中添加。",
   "Choose video": "选择视频",
   "Opening report…": "正在打开报告…",
   "Session name": "场次名称",
@@ -747,9 +747,9 @@ export const zh: Readonly<Record<string, string>> = {
     "新功能可能尚不适用于所有赛道。",
   "Search only for dotted tile joints": "只搜索带圆点的地垫接缝。",
   "Match scores, frame numbers and grid error": "匹配分数、帧号和网格误差",
-  "Choose Place the line while Studio follows the cars, or add it later in Track Metric.":
-    "追踪时选择标出终点线，也可以稍后在 Track Metric 中添加。",
-  "Studio is following the cars. Track Metric will open when tracking finishes.":
+  "Choose Place the line while Studio follows the cars, or add it later in Run analysis.":
+    "追踪时选择标出终点线，也可以稍后在出车分析 中添加。",
+  "Studio is following the cars. Run analysis will open when tracking finishes.":
     "正在追踪车辆，完成后可进入分析。",
   "Mark both edges of one lane in the same frame, then save the finish line.":
     "在同一画面中标出车道两侧，再保存终点线。",
@@ -763,13 +763,13 @@ export const zh: Readonly<Record<string, string>> = {
   "Check line": "检查终点线",
   "Select a bar in Laps to watch a lap. Add a floor scale for speed and the overhead view.":
     "在 Laps 中选择一圈回放。添加标尺后可查看速度和俯视图。",
-  "Select a lap to see its speed in Bird’s Eye View and its acceleration in Simulated Track. With two comparable laps, drag across Compare to inspect the same turn.":
-    "选一圈查看俯视图的速度和模拟赛道的加减速。选择两圈后，拖动对比曲线可检查同一弯道。",
+  "Open Run overview to replay the recording. Choose a row for one lap or check several laps and select Compare laps.":
+    "在出车总览回放录像。点一行查看单圈，或勾选多圈，选择逐圈对比。",
   "RCP Tile Detection is calibrating the floor. Wait for the map or the four corner prompts.":
     "正在使用 RCP Tile Detection 校准地面，请等待赛道图或四角提示。",
   "Check one tile near the camera and another at the far end. If each fills one square, continue.":
     "检查近端和远端的地垫，如果每格对应一块地垫即可继续。",
-  "Back to Track Metric": "返回 Track Metric",
+  "Back to Run analysis": "返回出车分析",
   "Studio is building the overhead view. Check the grid when the map appears.":
     "正在生成俯视图，生成后请检查网格。",
   "Drag a point to the seam crossing it belongs to. Review the grid before saving.":
@@ -910,8 +910,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Ranked by best lap": "按最快圈排名",
   "Select a lap to replay": "选择一圈回放",
   "Personal best sector · * Gaps · ≈ Estimated":
-    "个人最佳 Sector · * 缺帧 · ≈ 估算",
-  "Sector potential": "Sector 提升空间",
+    "个人最佳分段 · * 缺帧 · ≈ 估算",
+  "Sector potential": "分段提升空间",
   "Best times in seconds": "最快圈用时（秒）",
   "Fastest split": "最快分段",
   From: "来源",
@@ -955,6 +955,11 @@ export const zh: Readonly<Record<string, string>> = {
   "Current cars": "当前车辆",
   "Whole lap": "整圈",
   "Sector": "分段",
+  "In Run overview, play the recording to check the tracking boxes. Click a lap for a closer look.": "在出车总览播放录像，检查追踪框。点选一圈即可放大查看。",
+  "Check several laps and choose Compare laps. Set Reference, then drag across the speed curve or select a sector to move both videos.": "勾选多圈后选择逐圈对比。设置对照圈，再拖动速度曲线或选择分段，让两段录像一起定位。",
+  "Distance sync compares the same point on the circuit. Time sync starts both clocks at the finish line. The chart always uses distance.": "按距离同步时对比赛道上的相同位置。按时间同步时，两圈分别从过线开始计时。图表始终按距离对齐。",
+  "What does a positive gap mean?": "正时差代表什么？",
+  "The focus lap took longer to reach that point. Compare the gap at entry and exit to see how much time you lost in the turn.": "焦点圈到达该点的用时更长。比较进弯和出弯时的时差，就能看出这个弯损失了多少时间。",
   "Lap Analysis": "逐圈分析",
   "Select a car to inspect its sector potential":
     "选择车辆查看各分段的提升空间",
