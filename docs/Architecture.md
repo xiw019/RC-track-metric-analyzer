@@ -92,6 +92,10 @@ POST        /activities/{key}/runs/import
 PUT         /activities/{key}/runs/{run_id}
 PUT         /activities/{key}/order
 POST        /activities/{key}/runs/{run_id}/sources
+POST        /activities/{key}/trash
+POST        /activities/{key}/runs/{run_id}/trash
+GET         /activity-trash
+POST        /activity-trash/{entry}/restore
 GET POST    /track-library
 POST        /track-library/{track_id}/layouts
 POST        /track-library/{track_id}/layouts/{layout_id}/revisions
@@ -101,11 +105,19 @@ An activity starts at version 1. After each mutation, use the returned version. 
 
 `GET /api/videos` lists original media. Opening a linked view through `GET /api/videos/{video_id}` adds `source_start` and `source_end`. Check for the presence of the first field because zero is a valid start. The default [recording store in Studio](../src/web/services/recording_store.py) rejects raw asset IDs for analysis and export.
 
+## Trash and restoration
+
+Both move commands accept the displayed Session version. The queue blocks removal of any source currently being tracked and checks source availability again when admitting a job. A stale version or a busy source returns 409.
+
+The catalogue transfers the selected document and its recording bindings into one private Trash entry in the same SQLite transaction. For one Run it also records the original position and advances the parent version. Whole Session removal leaves any previously removed Runs separate. Ordinary source lookups cannot open a removed view. Media and analysis files stay in place.
+
+A restore consumes the entry once. Restoring a Session advances its version. Restoring one Run inserts it at its former index in the latest Session, or at the end if the list is shorter. This preserves subsequent edits. A missing parent returns 409 until the Session is restored. A repeated restore returns 404. Refresh the catalogue and Trash after an interrupted request.
+
 ## Persistence and recovery
 
 ```text
 users/{owner}/
-    activities.sqlite3      events, activities, recording_views
+    activities.sqlite3      events, activities, recording_views, activity_trash
     tracks.sqlite3          tracks, layouts, revisions
     videos/                 original media
     studio/{video_id}/      setup, projection cache, tracks.json, previous.json

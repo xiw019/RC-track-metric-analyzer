@@ -21,6 +21,8 @@
 
 ## Workspace refinements
 
+* [x] **Application and Workspace** Confirm before moving a Session or Run to recoverable Trash. Baseline `ab86fed`. See [verification and rollback](ActivityWorkspace.md#trash-verification) for `d25cc44` and `8d17a87`.
+
 * [x] **Application and Workspace** Save the Run and first source together when importing into an open Session. Baseline `39fbc26`. [API tests](../tests/test_activity_api.py) cover rollback and competing writes in `c67faf7`. [Chrome checks](../frontend/tests/runActivities.mjs) cover drag, file selection and stale edits in `503f950`. Uploaded assets remain reusable after a conflict. To restore the previous behavior, revert the client first and the API second. The schema is unchanged.
 
 * [x] **Coordinator** Prepare 0.4.9 from `953e26c`. [Offline export tests](../tests/test_export_session.py) cover shared recordings and missing media at `5707d72`. Follow the [platform release procedure](../RELEASING.md).
