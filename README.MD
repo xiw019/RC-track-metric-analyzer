@@ -2,7 +2,7 @@
 
 Analyze an RC race from a fixed camera recording. Follow up to six cars, compare laps at the same spot on the track and see where drivers gain or lose time. The software runs locally without a transponder or cloud account.
 
-[Windows x64 installer · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7/RC-Track-Studio-0.4.7-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.5](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.5-macos/RC-Track-Studio-0.4.5-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
+[Windows x64 installer · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7/RC-Track-Studio-0.4.7-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7-macos/RC-Track-Studio-0.4.7-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
 [First lap](#time-your-first-lap) · [Race analysis](#where-did-green-lose-the-lap) · [Replay walkthrough](docs/Replay.md) · [Telemetry](#read-the-car-in-motion) · [Tracking](#follow-cars-through-traffic) · [Exports](#keep-your-results) · [Troubleshooting](#troubleshooting) · [Build from source](docs/Development.md)
 
@@ -88,9 +88,7 @@ Select a driver in **Car focus**. Drag the dividers to resize the camera and bot
 * **Simulated Track** shows acceleration in green, steady speed in cyan and deceleration in red. Hover for a signed reading in m/s². Gray means the reading is unavailable. Coasting or turning can also slow the car. When the grid and track limits are clear, Studio draws the circuit behind the line. Amber dashes mark inferred rails. Use the layers button to hide or show them.
 * **Consistency** plots lap times for each driver. Amber rings indicate excluded laps. Select an ideal sector to inspect its source lap.
 
-Select a lap in **Laps**, then choose another lap under **Compared with**. Compare your own laps or switch to a rival. In Windows 0.4.7, choose a sector to pause at its start. Drag across **Compare** and select **Show frame** to see the matching moment in the video.
-
-The current Apple silicon release is 0.4.5. The new analysis pages, named sessions and language switch are available in Windows 0.4.7.
+Select a lap in **Laps**, then choose another lap under **Compared with**. Compare your own laps or switch to a rival. Choose a sector to pause at its start. Drag across **Compare** and select **Show frame** to see the matching moment in the video.
 
 ## Where did Green lose the lap?
 
@@ -165,7 +163,7 @@ Installed sessions live in `%LOCALAPPDATA%\RC Track Studio\Library`. Quit Studio
 
 ## Install on macOS
 
-Use a Mac with Apple silicon and macOS 14 or later. Download the [disk image](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.5-macos/RC-Track-Studio-0.4.5-macOS-arm64.dmg), check the [release files](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.5-macos) and drag RC Track Studio into Applications. The package uses an ad hoc signature and has no Apple notarization. See the Mac release for first launch instructions.
+Use a Mac with Apple silicon and macOS 14 or later. Download the [disk image](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7-macos/RC-Track-Studio-0.4.7-macOS-arm64.dmg), check the [release files](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.7-macos) and drag RC Track Studio into Applications. The package uses an ad hoc signature and has no Apple notarization. See the Mac release for first launch instructions.
 
 Use **File → Show Library in Finder** to find recordings in `~/Library/Application Support/RC Track Studio/Library`. Quit the app before making a backup. Logs are in `~/Library/Logs/RC Track Studio`.
 
