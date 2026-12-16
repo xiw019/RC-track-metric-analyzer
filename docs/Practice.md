@@ -12,7 +12,7 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 Raise the tripod until a car stays visible behind the closest barrier. Leave room around the outside turns. Lock the viewpoint and record the same car crossing the near straight three times. Keep filming a little past the last crossing.
 
-Drop the clip on Studio. In Windows 0.4.3, open **Guide** to revisit these steps. The Mac 0.4.2 app includes the earlier guide. Choose **Import and follow along** on the welcome screen or **Guide me on my video** with a recording open.
+Drop the clip on Studio. In Windows 0.4.4, open **Guide** to revisit these steps. The Mac 0.4.2 app includes the earlier guide. Choose **Import and follow along** on the welcome screen or **Guide me on my video** with a recording open.
 
 **Check your shot.** Can you see both sides of the straight and the seams at the far end? If a bridge hides the cars, plan to time them just beyond it.
 
@@ -49,17 +49,17 @@ In **Cars**, choose **Follow this car** for the white car and the red car. Name 
 
 ![The endpoints A and B span only the lane on the near straight](lessons/Finish.png)
 
-With a map, select **Place the line** while Studio follows the cars. If you skipped the scale or tracking has finished, open **Track** in Replay and select **Move the finish line**. Without a map, Studio opens the camera view. Drag from the inside edge to the outside edge of one lane. Adjust A and B, then choose **Save finish line**.
+With a map, select **Place the line** while Studio follows the cars. If you skipped the scale or tracking has finished, open **Track** in **Track Metric** and select **Move the finish line**. Without a map, Studio opens the camera view. Drag from the inside edge to the outside edge of one lane. Adjust A and B, then choose **Save finish line**.
 
 The first pass starts the clock. The second pass in the same direction completes the lap. The third gives you another lap to compare. A line across two lanes can register unrelated passes. Move it and save again to recalculate without repeating detection.
 
-## 5. Replay
+## 5. Track Metric
 
 ![The hairpin lines up with a low point on the practice speed curve](lessons/Replay.png)
 
 In the updated **Guide**, choose **Straight**, then **Hairpin**. Drag the white marker along the chart. The dot on the map follows it. The curve illustrates relative speed on a rendered track. It contains no measurements from the Hong Kong race.
 
-For your own clip, use **Laps** to choose a lap and **Compared with** to select a rival. On Windows 0.4.3, drag across **Compare** to see the two speeds at the same distance. Choose **Show frame** to inspect the video. The Mac 0.4.2 build supports the comparison chart and lap playback. Use the video timeline to inspect individual frames there.
+For your own clip, use **Laps** to choose a lap and **Compared with** to select a rival. On Windows 0.4.4, drag across **Compare** to see the two speeds at the same distance. Choose **Show frame** to inspect the video. The Mac 0.4.2 build supports the comparison chart and lap playback. Use the video timeline to inspect individual frames there.
 
 Read the speed and gap together. A car may be quicker at the apex but lose time on the exit. If the gap grows from +0.050 s to +0.180 s through a turn, the selected car lost **0.130 s** in that section. Check the video before blaming the line. Traffic or a tracking error could explain the change.
 

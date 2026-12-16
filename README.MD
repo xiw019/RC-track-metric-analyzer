@@ -2,13 +2,13 @@
 
 Turn a fixed camera recording into a race replay. Follow up to six RC cars, time each driver and compare two laps at the same spot on the track. Studio runs locally without a transponder or cloud account.
 
-[Windows x64 installer · 0.4.3](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.3/RC-Track-Studio-0.4.3-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.2-macos/RC-Track-Studio-0.4.2-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
+[Windows x64 installer · 0.4.4](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.4/RC-Track-Studio-0.4.4-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.2-macos/RC-Track-Studio-0.4.2-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
 [First lap](#time-your-first-lap) · [Race analysis](#where-did-green-lose-the-lap) · [Replay walkthrough](docs/Replay.md) · [Telemetry](#read-the-car-in-motion) · [Tracking](#follow-cars-through-traffic) · [Exports](#keep-your-results) · [Troubleshooting](#troubleshooting) · [Build from source](docs/Development.md)
 
 ![The five steps in Studio. A driver aligns a tile corner, checks two cars and the finish line, then follows a dot along the speed chart.](docs/showcase/Guide.gif)
 
-**Try the guide without a video.** In Windows 0.4.3, select **See how to time your first lap** on the welcome screen or open **Guide** from a recording. The tile and speed exercises work offline. Prefer still images? [Follow the illustrated guide at your own pace.](docs/Practice.md)
+**Try the guide without a video.** In Windows 0.4.4, select **See how to time your first lap** on the welcome screen or open **Guide** from a recording. The tile and speed exercises work offline. Prefer still images? [Follow the illustrated guide at your own pace.](docs/Practice.md)
 
 ## What can I measure?
 
@@ -65,7 +65,7 @@ Already in **Track Metric**? Open **Track → Move the finish line**. Without a 
 
 ### 5. Review a lap in Track Metric
 
-The current source build calls this workspace **Track Metric**. Windows 0.4.3 calls it **Replay**.
+In Windows 0.4.4, **Track Metric** brings the cameras, both overhead views and lap timing into one workspace. Older versions call this step **Replay**.
 
 Select a driver in **Car focus**. Drag the dividers to resize the camera and both overhead views. The telemetry strip shows current and average speed, top speed, acceleration, G force, distance and best lap time.
 
@@ -76,7 +76,7 @@ Both maps start on the selected driver's fastest lap. Choose a row in **Laps** t
 * **Overhead path** shows speed from red through yellow and blue to green. Switch to **Trend** to compare acceleration and slowing. Gray indicates a missing reading.
 * **Consistency** plots lap times for each driver. Amber rings indicate excluded laps. Select an ideal sector to inspect its source lap.
 
-Select a lap in **Laps**, then choose another lap under **Compared with**. Compare your own laps or switch to a rival. In Windows 0.4.3, choose a sector to pause at its start. Drag across **Compare** and select **Show frame** to see the matching moment in the video.
+Select a lap in **Laps**, then choose another lap under **Compared with**. Compare your own laps or switch to a rival. In Windows 0.4.4, choose a sector to pause at its start. Drag across **Compare** and select **Show frame** to see the matching moment in the video.
 
 Mac 0.4.2 includes the earlier guide and the analysis tabs. Use the video timeline there to inspect individual frames.
 
@@ -141,12 +141,12 @@ Group recordings by track or date using the folder icon in the recording menu. A
 
 ## Install on Windows
 
-Use Windows 10 or 11 on an x64 PC with .NET Framework 4.8 and Microsoft Edge WebView2. Close Studio before upgrading. The [installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.3/RC-Track-Studio-0.4.3-Windows-x64-Setup.exe) is unsigned. Compare its SHA256 digest with the [published checksum](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.3/SHA256SUMS.txt).
+Use Windows 10 or 11 on an x64 PC with .NET Framework 4.8 and Microsoft Edge WebView2. Close Studio before upgrading. The [installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.4/RC-Track-Studio-0.4.4-Windows-x64-Setup.exe) is unsigned. Compare its SHA256 digest with the [published checksum](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.4/SHA256SUMS.txt).
 
 * **CPU.** The installer includes the detector, Python, ONNX Runtime, OpenCV and FFmpeg. No separate developer tools are needed.
 * **NVIDIA.** Select **Download NVIDIA GPU pack from GitHub** in Setup. Allow 10 GB of free space for the 3.03 GB download and extraction. If the download fails, you can continue on CPU.
-* **Offline GPU setup.** Save [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside Setup. Keep both filenames unchanged. Version 0.4.3 reuses the 0.3.0 GPU pack. Setup joins and verifies the archive before extraction.
-* **Portable use.** Run `RC-Track-Studio-0.4.3-Windows-x64-Setup.exe /extract "C:\Studio"` with an empty destination. To include GPU support, place the parts beside Setup first. Create an empty `portable.flag` beside `RCTrackStudio.exe` before opening it to keep the library there.
+* **Offline GPU setup.** Save [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside Setup. Keep both filenames unchanged. Version 0.4.4 reuses the 0.3.0 GPU pack. Setup joins and verifies the archive before extraction.
+* **Portable use.** Run `RC-Track-Studio-0.4.4-Windows-x64-Setup.exe /extract "C:\Studio"` with an empty destination. To include GPU support, place the parts beside Setup first. Create an empty `portable.flag` beside `RCTrackStudio.exe` before opening it to keep the library there.
 
 Installed sessions live in `%LOCALAPPDATA%\RC Track Studio\Library`. Quit Studio before copying the library.
 

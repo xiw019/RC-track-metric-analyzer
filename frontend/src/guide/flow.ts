@@ -1,7 +1,7 @@
 import type { Mode } from "../replay/RacePlayer";
 import type { GridSearch } from "../calibration/gridSearch";
 
-export const steps = ["Video", "Scale", "Cars", "Finish", "Replay"] as const;
+export const steps = ["Video", "Scale", "Cars", "Finish", "Track Metric"] as const;
 export type Step = (typeof steps)[number];
 
 export type Progress = {
@@ -70,13 +70,13 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
       };
     if (!p.calibrated)
       return {
-        step: "Replay",
+        step: "Track Metric",
         text: "Select a bar in Laps to watch a lap. Add a floor scale for speed and the overhead view.",
         label: "Map the track",
         action: "grid",
       };
     return {
-      step: "Replay",
+      step: "Track Metric",
       text: "Select a lap to compare braking and speed on the two maps. With two comparable laps, drag across Compare to inspect the same turn.",
     };
   }

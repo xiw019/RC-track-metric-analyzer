@@ -1,7 +1,7 @@
 YOUR FIRST TIMED LAP
 
 Studio has three workspaces. Track measures the floor, Cars follows the
-vehicles you choose and Replay shows what happened. These five lessons take
+vehicles you choose and Track Metric shows the results. These lessons take
 you through a short practice run. Open Guide to try the drawings without
 changing your recording.
 
@@ -18,14 +18,14 @@ changing your recording.
 
 2   Scale
 
-    In Track, wait for the overhead map. Check one tile close to the
+    In Track, let RCP Tile Detection build the map. Check a tile near the
     camera and another at the far end. Each grid square should cover one
     50 cm tile. If both match, choose Looks right, choose cars.
 
     Practice in Guide. Drag the blue ring onto the amber cross, then
     choose Overhead. The highlighted tile becomes a square. In your
-    recording, choose Adjust the grid to move a point onto a seam crossing.
-    Press Esc during a drag to cancel it.
+    recording, drag a mark to the correct corner and choose Save grid.
+    Press Esc during a drag to cancel it. Undo reverses a completed move.
 
     If the search fails, mark a rectangle clockwise, starting at the top
     left. Count whole tiles across and down. For example, a rectangle
@@ -55,7 +55,7 @@ changing your recording.
 4   Finish
 
     With a map, choose Place the line while tracking runs. If you skipped
-    the scale or tracking has finished, open Track in Replay and choose
+    the scale or tracking has finished, open Track in Track Metric and choose
     Move the finish line. Without a map, use the camera view.
 
     Pick a clear straight that every car passes once per lap. Drag from
@@ -68,15 +68,21 @@ changing your recording.
     and Studio estimated the time. If a bridge hides the cars, move the
     line a little farther down the straight.
 
-5   Replay
+5   Track Metric
 
     Try the example in Guide. Select Straight, then Hairpin. Drag across
     the speed chart or use the arrow keys. The white dot on the map shows
     where the car slows down. The drawing uses example speeds.
 
-    Open Laps and select a bar. Watch the car through one turn. Use the
-    camera cards to check which car carries each name. Exit the lap using
-    the X beside its number in the camera header.
+    Pick a car in Car focus. Drag the dividers to resize the views.
+    Both maps start on the fastest lap. Choose a row in Laps to switch
+    them together. Click either line to pause at that frame. Use the X
+    beside the lap number in Camera to return to the whole session.
+
+    Overhead highlights deceleration from yellow to red. Coasting or
+    cornering can also slow the car. Overhead path shows speed. A dashed
+    line estimates position during a brief tracking gap. Missing speed
+    and braking readings stay blank.
 
     Example from the Hong Kong practice clip
     Green lap 1 took 10.278 s. Red lap 2 took 10.120 s. With Green selected
@@ -88,7 +94,7 @@ changing your recording.
     video. In Consistency, choose a sector of the ideal lap to see the
     original run.
 
-    Check the map legend. With comparable laps, blue means time gained
+    In More data, check the map legend. With two laps, blue means time gained
     and amber means time lost. White diamonds indicate braking points.
     With the speed legend, red is slowest and green is fastest. Trend
     shows acceleration in green, steady speed in cyan and slowing in red.

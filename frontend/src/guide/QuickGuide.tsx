@@ -86,7 +86,7 @@ const lessons = {
     question: "Why does a lap say Est.?",
     tip: "The car disappeared at a crossing. Move the line away from bridges and other obstructions, then save it. Studio recalculates all laps from the saved paths. If a lap is missing, check that both crossings fall inside your interval.",
   },
-  Replay: {
+  "Track Metric": {
     title: "Find the turn that cost you time",
     body: (
       <>
@@ -198,17 +198,17 @@ export function QuickGuide({
                 onClick={() => go(name)}
               >
                 <span>{i + 1}</span>
-                {name === "Replay" ? "Track Metric" : name}
+                {name}
               </button>
             ))}
           </nav>
         </header>
         <div className="tour-page" ref={page} onScroll={follow} tabIndex={-1}>
           {steps.map((step, i) => (
-            <section key={step} aria-labelledby={"tour-" + step}>
+            <section key={step} aria-labelledby={"tour-" + i}>
               <TrackExample step={step} />
               <div>
-                <h3 id={"tour-" + step}>
+                <h3 id={"tour-" + i}>
                   <small>{i + 1}</small>
                   {lessons[step].title}
                 </h3>
@@ -276,7 +276,7 @@ export function SessionGuide({
             title="Show illustrated instructions"
           >
             <BookOpen size={16} />
-            {steps.indexOf(hint.step) + 1} / {steps.length} · {hint.step === "Replay" ? "Track Metric" : hint.step}
+            {steps.indexOf(hint.step) + 1} / {steps.length} · {hint.step}
           </button>
           <p role="status">{hint.text}</p>
           {hint.action && (

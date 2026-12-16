@@ -67,7 +67,7 @@ export default function TrackExample({ step }: { step: Step }) {
     );
   }
   if (step === "Scale") return <ScaleExample />;
-  if (step === "Replay") return <ReplayPractice />;
+  if (step === "Track Metric") return <ReplayPractice />;
   return (
     <svg
       viewBox={`0 0 ${stage.width} ${stage.height}`}

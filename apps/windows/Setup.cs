@@ -18,12 +18,12 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("RC Track Studio Setup")]
 [assembly: AssemblyProduct("RC Track Studio")]
-[assembly: AssemblyVersion("0.4.3.0")]
-[assembly: AssemblyFileVersion("0.4.3.0")]
+[assembly: AssemblyVersion("0.4.4.0")]
+[assembly: AssemblyFileVersion("0.4.4.0")]
 
 internal static class Setup {
     internal const string Product = "RC Track Studio";
-    internal const string Version = "0.4.3";
+    internal const string Version = "0.4.4";
     internal const string Launcher = "RCTrackStudio.exe";
 
     [DllImport("user32.dll")]
