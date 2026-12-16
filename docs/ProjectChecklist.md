@@ -21,6 +21,8 @@
 
 ## Workspace refinements
 
+* [x] **Workspace** Keep Back to runs visible on narrow screens. Baseline `5bb2f13`. [Chrome checks](../frontend/tests/runActivities.mjs) verify button size and placement at 1366, 540 and 390 pixels and return to the selected Session. Revert this change independently of Trash.
+
 * [x] **Application and Workspace** Confirm before moving a Session or Run to recoverable Trash. Baseline `ab86fed`. See [verification and rollback](ActivityWorkspace.md#trash-verification) for `d25cc44` and `8d17a87`.
 
 * [x] **Application and Workspace** Save the Run and first source together when importing into an open Session. Baseline `39fbc26`. [API tests](../tests/test_activity_api.py) cover rollback and competing writes in `c67faf7`. [Chrome checks](../frontend/tests/runActivities.mjs) cover drag, file selection and stale edits in `503f950`. Uploaded assets remain reusable after a conflict. To restore the previous behavior, revert the client first and the API second. The schema is unchanged.

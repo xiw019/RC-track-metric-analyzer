@@ -186,8 +186,21 @@ try {
   ]);
   assert.equal(await button("Save report", frame).count(), 0);
   await switcher.selectOption("1");
-  await button("Back to runs", page).click();
+  await button("Back to runs", page).waitFor();
+  await button("简体中文", page).click();
+  const back = button("返回出车记录", page);
+  await back.waitFor();
+  for (const width of [1366, 540, 390]) {
+    await page.setViewportSize({ width, height: 768 });
+    const box = await back.boundingBox();
+    assert.ok(
+      box && box.height >= 40 && box.x >= 0 && box.x + box.width <= width,
+    );
+  }
+  await back.click();
   await heading("Thursday Practice").waitFor();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await button("English", page).click();
 
   await button("Open report", run("Warmup")).click();
   await button("Sessions", frame).click();
