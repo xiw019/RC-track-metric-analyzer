@@ -21,6 +21,8 @@
 
 ## Workspace refinements
 
+* [x] **Workspace** Make Sessions the starting point, scope analysis to the selected Session and separate saved reports from live Sessions. Baseline `44b0a46`. See [validation and rollback for `4078518`](ActivityWorkspace.md#session-home-verification).
+
 * [x] **Coordinator** Prepare the 0.4.8 source version from `3ef6fb2`. See [architecture](Architecture.md) and [validation at `37dce90`](ActivityWorkspace.md#windows-verification). Platform releases remain separate.
 
 * [x] **Workspace** Give new Runs a default name within each Session. The [API tests](../tests/test_activity_api.py) cover omitted names, collisions and reordering. The [Chrome exercise](../frontend/tests/runActivities.mjs) creates unnamed Runs in both languages and checks persistence. Baseline `a8126ab`. Reverting the change restores required input and keeps saved names.

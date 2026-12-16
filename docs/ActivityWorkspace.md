@@ -1,16 +1,16 @@
 # Activity workspace
 
-This guide covers the 0.4.8 workspace. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work.
+This guide follows the development preview. In the published 0.4.8 app, open **Sessions and runs** first. The snapshot controls there are **Save session** and **Saved sessions**. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work.
 
 ## A Thursday at A Track
 
-1. Choose **Sessions and runs** on the welcome screen or from the recording menu. Create **Thursday Practice** with the local date and venue. Leave Event and map empty. If several Sessions belong to a race meeting, give them the same Event.
+1. On the **Sessions** home page, choose **New session**. Create **Thursday Practice** with the local date and venue. Leave Event and map empty. If several Sessions belong to a race meeting, give them the same Event.
 2. Choose **New run** once per outing. Leave the name blank for **Run 1**, **Run 2** and so on, or enter a name such as Warmup. Each Session numbers new Runs by their position and skips names already in use. Reordering leaves saved names intact.
 3. Choose **Link video**. Upload a clip or select a recording in the library. Both frame bounds are inclusive. A continuous video can supply several Runs. Add another link to the same Run for a second camera.
-4. Choose **Open run** beside the desired source. Use the existing editor, tracking and analysis tools. Reopen the activity to switch sources. The original quick import still works independently.
+4. Choose **Open run** for setup or **Open report** for a completed analysis. Expand **Sources** for the filename and frame range. When several sources share a Run, choose one from the expanded list. The report selector switches between available sources in this Session. Press **Esc** in a live report to return to the Session.
 5. Set Track Limits in a calibrated view. Open **Track library**, create a Track and Layout, select the reference video or Run and choose **Publish revision**. Edit the Session to select that revision. Publishing another revision leaves the original selection intact.
 
-Create and save actions persist metadata. An unsubmitted form is a draft. **Save session** on a report still creates a separate analysis snapshot. Nothing groups old recordings by date or filename.
+Create and save actions persist metadata. An unsubmitted form is a draft. Choose **Save report** to keep a separate snapshot under **Saved reports**. Press **Esc** in an archived report to return to that list. To open an old recording on its own or import a file directly, choose **Recordings**. Only an explicit link adds that recording to a Run.
 
 ## Boundaries and identity
 
@@ -43,6 +43,18 @@ Recording availability uses the filename, byte count and modification time. A re
 Stop the application and wait for workers to exit before copying the entire data directory, including both databases, any journal files, media, studio folders and snapshots. Test restoration on a separate copy. Do not restore one catalogue independently of the other. SQL rollback protects the catalogue. A process killed before link publication may leave an unreferenced folder. Preserve it for inspection.
 
 To roll back this workspace, run the baseline `f349167` against a copy of the original library. It understands original recordings and snapshots. It cannot resolve linked video identities for playback. Keep the complete newer library so the activity branch can reopen it later.
+
+## Session home verification
+
+The development preview at `4078518` builds on `44b0a46`. The original Chrome exercises passed at baseline. The revised suite passed 286 Python tests and 95 frontend tests, TypeScript, a production build and both Chrome exercises on Windows.
+
+* The [activity exercise](../frontend/tests/runActivities.mjs) checks idle launch and refresh with recordings already present. Neither should open a recording. It covers two Sessions, multiple links in a Run, saved report defaults, search, independent source selectors, direct import and a pinned map. Both languages were exercised. The Session screen was checked at widths of 390, 1080, 1366, 1440 and 2560 pixels.
+* The [workbench exercise](../frontend/tests/runDesk.mjs) verified 2412 telemetry values, playback, archive review and keyboard navigation. A private Chrome run also checked automatic detection, manual selection, cancellation and recovery from a rejected request. The previous desk stayed usable. Reloading during a real linked job restored Run 3. Cancellation preserved the original tracks byte for byte.
+* Private CPU tracking on copies of 0174, the white car and the Hong Kong pair reproduced 9856 vehicle samples and 21 laps. Original results and exports matched the reference data. Linked CSV and overhead JPEG bytes matched exactly. Raw and JSON comparisons normalized only the view ID and generated image URL.
+* Revisiting an existing outline no longer submits a redundant calibration request. A view with neither an outline nor a previous check still received its initial limits check. Repeating the three Run review produced zero writes.
+* Chrome heap after collection went from 5.64 MB to 6.88 MB over one private desk exercise. This short sample cannot rule out slow leaks. Windows logged four connection resets during the private preview. The checks completed and the test servers stopped. CUDA, native packaging, macOS and prolonged load were outside this run.
+
+To restore the prior navigation, revert `4078518` and rebuild the frontend. The catalogue, snapshot schema and recording identities are unchanged.
 
 ## Windows verification
 

@@ -1,6 +1,6 @@
 # RC Track Studio
 
-Turn a fixed camera recording into lap times, racing lines and telemetry for up to six RC cars. Compare two laps at the same place on the track and replay the corner where the gap changed. Studio runs locally without a transponder or cloud account.
+Organize practice and race days by Session. Add a Run for each outing and use a fixed camera recording to measure lap times, racing lines and telemetry for up to six RC cars. Compare two laps at the same place on the track and replay the corner where the gap changed. Studio runs locally without a transponder or cloud account.
 
 [Windows x64 installer · 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8/RC-Track-Studio-0.4.8-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8-macos/RC-Track-Studio-0.4.8-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
@@ -15,6 +15,10 @@ Turn a fixed camera recording into lap times, racing lines and telemetry for up 
 <a id="what-can-i-measure"></a>
 
 ## Start here
+
+**Development preview** · Studio opens on **Sessions**. Choose **New session**, enter the venue and date, then add a **New run**. Use **Link video** when you have footage. Choose **Open run** for setup or **Open report** for existing results. **Recordings** holds standalone imports. **Saved reports** holds snapshots. [Try a practice day](docs/ActivityWorkspace.md#a-thursday-at-a-track).
+
+**Installed version 0.4.8** · Use the following controls in the published builds.
 
 | What you have | Where to start |
 | --- | --- |

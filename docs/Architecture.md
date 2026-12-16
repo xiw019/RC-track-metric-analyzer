@@ -4,6 +4,14 @@
 
 Start with one Thursday practice at A Track. The driver takes three outings, moves a camera and wants to keep a report from the first setup. The visit owns three Runs. A recording supplies observations, a published map identifies a layout, and a saved report preserves the result at a specific time. Each has its own identity and lifetime.
 
+## Session navigation
+
+The development preview opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Startup reads catalogue metadata and checks for active work. An active tracking job resumes in its editor. An idle launch leaves recording details and results unloaded.
+
+[Studio](../frontend/src/Studio.tsx) retains the selected activity ID when the driver opens a Run. The [Run list](../frontend/src/activity/RunList.tsx) presents the links. Each available link supplies one ID and a display label to the report selector. The original filename stays on the video. Opening a different source keeps the current report mounted until the replacement loads successfully. Returning home disposes the workbench and refreshes the catalogue.
+
+Standalone recordings have their own selector. Saved reports use the existing snapshot API and return to the archive list. No migration is required.
+
 ## Runtime and dependencies
 
 Studio runs a React client and one FastAPI process. [The application factory](../src/web/api.py) creates one recording store, one tracking queue and one result service per application instance. Desktop requests use the local owner. Server requests resolve the owner from the authenticated session. The client never chooses an owner directory.
@@ -50,7 +58,7 @@ DigitalTrack            venue
 * **Original recording.** [RecordingStore](../src/web/services/recording_store.py) derives the existing media key from the filename. A link also records the filename, byte count and modification time. These fields detect common replacements. They cannot prove content equality. Renaming the file can break playback.
 * **Recording view.** Each link ID doubles as the video ID for that view in the recording API. Two links to one asset get independent settings and results. The original video remains in the library. The view bounds constrain tracking and preserve the original frame clock. They do not create a trimmed video file.
 * **Measured Session.** [The race model](../src/domain/race.py) describes the vehicles, laps, telemetry and optional track for one result. Vehicle identity scopes lap numbers. The catalogue stores activity metadata and links. Measured participant data stays with analysis results. Adding a camera creates no official lap count.
-* **Saved session.** The [snapshot API](../src/web/saved_sessions.py) assigns a new archive ID. The ZIP owns a frozen payload and optional overhead image. Its `video_id` points back to the original or linked view for playback. The editor and workbench also use the word Session for transient display state.
+* **Saved report.** The [snapshot API](../src/web/saved_sessions.py) assigns a new archive ID. The ZIP owns a frozen payload and optional overhead image. Its `video_id` points back to the original or linked view for playback. The editor uses `EditorState` for transient display state.
 * **Digital Track.** A Session may pin a published [TrackRevision](../src/domain/track_library.py) by ID. Revision numbers are local to a Layout. Publishing v2 preserves a Session pinned to v1. An ordinary measured Track contains the reference path for a particular result. Matching revision IDs alone cannot align two cameras.
 
 ## One recording across two Runs

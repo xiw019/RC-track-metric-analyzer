@@ -10,6 +10,8 @@
 
 **Race data.** Commit `81f18f2` completes the P0.3 read path on the development branch. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
 
+**Session home · development preview.** Baseline `44b0a46`. See [verification for `4078518`](docs/ActivityWorkspace.md#session-home-verification). The default screen is now Sessions. Use Recordings for direct imports and Saved reports for snapshots. The Windows and Mac 0.4.8 downloads retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation).
+
 **Activity workspace · 16 December 2026.** This development branch implements optional Events, activity Sessions, ordered Runs, independent video links and a versioned Digital Track library. Read the [implementation and verification notes](docs/ActivityWorkspace.md) and [project checklist](docs/ProjectChecklist.md). Cross camera registration and combined analysis remain future work.
 
 ## Start here in a new workspace
@@ -71,8 +73,8 @@ The Windows installer was refreshed under the existing v0.4.6 tag by explicit re
 
 ### Existing uses of Session
 
-* [The editor session](frontend/src/library/recording.ts) contains a video, optional result, job and draft. This is transient UI state.
-* [Saved sessions](src/web/saved_sessions.py) store a version 1 ZIP containing `metadata.json`, `results.json` and an optional `bird.jpg`. The source video stays in the library. Opening a snapshot reads its stored results and checks source size and modification time for playback availability. Saving verifies the recording revision before and after creating the result.
+* [EditorState](frontend/src/library/recording.ts) contains a video, optional result, job and draft. This is transient UI state.
+* [Saved reports](src/web/saved_sessions.py) store a version 1 ZIP containing `metadata.json`, `results.json` and an optional `bird.jpg`. The source video stays in the library. Opening a snapshot reads its stored results and checks source size and modification time for playback availability. Saving verifies the recording revision before and after creating the result.
 * [The workbench session](frontend/src/analysis/workbench/session.ts) converts results into display data. Observed samples supply measured telemetry. Incomplete distance traces fall back to the timeline. Distance comparison requires complete profiles, at least two laps, a usable projection and a valid reference path of 201 points.
 * [The domain Session](src/domain/race.py) describes measured race data. It borrows channels through the recording adapter. It has no activity editing or persistence lifecycle.
 
@@ -175,7 +177,7 @@ python dev.py browser
 ```
 
 3. Compare full results and the OpenAPI document against the baseline. Hash CSV and JSON responses for the same saved recordings. On fresh imports, allow only the generated fields `video.id`, `bird.planeKey` and `bird.image` to differ when present. Investigate any other change before accepting it.
-4. Run the browser exercise separately. Cover Report, Track Metric, Lap Analysis, Telemetry and Sessions at 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Check Escape, playback, units, language persistence and reopening an archive. Keep the zero write assertion for [completed setup](tests/browser_fixture.py). Check older recordings separately on copies. Some existing outlines trigger repeated calibration requests on reload. Compare those writes against the baseline.
+4. Run the browser exercise separately. Cover Report, Track Metric, Lap Analysis, Telemetry and Sessions at 1080 × 720, 1366 × 768, 1440 × 900 and 2560 × 1370. Check Escape, playback, units, language persistence and reopening an archive. Keep the zero write assertion for [completed setup](tests/browser_fixture.py). Check older recordings separately on copies. A stored outline already satisfies the automatic limits check. Reopening it should issue no calibration write even when the original file omits the check flag.
 5. For a change to native packaging, extract a private build, test a cold launch and reopen the library. Record which of CPU, CUDA, macOS and the native Windows host actually ran. Keep release publication and desktop installation separate from ordinary code validation.
 
 ### Historical comparison points
