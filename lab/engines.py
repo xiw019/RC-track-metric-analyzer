@@ -1,6 +1,6 @@
 """Tracker engines behind one interface: make(session) -> object with update(image, t).
 
-"auto" reproduces Studio's choice in run_job. The others force one engine,
+"auto" reproduces Studio's choice and default options in run_job. The others force one engine,
 so the same session can be compared across algorithms.
 """
 from __future__ import annotations
@@ -43,7 +43,8 @@ def _hybrid(s: Session):
 
 
 def _auto(s: Session):
-    return _traffic(s) or _joint(s) or _motion(s) or _hybrid(s)
+    # Studio turns appearance learning on by default for multi-car runs.
+    return _traffic(s, True) or _joint(s) or _motion(s) or _hybrid(s)
 
 
 ENGINES: dict[str, Callable[[Session], object]] = {

@@ -57,7 +57,9 @@ def main():
     p.add_argument("--step", type=int, default=30)
     a = p.parse_args()
     reg = Registrar(read_frame(a.video, a.start))
-    idx = list(range(a.start, a.start + a.frames, a.step))
+    from .session import metadata
+    last = metadata(a.video)['frames'] - 2
+    idx = list(range(a.start, min(a.start + a.frames, last), a.step))
     for i, image in zip(idx, read_frames(a.video, idx)):
         H, inliers = reg.to_reference(image)
         print(f"frame {i}  shift {reg.shift(H) if H is not None else float('nan'):7.1f} px  inliers {inliers}")

@@ -31,6 +31,8 @@ class Session:
     first: np.ndarray = field(repr=False)
     # Image -> floor metres, when the recording is calibrated.
     homography: np.ndarray | None = field(default=None, repr=False)
+    # Maps each frame onto the start frame (camera motion compensation), or None.
+    stabilizer: object | None = field(default=None, repr=False)
 
     @property
     def frames(self) -> int:
@@ -71,10 +73,15 @@ def find_cars(video: Path, frame: int, start: int, end: int, fps: float) -> list
     image = read_frame(video, frame)
     refs = [cv2.cvtColor(read_frame(video, i), cv2.COLOR_BGR2GRAY)
             for i in reference_frames(frame, start, end, fps)]
-    return studio_find_cars(image, refs, "cpu")["candidates"]
+    # A selection off the track makes TrafficTracker refuse the whole group.
+    from .trackmask import predicate, track_mask
+    sample = read_frames(video, np.linspace(start, end, min(9, end - start + 1), dtype=int))
+    allowed = predicate(track_mask(median_background(sample)))
+    return [c for c in studio_find_cars(image, refs, "cpu")["candidates"]
+            if allowed((c["bbox"][0] + c["bbox"][2] / 2, c["bbox"][1] + c["bbox"][3] / 2))]
 
 
-def open_session(video, start, frames, boxes=None, max_cars=None, calibration=None) -> Session:
+def open_session(video, start, frames, boxes=None, max_cars=None, calibration=None, stabilize=False) -> Session:
     video = Path(video)
     meta = metadata(video)
     end = min(meta["frames"] - 1, start + frames - 1)
@@ -85,7 +92,12 @@ def open_session(video, start, frames, boxes=None, max_cars=None, calibration=No
             raise ValueError("Find cars returned nothing at the start frame.")
     # As in run_job: nine samples of the range, the first one is the seed frame.
     images = read_frames(video, np.linspace(start, end, min(9, end - start + 1), dtype=int))
+    stabilizer = None
+    if stabilize:
+        from .stabilize import Stabilizer
+        stabilizer = Stabilizer(images[0])
+        images = [images[0]] + [stabilizer.warp(i)[0] for i in images[1:]]
     background = median_background(images)
     return Session(video, start, end, meta["fps"], meta["width"], meta["height"],
                    [tuple(map(float, b)) for b in boxes], background, images[0],
-                   calibration_homography(calibration) if calibration else None)
+                   calibration_homography(calibration) if calibration else None, stabilizer)

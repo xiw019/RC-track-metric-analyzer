@@ -14,3 +14,11 @@ python -m lab.camera VIDEO --start 0        # camera movement against the first 
 
 These checks need no ground truth, so they only find errors that are physically
 impossible. A car that changes identity on a smooth path passes all of them.
+
+Findings are in [RESULTS.md](RESULTS.md). Experimental engines for `--engine`:
+`mixed-learn` (several cars, some dark) and `duo` with `--stabilize` (one car, handheld phone).
+`auto` is what Studio does by default.
+
+Studio's own environment is enough for these. `reid_bench`, `reid_online`, `guard*`, `stress`,
+`mot_track` and `sam_track` also need scipy, scikit-learn, torch, transformers, trackers and supervision.
+Install those in a separate environment: supervision can replace the OpenCV build that has CSRT.
