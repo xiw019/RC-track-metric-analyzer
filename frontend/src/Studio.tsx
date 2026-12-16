@@ -1,7 +1,6 @@
 import SessionShelf from "./library/SessionShelf";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState, useRef } from "react";
 import { LanguageSwitch } from "./locale/Language";
-import { useEffect, useState, useRef } from "react";
 import {
   Upload,
   LogOut,
@@ -9,7 +8,6 @@ import {
   LoaderCircle,
   X,
   BookOpen,
-  ChevronRight,
   AlertCircle,
   Settings as Gear,
 } from "lucide-react";
@@ -21,14 +19,16 @@ import type { DeviceInfo } from "./analysis/EnginePanel";
 import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
 import "./pit.css";
 import Workspace from "./Workspace";
-import { recordingCal, type Session } from "./library/recording";
+import { recordingCal, type EditorState } from "./library/recording";
 
 import { QuickGuide, useGuide } from "./guide/QuickGuide";
 import Settings from "./flow/Settings";
 import { usePreferences } from "./flow/preferences";
 
+import { initialActivity, runChoices, type Activity } from "./activity/model";
+import type { HomeTab } from "./activity/ActivityWorkspace";
+
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
-const welcomeArt = new URL("./guide/images/camera.webp", import.meta.url).href;
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
 const logo = (
@@ -73,16 +73,20 @@ function uploadFile(f: File, progress: (n: number) => void) {
 
 export default function App() {
   const [shelf, setShelf] = useState<{ current?: Video }>();
-  const [activities, setActivities] = useState(false);
+  const [tab, setTab] = useState<HomeTab>("sessions");
+  const [selected, select] = useState<string>();
+  const [saving, setSaving] = useState(false);
   function showActivities() {
-    if (pending.current || locked) return;
-    setShelf(undefined);
-    setActivities(true);
+    if (pending.current) return;
+    setTab("sessions");
+    setEditor(undefined);
+    setLock(false);
+    setError("");
   }
   const [drafts] = useState(() => new Map<string, Draft>());
   const [user, setUser] = useState<User | null>(),
     [library, setLibrary] = useState<Library>([]),
-    [session, setSession] = useState<Session>();
+    [editor, setEditor] = useState<EditorState>();
   const [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
     [locked, setLock] = useState(false);
@@ -113,13 +117,18 @@ export default function App() {
     };
   }, [user]);
   const file = useRef<HTMLInputElement>(null);
-  const disabled = locked || loading;
+  const disabled = locked || loading || saving;
   const videos = async () => {
     const rows = await api<Library>("/videos");
     setLibrary(rows);
     return rows;
   };
-  async function load(id: string, job?: Job, fresh = false, label?: string) {
+  async function load(
+    id: string,
+    job?: Job,
+    fresh = false,
+    runs?: EditorState["runs"],
+  ) {
     const video = await api<Video>("/videos/" + id);
     const result = video.tracked
       ? await api<Result>("/videos/" + id + "/results")
@@ -127,12 +136,22 @@ export default function App() {
     const draft = job
       ? undefined
       : restoreDraft(drafts.get(id), video, result, recordingCal(video));
-    setSession({
-      video: label ? { ...video, name: label } : video,
+    if (job && video.source_start != null) {
+      const items = await api<Activity[]>("/activities").catch(() => []);
+      const owner = initialActivity(items, id);
+      const options = owner && runChoices(owner);
+      if (options?.some((row) => row.id === id)) {
+        runs = options;
+        select(owner.id);
+      }
+    }
+    setEditor({
+      video,
+      runs: video.source_start == null ? undefined : (runs ?? [video]),
       result,
       job,
       draft,
-      fresh: fresh || (video.source_start != null && !video.tracked),
+      fresh: fresh || !video.tracked,
     });
   }
   const pending = useRef(false);
@@ -159,15 +178,14 @@ export default function App() {
     });
     setUser(me);
     if (!me) return;
-    const [items, jobs] = await Promise.all([videos(), api<Job[]>("/jobs")]);
-    const choice = jobs[0]?.video_id ?? items[0]?.id;
-    if (choice) await load(choice, jobs[0]);
+    const [, jobs] = await Promise.all([videos(), api<Job[]>("/jobs")]);
+    if (jobs[0]) await load(jobs[0].video_id, jobs[0]);
   };
   useEffect(() => {
     void run(init);
   }, []);
   const upload = (f?: File) => {
-    if (!f || disabled || activities) return;
+    if (!f || disabled || editor || tab !== "recordings") return;
     if (!/\.(mp4|mov|avi|webm|mkv)$/i.test(f.name))
       return setError("Choose an MP4, MOV, AVI, MKV or WebM video.");
     if (!f.size || f.size > 512 * 1024 ** 2)
@@ -241,15 +259,15 @@ export default function App() {
       </main>
     );
   const choose = () => file.current?.click();
-  const v = session?.video;
-  const linked = v?.source_start != null;
+  const v = editor?.video;
+  const runName = editor?.runs?.find((row) => row.id === v?.id)?.name;
   return (
     <div
       className="studio"
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
-        if (!disabled) setDrag(true);
+        if (!disabled && !editor && tab === "recordings") setDrag(true);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null))
@@ -258,6 +276,7 @@ export default function App() {
       onDrop={(e) => {
         e.preventDefault();
         setDrag(false);
+        if (editor || tab !== "recordings") return;
         if (e.dataTransfer.files.length > 1)
           setError("Import one video at a time.");
         else upload(e.dataTransfer.files[0]);
@@ -266,30 +285,11 @@ export default function App() {
       <header className="mast">
         <div className="shell mast-inner">
           {logo}
-          <div className="divider" />
-          <button
-            className="tour-link"
-            disabled={disabled}
-            onClick={linked ? showActivities : () => setShelf({})}
-          >
-            {linked ? "Back to runs" : "Sessions"}
-          </button>
-          <Recordings
-            library={library}
-            hasDraft={(id) => drafts.has(id)}
-            current={v}
-            disabled={disabled}
-            select={(id) => {
-              if (id !== v?.id) void run(() => load(id));
-            }}
-            moved={(id, folder) =>
-              setLibrary((items) =>
-                items.map((item) =>
-                  item.id === id ? { ...item, folder } : item,
-                ),
-              )
-            }
-          />
+          {v && (
+            <strong className="editorName" translate="no">
+              {runName ?? v.name.replace(/^[a-f0-9]{8}_/, "")}
+            </strong>
+          )}
           <div className="push" />
           <LanguageSwitch />
           {prefs.technical && (
@@ -333,7 +333,7 @@ export default function App() {
           <button
             className="tour-link"
             aria-haspopup="dialog"
-            disabled={disabled && !session}
+            disabled={disabled && !editor}
             onClick={() => setSettingsOpen(true)}
           >
             <Gear size={18} />
@@ -349,15 +349,7 @@ export default function App() {
               e.target.value = "";
             }}
           />
-          <button
-            className="cta import"
-            disabled={disabled}
-            onClick={choose}
-            title="MP4, MOV, AVI, MKV or WebM up to 512 MB"
-          >
-            <Upload size={17} strokeWidth={2.3} />
-            <span>Import video</span>
-          </button>
+
           {!user.desktop && (
             <button
               className="icon-btn"
@@ -369,8 +361,9 @@ export default function App() {
                   drafts.clear();
                   guide.stop();
                   setUser(null);
-                  setSession(undefined);
-                  setActivities(false);
+                  setEditor(undefined);
+                  setTab("sessions");
+                  select(undefined);
                   setLibrary([]);
                 })
               }
@@ -386,28 +379,25 @@ export default function App() {
           <div className="banner" role="status">
             <LoaderCircle size={17} className="spin" />
             {transfer == null
-              ? "Loading recording…"
+              ? editor || tab === "recordings"
+                ? "Loading recording…"
+                : "Working…"
               : transfer === 1
                 ? "Reading video…"
                 : "Importing video " + Math.round(transfer * 100) + "%"}
             {transfer != null && <progress max="1" value={transfer} />}
           </div>
         )}
-        {session ? (
+        {editor ? (
           <Workspace
-            key={session.video.id}
-            initial={session}
+            key={editor.video.id}
+            initial={editor}
             showShelf={(current) => setShelf({ current })}
             showActivities={showActivities}
-            library={
-              linked && v
-                ? [
-                    { id: v.id, name: v.name, tracked: v.tracked, size: 0 },
-                    ...library,
-                  ]
-                : library
+            library={editor.runs ?? library}
+            openRecording={(id) =>
+              void run(() => load(id, undefined, false, editor.runs))
             }
-            openRecording={(id) => (id ? void run(() => load(id)) : choose())}
             guide={guide}
             drafts={drafts}
             device={device}
@@ -425,61 +415,49 @@ export default function App() {
             closeSettings={() => setSettingsOpen(false)}
           />
         ) : (
-          !loading && (
-            <>
-              <section className="welcome">
-                <div>
-                  <h1>See where your lap time goes</h1>
-                  <p>
-                    Add a video of your race. Studio finds the track and the
-                    cars, then shows your laps, speed and racing line.
-                  </p>
-                  <button className="cta" onClick={choose}>
-                    <Upload size={18} />
-                    Choose a race video
-                  </button>
-                  <button
-                    className="tour-start"
-                    aria-haspopup="dialog"
-                    onClick={showActivities}
-                  >
-                    Sessions and runs <ChevronRight size={15} />
-                  </button>
-                  <small>
-                    Or drop a file anywhere. Your video stays on this computer.
-                  </small>
-                  <button
-                    className="tour-start"
-                    aria-haspopup="dialog"
-                    onClick={guide.show}
-                  >
-                    <BookOpen size={17} /> See how to time your first lap{" "}
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
-                <div className="welcome-art">
-                  <img
-                    src={welcomeArt}
-                    alt="A camera view of a Mini-Z track with cars racing"
-                  />
-                </div>
-              </section>
-              <section className="welcome-tips" aria-label="Tips for filming">
-                <div>
-                  <b>Fix the camera in place</b>
-                  <span>Use a tripod or a shelf. No panning or zooming.</span>
-                </div>
-                <div>
-                  <b>Show the whole track</b>
-                  <span>A high corner of the room works well.</span>
-                </div>
-                <div>
-                  <b>Keep the floor tiles visible</b>
-                  <span>Studio uses 50 cm Mini-Z tiles to measure speed.</span>
-                </div>
-              </section>
-            </>
-          )
+          <Suspense fallback={<p role="status">Working…</p>}>
+            <ActivityWorkspace
+              onSaving={setSaving}
+              tab={tab}
+              changeTab={setTab}
+              selected={selected}
+              select={select}
+              disabled={loading}
+              library={library}
+              reports={() => setShelf({})}
+              recordings={
+                <Recordings
+                  library={library}
+                  hasDraft={(id) => drafts.has(id)}
+                  choose={choose}
+                  select={(id) => void run(() => load(id))}
+                  moved={(id, folder) =>
+                    setLibrary((items) =>
+                      items.map((item) =>
+                        item.id === id ? { ...item, folder } : item,
+                      ),
+                    )
+                  }
+                />
+              }
+              open={async (id, activity) => {
+                if (pending.current) return;
+                pending.current = true;
+                try {
+                  await load(id, undefined, false, runChoices(activity));
+                } finally {
+                  pending.current = false;
+                }
+              }}
+              upload={async (file, onProgress) => {
+                if (!file.size || file.size > 512 * 1024 ** 2)
+                  throw new Error("Choose a nonempty video up to 512 MB.");
+                const data = await uploadFile(file, onProgress);
+                await videos();
+                return data;
+              }}
+            />
+          </Suspense>
         )}
       </main>
       {drag && (
@@ -491,41 +469,18 @@ export default function App() {
       {shelf && (
         <SessionShelf
           current={shelf.current}
-          showActivities={showActivities}
+          runName={runName}
           close={() => setShelf(undefined)}
         />
       )}
-      {activities && (
-        <Suspense fallback={<p role="status">Working…</p>}>
-          <ActivityWorkspace
-            current={v?.id}
-            library={library}
-            close={() => setActivities(false)}
-            open={async (id, label) => {
-              if (pending.current || locked)
-                throw new Error("Finish tracking before switching runs.");
-              pending.current = true;
-              try {
-                if (id !== v?.id) await load(id, undefined, false, label);
-                setActivities(false);
-              } finally {
-                pending.current = false;
-              }
-            }}
-            upload={async (file, onProgress) => {
-              if (!file.size || file.size > 512 * 1024 ** 2)
-                throw new Error("Choose a nonempty video up to 512 MB.");
-              const data = await uploadFile(file, onProgress);
-              await videos();
-              return data;
-            }}
-          />
-        </Suspense>
+      {!editor && guide.open && (
+        <QuickGuide
+          guide={guide}
+          initial="Video"
+          choose={() => setTab("sessions")}
+        />
       )}
-      {!session && guide.open && (
-        <QuickGuide guide={guide} initial="Video" choose={choose} />
-      )}
-      {!session && settingsOpen && (
+      {!editor && settingsOpen && (
         <Settings
           close={() => setSettingsOpen(false)}
           info={device}

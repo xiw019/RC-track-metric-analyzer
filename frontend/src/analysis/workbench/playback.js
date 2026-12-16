@@ -176,6 +176,7 @@ function render() {
     videos[0].src = "/api/videos/" + d.key + "/preview";
   if (page === 3 && !videos[1].src) videos[1].src = videos[0].src;
   const nav = pages.map((name, i) => {
+    if (i === 0 && archived) return "";
     const reason = unavailable(i);
     return reason
       ? '<button disabled title="' + reason + '">' + name + "</button>"
@@ -184,12 +185,12 @@ function render() {
   $("primary").innerHTML = nav.slice(0, 5).join("");
   $("tools").innerHTML =
     (archived
-      ? btn("Back to sessions", "leave(&quot;review&quot;)", "")
+      ? btn("Back to reports", "leave(&quot;review&quot;)", "")
       : nav.slice(5).join("") +
         btn("All tools", "leave(&quot;review&quot;)", "")) +
     '<button data-language translate="no" onclick="desk.changeLanguage()">简体中文</button>';
   if (d.basic) timelinePage();
-  else [library, report, replay, compare, telemetry][page]();
+  else [report, replay, compare, telemetry][page - 1]();
   paint();
   if (page === 3)
     document

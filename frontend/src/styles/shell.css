@@ -218,10 +218,6 @@ option {
 .cta:active:not(:disabled) {
   transform: translateY(1px);
 }
-.import {
-  font-size: 13px;
-  height: 37px;
-}
 .pop {
   position: relative;
   min-width: 0;
@@ -240,16 +236,8 @@ option {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.pop-btn svg:last-child,
-.recordings .pop-btn svg {
+.pop-btn svg:last-child {
   color: var(--muted);
-}
-.recordings {
-  max-width: 34%;
-}
-.recordings .pop-btn {
-  gap: 11px;
-  font-size: 14px;
 }
 .downloads .pop-btn {
   background: var(--panel);

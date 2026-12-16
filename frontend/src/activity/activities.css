@@ -1,20 +1,5 @@
-dialog.activities {
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--panel-radius);
-  padding: 0;
-  width: min(950px, 96vw);
-  max-height: 90dvh;
-  margin: auto;
-  overflow: auto;
-  box-shadow: 0 25px 80px #0008;
-}
-.activities::backdrop {
-  background: var(--scrim);
-}
 .activities > header,
-.activities button,
+.activities :where(button),
 .actBar,
 .actSource,
 .actActions {
@@ -23,18 +8,171 @@ dialog.activities {
   gap: 10px;
 }
 .activities > header {
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--line);
-  position: sticky;
-  background: var(--panel);
-  top: 0;
-  z-index: 1;
+  padding: 12px 0;
   flex-wrap: wrap;
+  gap: 12px;
+}
+.activities > header button {
+  padding: 12px 14px;
+  border: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.activities > header button[aria-pressed="true"] {
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--grid-mark);
+}
+.editorName {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: var(--subtle);
+}
+.activities > fieldset,
+.actBody {
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--panel);
+  margin-bottom: 24px;
+}
+.actWelcome {
+  grid-column: 1 / -1;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 1fr;
+  gap: 6%;
+  padding: clamp(30px, 7vw, 115px);
+  background: radial-gradient(
+    ellipse at 78% 48%,
+    var(--raised),
+    transparent 58%
+  );
+}
+.actWelcome > div > svg {
+  color: var(--grid-mark);
+}
+.actWelcome h1 {
+  margin: 12px 0;
+  font-size: clamp(26px, 3vw, 44px);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+.actWelcome p {
+  font-size: 16px;
+  max-width: 44ch;
+}
+.actWelcome .cta {
+  margin-top: 28px;
+  padding: 12px 20px;
+  font-size: 15px;
+}
+.actWelcome > svg {
+  width: 100%;
+  transform: rotate(-9deg);
+}
+.actOverview {
+  padding: 0 0 22px;
+  border-bottom: 1px solid var(--line);
+}
+.actMain .actOverview h2 {
+  display: block;
+  font-size: clamp(24px, 2.2vw, 34px);
+  margin: 4px 0;
+  line-height: 1.25;
+}
+.actOverview > svg {
+  width: 138px;
+  height: 80px;
+  background: var(--inset);
+  border-radius: var(--control-radius);
+}
+.actMeta,
+.actMeta span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--subtle);
+}
+.actMeta {
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 10px;
+}
+.actHint {
+  border: 1px dashed var(--border-strong);
+  padding: 32px;
+  text-align: center;
+}
+.actRun .actOpen {
+  background: var(--accent-tint);
+  border-color: var(--border-strong);
+}
+.actRun h3 small {
+  font: 14px var(--mono);
+  margin-right: 8px;
+}
+.actRun .actBar > h3 {
+  font-size: 17px;
+}
+.actSource > svg {
+  color: var(--muted);
+}
+.actSource > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.actSource strong {
+  color: var(--subtle);
+  font-weight: 400;
+}
+.actEdit {
+  max-width: 800px;
+}
+.activities .recordings {
+  min-width: 0;
+  max-width: 960px;
+  width: 100%;
+  margin-inline: auto;
+  padding: 24px;
+}
+.activities .recordings .menu {
+  position: static;
+  max-height: none;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  width: 100%;
+  max-width: none;
+}
+.activities .recordings .recording-search {
+  display: flex;
+}
+.activities .recordings .recording-search input:not([hidden]) {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.activities .recording-row button {
+  justify-content: flex-start;
+  border: none;
+}
+.activities .recording-row button:first-child {
+  flex: 1;
+}
+.activities .recording-info {
+  flex: 1;
+}
+.activities .recordings .organize {
+  padding: 10px;
 }
 .activities .actStatus {
   padding: 8px 18px;
 }
-.activities button {
+.activities :where(button) {
   border-radius: var(--control-radius);
   border: 1px solid var(--line);
   padding: 7px 12px;
@@ -43,14 +181,14 @@ dialog.activities {
   font-size: 13px;
   white-space: nowrap;
 }
-.activities button:not(.cta):enabled:hover {
+.activities :where(button):not(.cta):enabled:hover {
   background: var(--hover);
 }
-.activities button[aria-pressed="true"] {
+.activities :where(button)[aria-pressed="true"] {
   background: var(--raised);
   border-color: var(--border-strong);
 }
-.activities button[aria-pressed="true"] svg,
+.activities :where(button)[aria-pressed="true"] svg,
 .actRun h3 small {
   color: var(--grid-mark);
 }
@@ -59,12 +197,15 @@ dialog.activities {
 }
 .actBody {
   display: grid;
-  grid-template-columns: minmax(200px, 29%) minmax(0, 1fr);
-  min-height: min(60dvh, 540px);
-  margin: 0;
+  grid-template-columns: clamp(230px, 23vw, 340px) minmax(0, 1fr);
+  min-height: max(500px, calc(100dvh - 174px));
+  margin: 0 0 24px;
 }
 .actRail {
-  min-height: inherit;
+  max-height: max(500px, calc(100dvh - 174px));
+  position: sticky;
+  top: 0;
+  overflow-y: auto;
   background: var(--inset);
   border-right: 1px solid var(--line);
   padding: 16px;
@@ -72,6 +213,40 @@ dialog.activities {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+.actRail > * {
+  flex-shrink: 0;
+}
+.actCompact {
+  display: none;
+}
+.actBody:has(.sessionRail) {
+  background: linear-gradient(
+    to right,
+    var(--inset) clamp(230px, 23vw, 340px),
+    var(--panel) 0
+  );
+}
+.actBody > .actMain:only-child {
+  grid-column: 1 / -1;
+  width: min(100%, 860px);
+  margin-inline: auto;
+}
+.actAssets summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+}
+.actAssets summary > span + span {
+  border-left: 1px solid var(--border-strong);
+  margin-left: 12px;
+  padding-left: 12px;
+}
+.actAssets summary .actReady {
+  color: var(--positive);
+}
+.actAssets .actSource {
+  margin-top: 10px;
 }
 .actRail > h2 {
   margin-bottom: 6px;
@@ -99,7 +274,7 @@ dialog.activities {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 24px;
+  padding: clamp(18px, 2.2vw, 36px);
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -157,7 +332,7 @@ form.actBar {
 .actRun {
   padding: 16px;
   border: 1px solid var(--line);
-  background: var(--accent-soft);
+  background: var(--raised);
   border-radius: var(--panel-radius);
 }
 .actNotes {
@@ -194,6 +369,58 @@ form.actBar {
   width: 100%;
 }
 @media (max-width: 680px) {
+  .actWelcome {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+  }
+  .actWelcome > svg {
+    max-height: 180px;
+  }
+  .actOverview > svg {
+    width: 84px;
+    height: 56px;
+  }
+  .actBar.actOverview > div,
+  .actRun .actBar h3 {
+    flex-basis: 100%;
+  }
+  .actRun .actBar {
+    gap: 6px;
+  }
+  .actRun .actOpen {
+    margin-left: auto;
+  }
+  .actCompact {
+    display: block;
+  }
+  .actBody:has(.sessionRail) {
+    background: var(--panel);
+  }
+  .sessionRail input,
+  .sessionRail button.actPick,
+  .sessionRail small {
+    display: none;
+  }
+  .actBody .sessionRail {
+    flex-direction: row;
+    align-items: center;
+    padding: 12px;
+  }
+  .actBody .sessionRail > select {
+    flex: 1;
+  }
+  .actBody .actRail {
+    position: static;
+  }
+  .activities .recordings {
+    padding: 12px;
+  }
+  .activities > header .push {
+    display: none;
+  }
+  .activities > header button {
+    flex: 1 1 42%;
+  }
   .actBody {
     grid-template-columns: 100%;
     min-height: 0;
@@ -211,7 +438,7 @@ form.actBar {
     gap: 6px;
     padding: 8px;
   }
-  .activities button {
+  .activities :where(button) {
     padding: 6px;
   }
   .actFields {

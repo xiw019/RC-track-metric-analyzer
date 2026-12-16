@@ -31,7 +31,7 @@ export async function checkDesk(page, capture = async () => {}) {
       [2560, 1370],
     ]) {
       await page.setViewportSize({ width, height });
-      for (const n of [1, 2, 3, 4, 0]) {
+      for (const n of [1, 2, 3, 4]) {
         await tab(n);
         assert.equal(await page.locator("iframe").count(), 1);
         assert.equal(await page.locator(".stepper,.race-player").count(), 0);
@@ -87,7 +87,9 @@ export async function checkDesk(page, capture = async () => {}) {
     await capture("zh");
     await get("[data-language]").click();
     await get("#slider").press("Escape");
-    await get(".rowpick").first().waitFor();
+    await page.locator(".actMedia").click();
+    await page.locator(".recording-row button").first().click();
+    await get("#lap00").waitFor();
     assert.deepEqual(requests, []);
   } finally {
     page.off("request", listen);

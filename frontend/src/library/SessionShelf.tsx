@@ -19,14 +19,14 @@ type Saved = {
   available: boolean;
   result: Result & { video: Video };
 };
-type Props = { current?: Video; close: () => void; showActivities: () => void };
+type Props = { runName?: string; current?: Video; close: () => void };
 
 function SavedReview({ record, back }: { record: Saved; back: () => void }) {
   const { metadata: m, result: r, available } = record;
   const video = { ...r.video, name: m.name, id: m.video_id };
   if (available)
     return (
-      <Suspense fallback={<p>Opening session…</p>}>
+      <Suspense fallback={<p>Opening report…</p>}>
         <AnalysisDesk
           data={recordingSession(video, r)}
           library={[]}
@@ -41,10 +41,10 @@ function SavedReview({ record, back }: { record: Saved; back: () => void }) {
       <div className="shelfHead">
         <h2 translate="no">{m.name}</h2>
         <button className="cta" onClick={back}>
-          Back to sessions
+          Back to reports
         </button>
       </div>
-      <p>Saved session · Read only</p>
+      <p>Saved report · Read only</p>
       <p>Source video unavailable. Saved measurements are still available.</p>
       {r.bird && <img src={r.bird.image} alt="Saved overhead view" />}
       {r.cars.map((c) => (
@@ -65,19 +65,17 @@ function SavedReview({ record, back }: { record: Saved; back: () => void }) {
   );
 }
 
-export default function SessionShelf({
-  current,
-  close,
-  showActivities,
-}: Props) {
+export default function SessionShelf({ current, runName, close }: Props) {
   const modal = useRef<HTMLDialogElement>(null);
   const [rows, setRows] = useState<RecordInfo[]>([]);
   const [opened, setOpened] = useState<Saved>();
   const [title, setTitle] = useState(
-    (current?.name ?? "")
-      .replace(/^[a-f0-9]{8}_/i, "")
-      .replace(/\.[^.]+$/, "")
-      .slice(0, 80),
+    (
+      runName ??
+      (current?.name ?? "")
+        .replace(/^[a-f0-9]{8}_/i, "")
+        .replace(/\.[^.]+$/, "")
+    ).slice(0, 80),
   );
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -141,14 +139,11 @@ export default function SessionShelf({
       ) : (
         <>
           <div className="shelfHead">
-            <h2>Saved sessions</h2>
+            <h2>Saved reports</h2>
             <button disabled={busy} onClick={close}>
               Close
             </button>
           </div>
-          <button disabled={busy} onClick={showActivities}>
-            Sessions and runs
-          </button>
           {current && (
             <form
               onSubmit={(e) => {
@@ -156,7 +151,7 @@ export default function SessionShelf({
                 save();
               }}
             >
-              <label htmlFor="sessionName">Session name</label>
+              <label htmlFor="sessionName">Report name</label>
               <input
                 id="sessionName"
                 maxLength={80}
@@ -170,12 +165,12 @@ export default function SessionShelf({
                 className="cta"
                 disabled={busy || !title.trim() || !!saved}
               >
-                {saved ? "Saved" : "Save session"}
+                {saved ? "Saved" : "Save report"}
               </button>
             </form>
           )}
           <p>
-            Each session keeps its own timing, tracks and calibration. Video
+            Each report keeps its own timing, tracks and calibration. Video
             playback uses the original recording.
           </p>
           {busy && <p role="status">Working…</p>}
@@ -184,7 +179,7 @@ export default function SessionShelf({
               {error}
             </p>
           )}
-          {!busy && !rows.length && !error && <p>No sessions saved yet.</p>}
+          {!busy && !rows.length && !error && <p>No reports saved yet.</p>}
           {rows.map((row) => (
             <button
               className="shelfItem"

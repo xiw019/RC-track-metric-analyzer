@@ -15,6 +15,8 @@ def check_activities():
         studio, = (library / 'studio').iterdir()
         calibration = studio / 'calibration.json'
         data = json.loads(calibration.read_bytes())
+        # Older outlines predate the automatic check flag.
+        data.pop('limits_checked')
         data['drive_mask'] = dict(outer=[[0, 0], [6, 0], [6, 3.2], [0, 3.2]], holes=[])
         calibration.write_text(json.dumps(data), encoding='utf-8')
         for path in (library / 'videos' / 'Oval.avi', studio / 'tracks.json', calibration):

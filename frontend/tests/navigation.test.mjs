@@ -25,9 +25,9 @@ test("recordings open in analysis unless importing or tracking", () => {
     "finish",
   );
 });
-test("moving between sessions and analysis preserves the editor step", () => {
+test("moving between setup and analysis preserves the editor step", () => {
   const editing = { surface: "editor", mode: "finish" };
-  const restored = navigate(navigate(editing, { surface: "library" }), {
+  const restored = navigate(editing, {
     surface: "analysis",
   });
   assert.deepEqual(restored, { surface: "analysis", mode: "finish" });

@@ -6,13 +6,13 @@ import type {
   Video,
   Result,
 } from "../types";
-import { recordingCal, type Session } from "../library/recording";
+import { recordingCal, type EditorState } from "../library/recording";
 import { useTrackGrid } from "./useTrackGrid";
 import type { Mode } from "../replay/RacePlayer";
 import { api } from "../api";
 
 export function useCalibration(
-  { draft }: Session,
+  { draft }: EditorState,
   v: Video,
   result: Result | null,
   start: number,

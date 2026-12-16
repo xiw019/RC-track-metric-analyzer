@@ -59,7 +59,12 @@ try {
       writes.push([request.method(), path]);
   });
   const results = page.waitForResponse((r) => r.url().endsWith("/results"));
+  async function openRecording() {
+    await page.locator(".actMedia").click();
+    await page.locator(".recording-row button").first().click();
+  }
   await page.goto(origin);
+  await openRecording();
   const result = await (await results).json();
   const stats = await checkDesk(page);
   checkTelemetry(stats, result);
@@ -80,19 +85,18 @@ try {
   );
   await frame.locator("#play").click();
   await frame.locator("#primary button").nth(1).click();
-  await frame
-    .getByRole("button", { name: "Save session", exact: true })
-    .click();
+  await frame.getByRole("button", { name: "Save report", exact: true }).click();
   await page.locator("#sessionName").fill("Oval review");
   await page.locator(".shelf form button").click();
   await page.locator(".shelfItem").filter({ hasText: "Oval review" }).click();
   const archive = page.frameLocator("dialog iframe");
   await archive.locator("#lap00").waitFor();
-  await archive.getByRole("button", { name: "Back to sessions" }).click();
+  await archive.getByRole("button", { name: "Back to reports" }).click();
   await page.locator(".shelfHead button").first().click();
   await frame.locator("[data-language]").click();
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   await page.reload();
+  await openRecording();
   await frame.locator("#lap00").waitFor();
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   assert.equal(await page.locator("iframe").count(), 1);

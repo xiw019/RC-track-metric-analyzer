@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { Car, Result } from "../types";
 import { savedBoxes } from "../library/drafts";
-import type { Session } from "../library/recording";
+import type { EditorState } from "../library/recording";
 
-export function useCarSelection({ draft }: Session, result: Result | null) {
+export function useCarSelection({ draft }: EditorState, result: Result | null) {
   const [cars, setCars] = useState<Car[]>(
     () => draft?.cars ?? (result ? savedBoxes(result) : []),
   );

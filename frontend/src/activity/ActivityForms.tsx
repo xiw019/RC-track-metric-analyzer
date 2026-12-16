@@ -97,7 +97,7 @@ export function SessionForm({
       }
     >
       <label>
-        Activity name
+        Session name
         <input
           autoFocus
           name="name"

@@ -1,7 +1,10 @@
 import type { Video, Result, Job, Cal } from "../types";
 import type { restoreDraft } from "./drafts";
 
-export type Session = {
+export type AnalysisChoice = Pick<Video, "id" | "name">;
+
+export type EditorState = {
+  runs?: AnalysisChoice[];
   fresh?: boolean;
   video: Video;
   result: Result | null;

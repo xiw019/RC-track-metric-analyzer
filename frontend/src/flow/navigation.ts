@@ -1,6 +1,6 @@
 import type { Mode } from "../replay/RacePlayer";
-import type { Session } from "../library/recording";
-type Surface = "editor" | "library" | "analysis";
+import type { EditorState } from "../library/recording";
+type Surface = "editor" | "analysis";
 type Navigation = { surface: Surface; mode: Mode };
 type Action = { surface: Surface } | { mode: Mode };
 export function initialNavigation({
@@ -9,7 +9,7 @@ export function initialNavigation({
   draft,
   result,
   video,
-}: Session): Navigation {
+}: EditorState): Navigation {
   return {
     surface: job || fresh ? "editor" : "analysis",
     mode:

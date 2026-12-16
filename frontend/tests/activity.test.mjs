@@ -6,6 +6,7 @@ import {
   localDate,
   mapSources,
   rangeInput,
+  runChoices,
   revisions,
   updated,
 } from "../src/activity/model.ts";
@@ -89,6 +90,33 @@ test("track picker keeps older revisions available with stable identity", () => 
     [
       ["old", "Oval / Club / v1"],
       ["latest", "Oval / Club / v2"],
+    ],
+  );
+});
+
+test("run choices keep link identity, filter missing assets and distinguish repeated cameras", () => {
+  const link = { name: "12345678_A.mov", available: true, tracked: true };
+  const session = {
+    name: "Practice",
+    runs: [
+      { name: "Run 1", sources: [] },
+      { name: "Run 2", sources: [{ ...link, id: "one" }] },
+      {
+        name: "Run 3",
+        sources: [
+          { ...link, id: "two" },
+          { ...link, id: "three" },
+          { ...link, available: false },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(
+    runChoices(session).map(({ id, name }) => [id, name]),
+    [
+      ["one", "Practice / Run 2"],
+      ["two", "Practice / Run 3 / 1 · A.mov"],
+      ["three", "Practice / Run 3 / 2 · A.mov"],
     ],
   );
 });

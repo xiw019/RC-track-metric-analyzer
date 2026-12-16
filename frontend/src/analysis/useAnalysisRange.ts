@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { clipRange } from "../activity/model";
-import type { Session } from "../library/recording";
+import type { EditorState } from "../library/recording";
 import type { Result, Video } from "../types";
 export function useAnalysisRange(
-  { draft }: Session,
+  { draft }: EditorState,
   v: Video,
   result: Result | null,
   frame: number,

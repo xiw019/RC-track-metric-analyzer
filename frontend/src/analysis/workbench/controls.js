@@ -1,4 +1,4 @@
-let d, libraryRows, choose, exit, settings, unit, archived;
+let d, libraryRows, choose, exit, settings, unit, archived, home;
 function setUnits(index) {
   unit = index ? "mph" : "km/h";
   settings.setUnit(unit);
@@ -101,8 +101,12 @@ function unavailable(p) {
 }
 function go(p) {
   if (unavailable(p)) return;
-  if (archived && p === 0) {
-    leave("review");
+  if (p === 0) {
+    if (archived) leave("review");
+    else {
+      halt();
+      home();
+    }
     return;
   }
   if (p === 5 || p === 6) {
@@ -235,23 +239,14 @@ window.mountDesk = ({
   choose: open,
   exit: close,
   display,
-  onSessions: show,
-  onActivities: showActivities,
+  onReports: show,
+  onActivities,
   archived: saved = false,
-  showLibrary = false,
 }) => {
   // Inline controls call a single public interface. Keep playback state private.
   window.desk = {
     go,
-    openRow(index) {
-      if (index === -1) {
-        halt();
-        $("ctx").querySelector("select").value = String(
-          libraryRows.findIndex((v) => v.id === d.key),
-        );
-        showActivities();
-      } else openRow(index);
-    },
+    openRow,
     leave,
     selectCar,
     chooseLap,
@@ -263,8 +258,7 @@ window.mountDesk = ({
     setUnits,
     play,
     seek,
-    choose: open,
-    sessions() {
+    reports() {
       halt();
       show();
     },
@@ -288,7 +282,8 @@ window.mountDesk = ({
   libraryRows = library;
   choose = open;
   exit = close;
-  page = showLibrary || (!archived && !d.cars.length) ? 0 : 1;
+  home = onActivities;
+  page = 1;
   if (d.basic) {
     frame = d.first;
     finish = d.finish;
@@ -355,26 +350,28 @@ function context(s, tools = "") {
       d.title +
       "</strong>" +
       small("Read only")
-    : '<select aria-label="Session" style="max-width:24vw" onchange="desk.openRow(+this.value)">' +
+    : '<select aria-label="' +
+      (d.linked ? "Run" : "Recording") +
+      '" style="max-width:24vw" onchange="desk.openRow(+this.value)">' +
       libraryRows
         .map(
           (v, i) =>
-            '<option value="' +
+            '<option translate="no" value="' +
             i +
             '" ' +
             (v.id === d.key ? "selected" : "") +
             ">" +
-            esc(v.name.replace(/^[a-f0-9]{8}_/i, "")) +
+            esc(d.linked ? v.name : v.name.replace(/^[a-f0-9]{8}_/i, "")) +
             "</option>",
         )
         .join("") +
-      '<option value="-1">Sessions and runs</option></select>';
+      "</select>";
   $("ctx").innerHTML =
-    (page ? selector : "<strong>Session library</strong>") +
+    selector +
     '<div class="vline"></div>' +
     small(s) +
     '<div class="tools">' +
-    (page ? switcher(["km/h", "mph"], "setUnits", +(unit === "mph")) : "") +
+    switcher(["km/h", "mph"], "setUnits", +(unit === "mph")) +
     tools +
     "</div>";
 }

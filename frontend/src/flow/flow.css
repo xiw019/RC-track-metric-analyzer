@@ -268,10 +268,15 @@
   animation: car-sweep 1.5s ease-in-out infinite alternate;
 }
 @keyframes car-sweep {
-  to { transform: translateX(150%); }
+  to {
+    transform: translateX(150%);
+  }
 }
 @keyframes car-reveal {
-  from { opacity: 0; transform: translateY(4px); }
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   button.cp-card {
@@ -282,7 +287,11 @@
   .cp-busy [role="progressbar"]::after {
     animation: none;
     width: 100%;
-    background: repeating-linear-gradient(120deg, var(--accent) 0 5px, transparent 5px 9px);
+    background: repeating-linear-gradient(
+      120deg,
+      var(--accent) 0 5px,
+      transparent 5px 9px
+    );
   }
 }
 .cp-hint {
@@ -330,65 +339,7 @@
   font-size: 13px;
 }
 
-/* Welcome */
-.welcome {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  align-items: center;
-  gap: clamp(24px, 5vw, 72px);
-  padding: clamp(28px, 6vh, 72px) 0 32px;
-}
-.welcome h1 {
-  font-size: clamp(30px, 3.4vw, 44px);
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-}
-.welcome > div > p {
-  margin: 16px 0 26px;
-  max-width: 46ch;
-  color: var(--muted);
-  font-size: 16px;
-}
-.welcome .cta {
-  height: 46px;
-  padding: 0 22px;
-  font-size: 15px;
-}
-.welcome small {
-  display: block;
-  margin-top: 12px;
-  color: var(--muted);
-}
-.welcome .tour-start {
-  margin-top: 18px;
-}
-.welcome-art {
-  position: relative;
-  border-radius: 14px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-}
-.welcome-art img {
-  display: block;
-  width: 100%;
-}
-.welcome-tips {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-  padding: 26px 0 40px;
-  border-top: 1px solid var(--line);
-}
-.welcome-tips b {
-  display: block;
-  margin-bottom: 4px;
-}
-.welcome-tips span {
-  color: var(--muted);
-}
 @media (max-width: 900px) {
-  .welcome,
-  .welcome-tips,
   .desk.track-desk {
     grid-template-columns: minmax(0, 1fr);
   }

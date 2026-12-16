@@ -1,21 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
-  ArrowUp,
   CalendarDays,
-  FileVideo,
   Flag,
   Map as MapIcon,
   Plus,
-  X,
+  Film,
+  FolderOpen,
+  MapPin,
+  Trophy,
 } from "lucide-react";
 import { api } from "../api";
-import { LanguageSwitch } from "../locale/Language";
 import type { Library } from "../types";
 import {
-  initialActivity,
   mapSources,
-  recordingName,
-  viewName,
   sessionKinds,
   updated,
   revisions,
@@ -30,7 +27,8 @@ import {
   LinkForm,
   type UploadVideo,
 } from "./ActivityForms";
-import TrackLibrary from "./TrackLibrary";
+import TrackLibrary, { TrackMap } from "./TrackLibrary";
+import RunList from "./RunList";
 import "./activities.css";
 
 type Panel =
@@ -39,39 +37,45 @@ type Panel =
   | { kind: "run"; run?: Run }
   | { kind: "link"; run: Run };
 
+export type HomeTab = "sessions" | "tracks" | "recordings";
 type Props = {
+  tab: HomeTab;
+  changeTab: (tab: HomeTab) => void;
+  reports: () => void;
+  recordings: ReactNode;
+  disabled: boolean;
+  onSaving: (saving: boolean) => void;
+  selected?: string;
+  select: (id: string) => void;
   library: Library;
   upload: UploadVideo;
-  current?: string;
-  open: (id: string, label: string) => Promise<void>;
-  close: () => void;
+  open: (id: string, session: Activity) => Promise<void>;
 };
 
 export default function ActivityWorkspace({
   library,
   upload,
-  current,
+  tab,
+  changeTab,
+  reports,
+  recordings,
+  disabled,
+  onSaving,
+  selected,
+  select,
   open,
-  close,
 }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<Activity[]>([]);
   const [events, setEvents] = useState<RaceEvent[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
-  const [active, select] = useState<string>();
+  const [query, search] = useState("");
   const [panel, setPanel] = useState<Panel>();
-  const [mapping, setMapping] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
   const [attempt, reload] = useState(0);
   const [ready, setReady] = useState(false);
-  const session = items.find((item) => item.id === active);
+  const session = items.find((item) => item.id === selected) ?? items[0];
 
-  useEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
@@ -88,11 +92,6 @@ export default function ActivityWorkspace({
         setItems(activities);
         setEvents(events);
         setTracks(tracks);
-        select(
-          (id) =>
-            activities.find((s) => s.id === id)?.id ??
-            initialActivity(activities, current)?.id,
-        );
         setReady(true);
       })
       .catch((e) => {
@@ -102,7 +101,7 @@ export default function ActivityWorkspace({
         if (!signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [attempt, current]);
+  }, [attempt]);
 
   function edit(next?: Panel) {
     setPanel(next);
@@ -110,7 +109,8 @@ export default function ActivityWorkspace({
   }
 
   async function act(job: () => Promise<void>) {
-    if (busy) return;
+    if (busy || disabled) return;
+    onSaving(true);
     setBusy(true);
     setError("");
     try {
@@ -118,6 +118,7 @@ export default function ActivityWorkspace({
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      onSaving(false);
       setBusy(false);
     }
   }
@@ -131,6 +132,7 @@ export default function ActivityWorkspace({
       });
       setItems((prev) => updated(prev, next));
       select(next.id);
+      search("");
       edit();
     });
   }
@@ -139,367 +141,408 @@ export default function ActivityWorkspace({
   const map = revisions(tracks).find(
     (r) => r.id === session?.track_revision_id,
   );
+  const needle = query.trim().toLowerCase();
+  const visible = !needle
+    ? items
+    : items.filter((item) =>
+        [
+          item.name,
+          item.track_name,
+          item.date,
+          events.find((e) => e.id === item.event_id)?.name,
+        ].some((value) => value?.toLowerCase().includes(needle)),
+      );
+  const welcome = !items.length && !panel;
+  const blocked = disabled || (busy && ready) || !!panel;
   return (
-    <dialog
+    <section
       className="activities"
-      ref={dialog}
       aria-label="Sessions and runs"
-      onDragOver={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      }}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy || !ready) panel ? edit() : close();
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && panel && !busy) edit();
       }}
     >
       <header>
         <button
-          disabled={busy || !!panel}
-          aria-pressed={!mapping}
-          onClick={() => {
-            edit();
-            setMapping(false);
-          }}
+          disabled={blocked}
+          aria-pressed={tab === "sessions"}
+          onClick={() => changeTab("sessions")}
         >
-          <CalendarDays size={16} />
-          Sessions
+          <CalendarDays size={17} /> Sessions
         </button>
         <button
-          disabled={busy || !!panel}
-          aria-pressed={mapping}
-          onClick={() => {
-            edit();
-            setMapping(true);
-          }}
+          disabled={blocked}
+          aria-pressed={tab === "tracks"}
+          onClick={() => changeTab("tracks")}
         >
-          <MapIcon size={16} />
-          Track library
+          <MapIcon size={17} /> Track library
+        </button>
+        <button
+          className="actMedia"
+          disabled={blocked}
+          aria-pressed={tab === "recordings"}
+          onClick={() => changeTab("recordings")}
+        >
+          <Film size={17} /> Recordings
         </button>
         <div className="push" />
-        <LanguageSwitch />
-        <button disabled={busy && ready} onClick={close} aria-label="Close">
-          <X size={17} />
+        <button disabled={blocked} onClick={reports} aria-haspopup="dialog">
+          <FolderOpen size={17} /> Saved reports
         </button>
       </header>
-      {error && (
-        <div className="banner warn" role="alert">
-          <span>{error}</span>
-          <button
-            onClick={() => {
-              edit();
-              reload((n) => n + 1);
-            }}
-          >
-            Reload
-          </button>
-        </div>
-      )}
-      {busy && (
-        <p className="actStatus" role="status">
-          Working…
-        </p>
-      )}
-      {ready && (
-        <fieldset className="actBody" disabled={busy}>
-          {mapping ? (
-            <TrackLibrary
-              tracks={tracks}
-              library={[...mapSources(items), ...library]}
-              publish={(path, body) =>
-                void act(async () => {
-                  const track = await api<Track>("/track-library" + path, {
-                    method: "POST",
-                    body: JSON.stringify(body),
-                  });
-                  setTracks((prev) => updated(prev, track));
-                })
-              }
-            />
-          ) : (
-            <>
-              <div className="actRail">
-                <button
-                  className="cta"
-                  disabled={!!panel}
-                  onClick={() => edit({ kind: "new" })}
-                >
-                  <Plus size={16} />
-                  New session
-                </button>
-                {items.map((s) => (
-                  <button
-                    key={s.id}
-                    disabled={!!panel}
-                    className="actPick"
-                    aria-pressed={s === session && panel?.kind !== "new"}
-                    onClick={() => {
-                      select(s.id);
-                      edit();
-                    }}
-                  >
-                    <strong translate="no">{s.name}</strong>
-                    <small>
-                      <time>{s.date}</time> ·{" "}
-                      <span>{sessionKinds[s.kind]}</span>
-                    </small>
-                  </button>
-                ))}
-              </div>
-              <div className="actMain">
-                {panel?.kind === "event" ? (
-                  <form
-                    className="actEdit"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const name = String(
-                        new FormData(e.currentTarget).get("name"),
-                      ).trim();
-                      if (!name) return;
-                      void act(async () => {
-                        const next = await api<RaceEvent>(
-                          "/events/" + panel.event.id,
-                          {
-                            method: "PUT",
-                            body: JSON.stringify({
-                              name,
-                              version: panel.event.version,
-                            }),
-                          },
-                        );
-                        setEvents((prev) => updated(prev, next));
-                        edit();
+      {tab === "recordings" ? (
+        <fieldset disabled={disabled}>{recordings}</fieldset>
+      ) : (
+        <>
+          {error && (
+            <div className="banner warn" role="alert">
+              <span>{error}</span>
+              <button
+                onClick={() => {
+                  edit();
+                  reload((n) => n + 1);
+                }}
+              >
+                Reload
+              </button>
+            </div>
+          )}
+          {busy && (
+            <p className="actStatus" role="status">
+              Working…
+            </p>
+          )}
+          {ready && (
+            <fieldset className="actBody" disabled={busy || disabled}>
+              {tab === "tracks" ? (
+                <TrackLibrary
+                  tracks={tracks}
+                  library={[...mapSources(items), ...library]}
+                  publish={(path, body) =>
+                    void act(async () => {
+                      const track = await api<Track>("/track-library" + path, {
+                        method: "POST",
+                        body: JSON.stringify(body),
                       });
-                    }}
-                  >
-                    <h2>Rename event</h2>
-                    <p>This name applies to every session in the event.</p>
-                    <label>
-                      Event name
-                      <input
-                        name="name"
-                        required
-                        maxLength={120}
-                        defaultValue={panel.event.name}
-                      />
-                    </label>
-                    <div className="actActions">
-                      <button type="button" onClick={() => edit()}>
-                        Cancel
-                      </button>
-                      <button className="cta">Save changes</button>
-                    </div>
-                  </form>
-                ) : panel?.kind === "new" || panel?.kind === "edit" ? (
-                  <SessionForm
-                    current={panel.kind === "edit" ? session : undefined}
-                    close={() => edit()}
-                    tracks={tracks}
-                    events={events}
-                    act={act}
-                    addEvent={(item) =>
-                      setEvents((prev) => updated(prev, item))
-                    }
-                    save={(body) =>
-                      panel.kind === "new"
-                        ? save("", body)
-                        : save("/" + session!.id, body, "PUT")
-                    }
-                  />
-                ) : !session ? (
-                  <>
-                    <h2>Sessions and runs</h2>
+                      setTracks((prev) => updated(prev, track));
+                    })
+                  }
+                />
+              ) : welcome ? (
+                <div className="actWelcome">
+                  <div>
+                    <CalendarDays size={30} />
+                    <h1>Start your first session</h1>
                     <p>
-                      Create a session for your next practice or race. Add a run
-                      for each outing, with or without video.
+                      One practice or race day is a session. Add a run each time
+                      you drive. You can link recordings later.
                     </p>
-                  </>
-                ) : (
-                  <>
-                    <div className="actBar">
-                      <div>
-                        <small>
-                          <time>{session.date}</time> ·{" "}
-                          <span>{sessionKinds[session.kind]}</span>
-                        </small>
-                        <h2 translate="no">{session.name}</h2>
-                        {event && <p translate="no">{event.name}</p>}
-                        <p translate="no">{map?.label || session.track_name}</p>
-                      </div>
-                      {event && !panel && (
-                        <button onClick={() => edit({ kind: "event", event })}>
-                          Rename event
-                        </button>
+                    <button
+                      className="cta"
+                      onClick={() => edit({ kind: "new" })}
+                    >
+                      <Plus size={18} /> New session
+                    </button>
+                  </div>
+                  <svg viewBox="0 0 460 300" aria-hidden="true">
+                    <defs>
+                      <path
+                        id="circuit"
+                        d="M95 245 H350 Q410 245 410 185 V95 Q410 50 365 50 H330 Q280 50 280 100 V125 C280 185 200 185 200 125 V105 Q200 55 150 55 H100 Q50 55 50 105 V200 Q50 245 95 245 Z"
+                      />
+                    </defs>
+                    <g fill="none">
+                      <use
+                        href="#circuit"
+                        stroke="var(--line)"
+                        strokeWidth="54"
+                      />
+                      <use
+                        href="#circuit"
+                        stroke="var(--inset)"
+                        strokeWidth="51"
+                      />
+                      <use
+                        href="#circuit"
+                        stroke="var(--border-strong)"
+                        strokeDasharray="4 6"
+                        strokeWidth="2"
+                      />
+                      <path
+                        d="M105 227 C225 227 262 262 342 249 S390 190 415 109 S269 42 291 105 S188 211 186 121 S95 68 71 93 S0 227 105 227"
+                        stroke="var(--grid-mark)"
+                        strokeWidth="3"
+                      />
+                    </g>
+                    <path
+                      d="M146 217 l25 11 -26 9 5 -10Z"
+                      fill="var(--grid-mark)"
+                    />
+                    <path
+                      d="M214 220v50 M224 220v50"
+                      stroke="var(--text)"
+                      strokeWidth="5"
+                      strokeDasharray="5 5"
+                    />
+                    <path
+                      d="M219 225v45"
+                      stroke="var(--text)"
+                      strokeWidth="5"
+                      strokeDasharray="5 5"
+                    />
+                  </svg>
+                </div>
+              ) : (
+                <>
+                  {items.length > 0 && (
+                    <div className="actRail sessionRail">
+                      <select
+                        className="actCompact"
+                        aria-label="Choose a session"
+                        disabled={!!panel}
+                        value={session?.id}
+                        onChange={(e) => select(e.target.value)}
+                      >
+                        {items.map((item) => (
+                          <option key={item.id} value={item.id} translate="no">
+                            {item.name} · {item.date}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        className="cta"
+                        disabled={!!panel}
+                        onClick={() => edit({ kind: "new" })}
+                      >
+                        <Plus size={16} />
+                        New session
+                      </button>
+                      {items.length > 1 && (
+                        <input
+                          type="search"
+                          placeholder="Find a session or track"
+                          aria-label="Find a session or track"
+                          value={query}
+                          onChange={(e) => search(e.target.value)}
+                        />
                       )}
-                      {!panel && (
-                        <button onClick={() => edit({ kind: "edit" })}>
-                          Edit session
-                        </button>
+                      {!visible.length && items.length > 0 && (
+                        <small>No matching sessions</small>
                       )}
+                      {visible.map((s) => (
+                        <button
+                          key={s.id}
+                          disabled={!!panel}
+                          className="actPick"
+                          aria-pressed={s === session && panel?.kind !== "new"}
+                          onClick={() => {
+                            select(s.id);
+                            edit();
+                          }}
+                        >
+                          <strong translate="no">{s.name}</strong>
+                          <small>
+                            <time>{s.date}</time> ·{" "}
+                            <span>{sessionKinds[s.kind]}</span>
+                          </small>
+                          {s.track_name && (
+                            <small translate="no">{s.track_name}</small>
+                          )}
+                        </button>
+                      ))}
                     </div>
-                    {session.notes && (
-                      <p className="actNotes" translate="no">
-                        {session.notes}
-                      </p>
-                    )}
-                    {panel?.kind === "run" ? (
-                      <RunForm
-                        run={panel.run}
+                  )}
+                  <div className="actMain">
+                    {panel?.kind === "event" ? (
+                      <form
+                        className="actEdit"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const name = String(
+                            new FormData(e.currentTarget).get("name"),
+                          ).trim();
+                          if (!name) return;
+                          void act(async () => {
+                            const next = await api<RaceEvent>(
+                              "/events/" + panel.event.id,
+                              {
+                                method: "PUT",
+                                body: JSON.stringify({
+                                  name,
+                                  version: panel.event.version,
+                                }),
+                              },
+                            );
+                            setEvents((prev) => updated(prev, next));
+                            edit();
+                          });
+                        }}
+                      >
+                        <h2>Rename event</h2>
+                        <p>This name applies to every session in the event.</p>
+                        <label>
+                          Event name
+                          <input
+                            name="name"
+                            required
+                            maxLength={120}
+                            defaultValue={panel.event.name}
+                          />
+                        </label>
+                        <div className="actActions">
+                          <button type="button" onClick={() => edit()}>
+                            Cancel
+                          </button>
+                          <button className="cta">Save changes</button>
+                        </div>
+                      </form>
+                    ) : panel?.kind === "new" || panel?.kind === "edit" ? (
+                      <SessionForm
+                        current={panel.kind === "edit" ? session : undefined}
                         close={() => edit()}
+                        tracks={tracks}
+                        events={events}
+                        act={act}
+                        addEvent={(item) =>
+                          setEvents((prev) => updated(prev, item))
+                        }
                         save={(body) =>
-                          save(
-                            "/" +
-                              session.id +
-                              "/runs" +
-                              (panel.run ? "/" + panel.run.id : ""),
-                            body,
-                            panel.run ? "PUT" : "POST",
-                          )
+                          panel.kind === "new"
+                            ? save("", body)
+                            : save("/" + session!.id, body, "PUT")
                         }
                       />
-                    ) : panel?.kind === "link" ? (
-                      <>
-                        <h3 translate="no">{panel.run.name}</h3>
-                        <LinkForm
-                          library={library}
-                          upload={upload}
-                          act={act}
-                          close={() => edit()}
-                          save={(body) =>
-                            save(
-                              "/" +
-                                session.id +
-                                "/runs/" +
-                                panel.run.id +
-                                "/sources",
-                              body,
-                            )
-                          }
-                        />
-                      </>
                     ) : (
                       <>
-                        <div className="actBar">
-                          <h2>
-                            <Flag size={16} />
-                            Runs <small>{session.runs.length}</small>
-                          </h2>
-                          <button
-                            className="cta"
-                            onClick={() => edit({ kind: "run" })}
-                          >
-                            <Plus size={16} />
-                            New run
-                          </button>
+                        <div className="actBar actOverview">
+                          <div>
+                            <small>
+                              <time>{session.date}</time> ·{" "}
+                              <span>{sessionKinds[session.kind]}</span>
+                            </small>
+                            <h2 translate="no">{session.name}</h2>
+                            <div className="actMeta">
+                              {(map || session.track_name) && (
+                                <span translate="no">
+                                  <MapPin size={15} />
+                                  {map?.label || session.track_name}
+                                </span>
+                              )}
+                              {event && (
+                                <span translate="no">
+                                  <Trophy size={15} />
+                                  {event.name}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {map && <TrackMap revision={map.revision} />}
+                          {event && !panel && (
+                            <button
+                              onClick={() => edit({ kind: "event", event })}
+                            >
+                              Rename event
+                            </button>
+                          )}
+                          {!panel && (
+                            <button onClick={() => edit({ kind: "edit" })}>
+                              Edit session
+                            </button>
+                          )}
                         </div>
-                        {!session.runs.length && (
-                          <p>
-                            Add one run for each outing. Link clips or cameras
-                            to the same run.
+                        {session.notes && (
+                          <p className="actNotes" translate="no">
+                            {session.notes}
                           </p>
                         )}
-                        {session.runs.map((run, i) => (
-                          <section key={run.id} className="actRun">
+                        {panel?.kind === "run" ? (
+                          <RunForm
+                            run={panel.run}
+                            close={() => edit()}
+                            save={(body) =>
+                              save(
+                                "/" +
+                                  session.id +
+                                  "/runs" +
+                                  (panel.run ? "/" + panel.run.id : ""),
+                                body,
+                                panel.run ? "PUT" : "POST",
+                              )
+                            }
+                          />
+                        ) : panel?.kind === "link" ? (
+                          <>
+                            <h3 translate="no">{panel.run.name}</h3>
+                            <LinkForm
+                              library={library}
+                              upload={upload}
+                              act={act}
+                              close={() => edit()}
+                              save={(body) =>
+                                save(
+                                  "/" +
+                                    session.id +
+                                    "/runs/" +
+                                    panel.run.id +
+                                    "/sources",
+                                  body,
+                                )
+                              }
+                            />
+                          </>
+                        ) : (
+                          <>
                             <div className="actBar">
-                              <h3>
-                                <small>{String(i + 1).padStart(2, "0")}</small>{" "}
-                                <span translate="no">{run.name}</span>
-                              </h3>
-                              {i > 0 && (
-                                <button
-                                  aria-label="Move run up"
-                                  title="Move run up"
-                                  onClick={() => {
-                                    const ids = session.runs.map(
-                                      (item) => item.id,
-                                    );
-                                    ids.splice(i - 1, 2, ids[i], ids[i - 1]);
-                                    save(
-                                      "/" + session.id + "/order",
-                                      { ids },
-                                      "PUT",
-                                    );
-                                  }}
-                                >
-                                  <ArrowUp size={14} />
-                                </button>
-                              )}
+                              <h2>
+                                <Flag size={16} />
+                                <span>Runs</span>{" "}
+                                <small>{session.runs.length}</small>
+                              </h2>
                               <button
-                                onClick={() => edit({ kind: "run", run })}
+                                className="cta"
+                                onClick={() => edit({ kind: "run" })}
                               >
-                                Edit run
-                              </button>
-                              <button
-                                onClick={() => edit({ kind: "link", run })}
-                              >
-                                <Plus size={14} />
-                                Link video
+                                <Plus size={16} />
+                                New run
                               </button>
                             </div>
-                            {run.notes && (
-                              <p className="actNotes" translate="no">
-                                {run.notes}
+                            {!session.runs.length && (
+                              <p className="actHint">
+                                Add one run for each outing. Link clips or
+                                cameras to the same run.
                               </p>
                             )}
-                            {run.sources.map((link) => (
-                              <div className="actSource" key={link.id}>
-                                <FileVideo size={16} />
-                                <div>
-                                  <strong translate="no">
-                                    {recordingName(link.name)}
-                                  </strong>
-                                  <small>
-                                    {link.start_frame == null &&
-                                    link.end_frame == null ? (
-                                      <span>Full video</span>
-                                    ) : (
-                                      <span translate="no">
-                                        F{link.start_frame ?? 0} …{" "}
-                                        {link.end_frame == null
-                                          ? ""
-                                          : "F" + link.end_frame}
-                                      </span>
-                                    )}
-                                    {" · "}
-                                    <span>
-                                      {!link.available
-                                        ? "Video unavailable"
-                                        : link.tracked
-                                          ? "Tracked"
-                                          : "Video"}
-                                    </span>
-                                  </small>
-                                </div>
-                                <button
-                                  disabled={!link.available}
-                                  onClick={() =>
-                                    void act(() =>
-                                      open(
-                                        link.id,
-                                        viewName(session, run, link),
-                                      ),
-                                    )
-                                  }
-                                >
-                                  Open run
-                                </button>
-                              </div>
-                            ))}
-                          </section>
-                        ))}
+                            <RunList
+                              runs={session.runs}
+                              move={(index) => {
+                                const ids = session.runs.map((item) => item.id);
+                                ids.splice(
+                                  index - 1,
+                                  2,
+                                  ids[index],
+                                  ids[index - 1],
+                                );
+                                save(
+                                  "/" + session.id + "/order",
+                                  { ids },
+                                  "PUT",
+                                );
+                              }}
+                              edit={(run) => edit({ kind: "run", run })}
+                              linkVideo={(run) => edit({ kind: "link", run })}
+                              open={(id) => void act(() => open(id, session))}
+                            />
+                          </>
+                        )}
                       </>
                     )}
-                  </>
-                )}
-              </div>
-            </>
+                  </div>
+                </>
+              )}
+            </fieldset>
           )}
-        </fieldset>
+        </>
       )}
-    </dialog>
+    </section>
   );
 }

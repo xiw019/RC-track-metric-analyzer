@@ -71,6 +71,7 @@ function desk(input, archived = false) {
       { id: "next", name: "Other" },
     ],
     choose: (id) => calls.push(id),
+    onActivities: () => events.push("home"),
     exit: (mode) => events.push(mode),
     archived,
     display: {
@@ -164,17 +165,16 @@ test("A reversed time axis leaves all cars in the workspace", () => {
 test("Opening another recording never exits into the editor", () => {
   for (const data of [null, fixture(), { ...fixture(), chrono: null }]) {
     const { ui, events, calls } = desk(recordingSession(video, data));
-    ui.go(0);
     ui.openRow(1);
     assert.deepEqual(calls, ["next"]);
     assert.deepEqual(events, []);
     ui.openRow(0);
     assert.equal(ui.page(), 1);
     ui.go(0);
-    assert.equal(ui.page(), 0);
+    assert.deepEqual(events, ["home"]);
     ui.go(5);
     ui.go(6);
-    assert.deepEqual(events, ["scale", "select"]);
+    assert.deepEqual(events, ["home", "scale", "select"]);
   }
 });
 test("Untracked clips allow replay while comparison and telemetry remain disabled", () => {
@@ -192,7 +192,7 @@ test("Read only sessions return to saved sessions without exposing editing actio
     true,
   );
   assert.doesNotMatch(nodes.get("tools").innerHTML, /All tools|Track setup/);
-  assert.doesNotMatch(nodes.get("ctx").innerHTML, /Save session/);
+  assert.doesNotMatch(nodes.get("ctx").innerHTML, /Save report/);
   ui.go(0);
   assert.deepEqual(events, ["review"]);
 });

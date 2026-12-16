@@ -8,7 +8,7 @@ type Props = {
   publish: (path: string, body: object) => void;
 };
 
-function TrackMap({
+export function TrackMap({
   revision,
 }: {
   revision: Track["layouts"][number]["revisions"][number];

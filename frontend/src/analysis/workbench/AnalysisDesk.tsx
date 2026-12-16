@@ -4,7 +4,7 @@ import { speedTicks, speedStops, trends } from "../../replay/speedColors";
 import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
 import { attachLanguage, toggleLanguage, tr } from "../../locale/Language";
 import { useRef, useEffect, useState } from "react";
-import type { Library } from "../../types";
+import type { AnalysisChoice } from "../../library/recording";
 import type { recordingSession } from "./session";
 import theme from "../../theme.css?raw";
 import layout from "./desk.html?raw";
@@ -31,11 +31,10 @@ const documentSource = layout
 
 type Props = {
   archived?: boolean;
-  showLibrary?: boolean;
-  onSessions?: () => void;
+  onReports?: () => void;
   onActivities?: () => void;
   data: ReturnType<typeof recordingSession>;
-  library: Library;
+  library: AnalysisChoice[];
   choose: (id: string) => void;
   exit: (mode: "scale" | "select" | "review" | "finish", frame: number) => void;
 };
@@ -63,20 +62,10 @@ export default function AnalysisDesk(props: Props) {
       </button>
       {props.archived ? (
         <button onClick={() => props.exit("review", props.data.first)}>
-          Back to sessions
+          Back to reports
         </button>
       ) : (
-        <select
-          aria-label="Session"
-          value={props.data.key}
-          onChange={(e) => props.choose(e.target.value)}
-        >
-          {props.library.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
-            </option>
-          ))}
-        </select>
+        <button onClick={props.onActivities}>Back to sessions</button>
       )}
     </section>
   ) : (

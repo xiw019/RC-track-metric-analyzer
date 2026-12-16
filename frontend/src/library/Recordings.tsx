@@ -3,26 +3,24 @@ import {
   Check,
   ChevronRight,
   FileVideo,
-  Film,
+  Upload,
   Folder,
   FolderInput,
   Search,
 } from "lucide-react";
 import { api } from "../api";
-import Popup from "../Popup";
-import type { Library, Video } from "../types";
+import type { Library } from "../types";
 import "./recordings.css";
 
 type Recording = Library[number];
 type Props = {
   library: Library;
-  current?: Video;
-  disabled: boolean;
+  choose: () => void;
   select: (id: string) => void;
   hasDraft: (id: string) => boolean;
   moved: (id: string, folder: string) => void;
 };
-const title = (v: Recording | Video) => v.name.replace(/^[a-f0-9]{8}_/, "");
+const title = (v: Recording) => v.name.replace(/^[a-f0-9]{8}_/, "");
 const dateFormat = new Intl.DateTimeFormat("en-US", {
   month: "short", day: "numeric", year: "numeric", hour: "numeric",
   minute: "2-digit", second: "2-digit", hour12: false,
@@ -148,11 +146,10 @@ function FolderDialog({
 
 function RecordingList({
   library,
-  current,
   hasDraft,
   select,
   organize,
-}: Pick<Props, "library" | "current" | "select" | "hasDraft"> & {
+}: Pick<Props, "library" | "select" | "hasDraft"> & {
   organize: (item: Recording) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -205,15 +202,10 @@ function RecordingList({
             <div className="recording-row" key={item.id}>
               <button
                 type="button"
-                aria-current={current?.id === item.id}
                 title={title(item)}
                 onClick={() => select(item.id)}
               >
-                {current?.id === item.id ? (
-                  <Check size={16} />
-                ) : (
-                  <FileVideo size={16} />
-                )}
+                <FileVideo size={16} />
                 <span className="recording-info">
                   <span translate="no">{title(item)}</span>
                   <span className="recording-meta">
@@ -247,33 +239,30 @@ function RecordingList({
 
 export default function Recordings({
   library,
-  current,
   hasDraft,
-  disabled,
+  choose,
   select,
   moved,
 }: Props) {
   const [editing, setEditing] = useState<Recording>();
   return (
     <>
-      <Popup
-        name="recordings"
-        disabled={disabled || !library.length}
-        label={
-          <>
-            <Film size={17} />
-            <strong>{current ? title(current) : "Choose video"}</strong>
-          </>
-        }
-      >
+      <section className="recordings">
+        <div className="actBar">
+          <h2>Recordings</h2>
+          <button className="cta" onClick={choose} title="MP4, MOV, AVI, MKV or WebM up to 512 MB">
+            <Upload size={16}/> Import video
+          </button>
+        </div>
+        <div className="menu">
         <RecordingList
           library={library}
           hasDraft={hasDraft}
-          current={current}
           select={select}
           organize={setEditing}
         />
-      </Popup>
+        </div>
+      </section>
       {editing && (
         <FolderDialog
           item={editing}

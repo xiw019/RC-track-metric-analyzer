@@ -15,26 +15,32 @@ try {
     if (message.type() === "error") errors.push(message.text());
   });
   const frame = page.frameLocator("iframe").first();
-  const dialog = page.locator("dialog.activities");
-  const button = (name, scope = dialog) =>
+  const home = page.locator("section.activities");
+  const button = (name, scope = home) =>
     scope.getByRole("button", { name, exact: true });
-  const field = (name) => dialog.getByLabel(name, { exact: true });
-  const select = (name) => dialog.getByRole("combobox", { name, exact: true });
-  const run = (name) => dialog.locator(".actRun").filter({ hasText: name });
-  const heading = (name) => dialog.getByRole("heading", { name, exact: true });
+  const field = (name) => home.getByLabel(name, { exact: true });
+  const select = (name) => home.getByRole("combobox", { name, exact: true });
+  const run = (name) => home.locator(".actRun").filter({ hasText: name });
+  const heading = (name) => home.getByRole("heading", { name, exact: true });
   async function read(path) {
     const response = await page.request.get(origin + "/api/" + path);
     assert.equal(response.status(), 200);
     return response.json();
   }
-  async function openActivities() {
-    await frame.locator("#lap00").waitFor();
-    await frame.locator('#ctx select[aria-label="Session"]').selectOption("-1");
+  const opened = [];
+  const calibrationWrites = [];
+  page.on("request", (req) => {
+    if (req.method() === "PUT" && req.url().includes("/calibration"))
+      calibrationWrites.push(req.url());
+    if (req.url().startsWith(origin + "/api/videos/")) opened.push(req.url());
+  });
+  async function expectHome() {
     await button("New session").waitFor();
+    assert.equal(await page.locator("iframe").count(), 0);
   }
   async function createSession(name) {
     await button("New session").click();
-    await field("Activity name").fill(name);
+    await field("Session name").fill(name);
     await field("Date").fill("2026-12-17");
     await button("Create session").click();
     await heading(name).waitFor();
@@ -52,11 +58,16 @@ try {
       await field("Last frame").fill("200");
     }
     await button("Add source").click();
-    await button("Open run", run(name)).waitFor();
+    await button(clipped ? "Open run" : "Open report", run(name)).waitFor();
   }
 
   await page.goto(origin);
-  await openActivities();
+  await expectHome();
+  assert.deepEqual(opened, []);
+  await heading("Start your first session").waitFor();
+  await button("Saved reports").click();
+  await page.getByText("No reports saved yet.").waitFor();
+  await button("Close", page.locator(".shelf")).click();
   await createSession("Practice");
   const [empty] = await read("activities");
   assert.equal(empty.event_id, null);
@@ -69,25 +80,29 @@ try {
   await button("Add layout").click();
   await select("Reference video").selectOption({ label: "Oval.avi" });
   await button("Publish revision").click();
-  await dialog.getByRole("img", { name: "Track limits" }).waitFor();
+  await home.getByRole("img", { name: "Track limits" }).waitFor();
 
   await button("Sessions").click();
   await button("Edit session").click();
-  await field("Activity name").fill("Thursday Practice");
+  await field("Session name").fill("Thursday Practice");
   await select("Track map").selectOption({ label: "A Track / Oval / v1" });
   await select("Event").selectOption("new");
   await field("Event name").fill("Club night");
   await button("Create event").click();
   await button("Save changes").click();
   await heading("Thursday Practice").waitFor();
-  await dialog.getByText("Club night", { exact: true }).waitFor();
+  await home.getByText("Club night", { exact: true }).waitFor();
   await button("Rename event").click();
   await field("Event name").fill("Thursday Club");
   await button("Save changes").click();
-  await dialog.getByText("Thursday Club", { exact: true }).waitFor();
+  await home.getByText("Thursday Club", { exact: true }).waitFor();
 
   await linkRecording("Warmup");
   await linkRecording("Test tires", true);
+  const assets = run("Test tires").locator("details");
+  assert.ok(!(await assets.locator(".actSource").isVisible()));
+  await assets.locator("summary").click();
+  await assets.getByText("F100 … F200").waitFor();
   await button("Move run up", run("Test tires")).click();
   await button("Move run up", run("Warmup")).waitFor();
   assert.equal((await read("activities"))[0].runs[0].name, "Test tires");
@@ -110,7 +125,7 @@ try {
   await button("Track library").click();
   await select("Reference video").selectOption({ value: full.id });
   await button("Publish revision").click();
-  await dialog.getByText("v2", { exact: true }).waitFor();
+  await home.getByText("v2", { exact: true }).waitFor();
   const [venue] = await read("track-library");
   const versions = venue.layouts[0].revisions;
   assert.equal(versions[1].video_id, full.id);
@@ -121,61 +136,108 @@ try {
     page.waitForResponse(
       (r) => r.url() === origin + "/api/videos/" + full.id + "/results",
     ),
-    button("Open run", run("Warmup")).click(),
+    button("Open report", run("Warmup")).click(),
   ]);
   assert.equal((await result.json()).cars[0].laps.length, 2);
-  await dialog.waitFor({ state: "hidden" });
+  await home.waitFor({ state: "hidden" });
   assert.equal(
     await frame.locator("#ctx > select option:checked").innerText(),
-    "Thursday Practice / Warmup / Oval.avi",
+    "Thursday Practice / Warmup",
   );
-  await openActivities();
-  await button("Open run", run("Test tires")).click();
+  const switcher = frame.getByRole("combobox", { name: "Run", exact: true });
+  assert.deepEqual(await switcher.locator("option").allTextContents(), [
+    "Thursday Practice / Warmup",
+    "Thursday Practice / Test tires",
+  ]);
+  await button("Save report", frame).click();
+  assert.equal(
+    await page.locator("#sessionName").inputValue(),
+    "Thursday Practice / Warmup",
+  );
+  await button("Close", page.locator(".shelf")).click();
+  await switcher.selectOption("1");
   await button("Back to runs", page).click();
   await heading("Thursday Practice").waitFor();
 
+  await button("Open report", run("Warmup")).click();
+  await button("Sessions", frame).click();
+  await expectHome();
   await createSession("Race");
-  assert.equal(await dialog.locator(".actRun").count(), 0);
+  assert.equal(await home.locator(".actRun").count(), 0);
   await button("New run").click();
   await button("Create run").click();
   await run("Run 1").waitFor();
+  opened.length = 0;
   await page.reload();
-  await openActivities();
-  await dialog
+  await expectHome();
+  assert.deepEqual(opened, []);
+  await field("Find a session or track").fill("Thursday Club");
+  assert.equal(await home.locator(".actPick").count(), 1);
+  await field("Find a session or track").fill("");
+  await home
     .locator(".actPick")
     .filter({ hasText: "Thursday Practice" })
     .click();
   await heading("Thursday Practice").waitFor();
-  await dialog.getByText("A Track / Oval / v1", { exact: true }).waitFor();
-  assert.equal(await dialog.locator(".actRun").count(), 2);
-  await button("简体中文").click();
+  await home.getByText("A Track / Oval / v1", { exact: true }).waitFor();
+  assert.equal(await home.locator(".actRun").count(), 2);
+  await button("简体中文", page).click();
   await button("新建出车").waitFor();
-  await dialog.locator(".actPick").filter({ hasText: "Race" }).click();
+  for (const width of [1080, 1366, 1440, 2560, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(
+      await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+    );
+  }
+  await select("选择场次").selectOption({ index: 0 });
+  await heading("Race").waitFor();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await home.locator(".actPick").filter({ hasText: "Race" }).click();
   await heading("Race").waitFor();
   await run("Run 1").waitFor();
   await button("新建出车").click();
   await field("出车名称").fill("   ");
   await button("创建出车").click();
   await run("Run 2").waitFor();
-  assert.equal(await dialog.locator(".actRun").count(), 2);
-  await button("English").click();
+  assert.equal(await home.locator(".actRun").count(), 2);
+  await button("English", page).click();
   await button("New session").waitFor();
+  for (const last of ["", "150"]) {
+    await button("Link video", run("Run 1")).click();
+    await select("Recording").selectOption({ label: "Oval.avi" });
+    if (last) await field("Last frame").fill(last);
+    await button("Add source").click();
+    await button("Open report", run("Run 1")).waitFor();
+  }
+  await run("Run 1").locator(".actSource").nth(1).waitFor();
+  await button("Open report", run("Run 1")).click();
+  await switcher.waitFor();
+  assert.deepEqual(await switcher.locator("option").allTextContents(), [
+    "Race / Run 1 / 1 · Oval.avi",
+    "Race / Run 1 / 2 · Oval.avi",
+  ]);
+  await button("Sessions", frame).click();
+  await heading("Race").waitFor();
 
   // The original import path should still work after leaving a linked Run.
-  await dialog
+  await home
     .locator(".actPick")
     .filter({ hasText: "Thursday Practice" })
     .click();
   await button("Open run", run("Test tires")).click();
-  await dialog.waitFor({ state: "hidden" });
+  await home.waitFor({ state: "hidden" });
+  await button("Back to runs", page).click();
+  await heading("Thursday Practice").waitFor();
+  assert.deepEqual(calibrationWrites, []);
+  await button("Recordings").click();
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
-    button("Import video", page.locator(".mast")).click(),
+    button("Import video").click(),
   ]);
   await chooser.setFiles(
     join(process.env.RC_STUDIO_DATA, "users", "local", "videos", "Oval.avi"),
   );
-  await button("Sessions", page.locator(".mast")).waitFor();
+  await button("Back to sessions", page).waitFor();
   assert.equal((await read("videos")).length, 2);
   const saved = await read("activities");
   assert.equal(saved.length, 2);
