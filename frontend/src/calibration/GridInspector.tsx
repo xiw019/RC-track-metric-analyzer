@@ -1,3 +1,4 @@
+import ZoomControls from "./ZoomControls";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -6,8 +7,6 @@ import {
   Grid3X3,
   LoaderCircle,
   X,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
 import type { Cal, GridInspection, Video } from "../types";
 import { useGridEdits, type GridEdits } from "./useGridEdits";
@@ -170,30 +169,7 @@ export default function GridInspector({
             </div>
             {edits && <GridMoves edits={edits} locked={saving} />}
             <div className="gi-zoom">
-              <button
-                type="button"
-                aria-label="Zoom out"
-                disabled={zoom === 1}
-                onClick={() => setZoom(zoom / 2)}
-              >
-                <ZoomOut size={16} />
-              </button>
-              <button
-                type="button"
-                title="Fit whole frame"
-                aria-label="Fit whole frame"
-                onClick={() => setZoom(1)}
-              >
-                {zoom}×
-              </button>
-              <button
-                type="button"
-                aria-label="Zoom in"
-                disabled={zoom === 4}
-                onClick={() => setZoom(zoom * 2)}
-              >
-                <ZoomIn size={16} />
-              </button>
+              <ZoomControls zoom={zoom} setZoom={setZoom} fitLabel="Fit whole frame" title="Fit whole frame"/>
             </div>
           </div>
           <div

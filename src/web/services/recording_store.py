@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+from pathlib import Path
+
+from fastapi import HTTPException
+
+from ..schemas import (
+    Calibration,
+    TimingLine,
+)
+
+VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
+
+
+class RecordingStore:
+    """Paths and locks shared by the routes and the single tracking worker."""
+
+    def __init__(self, data_root: Path):
+        self.data_root = data_root
+        self.lock = threading.Lock()
+        self.projection_lock = threading.Lock()
+
+    def videos_dir(self, username):
+        path = self.data_root / 'users' / username / 'videos'
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def listing(self, username):
+        return {
+            hashlib.sha256(p.name.encode()).hexdigest()[:24]: p
+            for p in self.videos_dir(username).iterdir()
+            if p.is_file() and not p.is_symlink() and p.suffix.lower() in VIDEO_EXTENSIONS
+        }
+
+    def video(self, username, video_id):
+        path = self.listing(username).get(video_id)
+        if path is None:
+            raise HTTPException(404, 'Recording not found.')
+        return path
+
+    def artifact(self, username, video_id, name):
+        self.video(username, video_id)
+        path = self.data_root / 'users' / username / 'studio' / video_id
+        path.mkdir(parents=True, exist_ok=True)
+        return path / name
+
+    @staticmethod
+    def atomic_json(path, value):
+        temp = path.with_suffix('.tmp')
+        temp.write_text(json.dumps(value, allow_nan=False), encoding='utf-8')
+        temp.replace(path)
+
+    def calibration(self, username, video_id):
+        path = self.artifact(username, video_id, 'calibration.json')
+        return Calibration.model_validate_json(path.read_text()) if path.exists() else None
+
+    def timing_line(self, username, video_id):
+        path = self.artifact(username, video_id, 'timing.json')
+        return TimingLine.model_validate_json(path.read_text()) if path.exists() else None

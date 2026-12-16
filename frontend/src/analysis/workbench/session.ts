@@ -6,16 +6,28 @@ import {
 } from "../../replay/speedColors.ts";
 import type { Result, Video } from "../../types";
 
+type FrameSample = [
+  x: number,
+  y: number,
+  worldX: number | null,
+  worldY: number | null,
+  speed: number | null,
+  acceleration: number | null,
+  longitudinalG: number | null,
+  lateralG: number | null,
+  speedColor: string,
+  trendColor: string,
+];
+
 function frameSamples(v: Video, car: Result["cars"][number], ceiling: number) {
-  const samples = new Array<(number | null | string)[] | null>(v.frames).fill(
-    null,
-  );
+  const samples = new Array<FrameSample | null>(v.frames).fill(null);
   for (const s of car.samples) {
     if (!s.observed) continue;
     samples[s.frame] = [
       s.x,
       s.y,
-      ...(s.world ?? [null, null]),
+      s.world?.[0] ?? null,
+      s.world?.[1] ?? null,
       s.speed,
       s.accel ?? null,
       s.g_long ?? null,

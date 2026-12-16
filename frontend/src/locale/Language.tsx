@@ -134,17 +134,26 @@ export function attachLanguage(doc: Document, names: string[] = []) {
     });
   }
   const observer = new MutationObserver((records) => {
+    const added = new Set<Node>();
+    const changed = new Set<Node>();
     for (const r of records) {
       if (r.type === "childList") {
         for (const n of Array.from(r.addedNodes)) {
           if (n.nodeType === 1 && (n as Element).matches("[data-language]")) {
             n.textContent = chinese ? "English" : "简体中文";
           }
-          if (chinese) scan(n);
+          if (chinese) added.add(n);
         }
-      } else if (chinese) translate(r.target);
+      } else if (chinese) changed.add(r.target);
     }
-    // The navigation bar can be rebuilt while a session is open.
+    // One render can insert a subtree and also update its descendants.
+    function covered(node: Node) {
+      for (let p = node.parentNode; p; p = p.parentNode)
+        if (added.has(p)) return true;
+      return false;
+    }
+    for (const n of added) if (!covered(n)) scan(n);
+    for (const n of changed) if (!added.has(n) && !covered(n)) translate(n);
   });
   observer.observe(doc, {
     subtree: true,

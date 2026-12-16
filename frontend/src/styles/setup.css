@@ -1,0 +1,142 @@
+.steps {
+  display: flex;
+  justify-content: space-around;
+}
+.steps > div {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.steps b {
+  display: grid;
+  place-items: center;
+  font: 14px var(--mono);
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  width: 29px;
+  height: 29px;
+}
+.steps [data-step="target"] b {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.steps [data-step="done"] b {
+  color: var(--inset);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.lobby,
+.landing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 90vh;
+}
+.lobby .pane {
+  width: min(380px, 92vw);
+  gap: 16px;
+}
+.lobby input {
+  background: var(--bg);
+  padding: 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+}
+.landing {
+  min-height: min(65svh, 560px);
+  margin: 6vh 0 0;
+  border: 1px dashed var(--border-strong);
+  border-radius: 20px;
+  background: radial-gradient(ellipse at 50% 40%, var(--raised), var(--panel) 66%);
+  cursor: pointer;
+  gap: 12px;
+  text-align: center;
+  padding: 24px;
+}
+.landing h1 {
+  font-size: 24px;
+  font-weight: 600;
+}
+.landing .cta {
+  margin: 15px 0 5px;
+}
+.drop-emblem {
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  background: var(--accent-soft);
+  border-radius: var(--panel-radius);
+  margin-bottom: 12px;
+}
+.drop-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: #101010ea;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 17px;
+  pointer-events: none;
+  font-size: 20px;
+  color: var(--accent);
+  outline: 2px dashed var(--accent-ring);
+  outline-offset: -24px;
+}
+.guide {
+  color: var(--text);
+  width: min(92vw, 500px);
+  padding: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 22px 80px #0008;
+  border-radius: var(--panel-radius);
+}
+.guide::backdrop {
+  background: #000a;
+  backdrop-filter: blur(3px);
+}
+.guide h2 {
+  font-size: 19px;
+}
+.guide.name-editor {
+  width: min(92vw, 400px);
+}
+.name-editor form {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+.name-editor label {
+  font-weight: 600;
+  font-size: 13px;
+}
+.name-editor input {
+  width: 100%;
+  height: 40px;
+  font-size: 15px;
+  margin-top: 9px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--inset);
+  user-select: text;
+}
+.name-editor [role=alert] {
+  color: var(--amber);
+}
+kbd {
+  font: 12px var(--mono);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  color: var(--text);
+  padding: 3px 6px;
+  background: var(--raised);
+}

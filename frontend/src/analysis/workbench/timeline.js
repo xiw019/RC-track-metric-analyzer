@@ -22,11 +22,9 @@ function timelinePage() {
           : btn("Review tracking", "go(6)");
   const toolbar =
     page === 0
-      ? btn("Saved sessions", "halt();onSessions()") +
+      ? btn("Saved sessions", "sessions()") +
         btn("Import video", "choose(&quot;&quot;)", "action")
-      : (tracked && !archived
-          ? btn("Save session", "halt();onSessions()")
-          : "") +
+      : (tracked && !archived ? btn("Save session", "sessions()") : "") +
         (tracked ? carSelect() : "") +
         action;
   context(
@@ -45,7 +43,11 @@ function timelinePage() {
     tracked
       ? [
           ["Speed", "—", unit, cols[a], "speed"],
-          ["Peak", d.hasSpeed ? num(speed(c(a).stats.top_speed), 1) : "—", unit],
+          [
+            "Peak",
+            d.hasSpeed ? num(speed(c(a).stats.top_speed), 1) : "—",
+            unit,
+          ],
           ["Lap", "—", "", W, "nowLap"],
           ["Best lap", num(raceBest(a)?.total), "s"],
           ["Observed", num(c(a).stats.observed_fraction * 100, 1), "%"],

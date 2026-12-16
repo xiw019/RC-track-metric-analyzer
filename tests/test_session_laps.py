@@ -97,7 +97,7 @@ class TimingTests(unittest.TestCase):
             (user/'videos').mkdir(parents=True)
             (user/'videos'/'test.mp4').touch()
             meta = dict(width=100, height=80, fps=30, frames=85)
-            with TestClient(create_api(root, serve_frontend=False)) as client, patch('src.web.api.video_metadata', return_value=meta):
+            with TestClient(create_api(root, serve_frontend=False)) as client, patch('src.web.services.media.video_metadata', return_value=meta):
                 client.post('/api/login', json=dict(username='driver', password='test-password-123'))
                 video_id = client.get('/api/videos').json()[0]['id']
                 url = f'/api/videos/{video_id}'
@@ -112,7 +112,7 @@ class TimingTests(unittest.TestCase):
                                 dict(finish=[[2,2],[2,2]]), dict(finish=[[1,1],[100,10]])]:
                     self.assertEqual(client.put(url+'/timing', json=gate | changes).status_code, 422)
                 self.assertEqual(client.put(url+'/timing', json=gate).json(), gate)
-                with patch('src.web.api.camera_info', return_value=None):
+                with patch('src.web.routes.recordings.camera_info', return_value=None):
                     self.assertEqual(client.get(url).json()['timing'], gate)
                 result = client.get(url+'/results').json()
                 self.assertIsNone(result['calibration'])
@@ -283,7 +283,7 @@ class TimingTests(unittest.TestCase):
                 raw = dict(video=dict(fps=30), cars=[dict(id=1,samples=samples)])
                 (studio/'tracks.json').write_text(json.dumps(raw))
                 (studio/'calibration.json').write_text(gate_calibration().model_dump_json())
-                with patch('src.web.api.TrackPlane', side_effect=ValueError('test image space')):
+                with patch('src.web.services.result_service.TrackPlane', side_effect=ValueError('test image space')):
                     table = client.get(f'/api/videos/{video_id}/export/csv')
                 self.assertEqual(table.status_code, 200)
                 rows = list(csv.DictReader(io.StringIO(table.text)))

@@ -1,3 +1,6 @@
+import {clamp} from "./clamp";
+import {usePlaybackClock} from "./usePlaybackClock";
+import TrackingBox from "./TrackingBox";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed } from "./speedColors";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -31,7 +34,7 @@ import GridOverlay from "../calibration/GridOverlay";
 import type { GridEdits } from "../calibration/useGridEdits";
 import "./race-player.css";
 import CarCamera from "./CarCamera";
-import { cameraTags, type Tag } from "./tracking";
+import { cameraTags } from "./tracking";
 import { lapElapsed } from "./records";
 import AnalysisRange, { stamp, type RangeEditor } from "../analysis/AnalysisRange";
 import {
@@ -70,8 +73,6 @@ type Props = {
   active: number;
   disabled: boolean;
 };
-const clamp = (n: number, low: number, high: number) =>
-  Math.max(low, Math.min(high, n));
 const pad = (n: number, size = 2) => String(n).padStart(size, "0");
 function boxBetween(a: Point, b: Point): Car["bbox"] {
   return [
@@ -81,103 +82,6 @@ function boxBetween(a: Point, b: Point): Car["bbox"] {
     Math.abs(a[1] - b[1]),
   ].map(Math.round) as Car["bbox"];
 }
-function Box({
-  box,
-  tag,
-  color,
-  name,
-  unit,
-  width,
-  dashed = false,
-  highlight = true,
-}: {
-  box: number[];
-  tag?: Tag;
-  color: string;
-  name: string;
-  unit: number;
-  width: number;
-  dashed?: boolean;
-  highlight?: boolean;
-}) {
-  const [x, y, w, h] = box;
-  // Allow room for wider glyphs and keep long names clear of nearby cars.
-  const limit = Math.min(144, width / unit - 14);
-  let label = "", size = 0;
-  for (const char of name) {
-    const advance = char.codePointAt(0)! > 255 ? 12 : 6.9;
-    if (size + advance > limit - 12) {
-      label += "…";
-      size += 12;
-      break;
-    }
-    label += char;
-    size += advance;
-  }
-  const labelWidth = tag ? 24 * unit : Math.min(width, (size + 14) * unit);
-  const lx = tag ? tag.x - labelWidth / 2 : clamp(x, 0, width - labelWidth),
-    ly = tag ? tag.y - 10 * unit : y > 27 * unit ? y - 25 * unit : y + h + 4 * unit;
-  const corner = Math.min(6 * unit, w / 2, h / 2);
-  const corners = tag
-    ? [corner, w - 2 * corner, 2 * corner, h - 2 * corner,
-        2 * corner, w - 2 * corner, 2 * corner, h - 2 * corner, corner].join(" ")
-    : undefined;
-  return (
-    <g opacity={highlight || tag ? 1 : 0.78}>
-      <rect
-        x={x}
-        y={y}
-        width={w}
-        height={h}
-        rx={tag ? 0 : 2 * unit}
-        strokeDasharray={corners}
-        fill="none"
-        stroke="#090e10"
-        strokeOpacity=".8"
-        strokeWidth={4 * unit}
-      />
-      <rect
-        x={x}
-        y={y}
-        width={w}
-        height={h}
-        rx={tag ? 0 : 2 * unit}
-        fill="none"
-        stroke={color}
-        strokeWidth={2 * unit}
-        strokeDasharray={dashed ? [4 * unit, 3 * unit].join(" ") : corners}
-      />
-      {tag && (
-        <line
-          x1={tag.fromX} y1={tag.fromY} x2={tag.x} y2={tag.y}
-          stroke={color} strokeWidth={1.5 * unit}
-        />
-      )}
-      <rect
-        x={lx}
-        y={ly}
-        width={labelWidth}
-        height={20 * unit}
-        rx={4 * unit}
-        fill={color}
-        stroke={tag ? "#10151d" : undefined}
-        strokeWidth={unit}
-      />
-      <text
-        x={lx + labelWidth / 2}
-        textAnchor="middle"
-        y={ly + 14 * unit}
-        fontSize={11 * unit}
-        fontWeight="750"
-        fontFamily="var(--mono)"
-        fill="#0d1012"
-      >
-        {label}
-      </text>
-    </g>
-  );
-}
-
 type Selection = {
   origin: Point;
   cursor: Point;
@@ -358,94 +262,7 @@ export default function RacePlayer({
       setTheater(true);
     }
   };
-  useEffect(() => {
-    const video = el.current;
-    if (preview && video && video.playbackRate !== rate) video.playbackRate = rate;
-  }, [preview, rate]);
-  useEffect(() => {
-    const video = el.current;
-    if (!video || !preview) return;
-    // Choosing an already playing lap again sets only the playhead. Keep
-    // that restart distinct from ordinary frame notifications during play.
-    const restarting = limited && frame === playFrom;
-    if (!playing || restarting) {
-      if (!playing && !video.paused) video.pause();
-      const time = (frame + 0.2) / v.fps;
-      if (Math.abs(video.currentTime - time) > (playing ? 1 : 0.13) / v.fps)
-        video.currentTime = time;
-    }
-  }, [frame, playing, preview, v.fps, playFrom, limited]);
-  useEffect(() => {
-    const video = el.current;
-    if (!video || !preview || !playing) return;
-    let stopped = false,
-      handle = 0;
-    // Seek on a new play interval as the parent can change both lap and play
-    // state in one render. Do not seek on every reported playback frame.
-    if (
-      limited &&
-      (frame < playFrom ||
-        frame >= playUntil ||
-        Math.abs(video.currentTime * v.fps - frame) > 1)
-    ) {
-      const resume = frame >= playFrom && frame < playUntil ? frame : playFrom;
-      video.currentTime = (resume + 0.2) / v.fps;
-      setFrame(resume);
-    }
-    const report = (index: number) => {
-      if (stopped || video.seeking) return;
-      if (limited && index >= playUntil) {
-        if (loop) {
-          video.currentTime = (playFrom + 0.2) / v.fps;
-          setFrame(playFrom);
-        } else {
-          video.pause();
-          setFrame(playUntil);
-          setPlaying(false);
-        }
-      } else {
-        setFrame(clamp(index, playFrom, playUntil));
-      }
-    };
-    const tick = (_: number, info: VideoFrameCallbackMetadata) => {
-      if (stopped) return;
-      report(Math.round(info.mediaTime * v.fps));
-      handle = video.requestVideoFrameCallback(tick);
-    };
-    const timer =
-      typeof video.requestVideoFrameCallback === "function"
-        ? 0
-        : window.setInterval(
-            () => report(Math.floor(video.currentTime * v.fps)),
-            25,
-          );
-    if (!timer) handle = video.requestVideoFrameCallback(tick);
-    video.play().catch((e) => {
-      if (!stopped && e.name !== "AbortError") {
-        setPlaying(false);
-        setFallback(true);
-      }
-    });
-    return () => {
-      stopped = true;
-      video.pause();
-      if (timer) clearInterval(timer);
-      else video.cancelVideoFrameCallback(handle);
-    };
-  }, [preview, playing, v.fps, playFrom, playUntil, limited, loop]);
-  useEffect(() => {
-    if (!fallback || !playing || loaded !== frame) return;
-    const step = Math.max(1, Math.round((v.fps * rate) / 12));
-    const wait = window.setTimeout(
-      () => {
-        if (frame < playUntil) setFrame(Math.min(playUntil, frame + step));
-        else if (loop) setFrame(playFrom);
-        else setPlaying(false);
-      },
-      (1000 * step) / (v.fps * rate),
-    );
-    return () => clearTimeout(wait);
-  }, [loaded, fallback, frame, playing, rate, loop, playFrom, playUntil, v.fps]);
+  usePlaybackClock({el, preview, rate, frame, playing, fps:v.fps, playFrom, playUntil, limited, loop, loaded, fallback, setFallback, setFrame, setPlaying});
   const play = () => {
     if (!canPlay) return;
     if (!playing && (frame >= last || frame < first)) {
@@ -810,7 +627,7 @@ export default function RacePlayer({
                   const label = cameras ? pad(car.id) : car.name;
                   const suffix = result.cars.length > 1 ? " · " + label : "";
                   return (
-                    <Box
+                    <TrackingBox
                       key={car.id}
                       unit={unit}
                       width={v.width}
@@ -832,12 +649,12 @@ export default function RacePlayer({
                   );
                 })}
               {mode === "select" && !playing && suggestions?.map((box, i) =>
-                box && <Box key={i} unit={unit} width={v.width} box={box} dashed
+                box && <TrackingBox key={i} unit={unit} width={v.width} box={box} dashed
                   color="var(--cyan)" name={"#" + (i + 1)} />)}
               {mode === "select" &&
                 frame === start &&
                 cars.map((car) => (
-                  <Box
+                  <TrackingBox
                     key={car.id}
                     unit={unit}
                     width={v.width}

@@ -1,3 +1,4 @@
+import ZoomControls from "./ZoomControls";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -9,8 +10,6 @@ import {
   Undo2,
   Video,
   X,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
 import type { BirdProjection, Point, ResultCar } from "../types";
 import { overheadPath } from "../replay/BirdView";
@@ -213,25 +212,7 @@ export default function OverheadFinish({
           </button>
         )}
         <div className="of-zoom">
-          <button
-            type="button"
-            aria-label="Zoom out"
-            disabled={zoom === 1}
-            onClick={() => setZoom(zoom / 2)}
-          >
-            <ZoomOut size={16} />
-          </button>
-          <button type="button" aria-label="Fit map" onClick={() => setZoom(1)}>
-            {zoom}×
-          </button>
-          <button
-            type="button"
-            aria-label="Zoom in"
-            disabled={zoom === 4}
-            onClick={() => setZoom(zoom * 2)}
-          >
-            <ZoomIn size={16} />
-          </button>
+          <ZoomControls zoom={zoom} setZoom={setZoom} fitLabel="Fit map"/>
         </div>
       </div>
       <div className="of-viewport">

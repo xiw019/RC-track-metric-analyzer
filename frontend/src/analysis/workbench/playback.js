@@ -145,7 +145,7 @@ function play() {
 function player() {
   $("foot").className = "";
   $("foot").innerHTML =
-    '<button id="play" class="action" onclick="play()">▶　Play</button><select aria-label="Playback speed" onchange="halt();rate=+this.value">' +
+    '<button id="play" class="action" onclick="desk.play()">▶　Play</button><select aria-label="Playback speed" onchange="desk.changeRate(+this.value)">' +
     [0.25, 0.5, 1]
       .map(
         (v) =>
@@ -162,7 +162,7 @@ function player() {
     (usesFrames() ? d.first : 0) +
     '" max="' +
     (usesFrames() ? d.last : 200) +
-    '" step="any" oninput="seek(+this.value)">' +
+    '" step="any" oninput="desk.seek(+this.value)">' +
     small(usesFrames() ? "←　→　 Frame" : "Drag the chart or use ←　→");
   if ($("chart")) pointer("chart", (x, y, el) => seek(el.xq(x)));
 }
@@ -184,7 +184,7 @@ function render() {
       ? btn("Back to sessions", "leave(&quot;review&quot;)", "")
       : nav.slice(5).join("") +
         btn("All tools", "leave(&quot;review&quot;)", "")) +
-    '<button data-language translate="no" onclick="settings.toggleLanguage();paint()">简体中文</button>';
+    '<button data-language translate="no" onclick="desk.changeLanguage()">简体中文</button>';
   if (d.basic) timelinePage();
   else [library, report, replay, compare, telemetry][page]();
   paint();
@@ -195,10 +195,10 @@ function render() {
   if (!d.basic && page === 1)
     $("lap" + a + fst(a))?.scrollIntoView({ block: "nearest" });
 }
-onresize = () => {
+window.onresize = () => {
   if (d) paint();
 };
-onkeydown = (e) => {
+window.onkeydown = (e) => {
   if (!$("play") || ["INPUT", "SELECT"].includes(e.target.tagName)) return;
   if (e.code === "Space" && e.target.tagName !== "BUTTON") {
     e.preventDefault();
