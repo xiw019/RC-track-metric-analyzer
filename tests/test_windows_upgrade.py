@@ -29,4 +29,7 @@ class WindowsUpgradeTests(unittest.TestCase):
                 "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
                 "(New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK).TargetPath",
             ], env={**os.environ, "TEST_LINK": str(shortcut)}, text=True)
-            self.assertEqual(Path(result.strip()), expected / "RCTrackStudio.exe")
+            # Windows can expand an abbreviated TEMP path when saving a shortcut.
+            target = Path(result.strip())
+            launcher = expected / "RCTrackStudio.exe"
+            self.assertTrue(target.samefile(launcher), f"{target} does not point to {launcher}")
