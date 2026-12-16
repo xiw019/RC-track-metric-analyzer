@@ -22,6 +22,7 @@ import {
   useRef,
 } from "react";
 import {
+  ArrowLeft,
   RotateCcw,
   Pentagon,
   Check,
@@ -966,10 +967,11 @@ export default function Workspace({
         </nav>
         <div className="push" />
         <button
-          className="fit-indicator"
+          className="backToRuns"
           disabled={!!job || busy || external || finding}
           onClick={showActivities}
         >
+          <ArrowLeft size={18} strokeWidth={2.4} aria-hidden="true" />
           Back to runs
         </button>
         {result && mode === "review" && (

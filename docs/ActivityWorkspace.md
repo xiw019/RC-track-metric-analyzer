@@ -1,12 +1,12 @@
 # Activity workspace
 
-This guide follows Windows 0.4.9. In the published 0.4.8 app, open **Sessions and runs** first. The snapshot controls there are **Save session** and **Saved sessions**. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work.
+This guide follows Windows 0.4.10. In the published 0.4.8 app, open **Sessions and runs** first. The snapshot controls there are **Save session** and **Saved sessions**. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work.
 
 ## Start with a video
 
 Drop one video on the empty workspace or the Session list, or select **New session from video**. Studio creates **Session 1** in an empty catalogue, uses your local date and opens **Run 1**. The suggested number starts at the current count plus one and skips occupied names. Use **Edit session** to set the name, track or Event.
 
-In the development build, drop the next video on the open Session or choose **Add run from video**. Studio saves the next Run and its source together. If someone edits the Session during upload, reload it and check the Run list. The uploaded recording is available through **Link video**.
+In Windows 0.4.10, drop the next video on the open Session or choose **Add run from video**. Studio saves the next Run and its source together. If someone edits the Session during upload, reload it and check the Run list. The uploaded recording is available through **Link video**.
 
 To choose an interval or use Windows 0.4.9, select **New run** in the existing Session. Open **Link video**, choose the recording, check the interval and select **Add source**.
 
@@ -19,6 +19,22 @@ To choose an interval or use Windows 0.4.9, select **New run** in the existing S
 5. Set Track Limits in a calibrated view. Open **Track library**, create a Track and Layout, select the reference Run and choose **Publish revision**. Edit the Session to select that revision. Publishing another revision leaves the original selection intact.
 
 Create and save actions persist metadata. An unsubmitted form is a draft. The latest successful tracking result belongs to that Run source. Reopen it with **Open report**. Export CSV or JSON before replacing measurements you want to keep.
+
+## Delete and restore
+
+Select the bin beside **Edit run** to remove one outing. Use the bin beside **Edit session** to remove the Session and every Run currently inside it. Check the name, date and count before choosing **Move to Trash**. **Cancel** and **Esc** leave the catalogue unchanged. Finish or cancel any tracking in the selected records first.
+
+Choose **Undo** to reverse the latest move. For older items, open **Trash** at the top of **Sessions** and choose **Restore**. This works after a restart and when the active list is empty. If you removed a Run before removing its Session, restore the Session first and then the separate Run.
+
+Restoring keeps the original source links, camera setup and measurements. Videos remain in the library throughout. There is no automatic expiry or permanent deletion, so this operation does not reclaim disk space.
+
+## Trash verification
+
+The baseline is `ab86fed`. [API checks](../tests/test_activity_api.py) exercise owner isolation, active tracking, concurrent removal, stale versions, missing parents and database failures during both operations. [Chrome checks](../frontend/tests/runActivities.mjs) cover confirmation, cancellation, immediate undo, restoration after reload and an empty catalogue. The narrow layout was checked at 390 pixels in Chinese.
+
+Three private CPU recordings reproduced 9856 samples and 21 laps. Restoring each Run separately and restoring the whole Session after restarting the server preserved the exact recording, track, result, CSV and JSON bytes. An older catalogue copy opened without writes and passed SQLite integrity checks after 110 removal and restore cycles. The existing 42 Studio and 46 compatibility API paths were unchanged.
+
+To roll back, restore needed entries first. Revert the interface commit `8d17a87` before the service commit `d25cc44`. Older builds ignore the new table. Keep the database and working directories together so a build with Trash support can still restore outstanding entries.
 
 ## Boundaries and identity
 

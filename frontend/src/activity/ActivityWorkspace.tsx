@@ -7,6 +7,9 @@ import {
   Upload,
   MapPin,
   Trophy,
+  Trash2,
+  Undo2,
+  X,
 } from "lucide-react";
 import { api } from "../api";
 import {
@@ -29,6 +32,10 @@ import {
 } from "./ActivityForms";
 import TrackLibrary, { TrackMap } from "./TrackLibrary";
 import RunList from "./RunList";
+import ActivityTrash, {
+  type TrashPanel,
+  type TrashEntry,
+} from "./ActivityTrash";
 import "./activities.css";
 
 type Panel =
@@ -64,6 +71,8 @@ export default function ActivityWorkspace({
   const [tracks, setTracks] = useState<Track[]>([]);
   const [query, search] = useState("");
   const [panel, setPanel] = useState<Panel>();
+  const [trash, setTrash] = useState<TrashPanel>();
+  const [undo, setUndo] = useState<{ id: string; name: string }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
   const [attempt, reload] = useState(0);
@@ -134,6 +143,46 @@ export default function ActivityWorkspace({
     });
   }
 
+  function moveToTrash(target: Activity, run?: Run) {
+    setTrash(undefined);
+    void act(async () => {
+      const path =
+        "/activities/" + target.id + (run ? "/runs/" + run.id : "") + "/trash";
+      const { id, session: remaining } = await api<{
+        id: string;
+        session: Activity | null;
+      }>(path, {
+        method: "POST",
+        body: JSON.stringify({ version: target.version }),
+      });
+      if (remaining) {
+        setItems((prev) =>
+          prev.map((item) => (item.id === target.id ? remaining : item)),
+        );
+      } else {
+        const next = items.filter((item) => item.id !== target.id);
+        setItems(next);
+        select(next[0]?.id ?? "");
+        search("");
+      }
+      setUndo({ id, name: run?.name ?? target.name });
+    });
+  }
+
+  function restore(id: string) {
+    setTrash(undefined);
+    void act(async () => {
+      const restored = await api<Activity>(
+        "/activity-trash/" + id + "/restore",
+        { method: "POST" },
+      );
+      setUndo(undefined);
+      setItems((prev) => updated(prev, restored));
+      select(restored.id);
+      search("");
+    });
+  }
+
   const event = events.find((e) => e.id === session?.event_id);
   const map = revisions(tracks).find(
     (r) => r.id === session?.track_revision_id,
@@ -150,7 +199,7 @@ export default function ActivityWorkspace({
         ].some((value) => value?.toLowerCase().includes(needle)),
       );
   const welcome = !items.length && !panel;
-  const blocked = disabled || busy || !ready || !!panel;
+  const blocked = disabled || busy || !ready || !!panel || !!trash;
   const file = useRef<HTMLInputElement>(null);
   const runFile = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState<"run" | "session">();
@@ -272,9 +321,49 @@ export default function ActivityWorkspace({
             >
               <Upload size={16} /> New session from video
             </button>
+            <button
+              className="trashOpen"
+              disabled={blocked}
+              onClick={() =>
+                void act(async () => {
+                  const entries = await api<TrashEntry[]>("/activity-trash");
+                  setTrash({ kind: "list", entries });
+                })
+              }
+            >
+              <Trash2 size={16} /> Trash
+            </button>
           </>
         )}
       </header>
+      {trash && (
+        <ActivityTrash
+          panel={trash}
+          sessions={items}
+          close={() => setTrash(undefined)}
+          move={moveToTrash}
+          restore={restore}
+        />
+      )}
+      {undo && tab === "sessions" && !panel && (
+        <div role="status" className="actBar trashNotice">
+          <div>
+            <strong translate="no">{undo.name}</strong>
+            {" · "}
+            <span>Moved to Trash</span>
+          </div>
+          <button disabled={blocked} onClick={() => restore(undo.id)}>
+            <Undo2 size={15} /> Undo
+          </button>
+          <button
+            disabled={blocked}
+            aria-label="Close"
+            onClick={() => setUndo(undefined)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
       {drag && !blocked && (
         <div className="drop-screen">
           <Upload size={40} />
@@ -522,9 +611,21 @@ export default function ActivityWorkspace({
                         </button>
                       )}
                       {!panel && (
-                        <button onClick={() => edit({ kind: "edit" })}>
-                          Edit session
-                        </button>
+                        <>
+                          <button onClick={() => edit({ kind: "edit" })}>
+                            Edit session
+                          </button>
+                          <button
+                            className="trashDelete"
+                            title="Delete session"
+                            aria-label="Delete session"
+                            onClick={() =>
+                              setTrash({ kind: "confirm", session })
+                            }
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </>
                       )}
                     </div>
                     {session.notes && (
@@ -619,6 +720,9 @@ export default function ActivityWorkspace({
                             save("/" + session.id + "/order", { ids }, "PUT");
                           }}
                           edit={(run) => edit({ kind: "run", run })}
+                          trash={(run) =>
+                            setTrash({ kind: "confirm", session, run })
+                          }
                           linkVideo={(run) => edit({ kind: "link", run })}
                           open={(id) => void act(() => open(id, session))}
                         />

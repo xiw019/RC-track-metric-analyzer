@@ -148,7 +148,7 @@ def create_api(
         return {'ok': True}
 
     register_recordings(app, user, store)
-    register_activities(app, user, store)
+    register_activities(app, user, store, queue)
     register_track_library(app, user, store)
     register_calibration(app, user, store)
     register_tracking(app, user, store, queue)

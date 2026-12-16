@@ -186,8 +186,21 @@ try {
   ]);
   assert.equal(await button("Save report", frame).count(), 0);
   await switcher.selectOption("1");
-  await button("Back to runs", page).click();
+  await button("Back to runs", page).waitFor();
+  await button("简体中文", page).click();
+  const back = button("返回出车记录", page);
+  await back.waitFor();
+  for (const width of [1366, 540, 390]) {
+    await page.setViewportSize({ width, height: 768 });
+    const box = await back.boundingBox();
+    assert.ok(
+      box && box.height >= 40 && box.x >= 0 && box.x + box.width <= width,
+    );
+  }
+  await back.click();
   await heading("Thursday Practice").waitFor();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await button("English", page).click();
 
   await button("Open report", run("Warmup")).click();
   await button("Sessions", frame).click();
@@ -379,6 +392,74 @@ try {
   await page.reload();
   await heading("Session 3").waitFor();
   assert.equal(await home.locator(".actRun").count(), 3);
+  const dialog = home.getByRole("dialog");
+  const beforeTrash = await read(activityPath);
+  await button("Delete run", run("Run 2")).click();
+  await dialog.getByText("Delete run?", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await button("Delete session").click();
+  await button("Cancel", dialog).click();
+  assert.deepEqual(await read(activityPath), beforeTrash);
+  assert.deepEqual(await read("activity-trash"), []);
+  await button("Delete run", run("Run 2")).click();
+  await button("Move to Trash", dialog).click();
+  await button("Undo").waitFor();
+  assert.equal(await home.locator(".actRun").count(), 2);
+  assert.equal(await run("Run 2").count(), 0);
+  await button("Undo").click();
+  await run("Run 2").waitFor();
+  assert.deepEqual((await read(activityPath)).runs, beforeTrash.runs);
+
+  await button("简体中文", page).click();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await button("删除出车", run("Run 2")).click();
+  await dialog.getByText("删除这次出车？", { exact: true }).waitFor();
+  await button("移到回收站", dialog).click();
+  await button("撤销").waitFor();
+  await button("删除场次").click();
+  await dialog.getByText("删除这个场次？", { exact: true }).waitFor();
+  await button("移到回收站", dialog).click();
+  await heading("Session 3").waitFor({ state: "hidden" });
+  assert.deepEqual(await read("activities"), prior);
+  await page.reload();
+  await button("回收站").click();
+  const child = dialog.locator("li").filter({ hasText: "Run 2" });
+  await child.getByText("请先恢复所属场次。").waitFor();
+  assert.ok(await button("恢复", child).isDisabled());
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await button("恢复", dialog).first().click();
+  await heading("Session 3").waitFor();
+  assert.equal(await home.locator(".actRun").count(), 2);
+  await button("回收站").click();
+  await button("恢复", child).click();
+  await run("Run 2").waitFor();
+  assert.deepEqual((await read(activityPath)).runs, beforeTrash.runs);
+  await button("English", page).click();
+  await button("Trash").click();
+  await dialog.getByText("Trash is empty.").waitFor();
+  await button("Close", dialog).click();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  // The last Session must remain recoverable from the empty workspace.
+  for (const activity of [beforeTrash, ...prior]) {
+    await heading(activity.name).waitFor();
+    await button("Delete session").click();
+    await button("Move to Trash", dialog).click();
+    await heading(activity.name).waitFor({ state: "hidden" });
+  }
+  await page.reload();
+  await button("Trash").click();
+  await button(
+    "Restore",
+    dialog.locator("li").filter({ hasText: "Thursday Practice" }),
+  ).click();
+  await heading("Thursday Practice").waitFor();
+  await button("Open report", run("Warmup")).waitFor();
+  assert.deepEqual(
+    (await read("activities"))[0].runs,
+    prior.find((s) => s.name === "Thursday Practice").runs,
+  );
   assert.deepEqual(legacy, []);
   assert.deepEqual(
     errors.filter(

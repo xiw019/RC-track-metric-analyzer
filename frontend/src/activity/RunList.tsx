@@ -1,15 +1,30 @@
-import { ArrowUp, ChevronRight, FileVideo, Plus, Timer } from "lucide-react";
+import {
+  ArrowUp,
+  ChevronRight,
+  FileVideo,
+  Plus,
+  Timer,
+  Trash2,
+} from "lucide-react";
 import { recordingName, type Run } from "./model";
 
 type Props = {
   runs: Run[];
   move: (index: number) => void;
   edit: (run: Run) => void;
+  trash: (run: Run) => void;
   linkVideo: (run: Run) => void;
   open: (id: string) => void;
 };
 
-export default function RunList({ runs, move, edit, linkVideo, open }: Props) {
+export default function RunList({
+  runs,
+  move,
+  edit,
+  trash,
+  linkVideo,
+  open,
+}: Props) {
   return (
     <>
       {runs.map((run, i) => {
@@ -32,6 +47,14 @@ export default function RunList({ runs, move, edit, linkVideo, open }: Props) {
                 </button>
               )}
               <button onClick={() => edit(run)}>Edit run</button>
+              <button
+                className="trashDelete"
+                aria-label="Delete run"
+                title="Delete run"
+                onClick={() => trash(run)}
+              >
+                <Trash2 size={15} />
+              </button>
               <button onClick={() => linkVideo(run)}>
                 <Plus size={14} />
                 Link video

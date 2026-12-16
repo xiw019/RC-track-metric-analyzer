@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { ArrowLeft } from "lucide-react";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
 import { speedTicks, speedStops, trends } from "../../replay/speedColors";
 import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
@@ -58,7 +59,10 @@ export default function AnalysisDesk(props: Props) {
       >
         Retry
       </button>
-      <button onClick={props.onActivities}>Back to runs</button>
+      <button className="backToRuns" onClick={props.onActivities}>
+        <ArrowLeft size={18} strokeWidth={2.4} aria-hidden="true" />
+        Back to runs
+      </button>
     </section>
   ) : (
     <iframe

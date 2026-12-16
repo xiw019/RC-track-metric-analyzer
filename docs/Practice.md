@@ -8,7 +8,7 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 ## 1. Video
 
-**Windows 0.4.9** · Drop a video on **Sessions** to start a dated Session with **Run 1**. To plan several outings, create a Session for the practice day and add a Run for each outing. Choose **Link video → Upload video → Add source**. Select **Open run** to continue with setup. You can create the Session before you film. Use **Guide** for a walkthrough.
+**Windows 0.4.10** · Drop a video on the Session list to start a dated Session with **Run 1**. For the next outing, drop another video on the open Session or choose **Add run from video**. To plan several outings, create a Session for the practice day and add a Run for each outing. Choose **Link video → Upload video → Add source**. Select **Open run** to continue with setup. You can create the Session before you film. Use **Guide** for a walkthrough.
 
 ![A landscape phone on a tripod covers the circuit](../frontend/src/guide/images/phone.webp)
 
@@ -79,7 +79,9 @@ Read the speed and gap together. A car may be quicker at the apex but lose time 
 
 ## Keep your results
 
-In Windows 0.4.9, press **Esc** and choose **Open report** on the Run to revisit its latest results. Use a new Run for the next outing. Export CSV or JSON before tracking again if you need a separate copy of the measurements.
+In Windows 0.4.10, press **Esc** and choose **Open report** on the Run to revisit its latest results. Use a new Run for the next outing. Export CSV or JSON before tracking again if you need a separate copy of the measurements.
+
+From setup, choose **Back to runs**. To remove an outing or an entire Session, select the bin beside the edit button and confirm. Choose **Trash → Restore** to recover it. Recordings remain in the library.
 
 In Mac 0.4.8, choose **Report → Save session**, enter a name such as **Hairpin practice · Run 1**, then save. Press **Esc** to return to **Sessions** and open **Saved sessions**. Check that your copy shows the same lap times. Use **Back to sessions** to leave the archive. Keep the original recording for playback.
 

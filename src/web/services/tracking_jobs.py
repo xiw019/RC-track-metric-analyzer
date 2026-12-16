@@ -125,9 +125,14 @@ class TrackingJobs:
     @contextmanager
     def idle_recording(self, owner: str, video_id: str, detail: str) -> Iterator[None]:
         """Keep admission and a short recording operation mutually exclusive."""
+        with self.idle_recordings(owner, {video_id}, detail):
+            yield
+
+    @contextmanager
+    def idle_recordings(self, owner: str, video_ids: set[str], detail: str) -> Iterator[None]:
         with self.store.lock:
             job = self._job
-            if job and job.owner == owner and job.video_id == video_id:
+            if job and job.owner == owner and job.video_id in video_ids:
                 raise HTTPException(409, detail)
             yield
 
@@ -311,6 +316,8 @@ class TrackingJobs:
             raise HTTPException(422, 'RF-DETR Small weights or dependencies are unavailable.')
         with self.store.lock:
             self._check_admission_locked('Another tracking job is running. Wait or cancel it first.')
+            # A source may have moved to Trash during request validation.
+            self.store.video(username, video_id)
             job = _Job(username, video_id)
             if isinstance(body, TrackRequest):
                 self._executor.submit(self._run_job, job, body)
