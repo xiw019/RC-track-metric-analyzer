@@ -1,4 +1,4 @@
-# How to read a replay
+# How to read a session
 
 [Studio home](../README.MD) · [First practice session](Practice.md) · [Replay walkthrough](Replay.md) · [Tracking gaps](#tracking-gaps) · [Speed and acceleration](#speed-and-acceleration) · [Exports](#exports)
 
@@ -8,21 +8,23 @@ A fixed camera and a finish line are enough to time laps. Add a floor scale to c
 
 | Question | Where to look | What to check |
 | --- | --- | --- |
-| Which lap was quickest? | **Laps** | Pick the shortest time. Check both crossings for **Est.** |
-| Where did I lose time? | **Compare** | Read the change in the gap from entry to exit. |
-| Did I slow down earlier? | **Braking** | Compare the points where the cars start slowing for the same turn. |
-| Can I repeat my best lap? | **Consistency** | Look at the spread of clean laps and where the best sectors came from. |
-| Did the names swap? | **Car cameras** | Watch the paint on both cars before and after contact. |
+| Which lap was quickest? | **Report → Lap times** | Select the fastest row. Check both crossings if you see the ≈ symbol. |
+| Where did I lose time? | **Lap Analysis** | Read the change in the gap from entry to exit. |
+| Did I slow down earlier? | **Telemetry** | Compare where each speed curve starts falling. |
+| Can I repeat my best lap? | **Report → Sector potential** | Check which laps supplied your best sectors. |
+| Did the names swap? | **Track Metric → Car focus** | Watch the paint on both cars before and after contact. |
+
+These paths follow Studio 0.4.7. For the detailed **Laps**, **Compare**, **Braking** and **Consistency** tabs, open **All tools → Session details**.
 
 ### Read the gap
 
-Choose the lap you want to study first. Then choose the reference under **Compared with**. Studio subtracts the reference time from the selected time at the same position on the circuit. A positive value means you took longer to get there.
+Choose the lap you want to study first. In **Lap Analysis**, choose the other lap under **Reference**. Studio subtracts the reference time from the selected time at the same position on the circuit. A positive value means you took longer to get there.
 
-Suppose your gap is +0.300 s entering a bend and +0.100 s leaving it. You gained **0.200 s** through that bend and still trail by **0.100 s**. The map can show a blue gain while the total gap stays positive. [Follow the change at turns 6 and 7 in a real comparison.](Replay.md#2-find-the-swing) Amber indicates a loss. White diamonds mark braking points. Use the video to check whether the driver had a clear lane.
+Suppose your gap is +0.300 s entering a bend and +0.100 s leaving it. You gained **0.200 s** through that bend and still trail by **0.100 s**. In **Lap Analysis**, the curve can fall while the total gap stays positive. In **All tools → More data**, the comparison map uses blue for local gains and amber for losses. White diamonds mark braking points. [Follow the sector changes in a real lap](Replay.md#2-find-the-swing).
 
-Without a floor scale, **Compared with** shows the difference between the two complete lap times. With a scale and enough observations, you can see how that gap changed along the way.
+Without a floor scale, compare the complete lap times in the recording timeline. With a scale and enough observations, you can see how that gap changed along the way.
 
-Studio uses the fastest lap with clear crossings, speed readings and more than 90% observed coverage as its reference. It divides the path into three equal distances. Both cars use those boundaries. If a lap has a time but no comparison chart, check that it covers at least 90% of the reference path and has observations in at least 60% of its frames.
+To set the distance axis, Studio uses the fastest lap with clear crossings, speed readings and more than 90% observed coverage. Choosing another lap under **Reference** changes the comparison while keeping that axis. It divides the path into three equal distances. Both cars use those boundaries. If a lap has a time but no comparison chart, check that it covers at least 90% of the reference path and has observations in at least 60% of its frames.
 
 ### Understand the rankings
 
@@ -45,7 +47,7 @@ The automatic grid assumes 50 cm tiles. First check the number of spaces between
 
 **Why is Studio following activity beside the track?** When you first map a track, Studio looks for a dark RCP mat and red and white rails. It applies an outer boundary when it finds a clear outline. Check the outline in the overhead view. If detection fails, tracking stays unrestricted.
 
-Open **Track limits** to drag the points or choose **Detect boundary** to preview a new outline. Use **Clear** to draw your own. Click inside the outline to exclude islands, pits or adjacent lanes. Save the limits and run tracking again. To turn limits off, choose **Clear** and then **Remove limits**. Changing the floor geometry or lens profile clears the limits.
+Open **All tools → Track → Track limits** to drag the points or choose **Detect boundary** to preview a new outline. Use **Clear** to draw your own. Click inside the outline to exclude islands, pits or adjacent lanes. Save the limits and run tracking again. To turn limits off, choose **Clear** and then **Remove limits**. Changing the floor geometry or lens profile clears the limits.
 
 ## Tracking gaps
 
@@ -59,17 +61,17 @@ A coverage score tells you how often Studio recorded a position. It cannot tell 
 
 In **Settings**, leave **Processing** on **Automatic** for the initial device check. **Graphics chip** uses supported acceleration for detection. Windows requires the optional NVIDIA pack. Apple silicon uses Core ML. Choose **Processor only** to run on CPU. Video decoding, motion tracking and telemetry still use the CPU with GPU detection enabled.
 
-For a single car, use **Reselect car** when it reappears. Resuming keeps earlier positions and starts a fresh speed window. Export a session with several cars before rerunning it. A new analysis replaces the previous results.
+For a single car, use **Reselect car** when it reappears. Resuming keeps earlier positions and starts a fresh speed window. Use **Report → Save session** before running tracking again. A new analysis replaces the working result. Reopen named copies from **Sessions → Saved sessions**.
 
 ### Why a lap can have a time and no speed
 
-Two consecutive crossings in the same direction complete a lap. If a car disappears near the finish, Studio joins its last and next reliable positions. When that segment crosses the line, Studio assumes constant speed along it and estimates the crossing time. Both laps that share the crossing carry **Est.** Studio infers at most one crossing per gap and never extends a path beyond its observations.
+Two consecutive crossings in the same direction complete a lap. If a car disappears near the finish, Studio joins its last and next reliable positions. When that segment crosses the line, Studio assumes constant speed along it and estimates the crossing time. Both laps that share the crossing carry an estimate marker, shown as ≈ in **Report** or **Est.** in the detailed tools. Studio infers at most one crossing per gap and never extends a path beyond its observations.
 
 The missing speed readings stay blank. Move the line to a more visible straight and save it to time the existing paths again. A display with three decimal places can suggest more precision than the recording supports. At 60 fps, frames are about 0.017 s apart.
 
 ## Speed and acceleration
 
-The camera trail fades over the most recent 1.2 seconds. Select **All car trails** in **Overlays** to see the other cars. On the overhead map, read the legend before interpreting a color.
+In **Track Metric**, the camera header shows the trail duration. For additional controls, open **All tools**. Select **All car trails** in **Overlays** to see the other cars. On the overhead map, read the legend before interpreting a color.
 
 * **Speed** uses red, yellow, blue and green in order of increasing speed. A common scale lets you compare cars. A fast car can still be slowing down.
 * **Trend** shows acceleration above +1.5 m/s² in green, deceleration below −1.5 m/s² in red and the range between them in cyan. Gray marks a missing reading.
@@ -90,11 +92,11 @@ The dot moves up as the car gains speed, down as it slows and sideways as it tur
 
 ## Exports
 
-Choose **km/h** or **mph** in **Overlays**. Exported speeds stay in km/h. Missing values are different from zero. A blank speed means the measurements did not support a reading.
+Choose **km/h** or **mph** in the analysis toolbar. From the working recording, open **All tools** to export. Exported speeds stay in km/h. Missing values are different from zero. A blank speed means the measurements did not support a reading.
 
-* **Laps CSV** lists completed laps for all cars.
+* **Export → Lap times** or **Car records → Laps CSV** lists completed laps for all cars.
 * **Path** saves one car's trajectory. The download beside an individual lap includes its closing frame. In the full path a shared crossing belongs to the next lap.
-* **Export** saves frame data as CSV or JSON. Pixel coordinates refer to the original frame. Keep the source footage so you can verify an unusual reading later.
-* **PNG** saves the current overhead map and legend.
+* **Export → Frame data** saves CSV. **Full analysis** saves JSON. Pixel coordinates refer to the original frame. Keep the source footage so you can verify an unusual reading later.
+* **More data → PNG** saves the current overhead map and legend.
 
 [Read a sample lap export](Replay.md#read-a-sample-export) · [Try the Hong Kong example](Practice.md#hong-kong-race-example) · [Return to Studio](../README.MD)

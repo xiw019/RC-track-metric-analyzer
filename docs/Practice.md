@@ -12,7 +12,9 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 Raise the tripod until a car stays visible behind the closest barrier. Leave room around the outside turns. Lock the viewpoint and record the same car crossing the near straight three times. Keep filming a little past the last crossing.
 
-Drop the clip on Studio. In Windows 0.4.4, open **Guide** to revisit these steps. The Mac 0.4.2 app includes the earlier guide. Choose **Import and follow along** on the welcome screen or **Guide me on my video** with a recording open.
+This guide follows Studio 0.4.7 on Windows and Mac. On the welcome screen, select **Choose a race video** or drop a clip into Studio. From an open recording, choose **Sessions → Import video**. Studio accepts MP4, MOV, AVI, MKV and WebM files up to 512 MB.
+
+**No clip yet?** Choose **See how to time your first lap** or [work through the race screenshots](Replay.md).
 
 **Check your shot.** Can you see both sides of the straight and the seams at the far end? If a bridge hides the cars, plan to time them just beyond it.
 
@@ -22,7 +24,7 @@ Drop the clip on Studio. In Windows 0.4.4, open **Guide** to revisit these steps
 
 In the guide, drag the blue ring onto the amber cross. You can also select the ring with the keyboard and press Enter. Switch from **Camera** to **Overhead**. The same tile looks smaller in the distance in the camera view and square in the overhead view.
 
-In **Track**, wait for the map. Compare a nearby tile and a distant one against the grid. If a square covers two tiles, the speed scale will be wrong even if the grid lines look straight.
+On a new import, wait for **RCP Tile Detection**. To revisit the map from analysis, open **Track setup**. Compare a nearby tile and a distant one against the grid. If a square covers two tiles, the speed scale will be wrong even if the grid lines look straight.
 
 * **Good fit.** Choose **Looks right, choose cars**.
 * **One point misses a seam.** Choose **Adjust the grid**. Drag the point to the crossing. Press Esc during a drag to cancel it. Review the fit and save.
@@ -41,7 +43,9 @@ Set the interval before choosing cars. For a quick test, pause at the first clea
 
 **Example with a five minute recording.** Suppose the first clear pass occurs at 01:13. Set the start to `01:10.000` and the end to `01:40.000`. Choose **Preview range**. Count passes in the same direction and extend the selection through a third pass to compare two complete laps. Changing the first frame clears the car boxes after confirmation.
 
-In **Cars**, choose **Follow this car** for the white car and the red car. Name them **White** and **Red**. Leave the purple car out. Draw a tight box around a missed car if needed. Confirm the button reads **Follow 2 cars**, then press it.
+Open **Tracking** to return to car selection from analysis. In **Cars**, use **Find cars** to scan the starting frame. Choose **Follow this car** on the white and red cards. Name them **White** and **Red**. Leave the purple car out.
+
+For a missed car, select **Add manually** and draw a tight box. Keep drawing to add another car. To replace a box, use the pencil on its card. When the button reads **Follow 2 cars**, press it.
 
 **Check the selection.** Each name belongs to one car. Look for a frame where the cars separate if boxes overlap. Studio can follow up to six cars.
 
@@ -49,7 +53,7 @@ In **Cars**, choose **Follow this car** for the white car and the red car. Name 
 
 ![The endpoints A and B span only the lane on the near straight](lessons/Finish.png)
 
-With a map, select **Place the line** while Studio follows the cars. If you skipped the scale or tracking has finished, open **Track** in **Track Metric** and select **Move the finish line**. Without a map, Studio opens the camera view. Drag from the inside edge to the outside edge of one lane. Adjust A and B, then choose **Save finish line**.
+With a map, select **Place the line** while Studio follows the cars. After tracking, choose **All tools → Track → Move the finish line**. If the timeline offers **Place the line**, you can use that shortcut. Without a map, Studio opens the camera view. Drag from the inside edge to the outside edge of one lane. Adjust A and B, then choose **Save finish line**.
 
 The first pass starts the clock. The second pass in the same direction completes the lap. The third gives you another lap to compare. A line across two lanes can register unrelated passes. Move it and save again to recalculate without repeating detection.
 
@@ -59,9 +63,21 @@ The first pass starts the clock. The second pass in the same direction completes
 
 In the updated **Guide**, choose **Straight**, then **Hairpin**. Drag the white marker along the chart. The dot on the map follows it. The curve illustrates relative speed on a rendered track. It contains no measurements from the Hong Kong race.
 
-For your own clip, use **Laps** to choose a lap and **Compared with** to select a rival. On Windows 0.4.4, drag across **Compare** to see the two speeds at the same distance. Choose **Show frame** to inspect the video. The Mac 0.4.2 build supports the comparison chart and lap playback. Use the video timeline to inspect individual frames there.
+For your own recording, start in **Report**. Select a row under **Lap times** to open **Track Metric**. Press **Play** and watch the car through the hairpin. The overhead view shows the current lap. The simulated racing line shows the selected driver’s best lap.
+
+1. Open **Lap Analysis** and choose your first lap in **Select lap**. Set **Reference** to a rival or another lap of your own.
+2. Pick the sector containing the hairpin. Drag across **Speed and time gap** to compare both cars at the same distance.
+3. Switch to **Telemetry**. Follow the speed curve through its lowest point and compare how early each car starts gaining speed on the exit.
+
+![The two cameras in Lap Analysis show Green and Red at 16.9 m on different laps.](showcase/LapAnalysis.png)
+
+**Seeing only the timeline?** Check for a saved scale, a finish line and two complete distance traces. Without a scale you can still time laps and replay video. [Check the requirements](Reference.md#read-the-gap).
 
 Read the speed and gap together. A car may be quicker at the apex but lose time on the exit. If the gap grows from +0.050 s to +0.180 s through a turn, the selected car lost **0.130 s** in that section. Check the video before blaming the line. Traffic or a tracking error could explain the change.
+
+## Keep a copy before the next run
+
+Choose **Report → Save session**, enter a name such as **Hairpin practice · Run 1**, then save. Press **Esc** to return to **Sessions** and open **Saved sessions**. Check that your copy shows the same lap times. Use **Back to sessions** to leave the archive. Keep the original recording for playback.
 
 ## Hong Kong race example
 
@@ -69,12 +85,12 @@ Source footage by [M.A.R.A Auto](https://www.youtube.com/@maraauto). Watch the [
 
 1. Use a local copy you have permission to analyze. For the original 1920 × 1080 recording at 60 fps, try **F1571** through **F3183**. If your copy begins elsewhere, locate the start visually. The separate test clip below has 1,614 frames after import and begins at **F0**.
 2. On the starting grid, name the green car **Green** and the red car farther right **Red**. In the test clip their centers were near **(1281, 768)** and **(1813, 563)** in pixels from the upper left. Verify the paint before trusting the coordinates.
-3. To reproduce the timing check, skip the floor scale. Enable **Find cars again after a gap** and **Double-check gaps** in **Settings**. Follow both cars, then open **Track** in Replay and choose **Move the finish line**. On the first frame, draw the line from approximately **(1020, 680)** to **(1275, 935)**. These positions apply only to the uncropped test view.
+3. To reproduce the timing check, skip the floor scale. Enable **Find cars again after a gap** and **Double-check gaps** in **Settings**. Follow both cars, then choose **All tools → Track → Move the finish line**. On the first frame, draw the line from approximately **(1020, 680)** to **(1275, 935)**. These positions apply only to the uncropped test view.
 4. Around **00:34** in the source video, watch the green car alongside another car and the red car near a moving pole. Step through the encounter. A visible box can still be following the wrong car.
 
-### What we measured
+### Earlier timing exercise without a floor scale
 
-Windows 0.4.3 produced the same rounded times on CPU and an RTX 5090 for this local clip. The times are examples. Different cuts, finish lines and selections can change them.
+The original Windows 0.4.3 test produced these rounded times on CPU and an RTX 5090. The [Windows 0.4.7 comparison](Replay.md#why-the-two-examples-give-different-gaps) uses a different finish line and a calibrated map. The times are examples. Different cuts, finish lines and selections can change them.
 
 | Car | Lap 1 | Lap 2 | Best |
 | --- | ---: | ---: | ---: |
