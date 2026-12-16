@@ -136,6 +136,7 @@ class ActivitySession:
         if self.track_revision_id is not None:
             _required(self.track_revision_id, "Track revision ID")
         _unique((run.id for run in self.runs), "Run ID")
+        _unique((s.id for run in self.runs for s in run.sources), "source link ID in this Session")
 
     def add_run(self, run: Run) -> ActivitySession:
         return replace(self, runs=(*self.runs, run))

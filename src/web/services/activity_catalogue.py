@@ -72,6 +72,8 @@ class ActivityCatalogue:
 
     @contextmanager
     def transaction(self, *, write=False):
+        if self.path.is_symlink():
+            raise CatalogueUnavailable('Invalid activity catalogue location.')
         if not write and not self.path.exists():
             yield None
             return
@@ -121,7 +123,10 @@ class ActivityCatalogue:
             rows = db.execute('SELECT body, version FROM activities ORDER BY rowid DESC') if key is None else (
                 db.execute('SELECT body, version FROM activities WHERE id=?', (key,))
             )
-            return [(_activity(row['body']), row['version']) for row in rows]
+            try:
+                return [(_activity(row['body']), row['version']) for row in rows]
+            except (KeyError, ValueError, TypeError) as exc:
+                raise CatalogueUnavailable('Could not read the activity record.') from exc
 
     def get(self, key: str) -> tuple[ActivitySession, int]:
         records = self.activities(key)

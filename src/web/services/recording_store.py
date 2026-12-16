@@ -11,7 +11,7 @@ from ..schemas import (
     Calibration,
     TimingLine,
 )
-from .activity_catalogue import ActivityCatalogue, RecordingView
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, RecordingView
 from .track_publication import recover_publications
 
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
@@ -50,7 +50,11 @@ class RecordingStore:
         return (path, view) if view.available(path) else (None, None)
 
     def find_video(self, username, video_id) -> Path | None:
-        return self._resolve(username, video_id)[0]
+        """Playback is optional when opening a saved analysis."""
+        try:
+            return self._resolve(username, video_id)[0]
+        except CatalogueUnavailable:
+            return None
 
     def recording(self, username: str, video_id: str) -> tuple[Path, RecordingView | None]:
         path, view = self._resolve(username, video_id)

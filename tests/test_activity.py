@@ -111,6 +111,8 @@ class ActivityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run.link_source(source)
         with self.assertRaises(ValueError):
+            self.session.add_run(run).add_run(replace(run, id="another"))
+        with self.assertRaises(ValueError):
             replace(run, participants=(entry, entry))
         with self.assertRaises(ValueError):
             replace(entry, laps=(Lap(1, 9), Lap(1, 10)))

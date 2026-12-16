@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ...domain.activity import ActivitySession, SourceLink
 from . import media
-from .activity_catalogue import ActivityCatalogue, Conflict, NotFound, RecordingView
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Conflict, NotFound, RecordingView
 from .recording_store import RecordingStore
 
 
@@ -30,7 +30,9 @@ class ActivityWorkspace:
             item = dict(asdict(session), version=version)
             for run in item['runs']:
                 for link in run['sources']:
-                    view = views[link['id']]
+                    view = views.get(link['id'])
+                    if view is None or view.asset_id != link['asset_id']:
+                        raise CatalogueUnavailable('Missing recording view. Check the activity library.')
                     link.update(name=view.name, available=view.available(files.get(view.asset_id)),
                                 tracked=(self.home / 'studio' / view.id / 'tracks.json').is_file())
             items.append(item)
@@ -54,6 +56,8 @@ class ActivityWorkspace:
         for existing in run.sources:
             if existing.asset_id == asset_id:
                 bound = self.catalogue.view(existing.id)
+                if bound is None:
+                    raise CatalogueUnavailable('Missing recording view. Check the activity library.')
                 if (bound.first, bound.last) == (first, last) and bound.available(path):
                     return session, current
         if current != version:

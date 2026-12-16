@@ -153,6 +153,22 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(job['status'], 'done', job)
         return self.client.get(url + '/results').json()
 
+    def test_damaged_catalogue_preserves_recording_and_archive_access(self):
+        self.recording()
+        self.setup_runs(1)
+        self.track(self.asset, 0)
+        linked = self.post(self.links[0], version=2, asset_id=self.asset)
+        view = linked['runs'][0]['sources'][0]['id']
+        snapshot = self.post('/api/videos/' + view + '/sessions', name='Before')
+        url = '/api/sessions/' + snapshot['id']
+        stored = self.client.get(url).json()
+        catalogue = self.home / 'activities.sqlite3'
+        catalogue.write_bytes(b'damaged')
+        self.assertEqual(self.client.get('/api/activities').status_code, 503)
+        self.assertEqual(self.client.get('/api/videos/' + self.asset).status_code, 200)
+        self.assertEqual(self.client.get(url).json(), dict(stored, available=False))
+        self.assertEqual(catalogue.read_bytes(), b'damaged')
+
     def test_cancel_linked_run_keeps_original_and_last_publication(self):
         self.recording()
         self.setup_runs(1)
