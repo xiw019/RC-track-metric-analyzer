@@ -35,7 +35,7 @@ type Props = {
 
 const key = (car: number, lap: number) => car + ":" + lap;
 
-const LapSelect = memo(function LapSelect({
+export const LapSelect = memo(function LapSelect({
   cars,
   value,
   label,
@@ -174,57 +174,7 @@ export default function TimingDesk({
           <small>s</small>
         </div>
       )}
-      <div className="td-actions">
-        <Popup
-          name="track-menu"
-          label={
-            <>
-              <Route size={16} />
-              <span>Track</span>
-            </>
-          }
-        >
-          <button type="button" disabled={locked || !onFinish} onClick={onFinish}>
-            <Flag size={17} />
-            <span>
-              Move the finish line
-              <small>Lap times update at once</small>
-            </span>
-          </button>
-          <button type="button" disabled={locked || !onLimits} onClick={onLimits}>
-            <Pentagon size={17} />
-            <span>
-              Track limits
-              <small>Mark where cars can drive</small>
-            </span>
-          </button>
-          <button type="button" disabled={locked || !onGrid} onClick={onGrid}>
-            <Grid3X3 size={17} />
-            <span>
-              Adjust the grid
-              <small>If speeds look wrong</small>
-            </span>
-          </button>
-        </Popup>
-        <Popup
-          name="downloads"
-          label={
-            <>
-              <Download size={16} />
-              <span>Export</span>
-            </>
-          }
-        >
-          <a href={"/api" + base + "/export/csv"} download>
-            <FileSpreadsheet size={17} />
-            Frame data <small>CSV</small>
-          </a>
-          <a href={"/api" + base + "/export/json"} download>
-            <Braces size={17} />
-            Full analysis <small>JSON</small>
-          </a>
-        </Popup>
-      </div>
+      <TimingActions {...{ base, locked, onFinish, onLimits, onGrid }} />
       {result.calibration && !chrono?.distance && allEstimated && (
         <div className="td-warning">
           <span>Every lap includes an estimated crossing. For sector times, place the line where cars stay in view.</span>
@@ -236,5 +186,63 @@ export default function TimingDesk({
         </div>
       )}
     </section>
+  );
+}
+
+export function TimingActions({
+  base, locked, onFinish, onLimits, onGrid,
+}: Pick<Props, "base" | "locked" | "onFinish" | "onLimits" | "onGrid">) {
+  return (
+    <div className="td-actions">
+      <Popup
+        name="track-menu"
+        label={
+          <>
+            <Route size={16} />
+            <span>Track</span>
+          </>
+        }
+      >
+        <button type="button" disabled={locked || !onFinish} onClick={onFinish}>
+          <Flag size={17} />
+          <span>
+            Move the finish line
+            <small>Lap times update at once</small>
+          </span>
+        </button>
+        <button type="button" disabled={locked || !onLimits} onClick={onLimits}>
+          <Pentagon size={17} />
+          <span>
+            Track limits
+            <small>Mark where cars can drive</small>
+          </span>
+        </button>
+        <button type="button" disabled={locked || !onGrid} onClick={onGrid}>
+          <Grid3X3 size={17} />
+          <span>
+            Adjust the grid
+            <small>If speeds look wrong</small>
+          </span>
+        </button>
+      </Popup>
+      <Popup
+        name="downloads"
+        label={
+          <>
+            <Download size={16} />
+            <span>Export</span>
+          </>
+        }
+      >
+        <a href={"/api" + base + "/export/csv"} download>
+          <FileSpreadsheet size={17} />
+          Frame data <small>CSV</small>
+        </a>
+        <a href={"/api" + base + "/export/json"} download>
+          <Braces size={17} />
+          Full analysis <small>JSON</small>
+        </a>
+      </Popup>
+    </div>
   );
 }

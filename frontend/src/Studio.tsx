@@ -1,7 +1,7 @@
 import TrackMetric from "./replay/TrackMetric";
 import { FloorGrid, useVerifiedGrid } from "./calibration/VerifiedGrid";
 import CalibrationStatus from "./calibration/CalibrationStatus";
-import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useRef, type ReactNode } from "react";
 import {
   Upload,
   Ruler,
@@ -65,10 +65,28 @@ import { QuickGuide, SessionGuide, useGuide } from "./guide/QuickGuide";
 import Settings, { type TrackSettings } from "./flow/Settings";
 import { usePreferences } from "./flow/preferences";
 import { CarPicker, FinishWhileTracking, FlowHead, TrackFromAbove } from "./flow/Flow";
-import TimingDesk from "./replay/TimingDesk";
-import RaceTabs from "./replay/RaceTabs";
+import TimingDesk, { TimingActions } from "./replay/TimingDesk";
+import { comparisonPair } from "./replay/lapComparison";
 import { bestLap, defaultComparison, floorToOverhead, gainColors, trace, traceFrame, type LapRef } from "./replay/chrono";
 import type { Marks } from "./replay/BirdView";
+
+const LapAnalysis = lazy(() => import("./replay/LapAnalysis"));
+const RaceTabs = lazy(() => import("./replay/RaceTabs"));
+
+function SessionDetails({ collapsed, children }: { collapsed: boolean; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  const content = <Suspense fallback={<p>Loading session…</p>}>{children}</Suspense>;
+  if (!collapsed) return content;
+  return (
+    <details className="more-data" open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)}>
+      <summary>
+        <ChevronRight size={16} /> Session details{" "}
+        <small>Full session, standings, braking and consistency</small>
+      </summary>
+      {expanded && content}
+    </details>
+  );
+}
 
 const welcomeArt = new URL("./guide/images/camera.webp", import.meta.url).href;
 
@@ -525,6 +543,8 @@ function Workspace({
     draft?.frame ?? (result ? reviewFrame(result, v.fps) : 0),
   );
   const [playing, setPlaying] = useState(false);
+  const [rate, setRate] = useState(0.5);
+  const [media, setMedia] = useState<HTMLVideoElement | HTMLImageElement | null>(null);
   const [cars, setCars] = useState<Car[]>(() =>
     draft?.cars ?? (result ? savedBoxes(result) : []),
   );
@@ -1161,8 +1181,14 @@ function Workspace({
   const scanFailed = trackGrid.state.kind === "manual" && trackGrid.state.message;
   const firstEnd = Math.min(v.frames - 1, start + Math.round(30 * v.fps));
   const rangeKind = end === v.frames - 1 ? "whole" : end === firstEnd ? "first" : "part";
+  const pair = useMemo(() => !job && mode === "review" && result
+    ? comparisonPair(result.chrono, result.cars, focus, shownLap, compare)
+    : undefined, [job, mode, result, focus, shownLap, compare]);
   const player = (
     <RacePlayer
+      onMedia={setMedia}
+      playbackRate={rate}
+      onRate={setRate}
       metric={!job && mode === "review" && !!result?.bird}
       gridPreview={!locked && !playing && gridEdits?.data.reference === frame ? gridEdits : undefined}
       finding={finding}
@@ -1930,7 +1956,16 @@ function Workspace({
         )}
         </div>
       )}
-      {!job && mode === "review" && focus && result && (
+      {pair && result ? (
+        <Suspense fallback={<p>Loading lap analysis…</p>}>
+          <LapAnalysis pair={pair} cars={result.cars} video={v} media={media} frame={frame}
+            playing={playing} onPlaying={setPlaying} rate={rate} setRate={setRate}
+            onInspect={inspectLap} onLap={showLap} onCompare={setCompare}>
+            <TimingActions base={base} locked={locked} onGrid={adjustGrid}
+              onFinish={openFinish} onLimits={calibrated && !updated ? openLimits : undefined} />
+          </LapAnalysis>
+        </Suspense>
+      ) : !job && mode === "review" && focus && result && (
         <TimingDesk
           result={result}
           base={base}
@@ -1949,30 +1984,32 @@ function Workspace({
         />
       )}
       {!job && mode === "review" && focus && result && !result.bird && result.calibration && records}
-      {mode === "review" && focus && (
-        <RaceCharts
-          lap={selectedLap}
-          onLap={selectLap}
-          car={focus}
-          fps={v.fps}
-          frame={frame}
-          seek={seek}
-          onCalibrate={locked ? undefined : () => switchMode("scale")}
-        />
-      )}
-      {!job && mode === "review" && focus && result && (
-        <RaceTabs
-          frame={frame}
-          onInspect={inspectLap}
-          onShowFrame={showFrame}
-          result={result}
-          focus={focus}
-          shown={shownLap}
-          compare={compare}
-          onCar={focusCar}
-          onLap={showLap}
-        />
-      )}
+      <SessionDetails collapsed={!!pair}>
+        {mode === "review" && focus && (
+          <RaceCharts
+            lap={selectedLap}
+            onLap={selectLap}
+            car={focus}
+            fps={v.fps}
+            frame={frame}
+            seek={seek}
+            onCalibrate={locked ? undefined : () => switchMode("scale")}
+          />
+        )}
+        {!job && mode === "review" && focus && result && (
+          <RaceTabs
+            frame={frame}
+            onInspect={inspectLap}
+            onShowFrame={showFrame}
+            result={result}
+            focus={focus}
+            shown={shownLap}
+            compare={compare}
+            onCar={focusCar}
+            onLap={showLap}
+          />
+        )}
+      </SessionDetails>
       {!job && mode === "review" && focus && result?.bird && (
         <details className="more-data">
           <summary>

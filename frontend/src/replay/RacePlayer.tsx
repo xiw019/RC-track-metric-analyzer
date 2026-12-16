@@ -44,6 +44,9 @@ import {
 
 export type Mode = "review" | "select" | "scale" | "finish";
 type Props = {
+  onMedia?: (media: HTMLVideoElement | HTMLImageElement | null) => void;
+  playbackRate?: number;
+  onRate?: (rate: number) => void;
   metric?: boolean;
   previewUrl?: string;
   video: Video;
@@ -187,6 +190,9 @@ type Selection = {
 };
 type Stroke = ReactPointer<SVGSVGElement>;
 export default function RacePlayer({
+  onMedia,
+  playbackRate,
+  onRate,
   metric = false,
   previewUrl,
   video: v,
@@ -224,9 +230,11 @@ export default function RacePlayer({
     [failed, setFailed] = useState(-1);
   const [layers, changeLayers] = useCameraOverlays(metric);
   const { unit: speedUnit } = useReplayDisplay();
-  const [rate, setRate] = useState(0.5),
+  const [localRate, setLocalRate] = useState(0.5),
     [zoom, setZoom] = useState(false),
     [loop, setLoop] = useState(false);
+  const rate = playbackRate ?? localRate;
+  const setRate = onRate ?? setLocalRate;
   const [full, setFull] = useState(false),
     [theater, setTheater] = useState(false);
   const [lens, setLens] = useState(false),
@@ -307,6 +315,11 @@ export default function RacePlayer({
     : undefined;
   const preview = ready && !fallback,
     canPlay = preview || (fallback && !previewUrl && failed !== frame);
+  useEffect(() => {
+    if (!onMedia) return;
+    onMedia(preview ? el.current : fallback ? still.current : null);
+    return () => onMedia(null);
+  }, [onMedia, preview, fallback]);
   const draft =
     drag &&
     drag.frame === frame &&

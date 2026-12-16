@@ -263,7 +263,7 @@ const Summary = memo(function Summary({
           <ChartNoAxesCombined size={15} />
           Consistency
           <span>
-            {score == null ? "Needs 3 clean laps" : score + "% score"}
+            {score == null ? "Needs 3 clean laps" : score.toFixed(1) + "% score"}
           </span>
         </h3>
         <div className="tm-analysis">
