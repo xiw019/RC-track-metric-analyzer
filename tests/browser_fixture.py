@@ -45,9 +45,10 @@ def seed(root: Path):
     car = dict(id=7, name='Amber', bbox=samples[0]['bbox'], samples=samples)
     store.atomic_json(store.artifact('local', video_id, 'tracks.json'),
                       dict(video=video, start_frame=0, end_frame=frames - 1, cars=[car]))
+    # This fixture represents completed setup. Legacy calibration triggers a write on open.
     store.atomic_json(store.artifact('local', video_id, 'calibration.json'),
                       dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
-                           height=3.2, finish=[[160, 10], [160, 60]], use_grid=False))
+                           height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
 
 
 def main():
