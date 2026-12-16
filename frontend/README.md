@@ -6,18 +6,18 @@ Run `python dev.py browser` from the repository root to exercise the built workb
 
 The desktop application and local server load `src/main.tsx`, which mounts `src/Studio.tsx`. The standalone review uses `src/Offline.tsx`. Both entries share the data types and theme at the root of `src`.
 
-* Studio.tsx owns recording requests, app settings and the library. Keep the current session mounted until the next recording loads successfully.
-* [ActivityWorkspace](src/activity/ActivityWorkspace.tsx) loads activities, Events and the track library. The [forms](src/activity/ActivityForms.tsx) submit edits. The server assigns blank Run names. Pass the source link ID into the editor so multiple Runs can share media with independent results. See [identity and ownership](../docs/Architecture.md#identity-and-ownership) and [the Chrome exercise](tests/runActivities.mjs).
+* Studio.tsx opens the Session catalogue unless a tracking job needs to resume. It owns the selected Session ID, editor requests and app settings. Keep the current editor mounted until the next source loads successfully.
+* [ActivityWorkspace](src/activity/ActivityWorkspace.tsx) loads activities, Events and the track library. The [Run list](src/activity/RunList.tsx) groups source actions by outing. The [forms](src/activity/ActivityForms.tsx) submit edits. A drop on Sessions creates a dated Session with Run 1. A drop in Link video selects an asset for the current Run. The server assigns names to unnamed Runs. Pass the source link ID into the editor so multiple Runs can share media with independent results. See [identity and ownership](../docs/Architecture.md#identity-and-ownership) and [the Chrome exercise](tests/runActivities.mjs).
 * Workspace.tsx coordinates the editor. The navigation reducer in `flow` separates the visible surface from the current editing step. Only the editor may start automatic calibration or car searches.
 * The hooks in `analysis` own range selection, vehicle selection, naming and detection. The outcome helpers choose the initial review frame and format completion diagnostics.
-* analysis/workbench/session.ts converts live and saved recordings into one timeline. Distance comparison requires complete traces. Missing data never changes the destination.
+* analysis/workbench/session.ts converts a Run source and its results into one timeline. Distance comparison requires complete traces. Missing data never changes the destination.
 * analysis/workbench contains the analysis pages, drawing helpers and playback controls. An iframe isolates the document. Its inline controls call `window.desk`. The alignment helpers convert between time and distance, while channels.js caches one chart layer per canvas. Test the scripts together in tests/lapComparison.test.mjs.
 * The imports in pit.css preserve the cascade across the files in `styles`.
 * `calibration` handles the lens, driving mask, grid and tile fit. The tile geometry helpers run without React. The finish line and calibration hooks manage separate editing steps.
-* `library` groups local recordings and lets users find them by folder or file name.
+* `library` contains transient editor state and setup drafts keyed by source link. The editor and workbench both return to Sessions.
 * `replay` draws the video overlays, camera views and charts. Its playback clock synchronizes media frames and the still image fallback with the chosen lap or range.
 
-When changing navigation, try a raw recording, a single lap, a complete session and a failed load. Verify the editor is absent during analysis. Check the return path from track setup, car selection and export tools in both languages.
+When changing navigation, try a video drop on Sessions and another in Link video, a single lap, a complete session and a failed load. Verify the editor is absent during analysis. Check the return path from track setup, car selection and export tools in both languages.
 
 Run `npm ci` in this directory to install dependencies. Use `npm run build` to check the types and create the desktop assets in `dist`. Run `node --experimental-strip-types --test tests/*.test.mjs` to check replay logic.
 

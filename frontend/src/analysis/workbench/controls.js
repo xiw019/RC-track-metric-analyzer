@@ -1,4 +1,4 @@
-let d, libraryRows, choose, exit, settings, unit, archived;
+let d, runSources, choose, exit, settings, unit, home;
 function setUnits(index) {
   unit = index ? "mph" : "km/h";
   settings.setUnit(unit);
@@ -23,14 +23,14 @@ function esc(value) {
   return span.innerHTML;
 }
 function openRow(i) {
-  const item = libraryRows[i];
+  const item = runSources[i];
   if (item.id === d.key) go(1);
   else {
     halt();
     // Keep the displayed selection consistent if loading fails or is cancelled.
     const select = document.querySelector("#ctx > select");
     if (select)
-      select.value = String(libraryRows.findIndex((r) => r.id === d.key));
+      select.value = String(runSources.findIndex((r) => r.id === d.key));
     choose(item.id);
   }
 }
@@ -101,8 +101,9 @@ function unavailable(p) {
 }
 function go(p) {
   if (unavailable(p)) return;
-  if (archived && p === 0) {
-    leave("review");
+  if (p === 0) {
+    halt();
+    home();
     return;
   }
   if (p === 5 || p === 6) {
@@ -235,23 +236,12 @@ window.mountDesk = ({
   choose: open,
   exit: close,
   display,
-  onSessions: show,
-  onActivities: showActivities,
-  archived: saved = false,
-  showLibrary = false,
+  onActivities,
 }) => {
   // Inline controls call a single public interface. Keep playback state private.
   window.desk = {
     go,
-    openRow(index) {
-      if (index === -1) {
-        halt();
-        $("ctx").querySelector("select").value = String(
-          libraryRows.findIndex((v) => v.id === d.key),
-        );
-        showActivities();
-      } else openRow(index);
-    },
+    openRow,
     leave,
     selectCar,
     chooseLap,
@@ -263,11 +253,6 @@ window.mountDesk = ({
     setUnits,
     play,
     seek,
-    choose: open,
-    sessions() {
-      halt();
-      show();
-    },
     changeRate(next) {
       halt();
       rate = next;
@@ -277,7 +262,6 @@ window.mountDesk = ({
       paint();
     },
   };
-  archived = saved;
   settings = display;
   unit = display.unit;
   d = {
@@ -285,10 +269,11 @@ window.mountDesk = ({
     title: esc(data.title),
     cars: data.cars.map((c) => ({ ...c, name: esc(c.name), rawName: c.name })),
   };
-  libraryRows = library;
+  runSources = library;
   choose = open;
   exit = close;
-  page = showLibrary || (!archived && !d.cars.length) ? 0 : 1;
+  home = onActivities;
+  page = 1;
   if (d.basic) {
     frame = d.first;
     finish = d.finish;
@@ -350,31 +335,27 @@ function chooseLap(i, j, where = page) {
   go(where);
 }
 function context(s, tools = "") {
-  const selector = archived
-    ? '<strong translate="no" style="max-width:22vw;text-overflow:ellipsis;overflow:hidden">' +
-      d.title +
-      "</strong>" +
-      small("Read only")
-    : '<select aria-label="Session" style="max-width:24vw" onchange="desk.openRow(+this.value)">' +
-      libraryRows
-        .map(
-          (v, i) =>
-            '<option value="' +
-            i +
-            '" ' +
-            (v.id === d.key ? "selected" : "") +
-            ">" +
-            esc(v.name.replace(/^[a-f0-9]{8}_/i, "")) +
-            "</option>",
-        )
-        .join("") +
-      '<option value="-1">Sessions and runs</option></select>';
+  const selector =
+    '<select aria-label="Run" style="max-width:24vw" onchange="desk.openRow(+this.value)">' +
+    runSources
+      .map(
+        (v, i) =>
+          '<option translate="no" value="' +
+          i +
+          '" ' +
+          (v.id === d.key ? "selected" : "") +
+          ">" +
+          esc(v.name) +
+          "</option>",
+      )
+      .join("") +
+    "</select>";
   $("ctx").innerHTML =
-    (page ? selector : "<strong>Session library</strong>") +
+    selector +
     '<div class="vline"></div>' +
     small(s) +
     '<div class="tools">' +
-    (page ? switcher(["km/h", "mph"], "setUnits", +(unit === "mph")) : "") +
+    switcher(["km/h", "mph"], "setUnits", +(unit === "mph")) +
     tools +
     "</div>";
 }

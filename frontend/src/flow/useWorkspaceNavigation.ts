@@ -1,9 +1,9 @@
 import { useReducer, useRef } from "react";
 import { initialNavigation, navigate } from "./navigation";
-import type { Session } from "../library/recording";
+import type { EditorState } from "../library/recording";
 import type { Mode } from "../replay/RacePlayer";
 
-export function useWorkspaceNavigation(initial: Session) {
+export function useWorkspaceNavigation(initial: EditorState) {
   const [{ surface, mode }, dispatch] = useReducer(
     navigate,
     initial,

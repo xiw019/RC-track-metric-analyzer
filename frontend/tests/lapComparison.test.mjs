@@ -22,7 +22,7 @@ const source = [
     ),
   )
   .join("\n");
-function desk(input, archived = false) {
+function desk(input) {
   const canvas = () => {
     const ctx = new Proxy({}, { get: (obj, k) => obj[k] ?? (() => {}) });
     return { clientWidth: 500, clientHeight: 360, getContext: () => ctx };
@@ -71,8 +71,8 @@ function desk(input, archived = false) {
       { id: "next", name: "Other" },
     ],
     choose: (id) => calls.push(id),
+    onActivities: () => events.push("home"),
     exit: (mode) => events.push(mode),
-    archived,
     display: {
       alignment,
       tr: (x) => x,
@@ -164,17 +164,16 @@ test("A reversed time axis leaves all cars in the workspace", () => {
 test("Opening another recording never exits into the editor", () => {
   for (const data of [null, fixture(), { ...fixture(), chrono: null }]) {
     const { ui, events, calls } = desk(recordingSession(video, data));
-    ui.go(0);
     ui.openRow(1);
     assert.deepEqual(calls, ["next"]);
     assert.deepEqual(events, []);
     ui.openRow(0);
     assert.equal(ui.page(), 1);
     ui.go(0);
-    assert.equal(ui.page(), 0);
+    assert.deepEqual(events, ["home"]);
     ui.go(5);
     ui.go(6);
-    assert.deepEqual(events, ["scale", "select"]);
+    assert.deepEqual(events, ["home", "scale", "select"]);
   }
 });
 test("Untracked clips allow replay while comparison and telemetry remain disabled", () => {
@@ -186,15 +185,14 @@ test("Untracked clips allow replay while comparison and telemetry remain disable
   assert.match(nodes.get("main").innerHTML, /id="cam"/);
   assert.doesNotMatch(nodes.get("main").innerHTML, /id="bird"/);
 });
-test("Read only sessions return to saved sessions without exposing editing actions", () => {
-  const { ui, nodes, events } = desk(
-    recordingSession(video, { ...fixture(), chrono: null }),
-    true,
-  );
-  assert.doesNotMatch(nodes.get("tools").innerHTML, /All tools|Track setup/);
-  assert.doesNotMatch(nodes.get("ctx").innerHTML, /Save session/);
-  ui.go(0);
-  assert.deepEqual(events, ["review"]);
+test("full and partial reports return to Runs without archive controls", () => {
+  for (const result of [fixture(), { ...fixture(), chrono: null }]) {
+    const {ui, nodes, events} = desk(recordingSession(video, result));
+    assert.match(nodes.get("ctx").innerHTML, /aria-label="Run"/);
+    assert.doesNotMatch(nodes.get("ctx").innerHTML, /Save report|Save session/);
+    ui.go(0);
+    assert.deepEqual(events, ["home"]);
+  }
 });
 
 test("A partial session uses only the laps shown for the selected car", () => {

@@ -26,7 +26,7 @@ class StudioTests(unittest.TestCase):
         manager = UserManager(str(self.root/'users.json'))
         manager.register('alice', 'test-password-123')
         manager.register('bobby', 'test-password-123')
-        self.client = TestClient(create_api(self.root, serve_frontend=False))
+        self.client = TestClient(create_api(self.root, serve_frontend=False, legacy_api=True))
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
         self.login('alice')
@@ -630,7 +630,7 @@ class StudioTests(unittest.TestCase):
         self.wait_for_result(self.client.post(url+'/track',json=selection | dict(end_frame=7)))
         for jpg in (self.root/'users'/'alice'/'studio'/self.id).glob('bird-*.jpg'):
             jpg.unlink()
-        with TestClient(create_api(self.root, serve_frontend=False)) as client:
+        with TestClient(create_api(self.root, serve_frontend=False, legacy_api=True)) as client:
             client.post('/api/login',json=dict(username='alice',password='test-password-123'))
             with patch('src.web.services.result_service.analyse',side_effect=AssertionError('Recomputed saved data')):
                 data = client.get(key).json()

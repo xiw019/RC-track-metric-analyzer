@@ -42,7 +42,6 @@ const patterns: [RegExp, string][] = [
   [/^Best lap (\d+)$/, "最快圈 L$1"],
   [/^Follow (\d+) cars?$/, "追踪 $1 台车"],
   [/^(\d+) of (\d+) selected$/, "已选 $1 / $2 台车"],
-  [/^(\d+) recordings$/, "$1 段录像"],
   [
     /^(\d+) corners matched\. Check the grid near the camera and at the far end\.$/,
     "匹配了 $1 个角点，请检查近端和远端网格。",

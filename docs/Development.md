@@ -36,7 +36,7 @@ Open [the development preview](http://127.0.0.1:5173/) to work on a feature. Rea
 
 Use focused checks while editing. GitHub Actions runs the relevant checks on pushes and pull requests. Interface changes run on Linux. Engine, desktop and test changes run on Windows. Each workflow also has a manual trigger. New work cancels older runs for the same branch or pull request. The workflows have read access only. They never publish a release or upload footage, weights or installers.
 
-Run `python dev.py browser` separately from `check`. Install Google Chrome on the test machine. The runner builds the interface before opening temporary libraries on private loopback ports. A generated oval recording provides two laps with different speeds. The first exercise checks playback, language persistence, units, telemetry, saving a snapshot and opening it again. The second covers the [activity workspace](ActivityWorkspace.md), including shared video links and a pinned layout revision. Neither needs a model or a personal recording. The frontend workflow also runs this command on Linux.
+Run `python dev.py browser` separately from `check`. Install Google Chrome on the test machine. The runner builds the interface before opening temporary libraries on private loopback ports. A generated oval recording provides two laps with different speeds. The first exercise checks playback, language persistence, units, telemetry and reopening a measured Run. The second covers the [activity workspace](ActivityWorkspace.md), including both drop targets, tracking, shared video links and a pinned layout revision. Neither needs a model or a personal recording. The frontend workflow also runs this command on Linux.
 
 Only use `pack` on a configured [Windows build machine](#building-the-windows-app). The command runs the frontend build, runtime preparation and GPU archive checksum in parallel. It reuses compressed runtime files only after checking every name and file digest. It always rebuilds the app and verifies the finished archive. The local build does not install anything or update an existing release.
 
@@ -62,7 +62,7 @@ Both servers listen on localhost. Account mode uses `data/users.json` and each a
 
 Git excludes recordings, model checkpoints, installed runtimes and binaries. To enable CPU detection from source, install `onnxruntime` and supply `models/rf-detr-small/mini-z.onnx`. The build steps below cover exporting this model. CUDA requires compatible PyTorch, Torchvision, Transformers and Safetensors packages and the RF-DETR Small checkpoint. OpenCV tracking works without the model.
 
-With local Studio running, use `python export_session.py` or `python export_session.py recording.mov`. Each export creates a new folder under `local_data/exports/` containing the private recording, an offline replay and telemetry files.
+With local Studio running, use `python export_session.py` for the first available tracked Run source or `python export_session.py recording.mov` for a specific recording. If multiple Runs share the file, supply one of the source IDs shown by the command. Each export creates a new folder under `local_data/exports/` containing the private recording, an offline replay and telemetry files.
 
 ### Frontend development
 

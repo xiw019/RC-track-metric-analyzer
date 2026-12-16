@@ -59,7 +59,11 @@ try {
       writes.push([request.method(), path]);
   });
   const results = page.waitForResponse((r) => r.url().endsWith("/results"));
+  async function openRun() {
+    await page.locator(".actRun .actOpen").first().click();
+  }
   await page.goto(origin);
+  await openRun();
   const result = await (await results).json();
   const stats = await checkDesk(page);
   checkTelemetry(stats, result);
@@ -80,25 +84,22 @@ try {
   );
   await frame.locator("#play").click();
   await frame.locator("#primary button").nth(1).click();
-  await frame
-    .getByRole("button", { name: "Save session", exact: true })
-    .click();
-  await page.locator("#sessionName").fill("Oval review");
-  await page.locator(".shelf form button").click();
-  await page.locator(".shelfItem").filter({ hasText: "Oval review" }).click();
-  const archive = page.frameLocator("dialog iframe");
-  await archive.locator("#lap00").waitFor();
-  await archive.getByRole("button", { name: "Back to sessions" }).click();
-  await page.locator(".shelfHead button").first().click();
+  assert.equal(
+    await frame.getByRole("button", { name: "Save report" }).count(),
+    0,
+  );
+  assert.equal(
+    await frame.locator("#ctx > select option:checked").innerText(),
+    "Oval practice / Run 1",
+  );
   await frame.locator("[data-language]").click();
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   await page.reload();
+  await openRun();
   await frame.locator("#lap00").waitFor();
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   assert.equal(await page.locator("iframe").count(), 1);
-  assert.deepEqual(writes, [
-    ["POST", `/api/videos/${result.video.id}/sessions`],
-  ]);
+  assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
   console.log(
     "Browser checks passed for two laps, four viewports and 2412 telemetry values.",

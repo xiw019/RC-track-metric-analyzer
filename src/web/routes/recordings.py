@@ -32,10 +32,12 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
 
     @app.get('/api/videos')
     def list_videos(username=current_user):
-        with store.lock:
-            folders = recording_folders(store.videos_dir(username).parent / 'folders.json') or {}
         rows = [(key, path.name, path.stat()) for key, path in store.listing(username).items()]
         rows.sort(key=lambda row: row[2].st_mtime, reverse=True)
+        if store.require_run:
+            return [{'id': key, 'name': name} for key, name, _ in rows]
+        with store.lock:
+            folders = recording_folders(store.videos_dir(username).parent / 'folders.json') or {}
         studio = store.data_root / 'users' / username / 'studio'
         return [
             {

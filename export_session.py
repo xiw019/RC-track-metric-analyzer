@@ -23,17 +23,24 @@ def get(path):
 
 
 def select_clip(clip):
-    entries = json.loads(get("/api/videos"))
+    sessions = json.loads(get("/api/activities"))
+    entries = [
+        source
+        for session in sessions
+        for run in session["runs"]
+        for source in run["sources"]
+        if source["available"] and source["tracked"]
+    ]
     if clip is not None:
         key = clip.casefold()
-        matches = [v for v in entries if key in (v["id"], v["name"].casefold())]
+        matches = [v for v in entries if key in (v["id"], v["asset_id"], v["name"].casefold())]
         entries = matches or [
             v for v in entries if re.sub(r"^[0-9a-f]{8}_", "", v["name"]).casefold() == key
         ]
         if not entries:
-            raise SystemExit("No recording matches that name or ID.")
+            raise SystemExit("No available tracked Run matches that name or ID.")
         if len(entries) > 1:
-            raise SystemExit("Several recordings match. Specify an ID from " +
+            raise SystemExit("Several Run sources match. Specify a source ID from " +
                              ", ".join(v["id"] for v in entries))
     for entry in entries:
         try:
@@ -89,7 +96,7 @@ def export(clip=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("clip", nargs="?", help="Recording name or ID. Defaults to the newest tracked recording.")
+    parser.add_argument("clip", nargs="?", help="Recording name or Run source ID. Defaults to the first available tracked Run source.")
     try:
         export(parser.parse_args().clip)
     except urllib.error.HTTPError as exc:

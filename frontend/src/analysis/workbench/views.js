@@ -13,15 +13,9 @@ const allLaps = () => d.cars.flatMap((r) => r.laps),
 const add = (s, cl = "note") => '<div class="' + cl + '">' + s + "</div>",
   space = '<span class="sp"></span>',
   next = () => btn("Compare laps", "go(3)", "action");
-function standings(compact = false) {
+function standings() {
   return tab(
-    [
-      "Car",
-      "Laps",
-      "Best lap",
-      "Gap",
-      ...(compact ? [] : ["Ideal", "Max " + unit]),
-    ],
+    ["Car", "Laps", "Best lap", "Gap", "Ideal", "Max " + unit],
     order().map((i, n) => {
       let t = c(i).stats;
       return row(
@@ -30,7 +24,8 @@ function standings(compact = false) {
           laps(i).length,
           tint(num(t.best_lap_time), n ? W : G),
           n ? sg(t.best_lap_time - best()) : "—",
-          ...(compact ? [] : [num(ideal(i)), num(speed(t.top_speed), 1)]),
+          num(ideal(i)),
+          num(speed(t.top_speed), 1),
         ],
         "selectCar(" + i + ")",
         page === 1 && a === i,
@@ -67,61 +62,8 @@ function timing() {
     "tight",
   );
 }
-function library() {
-  context(
-    libraryRows.length + " recordings",
-    btn("Saved sessions", "sessions()") +
-      btn("Import video", "choose(&quot;&quot;)", "action"),
-  );
-  const names = recordingRows();
-  const left = block(
-    head("Recordings", "Select to open") +
-      '<div class="block">' +
-      names +
-      "</div>" +
-      head("Classification", "By best lap") +
-      standings(true),
-  );
-  const right = block(
-    add(
-      '<div style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><strong>' +
-        d.title +
-        "</strong><br>" +
-        small(num(d.duration, 1) + " s　 /　 " + num(d.fps, 1) + " fps") +
-        "</div>" +
-        btn("Open report　 →", "go(1)", "action"),
-      "quick",
-    ) +
-      canvas("cam") +
-      band([
-        ["Best lap", num(best()), "s", G],
-        ["Cars", d.cars.length],
-        ["Timed laps", allLaps().length],
-        ["Reference line", num(d.length, 1), "m"],
-      ]) +
-      add(
-        btn("Watch replay", "go(2)") +
-          space +
-          btn("Telemetry", "go(4)") +
-          next(),
-        "detail",
-      ),
-  );
-  main("39% 1fr", "1fr", left + right);
-  foot(
-    "Local library" +
-      space +
-      "Open a recording to review the session or complete setup.",
-  );
-}
 function report() {
-  context(
-    "Session report",
-    (archived ? "" : btn("Save session", "sessions()")) +
-      carSelect() +
-      btn("Watch replay", "go(2)") +
-      next(),
-  );
+  context("Run report", carSelect() + btn("Watch replay", "go(2)") + next());
   let left = split("1fr", "minmax(0,1fr) auto", [
     block(
       head("Classification", "Ranked by best lap") +
@@ -457,24 +399,6 @@ function inspect(j, k) {
   part(j);
 }
 const raceBest = (i) => laps(i)[fst(i)];
-
-function recordingRows() {
-  return libraryRows
-    .map((r, i) =>
-      btn(
-        '<span style="min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis">' +
-          esc(r.name.replace(/^[a-f0-9]{8}_/i, "")) +
-          "<br>" +
-          small(esc(r.folder || "Local recordings")) +
-          "</span>" +
-          space +
-          small(r.tracked ? "Tracked" : "Video"),
-        "openRow(" + i + ")",
-        "rowpick recording " + (r.id === d.key ? "sel" : ""),
-      ),
-    )
-    .join("");
-}
 
 function cameraPanels() {
   return split("1fr " + (d.cars.length > 3 ? "31%" : "23%"), "1fr", [

@@ -3,7 +3,6 @@ import {
   ArrowRight,
   BookOpen,
   ChevronRight,
-  Upload,
   X,
 } from "lucide-react";
 import { nextHint, steps, type Progress, type Step } from "./flow";
@@ -20,9 +19,8 @@ const lessons = {
           every turn, the tile seams and a clear stretch of straight track.
         </p>
         <p>
-          Keep the camera still. Film one car passing that straight three times
-          so you have two laps to compare. Drop the clip into Studio or select
-          <b> Choose a race video</b>.
+          Film three passes with a fixed camera. Create a session, add a run
+          and choose Link video. Open the run to begin setup.
         </p>
       </>
     ),
@@ -236,8 +234,8 @@ export function QuickGuide({
           >
             {choose ? (
               <>
-                <Upload size={16} />
-                Import and follow along
+                <ArrowRight size={16} />
+                Start with a session
               </>
             ) : (
               <>

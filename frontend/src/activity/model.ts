@@ -43,6 +43,13 @@ export function localDate(now = new Date()) {
   return local.toISOString().slice(0, 10);
 }
 
+export function nextSessionName(items: Pick<Activity, "name">[]) {
+  const used = new Set(items.map((item) => item.name.trim().toLowerCase()));
+  let number = items.length + 1;
+  while (used.has("session " + number)) number++;
+  return "Session " + number;
+}
+
 export function initialActivity(items: Activity[], recording?: string) {
   return (
     items.find((item) =>
@@ -82,6 +89,23 @@ export function viewName(session: Activity, run: Run, source: Source) {
   return [session.name, run.name, recordingName(source.name)].join(" / ");
 }
 
+export function runChoices(session: Activity) {
+  return session.runs.flatMap((run) =>
+    run.sources
+      .filter((source) => source.available)
+      .map((source, i) => ({
+        id: source.id,
+        name: [
+          session.name,
+          run.name,
+          ...(run.sources.length > 1
+            ? [String(i + 1) + " · " + recordingName(source.name)]
+            : []),
+        ].join(" / "),
+      })),
+  );
+}
+
 export function mapSources(items: Activity[]) {
   return items.flatMap((session) =>
     session.runs.flatMap((run) =>
@@ -101,6 +125,7 @@ export function revisions(tracks: Track[]) {
       layout.revisions.map((revision) => ({
         id: revision.id,
         track: track.name,
+        revision,
         label: [track.name, layout.name, "v" + revision.number].join(" / "),
       })),
     ),

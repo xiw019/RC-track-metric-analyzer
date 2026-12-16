@@ -1,8 +1,8 @@
 # RC Track Studio
 
-Turn a fixed camera recording into lap times, racing lines and telemetry for up to six RC cars. Compare two laps at the same place on the track and replay the corner where the gap changed. Studio runs locally without a transponder or cloud account.
+Organize practice and race days by Session. Add a Run for each outing and use a fixed camera recording to measure lap times, racing lines and telemetry for up to six RC cars. Compare two laps at the same place on the track and replay the corner where the gap changed. Studio runs locally without a transponder or cloud account.
 
-[Windows x64 installer · 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8/RC-Track-Studio-0.4.8-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8-macos/RC-Track-Studio-0.4.8-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
+[Windows x64 installer · 0.4.9](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.9/RC-Track-Studio-0.4.9-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8-macos/RC-Track-Studio-0.4.8-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
 [Time your first lap](#time-your-first-lap) · [Compare two laps](docs/Replay.md) · [Save and export](#keep-your-results) · [Troubleshooting](#troubleshooting) · [Build from source](docs/Development.md)
 
@@ -16,20 +16,17 @@ Turn a fixed camera recording into lap times, racing lines and telemetry for up 
 
 ## Start here
 
-| What you have | Where to start |
-| --- | --- |
-| No recording yet | Try **See how to time your first lap** on the welcome screen, or [practice with illustrations](docs/Practice.md). |
-| A new recording | Select **Choose a race video** or drop a clip into Studio. [Check the track and select your cars](#time-your-first-lap). |
-| An analyzed recording | Open **Sessions**, select the recording and choose **Open report**. [Read the results](#review-a-session). |
-| A result to keep | Choose **Save session** in **Report** before changing the finish line or tracking again. [See what gets saved](#keep-your-results). |
+**Windows 0.4.9** · Drop one video on **Sessions** or choose **New session from video**. Studio creates a dated Session, adds **Run 1** and opens setup. Rename the Session and add your track when ready.
 
-The screenshots show Studio 0.4.7. The recording workflow remains available in Studio 0.4.8 for [Windows](#install-on-windows) and [Mac](#install-on-macos). Use the language button to switch between English and Simplified Chinese.
+Planning a day at the track? Choose **New session**, then **New run** for each outing. Use **Link video** inside a Run to add a recording or a frame range. Choose **Open report** on the same Run to revisit its results. [Try a practice day](docs/ActivityWorkspace.md#a-thursday-at-a-track).
 
-**New in 0.4.8** · [Windows release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8) · [Mac release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8-macos) · [System architecture](docs/Architecture.md)
+Use **Track library** to publish a layout from calibrated Track Limits. Select a revision when editing the Session. Each Run keeps its own results. Camera alignment across Runs is still planned.
 
-Open **Sessions and runs** to plan a practice or race. Create a Session with the venue and date. Add one Run per outing. Leave the name blank for **Run 1**, **Run 2** and so on. Link a whole recording or select a frame range. Each link keeps its own calibration and tracking results.
+**Upgrading from 0.4.8** · Existing linked Runs stay available. Choose **Link video** to reuse an older recording and track it in the Run. Studio leaves older recording results and ZIP files on disk. Review historical archives in 0.4.8 before upgrading.
 
-Use **Track library** to publish a layout from calibrated Track Limits and select a version for the Session. You can review each recording independently. Camera alignment across Runs is still planned. **Save session** in Report keeps its original purpose of saving a snapshot. [Follow the Thursday practice example](docs/ActivityWorkspace.md#a-thursday-at-a-track).
+**Mac 0.4.8** · Open **Sessions and runs** to plan a practice day. This build still includes standalone recording analysis and **Saved sessions**. The screenshots below show Studio 0.4.7. Use the language button to switch between English and Simplified Chinese.
+
+[Windows release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9) · [Mac release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8-macos) · [System architecture](docs/Architecture.md)
 
 ## Review a session
 
@@ -43,7 +40,7 @@ Use **Track library** to publish a layout from calibrated Track Limits and selec
 | Did I slow down before the apex? | **Telemetry** | Choose a corner and follow speed, acceleration and lateral G through the turn. |
 | How close was I to my best possible lap? | **Report** | Compare the best lap with **Sector potential**. The ideal lap combines best splits from different passes. |
 
-With only one lap or incomplete distance data, Studio keeps the recording timeline and available lap times. **Lap Analysis** requires two comparable laps. Use **All tools** for detailed editing and exports. Press **Esc** while reviewing a recording to return to **Sessions**. In a saved session, **Esc** returns to the archive list.
+With only one lap or incomplete distance data, Studio keeps the recording timeline and available lap times. **Lap Analysis** requires two comparable laps. Use **All tools** for detailed editing and exports. Press **Esc** while reviewing a recording to return to **Sessions**.
 
 [Windows setup and NVIDIA support](#install-on-windows) · [Mac setup](#install-on-macos) · [How measurements work](docs/Reference.md)
 
@@ -55,7 +52,7 @@ With only one lap or incomplete distance data, Studio keeps the recording timeli
 
 Mount a phone sideways above the barriers. Frame the whole circuit, including the seams at the far end. Keep the camera still and record past the third crossing of the same straight. The first pass starts the clock. The next two give you a pair of laps to compare.
 
-Select **Choose a race video** or drop a file onto Studio. MP4, MOV, AVI, MKV and WebM files up to 512 MB are supported. If the file is larger, export a shorter clip before import.
+Choose **New session from video** or drop a file on **Sessions**. MP4, MOV, AVI, MKV and WebM files up to 512 MB are supported. If the file is larger, export a shorter clip before import.
 
 ### 2. Check the automatic map
 
@@ -126,7 +123,7 @@ Studio uses [RF-DETR](https://github.com/roboflow/rf-detr) for car detection and
 
 ## Keep your results
 
-**To revisit a run**, choose **Report → Save session**, give it a name and save. Open **Sessions → Saved sessions** to review the snapshot. It keeps timing, trajectories, calibration and the available overhead image. Playback still needs the original recording. Quit Studio and copy the whole library when making a backup.
+**To revisit a run**, choose **Open report** in the Session. Keep the original video for playback. Export measurements before tracking again if you want a separate copy. Quit Studio and copy the whole library when making a backup.
 
 **To share data**, open the working recording and choose **All tools**. These exports use km/h even if you display mph.
 
@@ -142,13 +139,13 @@ Studio uses [RF-DETR](https://github.com/roboflow/rf-detr) for car detection and
 
 ## Install on Windows
 
-Use Windows 10 or 11 on an x64 PC with .NET Framework 4.8 and Microsoft Edge WebView2. Close Studio before upgrading. The [installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8/RC-Track-Studio-0.4.8-Windows-x64-Setup.exe) is unsigned. Compare its SHA256 digest with the [published checksum](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8/SHA256SUMS.txt).
+Use Windows 10 or 11 on an x64 PC with .NET Framework 4.8 and Microsoft Edge WebView2. Close Studio before upgrading. The [installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.9/RC-Track-Studio-0.4.9-Windows-x64-Setup.exe) is unsigned. Compare its SHA256 digest with the [published checksum](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.9/SHA256SUMS.txt).
 
 * **CPU.** The installer includes the detector, Python, ONNX Runtime, OpenCV and FFmpeg. No separate developer tools are needed.
 * **NVIDIA.** Select **Download NVIDIA GPU pack from GitHub** in Setup. Allow 10 GB of free space for the 3.03 GB download and extraction. If the download fails, you can continue on CPU.
 * **Upgrades.** Setup updates existing shortcuts and removes older installations after the new files are in place. Your recordings and sessions stay in the library. If an older copy is still open, close it and launch the new version to finish cleanup. Portable copies and folders with extra files stay in place.
-* **Offline GPU setup.** Save [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside Setup. Keep both filenames unchanged. Version 0.4.8 reuses the 0.3.0 GPU pack. Setup joins and verifies the archive before extraction.
-* **Portable use.** Run `RC-Track-Studio-0.4.8-Windows-x64-Setup.exe /extract "C:\Studio"` with an empty destination. To include GPU support, place the parts beside Setup first. Create an empty `portable.flag` beside `RCTrackStudio.exe` before opening it to keep the library there.
+* **Offline GPU setup.** Save [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside Setup. Keep both filenames unchanged. Version 0.4.9 reuses the 0.3.0 GPU pack. Setup joins and verifies the archive before extraction.
+* **Portable use.** Run `RC-Track-Studio-0.4.9-Windows-x64-Setup.exe /extract "C:\Studio"` with an empty destination. To include GPU support, place the parts beside Setup first. Create an empty `portable.flag` beside `RCTrackStudio.exe` before opening it to keep the library there.
 
 Installed sessions live in `%LOCALAPPDATA%\RC Track Studio\Library`. Quit Studio before copying the library.
 

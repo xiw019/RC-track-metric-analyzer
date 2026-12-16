@@ -286,7 +286,7 @@ export default function RacePlayer({
         e.defaultPrevented ||
         drag ||
         (e.target as HTMLElement)?.closest(
-          "input:not([type=range]),select,textarea,a,.recordings,[contenteditable=true],[role=dialog]",
+          "input:not([type=range]),select,textarea,a,[contenteditable=true],[role=dialog]",
         ) ||
         document.querySelector("dialog[open],[aria-modal=true]")
       )

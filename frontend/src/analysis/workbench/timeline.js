@@ -11,34 +11,19 @@ function timelinePage() {
         : lapsTotal < 2
           ? "Two complete laps are needed for comparison."
           : "Some laps have incomplete distance data. All recorded times are shown.";
-  const action = archived
-    ? ""
-    : !d.hasCalibration
-      ? btn("Track setup", "go(5)", "action")
-      : !tracked
-        ? btn("Choose cars", "go(6)", "action")
-        : !d.hasFinish
-          ? btn("Place the line", "leave(&quot;finish&quot;)", "action")
-          : btn("Review tracking", "go(6)");
-  const toolbar =
-    page === 0
-      ? btn("Saved sessions", "sessions()") +
-        btn("Import video", "choose(&quot;&quot;)", "action")
-      : (tracked && !archived ? btn("Save session", "sessions()") : "") +
-        (tracked ? carSelect() : "") +
-        action;
-  context(
-    page === 0 ? libraryRows.length + " recordings" : "Recording timeline",
-    toolbar,
-  );
+  const action = !d.hasCalibration
+    ? btn("Track setup", "go(5)", "action")
+    : !tracked
+      ? btn("Choose cars", "go(6)", "action")
+      : !d.hasFinish
+        ? btn("Place the line", "leave(&quot;finish&quot;)", "action")
+        : btn("Review tracking", "go(6)");
+  context("Run report", (tracked ? carSelect() : "") + action);
   const cameraView = block(
     head("Camera", num(d.duration, 1) + " s　 /　 " + num(d.fps, 1) + " fps") +
       canvas("cam"),
   );
-  const message = add(
-    "<span>" + reason + "</span>" + (page === 0 ? action : ""),
-    "detail",
-  );
+  const message = add("<span>" + reason + "</span>", "detail");
   const stats = band(
     tracked
       ? [
@@ -58,91 +43,69 @@ function timelinePage() {
           ["Frame rate", num(d.fps, 1), "fps"],
         ],
   );
-  if (page === 0) {
-    const list = block(
-      head("Recordings", "Select to open") +
-        '<div class="block">' +
-        recordingRows() +
-        "</div>",
-    );
-    const selected = block(
-      add(
-        '<strong translate="no" style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' +
-          d.title +
-          "</strong>" +
-          btn("Watch replay", "go(2)", "action"),
-        "quick",
-      ) +
-        canvas("cam") +
-        stats +
-        message,
-    );
-    main("39% 1fr", "1fr", list + selected);
-  } else {
-    const summary = tracked
-      ? tab(
-          ["Car", "Laps", "Best lap", "Observed"],
-          d.cars.map((car, i) =>
+  const summary = tracked
+    ? tab(
+        ["Car", "Laps", "Best lap", "Observed"],
+        d.cars.map((car, i) =>
+          row(
+            [
+              label(i),
+              car.laps.length,
+              num(raceBest(i)?.total),
+              num(car.stats.observed_fraction * 100, 1) + "%",
+            ],
+            "selectCar(" + i + ")",
+            i === a,
+            cols[i],
+          ),
+        ),
+        "tight",
+      )
+    : "";
+  const times = lapsTotal
+    ? tab(
+        ["Car", "Lap", "Time", "Missed frames"],
+        d.cars.flatMap((car, i) =>
+          car.laps.map((l, j) =>
             row(
-              [
-                label(i),
-                car.laps.length,
-                num(raceBest(i)?.total),
-                num(car.stats.observed_fraction * 100, 1) + "%",
-              ],
-              "selectCar(" + i + ")",
-              i === a,
+              [label(i), l.n + (l.est ? " ≈" : ""), num(l.total), l.miss],
+              "jumpToLap(" + i + "," + j + ")",
+              false,
               cols[i],
+              "lap" + i + j,
             ),
           ),
-          "tight",
-        )
-      : "";
-    const times = lapsTotal
-      ? tab(
-          ["Car", "Lap", "Time", "Missed frames"],
-          d.cars.flatMap((car, i) =>
-            car.laps.map((l, j) =>
-              row(
-                [label(i), l.n + (l.est ? " ≈" : ""), num(l.total), l.miss],
-                "jumpToLap(" + i + "," + j + ")",
-                false,
-                cols[i],
-                "lap" + i + j,
-              ),
-            ),
-          ),
-          "tight",
-        )
-      : add("No complete laps");
-    const side = block(
-      head("Session report") +
-        summary +
-        head("Lap times", lapsTotal ? "Select a lap to jump" : "") +
-        '<div class="block">' +
-        times +
-        "</div>" +
-        (!tracked && !archived
-          ? add(
-              btn("Choose cars", "go(6)") + " " + btn("Track setup", "go(5)"),
-              "detail",
-            )
-          : ""),
-    );
-    const top = page === 2 && tracked ? cameraPanels() : cameraView;
-    const panels = split("1fr 35%", "1fr", [
-      top,
-      tracked && d.image && page === 2
-        ? block(head("Bird’s eye view") + canvas("bird"))
-        : side,
-    ]);
-    const graph = block(head("Speed", unit) + canvas("chart", "interact"));
-    main(
-      "1fr",
-      d.hasSpeed ? "auto 1fr minmax(132px,25%) auto" : "auto 1fr auto",
-      stats + panels + (d.hasSpeed ? graph : "") + message,
-    );
-  }
+        ),
+        "tight",
+      )
+    : add("No complete laps");
+  const side = block(
+    head("Run report") +
+      summary +
+      head("Lap times", lapsTotal ? "Select a lap to jump" : "") +
+      '<div class="block">' +
+      times +
+      "</div>" +
+      (!tracked
+        ? add(
+            btn("Choose cars", "go(6)") + " " + btn("Track setup", "go(5)"),
+            "detail",
+          )
+        : ""),
+  );
+  const top = page === 2 && tracked ? cameraPanels() : cameraView;
+  const panels = split("1fr 35%", "1fr", [
+    top,
+    tracked && d.image && page === 2
+      ? block(head("Bird’s eye view") + canvas("bird"))
+      : side,
+  ]);
+  const graph = block(head("Speed", unit) + canvas("chart", "interact"));
+  main(
+    "1fr",
+    d.hasSpeed ? "auto 1fr minmax(132px,25%) auto" : "auto 1fr auto",
+    stats + panels + (d.hasSpeed ? graph : "") + message,
+  );
   player();
 }
 function jumpToLap(i, j) {

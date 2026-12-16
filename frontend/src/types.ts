@@ -160,7 +160,14 @@ export type Result = {
   bird_error?: string;
   engine?: string;
   corrected_frame?: number;
-  recovery?: { model: string; attempted: number; accepted: number; confirmed?: number; device?: "cuda" | "cpu" | null; fallback?: boolean };
+  recovery?: {
+    model: string;
+    attempted: number;
+    accepted: number;
+    confirmed?: number;
+    device?: "cuda" | "cpu" | null;
+    fallback?: boolean;
+  };
   bidirectional?: { accepted: number; attempted: number };
   limits_applied?: boolean;
   association?: {
@@ -182,11 +189,4 @@ export type Job = {
   progress: number;
   message: string;
 };
-export type Library = {
-  id: string;
-  name: string;
-  size: number;
-  folder?: string;
-  modified?: number;
-  tracked?: boolean;
-}[];
+export type VideoAsset = Pick<Video, "id" | "name">;

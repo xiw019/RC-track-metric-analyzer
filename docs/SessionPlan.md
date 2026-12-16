@@ -2,7 +2,7 @@
 
 **Product plan · 16 December 2026**
 
-The [activity workspace](ActivityWorkspace.md) implements S1 through S3 and the catalogue portion of S4. Users explicitly link recordings and submit edits. Quick import remains independent. Automatic grouping, draft autosave, camera registration and combined analysis are still proposals.
+The [activity workspace](ActivityWorkspace.md) implements S1 through S3 and the catalogue portion of S4. Users explicitly link recordings and submit edits. Quick import creates a new Session and Run 1. Every analysis belongs to a Run. Automatic grouping, draft autosave, camera registration and combined analysis are still proposals.
 
 Read the [engineering handoff](../HANDOFF.md) for the current implementation and the next task. [Digital Track](DigitalTrack.md) defines how recordings from different cameras can share a map. The [race data guide](RaceDomain.md) describes what already works.
 
@@ -43,7 +43,7 @@ Run       owns source links, participants and analysis revisions
 Link      selects an Asset, an optional interval and a time mapping
 Asset     belongs to a library owner and may have several links
 Layout    belongs to a Track and has immutable published revisions
-Snapshot  preserves one explicit set of results and references
+Legacy ZIP  retains a historical result outside the current workflow
 ```
 
 **Session.** Give each activity its own stable ID. Suggested fields include name, local activity date, kind, notes, optional Event and optional Track reference. Keep activity date separate from creation time. Support practice, testing, qualifying and race. A venue name is enough to begin. Selecting a map can wait.
@@ -70,7 +70,7 @@ Snapshot  preserves one explicit set of results and references
 2. In **Runs**, review suggested grouping, choose source intervals and add cameras. Keep an ordinary single video import short.
 3. In **Track**, select a known Layout or build a draft. Review registration for each source. A missing map should still allow timing and ordinary replay.
 4. In **Analysis**, retain the existing Run workbench. Add a separate Session summary for lap counts, best times and consistency. Compare eligible Runs only. Explain exclusions, missing values and differences in timing rules.
-5. In **Assets**, show which sources and results each Run uses. Save workspace edits automatically once persistence is reliable. Keep an explicit snapshot action for reproducible history.
+5. In **Assets**, show which sources and results each Run uses. Save workspace edits automatically once persistence is reliable. Offer exports from the measured Run.
 
 A future Session dashboard, Garage, Event manager and new navigation need separate UI review. Preserve the current interface, themes, language support and quick import during the architecture work.
 
@@ -78,7 +78,7 @@ A future Session dashboard, Garage, Event manager and new navigation need separa
 
 [Session](../src/domain/race.py) is a measured read model. [RecordedAnalysis](../src/analysis/recorded.py) retains the original payload. Recording, measured Session, saved ZIP and [ActivitySession](../src/domain/activity.py) IDs have different lifetimes. Keep them separate even when some values happen to match.
 
-* Preserve [saved sessions](../src/web/saved_sessions.py) and the existing `/api/sessions` routes as version 1 snapshots. Preserve the original ZIP members, availability check, image URLs, response fields and exports. The new workspace needs a distinct contract.
+* Keep [historical ZIP support](../src/web/saved_sessions.py) isolated behind the explicit compatibility option. Studio exposes neither archive routes nor direct recording analysis.
 * Offer a read only preview of how existing recordings could appear as activities. Require an explicit adoption step before writing associations. Repeat adoption safely without creating duplicate links. Never infer a shared outing solely from a date, filename or snapshot title.
 * Keep legacy recordings and their artifacts in place. Existing `tracks.json` is recording scoped. Before enabling multiple Runs on one recording, prove that processing one interval cannot replace results for another. Pin immutable derived results or isolate outputs by Run and revision.
 * Autosave metadata independently of long jobs. Reject stale writes and discard late results whose input revision has changed. Cancellation, a crash or a full disk must leave the last complete revision readable. Keep source availability separate from access to stored analysis.
@@ -110,7 +110,7 @@ Start with compatible timing summaries. Add spatial overlays only for validated 
 
 ## Decisions still open
 
-* Should a quick import ask about grouping immediately or allow regrouping after import?
+* How should a driver move a Run between Sessions after a quick import?
 * Should a Session allow two Layouts when the venue changes the course during a visit? Prefer separate Sessions initially.
 * Which source supplies official timing when a transponder and video disagree? Preserve both observations and their provenance.
 * Which explicit action, if any, may remove unused media? How should a large library manage unused derived files?

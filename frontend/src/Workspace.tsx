@@ -44,7 +44,6 @@ import type {
   Job,
   Car,
   Point,
-  Library,
   GridInspection,
 } from "./types";
 import RacePlayer, { type Mode } from "./replay/RacePlayer";
@@ -76,14 +75,13 @@ import {
 import { TimingActions } from "./replay/TimingActions";
 import { traceFrame } from "./replay/chrono";
 
-import { recordingCal, type Session } from "./library/recording";
+import { recordingCal, type EditorState, type AnalysisChoice } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
 const confirmAction = (message: string) => window.confirm(tr(message));
 
 export default function Workspace({
-  showShelf,
   showActivities,
   library,
   openRecording,
@@ -93,22 +91,19 @@ export default function Workspace({
   device,
   probeError,
   onLock,
-  onTracked,
   external,
   settingsOpen,
   closeSettings,
 }: {
-  initial: Session;
-  showShelf: (current?: Video) => void;
+  initial: EditorState;
   showActivities: () => void;
-  library: Library;
+  library: AnalysisChoice[];
   openRecording: (id: string) => void;
   guide: ReturnType<typeof useGuide>;
   drafts: Map<string, Draft>;
   device: DeviceInfo | null;
   probeError: string;
   onLock: (busy: boolean) => void;
-  onTracked: (id: string) => void;
   external: boolean;
   settingsOpen: boolean;
   closeSettings: () => void;
@@ -121,13 +116,13 @@ export default function Workspace({
   const base = "/videos/" + v.id;
   const [job, setJob] = useState(initial.job),
     [result, setResult] = useState(initial.result);
-  const { surface, mode, calibrationReturn, setMode, editing, setSurface } =
+  const { mode, calibrationReturn, setMode, editing, setSurface } =
     useWorkspaceNavigation(initial);
-  function openAnalysis(target: "analysis" | "library" = "analysis") {
+  function openAnalysis() {
     cancelScan();
     setBoxTool(null);
     setPlaying(false);
-    setSurface(target);
+    setSurface("analysis");
   }
   const [frame, setFrame] = useState(
     () =>
@@ -220,7 +215,10 @@ export default function Workspace({
   // limits drawn or cleared by the driver are never replaced.
   const backfilled = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!calibrated || updated || saved.limits_checked || job || external)
+    if (
+      !calibrated || updated || saved.limits_checked || saved.drive_mask ||
+      job || external
+    )
       return;
     if (backfilled.current === v.id) return;
     const id = (backfilled.current = v.id);
@@ -233,10 +231,15 @@ export default function Workspace({
         if (current.current === id) setResult(refreshed);
       })
       .catch(() => {});
-  }, [v.id, calibrated, saved.limits_checked, !!job, external]);
+  }, [v.id, calibrated, saved.limits_checked, saved.drive_mask, !!job, external]);
   // The recording on screen, for requests that finish after a switch.
-  const current = useRef(v.id);
-  current.current = v.id;
+  const current = useRef<string | undefined>(v.id);
+  useEffect(() => {
+    current.current = v.id;
+    return () => {
+      current.current = undefined;
+    };
+  }, [v.id]);
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
   const [options, setOptions] = useState(enginePreferences);
   const checking = !device && !probeError;
@@ -360,7 +363,6 @@ export default function Workspace({
     cancelled: () => setNotice("Canceled. Previous results were kept."),
     complete(res) {
       setResult(res);
-      onTracked(v.id);
       openAnalysis();
       setMode("review");
       restoreCars(res);
@@ -797,15 +799,13 @@ export default function Workspace({
     trackGrid.state.kind === "manual" && trackGrid.state.message;
   if (sessionData) {
     return (
-      <Suspense fallback={<p>Opening session…</p>}>
+      <Suspense fallback={<p>Opening report…</p>}>
         <AnalysisDesk
           // The desk reads its data once. Limits detected after opening an
           // older recording remount it, so the virtual circuit can appear.
           key={sessionData.limits?.length ? "limits" : "plain"}
           data={sessionData}
           library={library}
-          showLibrary={surface === "library"}
-          onSessions={() => showShelf(result ? v : undefined)}
           onActivities={showActivities}
           choose={openRecording}
           exit={(next, position) => {
@@ -965,24 +965,12 @@ export default function Workspace({
           })}
         </nav>
         <div className="push" />
-        {result && mode === "review" && (
-          <button
-            className="fit-indicator"
-            disabled={locked || updated}
-            onClick={() => {
-              setPlaying(false);
-              showShelf(v);
-            }}
-          >
-            Save session
-          </button>
-        )}
         <button
           className="fit-indicator"
-          disabled={!!job || busy || external}
-          onClick={() => openAnalysis("library")}
+          disabled={!!job || busy || external || finding}
+          onClick={showActivities}
         >
-          Back to sessions
+          Back to runs
         </button>
         {result && mode === "review" && (
           <TimingActions

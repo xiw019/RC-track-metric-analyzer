@@ -31,7 +31,7 @@ class ActivityApiTests(unittest.TestCase):
         self.open_app()
 
     def open_app(self):
-        self.client = self.enterContext(TestClient(create_api(self.root, serve_frontend=False)))
+        self.client = self.enterContext(TestClient(create_api(self.root, serve_frontend=False, legacy_api=True)))
         self.assertEqual(self.client.get('/api/activities').status_code, 401)
         self.login('alice')
 
@@ -180,6 +180,7 @@ class ActivityApiTests(unittest.TestCase):
         self.track(self.asset, 0)
         linked = self.post(self.links[0], version=2, asset_id=self.asset)
         view = linked['runs'][0]['sources'][0]['id']
+        self.track(view, 0)
         snapshot = self.post('/api/videos/' + view + '/sessions', name='Before')
         url = '/api/sessions/' + snapshot['id']
         stored = self.client.get(url).json()
@@ -190,7 +191,69 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(url).json(), dict(stored, available=False))
         self.assertEqual(catalogue.read_bytes(), b'damaged')
 
-    def test_alignment_cache_is_optional_private_and_only_seeded_with_matching_tracks(self):
+    def test_studio_requires_run_sources_and_has_no_archive_routes(self):
+        self.recording()
+        self.track(self.asset, 0)
+        app = create_api(self.root, serve_frontend=False)
+        self.client = self.enterContext(TestClient(app))
+        self.login('alice')
+        self.assertEqual(self.client.get('/api/videos').json(), [dict(id=self.asset, name='A.avi')])
+        self.assertFalse(any('/sessions' in route.path for route in app.routes))
+        raw = '/api/videos/' + self.asset
+        for url in ('/api/sessions', raw, raw + '/results', raw + '/export/json', raw + '/export/csv'):
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+        car = dict(id=1, name='Amber', bbox=[20, 40, 20, 15])
+        reply = self.client.post(raw + '/track', json=dict(frame=0, cars=[car], bidirectional=False))
+        self.assertEqual(reply.status_code, 404)
+        self.assertEqual(self.client.get('/api/jobs').json(), [])
+        item = self.post('/api/activities/import', name='Session 1', date=DRAFT['date'], asset_id=self.asset)
+        source = item['runs'][0]['sources'][0]
+        self.assertFalse(source['tracked'])
+        self.assertEqual(self.track(source['id'], 1)['video']['id'], source['id'])
+
+    def test_import_creates_one_session_run_and_view_without_old_results(self):
+        self.recording()
+        self.track(self.asset, 0)
+        studio = self.home / 'studio'
+        original = studio / self.asset
+        np.savez(original / 'alignment.npz', key='original')
+        previous = {p: p.read_bytes() for p in original.iterdir() if p.is_file()}
+        body = dict(name='Session 1', date='2026-12-17', asset_id=self.asset)
+        item = self.post('/api/activities/import', **body)
+        self.assertEqual((item['name'], item['date'], item['version']), ('Session 1', body['date'], 1))
+        run, = item['runs']
+        self.assertEqual(run['name'], 'Run 1')
+        link, = run['sources']
+        self.assertEqual(link['asset_id'], self.asset)
+        self.assertFalse(link['tracked'])
+        folder = studio / link['id']
+        self.assertFalse((folder / 'tracks.json').exists())
+        self.assertEqual((folder / 'alignment.npz').read_bytes(), previous[original / 'alignment.npz'])
+        self.assertEqual({p: p.read_bytes() for p in previous}, previous)
+        self.track(link['id'], 1)
+        measured = (folder / 'tracks.json').read_bytes()
+        self.open_app()
+        reopened, = self.client.get('/api/activities').json()
+        self.assertTrue(reopened['runs'][0]['sources'][0]['tracked'])
+        self.assertEqual((folder / 'tracks.json').read_bytes(), measured)
+        self.login('bobby')
+        self.assertEqual(self.client.post('/api/activities/import', json=body).status_code, 404)
+        self.assertEqual(self.client.get('/api/activities').json(), [])
+
+    def test_import_failure_leaves_no_empty_session_or_view(self):
+        self.recording()
+        self.setup_runs(0)
+        with sqlite3.connect(self.home / 'activities.sqlite3') as db:
+            db.execute("""CREATE TRIGGER fail BEFORE INSERT ON recording_views
+                          BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
+        db.close()
+        before = self.client.get('/api/activities').json()
+        body = dict(name='Session 1', date='2026-12-17', asset_id=self.asset)
+        self.assertEqual(self.client.post('/api/activities/import', json=body).status_code, 503)
+        self.assertEqual(self.client.get('/api/activities').json(), before)
+        self.assertFalse(list((self.home / 'studio').iterdir()))
+
+    def test_alignment_cache_is_optional_private_and_only_copied_for_whole_sources(self):
         self.recording()
         self.track(self.asset, 0)
         self.setup_runs(3)
@@ -216,7 +279,7 @@ class ActivityApiTests(unittest.TestCase):
         with patch('src.web.services.activity_workspace.shutil.copyfile', interrupted):
             folder = attach(2)
         self.assertFalse((folder / cache.name).exists())
-        self.assertTrue((folder / 'tracks.json').exists())
+        self.assertFalse((folder / 'tracks.json').exists())
 
     def test_cancel_linked_run_keeps_original_and_last_publication(self):
         self.recording()
@@ -224,8 +287,9 @@ class ActivityApiTests(unittest.TestCase):
         self.track(self.asset, 0)
         linked = self.post(self.links[0], version=2, asset_id=self.asset)
         source = linked['runs'][0]['sources'][0]
-        self.assertTrue(source['tracked'])
+        self.assertFalse(source['tracked'])
         view = source['id']
+        self.track(view, 0)
         paths = [self.home / 'studio' / key / 'tracks.json' for key in (self.asset, view)]
         previous = [p.read_bytes() for p in paths]
         entered = threading.Event()

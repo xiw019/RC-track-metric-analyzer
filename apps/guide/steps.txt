@@ -11,7 +11,9 @@ your lap times. Select a lap to replay it in Track Metric.
     Keep the camera still. Record at least three passes of the same car
     across that straight. This gives you two complete laps to compare.
 
-    Choose a race video or drop a file into Studio. Use MP4, MOV, AVI, MKV
+    Drop one video on Sessions to create a Session with Run 1. For the
+    next outing, choose New run and then Link video in that Session.
+    Choose Add source to confirm the link. Use MP4, MOV, AVI, MKV
     or WebM up to 512 MB. A long recording is fine. You can select a short
     interval after the map is ready.
 
@@ -97,14 +99,13 @@ COMPARE TWO LAPS
     at the same position. If Lap Analysis is unavailable, check the
     floor scale and finish line. You need two laps with distance data.
 
-REVIEW AND SAVE A SESSION
+REVIEW A RUN
 
-    Before changing the line or running tracking again, choose Save
-    session in Report and give the result a name. Open Sessions and
-    choose Saved sessions to review the copy. Keep the original video
-    for playback. Use Back to sessions to leave the archive.
+    Return to Sessions and choose Open report on the Run. Keep the source
+    video for playback. Before tracking again, export the measurements
+    you want to keep.
 
-    From the working recording, choose All tools. Open Session details
+    From the Run, choose All tools. Open Session details
     for Braking and Consistency. Under Export, choose Lap times or
     Frame data for CSV and Full analysis for JSON. Speeds stay in km/h.
 
@@ -112,6 +113,5 @@ REVIEW AND SAVE A SESSION
 
 KEEP YOUR WORK
 
-    Open the recording menu beside the Studio logo. Use the folder icon
-    to group videos by track or date. A draft lasts until you reload or
-    close Studio. Saved results stay in your library.
+    Use Edit session to record the track and date. A draft lasts until
+    you reload or close Studio. The latest results stay with each Run.

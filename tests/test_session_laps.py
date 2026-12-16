@@ -48,7 +48,7 @@ class TimingTests(unittest.TestCase):
             for _ in range(85):
                 writer.write(np.full((80,100,3), 80, np.uint8))
             writer.release()
-            with TestClient(create_api(root, serve_frontend=False)) as client:
+            with TestClient(create_api(root, serve_frontend=False, legacy_api=True)) as client:
                 client.post('/api/login', json=dict(username='driver', password='test-password-123'))
                 video_id = client.get('/api/videos').json()[0]['id']
                 url = f'/api/videos/{video_id}'
@@ -97,7 +97,7 @@ class TimingTests(unittest.TestCase):
             (user/'videos').mkdir(parents=True)
             (user/'videos'/'test.mp4').touch()
             meta = dict(width=100, height=80, fps=30, frames=85)
-            with TestClient(create_api(root, serve_frontend=False)) as client, patch('src.web.services.media.video_metadata', return_value=meta):
+            with TestClient(create_api(root, serve_frontend=False, legacy_api=True)) as client, patch('src.web.services.media.video_metadata', return_value=meta):
                 client.post('/api/login', json=dict(username='driver', password='test-password-123'))
                 video_id = client.get('/api/videos').json()[0]['id']
                 url = f'/api/videos/{video_id}'
@@ -272,7 +272,7 @@ class TimingTests(unittest.TestCase):
             user = root/'users'/'driver'
             (user/'videos').mkdir(parents=True)
             (user/'videos'/'test.mp4').touch()
-            with TestClient(create_api(root, serve_frontend=False)) as client:
+            with TestClient(create_api(root, serve_frontend=False, legacy_api=True)) as client:
                 client.post('/api/login', json=dict(username='driver',password='test-password-123'))
                 video_id = client.get('/api/videos').json()[0]['id']
                 studio = user/'studio'/video_id

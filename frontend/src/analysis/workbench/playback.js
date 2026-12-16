@@ -183,13 +183,11 @@ function render() {
   });
   $("primary").innerHTML = nav.slice(0, 5).join("");
   $("tools").innerHTML =
-    (archived
-      ? btn("Back to sessions", "leave(&quot;review&quot;)", "")
-      : nav.slice(5).join("") +
-        btn("All tools", "leave(&quot;review&quot;)", "")) +
+    nav.slice(5).join("") +
+    btn("All tools", "leave(&quot;review&quot;)", "") +
     '<button data-language translate="no" onclick="desk.changeLanguage()">简体中文</button>';
   if (d.basic) timelinePage();
-  else [library, report, replay, compare, telemetry][page]();
+  else [report, replay, compare, telemetry][page - 1]();
   paint();
   if (page === 3)
     document
@@ -214,7 +212,6 @@ window.onkeydown = (e) => {
 };
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && e.target.tagName !== "SELECT") {
-    if (archived) leave("review");
-    else go(0);
+    go(0);
   }
 });

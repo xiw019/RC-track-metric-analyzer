@@ -20,7 +20,8 @@ VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
 class RecordingStore:
     """Paths and locks shared by the routes and the single tracking worker."""
 
-    def __init__(self, data_root: Path):
+    def __init__(self, data_root: Path, *, require_run: bool = False):
+        self.require_run = require_run
         self.data_root = data_root
         self.lock = threading.Lock()
         self.projection_lock = threading.Lock()
@@ -58,7 +59,7 @@ class RecordingStore:
 
     def recording(self, username: str, video_id: str) -> tuple[Path, RecordingView | None]:
         path, view = self._resolve(username, video_id)
-        if path is None:
+        if path is None or (self.require_run and view is None):
             raise HTTPException(404, 'Recording not found.')
         return path, view
 
