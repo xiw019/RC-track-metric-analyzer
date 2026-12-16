@@ -16,7 +16,7 @@ from ..schemas import (
 )
 from ..services import media
 from ..services.recording_store import RecordingStore
-from ..services.tracking_jobs import TrackingJobs, public_job
+from ..services.tracking_jobs import TrackingJobs
 
 
 def register_tracking(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs):
@@ -48,13 +48,8 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
                 image, backgrounds, device, (lambda point: allowed(point, frame)) if allowed else None
             )
 
-        # Detection shares the model and worker with full-video tracking.
-        with store.lock:
-            if any(j['status'] in ('queued', 'running') for j in queue.jobs.values()):
-                raise HTTPException(409, 'Finish the current tracking run first.')
-            future = queue.executor.submit(locate)
         try:
-            return future.result()
+            return queue.detect(locate)
         except (RuntimeError, ImportError, ValueError, OSError, cv2.error) as exc:
             raise HTTPException(422, 'RF-DETR could not scan this frame. Try a manual box.') from exc
 
@@ -107,19 +102,12 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
 
     @app.get('/api/jobs')
     def active_jobs(username=current_user):
-        return [
-            public_job(j)
-            for j in queue.jobs.values()
-            if j['_user'] == username and j['status'] in ('queued', 'running')
-        ]
+        return queue.active(username)
 
     @app.get('/api/jobs/{jid}')
     def job_status(jid: str, username=current_user):
-        return public_job(queue.find_job(jid, username))
+        return queue.status(username, jid)
 
     @app.post('/api/jobs/{jid}/cancel')
     def cancel_job(jid: str, username=current_user):
-        with store.lock:
-            job = queue.find_job(jid, username)
-            job['_cancel'].set()
-        return public_job(job)
+        return queue.cancel(username, jid)

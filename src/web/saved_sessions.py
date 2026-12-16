@@ -36,7 +36,7 @@ def _store(target, meta, result, bird):
         temporary.unlink(missing_ok=True)
 
 
-def register_saved_sessions(app, user, videos_dir, listing, video, result_for, lock, jobs):
+def register_saved_sessions(app, user, videos_dir, listing, video, result_for, idle_recording):
     def directory(owner):
         return videos_dir(owner).parent / "sessions"
 
@@ -79,10 +79,7 @@ def register_saved_sessions(app, user, videos_dir, listing, video, result_for, l
         folder = videos_dir(username).parent / "studio" / video_id
 
         def revision():
-            with lock:
-                if any(j["_user"] == username and j["video_id"] == video_id
-                       and j["status"] in ("queued", "running") for j in jobs.values()):
-                    raise HTTPException(409, "Finish tracking before saving.")
+            with idle_recording(username, video_id, "Finish tracking before saving."):
                 return [stamp(source), *(stamp(folder / name) for name in (
                     "tracks.json", "calibration.json", "timing.json", "lens.json", "floor.json"))]
 

@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 import secrets
 import threading
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 
 import numpy as np
 from fastapi import HTTPException
@@ -18,14 +21,34 @@ from ...core.refinement import review_gaps
 from ...core.rf_recovery import available
 from ...core.traffic import TrafficTracker
 from ..measurements import matrix_for
-from ..schemas import TrackRequest
+from ..schemas import AnalysisOptions, TrackRequest
 from . import media
 from .recording_store import RecordingStore
 from .tracking_samples import append_samples, record_association, restore_prefix, sample
 
 
-def public_job(job):
-    return {k: v for k, v in job.items() if not k.startswith('_')}
+@dataclass(slots=True)
+class _Job:
+    owner: str
+    video_id: str
+    id: str = field(default_factory=lambda: secrets.token_hex(12))
+    cancel: threading.Event = field(default_factory=threading.Event)
+    status: str = 'queued'
+    progress: float = 0
+    message: str = 'Queued'
+
+    @property
+    def active(self) -> bool:
+        return self.status in ('queued', 'running')
+
+    def snapshot(self) -> dict:
+        return {
+            'id': self.id,
+            'video_id': self.video_id,
+            'status': self.status,
+            'progress': self.progress,
+            'message': self.message,
+        }
 
 
 class TrackingJobs:
@@ -33,13 +56,72 @@ class TrackingJobs:
 
     def __init__(self, store: RecordingStore):
         self.store = store
-        self.jobs: dict[str, dict] = {}
-        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='rc-track')
+        # The last job remains visible until the next tracking request is accepted.
+        self._job: _Job | None = None
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='rc-track')
+        self._closed = False
 
     def shutdown(self):
-        for job in self.jobs.values():
-            job['_cancel'].set()
-        self.executor.shutdown(wait=True, cancel_futures=True)
+        with self.store.lock:
+            self._closed = True
+            if self._job:
+                self._job.cancel.set()
+        # Publication needs the recording lock, so join only after releasing it.
+        self._executor.shutdown(wait=True, cancel_futures=True)
+        with self.store.lock:
+            # A job behind an active scan may never have entered its worker.
+            if self._job and self._job.active:
+                self._job.status = 'cancelled'
+                self._job.message = 'Tracking cancelled'
+
+    def _check_admission_locked(self, detail: str):
+        if self._closed:
+            raise RuntimeError('Tracking queue is closed.')
+        if self._job and self._job.active:
+            raise HTTPException(409, detail)
+
+    def _owned_job_locked(self, owner: str, job_id: str) -> _Job:
+        job = self._job
+        if job is None or job.id != job_id or job.owner != owner:
+            raise HTTPException(404, 'Job not found.')
+        return job
+
+    def status(self, owner: str, job_id: str) -> dict:
+        with self.store.lock:
+            return self._owned_job_locked(owner, job_id).snapshot()
+
+    def cancel(self, owner: str, job_id: str) -> dict:
+        with self.store.lock:
+            job = self._owned_job_locked(owner, job_id)
+            job.cancel.set()
+            return job.snapshot()
+
+    def active(self, owner: str) -> list[dict]:
+        with self.store.lock:
+            job = self._job
+            return [job.snapshot()] if job and job.active and job.owner == owner else []
+
+    @contextmanager
+    def idle_recording(self, owner: str, video_id: str, detail: str) -> Iterator[None]:
+        """Keep admission and a short recording operation mutually exclusive."""
+        with self.store.lock:
+            job = self._job
+            if job and job.active and job.owner == owner and job.video_id == video_id:
+                raise HTTPException(409, detail)
+            yield
+
+    def detect(self, locate: Callable[[], dict]) -> dict:
+        with self.store.lock:
+            self._check_admission_locked('Finish the current tracking run first.')
+            future = self._executor.submit(locate)
+        return future.result()
+
+    def _report(self, job: _Job, status: str, message: str, progress: float | None = None):
+        with self.store.lock:
+            job.status = status
+            job.message = message
+            if progress is not None:
+                job.progress = progress
 
     def tracking_guard(self, username, video_id, path, frame_range):
         cal = self.store.calibration(username, video_id)
@@ -55,14 +137,14 @@ class TrackingJobs:
             )
         return drive_guard(plane, cal.drive_mask)
 
-    def publish(self, job, username, video_id, path, result, options, offset, allowed, start_at=0):
+    def _publish(self, job: _Job, path, result, options, offset, allowed, start_at=0):
         def progress(fraction, message):
-            job.update(status='running', progress=offset + (1 - offset) * fraction, message=message)
+            self._report(job, 'running', message, offset + (1 - offset) * fraction)
 
         review_gaps(
             path,
             result,
-            job['_cancel'],
+            job.cancel,
             progress,
             device=options.device,
             rf_detr=options.rf_detr,
@@ -71,51 +153,52 @@ class TrackingJobs:
             start_at=start_at,
         )
         with self.store.lock:
-            if job['_cancel'].is_set():
-                job.update(status='cancelled', message='Tracking cancelled')
+            if job.cancel.is_set():
+                job.status = 'cancelled'
+                job.message = 'Tracking cancelled'
                 return
-            target = self.store.artifact(username, video_id, 'tracks.json')
+            target = self.store.artifact(job.owner, job.video_id, 'tracks.json')
             if target.exists():
                 self.store.atomic_json(
                     target.with_name('previous.json'), json.loads(target.read_text(encoding='utf-8'))
                 )
             self.store.atomic_json(target, result)
-            job.update(status='done', progress=1, message='Tracking complete')
+            job.status = 'done'
+            job.progress = 1
+            job.message = 'Tracking complete'
 
-    def recover_only(self, job, username, video_id, options):
+    def _recover_only(self, job: _Job, options: AnalysisOptions):
         try:
-            path = self.store.video(username, video_id)
+            path = self.store.video(job.owner, job.video_id)
             result = json.loads(
-                self.store.artifact(username, video_id, 'tracks.json').read_text(encoding='utf-8')
+                self.store.artifact(job.owner, job.video_id, 'tracks.json').read_text(encoding='utf-8')
             )
-            self.publish(
+            self._publish(
                 job,
-                username,
-                video_id,
                 path,
                 result,
                 options,
                 0,
-                self.tracking_guard(username, video_id, path, media.tracked_range(result)),
+                self.tracking_guard(job.owner, job.video_id, path, media.tracked_range(result)),
             )
         except Exception as exc:  # noqa: BLE001  Every worker failure must reach the polling client.
-            job.update(status='error', message=str(exc))
+            self._report(job, 'error', str(exc))
 
-    def run_job(self, job, username, video_id, request):
+    def _run_job(self, job: _Job, request: TrackRequest):
         try:
+            username, video_id = job.owner, job.video_id
             path = self.store.video(username, video_id)
             meta = media.video_metadata(path)
             first_index, last = request.frame, request.end_frame
             count = last - first_index + 1
-            job.update(
-                status='running', message='Learning the background of the selected range', progress=0.01
-            )
+            self._report(job, 'running', 'Learning the background of the selected range', 0.01)
             indices = np.linspace(first_index, last, min(9, count), dtype=int)
-            images = read_frames(path, indices, job['_cancel'])
-            if job['_cancel'].is_set():
-                job.update(status='cancelled', message='Tracking cancelled')
+            images = read_frames(path, indices, job.cancel)
+            if job.cancel.is_set():
+                self._report(job, 'cancelled', 'Tracking cancelled')
                 return
-            job['progress'] = 0.1
+            with self.store.lock:
+                job.progress = 0.1
             background = median_background(images)
             first = images[0]
             del images
@@ -177,7 +260,7 @@ class TrackingJobs:
                 path,
                 first_index + 1,
                 last,
-                job['_cancel'],
+                job.cancel,
                 prefetch=traffic,
                 prepare=joint.foreground.prepare if traffic else None,
             ) as frames:
@@ -192,45 +275,28 @@ class TrackingJobs:
                         else [tracker.update(image, elapsed, **kwargs)]
                     )
                     append_samples(result, rows, index, request.frame, joint, motion)
-                    job.update(
-                        progress=0.1 + (offset - 0.1) * elapsed / (count - 1),
-                        message=f'Tracking {elapsed + 1} / {count} frames · F{index}',
+                    self._report(
+                        job, 'running', f'Tracking {elapsed + 1} / {count} frames · F{index}',
+                        0.1 + (offset - 0.1) * elapsed / (count - 1),
                     )
-            if job['_cancel'].is_set():
-                job.update(status='cancelled', message='Tracking cancelled')
+            if job.cancel.is_set():
+                self._report(job, 'cancelled', 'Tracking cancelled')
                 return
             if joint:
                 record_association(result, joint, len(boxes), request.learn_appearance)
-            self.publish(job, username, video_id, path, result, request, offset, allowed, request.frame)
+            self._publish(job, path, result, request, offset, allowed, request.frame)
         except Exception as exc:  # noqa: BLE001  Every worker failure must reach the polling client.
-            job.update(status='error', message=str(exc))
+            self._report(job, 'error', str(exc))
 
-    def enqueue(self, username, video_id, body):
+    def enqueue(self, username: str, video_id: str, body: AnalysisOptions) -> dict:
         if body.rf_detr and not available():
             raise HTTPException(422, 'RF-DETR Small weights or dependencies are unavailable.')
         with self.store.lock:
-            if any(j['status'] in ('queued', 'running') for j in self.jobs.values()):
-                raise HTTPException(409, 'Another tracking job is running. Wait or cancel it first.')
-            self.jobs.clear()
-            jid = secrets.token_hex(12)
-            job = {
-                'id': jid,
-                'video_id': video_id,
-                'status': 'queued',
-                'progress': 0,
-                'message': 'Queued',
-                '_user': username,
-                '_cancel': threading.Event(),
-            }
-            self.jobs[jid] = job
-            if not isinstance(body, TrackRequest):
-                self.executor.submit(self.recover_only, job, username, video_id, body)
+            self._check_admission_locked('Another tracking job is running. Wait or cancel it first.')
+            job = _Job(username, video_id)
+            if isinstance(body, TrackRequest):
+                self._executor.submit(self._run_job, job, body)
             else:
-                self.executor.submit(self.run_job, job, username, video_id, body)
-        return public_job(job)
-
-    def find_job(self, jid, username):
-        job = self.jobs.get(jid)
-        if not job or job['_user'] != username:
-            raise HTTPException(404, 'Job not found.')
-        return job
+                self._executor.submit(self._recover_only, job, body)
+            self._job = job
+            return job.snapshot()

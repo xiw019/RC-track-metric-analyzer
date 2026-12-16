@@ -20,12 +20,7 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
     @app.patch('/api/videos/{video_id}/cars/{car_id}')
     def rename_car(video_id: str, car_id: int, body: CarName, username=current_user):
         path = store.artifact(username, video_id, 'tracks.json')
-        with store.lock:
-            if any(
-                j['_user'] == username and j['video_id'] == video_id and j['status'] in ('queued', 'running')
-                for j in queue.jobs.values()
-            ):
-                raise HTTPException(409, 'Wait for tracking to finish before renaming a car.')
+        with queue.idle_recording(username, video_id, 'Wait for tracking to finish before renaming a car.'):
             saved = read_optional(path)
             if not saved:
                 raise HTTPException(404, 'Track the recording first.')

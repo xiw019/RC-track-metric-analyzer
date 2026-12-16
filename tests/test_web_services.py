@@ -6,11 +6,13 @@ import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from fastapi import HTTPException
 
+from src.web.schemas import AnalysisOptions
 from src.web.services.recording_store import RecordingStore
-from src.web.services.tracking_jobs import TrackingJobs, public_job
+from src.web.services.tracking_jobs import TrackingJobs
 from src.web.services.tracking_samples import append_samples
 
 
@@ -35,16 +37,58 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(denied.exception.status_code, 404)
 
     def test_shutdown_and_job_isolation(self):
+        (self.store.videos_dir('driver') / 'race.mp4').touch()
+        (video_id,) = self.store.listing('driver')
+        path = self.store.artifact('driver', video_id, 'tracks.json')
+        self.store.atomic_json(path, {'cars': [{'samples': [{'frame': 1}, {'frame': 2}]}]})
+        before = path.read_bytes()
         queue = TrackingJobs(self.store)
         self.addCleanup(queue.shutdown)
-        cancel = threading.Event()
-        queue.jobs['demo'] = {'_user': 'driver', '_cancel': cancel, 'status': 'running'}
-        self.assertEqual(public_job(queue.find_job('demo', 'driver')), {'status': 'running'})
-        with self.assertRaises(HTTPException) as denied:
-            queue.find_job('demo', 'another')
-        self.assertEqual(denied.exception.status_code, 404)
+        started = threading.Event()
+        workers = []
+
+        def wait_for_cancel(path, result, cancel, progress, **kwargs):
+            workers.append(threading.current_thread())
+            progress(0.5, 'Checking gaps')
+            started.set()
+            if not cancel.wait(10):
+                raise TimeoutError('Shutdown did not cancel recovery')
+
+        with patch('src.web.services.tracking_jobs.review_gaps', wait_for_cancel):
+            job = queue.enqueue('driver', video_id, AnalysisOptions(rf_detr=False))
+            self.assertTrue(started.wait(5))
+            jid = job['id']
+            snapshot = queue.status('driver', jid)
+            self.assertEqual(snapshot['progress'], 0.5)
+            snapshot['status'] = 'done'
+            self.assertEqual(queue.active('driver')[0]['status'], 'running')
+            self.assertEqual(queue.active('another'), [])
+            for operation in (queue.status, queue.cancel):
+                with self.assertRaises(HTTPException) as denied:
+                    operation('another', jid)
+                self.assertEqual(denied.exception.status_code, 404)
+            with queue.idle_recording('another', video_id, 'Busy'):
+                pass
+            with queue.idle_recording('driver', 'other', 'Busy'):
+                pass
+            with self.assertRaises(HTTPException) as busy:
+                with queue.idle_recording('driver', video_id, 'Busy'):
+                    self.fail('Recording should be busy')
+            self.assertEqual(busy.exception.status_code, 409)
+            queue.shutdown()
+        self.assertFalse(workers[0].is_alive())
+        self.assertEqual(queue.status('driver', jid)['status'], 'cancelled')
+        self.assertEqual(queue.active('driver'), [])
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_closed_queue_does_not_advertise_rejected_work(self):
+        queue = TrackingJobs(self.store)
         queue.shutdown()
-        self.assertTrue(cancel.is_set())
+        with self.assertRaises(RuntimeError):
+            queue.enqueue('driver', 'race', AnalysisOptions(rf_detr=False))
+        with self.assertRaises(RuntimeError):
+            queue.detect(lambda: {})
+        self.assertEqual(queue.active('driver'), [])
 
     def test_late_observations_respect_resume_offset_and_observed_samples(self):
         def row(i):

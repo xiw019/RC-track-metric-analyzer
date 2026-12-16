@@ -148,7 +148,7 @@ def create_api(
     register_calibration(app, user, store)
     register_tracking(app, user, store, queue)
     register_saved_sessions(
-        app, user, store.videos_dir, store.listing, store.video, results.result_for, store.lock, queue.jobs
+        app, user, store.videos_dir, store.listing, store.video, results.result_for, queue.idle_recording
     )
     register_results(app, user, store, queue, results)
     register_exports(app, user, results)
