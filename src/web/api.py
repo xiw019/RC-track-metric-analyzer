@@ -22,6 +22,7 @@ from .routes.calibration import register_calibration
 from .routes.exports import register_exports
 from .routes.recordings import register_recordings
 from .routes.results import register_results
+from .routes.track_library import register_track_library
 from .routes.tracking import register_tracking
 from .saved_sessions import register_saved_sessions
 from .schemas import (
@@ -145,6 +146,7 @@ def create_api(
         return {'ok': True}
 
     register_recordings(app, user, store)
+    register_track_library(app, user, store)
     register_calibration(app, user, store)
     register_tracking(app, user, store, queue)
     register_saved_sessions(
