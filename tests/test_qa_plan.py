@@ -15,9 +15,10 @@ class GitScopeTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        # Preserve empty Git config values after environment patches in other Windows tests.
+        self.enterContext(patch.object(os, "environ", os.environ.copy()))
         for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
-            if key in os.environ:
-                self.addCleanup(os.environ.__setitem__, key, os.environ.pop(key))
+            os.environ.pop(key, None)
         self.git("init", "-q", "-b", "initial")
         self.git("config", "user.name", "QA")
         self.git("config", "user.email", "qa@example.invalid")
@@ -30,7 +31,7 @@ class GitScopeTests(unittest.TestCase):
         self.git("branch", "baseline")
 
     def git(self, *args):
-        subprocess.run(["git", *args], cwd=self.root, check=True)
+        subprocess.run(["git", *args], cwd=self.root, check=True, env=os.environ)
 
     def write(self, name, content="original\n"):
         path = self.root / name
@@ -69,7 +70,7 @@ class GitScopeTests(unittest.TestCase):
         self.git("checkout", "-q", "baseline")
         self.write("keep.py", "theirs\n")
         self.git("commit", "-qam", "Edit baseline")
-        conflict = subprocess.run(["git", "merge", "feature"], cwd=self.root, capture_output=True)
+        conflict = subprocess.run(["git", "merge", "feature"], cwd=self.root, capture_output=True, env=os.environ)
         self.assertNotEqual(conflict.returncode, 0)
         with self.assertRaisesRegex(SystemExit, "Resolve Git conflicts"):
             changed_files(self.root)

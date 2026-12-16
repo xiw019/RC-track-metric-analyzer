@@ -12,7 +12,8 @@ def changed_files(root: Path, base: str | None = None) -> set[str]:
     """Include both sides of renames and changes hidden by later worktree edits."""
     def git(*args):
         try:
-            return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.PIPE)
+            return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.PIPE,
+                                           env=os.environ.copy())
         except subprocess.CalledProcessError as exc:
             detail = os.fsdecode(exc.stderr).strip()
             raise SystemExit(f"Cannot select tests. Git {args[0]} failed. {detail}") from None
