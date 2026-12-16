@@ -12,6 +12,11 @@ to the executable), use the Library folder next to the executable.
 Close the app before copying or backing up these folders. Reinstalling the
 app does not erase your library.
 
+Close Studio before upgrading. Setup updates existing shortcuts and removes
+older installations after the new files are in place. If an older copy is
+still running, close it and open the new version to finish cleanup.
+Portable copies and folders with extra files stay in place.
+
 The Windows installer includes CPU RF-DETR. For NVIDIA GPU support, select
 Download NVIDIA GPU pack from GitHub in Setup. The download is 3.03 GB.
 Allow 10 GB free during setup. Version @VERSION@ uses the same GPU pack as

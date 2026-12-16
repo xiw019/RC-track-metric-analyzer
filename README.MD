@@ -2,7 +2,7 @@
 
 Turn a fixed camera recording into a race replay. Follow up to six RC cars, time each driver and compare two laps at the same spot on the track. Studio runs locally without a transponder or cloud account.
 
-[Windows x64 installer · 0.4.4](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.4/RC-Track-Studio-0.4.4-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.2-macos/RC-Track-Studio-0.4.2-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
+[Windows x64 installer · 0.4.4](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.4-windows.1/RC-Track-Studio-0.4.4-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.2-macos/RC-Track-Studio-0.4.2-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
 [First lap](#time-your-first-lap) · [Race analysis](#where-did-green-lose-the-lap) · [Replay walkthrough](docs/Replay.md) · [Telemetry](#read-the-car-in-motion) · [Tracking](#follow-cars-through-traffic) · [Exports](#keep-your-results) · [Troubleshooting](#troubleshooting) · [Build from source](docs/Development.md)
 
@@ -141,10 +141,11 @@ Group recordings by track or date using the folder icon in the recording menu. A
 
 ## Install on Windows
 
-Use Windows 10 or 11 on an x64 PC with .NET Framework 4.8 and Microsoft Edge WebView2. Close Studio before upgrading. The [installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.4/RC-Track-Studio-0.4.4-Windows-x64-Setup.exe) is unsigned. Compare its SHA256 digest with the [published checksum](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.4/SHA256SUMS.txt).
+Use Windows 10 or 11 on an x64 PC with .NET Framework 4.8 and Microsoft Edge WebView2. Close Studio before upgrading. The [installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.4-windows.1/RC-Track-Studio-0.4.4-Windows-x64-Setup.exe) is unsigned. Compare its SHA256 digest with the [published checksum](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.4-windows.1/SHA256SUMS.txt).
 
 * **CPU.** The installer includes the detector, Python, ONNX Runtime, OpenCV and FFmpeg. No separate developer tools are needed.
 * **NVIDIA.** Select **Download NVIDIA GPU pack from GitHub** in Setup. Allow 10 GB of free space for the 3.03 GB download and extraction. If the download fails, you can continue on CPU.
+* **Upgrades.** Setup updates existing shortcuts and removes older installations after the new files are in place. Your recordings and sessions stay in the library. If an older copy is still open, close it and launch the new version to finish cleanup. Portable copies and folders with extra files stay in place.
 * **Offline GPU setup.** Save [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside Setup. Keep both filenames unchanged. Version 0.4.4 reuses the 0.3.0 GPU pack. Setup joins and verifies the archive before extraction.
 * **Portable use.** Run `RC-Track-Studio-0.4.4-Windows-x64-Setup.exe /extract "C:\Studio"` with an empty destination. To include GPU support, place the parts beside Setup first. Create an empty `portable.flag` beside `RCTrackStudio.exe` before opening it to keep the library there.
 

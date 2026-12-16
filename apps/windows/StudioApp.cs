@@ -154,7 +154,11 @@ internal sealed class StudioWindow : Form {
             core.PermissionRequested+=delegate(object o,CoreWebView2PermissionRequestedEventArgs e){e.State=CoreWebView2PermissionState.Deny;};
             core.ContainsFullScreenElementChanged+=delegate { FullScreen(core.ContainsFullScreenElement); };
             core.NavigationCompleted+=delegate(object o,CoreWebView2NavigationCompletedEventArgs e){
-                if (e.IsSuccess && e.HttpStatusCode==200) {status.Visible=false;web.Focus();}
+                if (e.IsSuccess && e.HttpStatusCode==200) {
+                    if (status.Visible) Task.Run(() => Upgrade.Retry(Root, Log));
+                    status.Visible=false;
+                    web.Focus();
+                }
                 else if(!leaving && status.Visible) ShowFailure("Could not load the workspace ("+e.HttpStatusCode+").");
             };
             core.Navigate(origin.AbsoluteUri);

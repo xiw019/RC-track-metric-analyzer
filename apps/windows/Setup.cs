@@ -22,9 +22,9 @@ using System.Windows.Forms;
 [assembly: AssemblyFileVersion("0.4.4.0")]
 
 internal static class Setup {
-    internal const string Product = "RC Track Studio";
+    internal const string Product = Upgrade.Product;
     internal const string Version = "0.4.4";
-    internal const string Launcher = "RCTrackStudio.exe";
+    internal const string Launcher = Upgrade.Launcher;
 
     [DllImport("user32.dll")]
     private static extern bool SetProcessDPIAware();
@@ -243,7 +243,8 @@ internal static class Setup {
 
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
     private interface IShellLinkW {
-        void GetPath();
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path,
+                     int capacity, IntPtr data, uint flags);
         void GetIDList();
         void SetIDList();
         void GetDescription();
@@ -263,9 +264,30 @@ internal static class Setup {
         void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
     }
 
-    internal static void Shortcut(string directory, Environment.SpecialFolder where) {
-        string destination = Environment.GetFolderPath(where, Environment.SpecialFolderOption.Create);
-        if (String.IsNullOrEmpty(destination)) throw new IOException("Windows could not locate " + where + ".");
+    internal static void Shortcut(string directory, string destination, List<string> previous, bool create) {
+        if (String.IsNullOrEmpty(destination)) throw new IOException("Windows could not locate the shortcut folder.");
+        var targets = new HashSet<string>(previous.Select(p => Path.Combine(p, Launcher)),
+                                          StringComparer.OrdinalIgnoreCase);
+        bool updated = false;
+        foreach (var file in Directory.EnumerateFiles(destination, Product + "*.lnk")) {
+            if (!Regex.IsMatch(Path.GetFileName(file), @"^RC Track Studio( \(\d+\))?\.lnk$", RegexOptions.IgnoreCase)
+                || (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) continue;
+            IShellLinkW existing = (IShellLinkW)new ShellLink();
+            try {
+                var saved = (IPersistFile)existing;
+                saved.Load(file, 0);
+                var path = new System.Text.StringBuilder(32768);
+                existing.GetPath(path, path.Capacity, IntPtr.Zero, 4);
+                if (!targets.Contains(path.ToString())) continue;
+                string target = Path.Combine(directory, Launcher);
+                existing.SetPath(target);
+                existing.SetWorkingDirectory(directory);
+                existing.SetIconLocation(target, 0);
+                saved.Save(file, true);
+                updated = true;
+            } finally { Marshal.ReleaseComObject(existing); }
+        }
+        if (updated || !create) return;
         string exe = Path.Combine(directory, Launcher);
         string temp = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".lnk");
         IShellLinkW link = (IShellLinkW)new ShellLink();
@@ -330,8 +352,7 @@ internal sealed class SetupWindow : Form {
         BackColor = Color.FromArgb(14, 19, 27);
         ForeColor = Color.White;
         Font = new Font("Segoe UI", 10f);
-        destination = Setup.FreeName(Path.Combine(Environment.GetFolderPath(
-            Environment.SpecialFolder.LocalApplicationData), "Programs", Setup.Product), Setup.Version, "");
+        destination = Setup.FreeName(Upgrade.Root, Setup.Version, "");
         Caption("///   RC TRACK STUDIO     " + Setup.Version + "   /   WINDOWS x64", 19, 26, 10f, Accent,
                 FontStyle.Bold);
         title = Caption("Install RC Track Studio", 53, 43, 21f, ForeColor, FontStyle.Bold);
@@ -342,12 +363,15 @@ internal sealed class SetupWindow : Form {
             ? "NVIDIA driver detected. We recommend the GPU pack for RF-DETR."
             : "Offline RF-DETR runs on CPU. The optional GPU pack requires an NVIDIA GPU.", 99, 44,
                          10.5f, Muted, FontStyle.Regular);
-        Caption("INSTALL LOCATION", 154, 19, 8.5f, Muted, FontStyle.Bold);
+        Caption("INSTALL LOCATION    /    Replaces older Studio versions and keeps your library", 154, 19,
+                8.5f, Muted, FontStyle.Bold);
         Caption(destination, 175, 44, 9.5f, ForeColor, FontStyle.Regular);
         desktop = new CheckBox { Text = "Desktop shortcut", Left = 30, Top = 231, Width = 202, Checked = true };
         menu = new CheckBox { Text = "Start menu shortcut", Left = 244, Top = 231, Width = 250, Checked = true };
         gpu = new CheckBox { Left = 30, Top = 264, Width = 500, Height = 46,
-            Checked = localPack != Setup.Pack.None,
+            Checked = localPack != Setup.Pack.None || (nvidia &&
+                Upgrade.Previous(Upgrade.Root, destination, new Version(Setup.Version))
+                       .Any(p => File.Exists(Path.Combine(p, @"ai\torch\lib\torch_cuda.dll")))),
             Text = localPack == Setup.Pack.None
                 ? "Download NVIDIA GPU pack from GitHub (3.03 GB)\r\nAllow 10 GB of free space during setup."
                 : "Install the local NVIDIA GPU pack" + (localPack == Setup.Pack.Parts
@@ -405,6 +429,8 @@ internal sealed class SetupWindow : Form {
                 status.Text = p == 100 ? "Checking GPU pack SHA-256" : action + "    " + p + "%";
             });
             string stage = Path.Combine(Path.GetDirectoryName(destination), ".stage-" + Guid.NewGuid().ToString("N"));
+            var version = new Version(Setup.Version);
+            var previous = Upgrade.Previous(Upgrade.Root, destination, version);
             using (var pack = await Task.Run(() => Setup.PreparePack(choice, prepareProgress, token))) {
                 token.ThrowIfCancellationRequested();
                 preparing.Dispose();
@@ -415,19 +441,34 @@ internal sealed class SetupWindow : Form {
                 status.Text = "Unpacking application files";
                 await Task.Run(() => {
                     Setup.Extract(stage, progress, pack);
+                    Upgrade.RecordInstall(stage);
                     Directory.Move(stage, destination);
                 });
             }
             installed = true;
             int failures = 0;
             foreach (var folder in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs }) {
-                if (!(folder == Environment.SpecialFolder.Programs ? menu.Checked : desktop.Checked)) continue;
-                try { Setup.Shortcut(destination, folder); }
+                bool create = folder == Environment.SpecialFolder.Programs ? menu.Checked : desktop.Checked;
+                try {
+                    Setup.Shortcut(destination, Environment.GetFolderPath(folder, Environment.SpecialFolderOption.Create),
+                                   previous, create);
+                }
                 catch (Exception) { failures++; }
             }
+            bool clean = previous.Count == 0;
+            if (failures == 0 && !clean) {
+                title.Text = "Finishing the update";
+                status.Text = "Removing previous versions";
+                try {
+                    Upgrade.Schedule(destination, previous);
+                    clean = await Task.Run(() => Upgrade.Cleanup(Upgrade.Root, destination, version));
+                }
+                catch (Exception) { clean = false; }
+            }
             title.Text = "Ready to race";
-            status.Text = failures == 0 ? "Installation complete. Open the app to import your first recording."
-                : "The app is installed, but Windows could not create all selected shortcuts. Use the folder below.";
+            status.Text = failures != 0 ? "Installed. Some shortcuts could not be updated. Previous versions were kept."
+                : !clean ? "Installed. Close any older Studio windows and open the new app to retry cleanup. Custom folders are kept."
+                : "Installation complete. Your library is ready.";
             primary.Text = "Open app";
             fill.Width = fill.Parent.ClientSize.Width;
         } catch (Exception e) {

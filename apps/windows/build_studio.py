@@ -46,7 +46,8 @@ def compile_exe(source, output, refs, extra=()):
     args = [str(CSC), '/nologo', '/optimize+', '/target:winexe', '/platform:x64', '/codepage:65001',
             '/win32icon:'+str(BUILD/'Studio.ico'), '/out:'+str(output)]
     args += ['/reference:'+str(r) for r in [*shared, *refs]]
-    subprocess.run([*args,*extra,str(HERE/source)],check=True,cwd=BUILD)
+    args.append('/resource:'+str(HERE/'legacy-installs.txt')+',legacy.installs')
+    subprocess.run([*args,*extra,str(HERE/source),str(HERE/'Upgrade.cs')],check=True,cwd=BUILD)
 
 
 def build_app(pkg):
@@ -75,6 +76,7 @@ def build_app(pkg):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sdk',type=Path,default=Path.home()/'Downloads'/SDK)
+    parser.add_argument('--output',type=Path,default=OUTPUT)
     parser.add_argument('--skip-runtime',action='store_true')
     parser.add_argument('--skip-web',action='store_true')
     parser.add_argument('--stage-only',action='store_true')
@@ -93,8 +95,9 @@ def main():
         return
     files.extend(BUILD/p for p in TOP)
     files.extend(p for p in (BUILD/'python').rglob('*') if p.is_file() and '__pycache__' not in p.parts)
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    package = OUTPUT/(NAME+'.zip')
+    output = opts.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    package = output/(NAME+'.zip')
     with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED,compresslevel=5) as z:
         for p in sorted(files):
             if p.is_symlink() or not p.resolve().is_relative_to(BUILD) or p.suffix.lower() in (
@@ -103,7 +106,7 @@ def main():
             z.write(p,p.relative_to(BUILD).as_posix())
     with zipfile.ZipFile(package) as z:
         assert z.testzip() is None and len(set(z.namelist()))==len(files)
-    installer=OUTPUT/(NAME+'-Setup.exe')
+    installer=output/(NAME+'-Setup.exe')
     resources = ['/resource:'+str(package)+',studio.zip']
     if AI_PACK.exists():
         checksum = BUILD / 'ai.sha256'
