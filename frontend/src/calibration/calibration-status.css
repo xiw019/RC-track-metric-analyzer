@@ -1,4 +1,4 @@
-.track-desk[data-scanning="true"] .rp-view::after {
+.desk[data-scanning="true"] .rp-view::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -12,8 +12,8 @@
   pointer-events: none;
   animation: rcp-scan 2.4s ease-in-out infinite alternate;
 }
-.track-desk[data-scanning="true"] .rp-screen::before {
-  content: "Calibrating track";
+.desk[data-scanning="true"] .rp-screen::before {
+  content: "Finding cars";
   position: absolute;
   z-index: 2;
   left: 14px;
@@ -25,13 +25,19 @@
   font-weight: 600;
   pointer-events: none;
 }
+.track-desk[data-scanning="true"] .rp-screen::before {
+  content: "Calibrating track";
+}
+.desk[data-scanning="true"]:not(.track-desk) .rp-view::after {
+  animation-duration: 1.5s;
+}
 @keyframes rcp-scan {
   to {
     background-position: 0 100%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .track-desk[data-scanning="true"] .rp-view::after {
-    animation: none;
+  .desk[data-scanning="true"] .rp-view::after {
+    display: none;
   }
 }

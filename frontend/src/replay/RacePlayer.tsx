@@ -59,6 +59,7 @@ type Props = {
   lap?: Lap;
   onExitLap?: () => void;
   cars: Car[];
+  finding?: boolean;
   suggestions?: (Car["bbox"] | null)[];
   start: number;
   range?: RangeEditor;
@@ -201,6 +202,7 @@ export default function RacePlayer({
   lap,
   onExitLap,
   cars,
+  finding = false,
   suggestions,
   start,
   range,
@@ -454,6 +456,7 @@ export default function RacePlayer({
         return;
       }
       if (
+        finding ||
         e.ctrlKey ||
         e.altKey ||
         e.metaKey ||
@@ -928,7 +931,7 @@ export default function RacePlayer({
           />
         )}
       </div>
-      <div className="rp-deck">
+      <div className="rp-deck" inert={finding}>
         <div className={"rp-timeline" + (range && (range.start > 0 || range.end < last) ? " ar-marked" : "")}>
           <div className="rp-rail">
             <div

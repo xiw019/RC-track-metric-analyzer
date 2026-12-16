@@ -550,7 +550,8 @@ function Workspace({
   }, [drafts, v, result, saved, start, end, cars, active, correcting, tiles, cal, mode]);
   const [search, setSearch] = useState<(SearchResult & { frame: number }) | null>(null);
   const [finding, setFinding] = useState(false);
-  const suggestions = !playing && mode === "select" && search?.frame === frame ? search.candidates : [];
+  const scanned = !playing && mode === "select" && search?.frame === frame;
+  const suggestions = scanned ? search.candidates : [];
   const matches = suggestions.map(s => frame === start ? selectionTarget(cars, active, s.bbox) : undefined);
   const scanFrame = ranged || cars.length ? start : frame;
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
@@ -566,7 +567,7 @@ function Workspace({
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(draft ? "Restored your setup from this session." : "");
-  const locked = !!job || busy || external;
+  const locked = !!job || busy || finding || external;
   const focus = result?.cars.find((c) => c.id === active) ?? result?.cars[0];
   const [lap, setLap] = useState<Lap | undefined>(undefined);
   const selectedLap = mode === "review" && lap && focus?.laps.includes(lap) ? lap : undefined;
@@ -870,7 +871,6 @@ function Workspace({
       });
       const found = await api<SearchResult>(base + "/find?" + params, { method: "POST" });
       setSearch({ ...found, frame: target });
-      if (!found.candidates.length) setNotice("No confident match. Try another frame or draw a box.");
     } finally { setFinding(false); }
   });
   const startJob = (action: "track" | "retry" | "recover") =>
@@ -1163,6 +1163,7 @@ function Workspace({
     <RacePlayer
       metric={!job && mode === "review" && !!result?.bird}
       gridPreview={!locked && !playing && gridEdits?.data.reference === frame ? gridEdits : undefined}
+      finding={finding}
       suggestions={suggestions.map((s, i) => matches[i] ? null : s.bbox)}
       range={mode === "select" ? { start, end, change: changeRange } : undefined}
       lap={selectedLap}
@@ -1432,9 +1433,9 @@ function Workspace({
           title="Which cars do you want to follow?"
           sub={
             finding
-              ? "Looking for cars in the video…"
-              : search?.candidates.length
-                ? `We found ${search.candidates.length} ${search.candidates.length === 1 ? "car" : "cars"}. Pick yours and any rivals, then give them names.`
+              ? "Comparing nearby frames to locate cars on the track."
+              : suggestions.length
+                ? `We found ${suggestions.length} ${suggestions.length === 1 ? "car" : "cars"}. Pick yours and any rivals, then give them names.`
                 : "Pick the cars to follow, then give them names."
           }
         />
@@ -1501,7 +1502,7 @@ function Workspace({
           </TrackMetric>
         </div>
       ) : (
-        <div ref={replayPane} className="desk">
+        <div ref={replayPane} className="desk" data-scanning={mode === "select" && finding}>
           {player}
         {mode === "review" && focus && result ? (
           result.bird ? null : (
@@ -1529,7 +1530,8 @@ function Workspace({
             suggestions={suggestions}
             matches={matches}
             finding={finding}
-            canFind={!checking && !!device?.rf_detr && !playing && scanFrame < end}
+            scanned={scanned}
+            canFind={!locked && !checking && !!device?.rf_detr && !playing && scanFrame < end}
             onFind={findCars}
             pick={pickSuggestion}
             focus={(id) => {

@@ -128,7 +128,7 @@
 }
 .cp-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(128px, 100%), 1fr));
   gap: 8px;
 }
 .cp-card {
@@ -196,12 +196,59 @@
   background: #0e131bcc;
   cursor: pointer;
 }
+.cp-cards:empty {
+  display: none;
+}
 .cp-busy {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
-  justify-content: center;
-  min-height: 96px;
+  gap: 12px 8px;
+  padding: 14px;
+  border: 1px solid var(--accent-line);
+  border-radius: 9px;
+  background: var(--accent-soft);
+}
+.cp-busy svg {
+  color: var(--accent);
+}
+.cp-busy span {
   color: var(--muted);
-  cursor: default;
+  font: 12px var(--mono);
+}
+.cp-busy [role="progressbar"] {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line);
+}
+.cp-busy [role="progressbar"]::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), #b5e2ff, var(--accent));
+  animation: car-sweep 1.5s ease-in-out infinite alternate;
+}
+@keyframes car-sweep {
+  to { transform: translateX(150%); }
+}
+@keyframes car-reveal {
+  from { opacity: 0; transform: translateY(4px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button.cp-card {
+    animation: car-reveal 180ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cp-busy [role="progressbar"]::after {
+    animation: none;
+    width: 100%;
+    background: repeating-linear-gradient(120deg, var(--accent) 0 5px, transparent 5px 9px);
+  }
 }
 .cp-hint {
   display: flex;

@@ -98,6 +98,7 @@ export function CarPicker({
   suggestions,
   matches,
   finding,
+  scanned,
   canFind,
   onFind,
   pick,
@@ -114,6 +115,7 @@ export function CarPicker({
   suggestions: Suggestion[];
   matches: (Car | undefined)[];
   finding: boolean;
+  scanned: boolean;
   canFind: boolean;
   onFind: () => void;
   pick: (s: Suggestion) => void;
@@ -130,7 +132,15 @@ export function CarPicker({
   const found = suggestions.length;
   return (
     <aside className="pane car-picker" aria-label="Choose cars">
-      <div className="cp-cards" role="group" aria-label="Cars">
+      {finding && (
+        <div className="cp-busy" role="status">
+          <ScanSearch size={18} aria-hidden="true" />
+          <strong>Finding cars</strong>
+          <span>Frame {frame}</span>
+          <div role="progressbar" aria-label="Car detection" />
+        </div>
+      )}
+      <div className="cp-cards" role="group" aria-label="Cars" aria-busy={finding}>
         {picks.map(({ car, suggestion }, i) => (
           <CarCard
             key={car ? "car" + car.id : "s" + i}
@@ -144,12 +154,6 @@ export function CarPicker({
             remove={() => car && remove(car.id)}
           />
         ))}
-        {finding && (
-          <div className="cp-card cp-busy" role="status">
-            <LoaderCircle className="spin" size={18} />
-            <span>Looking for cars…</span>
-          </div>
-        )}
       </div>
       {!finding && (
         <div className="cp-hint">
@@ -157,7 +161,7 @@ export function CarPicker({
           <span>
             {found || cars.length
               ? "Missing a car? Draw a box around it in the video."
-              : canFind
+              : scanned
                 ? "No cars found on this frame. Try another frame, or draw a box around each car."
                 : "Draw a box around each car in the video, or click its centre."}
           </span>
@@ -168,11 +172,11 @@ export function CarPicker({
           )}
         </div>
       )}
-      <div className="cp-range">
+      <div className="cp-range" inert={finding}>
         <h3>How much of the video?</h3>
         {range}
       </div>
-      <div className="flex-end">{footer}</div>
+      <div className="flex-end" inert={finding}>{footer}</div>
     </aside>
   );
 }
