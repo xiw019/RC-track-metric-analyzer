@@ -44,6 +44,12 @@ class ActivityWorkspace:
         run = Run(secrets.token_hex(12), session.next_run_name())
         return self._attach(session.add_run(run), run, asset_id, None, None, None)
 
+    def import_run(self, key: str, asset_id: str, version: int) -> tuple[ActivitySession, int]:
+        session, current = self.catalogue.get(key)
+        run = Run(secrets.token_hex(12), session.next_run_name())
+        # Only the complete Session with its new source reaches the catalogue.
+        return self._attach(session.add_run(run), run, asset_id, None, None, version, current)
+
     def attach(self, key: str, run_id: str, asset_id: str, start: int | None, end: int | None,
                version: int) -> tuple[ActivitySession, int]:
         session, current = self.catalogue.get(key)
