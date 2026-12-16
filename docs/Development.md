@@ -21,6 +21,49 @@ Open [the development preview](http://127.0.0.1:5173/) to work on a feature. Rea
 
 ### Choose a check
 
+Run `python dev.py changed` while editing. Aim for feedback within 30 seconds on a configured machine. Coverage takes priority when a change involves a slow suite. The runner never truncates tests to meet the target.
+
+1. **L1 · Quick**. Run `python dev.py quick` for domain, service, version and Run API smoke checks alongside all Node tests. This skips the production build and Chrome.
+2. **L2 · Incremental**. Run `python dev.py changed` to select checks from the current Git changes. Python and frontend work run concurrently when both apply.
+3. **L3 · Integration**. Run `python dev.py check` before integration. It discovers the entire Python suite, runs all Node tests and builds the production frontend with TypeScript.
+4. **L4 · Release**. Run `python dev.py release` on the exact release source. It includes L3 and then both Chrome exercises using the build from that invocation. Complete the [private recording and platform checklist](../RELEASING.md#release-verification) separately. The command uses disposable libraries and leaves packaging, publication and installation to the release process.
+
+### Inspect the selection
+
+```powershell
+python dev.py changed --plan
+python dev.py changed --base origin/main --plan
+python dev.py changed --base origin/main
+```
+
+The default comparison covers staged edits, unstaged edits and untracked files that Git does not ignore. It checks both paths of a rename and runs against files on disk. When edits overlap in the index and working tree, it checks the union of their paths. A clean tree selects L1. Markdown edits in the repository root and in `docs` also select L1 when they are the only changes, except for the illustrated practice guide. Use `--base origin/main` after committing to include branch changes since the common ancestor. Fetch the intended reference first. An invalid reference or unresolved conflict stops selection.
+
+Use `--plan` with any level to see the proposed checks without installing dependencies or running tests. A plan alone provides no test evidence. Review the [selection rules](../qa_plan.py) and [their tests](../tests/test_qa_plan.py) when adding modules.
+
+* A frontend edit runs every Node test, TypeScript and the production build. The illustrated practice guide and shared desktop steps have their own tests. Browser fixture and browser script edits also run Chrome.
+* A change to the Session model selects the activity, activity API and track library suites. A mixed change combines tests without repeating modules. Editing a Python test selects that file. Deleting one triggers full discovery.
+* Broad or unknown paths including `dev.py`, `qa_plan.py` and shared API schemas expand to L3. Changes to the frontend package manifest or lock also run Chrome. Run `npm ci --prefix frontend` after a lock change.
+* Selection uses paths. It cannot infer every dependency. Include the affected integration exercises before merging changes to shared state, the workbench or browser behavior. Never substitute a quick pass for release evidence.
+
+### Local timing reference
+
+On the Windows development machine the 0.4.9 Python baseline took 100.6 seconds. Grid detection used 45.8 seconds, the Studio API used 30.9 and the activity API used 12.0. A quick run took 3.1 seconds with dependencies installed.
+
+The following measurements used temporary Git changes to select real test suites against the same working tree. Each row is one local sample. No previous test result was reused.
+
+| Change | Seconds |
+| --- | ---: |
+| Measurements | 2.52 |
+| Vehicle tracking | 4.25 |
+| Studio frontend | 8.55 |
+| Session workspace service | 13.05 |
+| Session model and frontend together | 14.59 |
+| Tracking queue | 19.88 |
+
+Grid detection, broad API changes, dependency installation and full verification can take longer than 30 seconds. Record the selected modules and elapsed time when investigating a slow check.
+
+### Focused commands
+
 | Command | What it runs |
 | --- | --- |
 | `python dev.py web` | Frontend tests, TypeScript and a production build |
@@ -28,15 +71,14 @@ Open [the development preview](http://127.0.0.1:5173/) to work on a feature. Rea
 | `python dev.py tracking` | Car search, identity, tracking and recovery |
 | `python dev.py grid` | Tile detection, lens and calibration |
 | `python dev.py metrics` | Projection, lap timing and telemetry |
-| `python dev.py api` | Video API, activity model, source isolation, track library and analysis contracts |
+| `python dev.py api` | Video API, activity model, service boundaries, publication, track library and export contracts |
 | `python dev.py windows` | Packaging, upgrade and version checks |
 | `python dev.py engine` | Full Python suite |
-| `python dev.py check` | Frontend and Python checks in parallel |
 | `python dev.py pack` | Local Windows installer in `local_data/preview-build/` |
 
 Use focused checks while editing. GitHub Actions runs the relevant checks on pushes and pull requests. Interface changes run on Linux. Engine, desktop and test changes run on Windows. Each workflow also has a manual trigger. New work cancels older runs for the same branch or pull request. The workflows have read access only. They never publish a release or upload footage, weights or installers.
 
-Run `python dev.py browser` separately from `check`. Install Google Chrome on the test machine. The runner builds the interface before opening temporary libraries on private loopback ports. A generated oval recording provides two laps with different speeds. The first exercise checks playback, language persistence, units, telemetry and reopening a measured Run. The second covers the [activity workspace](ActivityWorkspace.md), including both drop targets, tracking, shared video links and a pinned layout revision. Neither needs a model or a personal recording. The frontend workflow also runs this command on Linux.
+Run `python dev.py browser` for browser coverage alone. The release command already includes both exercises. Install Google Chrome on the test machine. The runner builds the interface before opening temporary libraries on private loopback ports. A generated oval recording provides two laps with different speeds. The first exercise checks playback, language persistence, units, telemetry and reopening a measured Run. The second covers the [activity workspace](ActivityWorkspace.md), including both drop targets, tracking, shared video links and a pinned layout revision. Neither needs a model or a personal recording. The frontend workflow also runs this command on Linux.
 
 Only use `pack` on a configured [Windows build machine](#building-the-windows-app). The command runs the frontend build, runtime preparation and GPU archive checksum in parallel. It reuses compressed runtime files only after checking every name and file digest. It always rebuilds the app and verifies the finished archive. The local build does not install anything or update an existing release.
 

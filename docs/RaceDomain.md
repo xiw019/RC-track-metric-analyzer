@@ -28,9 +28,9 @@ for vehicle in session.vehicles:
 
 ## Regression procedure
 
-Run `python dev.py check` and `python dev.py browser` separately. The [model tests](../tests/test_race_domain.py) exercise missing data and source identity. The [contract tests](../tests/test_analysis_contract.py) pin response bytes, CSV escaping and timing, independent image URLs and archive behavior.
+Use the [verification levels](Development.md#choose-a-check) during development. Run `python dev.py release` for full automated coverage. The [model tests](../tests/test_race_domain.py) exercise missing data and source identity. The [contract tests](../tests/test_analysis_contract.py) pin response bytes, CSV escaping and timing, independent image URLs and archive behavior.
 
-For a recording comparison, isolate each run in a fresh library. Copy the same videos and setup files. Use the original selection, frame range, tracking options and device. Compare the published track digest, full result bytes, lap times and both exports. Read an older ZIP with the original video absent and verify that the image and analysis still open. Keep all recordings and captures outside Git.
+For a recording comparison, isolate each run in a fresh library. Copy the same videos and setup files. Use the original selection, frame range, tracking options and device. Compare the published track digest, full result bytes, lap times and both exports. In the legacy API tests, read an older ZIP with the original video absent and verify that the image and analysis still open. Keep all recordings and captures outside Git.
 
 ## Local validation on Windows
 

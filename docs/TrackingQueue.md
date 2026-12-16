@@ -29,7 +29,7 @@ An active tracking or recovery job blocks further tracking and frame detection a
 | Synchronous slider median for both speed units | 0.3 ms | 0.3 ms |
 | JavaScript heap after the viewport exercise and collection | 6.52 MB | 6.51 MB |
 
-The four new HTTP tests passed on the original code. Ten focused tests passed on the implementation. They covered cancellation just before publication, two owners, a scan ahead of tracking, a failed worker and retry, revision conflicts, recovery and shutdown. The full command was `python dev.py check`. The focused API group alone omits service tests.
+The four new HTTP tests passed on the original code. Ten focused tests passed on the implementation. They covered cancellation just before publication, two owners, a scan ahead of tracking, a failed worker and retry, revision conflicts, recovery and shutdown. The full command was `python dev.py check`. The API group at that revision omitted service tests. The [current selection](../qa_plan.py) includes service and publication tests.
 
 Run performance comparisons on the same machine with identical libraries and device settings. The CPU exercise used an existing calibration, one saved selection, motion lock, ONNX detection and bidirectional review. It included polling. Raw trajectories, measured results and CSV and JSON bytes matched. One run per revision does not establish a speed increase. Polling now reads consistent snapshots under the recording lock. Concurrent file operations can delay progress updates.
 
