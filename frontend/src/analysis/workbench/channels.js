@@ -14,7 +14,8 @@ function chart(id, keys) {
     y1 = h - 27,
     dh = (y1 - y0) / keys.length;
   el.xq = (u) => clamp(((u - 84) / (w - 119)) * 200);
-  let seg = sec(q) - 1;
+  if (!el.width || !el.height) return;
+  const seg = sec(q) - 1;
   const key = [
     w,
     h,

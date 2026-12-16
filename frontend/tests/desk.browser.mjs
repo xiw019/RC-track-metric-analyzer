@@ -7,7 +7,12 @@ export async function checkDesk(page, capture = async () => {}) {
   const get = (selector) => frame.locator(selector);
   const tab = async (n) => {
     await get("#primary button").nth(n).click();
-    await get("#primary button.on").nth(0).waitFor();
+    assert.equal(
+      await get("#primary button")
+        .nth(n)
+        .evaluate((b) => b.classList.contains("on")),
+      true,
+    );
     await page.waitForTimeout(350);
   };
   await get("#lap00").waitFor({ timeout: 45000 });
@@ -73,6 +78,7 @@ export async function checkDesk(page, capture = async () => {}) {
     }
     await get("[data-language]").click();
     await page.waitForTimeout(300);
+    assert.equal(await get("[data-language]").innerText(), "English");
     await capture("zh");
     await get("[data-language]").click();
     await get("#slider").press("Escape");

@@ -216,6 +216,10 @@ test("Telemetry reuses only the current sector and display settings", () => {
     ui.draw(x);
     return canvas.background.layer;
   };
+  canvas.clientWidth = 0;
+  ui.draw(0);
+  assert.equal(canvas.background, undefined);
+  canvas.clientWidth = 500;
   const first = layer(0);
   assert.equal(layer(12), first);
   const second = layer(70);

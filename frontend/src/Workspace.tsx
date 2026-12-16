@@ -1,3 +1,6 @@
+import { reviewFrame, trackingNotice } from "./analysis/outcome";
+import { useCarName } from "./analysis/useCarName";
+import TechnicalFooter from "./flow/TechnicalFooter";
 import RangePresets from "./analysis/RangePresets";
 import { useCarDetection } from "./analysis/useCarDetection";
 import { useCarSelection } from "./analysis/useCarSelection";
@@ -77,35 +80,6 @@ import { recordingCal, type Session } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
-// Open on a real observation, never a prediction. Prefer the first stable
-// stretch and fall back to the longest one if the clip is very short.
-function reviewFrame(result: Result, fps: number) {
-  const samples = result.cars[0]?.samples ?? [];
-  let best = result.start_frame,
-    longest = 0;
-  const minimum = Math.max(2, Math.ceil(fps / 4));
-  for (let i = 0; i < samples.length;) {
-    if (!samples[i].observed) {
-      i++;
-      continue;
-    }
-    const first = i++;
-    while (
-      i < samples.length &&
-      samples[i].observed &&
-      samples[i].frame === samples[i - 1].frame + 1
-    )
-      i++;
-    const n = i - first;
-    if (n > longest) {
-      longest = n;
-      best = samples[first + Math.floor(n / 2)].frame;
-      if (n >= minimum) break;
-    }
-  }
-  if (samples.some((s) => s.frame === best && s.g_total != null)) return best;
-  return samples.find((s) => s.g_total != null)?.frame ?? best;
-}
 const confirmAction = (message: string) => window.confirm(tr(message));
 
 export default function Workspace({
@@ -320,40 +294,20 @@ export default function Workspace({
       setPlaying(false);
     }
   }, []);
-  const selectedCar = cars.find((c) => c.id === active);
-  const [renaming, setRenaming] = useState(false);
-  const nameTarget = mode === "review" ? focus : selectedCar;
-  const original = result?.cars.find((c) => c.id === nameTarget?.id);
-  // A new interval may reuse the same slot for a completely different car.
-  const sameSelection =
-    !!original &&
-    cars.some(
-      (c) =>
-        c.id === original.id &&
-        (correcting ||
-          (start === result?.start_frame &&
-            c.bbox.every((v, i) => v === original.bbox[i]))),
-    );
-  const savedName = mode === "review" || sameSelection;
-  function openName() {
-    setPlaying(false);
-    setRenaming(true);
-  }
-  async function saveName(name: string) {
-    if (!nameTarget) return;
-    const id = nameTarget.id;
-    if (savedName && result) {
-      await api(base + "/cars/" + id, {
-        method: "PATCH",
-        body: JSON.stringify({ name }),
-      });
-      setResult({
-        ...result,
-        cars: result.cars.map((c) => (c.id === id ? { ...c, name } : c)),
-      });
-    }
-    if (mode === "select" || sameSelection) renameSelected(id, name);
-  }
+  const { renaming, setRenaming, nameTarget, savedName, openName, saveName } =
+    useCarName({
+      base,
+      mode,
+      result,
+      setResult,
+      cars,
+      active,
+      focus,
+      start,
+      correcting,
+      renameSelected,
+      setPlaying,
+    });
   function seek(n: number) {
     if (
       selectedLap &&
@@ -387,20 +341,7 @@ export default function Workspace({
       resetRange(res.start_frame, res.end_frame ?? v.frames - 1);
       setSearch(null);
       setLap(undefined);
-      const hits = res.recovery;
-      setNotice(
-        [
-          "Tracking complete.",
-          res.association?.reid &&
-            `ReID matches · ${res.association.reid.reidentified}`,
-          hits?.device &&
-            `RF-DETR · ${hits.device === "cuda" ? "GPU" : hits.fallback ? "CPU fallback" : "CPU"} · ${hits.confirmed ?? 0} confirmed`,
-          res.bidirectional &&
-            `Bidirectional · ${res.bidirectional.accepted} recovered`,
-        ]
-          .filter(Boolean)
-          .join("  /  "),
-      );
+      setNotice(trackingNotice(res));
       seek(res.corrected_frame ?? reviewFrame(res, v.fps));
     },
   });
@@ -1564,63 +1505,14 @@ export default function Workspace({
         </>
       )}
       {prefs.technical && (
-        <footer className="foot">
-          <span>
-            {mode === "review" && result?.bird
-              ? (fit ? fitMode : result.bird.source) +
-                (fit
-                  ? ""
-                  : result.bird.rectified
-                    ? " · Lens correction on"
-                    : " · Lens correction off") +
-                (result.bird.fixed
-                  ? " · Assuming a fixed camera"
-                  : " · Aligned " +
-                    result.bird.aligned +
-                    " / " +
-                    result.bird.total +
-                    " frames")
-              : mode === "review" && result?.engine === "motion-lock"
-                ? "Single-car tracking · Auto recovery"
-                : (v.camera?.lens ?? "RC Track Studio")}
-            {v.camera?.equivalent_mm && !(mode === "review" && result?.bird)
-              ? " · " + v.camera.equivalent_mm + " mm equivalent"
-              : ""}
-          </span>
-          <span>
-            {mode === "review"
-              ? result?.bird
-                ? [
-                    result?.association?.reid
-                      ? `Vehicle ReID matches · ${result.association.reid.reidentified}`
-                      : result?.engine === "joint"
-                        ? "Multiple cars"
-                        : "",
-                    result?.recovery?.device &&
-                      `RF-DETR · ${result.recovery.device === "cuda" ? "GPU" : result.recovery.fallback ? "CPU fallback" : "CPU"} · ${result.recovery.confirmed ?? 0} confirmed`,
-                    result?.bidirectional &&
-                      `Bidirectional · ${result.bidirectional.accepted} recovered`,
-                    result?.limits_applied && "Limits applied",
-                  ]
-                    .filter(Boolean)
-                    .join("   /   ") ||
-                  "Gray marks insufficient speed data. Gaps indicate missing positions."
-                : result?.association?.reid
-                  ? `Vehicle ReID matches · ${result.association.reid.reidentified}`
-                  : "Speed and distance use consecutive observations only."
-              : mode === "select"
-                ? "Choose a duration from the playhead or use I and O to mark the first and last frames."
-                : mode === "scale"
-                  ? trackGrid.state.kind === "searching"
-                    ? "Select Mark corners instead to stop the search and set the scale by hand."
-                    : previewGrid
-                      ? "Review the detected grid or choose manual corners."
-                      : "Use four corners of a measured rectangle on the same frame."
-                  : v.lens
-                    ? "Checkerboard lens correction is active."
-                    : "Use a checkerboard video to correct lens distortion."}
-          </span>
-        </footer>
+        <TechnicalFooter
+          mode={mode}
+          result={result}
+          video={v}
+          fitMode={fitMode}
+          searching={trackGrid.state.kind === "searching"}
+          preview={!!previewGrid}
+        />
       )}
     </>
   );
