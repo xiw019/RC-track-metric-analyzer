@@ -121,7 +121,7 @@ class StudioTests(unittest.TestCase):
         folder.mkdir(parents=True, exist_ok=True)
         preview = folder/'preview.mp4'
         preview.write_bytes(b'ready preview')
-        with patch('src.web.api.make_preview') as encode, patch('src.web.api.video_metadata') as probe:
+        with patch('src.web.routes.recordings.make_preview') as encode, patch('src.web.services.media.video_metadata') as probe:
             response = self.client.get(url, headers={'Range': 'bytes=0-4'})
             self.assertEqual(response.status_code, 206)
             self.assertEqual(response.content, b'ready')
@@ -184,7 +184,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len(inspected.json()['lines']),12)
         # Suggest and preview a draft without replacing the saved calibration.
         draft = body | dict(tile_points=None,reference=4)
-        with patch('src.web.api.detect_seams',return_value=tiles[4:]) as detect:
+        with patch('src.web.routes.calibration.detect_seams',return_value=tiles[4:]) as detect:
             result = self.client.post(url+'/calibration/detect',json=draft)
         self.assertEqual(result.json()['points'],tiles[4:])
         self.assertEqual(detect.call_args.args[0].shape,(100,160,3))
@@ -205,7 +205,7 @@ class StudioTests(unittest.TestCase):
         corners = [(0,0),(6,0),(6,4),(0,4)]
         tiles = [[20+20*i,10+20*j,i,j] for i,j in corners + [(i,j) for i in range(1,6) for j in range(1,4)]]
         found = dict(points=[t[:2] for t in tiles[:4]], cols=6, rows=4, tile_points=tiles, found=len(tiles))
-        with patch('src.web.api.detect_grid',return_value=found) as detect:
+        with patch('src.web.routes.calibration.detect_grid',return_value=found) as detect:
             result = self.client.post(url+'/calibration/auto?reference=4')
             self.assertEqual(detect.call_count, 1)
             self.assertFalse(detect.call_args.kwargs['dotted'])
@@ -226,13 +226,13 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len(preview['projected']), len(tiles))
         # A failed fit must not prevent a search for a different seam pattern.
         views = [np.zeros((100, 160, 3), np.uint8), np.ones((100, 160, 3), np.uint8)]
-        with patch('src.web.api.grid_views', return_value=iter(views)) as read, \
-                patch('src.web.api.detect_grid', side_effect=[None, found | dict(tile_points=tiles[:8]), found]) as detect:
+        with patch('src.web.routes.calibration.grid_views', return_value=iter(views)) as read, \
+                patch('src.web.routes.calibration.detect_grid', side_effect=[None, found | dict(tile_points=tiles[:8]), found]) as detect:
             retry = self.client.post(url+'/calibration/auto?reference=4')
             self.assertEqual(retry.json(), draft)
             read.assert_called_once()
             self.assertEqual([call.kwargs['dotted'] for call in detect.call_args_list], [False, False, True])
-        with patch('src.web.api.detect_grid', return_value=None) as detect:
+        with patch('src.web.routes.calibration.detect_grid', return_value=None) as detect:
             self.assertEqual(self.client.post(url+'/calibration/auto?dotted=false').status_code, 422)
             self.assertTrue(detect.called)
             self.assertFalse(any(call.kwargs['dotted'] for call in detect.call_args_list))
@@ -242,7 +242,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.put(url+'/calibration',json=body).status_code,200)
         # The test clip has no floor. A grid that cannot be fitted is refused too.
         self.assertEqual(self.client.post(url+'/calibration/auto').status_code,422)
-        with patch('src.web.api.detect_grid',return_value=found | dict(tile_points=tiles[:8])):
+        with patch('src.web.routes.calibration.detect_grid',return_value=found | dict(tile_points=tiles[:8])):
             self.assertEqual(self.client.post(url+'/calibration/auto').status_code,422)
         self.assertEqual(self.client.post(url+'/calibration/auto?reference=12').status_code,422)
         self.login('bobby')
@@ -273,7 +273,7 @@ class StudioTests(unittest.TestCase):
         async def send(message):
             pass
 
-        with patch('src.web.api.grid_views', side_effect=views):
+        with patch('src.web.routes.calibration.grid_views', side_effect=views):
             asyncio.run(self.client.app(scope, receive, send))
         self.assertTrue(started.is_set())
         self.assertTrue(stopped.is_set())
@@ -293,7 +293,7 @@ class StudioTests(unittest.TestCase):
         self.assertIsNone(self.client.get(url).json()['lens'])
         def submit():
             return self.client.post(url+'/lens',files={'file':('board.avi',self.payload,'video/x-msvideo')})
-        with patch('src.web.api.calibrate_video',return_value=lens) as estimate:
+        with patch('src.web.routes.recordings.calibrate_video',return_value=lens) as estimate:
             self.assertEqual(submit().json(), lens)
             self.assertEqual(estimate.call_args.args[1:],(160,100))
             self.assertFalse(estimate.call_args.args[0].exists())
@@ -308,12 +308,12 @@ class StudioTests(unittest.TestCase):
         cal = dict(points=[[20,20],[100,20],[100,70],[20,70]], width=.8, height=.5)
         first = DriveMask(outer=[[-.15,-.15],[1.3,-.15],[1.3,.75],[-.15,.75]])
         auto = url + '/calibration?auto_limits=true'
-        with patch('src.web.api.detect_limits', return_value=first):
+        with patch('src.web.routes.calibration.detect_limits', return_value=first):
             saved = self.client.put(auto, json=cal).json()
         self.assertEqual(saved['drive_mask'], first.model_dump(mode='json'))
         manual = dict(outer=[[0,0],[.8,0],[.8,.5],[0,.5]], holes=[])
         self.client.put(url+'/calibration', json=dict(cal, drive_mask=manual)).raise_for_status()
-        with patch('src.web.api.detect_limits', return_value=first):
+        with patch('src.web.routes.calibration.detect_limits', return_value=first):
             view = self.client.get(url+'/limits?detect=true').json()
             self.assertEqual(view['suggestedLimits'], saved['drive_mask'])
             for point in first.outer:
@@ -329,7 +329,7 @@ class StudioTests(unittest.TestCase):
     def test_boundary_failure_does_not_block_mapping(self):
         url = f'/api/videos/{self.id}'
         cal = dict(points=[[0,0],[100,0],[100,80],[0,80]], width=1, height=.8)
-        with patch('src.web.api.detect_limits', side_effect=ValueError('no mat')):
+        with patch('src.web.routes.calibration.detect_limits', side_effect=ValueError('no mat')):
             result = self.client.put(url+'/calibration?auto_limits=true', json=cal)
             self.assertEqual(result.status_code, 200)
             self.assertIsNone(result.json()['drive_mask'])
@@ -347,7 +347,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len(preview.json()["maskOrigin"]),2)
         cal["drive_mask"]={"outer":[[0,0],[1,0],[1,.8],[0,.8]],"holes":[]}
         self.assertTrue(self.client.put(url+"/calibration",json=cal).json()["drive_mask"])
-        with patch('src.web.api.available', return_value=True), patch('src.web.api.find_cars') as search:
+        with patch('src.web.routes.tracking.available', return_value=True), patch('src.web.routes.tracking.find_cars') as search:
             search.return_value=dict(candidates=[],device="cpu",fallback=False)
             self.assertEqual(self.client.post(url+"/find?frame=1&device=cpu").status_code,200)
             self.assertEqual(search.call_args.args[2],"cpu")
@@ -392,7 +392,7 @@ class StudioTests(unittest.TestCase):
             jpg.unlink()
         with TestClient(create_api(self.root, serve_frontend=False)) as client:
             client.post('/api/login',json=dict(username='alice',password='test-password-123'))
-            with patch('src.web.api.analyse',side_effect=AssertionError('Recomputed saved data')):
+            with patch('src.web.services.result_service.analyse',side_effect=AssertionError('Recomputed saved data')):
                 data = client.get(key).json()
             self.assertEqual(data['metadata']['name'],'练习 A')
             self.assertTrue(data['available'])
@@ -435,7 +435,7 @@ class StudioTests(unittest.TestCase):
         cal = dict(points=[[0,0],[100,0],[100,80],[0,80]], width=1, height=.8,
                    reference=0, finish=[[10,30],[10,70]], finish_reference=10)
         self.assertEqual(self.client.put(url+'/calibration', json=cal).status_code, 200)
-        with patch('src.web.api.read_frames', wraps=read_frames) as read:
+        with patch('src.web.services.tracking_jobs.read_frames', wraps=read_frames) as read:
             result = self.wait_for_result(self.client.post(url+'/track', json=body))
         self.assertEqual([list(map(int, c.args[1])) for c in read.call_args_list], [list(range(3,9))])
         self.assertEqual((result['start_frame'], result['end_frame']), (3,8))
@@ -469,8 +469,8 @@ class StudioTests(unittest.TestCase):
     def test_detection_background_stays_in_selected_range(self):
         from src.web.api import read_frame
         url = f'/api/videos/{self.id}/find?start_frame=4&end_frame=7&frame='
-        with patch('src.web.api.available', return_value=True), patch('src.web.api.find_cars', return_value={}), \
-                patch('src.web.api.read_frame', wraps=read_frame) as read:
+        with patch('src.web.routes.tracking.available', return_value=True), patch('src.web.routes.tracking.find_cars', return_value={}), \
+                patch('src.web.services.media.read_frame', wraps=read_frame) as read:
             for frame in (3, 7, 10):
                 self.assertEqual(self.client.post(url+str(frame)).status_code, 422)
             self.assertEqual(self.client.post(url+'4').status_code, 200)
@@ -616,7 +616,7 @@ class StudioTests(unittest.TestCase):
                 started.set()
                 release.wait(5)
                 return HybridTrackSample(index, (30,45), (20,40,20,15), 'tracked')
-        with patch('src.web.api.HybridSingleObjectTracker', PausedTracker):
+        with patch('src.web.services.tracking_jobs.HybridSingleObjectTracker', PausedTracker):
             response = self.client.post(f'/api/videos/{self.id}/track', json={'frame':0,'cars':[{'id':1,'name':'Car','bbox':[20,40,20,15]}]})
             self.assertEqual(response.status_code,200,response.text)
             jid = response.json()['id']

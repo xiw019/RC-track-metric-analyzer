@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+import json
+
+import cv2
+import numpy as np
+from fastapi import HTTPException
+
+from ...core.bird import TrackPlane
+from ...core.drivable import mask_origin
+from ..measurements import analyse, matrix_for
+from . import media
+from .recording_store import RecordingStore
+
+
+class ResultService:
+    def __init__(self, store: RecordingStore):
+        self.store = store
+
+    def result_for(self, username, video_id):
+        path = self.store.artifact(username, video_id, 'tracks.json')
+        if not path.exists():
+            raise HTTPException(404, 'No tracking results yet.')
+        raw = json.loads(path.read_text(encoding='utf-8'))
+        cal = self.store.calibration(username, video_id)
+        if not cal:
+            return analyse(raw, None, timing=self.store.timing_line(username, video_id))
+        with self.store.projection_lock:
+            try:
+                plane = TrackPlane(
+                    self.store.video(username, video_id),
+                    path.parent,
+                    cal,
+                    matrix_for(cal),
+                    frame_range=media.tracked_range(raw),
+                )
+                result = analyse(raw, cal, plane)
+                plane.render(result, video_id, boundary=cal.drive_mask.outer if cal.drive_mask else [])
+                result['bird']['maskOrigin'] = mask_origin(plane, result['bird'])
+                return result
+            except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
+                result = analyse(raw, cal)
+                result['bird_error'] = (
+                    str(exc)
+                    if isinstance(exc, ValueError)
+                    else 'Could not generate the overhead view. Check the video and calibration.'
+                )
+                return result
