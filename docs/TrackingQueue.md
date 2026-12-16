@@ -47,8 +47,33 @@ Additional checks covered Escape, playback, switching language and reloading, op
 
 The browser harness and private fixtures stayed outside Git. Browser CI remains a separate task. Full recalibration, fresh tracking of the other two recordings, long running memory tests, CUDA, macOS, a native desktop launch and an actual upgrade were outside this run. The Windows suite used disposable fixtures.
 
-## Open risks and rollback
+## Track publication and recovery
 
-A failed second file write can replace the earlier backup even when the published result survives. File recovery remains a separate change.
+The publication change starts at `286fd41`. Both tracking and gap recovery stage files in a private `.tracks.pending` directory beside the result. The caller holds the recording lock. The existing files keep their names and JSON layout. The temporary directory can require space for the incoming track, the current track and the older backup together.
+
+1. Serialize the candidate and validate the current track. Stage the exact current bytes as the next backup. Copy the previous generation for rollback or record that it was absent.
+2. Atomically replace previous.json. Until this succeeds the staged backup remains present and the visible pair is intact.
+3. Atomically replace tracks.json. This consumes the candidate and commits the pair. If the candidate remains and the staged backup is gone, recovery restores the earlier backup or undoes the first rotation.
+4. Remove the private files. A cleanup failure after commit is logged. Startup and the next publication retry recovery. Unrecognized files or a conflicting edit to the rotated backup stop automatic recovery and preserve the evidence.
+
+This protocol assumes a single application writer and atomic file replacement within one filesystem. It handles a process stopping between operations. It provides no guarantee against physical disk failure or a power interruption that loses filesystem writes. Save sessions for longer history.
+
+The failed write test first demonstrated loss of the previous generation on the parent revision. The implementation passed 21 focused tests, 250 Python tests and 88 frontend tests. Independent process exits after each replacement, with and without an existing backup, recovered the expected pair on restart in all four cases. The browser checks again matched both speed units at all 201 positions. The Windows preview connection resets described above remained visible.
+
+### CPU regression evidence
+
+Three identical sets of private copies used the same initial boxes, calibration, appearance options and CPU provider. Each revision ran the full tracker and gap review for all three videos. Raw tracks, result responses, lap times and CSV and JSON hashes matched the CPU baseline exactly. Separately, clean reads of the three existing recordings matched the historical reference across 9856 sample rows, 21 laps and six exports. No tracking thread remained after each run.
+
+| Revision | 0174 | White | Hong Kong |
+| :--- | ---: | ---: | ---: |
+| Queue baseline | 30.53 s | 23.96 s | 29.54 s |
+| Terminal retention | 28.29 s | 24.21 s | 30.33 s |
+| Publication recovery | 28.79 s | 24.53 s | 29.54 s |
+
+Timings include polling. Some checks ran concurrently. Treat them as observations only.
+
+## Rollback
+
+Stop new jobs and let the current implementation resolve pending recovery before reverting the publication change. Preserve any unresolved staging directory and the corresponding recording files together. Older revisions do not understand pending recovery. No saved ZIP migration is needed.
 
 To remove the implementation while keeping the HTTP tests, revert `c25fd7a` on the review branch and update these notes. The service test adaptation is part of that commit. Revert `062226f` as well only if removing the characterization tests. No recording, archive, model or installer migration is involved.

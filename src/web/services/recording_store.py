@@ -11,6 +11,7 @@ from ..schemas import (
     Calibration,
     TimingLine,
 )
+from .track_publication import recover_publications
 
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
 
@@ -22,6 +23,7 @@ class RecordingStore:
         self.data_root = data_root
         self.lock = threading.Lock()
         self.projection_lock = threading.Lock()
+        recover_publications(data_root)
 
     def videos_dir(self, username):
         path = self.data_root / 'users' / username / 'videos'

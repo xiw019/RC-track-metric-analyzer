@@ -26,6 +26,7 @@ from ..measurements import matrix_for
 from ..schemas import AnalysisOptions, TrackRequest
 from . import media
 from .recording_store import RecordingStore
+from .track_publication import publish_tracks
 from .tracking_samples import append_samples, record_association, restore_prefix, sample
 
 _HISTORY_LIMIT = 32
@@ -180,11 +181,7 @@ class TrackingJobs:
                 self._finish_locked(job, 'cancelled', 'Tracking cancelled')
                 return
             target = self.store.artifact(job.owner, job.video_id, 'tracks.json')
-            if target.exists():
-                self.store.atomic_json(
-                    target.with_name('previous.json'), json.loads(target.read_text(encoding='utf-8'))
-                )
-            self.store.atomic_json(target, result)
+            publish_tracks(target, result)
             job.progress = 1
             self._finish_locked(job, 'done', 'Tracking complete')
 

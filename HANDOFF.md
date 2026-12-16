@@ -4,6 +4,8 @@
 
 **Branch review on 16 December 2026.** P0.1 is implemented locally on `refactor/p0.1-tracking-jobs` against `d2d9063`. It has not been merged or released. The remaining roadmap items are proposals. See the [queue validation notes](docs/TrackingQueue.md) for evidence, known limitations and rollback.
 
+**Reliability follow up.** The local branches `refactor/job-history` and `refactor/track-publication` build on P0.1 in that order. Delayed polls can read recent terminal snapshots. An interrupted track replacement can recover the prior backup at startup. See the same validation notes before switching to older code.
+
 ## Start here in a new workspace
 
 Start with a design review unless the current request specifies a different task. The previous modularization has shipped. P0.1 awaits review on this branch.

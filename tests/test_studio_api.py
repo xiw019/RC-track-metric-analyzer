@@ -523,6 +523,34 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(self.wait_for_job(self.client.post(url, json=body))['status'], 'done')
             self.assertEqual(self.client.get(latest).status_code, 404)
 
+    def test_failed_publication_preserves_both_generations_and_allows_retry(self):
+        url = f'/api/videos/{self.id}'
+        body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
+        current = self.root / 'users' / 'alice' / 'studio' / self.id / 'tracks.json'
+        previous = current.with_name('previous.json')
+        self.wait_for_result(self.client.post(url + '/track', json=dict(body, end_frame=7)))
+        first = current.read_bytes()
+        self.wait_for_result(self.client.post(url + '/track', json=dict(body, end_frame=8)))
+        second = current.read_bytes()
+        self.assertNotEqual(first, second)
+        self.assertEqual(previous.read_bytes(), first)
+        replace = Path.replace
+
+        def fail_current(source, target):
+            if target == current:
+                raise OSError('Cannot publish result')
+            return replace(source, target)
+
+        with patch.object(Path, 'replace', fail_current):
+            for action, options in (('/track', body), ('/recover', {'rf_detr': False})):
+                job = self.wait_for_job(self.client.post(url + action, json=options))
+                self.assertEqual((job['status'], job['message']), ('error', 'Cannot publish result'))
+                self.assertEqual(current.read_bytes(), second)
+                self.assertEqual(previous.read_bytes(), first)
+        result = self.wait_for_result(self.client.post(url + '/track', json=body))
+        self.assertEqual(result['end_frame'], 11)
+        self.assertEqual(previous.read_bytes(), second)
+
     def test_rename_during_snapshot_rejects_mixed_revisions(self):
         url = f'/api/videos/{self.id}'
         body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
