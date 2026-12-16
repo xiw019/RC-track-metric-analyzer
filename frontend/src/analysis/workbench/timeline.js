@@ -45,9 +45,9 @@ function timelinePage() {
     tracked
       ? [
           ["Speed", "—", unit, cols[a], "speed"],
-          ["Peak", num(speed(c(a).stats.top_speed), 1), unit],
+          ["Peak", d.hasSpeed ? num(speed(c(a).stats.top_speed), 1) : "—", unit],
           ["Lap", "—", "", W, "nowLap"],
-          ["Best lap", num(best()), "s"],
+          ["Best lap", num(raceBest(a)?.total), "s"],
           ["Observed", num(c(a).stats.observed_fraction * 100, 1), "%"],
         ]
       : [
@@ -85,7 +85,7 @@ function timelinePage() {
               [
                 label(i),
                 car.laps.length,
-                num(car.stats.best_lap_time),
+                num(raceBest(i)?.total),
                 num(car.stats.observed_fraction * 100, 1) + "%",
               ],
               "selectCar(" + i + ")",

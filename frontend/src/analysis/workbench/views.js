@@ -459,7 +459,7 @@ function inspect(j, k) {
 const raceBest = (i) => laps(i)[fst(i)];
 
 function recordingRows() {
-  const names = libraryRows
+  return libraryRows
     .map((r, i) =>
       btn(
         '<span style="min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis">' +
@@ -470,14 +470,10 @@ function recordingRows() {
           space +
           small(r.tracked ? "Tracked" : "Video"),
         "openRow(" + i + ")",
-        "rowpick " + (r.id === d.key ? "sel" : ""),
-      ).replace(
-        'class="rowpick',
-        'style="height:60px;--c:#ddd" class="rowpick',
+        "rowpick recording " + (r.id === d.key ? "sel" : ""),
       ),
     )
     .join("");
-  return names;
 }
 
 function cameraPanels() {

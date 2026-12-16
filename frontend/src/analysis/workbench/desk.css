@@ -688,8 +688,7 @@ thead {
 .pace > div {
   min-width: 0;
 }
-td:first-child,
-.rowpick {
+td:first-child {
   max-width: 16vw;
   text-overflow: ellipsis;
   overflow: hidden;
@@ -811,4 +810,9 @@ td:first-child,
   #app {
     min-width: 940px;
   }
+}
+
+.rowpick.recording {
+  --c: var(--text);
+  min-height: 60px;
 }

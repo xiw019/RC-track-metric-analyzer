@@ -166,3 +166,13 @@ test("Read only sessions return to saved sessions without exposing editing actio
   ui.go(0);
   assert.deepEqual(events, ["review"]);
 });
+
+test("A partial session uses only the laps shown for the selected car", () => {
+  const data = fixture();
+  data.cars = [data.cars[0]];
+  data.cars[0].stats.best_lap_time = 3.123;
+  const { nodes } = desk(recordingSession(video, data));
+  const html = nodes.get("main").innerHTML;
+  assert.doesNotMatch(html, /3\.123/);
+  assert.equal(html.match(/4\.000/g).length, 3);
+});
