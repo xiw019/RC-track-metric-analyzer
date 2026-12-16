@@ -152,7 +152,9 @@ export default function ActivityWorkspace({
   const welcome = !items.length && !panel;
   const blocked = disabled || busy || !ready || !!panel;
   const file = useRef<HTMLInputElement>(null);
-  const [drag, setDrag] = useState(false);
+  const runFile = useRef<HTMLInputElement>(null);
+  // Where a dragged video will go: a new Run in the open Session, or a new Session.
+  const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
   function importVideo(files: FileList) {
     if (blocked || !files.length) return;
@@ -181,6 +183,48 @@ export default function ActivityWorkspace({
       }
     });
   }
+  // A video for the Session on screen becomes its next Run, not a new Session.
+  function addRunFromVideo(files: FileList, into: Activity) {
+    if (blocked || !files.length) return;
+    if (files.length !== 1) return setError("Import one video at a time.");
+    const video = files[0];
+    void act(async () => {
+      progress(0);
+      try {
+        const asset = await upload(video, progress);
+        const withRun = await api<Activity>(
+          "/activities/" + into.id + "/runs",
+          { method: "POST", body: JSON.stringify({ version: into.version }) },
+        );
+        setItems((prev) => updated(prev, withRun));
+        const run = withRun.runs.find(
+          (r) => !into.runs.some((old) => old.id === r.id),
+        );
+        if (!run) throw new Error("The new run could not be found.");
+        const linked = await api<Activity>(
+          "/activities/" + into.id + "/runs/" + run.id + "/sources",
+          {
+            method: "POST",
+            body: JSON.stringify({ version: withRun.version, asset_id: asset.id }),
+          },
+        );
+        setItems((prev) => updated(prev, linked));
+        select(linked.id);
+        search("");
+        const source = linked.runs.find((r) => r.id === run.id)?.sources[0];
+        if (source) await open(source.id, linked);
+      } finally {
+        progress(undefined);
+      }
+    });
+  }
+  // Dropped on the open Session: add a Run. Elsewhere: create a Session.
+  const target = (e: DragEvent) =>
+    session &&
+    e.target instanceof Element &&
+    e.target.closest(".actMain")
+      ? "run"
+      : "session";
   useEffect(() => {
     const over = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes("Files")) return;
@@ -190,20 +234,23 @@ export default function ActivityWorkspace({
         tab === "sessions" &&
         !document.querySelector("dialog[open]")
       )
-        setDrag(true);
+        setDrag(target(e));
     };
     const leave = (e: DragEvent) => {
-      if (!e.relatedTarget) setDrag(false);
+      if (!e.relatedTarget) setDrag(undefined);
     };
     const drop = (e: DragEvent) => {
       e.preventDefault();
-      setDrag(false);
+      setDrag(undefined);
       if (
-        tab === "sessions" &&
-        e.dataTransfer &&
-        !document.querySelector("dialog[open]")
+        tab !== "sessions" ||
+        !e.dataTransfer ||
+        document.querySelector("dialog[open]")
       )
-        importVideo(e.dataTransfer.files);
+        return;
+      if (target(e) === "run" && session)
+        addRunFromVideo(e.dataTransfer.files, session);
+      else importVideo(e.dataTransfer.files);
     };
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
@@ -264,7 +311,9 @@ export default function ActivityWorkspace({
       {drag && !blocked && (
         <div className="drop-screen">
           <Upload size={40} />
-          Drop a video to create a new session and Run 1.
+          {drag === "run"
+            ? "Drop a video to add a new run to this session."
+            : "Drop a video to create a new session and Run 1."}
         </div>
       )}
       {transfer != null && <progress max={1} value={transfer} />}
@@ -558,6 +607,24 @@ export default function ActivityWorkspace({
                             <span>Runs</span>{" "}
                             <small>{session.runs.length}</small>
                           </h2>
+                          <input
+                            type="file"
+                            hidden
+                            ref={runFile}
+                            accept=".mp4,.mov,.avi,.webm,.mkv"
+                            onChange={(e) => {
+                              if (e.target.files)
+                                addRunFromVideo(e.target.files, session);
+                              e.target.value = "";
+                            }}
+                          />
+                          <button
+                            onClick={() => runFile.current?.click()}
+                            title="Drop a video on this session to add a new run."
+                          >
+                            <Upload size={16} />
+                            Add run from video
+                          </button>
                           <button
                             className="cta"
                             onClick={() => edit({ kind: "run" })}
