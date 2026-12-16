@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from src.core.hybrid_tracker import HybridTrackSample
 from pathlib import Path
@@ -361,16 +362,130 @@ class StudioTests(unittest.TestCase):
         self.assertIsNone(self.client.put(url+"/calibration",json=cal).json()["drive_mask"])
         self.assertFalse(self.client.get(url).json()["tracked"])
 
-    def wait_for_result(self, reply):
+    def wait_for_job(self, reply):
         self.assertEqual(reply.status_code, 200, reply.text[:160])
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             job = self.client.get('/api/jobs/' + reply.json()['id']).json()
             if job['status'] not in ('queued', 'running'):
-                break
+                return job
             time.sleep(.025)
+        self.fail(f'Job did not finish: {job}')
+
+    def wait_for_result(self, reply):
+        job = self.wait_for_job(reply)
         self.assertEqual(job['status'], 'done', job)
         return self.client.get(f'/api/videos/{self.id}/results').json()
+
+    def test_job_visibility_and_cancellation_before_publication(self):
+        url = f'/api/videos/{self.id}'
+        body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
+        self.wait_for_result(self.client.post(url + '/track', json=body))
+        path = self.root / 'users' / 'alice' / 'studio' / self.id / 'tracks.json'
+        before = path.read_bytes()
+        self.login('bobby')
+        other = self.client.post('/api/videos', files={'file': ('other.avi', self.payload)})
+        other_url = '/api/videos/' + other.json()['id']
+        self.assertEqual(self.wait_for_job(self.client.post(other_url + '/track', json=body))['status'], 'done')
+        self.login('alice')
+        entered, release = threading.Event(), threading.Event()
+
+        def pause(*args, **kwargs):
+            entered.set()
+            self.assertTrue(release.wait(10))
+
+        with patch('src.web.services.tracking_jobs.review_gaps', pause):
+            reply = self.client.post(url + '/track', json=dict(body, end_frame=8))
+            try:
+                self.assertTrue(entered.wait(10))
+                job_url = '/api/jobs/' + reply.json()['id']
+                fields = {'id', 'video_id', 'status', 'message', 'progress'}
+                self.assertEqual(set(reply.json()), fields)
+                job = self.client.get(job_url).json()
+                self.assertEqual(set(job), fields)
+                self.assertEqual(self.client.get('/api/jobs').json(), [job])
+                self.assertEqual(self.client.post(url + '/sessions', json={'name': 'Busy'}).status_code, 409)
+                self.login('bobby')
+                self.assertEqual(self.client.get('/api/jobs').json(), [])
+                for denied in (self.client.get(job_url), self.client.post(job_url + '/cancel')):
+                    self.assertEqual(denied.status_code, 404)
+                    self.assertEqual(denied.json(), {'detail': 'Job not found.'})
+                conflict = self.client.post(other_url + '/track', json=body)
+                self.assertEqual(conflict.status_code, 409)
+                self.assertEqual(conflict.json()['detail'], 'Another tracking job is running. Wait or cancel it first.')
+                with patch('src.web.routes.tracking.available', return_value=True):
+                    scan = self.client.post(other_url + '/find?frame=2')
+                self.assertEqual(scan.status_code, 409)
+                self.assertEqual(scan.json()['detail'], 'Finish the current tracking run first.')
+                self.assertEqual(self.client.patch(other_url + '/cars/1', json={'name': 'B'}).status_code, 200)
+                self.assertEqual(self.client.post(other_url + '/sessions', json={'name': 'B'}).status_code, 201)
+                self.login('alice')
+                self.assertEqual(self.client.post(job_url + '/cancel').json(), job)
+            finally:
+                release.set()
+            self.assertEqual(self.wait_for_job(reply)['status'], 'cancelled')
+        self.assertEqual(self.client.get('/api/jobs').json(), [])
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(path.with_name('previous.json').exists())
+
+    def test_tracking_waits_for_frame_detection_on_the_same_worker(self):
+        url = f'/api/videos/{self.id}'
+        body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
+        entered, release = threading.Event(), threading.Event()
+
+        def scan(*args):
+            entered.set()
+            self.assertTrue(release.wait(10))
+            return {'candidates': []}
+
+        with (
+            patch('src.web.routes.tracking.available', return_value=True),
+            patch('src.web.routes.tracking.find_cars', scan),
+            ThreadPoolExecutor(1) as pool,
+        ):
+            finding = pool.submit(self.client.post, url + '/find?frame=2')
+            try:
+                self.assertTrue(entered.wait(10))
+                self.assertEqual(self.client.get('/api/jobs').json(), [])
+                reply = self.client.post(url + '/track', json=body)
+                self.assertEqual(reply.json()['status'], 'queued')
+                self.assertEqual(self.client.get('/api/jobs').json(), [reply.json()])
+            finally:
+                release.set()
+            self.assertEqual(finding.result(timeout=10).json(), {'candidates': []})
+        self.wait_for_result(reply)
+
+    def test_worker_failure_reaches_the_owner(self):
+        url = f'/api/videos/{self.id}'
+        body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
+        with patch('src.web.services.tracking_jobs.read_frames', side_effect=ValueError('Decode failed')):
+            job = self.wait_for_job(self.client.post(url + '/track', json=body))
+        self.assertEqual((job['status'], job['message']), ('error', 'Decode failed'))
+        self.assertEqual(self.client.get('/api/jobs').json(), [])
+        self.wait_for_result(self.client.post(url + '/track', json=body))
+
+    def test_rename_during_snapshot_rejects_mixed_revisions(self):
+        url = f'/api/videos/{self.id}'
+        body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
+        self.wait_for_result(self.client.post(url + '/track', json=body))
+        entered, release = threading.Event(), threading.Event()
+
+        def pause(*args, **kwargs):
+            result = analyse(*args, **kwargs)
+            entered.set()
+            self.assertTrue(release.wait(10))
+            return result
+
+        with patch('src.web.services.result_service.analyse', pause), ThreadPoolExecutor(1) as pool:
+            saving = pool.submit(self.client.post, url + '/sessions', json={'name': 'Snapshot'})
+            try:
+                self.assertTrue(entered.wait(10))
+                renamed = self.client.patch(url + '/cars/1', json={'name': 'Another name'})
+                self.assertEqual(renamed.status_code, 200)
+            finally:
+                release.set()
+            self.assertEqual(saving.result(timeout=10).status_code, 409)
+        self.assertEqual(self.client.get('/api/sessions').json(), [])
 
     def test_saved_session_is_immutable_across_edits_and_restart(self):
         from unittest.mock import patch
