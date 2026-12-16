@@ -1,3 +1,8 @@
+import RangePresets from "./analysis/RangePresets";
+import { useCarDetection } from "./analysis/useCarDetection";
+import { useCarSelection } from "./analysis/useCarSelection";
+import { useAnalysisRange } from "./analysis/useAnalysisRange";
+import { useWorkspaceNavigation } from "./flow/useWorkspaceNavigation";
 import { useTrackingJob } from "./analysis/useTrackingJob";
 
 import { recordingSession } from "./analysis/workbench/session";
@@ -40,21 +45,16 @@ import type {
   GridInspection,
 } from "./types";
 import RacePlayer, { type Mode } from "./replay/RacePlayer";
-import { stamp } from "./analysis/AnalysisRange";
-import {
-  maxCars,
-  placeCar,
-  selectionTarget,
-  type Suggestion,
-} from "./analysis/selection";
+import { maxCars, placeCar, type Suggestion } from "./analysis/selection";
 import type { DeviceInfo } from "./analysis/EnginePanel";
 import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
 import DriveMask, { LimitsOutline } from "./calibration/DriveMask";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
-import { floorLine } from "./calibration/finishLine";
+import { useCalibration } from "./calibration/useCalibration";
+import { useFinishLine } from "./calibration/useFinishLine";
 import type { BirdProjection } from "./types";
 import { GridShortcut } from "./calibration/AutoTiles";
-import { useTrackGrid } from "./calibration/useTrackGrid";
+
 const GridInspector = lazy(() => import("./calibration/GridInspector"));
 import MonitorPanel from "./replay/MonitorPanel";
 const CarNameDialog = lazy(() => import("./analysis/CarNameDialog"));
@@ -77,11 +77,6 @@ import { recordingCal, type Session } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
-type SearchResult = {
-  candidates: Suggestion[];
-  device: "cpu" | "cuda";
-  fallback: boolean;
-};
 // Open on a real observation, never a prediction. Prefer the first stable
 // stretch and fall back to the longest one if the clip is very short.
 function reviewFrame(result: Result, fps: number) {
@@ -143,71 +138,77 @@ export default function Workspace({
   closeSettings: () => void;
 }) {
   const prefs = usePreferences();
-  const [adjusting, setAdjusting] = useState(false);
-  const [trackBird, setTrackBird] = useState<BirdProjection | null>(null);
-  const [mapFailed, setMapFailed] = useState(false);
   const autoMapped = useRef(false);
   const rescan = useRef(false);
-  const autoFound = useRef(false);
   const [v, setVideo] = useState(initial.video);
   const { draft } = initial;
-  const [inspection, setInspection] = useState<GridInspection | null>(null);
   const base = "/videos/" + v.id;
-  const [tiles, setTiles] = useState(
-    () =>
-      draft?.tiles ??
-      (!v.calibration ||
-        [v.calibration.width, v.calibration.height].every((n) =>
-          Number.isInteger(n * 2),
-        )),
-  );
   const [job, setJob] = useState(initial.job),
     [result, setResult] = useState(initial.result);
-  const [surface, setSurface] = useState<"editor" | "library" | "analysis">(
-    initial.job || initial.fresh ? "editor" : "analysis",
-  );
-  const editing = surface === "editor";
-
+  const { surface, mode, calibrationReturn, setMode, editing, setSurface } =
+    useWorkspaceNavigation(initial);
   function openAnalysis(target: "analysis" | "library" = "analysis") {
-    scan?.abort();
-    setScan(null);
+    cancelScan();
     setBoxTool(null);
     setPlaying(false);
     setSurface(target);
   }
-  const [mode, setMode] = useState<Mode>(
-    draft?.mode ??
-      (result ? "review" : v.calibration?.points.length ? "select" : "scale"),
-  );
-  const calibrationReturn = useRef<"select" | "review">(
-    draft?.returnTo ?? (result ? "review" : "select"),
-  );
   const [frame, setFrame] = useState(
     () => draft?.frame ?? (result ? reviewFrame(result, v.fps) : 0),
   );
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(0.5);
-  const [cars, setCars] = useState<Car[]>(
-    () => draft?.cars ?? (result ? savedBoxes(result) : []),
-  );
-  const [start, setStart] = useState(draft?.start ?? result?.start_frame ?? 0),
-    [end, setEnd] = useState(draft?.end ?? result?.end_frame ?? v.frames - 1),
-    [correcting, setCorrecting] = useState(draft?.correcting ?? false),
-    [active, setActive] = useState(draft?.active ?? cars[0]?.id ?? 0);
-  const savedEnd = result?.end_frame ?? v.frames - 1;
-  const ranged = start > 0 || end < v.frames - 1;
-  const awayFromStart = frame !== start && (ranged || cars.length > 0);
-  const resume =
-    correcting &&
-    cars.length === 1 &&
-    end === savedEnd &&
-    start > (result?.start_frame ?? 0);
-  const [saved, setSaved] = useState(() => recordingCal(v)),
-    [cal, setCal] = useState(draft?.cal ?? saved);
+  const {
+    cars,
+    setCars,
+    active,
+    setActive,
+    boxTool,
+    setBoxTool,
+    redraw,
+    focus,
+    removeCar,
+    renameSelected,
+    restoreCars,
+  } = useCarSelection(initial, result);
+  const {
+    start,
+    end,
+    correcting,
+    setStart,
+    setCorrecting,
+    resetRange,
+    savedEnd,
+    ranged,
+    awayFromStart,
+    resume,
+    firstEnd,
+    rangeKind,
+  } = useAnalysisRange(initial, v, result, frame, cars.length);
   const mapping = editing && mode === "scale" && !job && !external;
-  const trackGrid = useTrackGrid(v, cal, tiles, start, !mapping);
-  const autoScale = mode === "scale" && trackGrid.state.kind !== "manual";
-  const previewGrid = trackGrid.edits?.data;
+  const calibration = useCalibration(initial, v, result, start, mode, mapping);
+  const {
+    saved,
+    cal,
+    tiles,
+    setTiles,
+    setCal,
+    setSaved,
+    trackGrid,
+    autoScale,
+    previewGrid,
+    calibrated,
+    updated,
+    adjusting,
+    setAdjusting,
+    trackBird,
+    mapFailed,
+    inspection,
+    setInspection,
+    storeCalibration,
+    commitCalibration,
+    mappingNotice,
+  } = calibration;
   useEffect(() => {
     const next = captureDraft(v, result, saved, {
       start,
@@ -236,28 +237,7 @@ export default function Workspace({
     cal,
     mode,
   ]);
-  const [search, setSearch] = useState<
-    (SearchResult & { frame: number }) | null
-  >(null);
-  const [scan, setScan] = useState<AbortController | null>(null);
-  const finding = !!scan;
-  useEffect(() => () => scan?.abort(), [scan]);
-  const scanned = !playing && mode === "select" && search?.frame === frame;
-  const suggestions = scanned ? search.candidates : [];
-  const matches = suggestions.map((s) =>
-    frame === start ? selectionTarget(cars, s.bbox) : undefined,
-  );
-  const scanFrame = ranged || cars.length ? start : frame;
-  const [boxTool, setBoxTool] = useState<{ frame: number; id?: number } | null>(
-    null,
-  );
-  const redraw = cars.find((c) => c.id === boxTool?.id);
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
-  const [finishView, setFinishView] = useState<BirdProjection | null>(null);
-  const sessionData = useMemo(() => {
-    if (editing || finishView) return null;
-    return recordingSession(v, result);
-  }, [editing, finishView, v, result]);
   const [options, setOptions] = useState(enginePreferences);
   const checking = !device && !probeError;
   const analysis = {
@@ -274,7 +254,37 @@ export default function Workspace({
   const [notice, setNotice] = useState(
     draft ? "Restored your setup from this session." : "",
   );
-  const locked = !!job || busy || finding || external;
+  const {
+    scanned,
+    suggestions,
+    matches,
+    scanFrame,
+    finding,
+    findCars,
+    locked,
+    cancelScan,
+    setSearch,
+  } = useCarDetection({
+    base,
+    frame,
+    start,
+    end,
+    ranged,
+    cars,
+    result,
+    editing,
+    mode,
+    playing,
+    checking,
+    device,
+    engine: analysis.device,
+    blocked: !!job || busy || external,
+    drawing: !!boxTool,
+    seek,
+    setBoxTool,
+    setError,
+    setNotice,
+  });
   useEffect(() => {
     if (!boxTool) return;
     if (mode !== "select" || playing || locked || frame !== boxTool.frame) {
@@ -290,7 +300,6 @@ export default function Workspace({
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
   }, [boxTool, mode, frame, playing, locked]);
-  const focus = result?.cars.find((c) => c.id === active) ?? result?.cars[0];
   const [lap, setLap] = useState<Lap | undefined>(undefined);
   const selectedLap =
     mode === "review" && lap && focus?.laps.includes(lap) ? lap : undefined;
@@ -343,12 +352,9 @@ export default function Workspace({
         cars: result.cars.map((c) => (c.id === id ? { ...c, name } : c)),
       });
     }
-    if (mode === "select" || sameSelection)
-      setCars((current) =>
-        current.map((c) => (c.id === id ? { ...c, name } : c)),
-      );
+    if (mode === "select" || sameSelection) renameSelected(id, name);
   }
-  const seek = (n: number) => {
+  function seek(n: number) {
     if (
       selectedLap &&
       (n < selectedLap.start_frame || n > selectedLap.end_frame)
@@ -356,7 +362,7 @@ export default function Workspace({
       setLap(undefined);
     setPlaying(false);
     setFrame(Math.max(0, Math.min(v.frames - 1, n)));
-  };
+  }
   useEffect(() => {
     if (!notice) return;
     const tid = setTimeout(() => setNotice(""), 4700);
@@ -377,11 +383,8 @@ export default function Workspace({
       onTracked(v.id);
       openAnalysis();
       setMode("review");
-      setActive(res.cars[0]?.id ?? 0);
-      setCars(savedBoxes(res));
-      setStart(res.start_frame);
-      setEnd(res.end_frame ?? v.frames - 1);
-      setCorrecting(false);
+      restoreCars(res);
+      resetRange(res.start_frame, res.end_frame ?? v.frames - 1);
       setSearch(null);
       setLap(undefined);
       const hits = res.recovery;
@@ -415,11 +418,6 @@ export default function Workspace({
     }
   };
   function switchMode(next: Mode) {
-    if (
-      (next === "scale" || next === "finish") &&
-      (mode === "select" || mode === "review")
-    )
-      calibrationReturn.current = mode;
     if (next !== "review") setLap(undefined);
     setError("");
     setNotice("");
@@ -461,19 +459,15 @@ export default function Workspace({
     setBoxTool(null);
     if (first !== start || last !== end) {
       setSearch(null);
-      setCorrecting(false);
+      resetRange(first, last);
     }
-    setStart(first);
-    setEnd(last);
     seek(seekTo);
   }
   function drawCar(id?: number) {
     if (job || busy || external) return;
     // The worker may finish its current scan. Ignore its answer once the
     // driver has switched to manual selection.
-    autoFound.current = true;
-    scan?.abort();
-    setScan(null);
+    cancelScan(true);
     setError("");
     setNotice("");
     seek(scanFrame);
@@ -585,42 +579,12 @@ export default function Workspace({
     setPlaying(false);
     setError("");
     setNotice("");
-    setStart(frame);
-    setEnd(savedEnd);
-    setCorrecting(result.cars.length === 1);
+    resetRange(frame, savedEnd, result.cars.length === 1);
     setSearch(null);
     setCars([]);
     setActive(0);
     setMode("select");
   }
-  const findCars = async () => {
-    if (locked) return;
-    setError("");
-    setNotice("");
-    setBoxTool(null);
-    const target = scanFrame;
-    seek(target);
-    setSearch(null);
-    const request = new AbortController();
-    setScan(request);
-    try {
-      const params = new URLSearchParams({
-        frame: String(target),
-        start_frame: String(start),
-        end_frame: String(end),
-        device: analysis.device,
-      });
-      const found = await api<SearchResult>(base + "/find?" + params, {
-        method: "POST",
-        signal: request.signal,
-      });
-      if (!request.signal.aborted) setSearch({ ...found, frame: target });
-    } catch (e) {
-      if (!request.signal.aborted) setError((e as Error).message);
-    } finally {
-      setScan((current) => (current === request ? null : current));
-    }
-  };
   const startJob = (action: "track" | "retry" | "recover") =>
     task(async () => {
       const gaps = action === "recover";
@@ -657,22 +621,9 @@ export default function Workspace({
         }),
       );
     });
-  const storeCalibration = (candidate: Cal) =>
-    api<Cal>(
-      base + "/calibration" + (saved.points.length ? "" : "?auto_limits=true"),
-      {
-        method: "PUT",
-        body: JSON.stringify(candidate),
-      },
-    );
-  const mappingNotice = (value: Cal) =>
-    value.drive_mask?.outer.length
-      ? "Track mapped. Check the outline in Track limits."
-      : "Track mapped without limits. Draw a boundary in Track limits if needed.";
   const applyCalibration = async (candidate: Cal, stay = false) => {
     const value = await storeCalibration(candidate);
-    setSaved(value);
-    setCal(value);
+    commitCalibration(value);
     trackGrid.manual();
     setSearch(null);
     if (result) {
@@ -702,8 +653,7 @@ export default function Workspace({
         body: JSON.stringify({ finish, finish_reference }),
       });
       const value = { ...saved, ...timing };
-      setSaved(value);
-      setCal(value);
+      commitCalibration(value);
       if (result) setResult(await api<Result>(base + "/results"));
       switchMode(calibrationReturn.current);
       setNotice(finish.length ? "Finish line saved." : "Finish line cleared.");
@@ -732,7 +682,6 @@ export default function Workspace({
     ["select", "Cars"],
     ["review", "Analysis report"],
   ];
-  const calibrated = !!saved.points.length;
   const stepDone: Record<Mode, boolean> = {
     scale: calibrated || saved.finish.length === 2,
     finish: calibrated || saved.finish.length === 2,
@@ -759,66 +708,27 @@ export default function Workspace({
     task(async () => {
       setLimitsView(await api<BirdProjection>(base + "/limits?detect=true"));
     });
-  const updated = useMemo(
-    () => JSON.stringify(cal) !== JSON.stringify(saved),
-    [cal, saved],
-  );
-  function openFinish() {
-    if (busy || external) return;
-    if (!calibrated || updated) {
-      switchMode("finish");
-      if (calibrated && updated)
-        setNotice(
-          "Save or reset the current draft before using the overhead view.",
-        );
-      return;
-    }
-    void task(async () => {
-      try {
-        setFinishView(
-          result?.bird ?? (await api<BirdProjection>(base + "/overhead")),
-        );
-      } catch {
-        switchMode("finish");
-        setNotice(
-          "Overhead view unavailable. Mark the line on the camera image.",
-        );
-      }
+  const { finishView, setFinishView, openFinish, saveOverheadFinish } =
+    useFinishLine({
+      base,
+      calibration,
+      result,
+      busy,
+      external,
+      job: !!job,
+      task,
+      switchMode,
+      setNotice,
+      setError,
+      setBusy,
+      setLap,
+      setResult,
+      openAnalysis,
     });
-  }
-  async function saveOverheadFinish(points: Point[]) {
-    if (!finishView) return;
-    setBusy(true);
-    try {
-      const value = await api<Cal>(base + "/calibration/finish", {
-        method: "PUT",
-        body: JSON.stringify(floorLine(finishView, points)),
-      });
-      setSaved(value);
-      setCal(value);
-      setLap(undefined);
-      if (result) {
-        try {
-          setResult(await api<Result>(base + "/results"));
-        } catch {
-          setError(
-            "Finish line saved. Reopen this recording to refresh lap times.",
-          );
-          return;
-        }
-      }
-      if (result && !job) openAnalysis();
-      setNotice(
-        points.length
-          ? result
-            ? "Finish line saved. Lap times updated for all cars."
-            : "Finish line saved."
-          : "Finish line cleared.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
+  const sessionData = useMemo(() => {
+    if (editing || finishView) return null;
+    return recordingSession(v, result);
+  }, [editing, finishView, v, result]);
   // Map the track as soon as the floor tiles are found, so the driver sees it happen.
   const proposal =
     trackGrid.state.kind === "ready" ? trackGrid.edits?.cal : undefined;
@@ -835,8 +745,7 @@ export default function Workspace({
     rescan.current = false;
     void task(async () => {
       const value = await storeCalibration(proposal);
-      setSaved(value);
-      setCal(value);
+      commitCalibration(value);
       setTiles(true);
       trackGrid.manual();
       if (result) setResult(await api<Result>(base + "/results"));
@@ -844,35 +753,6 @@ export default function Workspace({
       setNotice(mappingNotice(value));
     });
   }, [proposal, mapping]);
-  useEffect(() => {
-    if (!mapping || !calibrated || updated || result?.bird) return;
-    let live = true;
-    setTrackBird(null);
-    setMapFailed(false);
-    api<BirdProjection>(base + "/overhead")
-      .then((view) => live && setTrackBird(view))
-      .catch(() => live && setMapFailed(true));
-    return () => {
-      live = false;
-    };
-  }, [saved, mapping, updated, result?.bird]);
-  // Look for cars as soon as a new video reaches the Cars step.
-  useEffect(() => {
-    if (
-      !editing ||
-      mode !== "select" ||
-      autoFound.current ||
-      boxTool ||
-      result ||
-      cars.length ||
-      search
-    )
-      return;
-    if (checking || !device?.rf_detr || locked || playing || scanFrame >= end)
-      return;
-    autoFound.current = true;
-    void findCars();
-  }, [editing, mode, device, locked, checking]);
   function scanAgain() {
     setShowGrid(true);
     autoMapped.current = false;
@@ -900,10 +780,6 @@ export default function Workspace({
   const showFrame = useCallback(() => {
     replayPane.current?.scrollIntoView({ block: "center" });
   }, []);
-  const renameSelected = (id: number, name: string) =>
-    setCars((current) =>
-      current.map((c) => (c.id === id ? { ...c, name } : c)),
-    );
   const trackSettings: TrackSettings = {
     grid: calibrated
       ? saved.tile_points?.length
@@ -943,12 +819,6 @@ export default function Workspace({
     calibrated && !searching ? (result?.bird ?? trackBird) : null;
   const scanFailed =
     trackGrid.state.kind === "manual" && trackGrid.state.message;
-  const firstEnd = Math.min(v.frames, Math.max(2, Math.round(30 * v.fps))) - 1;
-  const rangeKind = !ranged
-    ? "whole"
-    : start === 0 && v.duration > 40 && end === firstEnd
-      ? "first"
-      : "part";
   if (sessionData) {
     return (
       <Suspense fallback={<p>Opening session…</p>}>
@@ -1063,8 +933,7 @@ export default function Workspace({
                 method: "PUT",
                 body: JSON.stringify({ ...saved, drive_mask: mask }),
               });
-              setSaved(value);
-              setCal(value);
+              commitCalibration(value);
               setSearch(null);
               setNotice(
                 mask
@@ -1590,52 +1459,21 @@ export default function Workspace({
               }}
               rename={renameSelected}
               remove={(id) => {
-                setBoxTool(null);
                 setError("");
-                const rest = cars.filter((c) => c.id !== id);
-                setCars(rest);
-                if (active === id) setActive(rest[0]?.id ?? 0);
+                removeCar(id);
               }}
               range={
-                <>
-                  <div
-                    className="segments"
-                    role="group"
-                    aria-label="How much of the video"
-                  >
-                    {v.duration > 40 && (
-                      <button
-                        type="button"
-                        aria-pressed={rangeKind === "first"}
-                        onClick={() => changeRange(0, firstEnd, 0)}
-                      >
-                        First 30 s
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      aria-pressed={rangeKind === "part"}
-                      onClick={() =>
-                        setNotice(
-                          "Drag the ends of the bar under the video, or press I and O to mark the first and last frames.",
-                        )
-                      }
-                    >
-                      Choose part
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={rangeKind === "whole"}
-                      onClick={() => changeRange(0, v.frames - 1, 0)}
-                    >
-                      Whole video
-                    </button>
-                  </div>
-                  <small>
-                    {stamp((end - start + 1) / v.fps)} from{" "}
-                    {stamp(start / v.fps)}
-                  </small>
-                </>
+                <RangePresets
+                  {...{
+                    rangeKind,
+                    firstEnd,
+                    start,
+                    end,
+                    v,
+                    changeRange,
+                    setNotice,
+                  }}
+                />
               }
               footer={
                 <>
@@ -1644,12 +1482,9 @@ export default function Workspace({
                       type="button"
                       className="text-btn"
                       onClick={() => {
-                        setStart(result.start_frame);
-                        setEnd(savedEnd);
-                        setCorrecting(false);
+                        resetRange(result.start_frame, savedEnd);
                         setSearch(null);
-                        setCars(savedBoxes(result));
-                        setActive(result.cars[0].id);
+                        restoreCars(result);
                         seek(result.start_frame);
                       }}
                     >

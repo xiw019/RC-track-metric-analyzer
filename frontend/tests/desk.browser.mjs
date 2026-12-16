@@ -4,57 +4,72 @@ import assert from "node:assert/strict";
 // The caller owns the Playwright browser, login, artifacts and test data.
 export async function checkDesk(page, capture = async () => {}) {
   const frame = page.frameLocator("iframe").first();
-  const get = selector => frame.locator(selector);
-  const tab = async n => {
+  const get = (selector) => frame.locator(selector);
+  const tab = async (n) => {
     await get("#primary button").nth(n).click();
     await get("#primary button.on").nth(0).waitFor();
     await page.waitForTimeout(350);
   };
-  await get("#lap00").waitFor({timeout:45000});
+  await get("#lap00").waitFor({ timeout: 45000 });
   const requests = [];
-  const listen = request => {
+  const listen = (request) => {
     if (request.method() !== "GET" && request.url().includes("/api/"))
       requests.push(new URL(request.url()).pathname);
   };
-  page.on("request",listen);
+  page.on("request", listen);
   const stats = [];
   try {
-    for (const [width,height] of [[1080,720],[1366,768],[1440,900],[2560,1370]]) {
-      await page.setViewportSize({width,height});
+    for (const [width, height] of [
+      [1080, 720],
+      [1366, 768],
+      [1440, 900],
+      [2560, 1370],
+    ]) {
+      await page.setViewportSize({ width, height });
       for (const n of [1, 2, 3, 4, 0]) {
         await tab(n);
-        assert.equal(await page.locator(".stepper,.race-player").count(),0);
-        if(n===2) await get("#slider").fill("355");
-        if(n>2) await get("#slider").fill("84");
+        assert.equal(await page.locator(".stepper,.race-player").count(), 0);
+        if (n === 2) await get("#slider").fill("355");
+        if (n > 2) await get("#slider").fill("84");
         await page.waitForTimeout(400);
         await capture(width + "_" + n);
       }
     }
     await tab(4);
-    for (const unit of ["mph","km/h"]) {
-      await frame.getByRole("button",{name:unit,exact:true}).click();
-      const readings = await get("#slider").evaluate(input=>{
-        const w=input.ownerDocument.defaultView;
-        const canvas=input.ownerDocument.getElementById("chart");
-        const ctx=canvas.getContext("2d");
-        let strokes=0;
-        const start=ctx.stroke;
-        ctx.stroke=function(...args){strokes++;return start.apply(this,args)};
-        const trace=[], delays=[];
+    for (const unit of ["mph", "km/h"]) {
+      await frame.getByRole("button", { name: unit, exact: true }).click();
+      const readings = await get("#slider").evaluate((input) => {
+        const w = input.ownerDocument.defaultView;
+        const canvas = input.ownerDocument.getElementById("chart");
+        const ctx = canvas.getContext("2d");
+        let strokes = 0;
+        const start = ctx.stroke;
+        ctx.stroke = function (...args) {
+          strokes++;
+          return start.apply(this, args);
+        };
+        const trace = [],
+          delays = [];
         try {
-          for (let i=0;i<=200;i++){
-            input.value=String(i);
-            const t=w.performance.now();
-            input.dispatchEvent(new w.Event("input",{bubbles:true}));
-            delays.push(w.performance.now()-t);
-            trace.push(["speed","dist","gap","lat","long","where"].map(id=>input.ownerDocument.getElementById(id).textContent));
+          for (let i = 0; i <= 200; i++) {
+            input.value = String(i);
+            const t = w.performance.now();
+            input.dispatchEvent(new w.Event("input", { bubbles: true }));
+            delays.push(w.performance.now() - t);
+            trace.push(
+              ["speed", "dist", "gap", "lat", "long", "where"].map(
+                (id) => input.ownerDocument.getElementById(id).textContent,
+              ),
+            );
           }
-        } finally {ctx.stroke=start}
-        delays.sort((a,b)=>a-b);
-        return {trace,strokes,median:delays[100],p95:delays[190]};
+        } finally {
+          ctx.stroke = start;
+        }
+        delays.sort((a, b) => a - b);
+        return { trace, strokes, median: delays[100], p95: delays[190] };
       });
-      assert.notEqual(readings.trace[0][1],readings.trace.at(-1)[1]);
-      stats.push({unit,...readings});
+      assert.notEqual(readings.trace[0][1], readings.trace.at(-1)[1]);
+      stats.push({ unit, ...readings });
     }
     await get("[data-language]").click();
     await page.waitForTimeout(300);
@@ -62,7 +77,9 @@ export async function checkDesk(page, capture = async () => {}) {
     await get("[data-language]").click();
     await get("#slider").press("Escape");
     await get(".rowpick").first().waitFor();
-    assert.deepEqual(requests,[]);
-  } finally {page.off("request",listen)}
+    assert.deepEqual(requests, []);
+  } finally {
+    page.off("request", listen);
+  }
   return stats;
 }
