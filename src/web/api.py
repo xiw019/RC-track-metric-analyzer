@@ -230,7 +230,7 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = No
 
 
 def create_api(data_root: Path | None = None, users_file: Path | None = None, frontend_dir: Path | None = None,
-               *, desktop: bool = False) -> FastAPI:
+               *, desktop: bool = False, serve_frontend: bool = True) -> FastAPI:
     if desktop and (users_file or data_root):
         raise ValueError('Desktop mode uses its own isolated directory.')
     data_root = (Path(os.environ.get('RC_STUDIO_DATA', ROOT / 'local_data')) if desktop
@@ -994,7 +994,7 @@ def create_api(data_root: Path | None = None, users_file: Path | None = None, fr
         return Response(buffer.getvalue(), media_type='text/csv', headers={'Content-Disposition':'attachment; filename="trajectory.csv"'})
 
     dist = Path(frontend_dir or ROOT / 'frontend/dist')
-    if dist.exists():
+    if serve_frontend and dist.exists():
         app.mount('/assets', StaticFiles(directory=dist/'assets'), name='assets')
         @app.get('/calibration-board.svg')
         def board():

@@ -1,0 +1,44 @@
+name: Engine and Windows
+on:
+  push:
+    paths:
+      - '.github/workflows/engine.yml'
+      - 'src/**'
+      - 'apps/**'
+      - 'tests/**'
+      - '*.py'
+      - 'requirements*.txt'
+      - 'VERSION'
+  pull_request:
+    paths:
+      - '.github/workflows/engine.yml'
+      - 'src/**'
+      - 'apps/**'
+      - 'tests/**'
+      - '*.py'
+      - 'requirements*.txt'
+      - 'VERSION'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: 'requirements*.txt'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python dev.py engine

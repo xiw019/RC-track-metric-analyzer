@@ -2,6 +2,37 @@
 
 [Studio home](../README.MD) · [Practice session](Practice.md) · [Release process](../RELEASING.md)
 
+## Daily development
+
+Use Python 3.11 and Node.js 22.18 or later. In a fresh Python environment, install the development dependencies once. Run these commands from the repository root.
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python dev.py
+```
+
+On the configured Windows development machine, start with just `python dev.py`. If the active interpreter lacks OpenCV, the launcher checks the project virtual environment and then the local Conda environment named `rc-tracker`. The first launch installs the web dependencies if needed. Run `npm ci --prefix frontend` after changing the dependency lock.
+
+Open [the development preview](http://127.0.0.1:5173/) to work on a feature. React refreshes components as you save. The API listens on port 8790 and restarts when you edit Python files in `src` or `desktop.py`. It waits for queued and running tracking jobs. Stop both services with Ctrl+C. The preview saves recordings in `local_data/preview/users/local/` and leaves the installed library alone.
+
+### Choose a check
+
+| Command | What it runs |
+| --- | --- |
+| `python dev.py web` | Frontend tests, TypeScript and a production build |
+| `python dev.py tracking` | Car search, identity, tracking and recovery |
+| `python dev.py grid` | Tile detection, lens and calibration |
+| `python dev.py metrics` | Projection, lap timing and telemetry |
+| `python dev.py api` | API and video integration tests |
+| `python dev.py windows` | Packaging, upgrade and version checks |
+| `python dev.py engine` | Full Python suite |
+| `python dev.py check` | Frontend and Python checks in parallel |
+| `python dev.py pack` | Local Windows installer in `local_data/preview-build/` |
+
+Use focused checks while editing. GitHub Actions runs the relevant checks on pushes and pull requests. Interface changes run on Linux. Engine, desktop and test changes run on Windows. Each workflow also has a manual trigger. New work cancels older runs for the same branch or pull request. The workflows have read access only. They never publish a release or upload footage, weights or installers.
+
+Only use `pack` on a configured [Windows build machine](#building-the-windows-app). The command runs the frontend build, runtime preparation and GPU archive checksum in parallel. It reuses compressed runtime files only after checking every name and file digest. It always rebuilds the app and verifies the finished archive. The local build does not install anything or update an existing release.
+
 ## Run Studio from source
 
 Use a Python 3.11 environment, Node.js with npm and FFmpeg on your PATH. Build the React interface and start the local FastAPI server from the repository root.

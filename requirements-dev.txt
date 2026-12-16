@@ -1,0 +1,4 @@
+-r requirements.txt
+# TestClient and the video encoder used by the integration tests.
+httpx>=0.28,<0.29
+imageio-ffmpeg>=0.6,<0.7

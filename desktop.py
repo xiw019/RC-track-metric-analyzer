@@ -31,8 +31,8 @@ def show_when_ready():
         time.sleep(.4)
 
 
-def make_server():
-    if not (ROOT / "frontend/dist/index.html").exists():
+def make_server(*, port=PORT, preview=False):
+    if not preview and not (ROOT / "frontend/dist/index.html").exists():
         raise SystemExit("Build frontend first with npm ci and npm run build.")
     if (ROOT / "runtime").is_dir():
         sys.path.insert(0, str(ROOT / "runtime"))
@@ -45,9 +45,11 @@ def make_server():
     import cv2
     from src.web.api import create_api
     cv2.setNumThreads(4)
-    app = create_api(desktop=True)
+    if preview:
+        os.environ["RC_STUDIO_DATA"] = str(ROOT / "local_data" / "preview")
+    app = create_api(desktop=True, serve_frontend=not preview)
     return uvicorn.Server(uvicorn.Config(
-        app, host="127.0.0.1", port=PORT, proxy_headers=False, access_log=False,
+        app, host="127.0.0.1", port=port, proxy_headers=False, access_log=False,
         log_config=None, workers=1))
 
 

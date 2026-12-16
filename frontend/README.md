@@ -1,6 +1,8 @@
 # Studio frontend
 
-The desktop application and local server load `src/Studio.tsx`. The standalone review uses `src/Offline.tsx`. Both entries share the data types and theme at the root of `src`.
+Start with `python dev.py` from the repository root for a live preview with its own recording library. Use `python dev.py web` to test and build the interface.
+
+The desktop application and local server load `src/main.tsx`, which mounts `src/Studio.tsx`. The standalone review uses `src/Offline.tsx`. Both entries share the data types and theme at the root of `src`.
 
 * `analysis` contains the range editor, engine controls and car names.
 * `calibration` handles the lens, driving mask, grid and tile fit.

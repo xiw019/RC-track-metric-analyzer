@@ -173,6 +173,6 @@ Linux is on the roadmap.
 
 ## Development and license
 
-[Run or build Studio](docs/Development.md) · [Release process](RELEASING.md) · [Report an issue](https://github.com/xiw019/RC-track-metric-analyzer/issues)
+[Live preview and focused tests](docs/Development.md#daily-development) · [Run or build Studio](docs/Development.md) · [Release process](RELEASING.md) · [Report an issue](https://github.com/xiw019/RC-track-metric-analyzer/issues)
 
 Studio uses the [Apache License 2.0](LICENSE). Bundled components retain their own licenses. Pull requests are welcome.

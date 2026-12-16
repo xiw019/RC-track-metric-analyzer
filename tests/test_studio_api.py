@@ -24,7 +24,7 @@ class StudioTests(unittest.TestCase):
         manager = UserManager(str(self.root/'users.json'))
         manager.register('alice', 'test-password-123')
         manager.register('bobby', 'test-password-123')
-        self.client = TestClient(create_api(self.root))
+        self.client = TestClient(create_api(self.root, serve_frontend=False))
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
         self.login('alice')
@@ -133,7 +133,7 @@ class StudioTests(unittest.TestCase):
             self.client.app.state.stop_previews.set()
             raise subprocess.TimeoutExpired('ffmpeg', timeout)
 
-        with patch('src.web.preview.subprocess.Popen') as start:
+        with patch('src.web.preview.encoder', return_value='ffmpeg'), patch('src.web.preview.subprocess.Popen') as start:
             process = start.return_value.__enter__.return_value
             process.wait.side_effect = close_window
             self.assertEqual(self.client.get(url).status_code, 422)

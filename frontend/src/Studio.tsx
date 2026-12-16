@@ -1,9 +1,7 @@
 import TrackMetric from "./replay/TrackMetric";
 import { FloorGrid, useVerifiedGrid } from "./calibration/VerifiedGrid";
 import CalibrationStatus from "./calibration/CalibrationStatus";
-import { ReplayDisplay } from "./replay/ReplayDisplay";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
-import { createRoot } from "react-dom/client";
 import {
   Upload,
   Ruler,
@@ -150,7 +148,7 @@ function uploadFile(f: File, progress: (n: number) => void) {
   });
 }
 
-function App() {
+export default function App() {
   const [drafts] = useState(() => new Map<string, Draft>());
   const [user, setUser] = useState<User | null>(),
     [library, setLibrary] = useState<Library>([]),
@@ -2074,6 +2072,3 @@ function listNames(cars: { name: string }[]) {
     ? names[0] ?? "your cars"
     : names.slice(0, -1).join(", ") + " and " + names.at(-1);
 }
-createRoot(document.getElementById("root")!).render(
-  <ReplayDisplay><App /></ReplayDisplay>,
-);

@@ -1,5 +1,6 @@
 """Build the Windows x64 app and per-user installer with the .NET Framework compiler."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -73,6 +74,11 @@ def build_app(pkg):
     return files
 
 
+def hash_pack():
+    with AI_PACK.open('rb') as handle:
+        (BUILD/'ai.sha256').write_text(hashlib.file_digest(handle, 'sha256').hexdigest(), encoding='ascii')
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sdk',type=Path,default=Path.home()/'Downloads'/SDK)
@@ -80,13 +86,21 @@ def main():
     parser.add_argument('--skip-runtime',action='store_true')
     parser.add_argument('--skip-web',action='store_true')
     parser.add_argument('--stage-only',action='store_true')
+    parser.add_argument('--cache-runtime',action='store_true', help='Reuse verified compressed runtime files')
     opts=parser.parse_args()
     common.check_versions()
     BUILD.mkdir(exist_ok=True,parents=True)
-    if not opts.skip_runtime:
-        subprocess.run([sys.executable,'-I','-B',str(HERE/'package_runtime.py')],check=True)
-    if not opts.skip_web:
-        subprocess.run(['npm.cmd','run','build'],cwd=ROOT/'frontend',check=True)
+    with_ai = AI_PACK.is_file()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        steps = []
+        if not opts.skip_runtime:
+            steps.append(pool.submit(subprocess.run, [sys.executable,'-I','-B',str(HERE/'package_runtime.py')], check=True))
+        if not opts.skip_web:
+            steps.append(pool.submit(subprocess.run, ['npm.cmd','run','build'], cwd=ROOT/'frontend', check=True))
+        if not opts.stage_only and with_ai:
+            steps.append(pool.submit(hash_pack))
+        for step in steps:
+            step.result()
     sys.path.insert(0,str(HERE))
     import package_onnx
     files = package_onnx.stage()
@@ -98,20 +112,12 @@ def main():
     output = opts.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     package = output/(NAME+'.zip')
-    with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED,compresslevel=5) as z:
-        for p in sorted(files):
-            if p.is_symlink() or not p.resolve().is_relative_to(BUILD) or p.suffix.lower() in (
-                    '.mov','.mp4','.avi','.mkv','.webm','.log','.jpg','.sqlite3'):
-                raise RuntimeError('Unexpected private or linked file '+str(p))
-            z.write(p,p.relative_to(BUILD).as_posix())
-    with zipfile.ZipFile(package) as z:
-        assert z.testzip() is None and len(set(z.namelist()))==len(files)
+    from payload import write_payload
+    write_payload(BUILD, files, package, BUILD/'runtime.zip' if opts.cache_runtime else None)
     installer=output/(NAME+'-Setup.exe')
     resources = ['/resource:'+str(package)+',studio.zip']
-    if AI_PACK.exists():
+    if with_ai:
         checksum = BUILD / 'ai.sha256'
-        with AI_PACK.open('rb') as handle:
-            checksum.write_text(hashlib.file_digest(handle, 'sha256').hexdigest(), encoding='ascii')
         resources.append('/resource:'+str(checksum)+',ai.sha256')
     compile_exe('Setup.cs',installer,['System.IO.Compression.dll'],resources)
     print('Windows setup', installer, installer.stat().st_size, 'bytes')
