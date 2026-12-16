@@ -1,8 +1,8 @@
 YOUR FIRST TIMED LAP
 
 Use Track setup to check the map and Tracking to choose cars. Open Guide
-to practice without changing your recording. After a run, Report shows
-your lap times. Select a lap to replay it in Track Metric.
+to practice without changing your recording. Open Run overview to see
+your times. Select one lap to replay it in Lap Analysis.
 
 1   Video
 
@@ -70,32 +70,33 @@ your lap times. Select a lap to replay it in Track Metric.
     and Studio estimated the time. If a bridge hides the cars, move the
     line a little farther down the straight.
 
-5   Track Metric
+5   Run analysis
 
     Try the example in Guide. Select Straight, then Hairpin. Drag across
     the speed chart or use the arrow keys. The white dot on the map shows
     where the car slows down. The drawing uses example speeds.
 
-    In Report, select a row under Lap times to open Track Metric. Press
-    Play and check Car focus through a close pass. The marker should stay
-    on the same car. Choose km/h or mph in the toolbar.
+    Play the recording in Run overview and check the tracking boxes
+    through a close pass. Choose a lap to watch it in Lap Analysis.
+    Follow zoom keeps the selected car in view. Turn it off to see
+    the entire track.
 
-    Bird’s eye view shows speed during the current lap. The simulated
-    racing line shows the selected driver’s best lap. Green indicates
-    acceleration, cyan means steady speed and red indicates slowing.
+COMPARE LAPS
 
-COMPARE TWO LAPS
+    Check several laps and choose Compare laps. Set Reference and
+    select a sector. Drag the chart to inspect the same position in
+    each lap. The two cameras show the reference and the focus lap.
+    Other selected laps remain visible on the map and chart.
 
-    Choose a lap in Lap Analysis and set Reference to a second lap.
-    Select a sector to jump to its start. Drag across Speed and time gap.
-    The two cameras show each car at the same distance from the line.
+    Distance sync aligns the videos by track position. Time sync
+    starts each clock at the crossing. The chart stays on distance.
 
     In the calibrated Hong Kong example, Green took 10.198 s on lap 1.
     Red took 10.123 s on lap 2. With Green selected and Red as the
     reference, the gap at the finish is +0.075 s. A positive gap means
     the selected lap took longer to reach that point.
 
-    Switch to Telemetry to inspect speed, acceleration and lateral G
+    Use the chart buttons to inspect speed, acceleration and lateral G
     at the same position. If Lap Analysis is unavailable, check the
     floor scale and finish line. You need two laps with distance data.
 

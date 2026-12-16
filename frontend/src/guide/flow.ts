@@ -1,7 +1,7 @@
 import type { Mode } from "../replay/RacePlayer";
 import type { GridSearch } from "../calibration/gridSearch";
 
-export const steps = ["Video", "Scale", "Cars", "Finish", "Track Metric"] as const;
+export const steps = ["Video", "Scale", "Cars", "Finish", "Run analysis"] as const;
 export type Step = (typeof steps)[number];
 
 export type Progress = {
@@ -36,11 +36,11 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
     if (p.calibrated && !p.lineSaved)
       return {
         step: "Finish",
-        text: "Choose Place the line while Studio follows the cars, or add it later in Track Metric.",
+        text: "Choose Place the line while Studio follows the cars, or add it later in Run analysis.",
       };
     return {
       step: "Cars",
-      text: "Studio is following the cars. Track Metric will open when tracking finishes.",
+      text: "Studio is following the cars. Run analysis will open when tracking finishes.",
     };
   }
 
@@ -70,14 +70,14 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
       };
     if (!p.calibrated)
       return {
-        step: "Track Metric",
+        step: "Run analysis",
         text: "Select a bar in Laps to watch a lap. Add a floor scale for speed and the overhead view.",
         label: "Map the track",
         action: "grid",
       };
     return {
-      step: "Track Metric",
-      text: "Select a lap to see its speed in Bird’s Eye View and its acceleration in Simulated Track. With two comparable laps, drag across Compare to inspect the same turn.",
+      step: "Run analysis",
+      text: "Open Run overview to replay the recording. Choose a row for one lap or check several laps and select Compare laps.",
     };
   }
 
@@ -92,7 +92,7 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
         step: "Scale",
         text: "Check one tile near the camera and another at the far end. If each fills one square, continue.",
         action: "track",
-        label: p.hasReplay ? "Back to Track Metric" : "Choose cars",
+        label: p.hasReplay ? "Back to Run analysis" : "Choose cars",
       };
     if (p.trackGuided && p.grid === "ready")
       return { step: "Scale", text: "Studio is building the overhead view. Check the grid when the map appears." };

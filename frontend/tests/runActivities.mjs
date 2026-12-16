@@ -203,7 +203,7 @@ try {
   await button("English", page).click();
 
   await button("Open report", run("Warmup")).click();
-  await button("Sessions", frame).click();
+  await button("Back to runs", frame).click();
   await expectHome();
   await createSession("Race");
   assert.equal(await home.locator(".actRun").count(), 0);
@@ -264,7 +264,7 @@ try {
     "Race / Run 1 / 1 · Oval.avi",
     "Race / Run 1 / 2 · Oval.avi",
   ]);
-  await button("Sessions", frame).click();
+  await button("Back to runs", frame).click();
   await heading("Race").waitFor();
 
   // A drop inside the source form stays in the selected Run.

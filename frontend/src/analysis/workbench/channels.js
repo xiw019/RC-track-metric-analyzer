@@ -1,6 +1,6 @@
 function channelAt(i, x, k) {
-  if (k === 0) return diff(x);
-  const sample = curr(i ? b : a, loc(i, x));
+  if (k === 0) return elapsed(i, x) - elapsed(1, x);
+  const sample = curr(selection[i].car, loc(i, x));
   if (!sample) return null;
   return k === 4
     ? speed(settings.alignment.interpolate(race(i).speed, x))
@@ -25,10 +25,7 @@ function chart(id, keys) {
     document.documentElement.lang,
     page,
     unit,
-    a,
-    b,
-    la,
-    lb,
+    ...selection.map((item) => item.car + "," + item.lap),
     seg,
     ...keys,
   ].join("|");
@@ -66,7 +63,7 @@ function drawChannels(ctx, keys, x, y0, y1, dh, seg) {
   ctx.fillStyle = "#1c1c1c";
   ctx.fillRect(x((seg * 200) / 3), 0, x(200 / 3) - 84, y1);
   for (let j = 0; j < 3; j++) {
-    let v = race(0).sec[j] - race(1).sec[j],
+    let v = selection.length > 1 ? race(0).sec[j] - race(1).sec[j] : 0,
       xx = x((j * 200) / 3);
     line(
       ctx,
@@ -78,7 +75,7 @@ function drawChannels(ctx, keys, x, y0, y1, dh, seg) {
     );
     text(
       ctx,
-      "S" + (j + 1) + "      " + sg(v) + " s",
+      "S" + (j + 1) + (selection.length > 1 ? "      " + sg(v) + " s" : ""),
       x(((j + 0.5) * 200) / 3),
       15,
       tone(v),
@@ -111,7 +108,7 @@ function drawChannels(ctx, keys, x, y0, y1, dh, seg) {
   keys.forEach((k, j) => {
     let top = y0 + j * dh + 7,
       bot = top + dh - 15,
-      arr = (k ? [0, 1] : [0]).map((i) =>
+      arr = selection.map((_, i) =>
         Array.from({ length: 201 }, (_, n) => channelAt(i, n, k)),
       );
     let peak = Math.max(
@@ -146,10 +143,12 @@ function drawChannels(ctx, keys, x, y0, y1, dh, seg) {
       );
     }
     arr.forEach((z, i) => {
-      let col = k ? co(i) : W;
+      if (!k && i === 1) return;
+      const colored = k || selection.length > 2;
+      let col = colored ? co(i) : W;
       for (let n = 1; n <= 200; n++)
         if (Number.isFinite(z[n]) && Number.isFinite(z[n - 1])) {
-          if (!k) {
+          if (!colored) {
             ctx.fillStyle = tone(z[n]) + "26";
             ctx.fillRect(x(n - 1), Y(0), x(1) - 84 + 0.5, Y(z[n]) - Y(0));
           }
@@ -159,7 +158,7 @@ function drawChannels(ctx, keys, x, y0, y1, dh, seg) {
               [x(n - 1), Y(z[n - 1])],
               [x(n), Y(z[n])],
             ],
-            k ? col : tone(z[n]),
+            colored ? col : tone(z[n]),
             1.75,
           );
         }

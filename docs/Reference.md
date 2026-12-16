@@ -8,13 +8,13 @@ A fixed camera and a finish line are enough to time laps. Add a floor scale to c
 
 | Question | Where to look | What to check |
 | --- | --- | --- |
-| Which lap was quickest? | **Report → Lap times** | Select the fastest row. Check both crossings if you see the ≈ symbol. |
+| Which lap was quickest? | **Run overview → Lap times** | Select the fastest row. Check both crossings if you see the ≈ symbol. |
 | Where did I lose time? | **Lap Analysis** | Read the change in the gap from entry to exit. |
-| Did I slow down earlier? | **Telemetry** | Compare where each speed curve starts falling. |
-| Can I repeat my best lap? | **Report → Sector potential** | Check which laps supplied your best sectors. |
-| Did the names swap? | **Track Metric → Car focus** | Watch the paint on both cars before and after contact. |
+| Did I slow down earlier? | **Lap Analysis → Speed** | Compare where each speed curve starts falling. |
+| Can I repeat my best lap? | **Run overview → Sector potential** | Check which laps supplied your best sectors. |
+| Did the names swap? | **Run overview → Recorded video** | Watch the paint on both cars before and after contact. |
 
-These paths follow Studio 0.4.7. For the detailed **Laps**, **Compare**, **Braking** and **Consistency** tabs, open **All tools → Session details**.
+These paths follow Windows 0.4.11. For the detailed **Laps**, **Compare**, **Braking** and **Consistency** tabs, open **All tools → Session details**.
 
 ### Read the gap
 
@@ -61,17 +61,17 @@ A coverage score tells you how often Studio recorded a position. It cannot tell 
 
 In **Settings**, leave **Processing** on **Automatic** for the initial device check. **Graphics chip** uses supported acceleration for detection. Windows requires the optional NVIDIA pack. Apple silicon uses Core ML. Choose **Processor only** to run on CPU. Video decoding, motion tracking and telemetry still use the CPU with GPU detection enabled.
 
-For a single car, use **Reselect car** when it reappears. Resuming keeps earlier positions and starts a fresh speed window. Use **Report → Save session** before running tracking again. A new analysis replaces the working result. Reopen named copies from **Sessions → Saved sessions**.
+For a single car, use **Reselect car** when it reappears. Resuming keeps earlier positions and starts a fresh speed window. Use **Run overview → Save session** before running tracking again. A new analysis replaces the working result. Reopen named copies from **Sessions → Saved sessions**.
 
 ### Why a lap can have a time and no speed
 
-Two consecutive crossings in the same direction complete a lap. If a car disappears near the finish, Studio joins its last and next reliable positions. When that segment crosses the line, Studio assumes constant speed along it and estimates the crossing time. Both laps that share the crossing carry an estimate marker, shown as ≈ in **Report** or **Est.** in the detailed tools. Studio infers at most one crossing per gap and never extends a path beyond its observations.
+Two consecutive crossings in the same direction complete a lap. If a car disappears near the finish, Studio joins its last and next reliable positions. When that segment crosses the line, Studio assumes constant speed along it and estimates the crossing time. Both laps that share the crossing carry an estimate marker, shown as ≈ in **Run overview** or **Est.** in the detailed tools. Studio infers at most one crossing per gap and never extends a path beyond its observations.
 
 The missing speed readings stay blank. Move the line to a more visible straight and save it to time the existing paths again. A display with three decimal places can suggest more precision than the recording supports. At 60 fps, frames are about 0.017 s apart.
 
 ## Speed and acceleration
 
-In **Track Metric**, the camera header shows the trail duration. For additional controls, open **All tools**. Select **All car trails** in **Overlays** to see the other cars. On the overhead map, read the legend before interpreting a color.
+The recording in **Run overview** shows a fading trail over the last 0.8 seconds. For additional controls, open **All tools**. Select **All car trails** in **Overlays** to see the other cars. On the overhead map, read the legend before interpreting a color.
 
 * **Speed** uses red, yellow, blue and green in order of increasing speed. A common scale lets you compare cars. A fast car can still be slowing down.
 * **Trend** shows acceleration above +1.5 m/s² in green, deceleration below −1.5 m/s² in red and the range between them in cyan. Gray marks a missing reading.

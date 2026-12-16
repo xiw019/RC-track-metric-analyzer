@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import * as selection from "../src/analysis/workbench/selection.ts";
 import * as alignment from "../src/analysis/workbench/alignment.ts";
 import { recordingSession } from "../src/analysis/workbench/session.ts";
 
@@ -75,12 +76,17 @@ function desk(input) {
     exit: (mode) => events.push(mode),
     display: {
       alignment,
+      selection,
       tr: (x) => x,
       toggleLanguage: () => languageChanges++,
       setUnit() {},
       unit: "mph",
     },
   });
+  if (!input.basic) {
+    context.window.desk.toggleLap(0, 0);
+    context.window.desk.toggleLap(1, 0);
+  }
   nodes.set("chart", canvas());
   return {
     ui,
@@ -187,7 +193,7 @@ test("Untracked clips allow replay while comparison and telemetry remain disable
 });
 test("full and partial reports return to Runs without archive controls", () => {
   for (const result of [fixture(), { ...fixture(), chrono: null }]) {
-    const {ui, nodes, events} = desk(recordingSession(video, result));
+    const { ui, nodes, events } = desk(recordingSession(video, result));
     assert.match(nodes.get("ctx").innerHTML, /aria-label="Run"/);
     assert.doesNotMatch(nodes.get("ctx").innerHTML, /Save report|Save session/);
     ui.go(0);

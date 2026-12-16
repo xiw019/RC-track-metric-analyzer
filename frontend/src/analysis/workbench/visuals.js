@@ -54,9 +54,7 @@ function dot(c, x, y, r, col, diamond = false) {
 }
 
 const tint = (s, color) => '<span style="color:' + color + '">' + s + "</span>",
-  label = (i) => chip(cols[i]) + c(i).name,
-  ident = (i) => chip(co(i)) + who(i),
-  pair = () => ident(0) + "　 " + ident(1);
+  label = (i) => chip(cols[i]) + c(i).name;
 const fit = (w, h, vw, vh, p = 0) => {
   let s = Math.min((w - p * 2) / vw, (h - p * 2) / vh),
     l = (w - vw * s) / 2,
@@ -119,8 +117,41 @@ function circuit() {
 function course(id, mode = "compare", run = d) {
   const el = $(id),
     [ctx, w, h] = setup(el),
-    track = circuit(),
-    xs = run.path.map((p) => p[0]),
+    track = circuit();
+  if (!w || !h) return;
+  if (
+    !el.layer ||
+    el.layer.width !== el.width ||
+    el.layer.height !== el.height ||
+    el.track !== track ||
+    el.lang !== document.documentElement.lang
+  ) {
+    const layer = document.createElement("canvas");
+    layer.width = el.width;
+    layer.height = el.height;
+    const pen = layer.getContext("2d");
+    pen.setTransform(ctx.getTransform());
+    el.xy = drawCourse(el, pen, w, h, mode, run, track);
+    el.layer = layer;
+    el.track = track;
+    el.lang = document.documentElement.lang;
+  }
+  ctx.drawImage(el.layer, 0, 0, w, h);
+  if (mode === "compare") {
+    for (let i = selection.length - 1; i >= 0; i--) {
+      const p = curr(selection[i].car, vf(i));
+      if (p && hasWorld(p))
+        dot(ctx, ...el.xy(unpack(p)), i === 0 ? 5 : 7, co(i), i === 1);
+    }
+  } else
+    d.cars.forEach((_, i) => {
+      const s = curr(i);
+      if (s && hasWorld(s))
+        dot(ctx, ...el.xy(unpack(s)), i === a ? 6 : 4, cols[i]);
+    });
+}
+function drawCourse(el, ctx, w, h, mode, run, track) {
+  const xs = run.path.map((p) => p[0]),
     ys = run.path.map((p) => p[1]);
   if (track) {
     // Circuit pixels to metres from the grid origin, as used by the path.
@@ -153,10 +184,22 @@ function course(id, mode = "compare", run = d) {
 
   line(ctx, points, "#626262", 1, [5, 6]);
   if (mode === "report")
-    d.cars.forEach((r, i) => lapline(ctx, i, fst(i), xy, cols[i], 2.1));
+    d.cars.forEach((r, i) =>
+      r.laps.forEach((_, j) =>
+        lapline(ctx, i, j, xy, cols[i], j === fst(i) ? 2.1 : 1),
+      ),
+    );
   else if (mode === "accel") lapline(ctx, a, fst(a), xy, (s) => s[9], 3.4);
   else
-    for (let i of [1, 0]) lapline(ctx, i ? b : a, i ? lb : la, xy, co(i), 2.2);
+    for (let i = selection.length - 1; i >= 0; i--)
+      lapline(
+        ctx,
+        selection[i].car,
+        selection[i].lap,
+        xy,
+        co(i),
+        i === 0 ? 2.5 : 1.7,
+      );
   for (let j of [0, 67, 133]) {
     let [u, v] = points[j],
       p = points[j + 1],
@@ -198,11 +241,7 @@ function course(id, mode = "compare", run = d) {
       j ? A : W,
     );
   }
-  if (mode === "compare")
-    for (let i of [1, 0]) {
-      let p = curr(i ? b : a, loc(i));
-      if (p) dot(ctx, ...xy(unpack(p)), 7, co(i), !!i);
-    }
+  return xy;
 }
 function overhead(id) {
   if (!image.naturalWidth) return;
@@ -237,78 +276,86 @@ function overhead(id) {
   line(ctx, pts, "#131313", 5);
   line(ctx, pts, A, 2.7);
 }
-function cross(ctx, p, col, n) {
-  let [x, y] = p;
+function drawObservation(ctx, s, xy, col, name) {
+  if (!boxes || !s) return;
+  const [x, y, w, h] = s[10] ?? [s[0] - 12, s[1] - 12, 24, 24];
+  const [u, v] = xy([x, y]),
+    [r, bottom] = xy([x + w, y + h]);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#000a";
+  ctx.strokeRect(u - 4, v - 4, r - u + 8, bottom - v + 8);
+  ctx.lineWidth = 1.6;
   ctx.strokeStyle = col;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(x, y, 19, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.font = "600 12px Segoe UI";
-  let l = ctx.measureText(n).width + 14,
-    tx = clamp(x - l / 2, 1, ctx.canvas.clientWidth - l),
-    ty = y < 50 ? y + 20 : y - 42;
+  ctx.strokeRect(u - 4, v - 4, r - u + 8, bottom - v + 8);
+  if (!name) return;
+  ctx.font = "12px Segoe UI";
+  const width = ctx.measureText(name).width + 14,
+    left = clamp(u - 4, 0, ctx.canvas.clientWidth - width);
+  const top = v > 24 ? v - 23 : bottom + 5;
   ctx.fillStyle = "#101010e8";
-  ctx.fillRect(tx, ty, l, 20);
-  text(ctx, n, tx + l / 2, ty + 10, col, 12, "center");
+  ctx.fillRect(left, top, width, 19);
+  text(ctx, name, left + width / 2, top + 9, col, 12, "center");
 }
-function camera() {
-  let v = videos[0];
-  if (v.readyState < 2 || !$("cam")) return;
-  const el = $("cam"),
-    [ctx, w, h] = setup(el),
-    T = fit(w, h, v.videoWidth, v.videoHeight);
-  el.T = T;
-  ctx.drawImage(v, T.l, T.t, v.videoWidth * T.s, v.videoHeight * T.s);
-  d.cars.forEach((r, i) => {
-    let s = curr(i);
-    if (page === 2)
-      trail(ctx, i, frame - fl(0.8), frame, T.xy, cols[i], 3, true, true);
-    if (s) cross(ctx, T.xy(s), cols[i], r.rawName);
-  });
-}
-function crop(id, i, f, vi = 0) {
-  let v = videos[vi];
-  if (!$(id) || v.readyState < 2) return;
-  let [ctx, w, h] = setup($(id)),
-    s = curr(i, f);
-  if (!s) {
-    text(ctx, "No observation", w / 2, h / 2, "#aaa", 13, "center");
+function videoFrame(id, index, carIndex) {
+  const el = $(id),
+    v = videos[index];
+  if (!el) return;
+  if (v.error) {
+    const [ctx, w, h] = setup(el);
+    text(ctx, "Preview unavailable", w / 2, h / 2, W, 14, "center");
     return;
   }
-  let z = Math.min(
-      ((page === 3 ? 510 : page === 4 ? 420 : 280) * d.width) / 1920,
-      v.videoWidth,
-      (v.videoHeight * w) / h,
-    ),
-    hh = (z * h) / w,
-    left = clamp(s[0] - z / 2, 0, v.videoWidth - z),
-    top = clamp(s[1] - hh / 2, 0, v.videoHeight - hh);
-  ctx.drawImage(v, left, top, z, hh, 0, 0, w, h);
-  {
-    let x = ((s[0] - left) * w) / z,
-      y = ((s[1] - top) * w) / z,
-      r = clamp(((w / z) * 41 * d.width) / 1920, 17, h * 0.32);
-    for (let j of [-1, 1])
-      for (let k of [-1, 1])
-        line(
-          ctx,
-          [
-            [x + j * (r - 9), y + k * r],
-            [x + j * r, y + k * r],
-            [x + j * r, y + k * (r - 9)],
-          ],
-          page === 3 ? co(vi) : cols[i],
-          2,
-        );
+  if (v.seeking || v.readyState < 2) return;
+  const [ctx, w, h] = setup(el);
+  if (!w || !h) return;
+  const f = clamp(Math.round(v.currentTime * d.fps), d.first, d.last);
+  const s = carIndex == null ? null : curr(carIndex, f);
+  const zoom = s && (page !== 3 || follow);
+  const color = page === 3 ? co(index) : cols[carIndex];
+  if (zoom) {
+    const width = Math.min(
+      ((page === 3 ? 460 : 280) * d.width) / 1920,
+      d.width,
+      (d.height * w) / h,
+    );
+    const height = (width * h) / w;
+    const x = clamp(s[0] - width / 2, 0, d.width - width),
+      y = clamp(s[1] - height / 2, 0, d.height - height);
+    const sx = v.videoWidth / d.width,
+      sy = v.videoHeight / d.height;
+    ctx.drawImage(v, x * sx, y * sy, width * sx, height * sy, 0, 0, w, h);
+    drawObservation(
+      ctx,
+      s,
+      ([u, v]) => [((u - x) * w) / width, ((v - y) * h) / height],
+      color,
+    );
+  } else {
+    const T = fit(w, h, d.width, d.height);
+    ctx.drawImage(v, T.l, T.t, d.width * T.s, d.height * T.s);
+    if (carIndex == null)
+      d.cars.forEach((car, i) => {
+        trail(ctx, i, f - fl(0.8), f, T.xy, cols[i], 2, true, true);
+        drawObservation(ctx, curr(i, f), T.xy, cols[i], car.rawName);
+      });
+    else drawObservation(ctx, s, T.xy, color);
   }
+  if (page === 3)
+    put(
+      "r" + id,
+      (s ? num(speed(s[4]), 1) + " " + unit : settings.tr("No observation")) +
+        " · " +
+        time(f) +
+        " s",
+    );
 }
 function paintVideo() {
-  camera();
-  if (page === 2) d.cars.forEach((r, i) => crop("focus" + i, i, frame));
-  if (!d.basic && (page === 3 || page === 4)) {
-    crop("focusA", a, loc(0));
-    if (page === 3) crop("focusB", b, loc(1), 1);
+  if (page === 3) {
+    videoFrame("focusA", 0, selection[0].car);
+    if (selection.length > 1) videoFrame("focusB", 1, selection[1].car);
+  } else {
+    videoFrame("cam", 0);
+    if (page === 2) d.cars.forEach((_, i) => videoFrame("focus" + i, 0, i));
   }
 }
 function paceGraph() {
@@ -369,17 +416,22 @@ function paceGraph() {
   });
 }
 function meter() {
-  let [ctx, w, h] = setup($("meter")),
+  const el = $("meter");
+  let [ctx, w, h] = setup(el),
     r = Math.min(w * 0.4, h * 0.41),
     x = w / 2,
     y = h / 2;
-  let samples = c(a)
+  if (!el.samples) {
+    el.samples = car(0)
       .samples.slice(fl(race(0).start), fl(race(0).end))
-      .filter((s) => s && s[6] != null && s[7] != null),
-    max = Math.max(
+      .filter((s) => s && s[6] != null && s[7] != null);
+    el.peak = el.samples.reduce(
+      (m, s) => Math.max(m, Math.ceil(Math.hypot(s[6], s[7]))),
       1,
-      Math.ceil(Math.max(...samples.map((s) => Math.hypot(s[6], s[7])))),
     );
+  }
+  const samples = el.samples,
+    max = el.peak;
   for (let j = 1; j <= max; j++) {
     ctx.strokeStyle = "#444";
     ctx.beginPath();
@@ -407,10 +459,12 @@ function meter() {
   text(ctx, "Braking", x, h - 10, "#aaa", 11, "center");
   const xy = (s) => [x + (r * s[7]) / max, y - (r * s[6]) / max];
   for (let s of samples) {
-    ctx.fillStyle = co(0) + "66";
+    ctx.fillStyle = co(0);
+    ctx.globalAlpha = 0.4;
     ctx.fillRect(...xy(s), 2, 2);
   }
-  let t = curr(a, loc(0));
+  ctx.globalAlpha = 1;
+  let t = curr(selection[0].car, loc(0));
   if (t && t[6] != null && t[7] != null) {
     line(ctx, [[x, y], xy(t)], W, 1);
     dot(ctx, ...xy(t), 6, A);

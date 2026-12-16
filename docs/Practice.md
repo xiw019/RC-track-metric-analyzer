@@ -8,7 +8,7 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 ## 1. Video
 
-**Windows 0.4.10** · Drop a video on the Session list to start a dated Session with **Run 1**. For the next outing, drop another video on the open Session or choose **Add run from video**. To plan several outings, create a Session for the practice day and add a Run for each outing. Choose **Link video → Upload video → Add source**. Select **Open run** to continue with setup. You can create the Session before you film. Use **Guide** for a walkthrough.
+**Windows 0.4.11** · Drop a video on the Session list to start a dated Session with **Run 1**. For the next outing, drop another video on the open Session or choose **Add run from video**. To plan several outings, create a Session for the practice day and add a Run for each outing. Choose **Link video → Upload video → Add source**. Select **Open run** to continue with setup. You can create the Session before you film. Use **Guide** for a walkthrough.
 
 ![A landscape phone on a tripod covers the circuit](../frontend/src/guide/images/phone.webp)
 
@@ -59,17 +59,17 @@ With a map, select **Place the line** while Studio follows the cars. After track
 
 The first pass starts the clock. The second pass in the same direction completes the lap. The third gives you another lap to compare. A line across two lanes can register unrelated passes. Move it and save again to recalculate without repeating detection.
 
-## 5. Track Metric
+## 5. Run analysis
 
 ![The hairpin lines up with a low point on the practice speed curve](lessons/Replay.png)
 
 In the updated **Guide**, choose **Straight**, then **Hairpin**. Drag the white marker along the chart. The dot on the map follows it. The curve illustrates relative speed on a rendered track. It contains no measurements from the Hong Kong race.
 
-For your own recording, start in **Report**. Select a row under **Lap times** to open **Track Metric**. Press **Play** and watch the car through the hairpin. The overhead view shows the current lap. The simulated racing line shows the selected driver’s best lap.
+In Windows 0.4.11, open **Run overview** to play the recording. Check the tracking boxes through the hairpin. Earlier releases and screenshots use the earlier **Report** and **Track Metric** tabs.
 
-1. Open **Lap Analysis** and choose your first lap in **Select lap**. Set **Reference** to a rival or another lap of your own.
-2. Pick the sector containing the hairpin. Drag across **Speed and time gap** to compare both cars at the same distance.
-3. Switch to **Telemetry**. Follow the speed curve through its lowest point and compare how early each car starts gaining speed on the exit.
+1. Click a row under **Lap times** to inspect one lap. For a comparison, check several rows and choose **Compare laps**.
+2. Set **Reference**. Select a sector and drag the chart to compare both cars at the same distance. Other selected laps remain visible on the map and chart.
+3. Toggle **Acceleration** or **Lat G** above the chart. Compare when each driver gains speed on exit. Turn off **Follow zoom** to see traffic around the car.
 
 ![The two cameras in Lap Analysis show Green and Red at 16.9 m on different laps.](showcase/LapAnalysis.png)
 
@@ -79,7 +79,7 @@ Read the speed and gap together. A car may be quicker at the apex but lose time 
 
 ## Keep your results
 
-In Windows 0.4.10, press **Esc** and choose **Open report** on the Run to revisit its latest results. Use a new Run for the next outing. Export CSV or JSON before tracking again if you need a separate copy of the measurements.
+In Windows 0.4.11, press **Esc** and choose **Open report** on the Run to revisit its latest results. Use a new Run for the next outing. Export CSV or JSON before tracking again if you need a separate copy of the measurements.
 
 From setup, choose **Back to runs**. To remove an outing or an entire Session, select the bin beside the edit button and confirm. Choose **Trash → Restore** to recover it. Recordings remain in the library.
 

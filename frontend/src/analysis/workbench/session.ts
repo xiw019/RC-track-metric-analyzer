@@ -17,6 +17,7 @@ type FrameSample = [
   lateralG: number | null,
   speedColor: string,
   trendColor: string,
+  box: number[],
 ];
 
 function frameSamples(v: Video, car: Result["cars"][number], ceiling: number) {
@@ -34,6 +35,7 @@ function frameSamples(v: Video, car: Result["cars"][number], ceiling: number) {
       s.g_lat ?? null,
       speedColor(speedFraction(s.speed, ceiling)),
       trendFor(s).color,
+      s.bbox,
     ];
   }
   return samples;
@@ -88,6 +90,7 @@ export function recordingSession(v: Video, r: Result | null) {
       stats: car.stats,
       samples,
       laps,
+      average: measured?.stats?.average,
       consistency: measured?.stats?.consistency,
     };
   });
@@ -110,6 +113,7 @@ export function recordingSession(v: Video, r: Result | null) {
     last: r?.end_frame ?? v.source_end ?? v.frames - 1,
     duration: v.duration,
     width: v.width,
+    height: v.height,
     cars,
     ceiling,
     hasSpeed,

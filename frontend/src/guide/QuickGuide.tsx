@@ -71,8 +71,7 @@ const lessons = {
       <>
         <p>
           With a map, choose <b>Place the line</b> while tracking runs.
-          If you skipped the scale or tracking has finished, open <b>Track</b>
-          {" "}in <b>Track Metric</b> and choose <b>Move the finish line</b>.
+          If you skipped the scale or tracking has finished, open <b>All tools</b> and choose <b>Move the finish line</b>.
         </p>
         <p>
           Drag from A to B on a clear straight. Stop at the opposite edge
@@ -84,30 +83,23 @@ const lessons = {
     question: "Why does a lap say Est.?",
     tip: "The car disappeared at a crossing. Move the line away from bridges and other obstructions, then save it. Studio recalculates all laps from the saved paths. If a lap is missing, check that both crossings fall inside your interval.",
   },
-  "Track Metric": {
+  "Run analysis": {
     title: "Find the turn that cost you time",
     body: (
       <>
         <p>
-          Try <b>Straight</b> and <b>Hairpin</b> in the example. Drag across
-          the speed chart to see where the car slows down. A low point
-          on the chart lines up with a red stretch on the map.
+          In Run overview, play the recording to check the tracking boxes. Click a lap for a closer look.
         </p>
         <p>
-          <b>Bird’s Eye View</b> shows speed on the lap you are watching.
-          In <b>Simulated Track</b>, green shows acceleration, cyan means
-          steady speed and red shows deceleration on your fastest lap.
-          Coasting and turning can also slow the car. Pick a lap under
-          <b> Laps</b> to replay it on both maps. Dashed lines show estimated
-          positions during brief gaps. Click either line to inspect that frame. Choose a rival under
-          <b> Compared with</b>. With a map, drag across <b>Compare</b> and choose
-          <b> Show frame</b> to see the corner. A gap of <b>+0.158 s</b>
-          {" "}means your lap is 0.158 seconds slower at that point.
+          Check several laps and choose Compare laps. Set Reference, then drag across the speed curve or select a sector to move both videos.
+        </p>
+        <p>
+          Distance sync compares the same point on the circuit. Time sync starts both clocks at the finish line. The chart always uses distance.
         </p>
       </>
     ),
-    question: "Why does the map change colors?",
-    tip: "Read the legend. Speed runs from red through yellow and blue to green. With two comparable laps, blue marks where you gain time and amber where you lose it. White diamonds mark braking points. Open Consistency and choose a sector of the ideal lap to see its source.",
+    question: "What does a positive gap mean?",
+    tip: "The focus lap took longer to reach that point. Compare the gap at entry and exit to see how much time you lost in the turn.",
   },
 };
 

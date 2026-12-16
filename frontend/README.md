@@ -22,3 +22,15 @@ When changing navigation, test all three drop targets and the file picker. Try a
 Run `npm ci` in this directory to install dependencies. Use `npm run build` to check the types and create the desktop assets in `dist`. Run `node --experimental-strip-types --test tests/*.test.mjs` to check replay logic.
 
 Use `node export-review.mjs <session directory>` to build a portable review from a local session. Keep recordings, exported reviews and generated assets outside Git.
+
+## Run replay verification
+
+The development build opens **Run overview** on the absolute frame axis. A row opens one lap. Check multiple rows to overlay their measured lines and channels in **Lap Analysis**. Cameras use two decoders at most. Distance sync aligns the clips by reference position. Time sync compares elapsed time since each crossing and holds a shorter lap at its finish. The focus lap drives the clock. Charts and signed gaps always use distance. Missing observations stay empty. Incomplete profiles keep the existing timeline and replay tools.
+
+[Selection](src/analysis/workbench/selection.ts) orders the focus, reference and overlays. [History](src/analysis/workbench/history.ts) keeps up to 32 source selections in the current window and drops a bookmark when timing changes. The bookmark stores indices, timing and position. It retains no frames or sample arrays.
+
+Baseline `2b4a91d`. Selection and observed boxes landed in `a6b95f2`. The two views and [browser checks](tests/runDesk.mjs) landed in `ded3b78`.
+
+* `python dev.py check` passed 308 Python tests and the frontend suite during implementation. The final branch check with `python dev.py changed --base origin/main` passed 100 frontend tests, the production build and both Chrome exercises. Chrome compared 2412 values across 201 positions and two units. The median synchronous input handler time stayed near 0.2 ms in the fixture. This excludes video decoding and composition.
+* Private CPU runs covered 0174, white practice and Hong Kong 2023. They produced 4, 13 and 4 timed laps. Raw tracks, results and CSV and JSON exports matched the saved baseline after normalizing the source identity and bird image URL. The JPEG bytes matched. Chrome verified source playback, three lap overlays and two car playback. The S3 jump landed at Green frame 491 and Red frame 1327. The private Windows server logged connection resets during media switches. Chrome completed without page errors or API writes.
+* No desktop installer, GPU run, native WebView or macOS check was performed. The browser checks do not measure sustained memory use. Revert the guide update, the workbench change and then the selection change to restore the former layout. No data migration is needed.

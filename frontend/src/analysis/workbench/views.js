@@ -4,15 +4,10 @@ const allLaps = () => d.cars.flatMap((r) => r.laps),
     d.cars
       .map((r, i) => i)
       .sort((i, j) => c(i).stats.best_lap_time - c(j).stats.best_lap_time),
-  ideal = (i) =>
-    [0, 1, 2].reduce(
-      (s, j) => s + Math.min(...laps(i).map((l) => l.sec[j])),
-      0,
-    ),
-  legend = () => d.cars.map((r, i) => label(i)).join("　 ");
-const add = (s, cl = "note") => '<div class="' + cl + '">' + s + "</div>",
-  space = '<span class="sp"></span>',
-  next = () => btn("Compare laps", "go(3)", "action");
+  ideal = (i) => sectorBests(i).reduce((s, t) => s + t, 0);
+const add = (s, cl = "note") => '<div class="' + cl + '">' + s + "</div>";
+const sectorBests = (i) =>
+  [0, 1, 2].map((k) => Math.min(...laps(i).map((l) => l.sec[k])));
 function standings() {
   return tab(
     ["Car", "Laps", "Best lap", "Gap", "Ideal", "Max " + unit],
@@ -34,83 +29,168 @@ function standings() {
     }),
   );
 }
-function sectors(i, j) {
-  return laps(i)[j].sec.map((t, n) =>
-    tint(num(t), t === Math.min(...laps(i).map((l) => l.sec[n])) ? G : W),
+function check(car, lap) {
+  const index = selection.findIndex((item) =>
+    settings.selection.same(item, { car, lap }),
+  );
+  return (
+    '<input type="checkbox" aria-label="L' +
+    laps(car)[lap].n +
+    '" onclick="event.stopPropagation()" onchange="desk.toggleLap(' +
+    car +
+    "," +
+    lap +
+    ')" ' +
+    (index < 0 ? "" : 'checked style="accent-color:' + co(index) + '"') +
+    ">"
   );
 }
 function timing() {
+  const minimum = best(),
+    splits = d.cars.map((_, i) => sectorBests(i));
+  const rows = d.cars.flatMap((r, i) => r.laps.map((l, j) => ({ i, j, l })));
+  if (sorted) rows.sort((x, y) => x.l.total - y.l.total);
   return tab(
-    ["Car", "Lap", "S1", "S2", "S3", "Time", "Gap"],
-    d.cars.flatMap((r, i) =>
-      r.laps.map((l, j) =>
-        row(
-          [
-            label(i),
-            l.n + (l.est ? " ≈" : l.miss ? " *" : ""),
-            ...sectors(i, j),
-            "<b>" + num(l.total) + "</b>",
-            l.total === best() ? tint("Best", G) : sg(l.total - best()),
-          ],
-          "chooseLap(" + i + "," + j + ",2)",
-          false,
-          cols[i],
-          "lap" + i + j,
-        ),
+    ["", "Car", "Lap", "Time", "S1", "S2", "S3", "Gap"],
+    rows.map(({ i, j, l }) =>
+      row(
+        [
+          check(i, j),
+          label(i),
+          "L" + l.n + (l.est ? " ≈" : l.miss ? " *" : ""),
+          "<b>" + num(l.total) + "</b>",
+          ...l.sec.map((t, k) => tint(num(t), t === splits[i][k] ? G : W)),
+          l.total === minimum ? tint("Best", G) : sg(l.total - minimum),
+        ],
+        "singleLap(" + i + "," + j + ")",
+        false,
+        cols[i],
+        "lap" + i + "_" + j,
       ),
     ),
     "tight",
   );
 }
+const quickButton = () =>
+  btn(
+    d.cars.length > 1
+      ? "Best per car"
+      : laps(0).length === 2
+        ? "Both laps"
+        : "Fastest three",
+    "quickCompare()",
+  );
 function report() {
-  context("Run report", carSelect() + btn("Watch replay", "go(2)") + next());
-  let left = split("1fr", "minmax(0,1fr) auto", [
-    block(
-      head("Classification", "Ranked by best lap") +
-        standings() +
-        head("Lap times", "Select a lap to replay") +
-        '<div class="block">' +
-        timing() +
-        add(chip(G) + "Personal best sector　 ·　 * Gaps　 ·　 ≈ Estimated") +
-        "</div>",
-    ),
-    block(breakdown()),
+  const single = d.cars.length === 1;
+  context(
+    "Run overview",
+    carSelect() +
+      quickButton() +
+      (selection.length
+        ? btn("Clear", "clear()") +
+          btn(
+            "<span>" +
+              (selection.length === 1 ? "Analyze lap" : "Compare laps") +
+              "</span> · " +
+              selection.length,
+            "go(3)",
+            "action",
+          )
+        : ""),
+  );
+  const metrics = band([
+    ["Timed laps", allLaps().length],
+    ["Best lap", num(best()), "s", A],
+    ...(single
+      ? [
+          ["Average lap", num(c(a).average), "s"],
+          ["Ideal lap", num(ideal(a)), "s", G],
+          ["Consistency", num(c(a).consistency, 1), "%"],
+        ]
+      : [
+          ["Fastest car", c(order()[0]).name, "", cols[order()[0]]],
+          [
+            "Peak speed",
+            num(speed(Math.max(...d.cars.map((r) => r.stats.top_speed))), 1),
+            unit,
+          ],
+          ["Reference length", num(d.length, 1), "m"],
+        ]),
   ]);
-  let right = split("1fr", "1.7fr 1fr", [
+  const right = block(
+    head("Current cars", "Speed") +
+      add(
+        d.cars
+          .map(
+            (r, i) =>
+              '<div class="driver">' +
+              "<b>" +
+              label(i) +
+              '</b><span id="liveLap' +
+              i +
+              '"></span><strong id="liveSpeed' +
+              i +
+              '"></strong><button class="flat" id="jump' +
+              i +
+              '">Analyze lap</button></div>',
+          )
+          .join(""),
+        "drivers",
+      ),
+  );
+  const layer = switcher(
+    ["All lines", "Bird’s eye view", "Acceleration"],
+    "setLayer",
+    trackLayer,
+  );
+  const legend =
+    trackLayer === 1
+      ? speedLegend()
+      : trackLayer === 2
+        ? chip(settings.trends.decel.color) +
+          "Slowing　 " +
+          chip(settings.trends.steady.color) +
+          "Steady　 " +
+          chip(settings.trends.accel.color) +
+          "Acceleration"
+        : "Dashed lines show tracking gaps";
+  const media = add(
     block(
-      head("Fastest lines", legend()) +
-        canvas("map") +
-        add(
-          "Dashed lines show tracking gaps　 ·　 " + num(d.length, 1) + " m",
-          "legend",
-        ),
-    ),
-    block(head("Lap progression", "Time in seconds") + canvas("pacegraph")),
-  ]);
+      head("Recorded video", btn("Expand", "zoom(&quot;cam&quot;)")) +
+        canvas("cam"),
+    ) +
+      block(
+        head(layer) +
+          (trackLayer === 1 ? canvas("bird") : canvas("map")) +
+          add(legend, "legend"),
+      ) +
+      right,
+    "media overviewMedia",
+  );
+  const times = block(
+    head("Lap times", btn(sorted ? "Lap order" : "Sort by time", "sort()")) +
+      add(timing(), "block") +
+      add("Personal best sector　 ·　 * Gaps　 ·　 ≈ Estimated"),
+  );
+  const rankings = block(
+    head("Classification", "Ranked by best lap") + add(standings(), "block"),
+  );
+  const trends = block(
+    head("Lap progression", "Time in seconds") + canvas("pacegraph"),
+  );
   main(
     "1fr",
-    "auto 1fr",
-    band([
-      ["Fastest car", c(order()[0]).name, "", cols[order()[0]]],
-      ["Best lap", num(best()), "s"],
-      ["Timed laps", allLaps().length],
-      [
-        "Peak speed",
-        num(speed(Math.max(...d.cars.map((r) => r.stats.top_speed))), 1),
-        unit,
-      ],
-      ["Observed", num(c(a).stats.observed_fraction * 100, 1), "%", cols[a]],
-    ]) + split("50% 1fr", "1fr", [left, right]),
+    "auto",
+    metrics +
+      media +
+      '<div id="transport"></div>' +
+      add(
+        add(times + rankings, "column") +
+          add(trends + block(breakdown()), "column"),
+        "overviewTables",
+      ),
   );
-  foot(
-    "Recorded timing　 /　 " +
-      allLaps().filter((l) => l.miss).length +
-      " of " +
-      allLaps().length +
-      " laps contain tracking gaps" +
-      space +
-      "Select a car to inspect its sector potential",
-  );
+  player();
 }
 function videoPanel(id, name, color, read = "") {
   return (
@@ -127,228 +207,173 @@ function videoPanel(id, name, color, read = "") {
     "</span></figure>"
   );
 }
-function replay() {
-  let t = c(a).stats;
-  context(
-    "Synchronized replay",
-    carSelect() + btn("Lap analysis", "go(3)") + btn("Telemetry", "go(4)"),
-  );
-  const live = cameraPanels();
-  let left = split("1fr", "minmax(0,1fr) auto minmax(165px,31%)", [
-    live,
-    band([
-      ["Speed", "—", unit, cols[a], "speed"],
-      ["Average", num(speed(t.average_speed), 1), unit],
-      ["Peak", num(speed(t.top_speed), 1), unit],
-      ["Lap", "—", "", W, "nowLap"],
-      ["Best", num(t.best_lap_time), "s"],
-    ]),
-    block(
-      head("Lap times", "Select a lap to jump") +
-        '<div class="block">' +
-        timing() +
-        "</div>",
-    ),
-  ]);
-  let right = split("1fr", "1fr 1fr", [
-    block(
-      head("Bird’s eye view", label(a) + "　<span>Current lap</span>") +
-        canvas("bird") +
-        add("Speed　 " + speedLegend(), "legend"),
-    ),
-    block(
-      head(
-        "Simulated racing line",
-        label(a) + "　<span>Best lap " + laps(a)[fst(a)].n + "</span>",
-      ) +
-        canvas("map") +
-        add(
-          chip(settings.trends.decel.color) +
-            "Slowing　 " +
-            chip(settings.trends.steady.color) +
-            "Steady　 " +
-            chip(settings.trends.accel.color) +
-            "Acceleration",
-          "legend",
-        ),
-    ),
-  ]);
-  main("65% 1fr", "1fr", left + right);
-  player();
-}
-function chooseRef(k) {
-  let [i, j] = k.split(",").map(Number);
-  b = i;
-  lb = j;
-  halt();
-  render();
-}
-const refs = () =>
-  small("Reference") +
-  '<select aria-label="Reference lap" onchange="desk.chooseRef(this.value)">' +
-  d.cars
-    .map((r, i) =>
-      r.laps
-        .map((l, j) =>
-          i === a && j === la
-            ? ""
-            : '<option value="' +
-              i +
-              "," +
-              j +
-              '" ' +
-              (i === b && j === lb ? "selected" : "") +
-              ">" +
-              r.name +
-              "　L" +
-              l.n +
-              "　 " +
-              num(l.total) +
-              "</option>",
-        )
-        .join(""),
-    )
-    .join("") +
-  "</select>";
 function laplist() {
   return d.cars
     .map((r, i) =>
       r.laps
-        .map((l, j) =>
-          btn(
-            label(i) +
-              space +
-              small("L" + l.n) +
-              "<strong>" +
-              num(l.total) +
-              "</strong>",
-            "chooseLap(" + i + "," + j + ")",
-            "rowpick " + (i === a && j === la ? "sel" : ""),
-          ).replace(
-            'class="rowpick',
-            'style="--c:' + cols[i] + '" class="rowpick',
-          ),
-        )
+        .map((l, j) => {
+          const slot = selection.findIndex((k) => k.car === i && k.lap === j);
+          return (
+            '<div class="rowpick ' +
+            (slot === 0 ? "sel" : "") +
+            '" style="--c:' +
+            (slot < 0 ? cols[i] : co(slot)) +
+            '">' +
+            check(i, j) +
+            btn(
+              "<span>" +
+                (slot >= 0 ? chip(co(slot)) : "") +
+                r.name +
+                " L" +
+                l.n +
+                (l.est ? " ≈" : l.miss ? " *" : "") +
+                "</span><strong>" +
+                num(l.total) +
+                "</strong>",
+              "focusLap(" + i + "," + j + ")",
+              "pick",
+            ) +
+            "</div>"
+          );
+        })
         .join(""),
     )
     .join("");
 }
-function splitTimes() {
-  return tab(
-    ["", "Lap", "Ref", "Δ s"],
-    [0, 1, 2, 3].map((j) => {
-      let v = [0, 1].map((i) => (j === 3 ? race(i).total : race(i).sec[j])),
-        dlt = v[0] - v[1];
-      return row(
-        [
-          j === 3 ? "Lap" : "S" + (j + 1),
-          num(v[0]),
-          num(v[1]),
-          tint(sg(dlt), tone(dlt)),
-        ],
-        "part(" + j + ")",
-        j === activePart,
-        W,
-        "part" + j,
-      );
-    }),
-    "tight",
+function splits() {
+  const many = selection.length > 1;
+  return add(
+    [0, 1, 2, 3]
+      .map((j) => {
+        const value = (i) => (j === 3 ? race(i).total : race(i).sec[j]);
+        const delta = many ? value(0) - value(1) : 0;
+        return (
+          '<button id="part' +
+          j +
+          '" onclick="desk.part(' +
+          j +
+          ')"><b>' +
+          (j === 3 ? "Whole lap" : "S" + (j + 1) + " ↗") +
+          "</b>" +
+          (many
+            ? tint(sg(delta) + " s", tone(delta)) + tint(num(value(1)), co(1))
+            : "") +
+          tint(num(value(0)), co(0)) +
+          "</button>"
+        );
+      })
+      .join(""),
+    "parts",
   );
 }
 function compare() {
-  context("Distance sync", refs() + btn("Telemetry", "go(4)"));
-  let left = block(
-    head("Select lap", "Seconds") +
-      '<div class="block">' +
-      laplist() +
-      "</div>" +
-      head("Sector times", "Lap minus reference") +
-      splitTimes(),
+  const many = selection.length > 1;
+  const refs = many
+    ? small("Reference") +
+      '<select aria-label="Reference lap" onchange="desk.chooseRef(+this.value)">' +
+      selection
+        .map(
+          (_, i) =>
+            '<option value="' +
+            i +
+            '" ' +
+            (i === 1 ? "selected" : "") +
+            ">" +
+            who(i) +
+            " · " +
+            num(race(i).total) +
+            "</option>",
+        )
+        .join("") +
+      "</select>"
+    : "";
+  context(
+    many ? "Compare laps" : "Selected lap",
+    quickButton() +
+      (many
+        ? btn(
+            "Focus only",
+            "singleLap(" + selection[0].car + "," + selection[0].lap + ",true)",
+          ) + refs
+        : ""),
   );
-  let mid = block(
-    videoPanel("focusA", who(0), co(0)) + videoPanel("focusB", who(1), co(1)),
+  const turns = d.turns
+    .map((t, i) => btn(esc(t.name), "turn(" + i + ")"))
+    .join("");
+  const left = add(
+    block(
+      head("Select lap", selection.length + " / " + allLaps().length) +
+        add(laplist(), "block"),
+    ) +
+      (turns ? block(head("Jump to corner") + add(turns, "turns")) : "") +
+      block(head("G meter") + canvas("meter")),
+    "lapRail",
   );
-  let right = block(
-    head("Racing lines", pair()) +
-      canvas("map", "interact") +
-      add("Dashed lines show tracking gaps", "legend"),
+  function cameraView(i) {
+    const id = i ? "focusB" : "focusA";
+    return block(
+      head(
+        i ? "Reference" : "Focus lap",
+        btn("Expand", "zoom(&quot;" + id + "&quot;)"),
+      ) + videoPanel(id, who(i), co(i)),
+    );
+  }
+  const media = add(
+    (many ? cameraView(1) : "") +
+      cameraView(0) +
+      block(
+        head("Racing lines", '<span id="where"></span>') +
+          canvas("map", "interact"),
+      ),
+    many ? "media pair" : "media solo",
+  );
+  const keys = selectedChannels();
+  const toggles = [
+    [4, "Speed"],
+    [0, "Time gap"],
+    [5, "Acceleration"],
+    [7, "Lat G"],
+    [6, "Long G"],
+  ]
+    .filter(([k]) => many || k !== 0)
+    .map(([k, name]) =>
+      btn(name, "channel(" + k + ")", keys.includes(k) ? "flat on" : "flat"),
+    )
+    .join("");
+  const data = band([
+    ["Distance", "—", "m", W, "dist"],
+    ["Speed", "—", unit, co(0), "speed"],
+    ["Acceleration", "—", "m/s²", W, "acc"],
+    ["Lateral", "—", "g", W, "lat"],
+    ["Longitudinal", "—", "g", W, "long"],
+    ...(many ? [["Time gap", "—", "s", W, "gap"]] : []),
+  ]);
+  const graph = block(
+    head("Distance traces", add(toggles, "tools")) +
+      '<div class="traces" style="--rows:' +
+      keys.length +
+      '">' +
+      canvas("chart", "interact") +
+      "</div>",
   );
   main(
-    "1fr",
-    "56% 1fr",
-    split("minmax(254px,19%) 1fr 1.02fr", "1fr", [left, mid, right]) +
-      block(
-        head("Speed and time gap", '<span id="compareLive"></span>') +
-          canvas("chart", "interact"),
+    "",
+    "",
+    left +
+      add(
+        media + '<div id="transport"></div>' + splits() + data + graph,
+        "lapBody",
       ),
   );
   player();
   pointer("map", (x, y, el) => {
-    let pts = el.points.map(([u, v]) => Math.hypot(u - x, v - y));
+    const pts = el.points.map(([u, v]) => Math.hypot(u - x, v - y));
     seek(pts.indexOf(Math.min(...pts)));
   });
 }
-function telemetry() {
-  context("Telemetry", refs() + btn("Lap analysis", "go(3)"));
-  let left = block(
-    head("Distance traces", pair()) +
-      canvas("chart", "interact") +
-      add(
-        small("Corners") +
-          '<div class="cornerList">' +
-          d.turns.map((t, i) => btn(esc(t.name), "turn(" + i + ")")).join("") +
-          "</div>" +
-          space,
-        "detail",
-      ),
-  );
-  let right = block(
-    head("Selected lap", small("Distance sync")) +
-      '<select aria-label="Selected lap" style="margin:8px 12px" onchange="desk.chooseLap(...this.value.split(String.fromCharCode(44)).map(Number))">' +
-      d.cars
-        .map((r, i) =>
-          r.laps
-            .map(
-              (l, j) =>
-                "<option " +
-                (i === a && j === la ? "selected" : "") +
-                ' value="' +
-                i +
-                "," +
-                j +
-                '">' +
-                r.name +
-                "　 L" +
-                l.n +
-                "　　" +
-                num(l.total) +
-                " s</option>",
-            )
-            .join(""),
-        )
-        .join("") +
-      "</select>" +
-      videoPanel("focusA", who(0), co(0)) +
-      head("G meter", "Lateral and longitudinal") +
-      canvas("meter"),
-  );
-  main(
-    "1fr",
-    "auto 1fr",
-    band([
-      ["Distance", "—", "m", W, "dist"],
-      ["Speed", "—", unit, co(0), "speed"],
-      ["Acceleration", "—", "m/s²", W, "acc"],
-      ["Lateral", "—", "g", W, "lat"],
-      ["Longitudinal", "—", "g", W, "long"],
-      ["Time gap", "—", "s", W, "gap"],
-    ]) + split("1fr 27%", "1fr", [left, right]),
-  );
-  player();
-}
 function breakdown() {
   const pb = raceBest(a),
-    fast = [0, 1, 2].map((j) => Math.min(...laps(a).map((l) => l.sec[j]))),
+    fast = sectorBests(a),
     spread = Math.max(...laps(a).map((l) => l.total)) - pb.total;
   return (
     head(
@@ -392,9 +417,10 @@ function breakdown() {
   );
 }
 function inspect(j, k) {
-  b = a;
-  lb = k;
-  la = fst(a);
+  selection = [
+    { car: a, lap: fst(a) },
+    { car: a, lap: k },
+  ];
   go(3);
   part(j);
 }
