@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import secrets
 import shutil
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
-from ...domain.activity import ActivitySession, SourceLink
+from ...domain.activity import ActivitySession, Run, SourceLink
 from . import media
 from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Conflict, NotFound, RecordingView
 from .recording_store import RecordingStore
@@ -39,12 +39,21 @@ class ActivityWorkspace:
             items.append(item)
         return items
 
+    def import_session(self, name: str, day: date, asset_id: str) -> tuple[ActivitySession, int]:
+        session = ActivitySession(secrets.token_hex(12), name, day)
+        run = Run(secrets.token_hex(12), session.next_run_name())
+        return self._attach(session.add_run(run), run, asset_id, None, None, None)
+
     def attach(self, key: str, run_id: str, asset_id: str, start: int | None, end: int | None,
                version: int) -> tuple[ActivitySession, int]:
         session, current = self.catalogue.get(key)
         run = next((r for r in session.runs if r.id == run_id), None)
         if run is None:
             raise NotFound('Run not found.')
+        return self._attach(session, run, asset_id, start, end, version, current)
+
+    def _attach(self, session: ActivitySession, run: Run, asset_id: str, start: int | None,
+                end: int | None, version: int | None, current: int | None = None) -> tuple[ActivitySession, int]:
         path = self.store.listing(self.owner).get(asset_id)
         if path is None:
             raise NotFound('Recording not found.')
@@ -59,18 +68,18 @@ class ActivityWorkspace:
                 bound = self.catalogue.view(existing.id)
                 if bound is None:
                     raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-                if (bound.first, bound.last) == (first, last) and bound.available(path):
+                if current is not None and (bound.first, bound.last) == (first, last) and bound.available(path):
                     return session, current
         if current != version:
             raise Conflict('This session changed. Reopen it before attaching a recording.')
         link_id = secrets.token_hex(12)
         link = SourceLink(link_id, asset_id, start_frame=start, end_frame=end)
-        updated = session.link_source(run_id, link)
+        updated = session.link_source(run.id, link)
         view = RecordingView(link_id, asset_id, path.name, stat.st_size, stat.st_mtime_ns, first, last)
         folder = self.home / 'studio' / link_id
         folder.mkdir(parents=True)
         try:
-            self._seed(view, folder)
+            self._copy_setup(view, folder, first == 0 and last == frames - 1)
             if not view.available(path):
                 raise Conflict('The recording changed. Reopen it before attaching.')
             return updated, self.catalogue.save(updated, version, view)
@@ -81,33 +90,19 @@ class ActivityWorkspace:
             folder.rmdir()
             raise
 
-    def _seed(self, view: RecordingView, folder: Path) -> None:
+    def _copy_setup(self, view: RecordingView, folder: Path, whole: bool) -> None:
         origin = folder.parent / view.asset_id
-        # Take the small configuration snapshot under the existing writer lock.
-        # Open tracks by name once. Publication replaces a complete file atomically.
+        # Copy camera setup only. Each Run owns its measurements.
         with self.store.lock:
             for name in ('calibration.json', 'floor.json', 'timing.json', 'lens.json'):
                 source = origin / name
                 if source.is_file() and not source.is_symlink():
                     (folder / name).write_bytes(source.read_bytes())
-            tracks = origin / 'tracks.json'
-            if not tracks.is_file() or tracks.is_symlink():
-                return
-            data = tracks.read_bytes()
-        try:
-            result = json.loads(data)
-            first, last = media.tracked_range(result)
-            result['video']['id'] = view.id
-        except (KeyError, IndexError, TypeError, ValueError) as exc:
-            raise ValueError('Unreadable tracking data.') from exc
-        if view.first <= first <= last <= view.last:
-            self.store.atomic_json(folder / 'tracks.json', result)
-            # The projection reader checks the source, anchors and interval before reuse.
-            # Copy a private cache so recalibrating either view cannot affect the other.
-            cache = origin / 'alignment.npz'
-            if cache.is_file() and not cache.is_symlink():
-                destination = folder / cache.name
-                try:
-                    shutil.copyfile(cache, destination)
-                except OSError:
-                    destination.unlink(missing_ok=True)
+        # Projection keys verify the asset, anchors and interval before reuse.
+        cache = origin / 'alignment.npz'
+        if whole and cache.is_file() and not cache.is_symlink():
+            destination = folder / cache.name
+            try:
+                shutil.copyfile(cache, destination)
+            except OSError:
+                destination.unlink(missing_ok=True)

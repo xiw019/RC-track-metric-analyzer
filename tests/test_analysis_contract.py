@@ -47,7 +47,7 @@ class ContractTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         with patch.dict(os.environ, RC_STUDIO_DATA=temp.name):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(desktop=True, serve_frontend=False, legacy_api=True)
         self.client = self.enterContext(TestClient(app, client=('127.0.0.1', 50000),
                                                   base_url='http://127.0.0.1'))
         store = RecordingStore(root)

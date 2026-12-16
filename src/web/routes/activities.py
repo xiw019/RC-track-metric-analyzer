@@ -32,6 +32,11 @@ class EventUpdate(ActivityName, Revision):
     pass
 
 
+class VideoImport(ActivityName):
+    date: date
+    asset_id: str = Field(pattern='^[a-f0-9]{24}$')
+
+
 class ActivityDraft(ActivityName):
     date: date
     kind: Literal['practice', 'testing', 'qualifying', 'race'] = 'practice'
@@ -109,6 +114,14 @@ def register_activities(app: FastAPI, user, store: RecordingStore):
     def new_activity(body: ActivityDraft, ws=current):
         return save(ws, ActivitySession(id=secrets.token_hex(12), **body.model_dump()))
 
+    @app.post('/api/activities/import', status_code=201)
+    def import_session(body: VideoImport, ws=current):
+        try:
+            record = ws.import_session(body.name, body.date, body.asset_id)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(422, 'Check the recording and frame range.') from exc
+        return ws.present([record])[0]
+
     @app.put('/api/activities/{key}')
     def edit_activity(key: str, body: ActivityUpdate, ws=current):
         session, _ = ws.catalogue.get(key)
@@ -142,5 +155,5 @@ def register_activities(app: FastAPI, user, store: RecordingStore):
         try:
             record = ws.attach(key, run_id, body.asset_id, body.start_frame, body.end_frame, body.version)
         except (ValueError, OSError) as exc:
-            raise HTTPException(422, 'Check the recording, frame range and saved analysis.') from exc
+            raise HTTPException(422, 'Check the recording and frame range.') from exc
         return ws.present([record])[0]
