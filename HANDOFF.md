@@ -1,8 +1,8 @@
 # RC Track Studio engineering handoff
 
-**Source 0.4.9** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
+**Source 0.4.10** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
 
-**Platform builds** · [Windows 0.4.9](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9) and [macOS 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+**Platform builds** · [Windows 0.4.10](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.10) and [macOS 0.4.9 build 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9-macos.1). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
 
 **Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
@@ -14,9 +14,9 @@
 
 **Activity workspace · 16 December 2026.** This development branch implements optional Events, activity Sessions, ordered Runs, independent video links and a versioned Digital Track library. Read the [implementation and verification notes](docs/ActivityWorkspace.md) and [project checklist](docs/ProjectChecklist.md). Cross camera registration and combined analysis remain future work.
 
-**Run imports in development.** Preserve the three [drop targets](docs/ActivityWorkspace.md#start-with-a-video). For an open Session, use `POST /api/activities/{key}/runs/import` with the observed version and uploaded asset ID. Keep the Run and first source in one transaction. Verify a stale edit, concurrent requests and a failed write with [API tests](tests/test_activity_api.py). Exercise both entry points in [Chrome](frontend/tests/runActivities.mjs).
+**Run imports in 0.4.10.** Preserve the three [drop targets](docs/ActivityWorkspace.md#start-with-a-video). For an open Session, use `POST /api/activities/{key}/runs/import` with the observed version and uploaded asset ID. Keep the Run and first source in one transaction. Verify a stale edit, concurrent requests and a failed write with [API tests](tests/test_activity_api.py). Exercise both entry points in [Chrome](frontend/tests/runActivities.mjs).
 
-**Recoverable deletion in development.** Confirm both Session and Run removal. Keep original media and work directories intact. See [Trash and restoration](docs/Architecture.md#trash-and-restoration) and [user steps](docs/ActivityWorkspace.md#delete-and-restore-in-development). Older builds cannot list Trash. Restore any needed entries before switching back.
+**Recoverable deletion in 0.4.10.** Confirm both Session and Run removal. Keep original media and work directories intact. See [Trash and restoration](docs/Architecture.md#trash-and-restoration) and [user steps](docs/ActivityWorkspace.md#delete-and-restore). Older builds cannot list Trash. Restore any needed entries before switching back.
 
 ## Start here in a new workspace
 
