@@ -23,7 +23,7 @@ internal static class WindowsUpgrade {
         string root = Directory.CreateDirectory(Path.Combine(args[0], "install")).FullName;
         string desktop = Directory.CreateDirectory(Path.Combine(args[0], "desktop")).FullName;
         string old = Install(root, "");
-        string current = Install(root, " (2)");
+        string current = Path.Combine(root, Setup.Version + " (2)");
         string duplicate = Install(root, " (3)");
         string portable = Install(root, " (4)");
         string extra = Install(root, " (5)");
@@ -38,13 +38,11 @@ internal static class WindowsUpgrade {
         var previous = Upgrade.Previous(root, current, version);
         Check(!previous.Contains(portable) && !previous.Contains(current), "portable or current");
         Check(Upgrade.Previous(root, current, new Version(0,0,0)).Count == 0, "downgrade");
+        Directory.Move(Install(root, " staged"), current);
         Setup.Shortcut(old, desktop, previous, true);
         Setup.Shortcut(current, desktop, previous, false);
         Check(Directory.GetFiles(desktop).Length == 1, "duplicate shortcut");
         Check(Upgrade.Cleanup(root, current, version) && Directory.Exists(old), "uncommitted update");
-        // The record is created after the previous copies, as in Setup.
-        File.Delete(Path.Combine(current, "studio.install"));
-        Upgrade.RecordInstall(current);
         Upgrade.Schedule(current, previous.Concat(new[] {current, @"..\outside"}));
         string later = Install(root, " (8)");
         File.WriteAllText(Path.Combine(current, "extra"), "invalid");
