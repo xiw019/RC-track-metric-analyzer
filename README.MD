@@ -2,7 +2,7 @@
 
 Turn a fixed camera recording into lap times, racing lines and telemetry for up to six RC cars. Compare two laps at the same place on the track and replay the corner where the gap changed. Studio runs locally without a transponder or cloud account.
 
-[Windows x64 installer · 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8/RC-Track-Studio-0.4.8-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.7](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7-macos.2/RC-Track-Studio-0.4.7-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
+[Windows x64 installer · 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8/RC-Track-Studio-0.4.8-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.8](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8-macos/RC-Track-Studio-0.4.8-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
 [Time your first lap](#time-your-first-lap) · [Compare two laps](docs/Replay.md) · [Save and export](#keep-your-results) · [Troubleshooting](#troubleshooting) · [Build from source](docs/Development.md)
 
@@ -23,9 +23,9 @@ Turn a fixed camera recording into lap times, racing lines and telemetry for up 
 | An analyzed recording | Open **Sessions**, select the recording and choose **Open report**. [Read the results](#review-a-session). |
 | A result to keep | Choose **Save session** in **Report** before changing the finish line or tracking again. [See what gets saved](#keep-your-results). |
 
-The screenshots show Studio 0.4.7. The recording workflow remains available in [Windows 0.4.8](#install-on-windows) and [Mac 0.4.7](#install-on-macos). Use the language button to switch between English and Simplified Chinese.
+The screenshots show Studio 0.4.7. The recording workflow remains available in Studio 0.4.8 for [Windows](#install-on-windows) and [Mac](#install-on-macos). Use the language button to switch between English and Simplified Chinese.
 
-**New in Windows 0.4.8** · [Release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8) · [System architecture](docs/Architecture.md)
+**New in 0.4.8** · [Windows release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8) · [Mac release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8-macos) · [System architecture](docs/Architecture.md)
 
 Open **Sessions and runs** to plan a practice or race. Create a Session with the venue and date. Add one Run per outing. Leave the name blank for **Run 1**, **Run 2** and so on. Link a whole recording or select a frame range. Each link keeps its own calibration and tracking results.
 
@@ -154,7 +154,7 @@ Installed sessions live in `%LOCALAPPDATA%\RC Track Studio\Library`. Quit Studio
 
 ## Install on macOS
 
-Use a Mac with Apple silicon and macOS 14 or later. Download the [disk image](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.7-macos.2/RC-Track-Studio-0.4.7-macOS-arm64.dmg), check the [release files](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.7-macos.2) and drag RC Track Studio into Applications. The package uses an ad hoc signature and has no Apple notarization. See the Mac release for first launch instructions.
+Use a Mac with Apple silicon and macOS 14 or later. Download the [disk image](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.8-macos/RC-Track-Studio-0.4.8-macOS-arm64.dmg), check the [release files](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.8-macos) and drag RC Track Studio into Applications. The package uses an ad hoc signature and has no Apple notarization. See the Mac release for first launch instructions.
 
 Use **File → Show Library in Finder** to find recordings in `~/Library/Application Support/RC Track Studio/Library`. Quit the app before making a backup. Logs are in `~/Library/Logs/RC Track Studio`.
 
