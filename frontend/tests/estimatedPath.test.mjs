@@ -75,7 +75,7 @@ test("Manual changes, impossible jumps and invalid projection leave breaks", () 
 test("A single missing frame gets a visible dash between the actual recorded endpoints", () => {
   const rows = [row(1, 1), row(2, 12), hidden(3), row(4, 26), row(5, 48)];
   const gaps = estimate(rows),
-    pts = metricTrace(rows, 60);
+    pts = metricTrace(rows);
   assert.deepEqual(pts[1].xy, gaps[0].from);
   assert.deepEqual(pts[2].xy, gaps[0].to);
   assert.equal(pts[2].join, false);

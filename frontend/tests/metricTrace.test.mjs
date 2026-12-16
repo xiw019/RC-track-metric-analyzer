@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import {
   metricTrace,
   playbackSection,
-  brakeColor,
   nearestPoint,
 } from "../src/replay/metricTrace.ts";
+
+import { trendFor, trends, speedFraction } from "../src/replay/speedColors.ts";
 
 const sample = (frame, changes = {}) => ({
   frame,
@@ -19,7 +20,7 @@ const sample = (frame, changes = {}) => ({
 const run = (count, first = 0) =>
   Array.from({ length: count }, (_, i) => sample(first + i));
 
-test("Braking follows playback across crossings and seeks in either direction", () => {
+test("Speed follows playback across crossings and seeks in either direction", () => {
   const first = {
     lap_number: 1,
     start_frame: 105,
@@ -39,7 +40,7 @@ test("Braking follows playback across crossings and seeks in either direction", 
   assert.equal(current(116, first).lap, first);
   assert.equal(current(117, first).lap, second);
   assert.equal(current(132).lap, second);
-  const points = metricTrace(car.samples, 10, current(125).bounds);
+  const points = metricTrace(car.samples, current(125).bounds);
   assert.equal(points[0].sample.frame, 116);
   assert.equal(points.at(-1).sample.frame, 132);
 });
@@ -66,7 +67,7 @@ test("Partial laps never show the fastest lap or the full recording", () => {
 
 test("The requested lap keeps original recording frame numbers", () => {
   const rows = run(20, 730);
-  const points = metricTrace(rows, 60, { start_frame: 734, end_frame: 745 });
+  const points = metricTrace(rows, { start_frame: 734, end_frame: 745 });
   assert.equal(points.length, 12);
   assert.equal(points[0].sample.frame, 734);
   assert.equal(points.at(-1).sample.frame, 745);
@@ -77,29 +78,22 @@ test("The requested lap keeps original recording frame numbers", () => {
   assert.deepEqual(rows[4].bev, [734, 0]);
 });
 
-test("Braking requires sustained observed deceleration at the recording rate", () => {
-  assert(metricTrace(run(4), 60).every((p) => !p.braking));
-  assert(metricTrace(run(5), 60).every((p) => p.braking));
-  assert(metricTrace(run(4), 30).every((p) => p.braking));
-  for (const changes of [
-    { accel: null },
-    { phase: "steady" },
-    { accel: -1.49 },
-    { accel: NaN },
-    { accel: 4 },
-  ]) {
-    assert(
-      metricTrace(
-        run(8).map((s) => ({ ...s, ...changes })),
-        60,
-      ).every((p) => !p.braking),
-    );
-  }
-  assert.equal(brakeColor(1.5), "rgb(255,204,102)");
-  assert.equal(brakeColor(15), "rgb(255,51,72)");
+test("A fixed speed can accompany different acceleration phases", () => {
+  const rows = [
+    { phase: "accel", accel: 4 },
+    { phase: "steady", accel: 0 },
+    { phase: "decel", accel: -4 },
+    { phase: null, accel: null },
+    { phase: "decel", accel: NaN },
+  ].map((row, i) => sample(i, { ...row, speed: 12 }));
+  const points = metricTrace(rows);
+  assert(points.every((p) => speedFraction(p.sample.speed, 24) === 0.5));
+  assert.deepEqual(points.map((p) => trendFor(p.sample)), [
+    trends.accel, trends.steady, trends.decel, trends.unknown, trends.unknown,
+  ]);
 });
 
-test("Corrections and missing points break the line and reset the brake filter", () => {
+test("Corrections and missing points break the line", () => {
   const rows = [
     ...run(3),
     sample(3, { observed: false }),
@@ -110,12 +104,11 @@ test("Corrections and missing points break the line and reset the brake filter",
     sample(53, { state: "corrected", bev: [880, 0] }),
     sample(54, { bev: [NaN, 0] }),
   ];
-  const points = metricTrace(rows, 60);
+  const points = metricTrace(rows);
   assert.deepEqual(
     points.filter((p) => !p.join).map((p) => p.sample.frame),
     [0, 4, 8, 50, 53],
   );
-  assert(points.every((p) => !p.braking));
   assert.deepEqual(points.at(-1).xy, [880, 0]);
-  assert.deepEqual(metricTrace([], 30), []);
+  assert.deepEqual(metricTrace([]), []);
 });

@@ -2,34 +2,10 @@ import type { Lap, Point, ResultCar, Sample } from "../types";
 import { frameRange } from "./paths.ts";
 import { lapAt } from "./records.ts";
 
-export const brakeMin = 1.5;
-export const brakeMax = 8;
-export const brakeStops = ["#ffcc66", "#ff803d", "#ff3348"];
-
-export function brakeColor(value: number) {
-  const t =
-    Math.max(0, Math.min(1, (value - brakeMin) / (brakeMax - brakeMin))) * 2;
-  const i = Math.min(1, Math.floor(t));
-  const channel = (j: number, n: number) =>
-    parseInt(brakeStops[j].slice(n, n + 2), 16);
-  return (
-    "rgb(" +
-    [1, 3, 5]
-      .map((n) =>
-        Math.round(
-          channel(i, n) + (channel(i + 1, n) - channel(i, n)) * (t - i),
-        ),
-      )
-      .join(",") +
-    ")"
-  );
-}
-
 export type TracePoint = {
   sample: Sample;
   xy: Point;
   join: boolean;
-  braking: boolean;
 };
 
 type Bounds = Pick<Lap, "start_frame" | "end_frame">;
@@ -51,7 +27,7 @@ export function playbackSection(car: ResultCar, frame: number, selected?: Lap) {
   return { lap, bounds: { start_frame, end_frame } };
 }
 
-export function metricTrace(samples: Sample[], fps: number, bounds?: Bounds) {
+export function metricTrace(samples: Sample[], bounds?: Bounds) {
   const rows = bounds
     ? frameRange(samples, bounds.start_frame, bounds.end_frame)
     : samples;
@@ -66,10 +42,6 @@ export function metricTrace(samples: Sample[], fps: number, bounds?: Bounds) {
       sample,
       xy: sample.bev,
       join,
-      braking:
-        sample.phase === "decel" &&
-        Number.isFinite(sample.accel) &&
-        sample.accel! <= -brakeMin,
     });
   }
   for (let i = 0; i < points.length; i++) {
@@ -85,19 +57,6 @@ export function metricTrace(samples: Sample[], fps: number, bounds?: Bounds) {
       n += 2;
     }
     points[i].xy = [x / n, y / n];
-  }
-  // Short spikes in the video estimate are poor evidence of braking.
-  const minFrames = Math.max(2, Math.ceil(fps * 0.08));
-  for (let start = 0; start < points.length;) {
-    if (!points[start].braking) {
-      start++;
-      continue;
-    }
-    let end = start + 1;
-    while (points[end]?.join && points[end].braking) end++;
-    if (end - start < minFrames)
-      for (let j = start; j < end; j++) points[j].braking = false;
-    start = end;
   }
   return points;
 }

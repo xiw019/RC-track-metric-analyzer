@@ -77,7 +77,7 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
       };
     return {
       step: "Track Metric",
-      text: "Select a lap to compare braking and speed on the two maps. With two comparable laps, drag across Compare to inspect the same turn.",
+      text: "Select a lap to see its speed in Bird’s Eye View and its acceleration in Simulated Track. With two comparable laps, drag across Compare to inspect the same turn.",
     };
   }
 

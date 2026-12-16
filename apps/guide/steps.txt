@@ -75,17 +75,20 @@ changing your recording.
     where the car slows down. The drawing uses example speeds.
 
     Pick a car in Car focus. Drag the dividers to resize the views.
-    Overhead follows the lap you are watching. Overhead path starts
-    on your fastest lap. Select a row in Laps to replay it on both maps.
-    Click either line to pause at that frame. Use the X beside the lap
-    number in Camera to return to the whole session.
+    Bird’s Eye View shows speed on the lap you are watching. As speed
+    rises, the line changes from red through yellow and blue to green.
+    Choose km/h or mph under Overlays.
 
-    Overhead highlights deceleration from yellow to red. Coasting or
-    cornering can also slow the car. Overhead path shows speed. When
-    a virtual circuit is available, use the layers button to show or
-    hide it. Amber dashes mark inferred rails. White dashes estimate
-    position during a brief tracking gap. Missing speed and braking
-    readings stay blank.
+    Simulated Track starts on your fastest lap. Green shows acceleration,
+    cyan means steady speed and red shows deceleration. Hover to read
+    acceleration in m/s². Gray marks a missing reading. Coasting and
+    turning can also slow the car.
+
+    Select a row in Laps to replay it on both maps. Click either line to
+    pause at that frame. Use the X beside the lap number in Camera to
+    return to the whole session. When a circuit is available, use the
+    layers button to show or hide it. Amber dashes mark inferred rails.
+    White dashes estimate position during a brief tracking gap.
 
     Example from the Hong Kong practice clip
     Green lap 1 took 10.278 s. Red lap 2 took 10.120 s. With Green selected

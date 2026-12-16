@@ -352,7 +352,6 @@ const Summary = memo(function Summary({
 
 function useMapTrace(
   car: ResultCar,
-  fps: number,
   gaps: Estimate[] | undefined,
   bounds?: Pick<Lap, "start_frame" | "end_frame">,
 ) {
@@ -362,14 +361,14 @@ function useMapTrace(
       start_frame !== undefined && end_frame !== undefined
         ? { start_frame, end_frame }
         : undefined;
-    const points = metricTrace(car.samples, fps, range);
+    const points = metricTrace(car.samples, range);
     const segments = range
       ? gaps?.filter(
           (g) => g.start >= range.start_frame && g.end <= range.end_frame,
         )
       : gaps;
     return { points, segments: segments ?? [] };
-  }, [car.samples, fps, gaps, start_frame, end_frame]);
+  }, [car.samples, gaps, start_frame, end_frame]);
 }
 
 export default function TrackMetric(props: Props) {
@@ -406,8 +405,8 @@ export default function TrackMetric(props: Props) {
   );
   const current = playbackSection(car, frame, selected);
   const gaps = estimates.get(car.id);
-  const braking = useMapTrace(car, fps, gaps, current.bounds);
-  const speed = useMapTrace(car, fps, gaps, lap);
+  const speed = useMapTrace(car, gaps, current.bounds);
+  const acceleration = useMapTrace(car, gaps, lap);
   const map = {
     estimates,
     view,
@@ -449,16 +448,16 @@ export default function TrackMetric(props: Props) {
         <div className="tm-maps">
           <MetricMap
             {...map}
-            {...braking}
-            brake
+            {...speed}
+            photo
             lap={current.lap}
             onPhoto={setPhoto}
           />
           <MetricDivider kind="split" />
           <MetricMap
             {...map}
-            {...speed}
-            brake={false}
+            {...acceleration}
+            photo={false}
             lap={lap}
             best={!selected}
             circuit={circuit}

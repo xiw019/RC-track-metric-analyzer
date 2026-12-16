@@ -177,16 +177,11 @@
   font-size: 12px;
   padding-inline: 2px;
 }
-.tm-map h3 .tm-estimate,
 .tm-map h3 .tm-mode {
   margin-left: auto;
   font-size: 12px;
-  color: #ffae89;
-  background: #3a2829;
   border-radius: 5px;
   padding: 4px 7px;
-}
-.tm-map h3 .tm-mode {
   color: var(--accent);
   background: var(--accent-tint);
 }
@@ -284,7 +279,8 @@
   .tm-map .tm-fit {
     display: none;
   }
-  .tm-map h3 .tm-estimate {
+  .tm-map h3 .tm-mode {
+    padding-inline: 3px;
     font-size: 11px;
   }
 }

@@ -1,8 +1,8 @@
 const labels = {
   focus: "Resize car focus",
-  maps: "Resize overhead views",
+  maps: "Resize track views",
   camera: "Resize camera height",
-  split: "Resize braking and speed maps",
+  split: "Resize speed and acceleration maps",
 };
 export default function MetricDivider({ kind }: { kind: keyof typeof labels }) {
   const horizontal = kind === "camera" || kind === "split";

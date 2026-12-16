@@ -12,18 +12,14 @@ import {
   Plus,
   Maximize,
   Minimize,
-  ChevronsUpDown,
 } from "lucide-react";
 import type { BirdProjection, Lap, ResultCar, Point } from "../types";
 import {
-  brakeColor,
-  brakeMin,
-  brakeMax,
-  brakeStops,
   nearestPoint,
   type TracePoint,
 } from "./metricTrace";
 import {
+  accelerationText,
   speedColor,
   speedFraction,
   speedLabel,
@@ -38,7 +34,7 @@ import type { Circuit } from "./circuit";
 import { drawCircuit } from "./circuitLayer";
 
 type Props = {
-  brake: boolean;
+  photo: boolean;
   circuit?: Circuit;
   onPhoto?: (image: HTMLImageElement) => void;
   estimates: Map<number, Estimate[]>;
@@ -62,7 +58,7 @@ const clamp = (v: number, min: number, max: number) =>
 const fit = { scale: 1, x: 0, y: 0 };
 
 export default function MetricMap({
-  brake,
+  photo,
   circuit,
   onPhoto,
   estimates,
@@ -80,8 +76,7 @@ export default function MetricMap({
   onCar,
   reset,
 }: Props) {
-  const { unit, mode, changeDisplay } = useReplayDisplay();
-  const trend = !brake && mode === "trend";
+  const { unit } = useReplayDisplay();
   const canvas = useRef<HTMLCanvasElement>(null),
     surface = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(
@@ -96,7 +91,7 @@ export default function MetricMap({
     [full, setFull] = useState(false);
   const [failed, setFailed] = useState("");
   const [hiddenMap, setHiddenMap] = useState("");
-  const backdrop = !brake && hiddenMap !== view.image ? circuit : undefined;
+  const backdrop = !photo && hiddenMap !== view.image ? circuit : undefined;
   function move(scale: number, x: number, y: number) {
     const parent = surface.current!,
       el = canvas.current!;
@@ -162,39 +157,24 @@ export default function MetricMap({
       ctx.lineTo(...b);
       ctx.stroke();
     }
-    for (let pass = 0; pass < (brake ? 3 : 2); pass++)
+    for (let pass = 0; pass < 2; pass++)
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1],
           b = points[i];
         if (!b.join) continue;
-        if (!brake) {
-          const color = trend
-            ? trendFor(b.sample).color
-            : speedColor(speedFraction(b.sample.speed, max));
-          stroke(
-            a.xy,
-            b.xy,
-            pass ? color : backdrop ? "#101925" : "#263344",
-            weight * (pass ? 1 : 2.5),
-          );
-        } else if (!pass) stroke(a.xy, b.xy, "#101520", weight * 1.85);
-        else if (pass === 1) stroke(a.xy, b.xy, "#93a2b3", weight * 0.46);
-        else if (a.braking && b.braking) {
-          const v = -b.sample.accel!;
-          stroke(
-            a.xy,
-            b.xy,
-            brakeColor(v),
-            weight * (1.05 + 0.38 * Math.min(1, v / brakeMax)),
-          );
-        }
+        const color = !pass
+          ? photo || backdrop ? "#101925" : "#263344"
+          : photo
+            ? speedColor(speedFraction(b.sample.speed, max))
+            : trendFor(b.sample).color;
+        stroke(a.xy, b.xy, color, weight * (pass ? 1 : photo ? 1.85 : 2.5));
       }
     drawEstimates(ctx, segments, weight * 0.8);
     if (view.finish.length === 2) {
       ctx.setLineDash([weight * 0.75, weight * 0.65]);
       stroke(view.finish[0], view.finish[1], "white", weight * 0.44);
     }
-  }, [points, segments, view, brake, max, trend, backdrop]);
+  }, [points, segments, view, photo, max, backdrop]);
 
   function locate(e: React.PointerEvent) {
     const r = canvas.current!.getBoundingClientRect(),
@@ -209,20 +189,20 @@ export default function MetricMap({
     if (estimated !== undefined) return { frame: estimated };
     return point ? { frame: point.sample.frame, point } : undefined;
   }
-  const title = brake ? "Overhead" : "Overhead path";
-  const label =
-    hover &&
-    (!hover.pt.point
-      ? "Estimated position"
-      : brake
-        ? hover.pt.point.braking
-          ? "Decel " + (-hover.pt.point.sample.accel!).toFixed(1) + " m/s²"
-          : "No braking estimate"
-        : speedLabel(hover.pt.point.sample.speed, unit));
+  const title = photo ? "Bird’s Eye View" : "Simulated Track";
+  const sample = hover?.pt.point?.sample;
+  const phase = trendFor(sample);
+  const label = !sample
+    ? "Estimated position"
+    : photo
+      ? speedLabel(sample.speed, unit)
+      : phase === trends.unknown
+        ? "No acceleration data"
+        : phase.short + " " + accelerationText(sample.accel) + " m/s²";
   return (
     <section className={"tm-map" + (full ? " tm-full" : "")} aria-label={title}>
       <h3>
-        {brake ? (
+        {photo ? (
           <Layers size={15} />
         ) : circuit ? (
           <button
@@ -246,30 +226,16 @@ export default function MetricMap({
         <small>
           {lap
             ? (best ? "Best · L" : "Lap ") + lap.lap_number
-            : brake && car.laps.length
+            : photo && car.laps.length
               ? "Partial lap"
               : "Session"}
         </small>
-        {brake ? (
-          <span
-            className="tm-estimate"
-            title="Estimated from video. Coasting and cornering can also slow the car."
-          >
-            Est. braking
-          </span>
-        ) : (
-          <button
-            type="button"
-            className="tm-mode"
-            title="Switch speed and acceleration trend"
-            onClick={() =>
-              changeDisplay({ unit, mode: trend ? "speed" : "trend" })
-            }
-          >
-            {trend ? "Trend" : "Speed"}
-            <ChevronsUpDown size={13} />
-          </button>
-        )}
+        <span
+          className="tm-mode"
+          title={photo ? "Absolute speed" : "Acceleration and deceleration estimated from video"}
+        >
+          {photo ? "Speed" : "Accel / Decel"}
+        </span>
         <button type="button" title="Zoom out" onClick={() => resize(-0.25)}>
           <Minus size={14} />
         </button>
@@ -347,7 +313,7 @@ export default function MetricMap({
               ")",
           }}
         >
-          {brake && failed !== view.image && (
+          {photo && failed !== view.image && (
             <img
               key={view.image}
               src={view.image}
@@ -358,7 +324,7 @@ export default function MetricMap({
             />
           )}
           <canvas ref={canvas} />
-          {(brake ? cars : [car]).map((other) => {
+          {(photo ? cars : [car]).map((other) => {
             const row = frameRange(other.samples, frame, frame)[0];
             const estimated = !row?.observed;
             const where = estimated
@@ -374,7 +340,7 @@ export default function MetricMap({
                 title={other.name + (estimated ? " · Estimated position" : "")}
                 aria-pressed={other.id === car.id}
                 style={{
-                  background: brake ? carColor(other.id) : "white",
+                  background: photo ? carColor(other.id) : "white",
                   left: (100 * where[0]) / view.width + "%",
                   top: (100 * where[1]) / view.height + "%",
                   transform:
@@ -405,25 +371,19 @@ export default function MetricMap({
             Estimated
           </span>
         )}
-        {trend ? (
+        {!photo ? (
           Object.values(trends)
             .slice(0, 3)
             .map((t) => (
-              <span key={t.label} style={{ color: t.color }}>
+              <span key={t.short} style={{ color: t.color }}>
                 {t.label}
               </span>
             ))
         ) : (
           <>
-            {brake ? brakeMin : 0}
-            <i
-              style={{
-                background: brake
-                  ? "linear-gradient(to right," + brakeStops.join(",") + ")"
-                  : speedRamp,
-              }}
-            />
-            {brake ? brakeMax + "+ m/s²" : speedLabel(max, unit)}
+            0
+            <i style={{ background: speedRamp }} />
+            {speedLabel(max, unit)}
           </>
         )}
       </div>

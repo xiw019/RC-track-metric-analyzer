@@ -41,7 +41,7 @@ export function PathModes() {
     <div
       className="replay-choice"
       role="group"
-      aria-label="Overhead path color"
+      aria-label="Analysis map color"
     >
       <button
         type="button"

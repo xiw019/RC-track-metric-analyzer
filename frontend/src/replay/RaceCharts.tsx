@@ -578,7 +578,7 @@ export default function RaceCharts({
         <div className="race-chart-head">
           <h3>
             <Route size={18} />
-            {metric ? "Overhead path" : "Camera path"}{" "}
+            {metric ? "Driving line" : "Camera path"}{" "}
             <small>{metric ? "m" : "px"}</small>
           </h3>
           <span>

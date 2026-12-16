@@ -153,7 +153,7 @@ export const OverlayChooser = memo(function OverlayChooser({
           <div className="co-options">
             {overhead && (
               <fieldset>
-                <legend>Overhead path</legend>
+                <legend>Analysis map</legend>
                 <PathModes />
               </fieldset>
             )}

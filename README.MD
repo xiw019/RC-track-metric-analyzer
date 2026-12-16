@@ -65,20 +65,20 @@ Already in **Track Metric**? Open **Track → Move the finish line**. Without a 
 
 ### 5. Review a lap in Track Metric
 
-In Windows 0.4.5, **Track Metric** brings the cameras, both overhead views and lap timing into one workspace. Older versions call this step **Replay**.
+In Windows 0.4.5, **Track Metric** brings the cameras, both track views and lap timing into one workspace. Older versions call this step **Replay**.
 
-Select a driver in **Car focus**. Drag the dividers to resize the camera and both overhead views. The telemetry strip shows current and average speed, top speed, acceleration, G force, distance and best lap time.
+Select a driver in **Car focus**. Drag the dividers to resize the camera and both track views. The telemetry strip shows current and average speed, top speed, acceleration, G force, distance and best lap time.
 
-**Overhead** follows the lap currently playing. Before the first timed lap and after the last one, it shows just that partial lap. **Overhead path** defaults to the selected driver's fastest lap. Choose a row in **Laps** to replay that lap on both maps. Hover over either line for a reading or click it to pause at that frame.
+**Bird’s Eye View** follows the lap playing in the video. Before the first timed lap and after the last one, it shows just that partial lap. **Simulated Track** defaults to the selected driver’s fastest lap. Choose a row in **Laps** to replay that lap on both maps. Hover over either line for a reading or click it to pause at that frame.
 
-* **Overhead** highlights estimated braking in yellow, orange and red. The color deepens as deceleration increases from 1.5 to 8 m/s². Video cannot distinguish brake input from coasting or cornering.
-* **Dashed lines** show estimated positions between two sightings of the same car. Studio draws a straight segment only when both sightings are within half a second and the displacement is plausible. A hollow marker follows the estimate. Longer gaps and manual corrections break the line. This display does not change lap times or fill in missing speed and braking data.
-* **Overhead path** shows speed from red through yellow and blue to green. When Studio can reconstruct the circuit from the tile grid and track limits, the map includes the rails. Amber dashes mark inferred sections. Use the layers button to hide or show the circuit. Switch to **Trend** to compare acceleration and slowing. Gray indicates a missing reading.
+* **Bird’s Eye View** shows absolute speed on the calibrated camera image. The line changes from red through yellow and blue to green as speed rises. Choose km/h or mph under **Overlays**.
+* **Dashed lines** show estimated positions between two sightings of the same car. Studio draws a straight segment only when both sightings are within half a second and the displacement is plausible. A hollow marker follows the estimate. Longer gaps and manual corrections break the line. This display does not change lap times or fill in missing speed or acceleration data.
+* **Simulated Track** shows acceleration in green, steady speed in cyan and deceleration in red. Hover for a signed reading in m/s². Gray means the reading is unavailable. Coasting or turning can also slow the car. When the grid and track limits are clear, Studio draws the circuit behind the line. Amber dashes mark inferred rails. Use the layers button to hide or show them.
 * **Consistency** plots lap times for each driver. Amber rings indicate excluded laps. Select an ideal sector to inspect its source lap.
 
 Select a lap in **Laps**, then choose another lap under **Compared with**. Compare your own laps or switch to a rival. In Windows 0.4.5, choose a sector to pause at its start. Drag across **Compare** and select **Show frame** to see the matching moment in the video.
 
-Mac 0.4.4 includes Track Metric and the interactive guide. The virtual track layer and the current lap braking view are available in Windows 0.4.5.
+Mac 0.4.4 includes Track Metric and the interactive guide. The virtual track layer and the current lap speed view are available in Windows 0.4.5.
 
 ## Where did Green lose the lap?
 
@@ -110,7 +110,7 @@ Open **More data** in a calibrated session. Here Green is turning right at **18.
 | ![Overlay settings for speed units, trails, clocks and the G meter](docs/showcase/Controls.png) | ![A slow hairpin in red lines up with a trough in the example speed chart](docs/lessons/Replay.png) |
 
 * **Camera.** Use **Overlays** to show the selected car’s fading trail or every car’s trail. Toggle boxes, car cameras, lap clock, fastest lap, mini map and G meter.
-* **Overhead path.** Choose **Speed** for red, yellow, blue and green in order of increasing speed. Choose **Trend** for slowing in red, steady speed in cyan and acceleration in green. Gray marks a missing reading.
+* **Analysis map.** Under **More data**, choose **Speed** for red, yellow, blue and green in order of increasing speed. Choose **Trend** for slowing in red, steady speed in cyan and acceleration in green. Gray marks a missing reading.
 * **Lap comparison.** Open **More data** to see the comparison map. When two comparable laps are active, blue shows time gained and amber shows time lost. White diamonds indicate braking points. Check the legend before interpreting the colors.
 * **Units.** Choose **km/h** or **mph** in **Overlays**. CSV and JSON keep speeds in km/h.
 
@@ -135,7 +135,7 @@ Group recordings by track or date using the folder icon in the recording menu. A
 | Times for every car | **Car records → Laps CSV** |
 | One car or one lap | **Path** or the download button beside a lap |
 | All frames or the full analysis | **Export → Frame data** for CSV or **Full analysis** for JSON |
-| Overhead path with its legend | **More data** → **PNG** on the map |
+| Analysis map with its legend | **More data** → **PNG** on the map |
 
 [Read a sample export](docs/Replay.md#read-a-sample-export) · [Field definitions and measurement limits](docs/Reference.md#speed-and-acceleration)
 
