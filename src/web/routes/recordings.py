@@ -98,7 +98,7 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
 
     @app.get('/api/videos/{video_id}')
     def info(video_id: str, username=current_user):
-        path = store.video(username, video_id)
+        path, view = store.recording(username, video_id)
         try:
             meta = media.video_metadata(path)
         except ValueError as exc:
@@ -111,6 +111,7 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
             id=video_id,
             name=path.name,
             **meta,
+            **(dict(source_start=view.first, source_end=view.last) if view else {}),
             calibration=cal.model_dump() if cal else None,
             timing=timing.model_dump() if timing else None,
             grid=grid['shape'] if grid and grid.get('file') == file_key(path) else None,

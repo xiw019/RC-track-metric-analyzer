@@ -18,6 +18,7 @@ from ..core.acceleration import probe_device
 from ..core.frame_reader import read_frames
 from ..core.rf_recovery import available
 from .measurements import analyse, matrix_for
+from .routes.activities import register_activities
 from .routes.calibration import register_calibration
 from .routes.exports import register_exports
 from .routes.recordings import register_recordings
@@ -146,11 +147,12 @@ def create_api(
         return {'ok': True}
 
     register_recordings(app, user, store)
+    register_activities(app, user, store)
     register_track_library(app, user, store)
     register_calibration(app, user, store)
     register_tracking(app, user, store, queue)
     register_saved_sessions(
-        app, user, store.videos_dir, store.listing, store.video, results.result_for, queue.idle_recording
+        app, user, store.videos_dir, store.find_video, store.video, results.result_for, queue.idle_recording
     )
     register_results(app, user, store, queue, results)
     register_exports(app, user, results)

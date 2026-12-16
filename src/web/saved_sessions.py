@@ -36,7 +36,7 @@ def _store(target, meta, result, bird):
         temporary.unlink(missing_ok=True)
 
 
-def register_saved_sessions(app, user, videos_dir, listing, video, result_for, idle_recording):
+def register_saved_sessions(app, user, videos_dir, find_video, video, result_for, idle_recording):
     def directory(owner):
         return videos_dir(owner).parent / "sessions"
 
@@ -65,7 +65,7 @@ def register_saved_sessions(app, user, videos_dir, listing, video, result_for, i
     @app.get("/api/sessions/{key}")
     def open_saved(key: str, username=Depends(user)):
         meta = json.loads(read(username, key, "metadata.json"))
-        source = listing(username).get(meta["video_id"])
+        source = find_video(username, meta["video_id"])
         return dict(metadata=meta, available=bool(source and stamp(source) == meta["source"]),
                     result=json.loads(read(username, key, "results.json")))
 
