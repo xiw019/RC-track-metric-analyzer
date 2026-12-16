@@ -9,7 +9,7 @@
 * [x] **Application · S2** Persist optional Events, Sessions, Runs and source links. Reopen after restart. Isolate owners and reject stale writes.
 * [x] **Application · S2** Verify interrupted transactions, explicit adoption, duplicate links, unavailable recordings and unchanged historical ZIP files.
 * [x] **Application · S3** Track independent intervals in one recording. Protect the previous result on cancellation and avoid sharing mutable calibration or result files.
-* [x] **Workspace · S3** Create, edit and reopen an activity. Link a recording to a Run, open the existing editor and return. Verify both languages and old quick import.
+* [x] **Workspace · S3** Create, edit and reopen an activity. Link a recording to a Run, open the existing editor and return. Verify both languages and quick import through a default Session.
 * [x] **Verification** Check the integrated tree with unit, API, production build, Chrome and private CPU regression evidence.
 
 ## P1 · Digital Track data foundation
@@ -20,6 +20,8 @@
 * [x] **Workspace** Select a saved revision or start with a venue name. Exercise the library in the browser.
 
 ## Workspace refinements
+
+* [x] **Workspace** Route direct video drops through a new Session and Run. Remove standalone analysis and snapshot controls. Baseline `389fc05`. See [validation and rollback](ActivityWorkspace.md#run-import-verification) for `3c98713` and `d2d2dc9`.
 
 * [x] **Workspace** Make Sessions the starting point, scope analysis to the selected Session and separate saved reports from live Sessions. Baseline `44b0a46`. See [validation and rollback for `4078518`](ActivityWorkspace.md#session-home-verification).
 

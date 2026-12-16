@@ -16,7 +16,9 @@ Organize practice and race days by Session. Add a Run for each outing and use a 
 
 ## Start here
 
-**Development preview** · Studio opens on **Sessions**. Choose **New session**, enter the venue and date, then add a **New run**. Use **Link video** when you have footage. Choose **Open run** for setup or **Open report** for existing results. **Recordings** holds standalone imports. **Saved reports** holds snapshots. [Try a practice day](docs/ActivityWorkspace.md#a-thursday-at-a-track).
+**Development preview** · Drop one video on **Sessions** or choose **New session from video**. Studio creates a dated Session, adds **Run 1** and opens setup. Rename the Session and add your track when ready.
+
+Planning a day at the track? Choose **New session**, then **New run** for each outing. Use **Link video** inside a Run to add a recording or a frame range. Choose **Open report** on the same Run to revisit its results. [Try a practice day](docs/ActivityWorkspace.md#a-thursday-at-a-track).
 
 **Installed version 0.4.8** · Use the following controls in the published builds.
 

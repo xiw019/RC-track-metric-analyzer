@@ -2,15 +2,21 @@
 
 This guide follows the development preview. In the published 0.4.8 app, open **Sessions and runs** first. The snapshot controls there are **Save session** and **Saved sessions**. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work.
 
+## Start with a video
+
+Drop one video anywhere on **Sessions** or select **New session from video**. Studio creates **Session 1** in an empty catalogue, uses your local date and opens **Run 1**. Each later import creates another Session. The suggested number starts at the current count plus one and skips occupied names. Use **Edit session** to set the name, track or Event.
+
+For a second outing on the same day, choose **New run** in the existing Session. Drop the video into **Link video**, check the interval and choose **Add source**. That form attaches your selection to the chosen Run.
+
 ## A Thursday at A Track
 
 1. On the **Sessions** home page, choose **New session**. Create **Thursday Practice** with the local date and venue. Leave Event and map empty. If several Sessions belong to a race meeting, give them the same Event.
 2. Choose **New run** once per outing. Leave the name blank for **Run 1**, **Run 2** and so on, or enter a name such as Warmup. Each Session numbers new Runs by their position and skips names already in use. Reordering leaves saved names intact.
 3. Choose **Link video**. Upload a clip or select a recording in the library. Both frame bounds are inclusive. A continuous video can supply several Runs. Add another link to the same Run for a second camera.
 4. Choose **Open run** for setup or **Open report** for a completed analysis. Expand **Sources** for the filename and frame range. When several sources share a Run, choose one from the expanded list. The report selector switches between available sources in this Session. Press **Esc** in a live report to return to the Session.
-5. Set Track Limits in a calibrated view. Open **Track library**, create a Track and Layout, select the reference video or Run and choose **Publish revision**. Edit the Session to select that revision. Publishing another revision leaves the original selection intact.
+5. Set Track Limits in a calibrated view. Open **Track library**, create a Track and Layout, select the reference Run and choose **Publish revision**. Edit the Session to select that revision. Publishing another revision leaves the original selection intact.
 
-Create and save actions persist metadata. An unsubmitted form is a draft. Choose **Save report** to keep a separate snapshot under **Saved reports**. Press **Esc** in an archived report to return to that list. To open an old recording on its own or import a file directly, choose **Recordings**. Only an explicit link adds that recording to a Run.
+Create and save actions persist metadata. An unsubmitted form is a draft. The latest successful tracking result belongs to that Run source. Reopen it with **Open report**. Export CSV or JSON before replacing measurements you want to keep.
 
 ## Boundaries and identity
 
@@ -28,9 +34,9 @@ DigitalTrack
 
 * [Activity values](../src/domain/activity.py) contain no database, video or web dependencies. A participant owns its selected laps. Another camera alone contributes no laps. An unknown clock offset stays unknown. The domain can describe timing and telemetry inputs. The current editor accepts video.
 * [Activity routes](../src/web/routes/activities.py) expose Events and activities. Each edit includes the current version. A conflicting write returns HTTP 409. Reopen the record before editing again. [Catalogue transactions](../src/web/services/activity_catalogue.py) save the Session and a new recording binding together. Retrying the same link on the same unchanged recording and interval returns its existing view.
-* [The workspace service](../src/web/services/activity_workspace.py) seeds each link with a copy of available calibration, floor, timing and lens settings. It copies existing tracks only if the entire tracked range fits. In that case it also tries to copy the projection cache into the private view. [The projection reader](../src/core/bird.py) checks its key before reuse. A missing cache can be rebuilt. [The recording store](../src/web/services/recording_store.py) resolves a view to the original media. Tracking uses source frame indices and writes to the view. Two links share video bytes and have separate mutable results.
-* [Measured Session](../src/domain/race.py) and [recorded analysis](../src/analysis/recorded.py) still serve the analysis boundary. Participant observations live in result files. The catalogue does not maintain another lap total. [ZIP snapshots](../src/web/saved_sessions.py) remain on `/api/sessions`. The new workspace uses `/api/activities` and `/api/events`.
-* [Track storage](../src/web/services/track_library.py) assigns successive revision numbers within each Layout. The [publication API](../src/web/routes/track_library.py) accepts a metric outline with optional holes and tile spacing or a calibrated recording with Track Limits. The latter records the calibration digest and source stamp. [The UI](../frontend/src/activity/TrackLibrary.tsx) publishes from a recording and previews saved outlines. A Session pins one revision from its own library.
+* [The workspace service](../src/web/services/activity_workspace.py) seeds each link with a copy of available calibration, floor, timing and lens settings. New links start without existing measurements. For a whole recording the service also tries to copy the projection cache into the private view. [The projection reader](../src/core/bird.py) checks its key before reuse. A missing cache can be rebuilt. [The recording store](../src/web/services/recording_store.py) resolves a view to the original media. Tracking uses source frame indices and writes to the view. Two links share video bytes and have separate mutable results.
+* [Measured Session](../src/domain/race.py) and [recorded analysis](../src/analysis/recorded.py) still serve the analysis boundary. Participant observations live in result files. The catalogue does not maintain another lap total. The default API omits [legacy snapshots](../src/web/saved_sessions.py). The workspace uses `/api/activities` and `/api/events`.
+* [Track storage](../src/web/services/track_library.py) assigns successive revision numbers within each Layout. The [publication API](../src/web/routes/track_library.py) accepts a metric outline with optional holes and tile spacing or a calibrated recording with Track Limits. The latter records the calibration digest and source stamp. [The UI](../frontend/src/activity/TrackLibrary.tsx) publishes from a Run source and previews saved outlines. A Session pins one revision from its own library.
 
 A pinned outline identifies the intended layout. It supplies no camera transform, synchronization or shared distance axis. Until [registration](DigitalTrack.md) is verified, inspect each source independently.
 
@@ -38,11 +44,24 @@ A pinned outline identifies the intended layout. It supplies no camera transform
 
 Each owner has a directory under `users`. It contains `activities.sqlite3` for Events, Session documents and recording views, plus `tracks.sqlite3` for the Track library. These catalogues use the Python standard library. An original recording retains its original files. Each link owns `studio/{link_id}` under the same owner. Reprocessing uses the existing queue and publication guard.
 
-Recording availability uses the filename, byte count and modification time. A replacement preserving all three fields may evade detection. Treat a missing source as unavailable for playback. Open a saved ZIP to review its stored analysis. A broken catalogue must never trigger a library reset.
+Recording availability uses the filename, byte count and modification time. A replacement preserving all three fields may evade detection. Treat a missing source as unavailable for playback. Restore the original media before opening the Run. A broken catalogue must never trigger a library reset.
 
 Stop the application and wait for workers to exit before copying the entire data directory, including both databases, any journal files, media, studio folders and snapshots. Test restoration on a separate copy. Do not restore one catalogue independently of the other. SQL rollback protects the catalogue. A process killed before link publication may leave an unreferenced folder. Preserve it for inspection.
 
 To roll back this workspace, run the baseline `f349167` against a copy of the original library. It understands original recordings and snapshots. It cannot resolve linked video identities for playback. Keep the complete newer library so the activity branch can reopen it later.
+
+## Run import verification
+
+Changes `3c98713` and `d2d2dc9` follow baseline `389fc05`. On Windows, `python dev.py api` passed 75 tests. The full check passed 289 Python tests, 96 frontend tests, TypeScript and the production build. Both Chrome exercises passed.
+
+* [API coverage](../tests/test_activity_api.py) includes transaction failure, isolation between owners, reopening, rejecting a raw asset ID and excluding archive routes. Upload and catalogue publication are separate operations. If publication fails, reuse the uploaded file through Link video. Check the list before retrying a create request after a lost response.
+* [Activity checks](../frontend/tests/runActivities.mjs) exercised both drop targets, separate results, a pinned map and both languages. Session widths included 390, 1080, 1366, 1440 and 2560 pixels. [Workbench checks](../frontend/tests/runDesk.mjs) covered four viewports and 2412 telemetry values.
+* Private CPU runs on isolated copies of 0174, the white car and the Hong Kong pair reproduced 9856 samples and 21 laps. CSV and overhead JPEG bytes matched. Raw and JSON comparisons normalized only the view ID and generated image URL. No previous tracks were adopted.
+* The earlier Session home trial took 30.65, 25.60 and 31.40 seconds. Without copying alignment, tracking through export verification took 44.11, 39.10 and 38.55 seconds. Reusing a private projection cache for whole sources brought these times to 27.32, 25.48 and 31.41 seconds. These single trials exclude upload and linking.
+* A separate empty catalogue check verified the first drop, duplicate event suppression, rejection of multiple files and reopening after reload. Private Chrome checks covered three Runs, automatic detection, manual selection, a rejected switch, reloading an active job and cancelling it. Cancellation preserved the previous result bytes. Opening the three Runs triggered one initial limits check. Five further report cycles produced no writes and left no mounted iframe. Collected heap changed from 5.11 to 5.36 MB. This brief check cannot exclude slow leaks.
+* Remote CI, CUDA, macOS, installation, prolonged load and physical accuracy were outside this check.
+
+For rollback, stop Studio and copy the entire library. Run `389fc05` on a verified copy and rebuild the frontend. It understands the saved activities and link IDs. The application does not delete historical data or migrate its schema.
 
 ## Session home verification
 

@@ -10,7 +10,7 @@
 
 **Race data.** Commit `81f18f2` completes the P0.3 read path on the development branch. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
 
-**Session home · development preview.** Baseline `44b0a46`. See [verification for `4078518`](docs/ActivityWorkspace.md#session-home-verification). The default screen is now Sessions. Use Recordings for direct imports and Saved reports for snapshots. The Windows and Mac 0.4.8 downloads retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation).
+**Run analysis · development preview.** Baseline `389fc05`. Drop a video on Sessions to create a dated Session and Run 1. Link video adds a source to a chosen Run. All Studio analysis, report navigation and exports require a source link. Keep the compatibility API disabled in Studio. Released 0.4.8 builds retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation) and [verification](docs/ActivityWorkspace.md#run-import-verification).
 
 **Activity workspace · 16 December 2026.** This development branch implements optional Events, activity Sessions, ordered Runs, independent video links and a versioned Digital Track library. Read the [implementation and verification notes](docs/ActivityWorkspace.md) and [project checklist](docs/ProjectChecklist.md). Cross camera registration and combined analysis remain future work.
 
@@ -45,7 +45,7 @@ Drivers want to compare laps, understand where they gain or lose time, and retur
 Keep two workflows distinct.
 
 1. **Prepare data.** Import a fixed camera video, choose the analysis interval, detect the RCP tile grid, adjust points or mark them manually, review the projection and finish line, select and name cars, then track.
-2. **Use data.** Open the report, review Track Metric, compare laps, inspect Telemetry and export results. Opening an archive should read stored data. Opening a recording must not start vehicle detection or tracking. Older calibration data can trigger a track limits check in [Workspace](frontend/src/Workspace.tsx).
+2. **Use data.** Open the report, review Track Metric, compare laps, inspect Telemetry and export results. Opening a completed Run should read stored data. Opening a Run must not start vehicle detection or tracking. Older calibration data can trigger a track limits check in [Workspace](frontend/src/Workspace.tsx).
 
 For the proposed refactor, preserve visible behavior, English and Simplified Chinese labels, data formats, API responses, export precision, tracking decisions and calibration mathematics. Treat detection accuracy work, model training and new features as separate projects. Future inputs could include EZLap timing, live camera feeds and external telemetry. They motivate the data model, but there is no approved integration or mobile delivery in this plan.
 
@@ -74,11 +74,11 @@ The Windows installer was refreshed under the existing v0.4.6 tag by explicit re
 ### Existing uses of Session
 
 * [EditorState](frontend/src/library/recording.ts) contains a video, optional result, job and draft. This is transient UI state.
-* [Saved reports](src/web/saved_sessions.py) store a version 1 ZIP containing `metadata.json`, `results.json` and an optional `bird.jpg`. The source video stays in the library. Opening a snapshot reads its stored results and checks source size and modification time for playback availability. Saving verifies the recording revision before and after creating the result.
+* In the optional compatibility API, [saved reports](src/web/saved_sessions.py) store a version 1 ZIP containing `metadata.json`, `results.json` and an optional `bird.jpg`. The source video stays in the library. Opening a snapshot reads its stored results and checks source size and modification time for playback availability. Saving verifies the recording revision before and after creating the result.
 * [The workbench session](frontend/src/analysis/workbench/session.ts) converts results into display data. Observed samples supply measured telemetry. Incomplete distance traces fall back to the timeline. Distance comparison requires complete profiles, at least two laps, a usable projection and a valid reference path of 201 points.
 * [The domain Session](src/domain/race.py) describes measured race data. It borrows channels through the recording adapter. It has no activity editing or persistence lifecycle.
 
-* [ActivitySession](src/domain/activity.py) owns the ordered Runs for a visit. The workspace uses `/api/activities`. Keep `/api/sessions` dedicated to version 1 ZIP snapshots.
+* [ActivitySession](src/domain/activity.py) owns the ordered Runs for a visit. The workspace uses `/api/activities`. Studio does not register `/api/sessions`.
 
 ## Proposed roadmap
 
