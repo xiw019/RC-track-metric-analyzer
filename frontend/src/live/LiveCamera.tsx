@@ -66,7 +66,7 @@ export default function LiveCamera({ session, done }: Props) {
   const [drag, setDrag] = useState<[Point, Point]>();
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
-  const image = useRef<HTMLImageElement>(null);
+  const picture = useRef<HTMLCanvasElement>(null);
   const shown = useRef({ connection: 0, frame: -1 });
   const frozen = useRef(false);
   frozen.current = mode === "cars";
@@ -114,7 +114,6 @@ export default function LiveCamera({ session, done }: Props) {
   useEffect(() => {
     if (!live) return;
     const controller = new AbortController();
-    let url = "";
     (async () => {
       while (!controller.signal.aborted) {
         if (frozen.current) {
@@ -132,12 +131,18 @@ export default function LiveCamera({ session, done }: Props) {
             continue;
           }
           const data = await reply.blob();
-          if (frozen.current || !image.current) continue;
-          const next = URL.createObjectURL(data);
-          image.current.src = next;
-          await image.current.decode().catch(() => undefined);
-          if (url) URL.revokeObjectURL(url);
-          url = next;
+          // Replacing an image source shows a blank frame in WebKit, the engine
+          // of the Mac app. A canvas keeps the old picture until it is drawn over.
+          const next = await createImageBitmap(data);
+          const canvas = picture.current;
+          if (frozen.current || !canvas) {
+            next.close();
+            continue;
+          }
+          canvas
+            .getContext("2d")!
+            .drawImage(next, 0, 0, canvas.width, canvas.height);
+          next.close();
           shown.current = {
             connection: Number(reply.headers.get("X-Connection")),
             frame: Number(reply.headers.get("X-Frame")),
@@ -148,10 +153,7 @@ export default function LiveCamera({ session, done }: Props) {
         }
       }
     })();
-    return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-    };
+    return () => controller.abort();
   }, [live]);
 
   async function act(job: () => Promise<void>) {
@@ -354,7 +356,13 @@ export default function LiveCamera({ session, done }: Props) {
           {live ? (
             <>
               <div className="livePicture">
-                <img ref={image} alt="Phone camera" />
+                <canvas
+                  ref={picture}
+                  width={status.width}
+                  height={status.height}
+                  role="img"
+                  aria-label="Phone camera"
+                />
                 <svg
                   viewBox={`0 0 ${status.width} ${status.height}`}
                   className={mode ? "marking" : ""}
