@@ -139,7 +139,7 @@ class LiveSession:
                     for lap in laps[i] if laps else ():
                         car['laps'].append(dict(number=len(car['laps']) + 1, time=lap['time'],
                                                 estimated=lap['estimated']))
-                        car['lap_start'] = lap['end']
+                    car['lap_start'] = tracker.lap_start(i)
 
     # Requests -------------------------------------------------------------
 

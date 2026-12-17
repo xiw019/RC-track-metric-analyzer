@@ -8,11 +8,16 @@ import numpy as np
 
 from ..core.frame_reader import median_background
 from ..core.hybrid_tracker import HybridSingleObjectTracker
-from ..core.joint_tracker import JointTracker
+from ..core.joint_tracker import JointTracker, MotionIMM
 from ..core.lap_detector import LapDetector
 from ..core.motion_lock import MotionLock
 from ..core.traffic import TrafficTracker
 from ..web.services.tracking_samples import append_samples, sample
+from .rejoin import Rejoin
+
+
+# A car out of sight for this long may have crossed the line unseen.
+LONGEST_GAP_SECONDS = 1.2
 
 
 def inside(area):
@@ -47,6 +52,18 @@ class LapClock:
     def __init__(self, finish):
         self.detector = LapDetector(*finish)
         self.tail = 0
+        self.start = None   # time of the last crossing
+
+    def _longest_gap(self, samples, lap) -> int:
+        """Frames without the car, including a gap that hides either crossing."""
+        first, last = self.tail + lap.traj_start_idx, self.tail + lap.traj_end_idx
+        while first > self.tail and not (samples[first]['observed']
+                                         and samples[first]['frame'] < lap.start_frame):
+            first -= 1
+        while last < len(samples) - 1 and not samples[last]['observed']:
+            last += 1
+        seen = [row['frame'] for row in samples[first:last + 1] if row['observed']]
+        return max((b - a for a, b in zip(seen, seen[1:])), default=0)
 
     def laps(self, samples, times, fps) -> list[dict]:
         # A parked car would make this search grow without end.
@@ -57,6 +74,9 @@ class LapClock:
         for lap in found:
             # Frame positions become capture times, so dropped frames do not matter.
             start, end = np.interp([lap.start_time * fps, lap.end_time * fps], np.arange(len(times)), times)
+            self.start = float(end)
+            if self._longest_gap(samples, lap) > LONGEST_GAP_SECONDS * fps:
+                continue
             laps.append(dict(time=float(end - start), start=float(start), end=float(end),
                              estimated=bool(lap.estimated)))
         if found:
@@ -94,6 +114,7 @@ class LiveTracker:
         self.result = {'cars': [dict(id=car['id'], name=car['name'], samples=[sample(seed, first)])
                                 for car, seed in zip(cars, seeds)]}
         self.clocks = [LapClock(finish) for _ in cars]
+        self.rejoin = Rejoin(image, boxes, background, fps, self.allowed) if self.joint else None
 
     @property
     def engine(self) -> str:
@@ -106,10 +127,43 @@ class LiveTracker:
         rows = (self.joint.update(image, elapsed, **options) if self.joint
                 else [self.single.update(image, elapsed, **options)])
         append_samples(self.result, rows, index, self.first, self.joint, self.motion)
+        if self.rejoin:
+            cars = [car['samples'] for car in self.result['cars']]
+            for i, body in self.rejoin.update(image, index, cars).items():
+                self._return(i, body, image, elapsed)
+
+    def _return(self, i, body, image, elapsed):
+        """Put a car back on a body and fill in the frames that the body covers."""
+        samples = self.result['cars'][i]['samples']
+        for frame, point, box in body.path:
+            row = samples[frame - self.first] if frame >= self.first else None
+            if row and not row['observed']:
+                row.update(x=point[0], y=point[1], bbox=list(map(float, box)), state='tracked', observed=True)
+        car = self.joint.cars[i]
+        (t0, old, _), (t, point, box) = body.path[-4], body.last
+        velocity = tuple((p - q) / (t - t0) for p, q in zip(point, old))
+        settled = elapsed - car.last_t == 1
+        car.last, car.last_t, car.box = point, elapsed, tuple(map(float, box))
+        car.size, car.pending, car.streak = max(box[2:]), None, 0
+        if isinstance(self.joint, JointTracker):
+            # Building a tracker is slow. A held car needs a new one only at times.
+            if settled and elapsed % 10:
+                car.motion.correct(point)
+                return
+            car.motion = MotionIMM(old, car.size, self.fps)
+            for _, step, _ in body.path[-3:]:
+                car.motion.predict()
+                car.motion.correct(step)
+            car.seed_tracker(image, car.box, elapsed)
+        else:
+            car.velocity, car.merged, car.blocked_until = velocity, None, -1
 
     def new_laps(self, times) -> list[list[dict]]:
         return [clock.laps(car['samples'], times, self.fps)
                 for car, clock in zip(self.result['cars'], self.clocks)]
+
+    def lap_start(self, car: int) -> float | None:
+        return self.clocks[car].start
 
     def position(self, car: int) -> dict | None:
         row = self.result['cars'][car]['samples'][-1]
