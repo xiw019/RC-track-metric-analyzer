@@ -21,6 +21,8 @@
 
 ## Workspace refinements
 
+* [x] **Coordinator** Publish [Windows 0.4.12](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.12) from `ef5e6e5`. The previous Windows build was `09cef37`. See [verification](#evidence).
+
 * [x] **Coordinator** Prepare Windows 0.4.11 from `01a2017`. Verify the installer, replay and upgrade against the [release checklist](../RELEASING.md#release-verification).
 
 * [x] **Workspace** Combine Run overview, source replay and lap comparison. Baseline `2b4a91d`. See [replay verification](../frontend/README.md#run-replay-verification) for `a6b95f2` and `ded3b78`. Incomplete timing stays on the source timeline.
@@ -59,6 +61,8 @@ To roll back, revert the environment fix and planner in that order and restore t
 * [ ] **Engine** Review tracker adapters separately from activity and map changes.
 
 ## Evidence
+
+Windows 0.4.12 passed the [frontend](https://github.com/xiw019/RC-track-metric-analyzer/actions/runs/49942650070) and [Windows](https://github.com/xiw019/RC-track-metric-analyzer/actions/runs/49942650211) checks. Local release checks covered 308 Python tests, 100 frontend tests and both Chrome exercises. The packaged CPU engine reproduced the three recording baselines. WebView2 and CUDA verified playback, the G circle and cancellation on Windows 11. The Hong Kong pair exercised both languages and the expandable summary. Both public downloads matched the local files. Windows 10 was not tested. To roll back, close Studio, back up the Library and install [Windows 0.4.11](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.11).
 
 Baseline `f349167`. See [Windows verification](ActivityWorkspace.md#windows-verification) for counts, comparison rules and exceptions. Follow [storage and recovery](ActivityWorkspace.md#storage-and-recovery) before rolling back.
 

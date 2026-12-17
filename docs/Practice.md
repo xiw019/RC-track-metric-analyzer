@@ -8,7 +8,7 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 ## 1. Video
 
-**Windows 0.4.11** · Drop a video on the Session list to start a dated Session with **Run 1**. For the next outing, drop another video on the open Session or choose **Add run from video**. To plan several outings, create a Session for the practice day and add a Run for each outing. Choose **Link video → Upload video → Add source**. Select **Open run** to continue with setup. You can create the Session before you film. Use **Guide** for a walkthrough.
+**Studio 0.4.12** · Drop a video on the Session list to start a dated Session with **Run 1**. For the next outing, drop another video on the open Session or choose **Add run from video**. To plan several outings, create a Session for the practice day and add a Run for each outing. Choose **Link video → Upload video → Add source**. Select **Open run** to continue with setup. You can create the Session before you film. Use **Guide** for a walkthrough.
 
 ![A landscape phone on a tripod covers the circuit](../frontend/src/guide/images/phone.webp)
 
@@ -65,7 +65,7 @@ The first pass starts the clock. The second pass in the same direction completes
 
 In the updated **Guide**, choose **Straight**, then **Hairpin**. Drag the white marker along the chart. The dot on the map follows it. The curve illustrates relative speed on a rendered track. It contains no measurements from the Hong Kong race.
 
-In Windows 0.4.11, open **Run overview** to play the recording. Check the tracking boxes through the hairpin. Earlier releases and screenshots use the earlier **Report** and **Track Metric** tabs.
+In Studio 0.4.12, open **Run overview** to play the recording. Check the tracking boxes through the hairpin. With multiple cars, choose **All cars** to compare best laps, speed, distance and peak G. Watch **Current cars** as you drag the timeline. The dot moves outward in a turn, up under braking and down under acceleration.
 
 1. Click a row under **Lap times** to inspect one lap. For a comparison, check several rows and choose **Compare laps**.
 2. Set **Reference**. Select a sector and drag the chart to compare both cars at the same distance. Other selected laps remain visible on the map and chart.
@@ -79,7 +79,7 @@ Read the speed and gap together. A car may be quicker at the apex but lose time 
 
 ## Keep your results
 
-In Windows 0.4.11, press **Esc** and choose **Open report** on the Run to revisit its latest results. Use a new Run for the next outing. Export CSV or JSON before tracking again if you need a separate copy of the measurements.
+In Studio 0.4.12, press **Esc** and choose **Open report** on the Run to revisit its latest results. Use a new Run for the next outing. Export CSV or JSON before tracking again if you need a separate copy of the measurements.
 
 From setup, choose **Back to runs**. To remove an outing or an entire Session, select the bin beside the edit button and confirm. Choose **Trash → Restore** to recover it. Recordings remain in the library.
 
