@@ -81,12 +81,12 @@ Speed uses up to five frames. Acceleration comes from the slope of speed over ro
 
 ### G meter
 
-The dot moves up as the car gains speed, down as it slows and sideways as it turns. The short trace covers 0.45 seconds. Near a stop, below 0.35 m/s, direction is unreliable and the meter can go blank. During a slide the tracked path can differ from the direction the car faces.
+The dot shows the force a driver would feel. It moves up as the car slows, down as it gains speed, right in a left turn and left in a right turn. The numbers and exports keep the sign of the car's own acceleration, so a right turn is positive. The short trace covers up to 0.6 seconds. Near a stop, below 0.35 m/s, direction is unreliable and the meter can go blank. During a slide the tracked path can differ from the direction the car faces.
 
 | Export field | Meaning |
 | --- | --- |
 | `g_long` | Change in speed per second divided by 9.80665 m/s² |
-| `g_lat` | Speed times signed turn rate in radians per second divided by 9.80665 m/s² |
+| `g_lat` | Speed times signed turn rate in radians per second divided by 9.80665 m/s², positive for right turns |
 | `g_total` | Magnitude of the two horizontal components, excluding gravity |
 | `turn_rate_dps` | Turn rate in degrees per second, positive for right turns |
 

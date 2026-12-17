@@ -54,6 +54,7 @@ function paint() {
         jump.onclick = j < 0 ? null : () => singleLap(i, j, true);
       }
     });
+    liveG();
     put("where", time(frame) + " / " + time(d.last) + " s");
     $("slider").value = frame;
     return;

@@ -37,6 +37,9 @@ export default function GMeter({ samples, frame, fps, inset = false }: Props) {
   );
   const current = readings.get(frame);
   const scale = radius / limit;
+  // Plotted as the driver feels it: right in a left turn, up under braking.
+  const x = (s: Reading) => -s.g_lat * scale;
+  const y = (s: Reading) => s.g_long * scale;
   const trail = [];
   const length = Math.round(historySeconds * fps);
   let point = current;
@@ -47,17 +50,17 @@ export default function GMeter({ samples, frame, fps, inset = false }: Props) {
     trail.push(
       <line
         key={age}
-        x1={prev.g_lat * scale}
-        y1={-prev.g_long * scale}
-        x2={point.g_lat * scale}
-        y2={-point.g_long * scale}
+        x1={x(prev)}
+        y1={y(prev)}
+        x2={x(point)}
+        y2={y(point)}
         opacity={0.8 * (1 - (age - 1) / length)}
       />,
     );
     point = prev;
   }
   const help =
-    "Estimated from the ground track. Up means speeding up and down means slowing down. Positive lateral G and turn rate indicate a right turn. The outer ring is " +
+    "Estimated from the ground track. The dot shows the force a driver would feel: up when slowing, down when speeding up, right in a left turn. Positive lateral G and turn rate indicate a right turn. The outer ring is " +
     limit +
     " g.";
   return (
@@ -85,8 +88,8 @@ export default function GMeter({ samples, frame, fps, inset = false }: Props) {
           <path d="M-55 0H55 M0-55V55" stroke="#4a5663" strokeDasharray="2 3" />
           <path d="M-4 0H4 M0-4V4" stroke="#8793a2" />
           <g textAnchor="middle" fill="#b2bdcb">
-            <text y="-62">ACCEL</text>
-            <text y="70">DECEL</text>
+            <text y="-62">DECEL</text>
+            <text y="70">ACCEL</text>
             <text x="-65" y="3.5">
               L
             </text>
@@ -103,7 +106,7 @@ export default function GMeter({ samples, frame, fps, inset = false }: Props) {
                 {trail}
               </g>
               <g
-                transform={`translate(${current.g_lat * scale} ${-current.g_long * scale})`}
+                transform={`translate(${x(current)} ${y(current)})`}
               >
                 <circle r={9} fill="currentColor" opacity=".18" />
                 <circle
@@ -159,7 +162,7 @@ export default function GMeter({ samples, frame, fps, inset = false }: Props) {
               </div>
             </dl>
             <div className="gm-caption">
-              {current ? "Estimated · + right" : "No estimate"}
+              {current ? "Estimated · + right turn" : "No estimate"}
             </div>
           </div>
         )}

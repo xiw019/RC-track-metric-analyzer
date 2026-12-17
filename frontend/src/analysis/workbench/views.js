@@ -175,26 +175,34 @@ function report() {
         : ""),
   );
   const metrics = summary();
+  // Compact rows for every car, then a live G circle for the selected car.
   const right = block(
     head("Current cars", "Speed") +
       add(
         d.cars
           .map(
             (r, i) =>
-              '<div class="driver">' +
-              "<b>" +
+              '<div class="driver' +
+              (i === a && d.cars.length > 1 ? " on" : "") +
+              '"><b>' +
               label(i) +
-              '</b><span id="liveLap' +
+              '</b><strong id="liveSpeed' +
               i +
-              '"></span><strong id="liveSpeed' +
+              '"></strong><span id="liveLap' +
               i +
-              '"></strong><button class="flat" id="jump' +
+              '"></span><button class="flat" id="jump' +
               i +
               '">Analyze lap</button></div>',
           )
           .join(""),
         "drivers",
-      ),
+      ) +
+      '<div class="liveG"><canvas id="liveG"></canvas><div class="gRead">' +
+      small("Cornering") +
+      '<strong id="gLat">—</strong><span id="gTurn"></span>' +
+      small("Braking / acceleration") +
+      '<strong id="gLong">—</strong><span id="gPhase"></span>' +
+      "</div></div>",
   );
   const layer = switcher(
     ["All lines", "Bird’s eye view", "Acceleration"],

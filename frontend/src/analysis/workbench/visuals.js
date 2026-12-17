@@ -415,6 +415,77 @@ function paceGraph() {
     });
   });
 }
+// +1 when a positive sideways G is a right turn as seen in the video, -1 when
+// the floor calibration is mirrored. Checked once per car against image headings.
+function turnSign(i) {
+  const car = c(i);
+  if (car.turnSign) return car.turnSign;
+  const n = Math.max(2, Math.round(d.fps * 0.12)),
+    s = car.samples;
+  let vote = 0;
+  for (let f = n; f < s.length - n; f += 3) {
+    const p = s[f - n], m = s[f], q = s[f + n];
+    if (!p || !m || !q || m[7] == null || Math.abs(m[7]) < 0.5) continue;
+    const turn =
+      (m[0] - p[0]) * (q[1] - m[1]) - (m[1] - p[1]) * (q[0] - m[0]);
+    if (turn) vote += Math.sign(turn) === Math.sign(m[7]) ? 1 : -1;
+  }
+  return (car.turnSign = vote < 0 ? -1 : 1);
+}
+// Where a reading sits on a G circle, as the driver would feel it: pushed right
+// in a left turn, forward (up) under braking and back (down) when accelerating.
+function feltG(s, sign, x, y, scale) {
+  return [x - scale * sign * s[7], y + scale * s[6]];
+}
+// Live G circle for the selected car: the current reading and a short trail.
+function liveG() {
+  const el = $("liveG");
+  if (!el) return;
+  const [ctx, w, h] = setup(el);
+  const sign = turnSign(a),
+    r = Math.min(w, h) / 2 - 14,
+    x = w / 2,
+    y = h / 2;
+  if (!c(a).gScale) {
+    const peak = c(a).samples.reduce(
+      (m, s) => (s && s[6] != null && s[7] != null ? Math.max(m, Math.hypot(s[6], s[7])) : m),
+      1,
+    );
+    c(a).gScale = Math.ceil(peak);
+  }
+  const max = c(a).gScale;
+  for (let j = 1; j <= max; j++) {
+    ctx.strokeStyle = j === max ? "#4a4a4a" : "#363636";
+    ctx.beginPath();
+    ctx.arc(x, y, (r * j) / max, 0, Math.PI * 2);
+    ctx.stroke();
+    text(ctx, j + "g", x + 3, y - (r * j) / max + 11, "#777", 9);
+  }
+  line(ctx, [[x - r, y], [x + r, y]], "#3c3c3c");
+  line(ctx, [[x, y - r], [x, y + r]], "#3c3c3c");
+  text(ctx, "L", x - r - 10, y + 4, "#888", 10);
+  text(ctx, "R", x + r + 3, y + 4, "#888", 10);
+  const xy = (s) => feltG(s, sign, x, y, r / max);
+  const ok = (s) => s && s[6] != null && s[7] != null;
+  const trail = [];
+  for (let f = frame - Math.round(d.fps * 0.6); f <= frame; f++) {
+    const s = c(a).samples[f];
+    if (ok(s)) trail.push(xy(s));
+  }
+  if (trail.length > 1) line(ctx, trail, cols[a] + "88", 2);
+  const now = curr(a);
+  if (ok(now)) {
+    dot(ctx, ...xy(now), 6, cols[a]);
+    const lat = now[7] * sign;
+    put("gLat", num(Math.abs(lat), 2) + " g");
+    put("gTurn", Math.abs(lat) < 0.15 ? "Straight" : lat > 0 ? "Right turn" : "Left turn");
+    put("gLong", num(Math.abs(now[6]), 2) + " g");
+    put("gPhase", Math.abs(now[6]) < 0.15 ? "Steady" : now[6] > 0 ? "Accelerating" : "Braking");
+  } else {
+    for (const id of ["gLat", "gLong"]) put(id, "—");
+    for (const id of ["gTurn", "gPhase"]) put(id, "No reading");
+  }
+}
 function meter() {
   const el = $("meter");
   let [ctx, w, h] = setup(el),
@@ -455,9 +526,12 @@ function meter() {
     ],
     "#555",
   );
-  text(ctx, "Acceleration", x, 10, "#aaa", 11, "center");
-  text(ctx, "Braking", x, h - 10, "#aaa", 11, "center");
-  const xy = (s) => [x + (r * s[7]) / max, y - (r * s[6]) / max];
+  text(ctx, "Braking", x, 10, "#aaa", 11, "center");
+  text(ctx, "Acceleration", x, h - 10, "#aaa", 11, "center");
+  text(ctx, "L", x - r - 12, y + 4, "#aaa", 11);
+  text(ctx, "R", x + r + 5, y + 4, "#aaa", 11);
+  const sign = turnSign(selection[0].car),
+    xy = (s) => feltG(s, sign, x, y, r / max);
   for (let s of samples) {
     ctx.fillStyle = co(0);
     ctx.globalAlpha = 0.4;
