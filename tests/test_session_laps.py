@@ -265,6 +265,21 @@ class TimingTests(unittest.TestCase):
         self.assertIsNone(other['stats']['best_lap_number'])
         self.assertFalse(analyse(raw, None)['cars'][0]['laps'])
 
+    def test_a_lifted_car_adds_no_speed_or_distance(self):
+        # The second car drives for a while. Then someone carries it away.
+        parked = circuit()[:30]
+        last = parked[-1]
+        lifted = parked + [dict(last, frame=last['frame'] + k, x=last['x'] + 60 * k) for k in range(1, 40)]
+        raw = dict(video=dict(fps=30), cars=[dict(id=1, samples=circuit()), dict(id=2, samples=lifted)])
+        alone = analyse(dict(raw, cars=raw['cars'][:1]), gate_calibration())['cars'][0]
+        first, second = analyse(raw, gate_calibration())['cars']
+        self.assertEqual(first['stats'], alone['stats'])
+        self.assertEqual(first['laps'], alone['laps'])
+        self.assertLessEqual(second['stats']['top_speed'] or 0, first['stats']['top_speed'] + 1e-6)
+        self.assertIsNone(second['samples'][-1]['speed'])
+        self.assertIsNone(second['samples'][-1]['world'])
+        self.assertTrue(second['samples'][-1]['observed'])
+
     def test_csv_assigns_shared_crossing_to_next_lap_and_omits_partial_laps(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

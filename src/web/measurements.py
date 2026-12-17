@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from collections import deque
 from dataclasses import asdict
 
@@ -15,18 +16,58 @@ from ..core.lap_detector import LapDetector
 from .schemas import Calibration, TimingLine
 
 
-def _measure(samples, fps, project, calibrated):
+def _place(samples, project):
+    for row in samples:
+        row['world'] = None if row.get('state') == 'lost' else project(row, row['frame'])
+        if 'recovery' in row:
+            recovery = row['recovery']
+            row['recovery'] = dict(recovery, world=project(recovery, row['frame']))
+
+
+def _driven_area(cars):
+    """Floor area of the timed laps, with room for a wide line. None without laps.
+
+    A car that someone lifts off the track stays in view, but its position on
+    the floor is then meaningless. Laps show where the floor really is.
+    """
+    hulls = []
+    for car in cars:
+        samples = car['samples']
+        for lap in car['laps']:
+            points = np.float32([row['world'] for row in samples[lap['traj_start_idx']:lap['traj_end_idx'] + 1]
+                                 if row['observed'] and row['world'] is not None])
+            if len(points) >= 3:
+                hull = cv2.convexHull(points)
+                hulls.append((cv2.contourArea(hull), hull))
+    # A car can be lifted and put back within a lap. Such a lap covers too much.
+    typical = np.median([area for area, _ in hulls]) if hulls else 0
+    if typical <= 0:
+        return None
+    area = cv2.convexHull(np.concatenate([hull for size, hull in hulls if size <= 1.5 * typical]))
+    return area, max(.75, .1 * float(np.ptp(area[:, 0], axis=0).max()))
+
+
+def _drop_lifted(samples, fps, area):
+    """Forget floor positions far outside the driven area, and just before and after."""
+    hull, margin = area
+    near = .5 * fps
+    outside = [row['frame'] for row in samples if row['observed'] and row['world'] is not None
+               and cv2.pointPolygonTest(hull, tuple(map(float, row['world'])), True) < -margin]
+    if not outside:
+        return
+    for row in samples:
+        k = bisect_left(outside, row['frame'])
+        if any(abs(row['frame'] - frame) <= near for frame in outside[max(0, k - 1):k + 1]):
+            row['world'] = None
+
+
+def _measure(samples, fps, calibrated):
     window = deque(maxlen=5)
     speeds = []
     distance = 0.0
     for row in samples:
-        frame = row['frame']
+        frame, point = row['frame'], row['world']
         row['speed'] = None
-        point = None if row.get('state') == 'lost' else project(row, frame)
-        row['world'] = point
-        if 'recovery' in row:
-            recovery = row['recovery']
-            row['recovery'] = dict(recovery, world=project(recovery, frame))
         if not calibrated or not row['observed'] or point is None:
             window.clear()
             continue
@@ -77,18 +118,23 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = No
         point = vec[:2] / vec[2] / 100  # Homography uses 100 pixels per metre.
         return point.tolist() if np.all(np.isfinite(point)) else None
     for car in output['cars']:
-        speeds, distance = _measure(car['samples'], fps, project, cal is not None)
+        _place(car['samples'], project)
         laps = []
-        acceleration(car['samples'], fps)
         if len(finish) == 2:
             detector = LapDetector(*finish)
             laps = detector.detect_session_laps(car['samples'], fps, world=plane is not None)
-        best = min(laps, key=lambda lap: lap.lap_time, default=None)
         car['laps'] = [asdict(lap) for lap in laps]
+    area = _driven_area(output['cars']) if cal else None
+    for car in output['cars']:
+        if area:
+            _drop_lifted(car['samples'], fps, area)
+        speeds, distance = _measure(car['samples'], fps, cal is not None)
+        acceleration(car['samples'], fps)
+        best = min(car['laps'], key=lambda lap: lap['lap_time'], default=None)
         car['stats'] = dict(top_speed=max(speeds) if speeds else None,
-                            best_lap_number=best.lap_number if best else None,
-                            best_lap_time=best.lap_time if best else None,
-                            best_lap_estimated=best.estimated if best else None,
+                            best_lap_number=best['lap_number'] if best else None,
+                            best_lap_time=best['lap_time'] if best else None,
+                            best_lap_estimated=best['estimated'] if best else None,
                             average_speed=float(np.mean(speeds)) if speeds else None,
                             measured_distance=distance if cal else None,
                             observed_fraction=sum(s['observed'] for s in car['samples']) / max(1, len(car['samples'])))
