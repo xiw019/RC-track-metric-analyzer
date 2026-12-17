@@ -1,5 +1,7 @@
 export type LapKey = { car: number; lap: number };
-type Cars = readonly { laps: readonly { total: number }[] }[];
+type Cars = readonly {
+  laps: readonly { total: number; traced?: boolean }[];
+}[];
 
 export function same(left: LapKey, right: LapKey) {
   return left.car === right.car && left.lap === right.lap;
@@ -26,13 +28,17 @@ export function promote(current: LapKey[], key: LapKey, slot: 0 | 1) {
 }
 
 export function fastest(cars: Cars) {
-  const best = cars
-    .flatMap(({ laps }, car) => {
-      const times = laps
-        .map(({ total }, lap) => ({ total, lap, car }))
-        .sort((a, b) => a.total - b.total);
-      return times.slice(0, cars.length === 1 ? 3 : 1);
-    })
+  // Laps without distance data cannot be compared.
+  const comparable = cars
+    .map(({ laps }, car) =>
+      laps
+        .map(({ total, traced }, lap) => ({ total, traced, lap, car }))
+        .filter((l) => l.traced !== false)
+        .sort((a, b) => a.total - b.total),
+    )
+    .filter((times) => times.length);
+  const best = comparable
+    .flatMap((times) => times.slice(0, comparable.length === 1 ? 3 : 1))
     .sort((a, b) => a.total - b.total)
     .map(({ car, lap }) => ({ car, lap }));
   // Keep the fastest lap as the reference when comparing several laps.

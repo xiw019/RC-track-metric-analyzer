@@ -28,6 +28,9 @@ test("Quick comparison ranks whole laps without reordering the source", () => {
   const car = { laps: [9, 7, 12, 8].map((total) => ({ total })) };
   assert.deepEqual(fastest([car]), [{ car: 0, lap: 3 }, c, a]);
   assert.deepEqual(fastest([car, { laps: [{ total: 8 }] }]), [b, c]);
+  // Parked cars and laps without distance data never enter a comparison.
+  const broken = { laps: [{ total: 1, traced: false }] };
+  assert.deepEqual(fastest([car, broken, { laps: [] }]), fastest([car]));
   assert.equal(car.laps[0].total, 9);
 });
 

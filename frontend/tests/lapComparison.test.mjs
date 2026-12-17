@@ -23,7 +23,13 @@ const source = [
     ),
   )
   .join("\n");
-function desk(input) {
+function desk(
+  input,
+  picks = [
+    [0, 0],
+    [1, 0],
+  ],
+) {
   const canvas = () => {
     const ctx = new Proxy({}, { get: (obj, k) => obj[k] ?? (() => {}) });
     return { clientWidth: 500, clientHeight: 360, getContext: () => ctx };
@@ -80,16 +86,17 @@ function desk(input) {
       tr: (x) => x,
       toggleLanguage: () => languageChanges++,
       setUnit() {},
+      speedTicks: () => [],
+      speedStops: [],
       unit: "mph",
     },
   });
-  if (!input.basic) {
-    context.window.desk.toggleLap(0, 0);
-    context.window.desk.toggleLap(1, 0);
-  }
+  if (!input.basic)
+    for (const [car, lap] of picks) context.window.desk.toggleLap(car, lap);
   nodes.set("chart", canvas());
   return {
     ui,
+    canvas,
     events,
     calls,
     nodes,
@@ -166,6 +173,56 @@ test("A reversed time axis leaves all cars in the workspace", () => {
   assert.equal(ui.page(), 1);
   assert.match(nodes.get("main").innerHTML, /Car 1/);
   assert.ok(ui.unavailable(3));
+});
+test("A parked car and a broken lap keep the full report and the other laps", () => {
+  const data = fixture();
+  const [first, second] = data.cars;
+  const parked = {
+    ...first,
+    id: 1,
+    name: "Parked",
+    laps: [],
+    stats: { ...first.stats, best_lap_time: null },
+  };
+  const broken = { ...second.laps[0], lap_number: 2, start_frame: 1350 };
+  broken.end_frame = broken.start_frame + 40;
+  broken.lap_time = 3.5;
+  data.cars = [parked, first, { ...second, laps: [...second.laps, broken] }];
+  const input = recordingSession(video, data);
+  assert.equal(input.basic, false);
+  const { ui, nodes, context, canvas } = desk(input, [
+    [1, 0],
+    [2, 0],
+  ]);
+  const html = () => nodes.get("main").innerHTML;
+  assert.match(html(), /summaryTable/);
+  assert.match(html(), /Parked/);
+  // The broken lap shows its time, has no checkbox and opens the video.
+  assert.match(html(), /3\.500/);
+  assert.equal(html().match(/type="checkbox"/g).length, 2);
+  assert.match(html(), /desk\.showLap\(2,1\)/);
+  assert.doesNotMatch(html(), /NaN|Infinity|undefined/);
+  context.window.desk.selectCar(0);
+  assert.match(html(), /No complete laps/);
+  context.window.desk.clear();
+  nodes.set("map", canvas());
+  // The parked car cannot be analyzed, so analysis starts with a usable lap.
+  ui.go(3);
+  assert.equal(ui.page(), 3);
+  assert.equal(ui.loc(0, 0), 400);
+  assert.doesNotMatch(html(), /NaN|Infinity|undefined/);
+  context.window.desk.showLap(2, 1);
+  assert.equal(ui.page(), 1);
+});
+test("A report without a racing line keeps lap times and the overhead view", () => {
+  const data = fixture();
+  data.chrono = { cars: { 7: { laps: {} }, 8: { laps: {} } } };
+  const { ui, nodes } = desk(recordingSession(video, data), []);
+  assert.match(nodes.get("main").innerHTML, /id="bird"/);
+  assert.match(nodes.get("main").innerHTML, /4\.000/);
+  assert.doesNotMatch(nodes.get("main").innerHTML, /NaN|Infinity|undefined/);
+  ui.go(3);
+  assert.equal(ui.page(), 1);
 });
 test("Opening another recording never exits into the editor", () => {
   for (const data of [null, fixture(), { ...fixture(), chrono: null }]) {

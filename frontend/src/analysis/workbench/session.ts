@@ -41,15 +41,20 @@ function frameSamples(v: Video, car: Result["cars"][number], ceiling: number) {
   return samples;
 }
 
-// All recordings share one timeline. Aligned traces unlock comparison only
-// when every recorded lap is represented, including laps from slower cars.
+// All recordings share one timeline. Two timed laps and an overhead view open
+// the full report. Comparison needs distance data, so it is decided per lap: a
+// parked car or one broken lap never hides the other laps.
 export function recordingSession(v: Video, r: Result | null) {
   const chrono = r?.chrono,
     bird = r?.bird,
     calibration = r?.calibration ?? v.calibration;
   const ceiling = r ? (speedCeiling(r.cars) ?? 3) : 3;
+  const measurable =
+    Number.isFinite(chrono?.length) &&
+    (chrono?.length ?? 0) > 0 &&
+    chrono?.path?.length === 201 &&
+    chrono.path.every((p) => validSeries(p, 2));
   let count = 0,
-    complete = true,
     hasSpeed = false;
   const cars = (r?.cars ?? []).map((car) => {
     const measured = chrono?.cars?.[String(car.id)];
@@ -58,21 +63,19 @@ export function recordingSession(v: Video, r: Result | null) {
       hasSpeed = car.samples.some(
         (s) => s.observed && Number.isFinite(s.speed),
       );
-    if (!car.laps.length) complete = false;
     const laps = car.laps.map((l) => {
       count++;
       const trace = measured?.laps?.[String(l.lap_number)];
-      if (
-        !trace ||
-        !validSeries(trace.time, 201) ||
-        !validSeries(trace.speed, 201) ||
-        !validSeries(trace.sectors, 3) ||
-        !Number.isFinite(l.lap_time) ||
-        l.lap_time <= 0 ||
-        l.end_frame <= l.start_frame ||
-        trace.time.some((t, i) => i > 0 && t < trace.time[i - 1])
-      )
-        complete = false;
+      const traced =
+        measurable &&
+        !!trace &&
+        validSeries(trace.time, 201) &&
+        validSeries(trace.speed, 201) &&
+        validSeries(trace.sectors, 3) &&
+        Number.isFinite(l.lap_time) &&
+        l.lap_time > 0 &&
+        l.end_frame > l.start_frame &&
+        !trace.time.some((t, i) => i > 0 && t < trace.time[i - 1]);
       return {
         n: l.lap_number,
         start: l.start_time ?? l.start_frame / v.fps,
@@ -80,9 +83,10 @@ export function recordingSession(v: Video, r: Result | null) {
         total: l.lap_time,
         miss: l.missing_frames ?? 0,
         est: !!l.estimated,
-        sec: trace?.sectors,
-        time: trace?.time,
-        speed: trace?.speed,
+        traced,
+        sec: traced ? trace.sectors : undefined,
+        time: traced ? trace.time : undefined,
+        speed: traced ? trace.speed : undefined,
       };
     });
     return {
@@ -97,17 +101,8 @@ export function recordingSession(v: Video, r: Result | null) {
       maxG: measured?.max_g,
     };
   });
-  const aligned =
-    complete &&
-    count >= 2 &&
-    !!bird &&
-    !!chrono &&
-    Number.isFinite(chrono.length) &&
-    (chrono.length ?? 0) > 0 &&
-    chrono.path?.length === 201 &&
-    chrono.path.every((p) => validSeries(p, 2));
   return {
-    basic: !aligned,
+    basic: count < 2 || !bird || !chrono,
     key: v.id,
     title: v.name.replace(/^[a-f0-9]{8}_/i, ""),
     fps: v.fps,
@@ -132,8 +127,8 @@ export function recordingSession(v: Video, r: Result | null) {
     ppm: bird?.ppm,
     finish: bird?.finish ?? [],
     turns: chrono?.corners ?? [],
-    length: chrono?.length,
-    path: chrono?.path,
+    length: measurable ? chrono?.length : undefined,
+    path: measurable ? chrono?.path : undefined,
   };
 }
 function validSeries(series: unknown, length: number) {

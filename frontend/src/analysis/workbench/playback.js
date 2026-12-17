@@ -21,7 +21,7 @@ function paint() {
   }
 
   if (page === 1) {
-    if (trackLayer === 1) overhead("bird");
+    if (trackLayer === 1 || !d.path) overhead("bird");
     else course("map", trackLayer === 2 ? "accel" : "report");
     const graph = $("pacegraph");
     const key = [
@@ -50,8 +50,9 @@ function paint() {
       const jump = $("jump" + i);
       if (jump.currentLap !== j) {
         jump.currentLap = j;
-        jump.disabled = j < 0;
-        jump.onclick = j < 0 ? null : () => singleLap(i, j, true);
+        const traced = !!laps(i)[j]?.traced;
+        jump.disabled = !traced;
+        jump.onclick = traced ? () => singleLap(i, j, true) : null;
       }
     });
     liveG();
@@ -190,7 +191,9 @@ function render() {
     btn("Run overview", "go(1)", page === 1 ? "on" : "") +
     (d.basic
       ? btn("Replay", "go(2)", page === 2 ? "on" : "")
-      : btn("Lap Analysis", "go(3)", page === 3 ? "on" : ""));
+      : unavailable(3)
+        ? '<button disabled title="' + unavailable(3) + '">Lap Analysis</button>'
+        : btn("Lap Analysis", "go(3)", page === 3 ? "on" : ""));
   $("tools").innerHTML =
     btn("Track setup", "go(5)", "") +
     btn("Tracking", "go(6)", "") +

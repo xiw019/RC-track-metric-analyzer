@@ -113,6 +113,14 @@ function jumpToLap(i, j) {
   frame = clamp(fl(laps(i)[j].start), d.first, d.last);
   go(2);
 }
+// A lap without distance data opens in the overview video, not in analysis.
+function showLap(i, j) {
+  if (page === 3) go(1);
+  halt();
+  a = i;
+  frame = clamp(fl(laps(i)[j].start), d.first, d.last);
+  render();
+}
 function paintTimeline() {
   const data = d.cars.length ? curr(a) : null;
   put("where", time(frame) + " / " + num(d.duration) + " s");

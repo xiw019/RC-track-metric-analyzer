@@ -88,6 +88,14 @@ const c = (i) => d.cars[i],
   laps = (i) => c(i).laps,
   fst = (i) =>
     laps(i).reduce((x, l, j) => (l.total < laps(i)[x].total ? j : x), 0),
+  // The fastest lap with distance data, or -1. Only these can be compared.
+  fstTraced = (i) =>
+    laps(i).reduce(
+      (x, l, j) =>
+        l.traced && (x < 0 || l.total < laps(i)[x].total) ? j : x,
+      -1,
+    ),
+  comparable = () => allLaps().filter((l) => l.traced).length,
   race = (i) => laps(selection[i].car)[selection[i].lap],
   car = (i) => c(selection[i].car),
   who = (i) => car(i).name + " L" + race(i).n,
@@ -122,7 +130,7 @@ function updateColors() {
   paletteByLap = retained;
 }
 function unavailable(p) {
-  if (d.basic && p === 3) return "Requires two laps with distance data";
+  if (p === 3 && (d.basic || !comparable())) return "Requires distance data";
   return "";
 }
 function go(p) {
@@ -140,8 +148,15 @@ function go(p) {
   if (p !== 1 && p !== 3 && !(d.basic && p === 2)) return;
   if (!d.basic && p === 3 && !selection.length) {
     const j = at(a);
-    selection = [{ car: a, lap: j < 0 ? fst(a) : j }];
-    q = j < 0 ? 0 : byTime(frame / d.fps - race(0).start);
+    if (laps(a)[j]?.traced) {
+      selection = [{ car: a, lap: j }];
+      q = byTime(frame / d.fps - race(0).start);
+    } else {
+      // A parked car has nothing to analyze. Open the fastest car that does.
+      const car = [a, ...order()].find((i) => fstTraced(i) >= 0);
+      selection = [{ car, lap: fstTraced(car) }];
+      q = 0;
+    }
   }
   if (page === 3 && p === 1 && selection.length) {
     frame = vf(0);
@@ -344,6 +359,7 @@ window.mountDesk = ({
       else target.requestFullscreen?.().catch(() => {});
     },
     jumpToLap,
+    showLap,
     chooseRef,
     inspect,
     part,
@@ -379,6 +395,7 @@ window.mountDesk = ({
     render();
     return;
   }
+  if (!laps(a)?.length) a = order()[0];
   const prior = settings.bookmark;
   if (prior) {
     selection = prior.selection;

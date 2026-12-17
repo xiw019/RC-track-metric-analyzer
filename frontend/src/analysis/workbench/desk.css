@@ -547,6 +547,9 @@ strong,
   height: clamp(36px, 4.75vh, 54px);
   font-size: 13px;
 }
+.rowpick.off {
+  opacity: 0.55;
+}
 .rowpick strong {
   font-size: 17px;
 }

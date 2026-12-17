@@ -95,6 +95,7 @@ function trail(ctx, i, f0, f1, xy, color, width, fade = false, cam = false) {
 }
 function lapline(ctx, i, j, xy, color, w) {
   let l = laps(i)[j];
+  if (!l) return;
   trail(ctx, i, fl(l.start), fl(l.end), xy, color, w);
 }
 // The reconstructed circuit for the loaded overhead image, if the tile fit

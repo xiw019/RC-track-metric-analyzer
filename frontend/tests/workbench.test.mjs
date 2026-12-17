@@ -89,9 +89,18 @@ test("Incomplete distance data keeps every car and timed lap on the timeline", (
       input.cars.map((c) => c.laps.map((l) => l.lap_number)),
     );
   }
+  // One broken lap keeps its time and only leaves the comparison.
   const bad = structuredClone(result);
-  bad.chrono.cars["7"].laps["1"].time = [];
-  assert.equal(recordingSession(v, bad).basic, true);
+  bad.chrono.cars["7"].laps["1"] = { ...trace, time: [] };
+  const partial = recordingSession(v, bad);
+  assert.equal(partial.basic, false);
+  assert.deepEqual(
+    partial.cars[0].laps.map((l) => [l.total, l.traced, !!l.sec]),
+    [
+      [2, false, false],
+      [2, true, true],
+    ],
+  );
 });
 test("Two cars with one lap each remain comparable by their recorded IDs", () => {
   const second = { ...car, id: 3, name: "Red", laps: car.laps.slice(1) };
@@ -123,7 +132,7 @@ test("A missing trace in a mixed field never hides another car or its laps", () 
     ...result,
     cars: [car, { ...car, id: 11, laps: [], name: "Second" }],
   });
-  assert.equal(d.basic, true);
+  assert.equal(d.basic, false);
   assert.equal(d.hasSpeed, true);
   assert.deepEqual(
     d.cars.map((c) => c.laps.length),
@@ -133,7 +142,18 @@ test("A missing trace in a mixed field never hides another car or its laps", () 
 test("A corrupt trace cannot enter distance comparison", () => {
   const bad = structuredClone(result);
   bad.chrono.cars[7].laps[2].speed[10] = null;
-  assert.equal(recordingSession(v, bad).basic, true);
+  const corrupt = recordingSession(v, bad).cars[0].laps[1];
+  assert.deepEqual([corrupt.traced, corrupt.speed], [false, undefined]);
+  // Without a racing line no lap can be compared, but the report stays open.
+  const lost = recordingSession(v, {
+    ...result,
+    chrono: { ...result.chrono, path: undefined },
+  });
+  assert.deepEqual(
+    [lost.basic, lost.path, lost.length],
+    [false, undefined, undefined],
+  );
+  assert.ok(lost.cars[0].laps.every((l) => !l.traced));
   delete bad.chrono.cars;
   assert.equal(recordingSession(v, bad).cars[0].laps.length, 2);
 });

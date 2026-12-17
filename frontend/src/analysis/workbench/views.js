@@ -3,11 +3,19 @@ const allLaps = () => d.cars.flatMap((r) => r.laps),
   order = () =>
     d.cars
       .map((r, i) => i)
-      .sort((i, j) => c(i).stats.best_lap_time - c(j).stats.best_lap_time),
+      // Cars without a timed lap come last.
+      .sort((i, j) => bestTime(i) - bestTime(j) || i - j),
+  bestTime = (i) => c(i).stats.best_lap_time ?? Number.MAX_VALUE,
   ideal = (i) => sectorBests(i).reduce((s, t) => s + t, 0);
 const add = (s, cl = "note") => '<div class="' + cl + '">' + s + "</div>";
 const sectorBests = (i) =>
-  [0, 1, 2].map((k) => Math.min(...laps(i).map((l) => l.sec[k])));
+  [0, 1, 2].map((k) =>
+    Math.min(
+      ...laps(i)
+        .filter((l) => l.traced)
+        .map((l) => l.sec[k]),
+    ),
+  );
 function standings() {
   return tab(
     ["Car", "Laps", "Best lap", "Gap", "Ideal", "Max " + unit],
@@ -18,7 +26,7 @@ function standings() {
           label(i),
           laps(i).length,
           tint(num(t.best_lap_time), n ? W : G),
-          n ? sg(t.best_lap_time - best()) : "—",
+          n && t.best_lap_time != null ? sg(t.best_lap_time - best()) : "—",
           num(ideal(i)),
           num(speed(t.top_speed), 1),
         ],
@@ -30,6 +38,7 @@ function standings() {
   );
 }
 function check(car, lap) {
+  if (!laps(car)[lap].traced) return "";
   const index = selection.findIndex((item) =>
     settings.selection.same(item, { car, lap }),
   );
@@ -59,10 +68,12 @@ function timing() {
           label(i),
           "L" + l.n + (l.est ? " ≈" : l.miss ? " *" : ""),
           "<b>" + num(l.total) + "</b>",
-          ...l.sec.map((t, k) => tint(num(t), t === splits[i][k] ? G : W)),
+          ...[0, 1, 2].map((k) =>
+            tint(num(l.sec?.[k]), l.sec?.[k] === splits[i][k] ? G : W),
+          ),
           l.total === minimum ? tint("Best", G) : sg(l.total - minimum),
         ],
-        "singleLap(" + i + "," + j + ")",
+        (l.traced ? "singleLap(" : "showLap(") + i + "," + j + ")",
         false,
         cols[i],
         "lap" + i + "_" + j,
@@ -71,15 +82,18 @@ function timing() {
     "tight",
   );
 }
-const quickButton = () =>
-  btn(
-    d.cars.length > 1
+const quickButton = () => {
+  const total = comparable();
+  if (total < 2) return "";
+  return btn(
+    d.cars.filter((r) => r.laps.some((l) => l.traced)).length > 1
       ? "Best per car"
-      : laps(0).length === 2
+      : total === 2
         ? "Both laps"
         : "Fastest three",
     "quickCompare()",
   );
+};
 // Lap and speed metrics for one car, in the order the summary shows them.
 function carMetrics(i) {
   const times = laps(i).map((l) => l.total);
@@ -204,11 +218,15 @@ function report() {
       '<strong id="gLong">—</strong><span id="gPhase"></span>' +
       "</div></div>",
   );
-  const layer = switcher(
-    ["All lines", "Bird’s eye view", "Acceleration"],
-    "setLayer",
-    trackLayer,
-  );
+  // Without a measured racing line, only the overhead view can be drawn.
+  if (!d.path) trackLayer = 1;
+  const layer = d.path
+    ? switcher(
+        ["All lines", "Bird’s eye view", "Acceleration"],
+        "setLayer",
+        trackLayer,
+      )
+    : "Bird’s eye view";
   const legend =
     trackLayer === 1
       ? speedLegend()
@@ -236,7 +254,10 @@ function report() {
   const times = block(
     head("Lap times", btn(sorted ? "Lap order" : "Sort by time", "sort()")) +
       add(timing(), "block") +
-      add("Personal best sector　 ·　 * Gaps　 ·　 ≈ Estimated"),
+      add("Personal best sector　 ·　 * Gaps　 ·　 ≈ Estimated") +
+      (comparable() < allLaps().length
+        ? add("Laps with — have no distance data and cannot be compared.")
+        : ""),
   );
   const rankings = block(
     head("Classification", "Ranked by best lap") + add(standings(), "block"),
@@ -282,6 +303,7 @@ function laplist() {
           return (
             '<div class="rowpick ' +
             (slot === 0 ? "sel" : "") +
+            (l.traced ? "" : 'off" title="No distance data') +
             '" style="--c:' +
             (slot < 0 ? cols[i] : co(slot)) +
             '">' +
@@ -296,7 +318,7 @@ function laplist() {
                 "</span><strong>" +
                 num(l.total) +
                 "</strong>",
-              "focusLap(" + i + "," + j + ")",
+              (l.traced ? "focusLap(" : "showLap(") + i + "," + j + ")",
               "pick",
             ) +
             "</div>"
@@ -368,7 +390,7 @@ function compare() {
     .join("");
   const left = add(
     block(
-      head("Select lap", selection.length + " / " + allLaps().length) +
+      head("Select lap", selection.length + " / " + comparable()) +
         add(laplist(), "block"),
     ) +
       (turns ? block(head("Jump to corner") + add(turns, "turns")) : "") +
@@ -438,19 +460,26 @@ function compare() {
   });
 }
 function breakdown() {
-  const pb = raceBest(a),
+  const lap = fstTraced(a);
+  const title = label(a) + "　<span>Sector potential</span>";
+  if (lap < 0)
+    return (
+      head(title) +
+      add(laps(a).length ? "No distance data" : "No complete laps", "detail")
+    );
+  const pb = laps(a)[lap],
     fast = sectorBests(a),
     spread = Math.max(...laps(a).map((l) => l.total)) - pb.total;
   return (
     head(
-      label(a) + "　<span>Sector potential</span>",
+      title,
       "Compared with best lap " + pb.n,
     ) +
     '<div class="sectors">' +
     tab(
       ["Sector", "Best lap", "Fastest split", "From", "Potential"],
       fast.map((t, j) => {
-        let k = laps(a).findIndex((l) => l.sec[j] === t),
+        let k = laps(a).findIndex((l) => l.sec?.[j] === t),
           z = pb.sec[j] - t;
         return row(
           [
@@ -484,7 +513,7 @@ function breakdown() {
 }
 function inspect(j, k) {
   selection = [
-    { car: a, lap: fst(a) },
+    { car: a, lap: fstTraced(a) },
     { car: a, lap: k },
   ];
   go(3);

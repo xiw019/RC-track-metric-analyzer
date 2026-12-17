@@ -99,6 +99,10 @@ export const zh: Readonly<Record<string, string>> = {
   "Calibrate the track for speed and distance.": "校准赛道后即可查看速度和距离。",
   "Set a finish line to time laps.": "设置终点线后即可计算圈速。",
   "Two complete laps are needed for comparison.": "至少需要两个完整圈才能对比。",
+  "Laps with — have no distance data and cannot be compared.":
+    "显示“—”的圈没有距离数据，无法对比。",
+  "No distance data": "没有距离数据",
+  "Requires distance data": "需要距离数据",
   "Some laps have incomplete distance data. All recorded times are shown.": "部分圈的距离数据不完整，已显示所有计时。",
   "Review tracking": "查看追踪",
   "Requires two laps with distance data": "需要两圈完整的距离数据",
