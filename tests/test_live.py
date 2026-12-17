@@ -15,7 +15,7 @@ import numpy as np
 
 from src.core.lap_detector import LapDetector
 from src.live.receiver import finish_recording, frame_rate
-from src.live.timing import LapClock
+from src.live.timing import LapClock, LiveTracker
 from src.web.api import create_api
 from src.web.preview import encoder
 from src.web.services import media
@@ -180,6 +180,67 @@ class LapClockTests(unittest.TestCase):
             live += clock.laps(rows[:end], times, FPS)
         self.assertGreater(len(full), 20)
         self.assertEqual([round(lap['time'], 6) for lap in live], [round(lap.lap_time, 6) for lap in full])
+
+    def test_a_long_gap_gives_no_time_but_restarts_the_running_lap(self):
+        line = [(640, 60), (640, 260)]
+        rows = []
+        for k in range(round(6.5 * LAP * FPS)):
+            x, y = position(k / FPS)
+            # Out of sight for 1.5 s. The car passes the line unseen.
+            seen = not 2.3 * LAP * FPS < k < 2.3 * LAP * FPS + 1.5 * FPS
+            rows.append(dict(frame=k, x=x, y=y, observed=seen, state='tracked' if seen else 'lost'))
+        clock, laps = LapClock(line), []
+        times = [k / FPS for k in range(len(rows))]
+        for end in range(6, len(rows) + 1, 6):
+            laps += clock.laps(rows[:end], times, FPS)
+        self.assertGreaterEqual(len(laps), 3)
+        for lap in laps:
+            self.assertAlmostEqual(lap['time'], LAP, delta=.02)
+        self.assertEqual(clock.start, laps[-1]['end'])
+
+
+class RejoinTests(unittest.TestCase):
+    def follow(self, rejoin):
+        """Two equal white cars pass behind a screen, one after the other."""
+        fps, lap = 60, 4.
+        floor = np.full((720, 1280, 3), 45, np.uint8)
+        floor[::40] = 60
+
+        def place(car, k):
+            angle = 2 * math.pi * (k / fps / lap + car / 2) - 1
+            return 640 + 400 * math.cos(angle), 360 + 220 * math.sin(angle)
+
+        def frame(k):
+            image = floor.copy()
+            for car in (0, 1):
+                x, y = place(car, k)
+                cv2.ellipse(image, (round(x), round(y)), (17, 11), 0, 0, 360, (235, 235, 235), -1)
+            image[480:720, 560:800] = floor[480:720, 560:800]
+            return image
+
+        boxes = [[x - 19, y - 13, 38, 26] for x, y in (place(0, 0), place(1, 0))]
+        tracker = LiveTracker(0, frame(0), [frame(k) for k in range(0, 240, 17)],
+                              [dict(id=i, name=str(i), bbox=box) for i, box in enumerate(boxes)], fps,
+                              [(640, 60), (640, 260)])
+        if not rejoin:
+            tracker.rejoin = None
+        times, laps = [k / fps for k in range(1000)], [[], []]
+        for k in range(1, 1000):
+            tracker.update(k, frame(k))
+            if k % 6 == 0:
+                for i, found in enumerate(tracker.new_laps(times[:k + 1])):
+                    laps[i] += [lap['time'] for lap in found]
+        rows = [car['samples'][-1] for car in tracker.result['cars']]
+        errors = [math.dist((row['x'], row['y']), place(i, 999)) for i, row in enumerate(rows)]
+        return laps, errors
+
+    def test_equal_cars_return_to_their_own_track_after_a_screen(self):
+        laps, errors = self.follow(True)
+        for times, error in zip(laps, errors):
+            self.assertGreaterEqual(len(times), 3)
+            for value in times:
+                self.assertAlmostEqual(value, 4., delta=.05)
+            self.assertLess(error, 12)
 
 
 if __name__ == '__main__':
