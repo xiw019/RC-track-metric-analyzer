@@ -1,0 +1,170 @@
+"""Receive one RTMP stream from a phone with the bundled FFmpeg.
+
+FFmpeg stores the untouched stream and also hands over small decoded frames.
+Each frame keeps the capture time written by the phone, so network delays and
+dropped frames do not change a lap time.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import socket
+import subprocess
+import threading
+import time
+
+import numpy as np
+
+from ..web.preview import encoder
+
+WIDTH, HEIGHT = 1280, 720
+PORTS = range(1935, 1945)
+APP = 'live'
+STALL_SECONDS = 8
+_FRAME = re.compile(r'\] n: *(\d+) pts: *(-?\d+) ')
+_BASE = re.compile(r'config in time_base: (\d+)/(\d+)')
+
+
+def free_port() -> int:
+    for port in PORTS:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(('0.0.0.0', port))
+            except OSError:
+                continue
+            return port
+    raise OSError('No free port for the phone camera.')
+
+
+def lan_addresses() -> list[str]:
+    """This computer's addresses on each local network. Sends no packets."""
+    found = []
+    for target in ('192.168.0.1', '10.0.0.1', '172.16.0.1', '172.20.10.1', '8.8.8.8'):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.connect((target, 9))
+                address = probe.getsockname()[0]
+            except OSError:
+                continue
+        if address not in found and not address.startswith(('127.', '0.', '169.254.')):
+            found.append(address)
+    return found
+
+
+class Receiver:
+    """One connection. `on_frame(index, seconds, image)` runs on the reader thread."""
+
+    def __init__(self, port: int, key: str, target: Path, on_frame, *, host: str = '0.0.0.0'):
+        self.target = target
+        self.times: list[float] = []
+        self.rejected = False
+        self.connected = False
+        self._on_frame = on_frame
+        self._ready = threading.Condition()
+        self._base = 0.001
+        self._finished = False
+        self._last = time.monotonic()
+        address = f'rtmp://{host}:{port}/{APP}/{key}'
+        size = f'{WIDTH}:{HEIGHT}'
+        self.process = subprocess.Popen(
+            [encoder(), '-y', '-hide_banner', '-nostats', '-nostdin', '-loglevel', 'info',
+             '-analyzeduration', '1000000', '-probesize', '1000000',
+             '-listen', '1', '-i', address,
+             '-map', '0:v:0', '-c', 'copy', '-f', 'mp4',
+             '-movflags', '+frag_keyframe+empty_moov+default_base_moof', str(target),
+             '-map', '0:v:0', '-vf',
+             f'showinfo=checksum=0,scale={size}:force_original_aspect_ratio=decrease,'
+             f'pad={size}:(ow-iw)/2:(oh-ih)/2',
+             '-fps_mode', 'passthrough', '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        self._log = threading.Thread(target=self._read_log, daemon=True)
+        self._log.start()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def _read_log(self):
+        for raw in self.process.stderr:
+            line = raw.decode('utf-8', 'replace')
+            # FFmpeg warns about a wrong key and then accepts the stream anyway.
+            if 'Unexpected stream' in line or "App field don't match" in line:
+                self.rejected = True
+                self.process.kill()
+            elif match := _FRAME.search(line):
+                with self._ready:
+                    self.times.append(int(match[2]) * self._base)
+                    self._ready.notify_all()
+            elif match := _BASE.search(line):
+                self._base = int(match[1]) / int(match[2])
+        self.process.stderr.close()
+        with self._ready:
+            self._finished = True
+            self._ready.notify_all()
+
+    def _watch(self):
+        """A phone that walks out of range never closes its connection."""
+        while self.process.poll() is None:
+            time.sleep(.5)
+            if self.connected and time.monotonic() - self._last > STALL_SECONDS:
+                self.process.terminate()
+                return
+
+    def _time(self, index: int) -> float | None:
+        with self._ready:
+            self._ready.wait_for(lambda: len(self.times) > index or self._finished, 2)
+            return self.times[index] if len(self.times) > index else None
+
+    def run(self):
+        """Block until the phone disconnects or `stop` is called."""
+        size = WIDTH * HEIGHT * 3
+        index = 0
+        try:
+            while len(data := self.process.stdout.read(size)) == size:
+                seconds = self._time(index)
+                if self.rejected or seconds is None:
+                    break
+                self.connected = True
+                self._last = time.monotonic()
+                self._on_frame(index, seconds, np.frombuffer(data, np.uint8).reshape(HEIGHT, WIDTH, 3))
+                index += 1
+        finally:
+            self.stop()
+            self.process.stdout.close()
+            self._log.join(3)
+
+    def stop(self):
+        """Let FFmpeg close the recording, then make sure it is gone."""
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+
+
+def frame_rate(times: list[float]) -> float:
+    """The camera rate. The median ignores gaps left by dropped frames."""
+    recent = np.diff(times[-600:])
+    recent = recent[recent > 0]
+    if not len(recent):
+        return 30.
+    # Millisecond stamps alternate 16 and 17 ms at 60 fps. Average the regular ones.
+    step = np.median(recent)
+    return float(1 / recent[np.abs(recent - step) <= max(.0015, .1 * step)].mean())
+
+
+def finish_recording(part: Path, target: Path, times: list[float]):
+    """Store the stream as an ordinary recording with a constant frame rate."""
+    rate = frame_rate(times)
+    steady = len(times) > 1 and float(np.diff(times).max()) < 1.6 / rate
+    args = [encoder(), '-y', '-loglevel', 'error', '-nostdin', '-i', str(part), '-map', '0:v:0', '-an']
+    # The analysis counts frames. Fill network gaps with repeated pictures so
+    # the recording still runs in real time.
+    args += ['-c', 'copy'] if steady else [
+        '-fps_mode', 'cfr', '-r', f'{rate:.3f}', '-c:v', 'libx264', '-crf', '17',
+        '-preset', 'veryfast', '-pix_fmt', 'yuv420p']
+    run = subprocess.run([*args, '-movflags', '+faststart', str(target)], stdin=subprocess.DEVNULL,
+                         capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    if run.returncode or not target.is_file():
+        target.unlink(missing_ok=True)
+        raise ValueError('Could not store the live recording.')

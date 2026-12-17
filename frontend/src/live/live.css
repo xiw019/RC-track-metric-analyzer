@@ -1,0 +1,192 @@
+.liveCamera {
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--panel);
+  padding: 14px;
+  margin-bottom: 24px;
+}
+.liveCamera button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.liveBar,
+.liveTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.liveBar {
+  margin-bottom: 12px;
+}
+.liveBar small,
+.liveTools small {
+  color: var(--muted);
+}
+.liveState {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--amber);
+}
+.liveState.live {
+  color: var(--negative);
+}
+.liveCamera .liveWarn {
+  color: var(--amber);
+}
+.liveGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 300px);
+  gap: 14px;
+}
+.livePicture {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-height: calc(100vh - 260px);
+  margin: 0 auto;
+  background: var(--surface-deep);
+}
+.livePicture > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.livePicture svg.marking {
+  cursor: crosshair;
+  touch-action: none;
+}
+.livePicture :is(polygon, polyline, rect) {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.liveArea {
+  stroke: #ffffff8c;
+  stroke-dasharray: 5 5;
+}
+.liveFinish {
+  stroke: var(--grid-mark);
+  stroke-width: 3;
+}
+.livePoint {
+  fill: var(--grid-mark);
+}
+.liveFound {
+  stroke: #fff;
+  stroke-dasharray: 3 3;
+}
+.liveCar {
+  stroke-width: 2;
+}
+.liveCar.guessed {
+  stroke-dasharray: 4 4;
+  opacity: 0.6;
+}
+.livePicture text {
+  font-size: 18px;
+  font-weight: 600;
+}
+.liveTools {
+  margin-top: 10px;
+}
+.liveTools button[aria-pressed="true"] {
+  border-color: var(--grid-mark);
+}
+.liveConnect {
+  padding: clamp(16px, 4vw, 48px);
+}
+.liveConnect li {
+  margin: 8px 0;
+}
+.liveConnect dt {
+  margin-top: 18px;
+  color: var(--muted);
+}
+.liveConnect dd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0;
+}
+.liveConnect code {
+  font: 600 clamp(16px, 1.7vw, 22px) var(--mono);
+  user-select: all;
+}
+.liveBoard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.liveBoard article {
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  padding: 12px;
+}
+.liveBoard h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.liveBoard h3 small {
+  margin-left: auto;
+}
+.liveBoard label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.liveBoard label input {
+  min-width: 0;
+  flex: 1;
+}
+.liveBoard i {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+}
+.liveLast {
+  display: block;
+  margin: 8px 0;
+  font: 600 clamp(38px, 4vw, 60px) / 1 var(--numbers);
+  font-variant-numeric: tabular-nums;
+}
+.liveBoard dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0 0 8px;
+}
+.liveBoard :is(dt, small, p, li span) {
+  color: var(--muted);
+}
+.liveBoard dt {
+  font-size: 12px;
+}
+.liveBoard dd {
+  margin: 2px 0;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.liveBoard .liveBest {
+  color: var(--best);
+}
+.liveBoard ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.liveBoard li {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 900px) {
+  .liveGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

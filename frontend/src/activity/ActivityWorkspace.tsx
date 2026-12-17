@@ -1,9 +1,10 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, lazy, Suspense } from "react";
 import {
   CalendarDays,
   Flag,
   Map as MapIcon,
   Plus,
+  Radio,
   Upload,
   MapPin,
   Trophy,
@@ -37,6 +38,8 @@ import ActivityTrash, {
   type TrashEntry,
 } from "./ActivityTrash";
 import "./activities.css";
+
+const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
 type Panel =
   | { kind: "new" | "edit" }
@@ -72,6 +75,8 @@ export default function ActivityWorkspace({
   const [query, search] = useState("");
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
+  const [live, setLive] = useState(false);
+  const [liveReady, setLiveReady] = useState(false);
   const [undo, setUndo] = useState<{ id: string; name: string }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -105,6 +110,25 @@ export default function ActivityWorkspace({
       });
     return () => controller.abort();
   }, [attempt]);
+
+  // Only the desktop app has a live camera. Return to one that is still on,
+  // for example after a reload, so that it never runs out of sight.
+  useEffect(() => {
+    let stopped = false;
+    api<{ state: string; activity_id?: string }>("/live")
+      .then((camera) => {
+        if (stopped) return;
+        setLiveReady(true);
+        if (camera.activity_id) {
+          select(camera.activity_id);
+          setLive(true);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      stopped = true;
+    };
+  }, []);
 
   function edit(next?: Panel) {
     setPanel(next);
@@ -199,7 +223,7 @@ export default function ActivityWorkspace({
         ].some((value) => value?.toLowerCase().includes(needle)),
       );
   const welcome = !items.length && !panel;
-  const blocked = disabled || busy || !ready || !!panel || !!trash;
+  const blocked = disabled || busy || !ready || !!panel || !!trash || live;
   const file = useRef<HTMLInputElement>(null);
   const runFile = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState<"run" | "session">();
@@ -391,7 +415,21 @@ export default function ActivityWorkspace({
           Working…
         </p>
       )}
-      {ready && (
+      {ready && live && session && (
+        <Suspense fallback={<p role="status">Working…</p>}>
+          <LiveCamera
+            session={session}
+            done={(next) => {
+              setLive(false);
+              if (next) {
+                setItems((prev) => updated(prev, next));
+                select(next.id);
+              }
+            }}
+          />
+        </Suspense>
+      )}
+      {ready && !live && (
         <fieldset className="actBody" disabled={busy || disabled}>
           {tab === "tracks" ? (
             <TrackLibrary
@@ -686,6 +724,15 @@ export default function ActivityWorkspace({
                               e.target.value = "";
                             }}
                           />
+                          {liveReady && (
+                            <button
+                              onClick={() => setLive(true)}
+                              title="Use a phone as a live camera for this session."
+                            >
+                              <Radio size={16} />
+                              Live camera
+                            </button>
+                          )}
                           <button
                             onClick={() => runFile.current?.click()}
                             title="Drop a video on this session to add a new run."
