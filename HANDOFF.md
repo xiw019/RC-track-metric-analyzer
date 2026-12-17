@@ -2,7 +2,7 @@
 
 **Source 0.4.12** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
 
-**Platform builds** · [Windows 0.4.11](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.11) and [macOS 0.4.9 build 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.9-macos.1). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+**Platform builds** · [Windows 0.4.11](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.11) and [macOS 0.4.12](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.12-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
 
 **Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
