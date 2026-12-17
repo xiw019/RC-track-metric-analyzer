@@ -55,6 +55,10 @@ The Windows release stays marked Latest, because the README links to its install
 
 A packaging-only fix, such as an installer or signing problem, gets a platform suffix and leaves the product version unchanged: `vX.Y.Z-windows.1` or `vX.Y.Z-macos.1`. Any change to `src/` or `frontend/` needs a new product version.
 
+### Test versions
+
+A test version lets people try a feature branch before it merges. Build it from that branch with `python3 apps/macos/build_studio.py --beta 1`. It has an amber icon, a BETA badge in the header and `-beta.1` in the file name. Tag it `vX.Y.Z-beta.1-macos` and publish it with `--prerelease --latest=false`. Do not link to it from the README.
+
 Before publishing:
 
 1. Tag the commit you built. The tag and the build must match.

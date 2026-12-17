@@ -121,10 +121,10 @@ def studio():
             print("WARNING: no Apache-2.0 text found for the RF-DETR model. Add it before sharing this build.")
 
 
-def icon():
+def icon(beta: bool):
     iconset = BUILD / "Studio.iconset"
     shutil.rmtree(iconset, ignore_errors=True)
-    run("swift", HERE / "make_icon.swift", iconset)
+    run("swift", HERE / "make_icon.swift", iconset, *(["beta"] if beta else []))
     run("iconutil", "-c", "icns", iconset, "-o", RESOURCES / "Studio.icns")
 
 
@@ -193,14 +193,14 @@ def verify():
             cwd=home, env=env, timeout=120)
 
 
-def disk_image():
+def disk_image(image: Path):
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         run("ditto", APP, Path(temp) / APP.name)
         os.symlink("/Applications", Path(temp) / "Applications")
         shutil.copyfile(RESOURCES / "Getting started.txt", Path(temp) / "Getting started.txt")
-        IMAGE.unlink(missing_ok=True)
+        image.unlink(missing_ok=True)
         run("hdiutil", "create", "-quiet", "-volname", "RC Track Studio", "-srcfolder", temp,
-            "-format", "UDZO", IMAGE)
+            "-format", "UDZO", image)
 
 
 def find_gpl() -> Path | None:
@@ -217,7 +217,10 @@ def main():
     parser.add_argument("--app-only", action="store_true", help="Do not create the disk image")
     parser.add_argument("--gpl", type=Path, default=find_gpl(), help="GPLv3 text shipped with FFmpeg")
     parser.add_argument("--identity", default="-", help="Developer ID signing identity. The default signs ad hoc.")
+    parser.add_argument("--beta", type=int, metavar="N",
+                        help="Build test version N, with its own icon, header and file name")
     opts = parser.parse_args()
+    image = IMAGE.with_name(IMAGE.name.replace(VERSION, f"{VERSION}-beta.{opts.beta}")) if opts.beta else IMAGE
     common.check_versions()
     if sys.platform != "darwin":
         parser.error("Run this script on macOS.")
@@ -228,14 +231,14 @@ def main():
     if not opts.skip_web:
         if not (ROOT / "frontend/node_modules").is_dir():
             run("npm", "ci", cwd=ROOT / "frontend")
-        run("npm", "run", "build", cwd=ROOT / "frontend")
+        run("npm", "run", "build", *(["--", "--mode", "beta"] if opts.beta else []), cwd=ROOT / "frontend")
     shutil.rmtree(APP, ignore_errors=True)
     RESOURCES.mkdir(parents=True)
     python_runtime()
     packages()
     ffmpeg(opts.gpl)
     studio()
-    icon()
+    icon(bool(opts.beta))
     minimum = minimum_macos()
     shell(minimum)
     sign(opts.identity)
@@ -245,8 +248,8 @@ def main():
     size = sum(p.lstat().st_size for p in APP.rglob("*")) / 2**20
     print(f"App ready for macOS {minimum} or later ({size:.0f} MiB): {APP}")
     if not opts.app_only:
-        disk_image()
-        print(f"Disk image: {IMAGE} ({IMAGE.stat().st_size / 2**20:.0f} MiB)")
+        disk_image(image)
+        print(f"Disk image: {image} ({image.stat().st_size / 2**20:.0f} MiB)")
 
 
 if __name__ == "__main__":
