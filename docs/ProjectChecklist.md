@@ -21,6 +21,8 @@
 
 ## Workspace refinements
 
+* [x] **Coordinator** Add Windows capture in `69e53d4` and `e148169` from stable `110fe13` and phone receiver `9d78a50`. [Camera tests](../tests/test_windows_camera.py) exercise FFmpeg, disconnection, discarded clips and Run import. [Chrome](../frontend/tests/runActivities.mjs) covers selection and saving after reload. Physical capture depends on the camera driver and desktop privacy settings. To roll back, save the Run, back up the Library and install Windows 0.4.12.
+
 * [x] **Coordinator** Publish [Windows 0.4.12](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.12) from `ef5e6e5`. The previous Windows build was `09cef37`. See [verification](#evidence).
 
 * [x] **Coordinator** Prepare Windows 0.4.11 from `01a2017`. Verify the installer, replay and upgrade against the [release checklist](../RELEASING.md#release-verification).
