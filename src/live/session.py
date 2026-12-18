@@ -10,7 +10,8 @@ import threading
 import cv2
 import numpy as np
 
-from .receiver import HEIGHT, WIDTH, Receiver, frame_rate, free_port, lan_addresses
+from .devices import CameraDevice
+from .receiver import HEIGHT, WIDTH, Receiver, WindowsReceiver, frame_rate, free_port, lan_addresses
 from .timing import LiveTracker, moving_boxes
 
 BUFFER_SECONDS = 30
@@ -23,14 +24,20 @@ def _decode(data: bytes):
 
 
 class LiveSession:
-    def __init__(self, folder: Path, activity_id: str, setup: dict, *, host: str = '0.0.0.0'):
+    @staticmethod
+    def marks_name(device: CameraDevice | None) -> str:
+        return f'live-{device.id}.json' if device else 'live.json'
+
+    def __init__(self, folder: Path, activity_id: str, setup: dict, *, host: str = '0.0.0.0',
+                 device: CameraDevice | None = None):
         folder.mkdir(parents=True, exist_ok=True)
         self.folder = folder
         self.activity_id = activity_id
         self.host = host
-        self.port = free_port()
+        self.device = device
+        self.port = 0 if device else free_port()
         # Short enough to type on a phone. The port is open only during a live session.
-        self.key = ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(10))
+        self.key = '' if device else ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(10))
         self.area = setup.get('area') or []
         self.finish = setup.get('finish') or []
         self.parts: list[tuple[Path, list[float]]] = []
@@ -52,10 +59,14 @@ class LiveSession:
     # Connection -----------------------------------------------------------
 
     def _receive(self):
+        preferred = True
         while not self._stopping:
             part = self.folder / f'part-{secrets.token_hex(6)}.mp4'
             try:
-                receiver = Receiver(self.port, self.key, part, self._arrived, host=self.host)
+                if self.device:
+                    receiver = WindowsReceiver(self.device, part, self._arrived, preferred=preferred)
+                else:
+                    receiver = Receiver(self.port, self.key, part, self._arrived, host=self.host)
             except OSError:
                 self.error = 'The video receiver could not start.'
                 return
@@ -64,9 +75,18 @@ class LiveSession:
                 stopping = self._stopping
             if stopping:
                 receiver.stop()
-            receiver.run()
+            try:
+                receiver.run()
+            except Exception:
+                log.exception('Live video capture stopped')
+                self.error = 'Video capture stopped unexpectedly.'
             with self._change:
+                self._receiver = None
                 times, self._times = self._times, []
+                if len(times) > 1 and times[-1] - times[0] >= MINIMUM_SECONDS:
+                    self.parts.append((part, times))
+                else:
+                    part.unlink(missing_ok=True)
                 self._frames.clear()
                 # A new connection starts a new clock, so cars are selected again.
                 self._tracker = None
@@ -74,10 +94,16 @@ class LiveSession:
                     car['position'] = None
                     car['lap_start'] = None
                 self._change.notify_all()
-            if len(times) > 1 and times[-1] - times[0] >= MINIMUM_SECONDS:
-                self.parts.append((part, times))
-            else:
-                part.unlink(missing_ok=True)
+            if self.device:
+                if self._stopping:
+                    return
+                if preferred and not times:
+                    # Older cameras may only support their default mode.
+                    preferred = False
+                    continue
+                self.error = ('Camera disconnected. Save the recording or close the camera.' if times else
+                              'Cannot open this camera. Close other camera apps and check Windows privacy settings.')
+                return
             if receiver.rejected:
                 self.refused += 1
             elif not receiver.connected and not self._stopping:
@@ -171,7 +197,7 @@ class LiveSession:
         tracker = LiveTracker(index, *self._still(serial, index), cars, fps, finish, area)
         with self._change:
             if serial != self._serial or not self._frames:
-                raise ValueError('The phone disconnected. Select the cars again.')
+                raise ValueError('The camera disconnected. Select the cars again.')
             previous = {car['name']: car['laps'] for car in self._cars}
             self._tracker, self._next, self.error = tracker, index + 1, ''
             # Keep earlier laps when a car is selected again after a lost connection.
@@ -204,7 +230,9 @@ class LiveSession:
             rate = frame_rate(self._times) if live else None
             return dict(
                 state='live' if live else 'waiting', activity_id=self.activity_id,
-                addresses=lan_addresses(), port=self.port, key=self.key, refused=self.refused,
+                device=self.device.name if self.device else None,
+                addresses=[] if self.device else lan_addresses(), port=self.port, key=self.key, refused=self.refused,
+                can_save=bool(self.parts) or (live and now - self._times[0] >= MINIMUM_SECONDS),
                 width=WIDTH, height=HEIGHT, fps=rate, seconds=now - self._times[0] if live else 0,
                 area=self.area, finish=self.finish, cars=cars, tracking=self._tracker is not None,
                 engine=self._tracker.engine if self._tracker else None,

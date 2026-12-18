@@ -16,6 +16,7 @@ import time
 import numpy as np
 
 from ..web.preview import encoder
+from .devices import CameraDevice
 
 WIDTH, HEIGHT = 1280, 720
 PORTS = range(1935, 1945)
@@ -55,6 +56,15 @@ class Receiver:
     """One connection. `on_frame(index, seconds, image)` runs on the reader thread."""
 
     def __init__(self, port: int, key: str, target: Path, on_frame, *, host: str = '0.0.0.0'):
+        address = f'rtmp://{host}:{port}/{APP}/{key}'
+        self._start(target, on_frame, [
+            '-nostdin', '-analyzeduration', '1000000', '-probesize', '1000000',
+            '-listen', '1', '-i', address], ['-c', 'copy'], local=False)
+
+    def _start(self, target, on_frame, source, recording, *, local: bool):
+        self.local = local
+        self._closed = threading.Event()
+        self._stop_lock = threading.Lock()
         self.target = target
         self.times: list[float] = []
         self.rejected = False
@@ -64,19 +74,16 @@ class Receiver:
         self._base = 0.001
         self._finished = False
         self._last = time.monotonic()
-        address = f'rtmp://{host}:{port}/{APP}/{key}'
         size = f'{WIDTH}:{HEIGHT}'
         self.process = subprocess.Popen(
-            [encoder(), '-y', '-hide_banner', '-nostats', '-nostdin', '-loglevel', 'info',
-             '-analyzeduration', '1000000', '-probesize', '1000000',
-             '-listen', '1', '-i', address,
-             '-map', '0:v:0', '-c', 'copy', '-f', 'mp4',
+            [encoder(), '-y', '-hide_banner', '-nostats', '-loglevel', 'info', *source,
+             '-map', '0:v:0', *recording, '-f', 'mp4',
              '-movflags', '+frag_keyframe+empty_moov+default_base_moof', str(target),
              '-map', '0:v:0', '-vf',
              f'showinfo=checksum=0,scale={size}:force_original_aspect_ratio=decrease,'
              f'pad={size}:(ow-iw)/2:(oh-ih)/2',
              '-fps_mode', 'passthrough', '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1'],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=subprocess.PIPE if local else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         self._log = threading.Thread(target=self._read_log, daemon=True)
         self._log.start()
@@ -102,10 +109,9 @@ class Receiver:
 
     def _watch(self):
         """A phone that walks out of range never closes its connection."""
-        while self.process.poll() is None:
-            time.sleep(.5)
-            if self.connected and time.monotonic() - self._last > STALL_SECONDS:
-                self.process.terminate()
+        while not self._closed.wait(.5) and self.process.poll() is None:
+            if (self.connected or self.local) and time.monotonic() - self._last > STALL_SECONDS:
+                self.stop()
                 return
 
     def _time(self, index: int) -> float | None:
@@ -133,13 +139,39 @@ class Receiver:
 
     def stop(self):
         """Let FFmpeg close the recording, then make sure it is gone."""
-        if self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(5)
-            except subprocess.TimeoutExpired:
+        self._closed.set()
+        with self._stop_lock:
+            if self.process.stdin and not self.process.stdin.closed:
+                try:
+                    if self.process.poll() is None:
+                        self.process.stdin.write(b'q\n')
+                        self.process.stdin.flush()
+                        self.process.wait(2)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+                finally:
+                    try:
+                        self.process.stdin.close()
+                    except OSError:
+                        pass
+            if self.process.poll() is None:
                 self.process.kill()
                 self.process.wait()
+
+
+class WindowsReceiver(Receiver):
+    """Record a silent H.264 stream and timestamp the preview from the same input."""
+
+    @staticmethod
+    def source(device: CameraDevice, preferred: bool) -> list[str]:
+        mode = ['-video_size', f'{WIDTH}x{HEIGHT}', '-framerate', '30'] if preferred else []
+        return ['-f', 'dshow', '-rtbufsize', '64M', *mode, '-i', 'video=' + device.address]
+
+    def __init__(self, device: CameraDevice, target: Path, on_frame, *, preferred: bool):
+        source = self.source(device, preferred)
+        recording = ['-an', '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency',
+                     '-crf', '17', '-pix_fmt', 'yuv420p', '-g', '15', '-fps_mode', 'passthrough']
+        self._start(target, on_frame, source, recording, local=True)
 
 
 def frame_rate(times: list[float]) -> float:

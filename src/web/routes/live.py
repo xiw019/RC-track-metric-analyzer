@@ -1,4 +1,4 @@
-"""Control a live phone camera. The phone itself never reaches this API."""
+"""Control a local camera or a live phone stream through the desktop API."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -6,6 +6,7 @@ import hashlib
 import logging
 import math
 import secrets
+import sys
 import threading
 
 import cv2
@@ -13,6 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...core.bird import read_optional
+from ...live.devices import cameras
 from ...live.receiver import HEIGHT, WIDTH, finish_recording
 from ...live.session import LiveSession
 from ..schemas import Car
@@ -27,6 +29,7 @@ Point = tuple[float, float]
 class LiveStart(BaseModel):
     model_config = ConfigDict(extra='forbid')
     activity_id: str = Field(pattern='^[a-f0-9]{24}$')
+    device_id: str | None = Field(default=None, pattern='^[a-f0-9]{64}$')
 
 
 class LiveMarks(BaseModel):
@@ -73,6 +76,18 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     def home(username):
         return store.data_root / 'users' / username
 
+    def devices():
+        try:
+            return cameras()
+        except OSError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.get('/api/live/devices')
+    def available_devices(username=current_user):
+        inputs = devices()
+        return dict(windows=bool(inputs) or sys.platform == 'win32',
+                    devices=[dict(id=item.id, name=item.name) for item in inputs])
+
     @app.get('/api/live')
     def status(username=current_user):
         session = camera.session
@@ -83,13 +98,19 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         ActivityWorkspace(store, username).catalogue.get(body.activity_id)
         if queue.active(username):
             raise HTTPException(409, 'Finish the current tracking run first.')
+        device = None
+        if body.device_id is not None:
+            device = next((item for item in devices() if item.id == body.device_id), None)
+            if device is None:
+                raise HTTPException(404, 'Camera unavailable. Refresh the camera list.')
         with camera.lock:
             if camera.session:
                 raise HTTPException(409, 'The live camera is already on.')
             # A tripod often stays in place between outings, so keep its marks.
-            marks = read_optional(home(username) / 'live.json') or {}
+            marks = read_optional(home(username) / LiveSession.marks_name(device)) or {}
             try:
-                camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host)
+                camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host,
+                                             device=device)
             except OSError as exc:
                 raise HTTPException(503, str(exc)) from exc
             return camera.session.status()
@@ -113,7 +134,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         if len(body.finish) == 1 or (body.finish and math.dist(*body.finish) < 2):
             raise HTTPException(422, 'A finish line needs two endpoints.')
         session.set_marks(body.area, body.finish)
-        store.atomic_json(home(username) / 'live.json', body.model_dump())
+        store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
         return session.status()
 
     @app.get('/api/live/find')
@@ -143,12 +164,16 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     def stop(body: LiveStop, username=current_user):
         with camera.lock:
             session = camera.current()
-            parts = session.stop()
-            camera.session = None
+            try:
+                return finish(session, session.stop(), body.save, username)
+            finally:
+                camera.session = None
+
+    def finish(session, parts, save, username):
         workspace = ActivityWorkspace(store, username)
         saved, failed = [], 0
         for part, times in parts:
-            if body.save:
+            if save:
                 name = f'{secrets.token_hex(4)}_Live {datetime.now():%Y-%m-%d %H%M%S}.mp4'
                 target = store.videos_dir(username) / name
                 try:
