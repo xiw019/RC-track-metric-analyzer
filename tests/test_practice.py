@@ -10,7 +10,8 @@ import cv2
 import numpy as np
 
 from src.domain.activity import ActivitySession
-from src.domain.practice import Attendance, Observation
+from src.domain.practice import Attendance, Observation, Gate
+from src.live.practice import Practice
 from src.live.discovery import Discovery
 from src.live.clips import Clips
 from src.web.services.activity_workspace import ActivityWorkspace
@@ -105,3 +106,38 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(len(cars), 2)
         self.assertFalse(detector.seed)
         self.assertEqual(len(scene.tracks), 2)
+
+    def test_independent_stints_one_run_and_idle(self):
+        import math
+        engine = Practice(self.store, [], [(640, 0), (640, 300)])
+        for i in range(900):
+            t = i / 30
+            angle = math.pi * t
+            obs = [Observation((630 + r * math.sin(angle), 350 - r * math.cos(angle), 20, 20))
+                   for r in (120, 210) if r == 120 or t < 8]
+            board = engine.step(t, obs)
+        self.assertEqual(len(board), 1)
+        self.assertEqual(len(board[0]['laps']), 8)
+        self.assertGreater(board[0]['count'], 8)
+        self.assertAlmostEqual(board[0]['best'], 2)
+        rows = self.store.history()
+        self.assertEqual([row['reason'] for row in rows], [None, 'absent'])
+        self.assertEqual(rows[0]['run'], rows[1]['run'])
+        self.assertNotEqual(rows[0]['vehicle'], rows[1]['vehicle'])
+        self.assertEqual(len(rows[0]['laps']), board[0]['count'])
+        self.assertEqual(engine.step(51, []), [])
+        self.assertIsNone(engine.run)
+        engine.close('stopped')
+        self.assertTrue(all(row['reason'] == 'absent' for row in self.store.history()))
+
+    def test_gate_uses_elapsed_time_and_never_bridges_loss(self):
+        gate = Gate([(0, 0), (0, 100)])
+        for at, x, y in [(0, -5, 50), (.1, 5, 50), (.2, 50, 50), (.3, 50, 150), (.5, -50, 150),
+                         (.8, -50, 50), (1, -10, 50)]:
+            self.assertIsNone(gate.observe(at, (x, y)))
+        end, lap = gate.observe(1.2, (10, 50))
+        self.assertAlmostEqual(end, 1.1)
+        self.assertAlmostEqual(lap, 1.05)
+        self.assertIsNone(gate.observe(1.3, (-5, 50)))
+        self.assertIsNone(gate.observe(3, (10, 50)))
+        self.assertIsNone(gate.start)

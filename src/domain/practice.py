@@ -38,6 +38,8 @@ class Track:
     confirmed: bool = False
     uncertain: bool = False
 
+    signature: tuple[float, ...] = ()
+
     def score(self, at, candidate):
         age = at - self.seen
         old = self.observation
@@ -51,12 +53,15 @@ class Track:
         color = sum(abs(a - b) for a, b in zip(old.palette, candidate.palette)) / 2
         if color > .92 or (age > .25 and color > .55):
             return None
-        return error / limit + color * .65 + min(age, 1) * .25
+        paint = sum(abs(a - b) for a, b in zip(self.signature[:8], candidate.palette[:8]))
+        return error / limit + color * .24 + paint * .52 + min(age * 4, 1) * .75 + (.6 if not self.confirmed else 0)
 
     def update(self, at, candidate):
         dt = at - self.seen
         self.velocity = tuple(.7 * (b - a) / dt + .3 * v for a, b, v in zip(
             self.observation.center, candidate.center, self.velocity))
+        self.signature = tuple(.9 * a + .1 * b for a, b in zip(
+            self.signature or candidate.palette, candidate.palette))
         self.seen, self.observation = at, candidate
         self.hits += 1
         moved = dist(self.origin, candidate.center)
@@ -94,8 +99,10 @@ class Attendance:
             # With indistinguishable competitors prefer a fresh track to an ID swap.
             clashes = [other for cost, other, j in choices
                        if self.tracks[key].confirmed and self.tracks[other].confirmed and i == j
-                       and key != other and other not in matched and abs(cost - score) < .12]
-            if clashes:
+                       and key != other and other not in matched and abs(cost - score) < .065
+                       and at - self.tracks[other].seen < .2 and at - self.tracks[key].seen < .2]
+            if clashes and not any(j != i and j not in used and other in clashes and cost < score + .15
+                                   for cost, other, j in choices):
                 for k in [key, *clashes]:
                     self.tracks[k].uncertain = True
                     matched.add(k)
@@ -110,6 +117,56 @@ class Attendance:
         for i, candidate in enumerate(candidates):
             if i in used or len(self.tracks) >= MAX_CARS * 2:
                 continue
+            # Split bodywork often produces a second small box for a few frames.
+            if any(car.seen == at and dist(car.observation.center, candidate.center)
+                   < max(18, .7 * (car.observation.size + candidate.size)) for car in self.tracks.values()):
+                continue
             self.serial += 1
             self.tracks[self.serial] = Track(self.serial, at, at, candidate, candidate.center)
         return [car for car in self.tracks.values() if car.confirmed]
+
+
+class Gate:
+    """Accept observed passages through a finite line, once per circuit."""
+
+    def __init__(self, finish):
+        self.a, b = finish
+        self.dx, self.dy = b[0] - self.a[0], b[1] - self.a[1]
+        self.previous = None
+        self.start = None
+        self.direction = None
+        self.away = False
+
+    def observe(self, at, point):
+        x, y = point[0] - self.a[0], point[1] - self.a[1]
+        side = x * self.dy - y * self.dx
+        previous = self.previous
+        self.previous = (at, point, side)
+        if not previous:
+            return
+        t, old, before = previous
+        if at - t > .4 or dist(old, point) > min(160, 15 + 1900 * (at - t)):
+            self.start = None
+            return
+        if abs(side) > 45 * hypot(self.dx, self.dy):
+            self.away = True
+        if not (before < 0 <= side or before > 0 >= side):
+            return
+        fraction = before / (before - side)
+        px = old[0] + fraction * (point[0] - old[0]) - self.a[0]
+        py = old[1] + fraction * (point[1] - old[1]) - self.a[1]
+        if not 0 <= px * self.dx + py * self.dy <= self.dx ** 2 + self.dy ** 2:
+            return
+        direction = before < 0
+        if self.direction is not None and direction != self.direction:
+            if self.away:
+                self.start = None
+            return
+        passed = t + fraction * (at - t)
+        if self.start is not None and (not self.away or passed - self.start < 1):
+            return
+        start, self.start = self.start, passed
+        self.away = False
+        self.direction = direction
+        if start is not None:
+            return passed, passed - start
