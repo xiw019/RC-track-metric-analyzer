@@ -1,6 +1,6 @@
 # Continuous practice timing
 
-See [Vehicle identity and storage](IdentityStorage.md) for the next stages before P1. The original timing implementation and measurements below describe the P0.4 baseline.
+See [Vehicle identity and storage](IdentityStorage.md) for current return matching, Session entries, the SQLite writer and the latest verification. The original timing implementation and measurements below describe the P0.4 baseline.
 
 ## User contract
 
@@ -52,7 +52,7 @@ This is an experimental desktop feature. The published 0.4.13 build has manual t
 1. Open a Session and choose **Live camera**. Manual recording remains the default. Under **Timing mode** choose **Automatic · data only**, **Automatic · driving clips** or **Automatic · all video**. A phone uses the existing RTMP option. The local Windows path uses DirectShow without opening a listener.
 2. Open the chosen camera. Check the preview before arming. Draw **Track area** around the driving surface, excluding spectators and the pit table. Save the area and mark the two ends of **Finish line** across a single lane. Recheck saved marks whenever the view changes.
 3. Choose **Start automatic timing**. A car needs about one second of consistent movement. The initial passage can arm its clock during confirmation. The board shows up to eight recent laps and a total for each active car. A missing car drops off the board after two seconds. After twenty seconds without a sighting its Stint closes. The last departure closes the Run. Monitoring continues until stopped.
-4. Choose **End automatic timing**. Open **Practice history** in the Session. Expand a Stint and choose **Assign car** to group it with a known vehicle or choose **New car identity**. A correction moves the entire Stint. The server rejects overlapping assignments inside the same Run. Changing an identity cannot repair a missed crossing.
+4. Choose **End automatic timing**. Open **Practice history** in the Session. Expand a Stint and choose **Assign car** to group it with a known vehicle or choose **New car identity**. A correction moves the entire Stint. The server rejects overlapping assignments inside the same Run. Choose **Confirm car** to keep a flagged number. **Joined tracks** counts linked observation segments. Changing an identity cannot repair a missed crossing.
 5. Use the normal recording view for offline analysis of a saved clip. Activity mode keeps up to two seconds before admission and the absence interval after driving. Full video also keeps idle footage in the video library with a Session entry in the clip table. Idle footage creates no empty Runs. The replay stream is silent H.264 at 1280 × 720 and 30 fps. The clock uses input timestamps before replay conversion.
 
 ## Code and storage map

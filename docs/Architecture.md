@@ -6,6 +6,8 @@ Start with one Thursday practice at A Track. The driver takes three outings, mov
 
 ## Continuous timing on the development branch
 
+See [Vehicle identity and streaming storage](IdentityStorage.md) for the current data model. The timing board uses a Session entry number. Each Stint may contain several observation tracks. Reconnecting a track preserves completed laps. Only the application service attaches observations to persistent identities.
+
 [Continuous practice timing](ContinuousTiming.md) adds an optional desktop input to the same Session catalogue. A Run covers a period of track activity. Each vehicle has its own Stint and lap clock. Camera timestamps, observations and identity corrections stay with the Run even without video. The receiver owns capture independently of browser polling. The application commits measurements incrementally and publishes optional clips through the existing recording views. Manual recording and file imports keep their previous lifecycle.
 
 ## Session navigation
