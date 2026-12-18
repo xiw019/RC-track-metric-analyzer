@@ -5,6 +5,8 @@ type RecordItem = {
   id: string;
   run: string;
   vehicle: number;
+  tracks: { id: string; method: string }[];
+  review: boolean;
   reason: string | null;
   laps: { number: number; duration: number }[];
 };
@@ -33,7 +35,7 @@ export default function PracticeHistory({
   }, [path]);
 
   async function assign(entry: RecordItem, choice: string) {
-    if (busy || Number(choice) === entry.vehicle) return;
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -78,6 +80,7 @@ export default function PracticeHistory({
                 {["interrupted", "disconnected", "gap"].includes(
                   entry.reason ?? "",
                 ) && <strong>Interrupted</strong>}
+                {entry.review && <strong>Check identity</strong>}
               </summary>
               <div className="actBar">
                 <label>
@@ -96,6 +99,19 @@ export default function PracticeHistory({
                     <option value="0">New car identity</option>
                   </select>
                 </label>
+                {entry.review && (
+                  <button
+                    disabled={busy || !entry.reason}
+                    onClick={() => void assign(entry, String(entry.vehicle))}
+                  >
+                    Confirm car
+                  </button>
+                )}
+                {entry.tracks.length > 1 && (
+                  <small>
+                    <span>Joined tracks</span> · {entry.tracks.length}
+                  </small>
+                )}
                 {entry.laps.map((lap) => (
                   <span key={lap.number}>
                     <small>{lap.number}</small>{" "}

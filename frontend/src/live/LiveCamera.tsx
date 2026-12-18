@@ -14,6 +14,7 @@ type LiveCar = {
   name: string;
   laps: Lap[];
   count?: number;
+  review?: boolean;
   best: number | null;
   current: number | null;
   position: { bbox: Box; observed: boolean } | null;
@@ -676,6 +677,9 @@ export default function LiveCamera({ session, done }: Props) {
                     <span>{car.count ?? car.laps.length}</span> laps
                   </small>
                 </h3>
+                {car.review && (
+                  <small className="liveWarn">Check identity</small>
+                )}
                 <strong className="liveLast">
                   {seconds(car.laps.at(-1)?.time)}
                 </strong>

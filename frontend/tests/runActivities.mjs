@@ -538,6 +538,12 @@ try {
   await select("归属车辆").first().selectOption("0");
   const updatedStints = await (await assigned).json();
   assert.ok(updatedStints[0].vehicle > 1);
+  const [assignedStint] = updatedStints;
+  assert.ok(assignedStint.entry_id && assignedStint.vehicle_id);
+  assert.ok(assignedStint.tracks[0].id);
+  assert.equal(assignedStint.corrections[0].previous, 1);
+  const reopened = await read("practice/" + capture.activity_id);
+  assert.deepEqual(reopened[0], assignedStint);
   await button("English", page).click();
   await run("Run 2").waitFor();
   assert.equal((await read("live")).state, "off");
