@@ -3,7 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, field
 
-from ..domain.practice import Attendance, Gate, Observation, REJOIN
+from ..domain.practice import Attendance, Gate, Observation, REJOIN, Track, resolve_returns
 
 
 @dataclass
@@ -11,6 +11,8 @@ class Stint:
     id: str
     vehicle: int
     gate: Gate
+    track: Track
+    review: bool = False
     count: int = 0
     best: float | None = None
     recent: deque = field(default_factory=lambda: deque(maxlen=8))
@@ -60,7 +62,26 @@ class Practice:
                 if key not in self.candidates:
                     self.candidates[key] = Gate(self.marks['finish'])
                 self.candidates[key].observe(at, car.observation.center)
-        left = self.stints.keys() - active.keys()
+        # A new detector key is not a new Session entry. Keep the Stint and
+        # completed laps, but never time across a period without observations.
+        arrivals = {key: car for key, car in tracks.items() if key not in self.stints}
+        review = set()
+        awaiting = set()
+        if arrivals and self.stints:
+            previous = {key: record.track for key, record in self.stints.items()}
+            links, review = resolve_returns(previous, arrivals)
+            for key, old in links.items():
+                if key not in active:
+                    awaiting.add(old)
+                    continue
+                record = self.stints.pop(old)
+                record.track = active[key]
+                record.gate = self.candidates.pop(key)
+                self.stints[key] = record
+                tracks.pop(old, None)
+                active.pop(old, None)
+
+        left = self.stints.keys() - active.keys() - awaiting
         if left:
             closing = len(left) == len(self.stints)
             self.store.flush(leaving=[self.stints[k].id for k in left], reason='absent',
@@ -75,9 +96,9 @@ class Practice:
             if key not in self.stints:
                 profile = (car.signature, car.observation.size)
                 busy = {s.vehicle for s in self.stints.values()}
-                vehicle = returning_vehicle(profile, self.store.profiles(), busy)
+                vehicle = None if key in review else returning_vehicle(profile, self.store.profiles(), busy)
                 self.run, stint, vehicle = self.store.admit(self.run, car.first, self.marks, vehicle, profile)
-                self.stints[key] = Stint(stint, vehicle, self.candidates.pop(key))
+                self.stints[key] = Stint(stint, vehicle, self.candidates.pop(key), car, key in review)
             record = self.stints[key]
             observed = car.seen == at
             if observed:
@@ -86,7 +107,7 @@ class Practice:
                 continue
             start = record.gate.start
             board.append(dict(id=record.vehicle, name=f'Car {record.vehicle}', best=record.best,
-                              laps=list(record.recent), count=record.count,
+                              laps=list(record.recent), count=record.count, review=record.review,
                               current=at - start if start is not None and observed else None,
                               position=dict(bbox=car.observation.box, observed=observed)))
         self.store.checkpoint(at)

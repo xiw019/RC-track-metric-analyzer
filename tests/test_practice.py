@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from src.domain.activity import ActivitySession
-from src.domain.practice import Attendance, Observation, Gate
+from src.domain.practice import Attendance, Observation, Gate, Track, resolve_returns
 from src.live.practice import Practice, returning_vehicle
 from src.web.services.activity_catalogue import Conflict, NotFound
 from src.live.discovery import Discovery
@@ -228,3 +228,59 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(car.key, 1)
         self.assertEqual(car.seen, scene.last)
         self.assertIsNone(car.paint)
+
+    def test_return_within_absence_preserves_stint_and_completed_laps(self):
+        import math
+        engine = Practice(self.store, [], [(640, 0), (640, 300)])
+        def car(t):
+            return Observation((630 + 180 * math.sin(t * math.pi), 350 - 180 * math.cos(t * math.pi), 20, 20),
+                               (0., 0., 1.))
+        for i in range(161):
+            board = engine.step(i / 30, [car(i / 30)])
+        previous, = self.store.history()
+        self.assertGreater(board[0]['count'], 0)
+        for i in range(161, 281):
+            board = engine.step(i / 30, [])
+            if i > 220:
+                self.assertFalse(board)
+        for i in range(281, 315):
+            board = engine.step(i / 30, [car(i / 30)])
+        current, = self.store.history()
+        self.assertEqual(current['id'], previous['id'])
+        self.assertEqual(current['laps'], previous['laps'])
+        self.assertEqual(board[0]['id'], previous['vehicle'])
+        self.assertEqual(board[0]['count'], len(previous['laps']))
+        self.assertEqual(len(engine.stints), 1)
+        self.assertEqual(len(engine.attendance.tracks), 1)
+        engine.close('stopped')
+
+    def test_arrival_before_timeout_can_finish_confirmation_after_timeout(self):
+        engine = Practice(self.store, [], [(0, 0), (0, 100)])
+        def box(x):
+            return Observation((x, 20, 15, 10), (1., 0.))
+        for i in range(13):
+            engine.step(i / 10, [box(20 + 4 * i)])
+        engine.step(19, [])
+        for i in range(13):
+            board = engine.step(20.9 + i / 10, [box(70 + 4 * i)])
+        self.assertEqual(board[0]['id'], 1)
+        self.assertEqual(len(self.store.history()), 1)
+        engine.step(45, [])
+        for i in range(13):
+            board = engine.step(46 + i / 10, [box(118 + 4 * i)])
+        self.assertEqual(board[0]['id'], 2)
+        self.assertEqual(len(self.ws.catalogue.get(self.key)[0].runs), 2)
+
+    def test_reassociation_requires_unique_evidence_on_both_sides(self):
+        def track(key, at, x=100, palette=(1., 0.)):
+            obs = Observation((x, 20, 22, 15), palette)
+            return Track(key, at, at, obs, obs.center)
+        old = {1: track(1, 1)}
+        incoming = {3: track(3, 5, 120)}
+        self.assertEqual(resolve_returns(old, incoming), ({3: 1}, set()))
+        self.assertEqual(resolve_returns({**old, 2: track(2, 1, 128)}, incoming), ({}, {3}))
+        self.assertEqual(resolve_returns(old, {**incoming, 4: track(4, 5, 90)}), ({}, {3, 4}))
+        for rival in [track(3, 5, 400), track(3, 5, 120, (0., 1.)), track(3, 1), track(3, 21)]:
+            self.assertEqual(resolve_returns(old, {3: rival})[0], {})
+        old[1].uncertain = True
+        self.assertEqual(resolve_returns(old, incoming), ({}, {3}))

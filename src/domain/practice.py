@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import dist, hypot
 
 CONFIRM = 1.
@@ -39,6 +39,10 @@ class Track:
     uncertain: bool = False
     signature: tuple[float, ...] = ()
     paint: int | None = None
+    initial: Observation = field(init=False)
+
+    def __post_init__(self):
+        self.initial = self.observation
 
     def score(self, at, candidate):
         age = at - self.seen
@@ -80,6 +84,47 @@ class Track:
         moved = dist(self.origin, candidate.center)
         if at - self.first >= CONFIRM and self.hits >= 6 and moved > max(18, candidate.size):
             self.confirmed = True
+
+
+def possible_return(previous: Track, incoming: Track, *, crowded: bool) -> bool:
+    """Compare the beginning of a new observation track with the last known box."""
+    gap = incoming.first - previous.seen
+    if not 0 < gap < ABSENCE:
+        return False
+    before, after = previous.observation, incoming.initial
+    if not .65 <= after.size / before.size <= 1.55:
+        return False
+    # A car can be well away from the point of reappearance by confirmation.
+    radius = (2.5 if crowded else 5) * max(before.size, after.size)
+    if dist(before.center, after.center) > min(160., max(25., radius)):
+        return False
+    if previous.paint is not None and incoming.paint is not None and previous.paint != incoming.paint:
+        return False
+    left = previous.signature or before.palette
+    right = incoming.signature or after.palette
+    if not left or len(left) != len(right):
+        return False
+    return sum(abs(a - b) for a, b in zip(left, right)) / 2 <= (.2 if crowded else .32)
+
+
+def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track]):
+    """Link only reciprocal unique matches, including rivals still being confirmed."""
+    links = {}
+    review = set()
+    options = {}
+    contenders = {}
+    for key, incoming in candidates.items():
+        for old, previous in open_tracks.items():
+            if possible_return(previous, incoming, crowded=len(open_tracks) > 1):
+                options.setdefault(key, []).append(old)
+                contenders.setdefault(old, []).append(key)
+    for key, choices in options.items():
+        old = choices[0]
+        if len(choices) == 1 and len(contenders[old]) == 1 and not open_tracks[old].uncertain:
+            links[key] = old
+        else:
+            review.add(key)
+    return links, review
 
 
 class Attendance:
