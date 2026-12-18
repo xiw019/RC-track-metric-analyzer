@@ -26,6 +26,19 @@ class Stint:
             self.recent.append(dict(number=self.count, time=duration, estimated=False))
 
 
+def returning_vehicle(profile, history, busy):
+    """A single paint colour cannot establish identity across outings."""
+    palette, size = profile
+    if sum(value > .16 for value in palette[:8]) < 2:
+        return None
+    matches = {vehicle for vehicle, (colors, scale) in history
+               if .8 <= size / scale <= 1.25 and len(palette) == len(colors)
+               and sum(abs(a - b) for a, b in zip(palette, colors)) < .16}
+    if len(matches) == 1 and matches.isdisjoint(busy):
+        return matches.pop()
+    return None
+
+
 class Practice:
     def __init__(self, store, area, finish):
         self.store = store
@@ -49,7 +62,10 @@ class Practice:
         board = []
         for key, car in active.items():
             if key not in self.stints:
-                self.run, stint, vehicle = self.store.admit(self.run, at, self.marks)
+                profile = (car.signature, car.observation.size)
+                busy = {s.vehicle for s in self.stints.values()}
+                vehicle = returning_vehicle(profile, self.store.profiles(), busy)
+                self.run, stint, vehicle = self.store.admit(self.run, at, self.marks, vehicle, profile)
                 self.stints[key] = Stint(stint, vehicle, Gate(self.marks['finish']))
             record = self.stints[key]
             observed = car.seen == at

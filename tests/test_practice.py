@@ -11,7 +11,8 @@ import numpy as np
 
 from src.domain.activity import ActivitySession
 from src.domain.practice import Attendance, Observation, Gate
-from src.live.practice import Practice
+from src.live.practice import Practice, returning_vehicle
+from src.web.services.activity_catalogue import Conflict, NotFound
 from src.live.discovery import Discovery
 from src.live.clips import Clips
 from src.web.services.activity_workspace import ActivityWorkspace
@@ -141,3 +142,28 @@ class PracticeTests(unittest.TestCase):
         self.assertIsNone(gate.observe(1.3, (-5, 50)))
         self.assertIsNone(gate.observe(3, (10, 50)))
         self.assertIsNone(gate.start)
+
+    def test_identity_requires_unique_evidence_and_corrections_preserve_laps(self):
+        plain = ([1., 0], 15)
+        paint = ([.55, .45], 16)
+        self.assertIsNone(returning_vehicle(plain, [(1, plain)], set()))
+        self.assertIsNone(returning_vehicle(paint, [(1, paint), (2, paint)], set()))
+        self.assertIsNone(returning_vehicle(paint, [(1, paint)], {1}))
+        run, a, car = self.store.admit(None, 0, {}, profile=paint)
+        _, b, other = self.store.admit(run, 0, {}, profile=plain)
+        self.store.flush(lap=(a, 1, 5, 4), leaving=[a, b], run=run, reason='absent')
+        self.assertEqual(returning_vehicle(paint, self.store.profiles(), set()), car)
+        with self.assertRaises(Conflict):
+            self.store.assign(a, car, other)
+        with self.assertRaises(NotFound):
+            self.store.assign(a, car, 999)
+        _, c, fresh = self.store.admit(None, 0, {})
+        self.store.flush(leaving=[c], reason='stopped')
+        self.store.assign(a, car, fresh)
+        with self.assertRaises(Conflict):
+            self.store.assign(a, car, None)
+        self.store.assign(a, fresh, None)
+        first = self.store.history()[0]
+        self.assertGreater(first['vehicle'], fresh)
+        self.assertEqual(first['laps'][0]['duration'], 4)
+        self.assertIsNone(returning_vehicle(paint, self.store.profiles(), set()))

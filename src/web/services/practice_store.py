@@ -39,6 +39,8 @@ class PracticeStore:
             db.execute("""CREATE TABLE IF NOT EXISTS practice_clips (
                 name TEXT PRIMARY KEY, session TEXT, run TEXT, started REAL,
                 created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS assignments (
+                stint TEXT, previous INTEGER, vehicle INTEGER, changed TEXT DEFAULT CURRENT_TIMESTAMP)""")
             db.execute("CREATE INDEX IF NOT EXISTS run_session ON practice_runs(session)")
             db.execute("CREATE INDEX IF NOT EXISTS stint_run ON stints(run)")
         self.recover()
@@ -77,8 +79,7 @@ class PracticeStore:
                     (run, self.session)).fetchone():
                 raise Conflict('This Run is no longer active.')
             if vehicle is None:
-                vehicle = db.execute("""SELECT COALESCE(MAX(vehicle),0)+1 FROM stints
-                    JOIN practice_runs r ON r.id=stints.run WHERE r.session=?""", (self.session,)).fetchone()[0]
+                vehicle = self.next_vehicle(db)
             db.execute('INSERT INTO stints VALUES(?,?,?,?,?,?,NULL)',
                        (stint, run, vehicle, at, at, json.dumps(profile)))
         return run, stint, vehicle
@@ -105,6 +106,41 @@ class PracticeStore:
         if self.pending:
             self.last_flush = self.pending[-1][1]
             self.pending.clear()
+
+    def next_vehicle(self, db):
+        return db.execute("""SELECT COALESCE(MAX(number),0)+1 FROM (
+            SELECT vehicle AS number, run FROM stints UNION ALL
+            SELECT previous, run FROM assignments JOIN stints ON stints.id=assignments.stint
+            ) JOIN practice_runs r ON r.id=run WHERE r.session=?""", (self.session,)).fetchone()[0]
+
+    def profiles(self):
+        with self.catalogue.transaction() as db:
+            return [(r['vehicle'], json.loads(r['profile'])) for r in db.execute("""
+                SELECT s.vehicle, s.profile FROM stints s JOIN practice_runs r ON s.run=r.id
+                WHERE r.session=? AND s.reason IS NOT NULL AND s.profile!='null'
+                AND NOT EXISTS (SELECT 1 FROM assignments WHERE stint=s.id)
+                ORDER BY s.rowid DESC LIMIT 100""", (self.session,))]
+
+    def assign(self, stint, previous, vehicle):
+        with self.catalogue.transaction(write=True) as db:
+            activity = db.execute('SELECT body FROM activities WHERE id=?', (self.session,)).fetchone()
+            row = db.execute("""SELECT s.* FROM stints s JOIN practice_runs r ON r.id=s.run
+                WHERE s.id=? AND r.session=?""", (stint, self.session)).fetchone()
+            if not row or not activity or not any(r.id == row['run'] for r in _activity(activity[0]).runs):
+                raise NotFound('Stint not found.')
+            if row['reason'] is None or row['vehicle'] != previous:
+                raise Conflict('Reopen the completed Stint before assigning a car.')
+            if vehicle is None:
+                vehicle = self.next_vehicle(db)
+            elif not db.execute("""SELECT 1 FROM stints s JOIN practice_runs r ON s.run=r.id
+                    WHERE r.session=? AND s.vehicle=?""", (self.session, vehicle)).fetchone():
+                raise NotFound('Car not found.')
+            if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=? AND id!=?
+                    AND started<=? AND seen>=?""",
+                    (row['run'], vehicle, stint, row['seen'], row['started'])).fetchone():
+                raise Conflict('This car was already on track at that time.')
+            db.execute('INSERT INTO assignments(stint,previous,vehicle) VALUES(?,?,?)', (stint, previous, vehicle))
+            db.execute('UPDATE stints SET vehicle=? WHERE id=?', (vehicle, stint))
 
     def history(self):
         activity, _ = self.catalogue.get(self.session)
