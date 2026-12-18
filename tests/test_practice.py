@@ -444,3 +444,69 @@ class PracticeTests(unittest.TestCase):
         for i in range(500):
             incoming.update(12 + i / 10, incoming.observation)
         self.assertLessEqual(len(incoming.trail), 360)
+
+
+class TrafficIdentityTests(unittest.TestCase):
+    white = (0.,) * 9 + (1., 0.)
+
+    @classmethod
+    def path(cls, key, start, x, tone, count=40, step=10):
+        def sample(i):
+            colour = tone(i) if callable(tone) else tone
+            return Observation((x + step * i, 30, 18, 10), cls.white, colour)
+
+        initial = sample(0)
+        track = Track(key, start, start, initial, initial.center)
+        for i in range(1, count):
+            track.update(start + i / 10, sample(i))
+        return track
+
+    def test_discovery_preserves_colour_below_the_saturation_threshold(self):
+        detector = Discovery([])
+        image = np.zeros((720, 1280, 3), np.uint8)
+        for _ in range(9):
+            detector.detect(image)
+        image[100:110, 150:170] = (190, 200, 170)
+        image[200:210, 150:170] = (200, 200, 200)
+        tinted, plain = sorted(detector.detect(image), key=lambda o: o.center[1])
+        self.assertEqual(tinted.palette, plain.palette)
+        self.assertEqual(plain.chroma, (0., 0.))
+        self.assertEqual(tinted.chroma, (-.15, -.05))
+
+    def test_faint_return_uses_an_observed_lane_and_rejects_reverse_travel(self):
+        old = self.path(1, 0, 0, (-.2, -.1))
+        lane = self.path(2, 5, 600, (.3, 0.))
+        arrival = self.path(3, 7, 650, (-.09, -.04), 12)
+        self.assertFalse(resolve_returns({1: old}, {3: arrival})[0])
+        self.assertEqual(resolve_returns({1: old, 2: lane}, {3: arrival}), ({3: 1}, set()))
+        for rival in (self.path(3, 7, 800, (-.09, -.04), 12, -10),
+                      self.path(3, 7, 650, None, 12),
+                      self.path(3, 7, 650, (.25, 0.), 12),
+                      self.path(3, 7, 650, lambda i: (-.2, .1 if i % 2 else -.3), 12)):
+            self.assertFalse(resolve_returns({1: old, 2: lane}, {3: rival})[0])
+
+    def test_similar_cars_veto_a_return_even_with_identical_white_histograms(self):
+        old = self.path(1, 0, 0, (-.2, -.1))
+        arrival = self.path(3, 7, 650, (-.09, -.04), 12)
+        twin = self.path(2, 5, 600, (-.19, -.11))
+        self.assertEqual(resolve_returns({1: old, 2: twin}, {3: arrival}), ({}, {3}))
+        lane = self.path(2, 5, 600, (.3, 0.))
+        other = self.path(4, 7, 740, (-.09, -.04), 12)
+        self.assertEqual(resolve_returns({1: old, 2: lane}, {3: arrival, 4: other}), ({}, {3, 4}))
+        # The proximity shortcut must also respect incompatible colour.
+        wrong = self.path(3, 7, 390, (.3, 0.), 12)
+        self.assertEqual(resolve_returns({1: old, 2: lane}, {3: wrong}), ({}, {3}))
+
+    def test_a_rival_cannot_take_over_a_missing_cars_return(self):
+        for count in (5, 15):
+            scene = Attendance()
+            old = self.path(1, 0, 0, (.3, .02))
+            rival = self.path(2, 7, 600, (0., .02), count)
+            scene.tracks = {1: old, 2: rival}
+            scene.serial = 2
+            last = rival.seen
+            incoming = Observation((600 + count * 10, 30, 18, 10), self.white, (.29, .03))
+            scene.update(last + .1, [incoming])
+            self.assertEqual(rival.seen, last)
+            self.assertEqual(scene.tracks[3].observation, incoming)
+            self.assertFalse(scene.tracks[3].confirmed)

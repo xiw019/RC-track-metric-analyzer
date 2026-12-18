@@ -50,7 +50,11 @@ class Discovery:
             bins = np.where(value < 55, 8, np.where(saturation < 65,
                             np.where(value > 165, 9, 10), ((hue.astype(int) + 11) * 8 // 180) % 8))
             palette = tuple((np.bincount(bins, minlength=11) / len(bins)).tolist())
-            found.append(Observation((x, y, w, h), palette))
+            # Preserve faint body colour when the saturation bins report white.
+            b, g, r, _ = cv2.mean(patch, mask=body.astype(np.uint8))
+            peak = max(1., b, g, r)
+            chroma = ((r - g) / peak, (b - g) / peak)
+            found.append(Observation((x, y, w, h), palette, chroma))
             if len(found) == MAX_CARS:
                 break
         return found
