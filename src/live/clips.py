@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections import deque
 import subprocess
+import threading
+import time
 
 from ..web.preview import encoder
 
@@ -41,9 +43,20 @@ class Clips:
                 '-pix_fmt', 'yuv420p', '-g', str(self.fps), '-movflags', '+frag_keyframe+empty_moov',
                 '-f', 'mp4', str(self.partial)], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            self.progress = time.monotonic()
+            self.done = threading.Event()
+            threading.Thread(target=self._watch, args=(self.writer, self.done), daemon=True).start()
             while self.lead:
                 self._write(*self.lead.popleft())
         self._write(at, jpeg)
+
+    def _watch(self, writer, done):
+        # A blocked pipe must never hold the camera lease indefinitely.
+        while not done.wait(1):
+            if time.monotonic() - self.progress > 15:
+                if writer.poll() is None:
+                    writer.kill()
+                return
 
     def _write(self, at, jpeg):
         # Replay runs on a regular clock. Timing uses original capture timestamps.
@@ -51,6 +64,7 @@ class Clips:
         while self.frames <= target:
             self.writer.stdin.write(jpeg)
             self.frames += 1
+        self.progress = time.monotonic()
         self.latest = jpeg
 
     def close(self):
@@ -65,6 +79,7 @@ class Clips:
             if writer.wait(timeout=10):
                 raise OSError('Could not encode practice video.')
         finally:
+            self.done.set()
             if writer.poll() is None:
                 writer.kill()
                 writer.wait()

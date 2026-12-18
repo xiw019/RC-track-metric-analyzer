@@ -78,6 +78,7 @@ class Practice:
                               laps=list(record.recent), count=record.count,
                               current=at - start if start is not None and observed else None,
                               position=dict(bbox=car.observation.box, observed=observed)))
+        self.store.checkpoint(at)
         return board
 
     def close(self, reason):

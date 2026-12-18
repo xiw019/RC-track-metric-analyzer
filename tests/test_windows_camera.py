@@ -1,10 +1,13 @@
 """Exercise the desktop video pipeline without opening any real camera."""
 from pathlib import Path
+import math
 import tempfile
 import time
 import unittest
 from unittest.mock import patch
 
+import cv2
+import numpy as np
 from fastapi.testclient import TestClient
 
 from src.live.devices import CameraDevice, parse_devices
@@ -102,3 +105,60 @@ class CameraTests(unittest.TestCase):
             state = self.wait_for(lambda s: s['error'])
             self.assertFalse(state['can_save'])
             self.assertEqual(self.client.post('/api/live/stop', json={}).json()['session']['runs'], [])
+
+    def test_automatic_practice_saves_before_stop_and_reopens(self):
+        source = self.root / 'test.avi'
+        video = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*'MJPG'), 20, (320, 180))
+        for i in range(40):
+            image = np.full((180, 320, 3), 40, np.uint8)
+            angle = math.pi * i / 20
+            cv2.circle(image, (160 + round(100 * math.sin(angle)), 90 - round(48 * math.cos(angle))),
+                       4, (180, 230, 240), -1)
+            video.write(image)
+        video.release()
+        url = '/api/practice/' + self.session['id']
+        self.assertEqual(self.client.get(url).json(), [])
+        with patch.object(WindowsReceiver, 'source', return_value=['-stream_loop', '-1', '-i', str(source)]):
+            body = dict(self.request, automatic='activity')
+            self.client.post('/api/live/start', json=body).raise_for_status()
+            self.wait_for(lambda s: s['state'] == 'live')
+            self.assertEqual(self.client.post('/api/live/arm').status_code, 409)
+            self.assertEqual(self.client.post('/api/live/stop', json={'save': False}).status_code, 409)
+            marks = dict(area=[[1, 1], [1279, 1], [1279, 719], [1, 719]], finish=[[640, 5], [640, 250]])
+            self.client.put('/api/live/marks', json=marks).raise_for_status()
+            self.client.post('/api/live/arm').raise_for_status()
+            self.assertEqual(self.client.put('/api/live/marks', json=marks).status_code, 409)
+            self.assertEqual(self.client.post('/api/activities/' + self.session['id'] + '/trash',
+                                              json={'version': 1}).status_code, 409)
+            state = self.wait_for(lambda s: s['cars'] and s['cars'][0]['count'] >= 2)
+            self.assertAlmostEqual(state['cars'][0]['best'], 2, delta=.05)
+            record, = self.client.get(url).json()
+            self.assertIsNone(record['reason'])
+            self.assertGreaterEqual(len(record['laps']), 2)
+            capture = self.app.state.live.session
+            self.assertLessEqual(len(capture._times), 120)
+            self.assertLessEqual(len(capture._frames), 1)
+            reply = self.client.post('/api/live/stop', json={})
+            reply.raise_for_status()
+            run, = reply.json()['session']['runs']
+            self.assertEqual(run['id'], record['run'])
+            self.assertTrue(run['sources'][0]['available'])
+            self.assertFalse(any(t.is_alive() for t in capture._threads))
+        saved, = self.client.get(url).json()
+        self.assertEqual(saved['reason'], 'stopped')
+        path = url + '/' + saved['id']
+        edit = dict(previous=saved['vehicle'], vehicle=None)
+        updated, = self.client.put(path, json=edit).json()
+        self.assertNotEqual(updated['vehicle'], saved['vehicle'])
+        self.assertEqual(updated['laps'], saved['laps'])
+        self.assertEqual(self.client.put(path, json=edit).status_code, 409)
+
+    def test_automatic_reconnect_does_not_invent_a_run(self):
+        source = ['-f', 'lavfi', '-i', 'color=s=320x240:r=20:d=1']
+        with patch.object(WindowsReceiver, 'source', return_value=source) as camera:
+            self.client.post('/api/live/start', json=dict(self.request, automatic='data')).raise_for_status()
+            self.wait_for(lambda s: s['error'] and camera.call_count >= 2)
+            reply = self.client.post('/api/live/stop', json={})
+            self.assertEqual(reply.json()['session']['runs'], [])
+            self.assertFalse(list((self.root / 'users/local/live').iterdir()))
+            self.assertEqual(self.client.get('/api/live').json(), {'state': 'off'})

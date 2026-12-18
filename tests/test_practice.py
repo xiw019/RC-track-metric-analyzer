@@ -15,6 +15,7 @@ from src.live.practice import Practice, returning_vehicle
 from src.web.services.activity_catalogue import Conflict, NotFound
 from src.live.discovery import Discovery
 from src.live.clips import Clips
+from src.live.continuous import Continuous
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
@@ -36,8 +37,8 @@ class PracticeTests(unittest.TestCase):
         self.store.flush(lap=(stint, 1, 1.5, .5))
         self.store.sample(stint, 1.6, (3, 4, 3, 4))
         reopened = PracticeStore(self.ws, self.key)
-        reopened.prepare()
-        reopened.prepare()
+        PracticeStore.recover_library(self.ws)
+        PracticeStore.recover_library(self.ws)
         row, = reopened.history()
         self.assertEqual((row['reason'], row['seen'], row['laps'][0]['duration']), ('interrupted', 1.5, .5))
         another, _, number = reopened.admit(None, 0, {})
@@ -167,3 +168,41 @@ class PracticeTests(unittest.TestCase):
         self.assertGreater(first['vehicle'], fresh)
         self.assertEqual(first['laps'][0]['duration'], 4)
         self.assertIsNone(returning_vehicle(paint, self.store.profiles(), set()))
+
+    def test_checkpoint_during_absence_and_input_clock_reset(self):
+        run, stint, _ = self.store.admit(None, 500, {})
+        self.store.sample(stint, 500, (1, 2, 3, 4))
+        self.store.checkpoint(500)
+        self.store.sample(stint, 500.3, (2, 3, 3, 4))
+        self.store.checkpoint(501)
+        self.assertEqual(self.store.history()[0]['seen'], 500.3)
+        self.store.flush(leaving=[stint], reason='gap', run=run)
+        _, second, _ = self.store.admit(None, 1, {})
+        self.store.sample(second, 1.1, (1, 2, 3, 4))
+        self.store.checkpoint(1.1)
+        self.assertEqual(self.store.history()[1]['seen'], 1.1)
+
+    def test_video_failure_keeps_observations_and_restarts_after_gap(self):
+        practice = Continuous(self.store, 'continuous')
+        image = np.zeros((720, 1280, 3), np.uint8)
+        practice.arm([(0, 0), (1200, 0), (800, 700)], [(50, 0), (50, 100)])
+        with patch.object(self.store, 'reserve', side_effect=OSError('disk')), self.assertLogs('src.live.continuous'):
+            practice.frame(1, image, b'')
+        self.assertEqual(practice.clips.policy, 'data')
+        self.assertTrue(practice.warning)
+        with patch.object(practice.detector, 'detect', side_effect=lambda frame: [Observation((i * 6, 10, 10, 10))]):
+            for i in range(15):
+                practice.frame(1.1 + i / 10, image, b'')
+        practice.frame(0, image, b'')
+        row, = self.store.history()
+        self.assertEqual(row['reason'], 'gap')
+        self.assertEqual(row['laps'], [])
+        self.assertFalse(practice.board)
+
+    def test_indistinguishable_contact_cannot_transfer_a_stint(self):
+        scene = Attendance()
+        for i in range(12):
+            scene.update(i / 10, [Observation((i * 5, 30, 10, 10)), Observation((120 - i * 5, 30, 10, 10))])
+        cars = scene.update(1.2, [Observation((60, 30, 10, 10))])
+        self.assertEqual(len(cars), 2)
+        self.assertTrue(all(c.uncertain for c in cars))

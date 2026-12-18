@@ -22,6 +22,17 @@ class PracticeStore:
         self.pending = []
         self.last_flush = None
 
+    @classmethod
+    def recover_library(cls, workspace):
+        with workspace.catalogue.transaction() as db:
+            if db is None or not db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='practice_runs'").fetchone():
+                return
+            sessions = db.execute("""SELECT session FROM practice_runs WHERE reason IS NULL
+                UNION SELECT session FROM practice_clips WHERE state='writing'""").fetchall()
+        for key, in sessions:
+            cls(workspace, key).recover()
+
     def prepare(self):
         self.catalogue.get(self.session)
         with self.catalogue.transaction(write=True) as db:
@@ -86,7 +97,11 @@ class PracticeStore:
 
     def sample(self, stint, at, box):
         self.pending.append((stint, at, *box))
-        if self.last_flush is None or at - self.last_flush >= 1 or len(self.pending) >= 600:
+        if len(self.pending) >= 600:
+            self.flush()
+
+    def checkpoint(self, at):
+        if self.pending and (self.last_flush is None or at < self.last_flush or at - self.last_flush >= 1):
             self.flush()
 
     def flush(self, *, lap=None, leaving=(), reason=None, run=None):

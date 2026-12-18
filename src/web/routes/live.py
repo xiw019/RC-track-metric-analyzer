@@ -8,17 +8,20 @@ import math
 import secrets
 import sys
 import threading
+from typing import Literal
 
 import cv2
 from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...core.bird import read_optional
+from ...live.continuous import Continuous
 from ...live.devices import cameras
 from ...live.receiver import HEIGHT, WIDTH, finish_recording
 from ...live.session import LiveSession
 from ..schemas import Car
 from ..services.activity_workspace import ActivityWorkspace
+from ..services.practice_store import PracticeStore
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
 
@@ -29,6 +32,7 @@ Point = tuple[float, float]
 class LiveStart(BaseModel):
     model_config = ConfigDict(extra='forbid')
     activity_id: str = Field(pattern='^[a-f0-9]{24}$')
+    automatic: Literal['data', 'activity', 'continuous'] | None = None
     device_id: str | None = Field(default=None, pattern='^[a-f0-9]{64}$')
 
 
@@ -43,6 +47,12 @@ class LiveCars(BaseModel):
     connection: int = Field(ge=1, strict=True)
     frame: int = Field(ge=0, strict=True)
     cars: list[Car] = Field(min_length=1, max_length=6)
+
+
+class Assignment(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    previous: int = Field(gt=0, strict=True, le=2147483647)
+    vehicle: int | None = Field(gt=0, strict=True, le=2147483647)
 
 
 class LiveStop(BaseModel):
@@ -72,6 +82,11 @@ class LiveCamera:
 def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs) -> LiveCamera:
     current_user = Depends(user)
     camera = app.state.live = LiveCamera()
+
+    try:
+        PracticeStore.recover_library(ActivityWorkspace(store, 'local'))
+    except Exception:
+        log.exception('Could not recover previous practice. The next capture will retry.')
 
     def home(username):
         return store.data_root / 'users' / username
@@ -107,10 +122,15 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             if camera.session:
                 raise HTTPException(409, 'The live camera is already on.')
             # A tripod often stays in place between outings, so keep its marks.
+            practice = None
+            if body.automatic:
+                journal = PracticeStore(ActivityWorkspace(store, username), body.activity_id)
+                journal.prepare()
+                practice = Continuous(journal, body.automatic)
             marks = read_optional(home(username) / LiveSession.marks_name(device)) or {}
             try:
                 camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host,
-                                             device=device)
+                                             device=device, practice=practice)
             except OSError as exc:
                 raise HTTPException(503, str(exc)) from exc
             return camera.session.status()
@@ -133,20 +153,53 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             raise HTTPException(422, 'The track area needs at least three points.')
         if len(body.finish) == 1 or (body.finish and math.dist(*body.finish) < 2):
             raise HTTPException(422, 'A finish line needs two endpoints.')
-        session.set_marks(body.area, body.finish)
+        try:
+            session.set_marks(body.area, body.finish)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
         store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
         return session.status()
 
+    @app.post('/api/live/arm')
+    def arm(username=current_user):
+        with camera.lock:
+            session = camera.current()
+            try:
+                session.arm()
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return session.status()
+
+    @app.get('/api/practice/{key}')
+    def history(key: str, username=current_user):
+        return PracticeStore(ActivityWorkspace(store, username), key).history()
+
+    @app.put('/api/practice/{key}/{stint}')
+    def assign(key: str, stint: str, body: Assignment, username=current_user):
+        with camera.lock:
+            if camera.session:
+                raise HTTPException(409, 'End automatic timing before assigning a car.')
+            journal = PracticeStore(ActivityWorkspace(store, username), key)
+            if not any(s['id'] == stint for s in journal.history()):
+                raise HTTPException(404, 'Stint not found.')
+            journal.assign(stint, body.previous, body.vehicle)
+            return journal.history()
+
     @app.get('/api/live/find')
     def find(connection: int, frame: int, username=current_user):
+        session = camera.current()
+        if session.practice:
+            raise HTTPException(409, 'Automatic timing selects cars.')
         try:
-            return camera.current().find_cars(connection, frame)
+            return session.find_cars(connection, frame)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
     @app.post('/api/live/cars')
     def cars(body: LiveCars, username=current_user):
         session = camera.current()
+        if session.practice:
+            raise HTTPException(409, 'Automatic timing selects cars.')
         if len({car.id for car in body.cars}) != len(body.cars):
             raise HTTPException(422, 'Car IDs must be unique.')
         for car in body.cars:
@@ -164,6 +217,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     def stop(body: LiveStop, username=current_user):
         with camera.lock:
             session = camera.current()
+            if session.practice and not body.save:
+                raise HTTPException(409, 'Automatic timing saves as you drive.')
             try:
                 return finish(session, session.stop(), body.save, username)
             finally:
