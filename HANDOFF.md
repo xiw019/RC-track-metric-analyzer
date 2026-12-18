@@ -38,7 +38,7 @@ Read [Development](docs/Development.md) for setup, [frontend notes](frontend/REA
 
 ## Next task for an agent
 
-**Continuous timing · active.** Coordinator owns P0 on `feature/continuous-timing` from `668f03e`. Read the [architecture and development plan](docs/ContinuousTiming.md) and [checklist](docs/ProjectChecklist.md) first. These priorities are local to unattended practice. Preserve the existing manual phone and Windows paths. Use recorded inputs for routine verification. A real camera and a long soak require separate evidence.
+**Continuous timing · P0 implemented.** Coordinator maintains `feature/continuous-timing` from `668f03e`. Read the [architecture and development plan](docs/ContinuousTiming.md) and [checklist](docs/ProjectChecklist.md) first. These priorities are local to unattended practice. Preserve the existing manual phone and Windows paths. Use recorded inputs for routine verification. A real camera and a long soak require separate evidence. Start with the [verification record](docs/ContinuousTiming.md#verification-record). The last code change is `ac2f010`. Follow P1.1 for capture health, recent exits and the dedicated timing board. Keep the feature experimental until P1.4. Review the short Stints in dense traffic before relying on field totals. Do not infer a camera measurement from the offline references.
 
 **D1 · Map review · queued.** Follow [Sessions, Runs and Assets](docs/SessionPlan.md) and the [Digital Track sequence](docs/DigitalTrack.md#delivery-sequence). Check scope with the latest user instructions.
 
