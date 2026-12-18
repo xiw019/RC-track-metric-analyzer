@@ -71,6 +71,7 @@ export default function LiveCamera({ session, done }: Props) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
   const picture = useRef<HTMLCanvasElement>(null);
+  const preview = useRef<AbortController | null>(null);
   const shown = useRef({ connection: 0, frame: -1 });
   const frozen = useRef(false);
   frozen.current = mode === "cars";
@@ -122,8 +123,9 @@ export default function LiveCamera({ session, done }: Props) {
   // Ask for the next picture only after showing the last one. A slow window
   // then skips frames and never falls behind the camera.
   useEffect(() => {
-    if (!live) return;
+    if (!live || busy) return;
     const controller = new AbortController();
+    preview.current = controller;
     (async () => {
       while (!controller.signal.aborted) {
         if (frozen.current) {
@@ -163,8 +165,11 @@ export default function LiveCamera({ session, done }: Props) {
         }
       }
     })();
-    return () => controller.abort();
-  }, [live]);
+    return () => {
+      controller.abort();
+      preview.current = null;
+    };
+  }, [live, busy]);
 
   async function act(job: () => Promise<void>) {
     setBusy(true);
@@ -235,6 +240,8 @@ export default function LiveCamera({ session, done }: Props) {
       !window.confirm(tr("Discard this recording?"))
     )
       return;
+    // The server can retire the frame source before the save response arrives.
+    preview.current?.abort();
     void act(async () => {
       const result = await api<{ session: Activity }>("/live/stop", {
         method: "POST",

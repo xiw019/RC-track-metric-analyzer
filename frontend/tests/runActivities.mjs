@@ -13,7 +13,8 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (message.type() === "error")
+      errors.push(message.text() + " " + message.location().url);
   });
   const frame = page.frameLocator("iframe").first();
   const home = page.locator("section.activities");
@@ -486,6 +487,12 @@ try {
   await page.reload();
   await home.locator(".livePicture canvas").waitFor();
   await button("简体中文", page).click();
+  // A slow save response must not leave the preview requesting retired frames.
+  await page.route("**/api/live/stop", async (route) => {
+    const response = await route.fetch();
+    await page.waitForTimeout(500);
+    await route.fulfill({ response });
+  });
   await button("停止并保存出车").click();
   await run("Run 1").waitFor();
   assert.equal((await read("live")).state, "off");
