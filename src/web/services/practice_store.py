@@ -8,6 +8,7 @@ import secrets
 from pathlib import Path
 
 from ...domain.activity import Run
+from . import practice_identity as identity
 from .activity_catalogue import Conflict, NotFound, _activity, _document
 from .activity_workspace import ActivityWorkspace
 
@@ -28,8 +29,12 @@ class PracticeStore:
             if db is None or not db.execute(
                     "SELECT 1 FROM sqlite_master WHERE name='practice_runs'").fetchone():
                 return
+            upgrade = not db.execute("SELECT 1 FROM sqlite_master WHERE name='practice_tracks'").fetchone()
             sessions = db.execute("""SELECT session FROM practice_runs WHERE reason IS NULL
                 UNION SELECT session FROM practice_clips WHERE state='writing'""").fetchall()
+        if upgrade:
+            with workspace.catalogue.transaction(write=True) as db:
+                identity.install(db)
         for key, in sessions:
             cls(workspace, key).recover()
 
@@ -54,6 +59,7 @@ class PracticeStore:
                 stint TEXT, previous INTEGER, vehicle INTEGER, changed TEXT DEFAULT CURRENT_TIMESTAMP)""")
             db.execute("CREATE INDEX IF NOT EXISTS run_session ON practice_runs(session)")
             db.execute("CREATE INDEX IF NOT EXISTS stint_run ON stints(run)")
+            identity.install(db)
         self.recover()
 
     def recover(self):
@@ -71,7 +77,7 @@ class PracticeStore:
             else:
                 self.clip_state(name, 'interrupted')
 
-    def admit(self, run, at, marks, vehicle=None, profile=None):
+    def admit(self, run, at, marks, vehicle=None, profile=None, *, review=False):
         stint = secrets.token_hex(12)
         with self.catalogue.transaction(write=True) as db:
             row = db.execute('SELECT body FROM activities WHERE id=?', (self.session,)).fetchone()
@@ -89,11 +95,33 @@ class PracticeStore:
                     'SELECT 1 FROM practice_runs WHERE id=? AND session=? AND reason IS NULL',
                     (run, self.session)).fetchone():
                 raise Conflict('This Run is no longer active.')
+            method = 'review' if review else 'new'
             if vehicle is None:
                 vehicle = self.next_vehicle(db)
+                identity.add_entry(db, self.session, vehicle)
+            else:
+                method = 'recall'
+                if not db.execute('SELECT 1 FROM practice_entries WHERE session=? AND number=?',
+                                  (self.session, vehicle)).fetchone():
+                    raise NotFound('Car not found.')
+                if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=?
+                        AND (reason IS NULL OR seen>=?)""", (run, vehicle, at)).fetchone():
+                    raise Conflict('This car was already on track at that time.')
             db.execute('INSERT INTO stints VALUES(?,?,?,?,?,?,NULL)',
                        (stint, run, vehicle, at, at, json.dumps(profile)))
+            identity.add_track(db, stint, at, method, profile)
         return run, stint, vehicle
+
+    def resume(self, stint, at, profile):
+        """Add a boundary only after all earlier observations are committed."""
+        self.flush()
+        with self.catalogue.transaction(write=True) as db:
+            if not db.execute("""SELECT 1 FROM stints s JOIN practice_runs r ON r.id=s.run
+                    WHERE s.id=? AND s.reason IS NULL AND r.session=? AND s.seen<?""",
+                    (stint, self.session, at)).fetchone():
+                raise Conflict('This Stint cannot accept another observation track.')
+            identity.add_track(db, stint, at, 'resume', profile)
+            db.execute('UPDATE stints SET seen=? WHERE id=?', (at, stint))
 
     def sample(self, stint, at, box):
         self.pending.append((stint, at, *box))
@@ -134,6 +162,7 @@ class PracticeStore:
                 SELECT s.vehicle, s.profile FROM stints s JOIN practice_runs r ON s.run=r.id
                 WHERE r.session=? AND s.reason IS NOT NULL AND s.profile!='null'
                 AND NOT EXISTS (SELECT 1 FROM assignments WHERE stint=s.id)
+                AND NOT EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review')
                 ORDER BY s.rowid DESC LIMIT 100""", (self.session,))]
 
     def assign(self, stint, previous, vehicle):
@@ -147,6 +176,7 @@ class PracticeStore:
                 raise Conflict('Reopen the completed Stint before assigning a car.')
             if vehicle is None:
                 vehicle = self.next_vehicle(db)
+                identity.add_entry(db, self.session, vehicle)
             elif not db.execute("""SELECT 1 FROM stints s JOIN practice_runs r ON s.run=r.id
                     WHERE r.session=? AND s.vehicle=?""", (self.session, vehicle)).fetchone():
                 raise NotFound('Car not found.')
@@ -163,12 +193,11 @@ class PracticeStore:
         with self.catalogue.transaction() as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE name='practice_runs'").fetchone():
                 return []
-            rows = db.execute("""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created
-                FROM stints s JOIN practice_runs r ON s.run=r.id WHERE r.session=? ORDER BY s.rowid""",
-                              (self.session,))
-            return [dict(row, laps=[dict(lap) for lap in db.execute(
-                'SELECT number,at,duration FROM passages WHERE stint=? ORDER BY number', (row['id'],))])
-                    for row in rows if row['run'] in visible]
+            rows = db.execute("""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
+                e.id AS entry_id, e.vehicle_id FROM stints s JOIN practice_runs r ON s.run=r.id
+                JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+                WHERE r.session=? ORDER BY s.rowid""", (self.session,))
+            return [identity.describe(db, row) for row in rows if row['run'] in visible]
 
     def target(self, name) -> Path:
         if Path(name).name != name:

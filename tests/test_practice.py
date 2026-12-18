@@ -247,6 +247,10 @@ class PracticeTests(unittest.TestCase):
             board = engine.step(i / 30, [car(i / 30)])
         current, = self.store.history()
         self.assertEqual(current['id'], previous['id'])
+        self.assertEqual(current['entry_id'], previous['entry_id'])
+        self.assertEqual(current['vehicle_id'], previous['vehicle_id'])
+        self.assertEqual([track['method'] for track in current['tracks']], ['new', 'resume'])
+        self.assertEqual(len({track['id'] for track in current['tracks']}), 2)
         self.assertEqual(current['laps'], previous['laps'])
         self.assertEqual(board[0]['id'], previous['vehicle'])
         self.assertEqual(board[0]['count'], len(previous['laps']))
@@ -284,3 +288,60 @@ class PracticeTests(unittest.TestCase):
             self.assertEqual(resolve_returns(old, {3: rival})[0], {})
         old[1].uncertain = True
         self.assertEqual(resolve_returns(old, incoming), ({}, {3}))
+
+    def test_legacy_identity_backfill_is_idempotent_and_preserves_history(self):
+        run, stint, car = self.store.admit(None, 0, {})
+        self.store.sample(stint, 3, (12, 13, 20, 20))
+        self.store.flush(lap=(stint, 1, 3, 2), leaving=[stint], reason='stopped', run=run)
+        # Simulate the previous schema on an isolated fixture.
+        with self.ws.catalogue.transaction(write=True) as db:
+            db.execute('DROP TABLE practice_tracks')
+            db.execute('DROP TABLE practice_entries')
+            db.execute('DROP TABLE practice_vehicles')
+        PracticeStore.recover_library(self.ws)
+        original, = self.store.history()
+        self.assertEqual(original['tracks'][0]['method'], 'legacy')
+        self.store.prepare()
+        self.assertEqual(self.store.history(), [original])
+        _, _, number = self.store.admit(None, 0, {}, car)
+        self.assertEqual(number, car)
+        previous, later = self.store.history()
+        self.assertEqual(later['entry_id'], original['entry_id'])
+        self.assertEqual(later['vehicle_id'], original['vehicle_id'])
+        self.assertNotEqual(later['tracks'][0]['id'], original['tracks'][0]['id'])
+        self.store.assign(stint, car, None)
+        revised = self.store.history()[0]
+        self.assertNotEqual(revised['entry_id'], original['entry_id'])
+        self.assertNotEqual(revised['vehicle_id'], original['vehicle_id'])
+        self.assertEqual(revised['tracks'], original['tracks'])
+        self.assertEqual(revised['laps'], original['laps'])
+        self.assertEqual(revised['corrections'][0]['previous'], car)
+        with self.ws.catalogue.transaction() as db:
+            self.assertEqual(tuple(db.execute('SELECT * FROM positions').fetchone()), (stint, 3, 12, 13, 20, 20))
+
+    def test_entries_are_isolated_and_survive_trash_and_restore(self):
+        run, stint, car = self.store.admit(None, 1, {}, review=True)
+        with self.assertRaises(Conflict):
+            self.store.admit(run, 2, {}, car)
+        self.store.flush(leaving=[stint], reason='stopped', run=run)
+        old, = self.store.history()
+        self.assertTrue(old['review'])
+        self.store.assign(stint, car, car)
+        saved, = self.store.history()
+        self.assertFalse(saved['review'])
+        session, version = self.ws.catalogue.get(self.key)
+        trash, _ = self.ws.catalogue.move_to_trash(session, version, 0)
+        self.assertFalse(self.store.history())
+        self.ws.catalogue.restore(trash)
+        self.assertEqual([saved], self.store.history())
+        key = 'b' * 24
+        self.ws.catalogue.save(ActivitySession(key, 'Friday', date.today()))
+        other = PracticeStore(self.ws, key)
+        other.prepare()
+        _, _, local = other.admit(None, 1, {})
+        self.assertEqual(local, car)
+        self.assertNotEqual(other.history()[0]['vehicle_id'], saved['vehicle_id'])
+        with self.assertRaises(Conflict):
+            other.resume(stint, 2, None)
+        with self.assertRaises(NotFound):
+            other.assign(stint, local, None)

@@ -74,7 +74,10 @@ class Practice:
                 if key not in active:
                     awaiting.add(old)
                     continue
-                record = self.stints.pop(old)
+                car = active[key]
+                record = self.stints[old]
+                self.store.resume(record.id, car.first, (car.signature, car.observation.size))
+                del self.stints[old]
                 record.track = active[key]
                 record.gate = self.candidates.pop(key)
                 self.stints[key] = record
@@ -97,7 +100,8 @@ class Practice:
                 profile = (car.signature, car.observation.size)
                 busy = {s.vehicle for s in self.stints.values()}
                 vehicle = None if key in review else returning_vehicle(profile, self.store.profiles(), busy)
-                self.run, stint, vehicle = self.store.admit(self.run, car.first, self.marks, vehicle, profile)
+                self.run, stint, vehicle = self.store.admit(
+                    self.run, car.first, self.marks, vehicle, profile, review=key in review)
                 self.stints[key] = Stint(stint, vehicle, self.candidates.pop(key), car, key in review)
             record = self.stints[key]
             observed = car.seen == at
