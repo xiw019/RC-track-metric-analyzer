@@ -510,3 +510,13 @@ class TrafficIdentityTests(unittest.TestCase):
             self.assertEqual(rival.seen, last)
             self.assertEqual(scene.tracks[3].observation, incoming)
             self.assertFalse(scene.tracks[3].confirmed)
+
+    def test_stale_prediction_rejects_an_adjacent_lane_but_allows_nearby_glare(self):
+        car = self.path(1, 0, 0, (-.22, -.12))
+        at = car.seen + .15
+        # Both boxes fit the motion search radius and have identical histograms.
+        other = Observation((480, 30, 18, 10), self.white, (-.03, .08))
+        self.assertIsNone(car.score(at, other))
+        self.assertIsNotNone(car.score(at, Observation(other.box, self.white, (-.2, -.09))))
+        faded = Observation((404, 30, 18, 10), self.white, (.01, .01))
+        self.assertIsNotNone(car.score(at, faded))

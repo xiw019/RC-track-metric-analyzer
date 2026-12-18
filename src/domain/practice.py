@@ -8,6 +8,7 @@ from itertools import chain
 from math import dist, hypot
 from typing import Iterable
 
+PREDICTION_HORIZON = .12
 CONFIRM = 1.
 REJOIN = 2.
 ABSENCE = 20.
@@ -76,7 +77,7 @@ class Track:
         old = self.observation
         if self.uncertain or age > REJOIN or not .26 < candidate.size / old.size < 3.8:
             return None
-        expected = tuple(x + v * min(age, .12) for x, v in zip(old.center, self.velocity))
+        expected = tuple(x + v * min(age, PREDICTION_HORIZON) for x, v in zip(old.center, self.velocity))
         error = dist(expected, candidate.center)
         limit = min(160., max(18., old.size * .8) + age * (550 if self.hits > 1 else 1500))
         evidence = candidate.palette[:8]
@@ -85,6 +86,14 @@ class Track:
         distinct = self.paint is not None and self.paint == hue
         if self.paint is not None and hue is not None and self.paint != hue and pigment > .25:
             return None
+        # Beyond the prediction horizon, a car on the adjacent lane can
+        # enter the search radius while travelling in the opposite direction.
+        if age > PREDICTION_HORIZON and self.confirmed and candidate.chroma:
+            prior = self.tone
+            faded_nearby = error <= 2 * old.size and hypot(*candidate.chroma) < .075
+            if (prior and hypot(*prior) >= .14 and not faded_nearby
+                    and dist(prior, candidate.chroma) > .18 and tone_distance(prior, candidate.chroma) > .12):
+                return None
         # Avoid letting a stale prediction claim a distant car on colour alone.
         if (age > .4 and self.confirmed and self.pigment[1] > .1
                 and (not distinct or error > max(32., old.size * 1.5))):
