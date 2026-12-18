@@ -37,8 +37,8 @@ class Track:
     hits: int = 1
     confirmed: bool = False
     uncertain: bool = False
-
     signature: tuple[float, ...] = ()
+    paint: int | None = None
 
     def score(self, at, candidate):
         age = at - self.seen
@@ -48,13 +48,22 @@ class Track:
         expected = tuple(x + v * min(age, .12) for x, v in zip(old.center, self.velocity))
         error = dist(expected, candidate.center)
         limit = min(160., max(18., old.size * .8) + age * (550 if self.hits > 1 else 1500))
-        if error > limit:
+        evidence = candidate.palette[:8]
+        pigment = max(evidence, default=0)
+        hue = evidence.index(pigment) if pigment > .16 else None
+        distinct = self.paint is not None and self.paint == hue
+        if self.paint is not None and hue is not None and self.paint != hue and pigment > .25:
+            return None
+        if error > limit and not (distinct and error < min(200, 30 + 1300 * age)):
             return None
         color = sum(abs(a - b) for a, b in zip(old.palette, candidate.palette)) / 2
-        if color > .92 or (age > .25 and color > .55):
+        if not distinct and (color > .95 or (age > .25 and color > .55)):
             return None
         paint = sum(abs(a - b) for a, b in zip(self.signature[:8], candidate.palette[:8]))
-        return error / limit + color * .24 + paint * .52 + min(age * 4, 1) * .75 + (.6 if not self.confirmed else 0)
+        base = error / limit + color * .24 + paint * .52 + min(age * 4, 1) * .75
+        if distinct:
+            base = base * .55 - .25
+        return base + (.6 if not self.confirmed else 0)
 
     def update(self, at, candidate):
         dt = at - self.seen
@@ -62,6 +71,10 @@ class Track:
             self.observation.center, candidate.center, self.velocity))
         self.signature = tuple(.9 * a + .1 * b for a, b in zip(
             self.signature or candidate.palette, candidate.palette))
+        if self.paint is not None and (not self.signature or self.signature[self.paint] < .04):
+            self.paint = None
+        if self.paint is None and self.hits > 6 and max(self.signature[:8], default=0) > .21:
+            self.paint = self.signature.index(max(self.signature[:8]))
         self.seen, self.observation = at, candidate
         self.hits += 1
         moved = dist(self.origin, candidate.center)
@@ -99,6 +112,9 @@ class Attendance:
             # With indistinguishable competitors prefer a fresh track to an ID swap.
             clashes = [other for cost, other, j in choices
                        if self.tracks[key].confirmed and self.tracks[other].confirmed and i == j
+                       and self.tracks[key].paint == self.tracks[other].paint
+                       and sum(abs(a - b) for a, b in zip(self.tracks[key].signature,
+                                                         self.tracks[other].signature)) < .2
                        and key != other and other not in matched and abs(cost - score) < .065
                        and at - self.tracks[other].seen < .2 and at - self.tracks[key].seen < .2]
             if clashes and not any(j != i and j not in used and other in clashes and cost < score + .15
@@ -145,7 +161,7 @@ class Gate:
         if not previous:
             return
         t, old, before = previous
-        if at - t > .4 or dist(old, point) > min(160, 15 + 1900 * (at - t)):
+        if at - t > .4 or dist(old, point) > min(380, 25 + 2600 * (at - t)):
             self.start = None
             return
         if abs(side) > 45 * hypot(self.dx, self.dy):

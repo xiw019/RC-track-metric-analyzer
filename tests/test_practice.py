@@ -206,3 +206,25 @@ class PracticeTests(unittest.TestCase):
         cars = scene.update(1.2, [Observation((60, 30, 10, 10))])
         self.assertEqual(len(cars), 2)
         self.assertTrue(all(c.uncertain for c in cars))
+
+    def test_gate_can_arm_during_confirmation_without_publishing_noise(self):
+        engine = Practice(self.store, [], [(100, 10), (100, 80)])
+        for i in range(10):
+            engine.step(i / 10, [Observation((50 + i * 10, 35, 10, 10))])
+        self.assertFalse(self.store.history())
+        board = engine.step(1, [Observation((150, 35, 10, 10))])
+        self.assertAlmostEqual(board[0]['current'], .55)
+        self.assertFalse(board[0]['laps'])
+        engine.close('stopped')
+        self.assertEqual(self.store.history()[0]['started'], 0)
+
+    def test_paint_seen_only_at_entry_does_not_override_later_observations(self):
+        scene = Attendance()
+        for i in range(90):
+            red = max(0, min(.8, (26 - i) * .1))
+            palette = (red,) + (0.,) * 8 + (1 - red,)
+            cars = scene.update(i / 30, [Observation((i * 3, 50, 16, 10), palette)])
+        car, = cars
+        self.assertEqual(car.key, 1)
+        self.assertEqual(car.seen, scene.last)
+        self.assertIsNone(car.paint)

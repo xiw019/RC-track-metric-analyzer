@@ -45,10 +45,21 @@ class Practice:
         self.marks = dict(area=area, finish=finish)
         self.attendance = Attendance()
         self.run = None
+        self.candidates = {}
         self.stints: dict[int, Stint] = {}
 
     def step(self, at: float, observations: list[Observation]):
         active = {car.key: car for car in self.attendance.update(at, observations)}
+        # A first crossing can occur during admission. Keep only a provisional
+        # clock until motion confirms the car. Noise never creates a Run.
+        tracks = self.attendance.tracks
+        for key in self.candidates.keys() - tracks.keys():
+            del self.candidates[key]
+        for key, car in tracks.items():
+            if not car.confirmed and car.seen == at:
+                if key not in self.candidates:
+                    self.candidates[key] = Gate(self.marks['finish'])
+                self.candidates[key].observe(at, car.observation.center)
         left = self.stints.keys() - active.keys()
         if left:
             closing = len(left) == len(self.stints)
@@ -65,8 +76,8 @@ class Practice:
                 profile = (car.signature, car.observation.size)
                 busy = {s.vehicle for s in self.stints.values()}
                 vehicle = returning_vehicle(profile, self.store.profiles(), busy)
-                self.run, stint, vehicle = self.store.admit(self.run, at, self.marks, vehicle, profile)
-                self.stints[key] = Stint(stint, vehicle, Gate(self.marks['finish']))
+                self.run, stint, vehicle = self.store.admit(self.run, car.first, self.marks, vehicle, profile)
+                self.stints[key] = Stint(stint, vehicle, self.candidates.pop(key))
             record = self.stints[key]
             observed = car.seen == at
             if observed:
@@ -85,4 +96,5 @@ class Practice:
         self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason, run=self.run)
         self.run = None
         self.stints.clear()
+        self.candidates.clear()
         self.attendance = Attendance()
