@@ -4,13 +4,14 @@
 
 ## Vehicle identity and streaming storage
 
-Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. See the [identity and storage plan](IdentityStorage.md). Finish this before the dedicated board.
+Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c uses `565a766` as its baseline. See the [identity and storage plan](IdentityStorage.md). Finish this before the dedicated board.
 
 * [x] **Domain · P0.5a** Reconnect a unique returning observation track to its open Stint. Reject ambiguous and overlapping candidates.
 * [x] **Application · P0.5b** Persist vehicle, Session entry and observation track identities. Preserve corrections and old libraries.
 * [x] **Storage · P0.6** Queue position batches with bounded capacity, ordered durable event barriers and explicit failure handling.
 * [x] **Verification** Compare ordinary and interrupted footage, old exports, simulated failures and the automated suite.
-* [ ] **Domain · P0.5c** Prioritize the four unresolved Hong Kong gaps. Label competing cars, count incorrect merges separately from splits and test additional close passes before changing thresholds.
+* [x] **Domain · P0.5c** Resolve the four Hong Kong return failures. Inspect nearby competitors, separate possible takeovers from splits and verify additional close passes.
+* [ ] **Verification · Dense traffic** Review the simultaneous loss of the red and green cars at seconds 8 through 12. Label all nearby competitors and verify similar liveries on another recording.
 * [ ] **Storage · P0.7** Benchmark migration, concurrent reads and backups after the initial ten hour synthetic range checks.
 * [ ] **Verification · P0.8** Test hardware exhaustion and recovery with sustained camera input before production use.
 
@@ -92,6 +93,7 @@ To roll back, revert the environment fix and planner in that order and restore t
 
 ### Vehicle identity and storage
 
+* **P0.5c** · `431bccd` and `69b95ab` protect returns and reject inconsistent observations from adjacent lanes. See [traffic verification](IdentityStorage.md#dense-traffic-verification). For 28 individual masks, new dominant numbers fell from 13 to zero and possible takeovers by existing numbers from three to zero. Simultaneous loss still left one red return for review. Offline comparisons, automatic file replay and ten absence controls ran against disposable libraries. The full suite passed with 347 Python tests, 100 frontend tests, the production build and both Chrome exercises.
 * **P0.5a** · `f285c2c`, `b2379df` and `fee1970` reconnect compatible observations. See [playback and artificial losses](IdentityStorage.md#verification). The single car exercise retained 39 of 40 identities. The traffic diagnostic retained the dominant number in 4 of 8 cases. Neither figure measures general recognition accuracy.
 * **P0.5b** · `0ae928e` and `08054e1` persist the links and expose corrections. The [practice suite](../tests/test_practice.py) verifies migration and recovery. [Chrome](../frontend/tests/runActivities.mjs) reads the corrected history back after assignment.
 * **P0.6** · `16e4e76` streams bounded batches. See [recovery](IdentityStorage.md#failure-and-resource-checks) and [storage scale](IdentityStorage.md#storage-scale). The integrated release suite, separate CPU references and automatic file replay passed at `fee1970`. A physical camera and a sustained practice day remain open.
