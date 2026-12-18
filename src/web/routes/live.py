@@ -220,7 +220,10 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             if session.practice and not body.save:
                 raise HTTPException(409, 'Automatic timing saves as you drive.')
             try:
-                return finish(session, session.stop(), body.save, username)
+                parts = session.stop()
+                if session.practice and session.practice.failed:
+                    raise HTTPException(503, 'Timing stopped. Check storage and restart automatic timing.')
+                return finish(session, parts, body.save, username)
             finally:
                 camera.session = None
 

@@ -1,0 +1,89 @@
+"""One ordered stream of immutable measurement batches per camera connection."""
+
+from __future__ import annotations
+
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+import sqlite3
+
+from .activity_catalogue import CatalogueUnavailable
+
+
+@dataclass(frozen=True, slots=True)
+class Measurements:
+    samples: tuple
+    lap: tuple | None = None
+    leaving: tuple[str, ...] = ()
+    reason: str | None = None
+    run: str | None = None
+
+    def apply(self, db):
+        if self.samples:
+            db.executemany('INSERT INTO positions VALUES(?,?,?,?,?,?)', self.samples)
+            latest = {row[0]: row[1] for row in self.samples}
+            db.executemany('UPDATE stints SET seen=? WHERE id=?', [(t, k) for k, t in latest.items()])
+        if self.lap:
+            db.execute('INSERT INTO passages VALUES(?,?,?,?)', self.lap)
+        db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',
+                       [(self.reason, key) for key in self.leaving])
+        if self.run:
+            db.execute('UPDATE practice_runs SET reason=? WHERE id=? AND reason IS NULL',
+                       (self.reason, self.run))
+
+
+class PracticeWriter:
+    """Single producer. Only the worker opens, uses and closes its SQLite connection."""
+
+    capacity = 2
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._db = None
+        self._failed = False
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='practice')
+        self._pending = deque()
+
+    def _write(self, batch):
+        if self._failed:
+            raise CatalogueUnavailable('A previous practice transaction failed.')
+        try:
+            if self._db is None:
+                if self.path.is_symlink() or not self.path.is_file():
+                    raise CatalogueUnavailable('Invalid practice catalogue.')
+                self._db = sqlite3.connect(self.path, timeout=3)
+                self._db.execute('PRAGMA synchronous=FULL')
+            with self._db:
+                self._db.execute('BEGIN IMMEDIATE')
+                batch.apply(self._db)
+        except Exception as exc:
+            # No later batch may publish a lap across missing evidence.
+            self._failed = True
+            raise CatalogueUnavailable('Could not save practice measurements.') from exc
+
+    def check(self, *, wait=False):
+        while self._pending and (wait or self._pending[0].done()):
+            self._pending[0].result()
+            self._pending.popleft()
+
+    def submit(self, batch: Measurements, *, wait: bool):
+        self.check()
+        if len(self._pending) == self.capacity:
+            self._pending[0].result()
+            self._pending.popleft()
+        self._pending.append(self._pool.submit(self._write, batch))
+        if wait:
+            self.check(wait=True)
+
+    def _disconnect(self):
+        if self._db is not None:
+            self._db.close()
+            self._db = None
+
+    def close(self):
+        try:
+            self.check(wait=True)
+        finally:
+            with self._pool:
+                self._pool.submit(self._disconnect).result()

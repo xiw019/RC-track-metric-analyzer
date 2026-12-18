@@ -11,6 +11,7 @@ from ...domain.activity import Run
 from . import practice_identity as identity
 from .activity_catalogue import Conflict, NotFound, _activity, _document
 from .activity_workspace import ActivityWorkspace
+from .practice_writer import Measurements, PracticeWriter
 
 
 class PracticeStore:
@@ -22,6 +23,21 @@ class PracticeStore:
         self.session = session
         self.pending = []
         self.last_flush = None
+        self.writer = None
+
+    def start_stream(self):
+        if self.writer is not None:
+            raise RuntimeError('Practice writer already started.')
+        self.writer = PracticeWriter(self.catalogue.path)
+        self.last_flush = None
+
+    def stop_stream(self):
+        if self.writer:
+            try:
+                self.flush()
+            finally:
+                writer, self.writer = self.writer, None
+                writer.close()
 
     @classmethod
     def recover_library(cls, workspace):
@@ -51,7 +67,7 @@ class PracticeStore:
                 stint TEXT, number INTEGER, at REAL, duration REAL, PRIMARY KEY(stint, number))""")
             db.execute("""CREATE TABLE IF NOT EXISTS positions (
                 stint TEXT, at REAL, x REAL, y REAL, width REAL, height REAL,
-                PRIMARY KEY(stint, at))""")
+                PRIMARY KEY(stint, at)) WITHOUT ROWID""")
             db.execute("""CREATE TABLE IF NOT EXISTS practice_clips (
                 name TEXT PRIMARY KEY, session TEXT, run TEXT, started REAL,
                 created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT)""")
@@ -78,6 +94,7 @@ class PracticeStore:
                 self.clip_state(name, 'interrupted')
 
     def admit(self, run, at, marks, vehicle=None, profile=None, *, review=False):
+        self.flush()
         stint = secrets.token_hex(12)
         with self.catalogue.transaction(write=True) as db:
             row = db.execute('SELECT body FROM activities WHERE id=?', (self.session,)).fetchone()
@@ -126,26 +143,25 @@ class PracticeStore:
     def sample(self, stint, at, box):
         self.pending.append((stint, at, *box))
         if len(self.pending) >= 600:
-            self.flush()
+            self.flush(wait=False)
 
     def checkpoint(self, at):
+        if self.writer:
+            self.writer.check()
         if self.pending and (self.last_flush is None or at < self.last_flush or at - self.last_flush >= 1):
-            self.flush()
+            self.flush(wait=False)
 
-    def flush(self, *, lap=None, leaving=(), reason=None, run=None):
+    def flush(self, *, lap=None, leaving=(), reason=None, run=None, wait=True):
         if not (self.pending or lap or leaving or run):
+            if self.writer and wait:
+                self.writer.check(wait=True)
             return
-        with self.catalogue.transaction(write=True) as db:
-            if self.pending:
-                db.executemany('INSERT INTO positions VALUES(?,?,?,?,?,?)', self.pending)
-                latest = {row[0]: row[1] for row in self.pending}
-                db.executemany('UPDATE stints SET seen=? WHERE id=?', [(t, k) for k, t in latest.items()])
-            if lap:
-                db.execute('INSERT INTO passages VALUES(?,?,?,?)', lap)
-            db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',
-                           [(reason, key) for key in leaving])
-            if run:
-                db.execute('UPDATE practice_runs SET reason=? WHERE id=? AND reason IS NULL', (reason, run))
+        batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, run)
+        if self.writer:
+            self.writer.submit(batch, wait=wait or bool(lap or leaving or run))
+        else:
+            with self.catalogue.transaction(write=True) as db:
+                batch.apply(db)
         if self.pending:
             self.last_flush = self.pending[-1][1]
             self.pending.clear()

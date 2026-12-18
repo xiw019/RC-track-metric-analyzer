@@ -44,6 +44,7 @@ class Continuous:
                 self.disconnect('gap')
         if not self.engine:
             self.detector = Discovery(self.marks[0])
+            self.store.start_stream()
             self.engine = Practice(self.store, *self.marks)
         self.last = at
         self.board = self.engine.step(at, self.detector.detect(image))
@@ -66,10 +67,16 @@ class Continuous:
             if self.engine:
                 self.engine.close(reason)
         finally:
-            self.board = []
-            self.engine = self.detector = self.last = None
-            self.clips.lead.clear()
             try:
-                self.clips.close()
-            except Exception:
-                self._video_failure()
+                self.store.stop_stream()
+            finally:
+                self._close_clips()
+
+    def _close_clips(self):
+        self.board = []
+        self.engine = self.detector = self.last = None
+        self.clips.lead.clear()
+        try:
+            self.clips.close()
+        except Exception:
+            self._video_failure()

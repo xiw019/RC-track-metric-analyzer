@@ -3,6 +3,8 @@
 from datetime import date
 from pathlib import Path
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from unittest.mock import patch
 
@@ -12,7 +14,8 @@ import numpy as np
 from src.domain.activity import ActivitySession
 from src.domain.practice import Attendance, Observation, Gate, Track, resolve_returns
 from src.live.practice import Practice, returning_vehicle
-from src.web.services.activity_catalogue import Conflict, NotFound
+from src.web.services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
+from src.web.services.practice_writer import Measurements
 from src.live.discovery import Discovery
 from src.live.clips import Clips
 from src.live.continuous import Continuous
@@ -198,6 +201,7 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(row['reason'], 'gap')
         self.assertEqual(row['laps'], [])
         self.assertFalse(practice.board)
+        practice.disconnect("stopped")
 
     def test_indistinguishable_contact_cannot_transfer_a_stint(self):
         scene = Attendance()
@@ -345,3 +349,65 @@ class PracticeTests(unittest.TestCase):
             other.resume(stint, 2, None)
         with self.assertRaises(NotFound):
             other.assign(stint, local, None)
+
+    def test_stream_backpressure_and_lap_barrier(self):
+        run, stint, _ = self.store.admit(None, 1, {})
+        self.store.start_stream()
+        self.addCleanup(self.store.stop_stream)
+        entered, unblock = threading.Event(), threading.Event()
+        apply = Measurements.apply
+        connections = []
+
+        def slow_write(batch, db):
+            connections.append((id(db), threading.get_ident()))
+            entered.set()
+            if not unblock.wait(5):
+                raise TimeoutError()
+            apply(batch, db)
+
+        with patch.object(Measurements, 'apply', slow_write), ThreadPoolExecutor(1) as producer:
+            self.store.sample(stint, 2, (1, 1, 10, 10))
+            self.store.checkpoint(2)
+            self.assertTrue(entered.wait(2))
+            self.store.sample(stint, 3, (2, 1, 10, 10))
+            self.store.checkpoint(3)
+            self.assertEqual(self.store.history()[0]['seen'], 1)
+            self.store.sample(stint, 4, (3, 1, 10, 10))
+            blocked = producer.submit(self.store.checkpoint, 4)
+            try:
+                with self.assertRaises(TimeoutError):
+                    blocked.result(timeout=.05)
+            finally:
+                unblock.set()
+            blocked.result(timeout=3)
+            self.store.flush(lap=(stint, 1, 4, 3))
+            saved, = self.store.history()
+            self.assertEqual(saved['seen'], 4)
+            self.assertEqual(len(saved['laps']), 1)
+            self.store.flush(leaving=[stint], run=run, reason='stopped')
+            self.store.stop_stream()
+        self.assertEqual(len(connections), 5)
+        self.assertEqual(len(set(connections)), 1)
+        self.assertNotEqual(connections[0][1], threading.get_ident())
+        with self.ws.catalogue.transaction() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM positions').fetchone()[0], 3)
+
+    def test_writer_rolls_back_and_rejects_later_laps_on_failure(self):
+        run, stint, _ = self.store.admit(None, 0, {})
+        self.store.start_stream()
+        self.store.sample(stint, 1, (0, 1, 20, 20))
+        self.store.flush(lap=(stint, 1, 1, 1))
+        self.store.sample(stint, 2, (2, 1, 20, 20))
+        self.store.sample(stint, 1, (3, 1, 20, 20))
+        self.store.flush(wait=False)
+        with self.assertRaises(CatalogueUnavailable):
+            self.store.flush(lap=(stint, 2, 2, 1))
+        with self.assertRaises(CatalogueUnavailable):
+            self.store.stop_stream()
+        self.assertIsNone(self.store.writer)
+        PracticeStore.recover_library(self.ws)
+        row, = self.store.history()
+        self.assertEqual((row['reason'], row['seen'], len(row['laps'])), ('interrupted', 1, 1))
+        with self.ws.catalogue.transaction() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM positions').fetchone()[0], 1)
+            self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
