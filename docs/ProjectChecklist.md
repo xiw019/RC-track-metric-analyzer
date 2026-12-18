@@ -2,6 +2,17 @@
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.
 
+## Vehicle identity and streaming storage
+
+Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. See the [identity and storage plan](IdentityStorage.md). Finish this before the dedicated board.
+
+* [ ] **Domain · P0.5a** Reconnect a unique returning observation track to its open Stint. Reject ambiguous and overlapping candidates.
+* [ ] **Application · P0.5b** Persist vehicle, Session entry and observation track identities. Preserve corrections and old libraries.
+* [ ] **Storage · P0.6** Queue position batches with bounded capacity, ordered durable event barriers and explicit failure handling.
+* [ ] **Verification** Compare ordinary and interrupted footage, old exports, simulated failures and the automated suite.
+* [ ] **Storage · P0.7** Measure longer recordings before moving historical samples to separate archives. Test indexed range queries and migration costs.
+* [ ] **Verification · P0.8** Test hardware exhaustion and recovery with sustained camera input before production use.
+
 ## Continuous timing
 
 Coordinator owns this branch from `668f03e`. See the [plan and acceptance gates](ContinuousTiming.md). Keep these priorities separate from earlier activity work.

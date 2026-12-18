@@ -1,5 +1,7 @@
 # Continuous practice timing
 
+See [Vehicle identity and storage](IdentityStorage.md) for the next stages before P1. The original timing implementation and measurements below describe the P0.4 baseline.
+
 ## User contract
 
 Open Thursday practice at A Track, choose the camera, confirm the visible racing area and a single finish gate. Enable automatic timing once. Leave the system watching an empty track. Two cars can join at different times. One can change batteries while the other keeps running. Come back later to see each outing and its laps. Ending capture closes open activity and releases the camera. Reopening the same Session preserves history. Only an explicit action turns on the camera.
