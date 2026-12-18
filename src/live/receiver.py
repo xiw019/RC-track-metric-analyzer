@@ -6,6 +6,7 @@ dropped frames do not change a lap time.
 """
 from __future__ import annotations
 
+from collections import deque
 from pathlib import Path
 import re
 import socket
@@ -55,7 +56,7 @@ def lan_addresses() -> list[str]:
 class Receiver:
     """One connection. `on_frame(index, seconds, image)` runs on the reader thread."""
 
-    def __init__(self, port: int, key: str, target: Path, on_frame, *, host: str = '0.0.0.0'):
+    def __init__(self, port: int, key: str, target: Path | None, on_frame, *, host: str = '0.0.0.0'):
         address = f'rtmp://{host}:{port}/{APP}/{key}'
         self._start(target, on_frame, [
             '-nostdin', '-analyzeduration', '1000000', '-probesize', '1000000',
@@ -66,7 +67,7 @@ class Receiver:
         self._closed = threading.Event()
         self._stop_lock = threading.Lock()
         self.target = target
-        self.times: list[float] = []
+        self.times: deque[float] = deque()
         self.rejected = False
         self.connected = False
         self._on_frame = on_frame
@@ -75,10 +76,12 @@ class Receiver:
         self._finished = False
         self._last = time.monotonic()
         size = f'{WIDTH}:{HEIGHT}'
+        output = [] if target is None else [
+            '-map', '0:v:0', *recording, '-f', 'mp4',
+            '-movflags', '+frag_keyframe+empty_moov+default_base_moof', str(target)]
         self.process = subprocess.Popen(
             [encoder(), '-y', '-hide_banner', '-nostats', '-loglevel', 'info', *source,
-             '-map', '0:v:0', *recording, '-f', 'mp4',
-             '-movflags', '+frag_keyframe+empty_moov+default_base_moof', str(target),
+             *output,
              '-map', '0:v:0', '-vf',
              f'showinfo=checksum=0,scale={size}:force_original_aspect_ratio=decrease,'
              f'pad={size}:(ow-iw)/2:(oh-ih)/2',
@@ -114,10 +117,10 @@ class Receiver:
                 self.stop()
                 return
 
-    def _time(self, index: int) -> float | None:
+    def _time(self) -> float | None:
         with self._ready:
-            self._ready.wait_for(lambda: len(self.times) > index or self._finished, 2)
-            return self.times[index] if len(self.times) > index else None
+            self._ready.wait_for(lambda: self.times or self._finished, 2)
+            return self.times.popleft() if self.times else None
 
     def run(self):
         """Block until the phone disconnects or `stop` is called."""
@@ -125,7 +128,7 @@ class Receiver:
         index = 0
         try:
             while len(data := self.process.stdout.read(size)) == size:
-                seconds = self._time(index)
+                seconds = self._time()
                 if self.rejected or seconds is None:
                     break
                 self.connected = True
@@ -167,7 +170,7 @@ class WindowsReceiver(Receiver):
         mode = ['-video_size', f'{WIDTH}x{HEIGHT}', '-framerate', '30'] if preferred else []
         return ['-f', 'dshow', '-rtbufsize', '64M', *mode, '-i', 'video=' + device.address]
 
-    def __init__(self, device: CameraDevice, target: Path, on_frame, *, preferred: bool):
+    def __init__(self, device: CameraDevice, target: Path | None, on_frame, *, preferred: bool):
         source = self.source(device, preferred)
         recording = ['-an', '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency',
                      '-crf', '17', '-pix_fmt', 'yuv420p', '-g', '15', '-fps_mode', 'passthrough']

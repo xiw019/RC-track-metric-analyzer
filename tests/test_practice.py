@@ -1,0 +1,76 @@
+"""Continuous timing with private temporary libraries and synthetic frames."""
+
+from datetime import date
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+
+from src.domain.activity import ActivitySession
+from src.live.clips import Clips
+from src.web.services.activity_workspace import ActivityWorkspace
+from src.web.services.practice_store import PracticeStore
+from src.web.services.recording_store import RecordingStore
+
+
+class PracticeTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.ws = ActivityWorkspace(RecordingStore(self.root), 'local')
+        self.key = 'a' * 24
+        self.ws.catalogue.save(ActivitySession(self.key, 'Thursday', date.today()))
+        self.store = PracticeStore(self.ws, self.key)
+        self.store.prepare()
+
+    def test_interruption_keeps_lap_and_last_commit(self):
+        run, stint, vehicle = self.store.admit(None, 1, {})
+        self.store.sample(stint, 1, (1, 2, 3, 4))
+        self.store.sample(stint, 1.5, (2, 3, 3, 4))
+        self.store.flush(lap=(stint, 1, 1.5, .5))
+        self.store.sample(stint, 1.6, (3, 4, 3, 4))
+        reopened = PracticeStore(self.ws, self.key)
+        reopened.prepare()
+        reopened.prepare()
+        row, = reopened.history()
+        self.assertEqual((row['reason'], row['seen'], row['laps'][0]['duration']), ('interrupted', 1.5, .5))
+        another, _, number = reopened.admit(None, 0, {})
+        self.assertNotEqual(another, run)
+        self.assertGreater(number, vehicle)
+        self.assertEqual([r.name for r in self.ws.catalogue.get(self.key)[0].runs], ['Run 1', 'Run 2'])
+
+    def test_media_policy_rotation_and_recovery(self):
+        run, _, _ = self.store.admit(None, 3, {})
+        jpeg = cv2.imencode('.jpg', np.zeros((180, 320, 3), np.uint8))[1].tobytes()
+        data = Clips(self.store, 'data')
+        clips = Clips(self.store, 'activity')
+        for i in range(100):
+            data.frame(i / 30, jpeg, run)
+            clips.frame(i / 30, jpeg, None)
+        self.assertFalse(self.ws.store.listing('local'))
+        self.assertFalse(data.lead)
+        self.assertLessEqual(len(clips.lead), 61)
+        clips.seconds = 2.1
+        for i in range(100, 112):
+            clips.frame(i / 30, jpeg, run)
+        self.assertEqual(clips.saved, 1)
+        with patch.object(self.ws, 'attach', side_effect=OSError('restart')):
+            with self.assertRaises(OSError):
+                clips.close()
+        self.store.prepare()
+        self.store.prepare()
+        saved, = self.ws.catalogue.get(self.key)[0].runs
+        self.assertEqual(len(saved.sources), 2)
+        self.assertEqual(saved.id, run)
+        full = Clips(self.store, 'continuous')
+        full.frame(0, jpeg, None)
+        full.close()
+        self.assertEqual(len(self.ws.store.listing('local')), 3)
+        for file in self.ws.store.listing('local').values():
+            stream = cv2.VideoCapture(str(file))
+            try:
+                self.assertTrue(stream.read()[0])
+            finally:
+                stream.release()
