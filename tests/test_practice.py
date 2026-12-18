@@ -411,3 +411,26 @@ class PracticeTests(unittest.TestCase):
         with self.ws.catalogue.transaction() as db:
             self.assertEqual(db.execute('SELECT count(*) FROM positions').fetchone()[0], 1)
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+
+    def test_route_recovery_requires_motion_direction_appearance_and_no_rival(self):
+        def path(key, start, steps, palette):
+            def sample(x):
+                return Observation((x, 30, 18, 10), palette)
+            first = sample(steps[0])
+            track = Track(key, start, start, first, first.center)
+            for i, x in enumerate(steps[1:], 1):
+                track.update(start + i / 10, sample(x))
+            return track
+
+        white = (0., 0., 1.)
+        old = path(1, 0, list(range(0, 700, 10)), white)
+        earlier_lane = list(range(100, 250, 10))
+        incoming = path(2, 10, earlier_lane, white)
+        self.assertEqual(resolve_returns({1: old}, {2: incoming})[0], {2: 1})
+        rival = path(3, 10, earlier_lane, white)
+        self.assertFalse(resolve_returns({1: old}, {2: incoming, 3: rival})[0])
+        for other in (path(2, 10, earlier_lane[::-1], white), path(2, 10, earlier_lane, (0., 1., 0.))):
+            self.assertFalse(resolve_returns({1: old}, {2: other})[0])
+        for i in range(500):
+            incoming.update(12 + i / 10, incoming.observation)
+        self.assertLessEqual(len(incoming.trail), 360)

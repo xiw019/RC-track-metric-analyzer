@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from math import dist, hypot
 
@@ -40,9 +41,11 @@ class Track:
     signature: tuple[float, ...] = ()
     paint: int | None = None
     initial: Observation = field(init=False)
+    trail: deque = field(default_factory=lambda: deque(maxlen=360), repr=False)
 
     def __post_init__(self):
         self.initial = self.observation
+        self.trail.append((self.first, self.initial))
 
     def score(self, at, candidate):
         age = at - self.seen
@@ -79,6 +82,8 @@ class Track:
             self.paint = None
         if self.paint is None and self.hits > 6 and max(self.signature[:8], default=0) > .21:
             self.paint = self.signature.index(max(self.signature[:8]))
+        if at - self.trail[-1][0] >= .075:
+            self.trail.append((at, candidate))
         self.seen, self.observation = at, candidate
         self.hits += 1
         moved = dist(self.origin, candidate.center)
@@ -86,19 +91,64 @@ class Track:
             self.confirmed = True
 
 
+def follows_route(previous: Track, incoming: Track) -> bool:
+    """Compare a moving sequence against prior travel in the same direction."""
+    if not incoming.confirmed or len(incoming.trail) < 7 or len(previous.trail) < 30:
+        return False
+    samples = list(incoming.trail)[-12:]
+    if max(dist(samples[0][1].center, obs.center) for _, obs in samples) < 60:
+        return False
+    prior = list(previous.trail)
+    for index, (start, anchor) in enumerate(prior):
+        if dist(anchor.center, samples[0][1].center) > 90:
+            continue
+        hits = 0
+        direction = 0.
+        last = index - 1
+        last_point = None
+        for t, observation in samples:
+            elapsed = t - samples[0][0]
+            # Keep correspondences ordered and tolerate small pace changes.
+            for n in range(last + 1, min(len(prior), index + 18)):
+                old_at, old = prior[n]
+                delta = old_at - start - elapsed
+                if delta > .24:
+                    break
+                if delta < -.24 or dist(observation.center, old.center) > max(40, old.size * 1.6):
+                    continue
+                if not .55 <= observation.size / old.size <= 1.8:
+                    continue
+                if not observation.palette or len(observation.palette) != len(old.palette):
+                    continue
+                if sum(abs(a - b) for a, b in zip(observation.palette, old.palette)) > .65:
+                    continue
+                if last_point is not None:
+                    direction += sum((x - a) * (y - b) for x, a, y, b in zip(
+                        observation.center, last_point, old.center, prior[last][1].center))
+                last_point = observation.center
+                hits += 1
+                last = n
+                break
+        if hits >= .7 * len(samples) and direction > 0:
+            return True
+    return False
+
+
 def possible_return(previous: Track, incoming: Track, *, crowded: bool) -> bool:
     """Compare the beginning of a new observation track with the last known box."""
     gap = incoming.first - previous.seen
     if not 0 < gap < ABSENCE:
         return False
+    if previous.paint is not None and incoming.paint is not None and previous.paint != incoming.paint:
+        return False
+    if not crowded and gap > REJOIN and not previous.uncertain and follows_route(previous, incoming):
+        return True
     before, after = previous.observation, incoming.initial
     if not .65 <= after.size / before.size <= 1.55:
         return False
     # A car can be well away from the point of reappearance by confirmation.
     radius = (2.5 if crowded else 5) * max(before.size, after.size)
     if dist(before.center, after.center) > min(160., max(25., radius)):
-        return False
-    if previous.paint is not None and incoming.paint is not None and previous.paint != incoming.paint:
         return False
     left = previous.signature or before.palette
     right = incoming.signature or after.palette
@@ -113,9 +163,10 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track])
     review = set()
     options = {}
     contenders = {}
+    crowded = len(open_tracks) > 1 or sum(car.confirmed for car in candidates.values()) > 1
     for key, incoming in candidates.items():
         for old, previous in open_tracks.items():
-            if possible_return(previous, incoming, crowded=len(open_tracks) > 1):
+            if possible_return(previous, incoming, crowded=crowded):
                 options.setdefault(key, []).append(old)
                 contenders.setdefault(old, []).append(key)
     for key, choices in options.items():

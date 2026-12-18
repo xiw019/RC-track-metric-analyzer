@@ -3,7 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, field
 
-from ..domain.practice import Attendance, Gate, Observation, REJOIN, Track, resolve_returns
+from ..domain.practice import ABSENCE, Attendance, Gate, Observation, REJOIN, Track, resolve_returns
 
 
 @dataclass
@@ -62,14 +62,59 @@ class Practice:
                 if key not in self.candidates:
                     self.candidates[key] = Gate(self.marks['finish'])
                 self.candidates[key].observe(at, car.observation.center)
-        # A new detector key is not a new Session entry. Keep the Stint and
-        # completed laps, but never time across a period without observations.
+        review = self._reassociate(at, active, tracks)
+        board = []
+        for key, car in active.items():
+            if key not in self.stints:
+                self._admit(car, key in review)
+            record = self.stints[key]
+            observed = car.seen == at
+            if observed:
+                record.observe(self.store, at, car.observation)
+            if at - car.seen > REJOIN or car.uncertain:
+                continue
+            start = record.gate.start
+            board.append(dict(id=record.vehicle, name=f'Car {record.vehicle}', best=record.best,
+                              laps=list(record.recent), count=record.count, review=record.review,
+                              current=at - start if start is not None and observed else None,
+                              position=dict(bbox=car.observation.box, observed=observed)))
+        self.store.checkpoint(at)
+        return board
+
+    def _admit(self, car, review):
+        profile = (car.signature, car.observation.size)
+        busy = {s.vehicle for s in self.stints.values()}
+        vehicle = None if review else returning_vehicle(profile, self.store.profiles(), busy)
+        self.run, stint, vehicle = self.store.admit(
+            self.run, car.first, self.marks, vehicle, profile, review=review)
+        self.stints[car.key] = Stint(stint, vehicle, self.candidates.pop(car.key), car, review)
+
+    def _reassociate(self, at, active, tracks):
+        """Retain completed laps, but never time across a period without observations."""
         arrivals = {key: car for key, car in tracks.items() if key not in self.stints}
+        for key, car in arrivals.items():
+            if car.seen != at:
+                active.pop(key, None)
         review = set()
         awaiting = set()
         if arrivals and self.stints:
             previous = {key: record.track for key, record in self.stints.items()}
             links, review = resolve_returns(previous, arrivals)
+            # A fast car may have emerged on another part of the circuit.
+            # Allow a second of extra evidence before issuing a provisional number.
+            if len(previous) == 1:
+                old, prior = next(iter(previous.items()))
+                for key, car in arrivals.items():
+                    if (key in links or prior.uncertain or len(prior.trail) < 30
+                            or not REJOIN < car.first - prior.seen < ABSENCE):
+                        continue
+                    if at - car.first < 2:
+                        awaiting.add(old)
+                        if key in active:
+                            self.candidates[key].observe(at, car.observation.center)
+                            del active[key]
+                    else:
+                        review.add(key)
             for key, old in links.items():
                 if key not in active:
                     awaiting.add(old)
@@ -93,29 +138,7 @@ class Practice:
                 self.run = None
             for key in left:
                 del self.stints[key]
-
-        board = []
-        for key, car in active.items():
-            if key not in self.stints:
-                profile = (car.signature, car.observation.size)
-                busy = {s.vehicle for s in self.stints.values()}
-                vehicle = None if key in review else returning_vehicle(profile, self.store.profiles(), busy)
-                self.run, stint, vehicle = self.store.admit(
-                    self.run, car.first, self.marks, vehicle, profile, review=key in review)
-                self.stints[key] = Stint(stint, vehicle, self.candidates.pop(key), car, key in review)
-            record = self.stints[key]
-            observed = car.seen == at
-            if observed:
-                record.observe(self.store, at, car.observation)
-            if at - car.seen > REJOIN or car.uncertain:
-                continue
-            start = record.gate.start
-            board.append(dict(id=record.vehicle, name=f'Car {record.vehicle}', best=record.best,
-                              laps=list(record.recent), count=record.count, review=record.review,
-                              current=at - start if start is not None and observed else None,
-                              position=dict(bbox=car.observation.box, observed=observed)))
-        self.store.checkpoint(at)
-        return board
+        return review
 
     def close(self, reason):
         self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason, run=self.run)
