@@ -431,6 +431,16 @@ class PracticeTests(unittest.TestCase):
         self.assertFalse(resolve_returns({1: old}, {2: incoming, 3: rival})[0])
         for other in (path(2, 10, earlier_lane[::-1], white), path(2, 10, earlier_lane, (0., 1., 0.))):
             self.assertFalse(resolve_returns({1: old}, {2: other})[0])
+        green = (0., 0., .5, 0., 0., 0., 0., 0., .5)
+        red = (.5, 0., 0., 0., 0., 0., 0., 0., .5)
+        missing = path(1, 0, list(range(0, 700, 10)), green)
+        arrival = path(2, 10, earlier_lane, green)
+        other = path(3, 10, earlier_lane, red)
+        self.assertEqual(resolve_returns({1: missing, 3: other}, {2: arrival}), ({2: 1}, set()))
+        similar = path(3, 10, earlier_lane, green)
+        self.assertEqual(resolve_returns({1: missing, 3: similar}, {2: arrival}), ({}, {2}))
+        self.assertEqual(resolve_returns({1: missing}, {2: arrival, 3: similar}), ({}, {2, 3}))
+
         for i in range(500):
             incoming.update(12 + i / 10, incoming.observation)
         self.assertLessEqual(len(incoming.trail), 360)

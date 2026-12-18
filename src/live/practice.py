@@ -95,18 +95,21 @@ class Practice:
         for key, car in arrivals.items():
             if car.seen != at:
                 active.pop(key, None)
+        arrivals = {k: v for k, v in arrivals.items() if at - v.seen <= .25}
         review = set()
         awaiting = set()
         if arrivals and self.stints:
             previous = {key: record.track for key, record in self.stints.items()}
             links, review = resolve_returns(previous, arrivals)
             # A fast car may have emerged on another part of the circuit.
-            # Allow a second of extra evidence before issuing a provisional number.
-            if len(previous) == 1:
-                old, prior = next(iter(previous.items()))
+            # Gather more evidence before issuing a provisional number.
+            for old, prior in previous.items():
                 for key, car in arrivals.items():
                     if (key in links or prior.uncertain or len(prior.trail) < 30
                             or not REJOIN < car.first - prior.seen < ABSENCE):
+                        continue
+                    if len(previous) > 1 and (prior.pigment[1] < .1 or (
+                            car.pigment[1] > .1 and prior.pigment[0] != car.pigment[0])):
                         continue
                     if at - car.first < 2:
                         awaiting.add(old)

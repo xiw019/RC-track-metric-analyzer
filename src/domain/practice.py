@@ -42,10 +42,21 @@ class Track:
     paint: int | None = None
     initial: Observation = field(init=False)
     trail: deque = field(default_factory=lambda: deque(maxlen=360), repr=False)
+    _pigment: tuple[int | None, float] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
         self.initial = self.observation
         self.trail.append((self.first, self.initial))
+
+    @property
+    def pigment(self) -> tuple[int | None, float]:
+        if self._pigment is None:
+            patches = [o.palette[:8] for _, o in self.trail if len(o.palette) >= 8]
+            if len(patches) < 7:
+                return None, 0.
+            amounts = [sum(values) / len(patches) for values in zip(*patches)]
+            self._pigment = (amounts.index(max(amounts)), max(amounts))
+        return self._pigment
 
     def score(self, at, candidate):
         age = at - self.seen
@@ -60,6 +71,10 @@ class Track:
         hue = evidence.index(pigment) if pigment > .16 else None
         distinct = self.paint is not None and self.paint == hue
         if self.paint is not None and hue is not None and self.paint != hue and pigment > .25:
+            return None
+        # Avoid letting a stale prediction claim a distant car on colour alone.
+        if (age > .4 and self.confirmed and self.pigment[1] > .1
+                and (not distinct or error > max(32., old.size * 1.5))):
             return None
         if error > limit and not (distinct and error < min(200, 30 + 1300 * age)):
             return None
@@ -84,6 +99,7 @@ class Track:
             self.paint = self.signature.index(max(self.signature[:8]))
         if at - self.trail[-1][0] >= .075:
             self.trail.append((at, candidate))
+            self._pigment = None
         self.seen, self.observation = at, candidate
         self.hits += 1
         moved = dist(self.origin, candidate.center)
@@ -134,6 +150,17 @@ def follows_route(previous: Track, incoming: Track) -> bool:
     return False
 
 
+def distinctive_body(previous: Track, incoming: Track) -> bool:
+    """Require recurring coloured features across views before searching a pack."""
+    old, strength = previous.pigment
+    new, amount = incoming.pigment
+    if old is None or old != new or strength <= .1 or abs(strength - amount) >= .25:
+        return False
+    # Reflections can wash out a coloured patch. Require repeated sightings
+    # rather than trusting one strong frame in the new sequence.
+    return sum(len(o.palette) >= 8 and o.palette[old] > .12 for _, o in incoming.trail) >= 3
+
+
 def possible_return(previous: Track, incoming: Track, *, crowded: bool) -> bool:
     """Compare the beginning of a new observation track with the last known box."""
     gap = incoming.first - previous.seen
@@ -141,7 +168,8 @@ def possible_return(previous: Track, incoming: Track, *, crowded: bool) -> bool:
         return False
     if previous.paint is not None and incoming.paint is not None and previous.paint != incoming.paint:
         return False
-    if not crowded and gap > REJOIN and not previous.uncertain and follows_route(previous, incoming):
+    if (gap > REJOIN and incoming.confirmed and not previous.uncertain
+            and (not crowded or distinctive_body(previous, incoming)) and follows_route(previous, incoming)):
         return True
     before, after = previous.observation, incoming.initial
     if not .65 <= after.size / before.size <= 1.55:
@@ -171,10 +199,19 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track])
                 contenders.setdefault(old, []).append(key)
     for key, choices in options.items():
         old = choices[0]
-        if len(choices) == 1 and len(contenders[old]) == 1 and not open_tracks[old].uncertain:
-            links[key] = old
-        else:
+        prior = open_tracks[old]
+        if len(choices) != 1 or len(contenders[old]) != 1 or prior.uncertain:
             review.add(key)
+            continue
+        # A visible rival cannot be a return, but can invalidate the paint evidence.
+        if crowded and candidates[key].first - prior.seen > REJOIN:
+            hue, strength = prior.pigment
+            if hue is not None and strength > .1 and any(
+                    other != old and car.pigment[0] == hue and car.pigment[1] > .1
+                    and abs(car.pigment[1] - strength) < .15 for other, car in open_tracks.items()):
+                review.add(key)
+                continue
+        links[key] = old
     return links, review
 
 
