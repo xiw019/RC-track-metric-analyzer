@@ -10,6 +10,8 @@ import cv2
 import numpy as np
 
 from src.domain.activity import ActivitySession
+from src.domain.practice import Attendance, Observation
+from src.live.discovery import Discovery
 from src.live.clips import Clips
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
@@ -74,3 +76,32 @@ class PracticeTests(unittest.TestCase):
                 self.assertTrue(stream.read()[0])
             finally:
                 stream.release()
+
+    def test_noise_stop_occlusion_and_exit(self):
+        scene = Attendance()
+        def see(t, x):
+            return scene.update(t, [Observation((x, 40, 14, 10))])
+        for i in range(14):
+            cars = see(i / 10, i * 8)
+        car, = cars
+        self.assertEqual(see(1.4, 104), [car])
+        self.assertEqual(scene.update(2, []), [car])
+        self.assertEqual(see(2.1, 106)[0].key, car.key)
+        for i in range(22, 300):
+            self.assertEqual(see(i / 10, 106)[0].key, car.key)
+        self.assertEqual(scene.update(50, []), [])
+        for i in range(100):
+            self.assertFalse(see(51 + i / 10, 25 + i % 3))
+
+    def test_mask_and_simultaneous_admission(self):
+        detector = Discovery([(0, 0), (800, 0), (800, 500), (0, 500)])
+        scene = Attendance()
+        for i in range(60):
+            image = np.zeros((720, 1280, 3), np.uint8)
+            if i >= 10:
+                for y in (100, 200, 600):
+                    cv2.circle(image, (10 + 4 * i, y), 9, (0, 0, 255), -1)
+            cars = scene.update(i / 30, detector.detect(image))
+        self.assertEqual(len(cars), 2)
+        self.assertFalse(detector.seed)
+        self.assertEqual(len(scene.tracks), 2)
