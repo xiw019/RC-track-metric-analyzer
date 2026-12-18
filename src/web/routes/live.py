@@ -1,0 +1,196 @@
+"""Control a local camera or a live phone stream through the desktop API."""
+from __future__ import annotations
+
+from datetime import datetime
+import hashlib
+import logging
+import math
+import secrets
+import sys
+import threading
+
+import cv2
+from fastapi import Depends, FastAPI, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from ...core.bird import read_optional
+from ...live.devices import cameras
+from ...live.receiver import HEIGHT, WIDTH, finish_recording
+from ...live.session import LiveSession
+from ..schemas import Car
+from ..services.activity_workspace import ActivityWorkspace
+from ..services.recording_store import RecordingStore
+from ..services.tracking_jobs import TrackingJobs
+
+log = logging.getLogger(__name__)
+Point = tuple[float, float]
+
+
+class LiveStart(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    activity_id: str = Field(pattern='^[a-f0-9]{24}$')
+    device_id: str | None = Field(default=None, pattern='^[a-f0-9]{64}$')
+
+
+class LiveMarks(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    area: list[Point] = Field(default_factory=list, max_length=40)
+    finish: list[Point] = Field(default_factory=list, max_length=2)
+
+
+class LiveCars(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    connection: int = Field(ge=1, strict=True)
+    frame: int = Field(ge=0, strict=True)
+    cars: list[Car] = Field(min_length=1, max_length=6)
+
+
+class LiveStop(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    save: bool = True
+
+
+class LiveCamera:
+    """At most one live session exists at a time."""
+
+    def __init__(self, host: str = '0.0.0.0'):
+        self.host = host
+        self.lock = threading.Lock()
+        self.session: LiveSession | None = None
+
+    def current(self) -> LiveSession:
+        if self.session is None:
+            raise HTTPException(404, 'The live camera is off.')
+        return self.session
+
+    def close(self):
+        session, self.session = self.session, None
+        if session:
+            session.stop()
+
+
+def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs) -> LiveCamera:
+    current_user = Depends(user)
+    camera = app.state.live = LiveCamera()
+
+    def home(username):
+        return store.data_root / 'users' / username
+
+    def devices():
+        try:
+            return cameras()
+        except OSError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.get('/api/live/devices')
+    def available_devices(username=current_user):
+        inputs = devices()
+        return dict(windows=bool(inputs) or sys.platform == 'win32',
+                    devices=[dict(id=item.id, name=item.name) for item in inputs])
+
+    @app.get('/api/live')
+    def status(username=current_user):
+        session = camera.session
+        return session.status() if session else {'state': 'off'}
+
+    @app.post('/api/live/start', status_code=201)
+    def start(body: LiveStart, username=current_user):
+        ActivityWorkspace(store, username).catalogue.get(body.activity_id)
+        if queue.active(username):
+            raise HTTPException(409, 'Finish the current tracking run first.')
+        device = None
+        if body.device_id is not None:
+            device = next((item for item in devices() if item.id == body.device_id), None)
+            if device is None:
+                raise HTTPException(404, 'Camera unavailable. Refresh the camera list.')
+        with camera.lock:
+            if camera.session:
+                raise HTTPException(409, 'The live camera is already on.')
+            # A tripod often stays in place between outings, so keep its marks.
+            marks = read_optional(home(username) / LiveSession.marks_name(device)) or {}
+            try:
+                camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host,
+                                             device=device)
+            except OSError as exc:
+                raise HTTPException(503, str(exc)) from exc
+            return camera.session.status()
+
+    @app.get('/api/live/frame')
+    def frame(connection: int = 0, after: int = -1, username=current_user):
+        picture = camera.current().picture(connection, after)
+        if picture is None:
+            return Response(status_code=204)
+        serial, index, data = picture
+        return Response(data, media_type='image/jpeg', headers={
+            'Cache-Control': 'no-store', 'X-Connection': str(serial), 'X-Frame': str(index)})
+
+    @app.put('/api/live/marks')
+    def marks(body: LiveMarks, username=current_user):
+        session = camera.current()
+        if any(not (0 <= x <= WIDTH and 0 <= y <= HEIGHT) for x, y in (*body.area, *body.finish)):
+            raise HTTPException(422, 'Points must be inside the video.')
+        if len(body.area) in (1, 2):
+            raise HTTPException(422, 'The track area needs at least three points.')
+        if len(body.finish) == 1 or (body.finish and math.dist(*body.finish) < 2):
+            raise HTTPException(422, 'A finish line needs two endpoints.')
+        session.set_marks(body.area, body.finish)
+        store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
+        return session.status()
+
+    @app.get('/api/live/find')
+    def find(connection: int, frame: int, username=current_user):
+        try:
+            return camera.current().find_cars(connection, frame)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post('/api/live/cars')
+    def cars(body: LiveCars, username=current_user):
+        session = camera.current()
+        if len({car.id for car in body.cars}) != len(body.cars):
+            raise HTTPException(422, 'Car IDs must be unique.')
+        for car in body.cars:
+            x, y, w, h = car.bbox
+            if w < 4 or h < 4 or x < 0 or y < 0 or x + w > WIDTH or y + h > HEIGHT:
+                raise HTTPException(422, 'Each selection box must fit inside the picture.')
+        try:
+            session.select_cars(body.connection, body.frame, [car.model_dump() for car in body.cars])
+        except (ValueError, cv2.error) as exc:
+            detail = str(exc) if isinstance(exc, ValueError) else 'Cannot track this selection. Try another picture.'
+            raise HTTPException(422, detail) from exc
+        return session.status()
+
+    @app.post('/api/live/stop')
+    def stop(body: LiveStop, username=current_user):
+        with camera.lock:
+            session = camera.current()
+            try:
+                return finish(session, session.stop(), body.save, username)
+            finally:
+                camera.session = None
+
+    def finish(session, parts, save, username):
+        workspace = ActivityWorkspace(store, username)
+        saved, failed = [], 0
+        for part, times in parts:
+            if save:
+                name = f'{secrets.token_hex(4)}_Live {datetime.now():%Y-%m-%d %H%M%S}.mp4'
+                target = store.videos_dir(username) / name
+                try:
+                    finish_recording(part, target, times)
+                    asset = hashlib.sha256(name.encode()).hexdigest()[:24]
+                    _, version = workspace.catalogue.get(session.activity_id)
+                    activity, _ = workspace.import_run(session.activity_id, asset, version)
+                    saved.append(activity.runs[-1].sources[0].id)
+                except Exception:
+                    # Keep the received file. It is the only copy of this outing.
+                    log.exception('Could not save live recording %s', part)
+                    failed += 1
+                    continue
+            part.unlink(missing_ok=True)
+        if failed:
+            raise HTTPException(500, 'Could not add the live recording to the session. '
+                                     f'The received video is in {session.folder}.')
+        return dict(sources=saved, session=workspace.present([workspace.catalogue.get(session.activity_id)])[0])
+
+    return camera

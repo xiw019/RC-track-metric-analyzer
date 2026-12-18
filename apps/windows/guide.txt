@@ -5,6 +5,13 @@ Evergreen Runtime and .NET Framework 4.8. The app includes its own analysis
 and video runtimes. It does not require an Anaconda environment, Node.js or
 a separate browser session. Keep the files together.
 
+LIVE CAMERA
+Open a Session and choose Live camera. Connect a Windows camera, select it
+and choose Start recording. Studio records video without audio. Mark the
+finish line and select the cars to see provisional laps. Record for at
+least two seconds, then choose Stop and save run. Open the saved Run for
+calibration and final analysis. Close other camera apps if the device is busy.
+
 @STEPS@
 Installed recordings and sessions are stored locally in
 %LOCALAPPDATA%\RC Track Studio\Library. In portable mode (portable.flag next

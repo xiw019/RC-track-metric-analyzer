@@ -21,6 +21,7 @@ from .measurements import analyse, matrix_for
 from .routes.activities import register_activities
 from .routes.calibration import register_calibration
 from .routes.exports import register_exports
+from .routes.live import register_live
 from .routes.recordings import register_recordings
 from .routes.results import register_results
 from .routes.track_library import register_track_library
@@ -70,12 +71,15 @@ def create_api(
     store = RecordingStore(data_root, require_run=not legacy_api)
     queue = TrackingJobs(store)
     results = ResultService(store)
+    live = None
 
     @asynccontextmanager
     async def lifespan(app):
         try:
             yield
         finally:
+            if live:
+                live.close()
             queue.shutdown()
 
     app = FastAPI(title='RC Track Studio', lifespan=lifespan)
@@ -149,6 +153,8 @@ def create_api(
 
     register_recordings(app, user, store)
     register_activities(app, user, store, queue)
+    if desktop:
+        live = register_live(app, user, store, queue)
     register_track_library(app, user, store)
     register_calibration(app, user, store)
     register_tracking(app, user, store, queue)

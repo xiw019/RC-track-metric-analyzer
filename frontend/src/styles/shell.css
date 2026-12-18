@@ -350,3 +350,14 @@ option {
   border-radius: 9px;
   background: var(--muted);
 }
+.brand.beta svg {
+  color: var(--amber);
+}
+.brand.beta em {
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--amber);
+  color: var(--on-primary);
+  font: 700 11px/1.4 var(--numbers);
+  letter-spacing: 0.06em;
+}

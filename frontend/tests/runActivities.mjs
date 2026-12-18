@@ -460,6 +460,41 @@ try {
     (await read("activities"))[0].runs,
     prior.find((s) => s.name === "Thursday Practice").runs,
   );
+  await createSession("Camera practice");
+  await button("Live camera").click();
+  const camera = select("Windows camera");
+  await camera.locator("option").nth(2).waitFor({ state: "attached" });
+  assert.equal((await read("live")).state, "off");
+  assert.ok(await button("Start recording").isDisabled());
+  await camera.selectOption({ label: "2 · Track camera" });
+  await button("Refresh").click();
+  await button("Start recording").click();
+  await home.locator(".livePicture canvas").waitFor();
+  const capture = await read("live");
+  assert.equal(capture.device, "Track camera");
+  assert.equal(capture.port, 0);
+  await button("Finish line").click();
+  const overlay = home.locator(".livePicture svg");
+  const box = await overlay.boundingBox();
+  for (const height of [0.05, 0.32]) {
+    await overlay.click({
+      position: { x: box.width / 2, y: box.height * height },
+    });
+  }
+  await button("Select cars").click();
+  await button("Select cars").click();
+  await page.reload();
+  await home.locator(".livePicture canvas").waitFor();
+  await button("简体中文", page).click();
+  await button("停止并保存出车").click();
+  await run("Run 1").waitFor();
+  assert.equal((await read("live")).state, "off");
+  await button("实时相机").click();
+  await select("Windows 摄像头").waitFor();
+  await button("关闭").click();
+  await button("English", page).click();
+  await button("Open run", run("Run 1")).waitFor();
+  console.log("Camera selection, preview, marks, reload and Run save passed.");
   assert.deepEqual(legacy, []);
   assert.deepEqual(
     errors.filter(

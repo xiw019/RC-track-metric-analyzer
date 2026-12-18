@@ -28,8 +28,12 @@ import type { HomeTab } from "./activity/ActivityWorkspace";
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
+const beta = import.meta.env.MODE === "beta";
 const logo = (
-  <div className="brand" aria-label="RC Track Studio">
+  <div
+    className={beta ? "brand beta" : "brand"}
+    aria-label={beta ? "RC Track Studio Beta" : "RC Track Studio"}
+  >
     <svg width="40" height="31" viewBox="0 0 44 34" aria-hidden="true">
       <path
         fill="currentColor"
@@ -39,6 +43,7 @@ const logo = (
     <b>
       RC TRACK <span>STUDIO</span>
     </b>
+    {beta && <em translate="no">BETA</em>}
   </div>
 );
 function uploadFile(f: File, progress: (n: number) => void) {

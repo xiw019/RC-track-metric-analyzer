@@ -1,12 +1,14 @@
 # RC Track Studio engineering handoff
 
-**Source 0.4.12** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
+**Source 0.4.13** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
 
-**Platform builds** · [Windows 0.4.12](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.12) and [macOS 0.4.12](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.12-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+**Platform builds** · [Windows 0.4.13](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13) and [macOS 0.4.12](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.12-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+
+**Windows live camera · 0.4.13.** See [camera setup](docs/Practice.md#record-with-a-windows-camera) and the [delivery checklist](docs/ProjectChecklist.md). The desktop API enumerates video devices via DirectShow. Start a local capture by device ID. The phone option uses a separate RTMP receiver. Keep the local path free of network listeners. The camera tests substitute only the physical input and keep FFmpeg and Run import active. The Mac test branch also contains separate analysis changes that are outside this Windows release.
 
 **Queue and recovery.** P0.1 and its reliability fixes are on `main`. See `c25fd7a` for queue ownership, `286fd41` for recent terminal snapshots and `ccce083` for recovery of interrupted track publications. Read the [queue validation notes](docs/TrackingQueue.md) before reverting any of these changes.
 
-**Run replay in 0.4.12.** Windows and macOS use the same source at `ef5e6e5`. Open Run overview for source playback, a collapsible car summary and a live G circle. Lap Analysis combines lap selection, two video views, sectors, maps and telemetry. Only the focus and reference use video decoders. Additional laps overlay measured traces from the same source. Read [verification and rollback](frontend/README.md#run-replay-verification) before editing the workbench.
+**Run replay in 0.4.12.** Windows and macOS shared the same source at `ef5e6e5`. Open Run overview for source playback, a collapsible car summary and a live G circle. Lap Analysis combines lap selection, two video views, sectors, maps and telemetry. Only the focus and reference use video decoders. Additional laps overlay measured traces from the same source. Read [verification and rollback](frontend/README.md#run-replay-verification) before editing the workbench.
 
 **Local verification.** Start with `python dev.py changed` for current edits. After committing, include the branch with `python dev.py changed --base origin/main`. The [four levels](docs/Development.md#choose-a-check) keep routine work focused. Preserve all [release checks](RELEASING.md#release-verification).
 

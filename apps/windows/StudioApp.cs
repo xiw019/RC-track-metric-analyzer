@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("RC Track Studio")]
 [assembly: AssemblyDescription("Mini-Z video and lap telemetry")]
 [assembly: AssemblyProduct("RC Track Studio")]
-[assembly: AssemblyVersion("0.4.12.0")]
-[assembly: AssemblyFileVersion("0.4.12.0")]
+[assembly: AssemblyVersion("0.4.13.0")]
+[assembly: AssemblyFileVersion("0.4.13.0")]
 
 internal sealed class StudioWindow : Form {
     const string AppName = "RC Track Studio";
@@ -194,22 +194,29 @@ internal sealed class StudioWindow : Form {
         }
     }
 
-    bool JobsRunning() {
+    bool HasActivity(string endpoint, string idle, bool fallback) {
         if(origin==null || worker==null || worker.HasExited) return false;
         try {
-            var request=(HttpWebRequest)WebRequest.Create(new Uri(origin,"api/jobs"));
+            var request=(HttpWebRequest)WebRequest.Create(new Uri(origin,endpoint));
             request.Proxy=null;
             request.Timeout=1200;
             request.ReadWriteTimeout=1200;
             request.CookieContainer=new CookieContainer();
             request.CookieContainer.Add(origin,new Cookie("rc_window",token,"/"));
             using(var r=request.GetResponse())
-            using(var reader=new StreamReader(r.GetResponseStream())) return reader.ReadToEnd().Trim()!="[]";
-        } catch(WebException) { return !status.Visible; }
+            using(var reader=new StreamReader(r.GetResponseStream())) return reader.ReadToEnd().Trim()!=idle;
+        } catch(WebException) { return fallback; }
     }
 
     void ClosingWindow(object sender,FormClosingEventArgs args) {
-        if(!leaving && args.CloseReason==CloseReason.UserClosing && JobsRunning() &&
+        if(leaving || args.CloseReason!=CloseReason.UserClosing) return;
+        if(HasActivity("api/live", "{\"state\":\"off\"}", false)) {
+            MessageBox.Show(this,
+                "Save or discard the live recording before closing Studio.\r\n请先保存或放弃实时录像，再关闭应用。",
+                AppName,MessageBoxButtons.OK,MessageBoxIcon.Information);
+            args.Cancel=true;return;
+        }
+        if(HasActivity("api/jobs", "[]", !status.Visible) &&
             MessageBox.Show(this,"A tracking job may still be running. Cancel it and close Studio?",
                 AppName,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
             args.Cancel=true;return;

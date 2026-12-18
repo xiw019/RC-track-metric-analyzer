@@ -1,0 +1,657 @@
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { Copy, Flag, Radio, ScanSearch, Spline, Square } from "lucide-react";
+import { tr } from "../locale/Language";
+import { api } from "../api";
+import type { Activity } from "../activity/model";
+import CameraPicker from "./CameraPicker";
+import "./live.css";
+
+type Point = [number, number];
+type Box = [number, number, number, number];
+type Lap = { number: number; time: number; estimated: boolean };
+type LiveCar = {
+  id: number;
+  name: string;
+  laps: Lap[];
+  best: number | null;
+  current: number | null;
+  position: { bbox: Box; observed: boolean } | null;
+};
+type Status = {
+  state: "waiting" | "live";
+  activity_id: string;
+  device: string | null;
+  can_save: boolean;
+  addresses: string[];
+  port: number;
+  key: string;
+  refused: number;
+  width: number;
+  height: number;
+  fps: number | null;
+  seconds: number;
+  area: Point[];
+  finish: Point[];
+  cars: LiveCar[];
+  tracking: boolean;
+  behind: number;
+  error: string;
+  recordings: number;
+};
+type Mode = "area" | "finish" | "cars";
+type Pick = { name: string; bbox: Box };
+
+const colors = [
+  "#62dfa2",
+  "#ff796d",
+  "#e59ed5",
+  "#8ce2ea",
+  "#ffcb65",
+  "#ceacff",
+];
+const seconds = (value?: number | null, digits = 3) =>
+  value == null ? "—" : value.toFixed(digits);
+const path = (points: Point[]) => points.map((p) => p.join(",")).join(" ");
+
+type Props = {
+  session: Activity;
+  /** Called with the changed session once its recordings are saved. */
+  done: (session?: Activity) => void;
+};
+
+/** Live video, marks and provisional lap times for one open session. */
+export default function LiveCamera({ session, done }: Props) {
+  const [status, setStatus] = useState<Status | null>();
+  const [error, setError] = useState("");
+  const [mode, setMode] = useState<Mode>();
+  const [points, setPoints] = useState<Point[]>([]);
+  const [found, setFound] = useState<Box[]>([]);
+  const [picks, setPicks] = useState<Pick[]>([]);
+  const [drag, setDrag] = useState<[Point, Point]>();
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState("");
+  const picture = useRef<HTMLCanvasElement>(null);
+  const shown = useRef({ connection: 0, frame: -1 });
+  const frozen = useRef(false);
+  frozen.current = mode === "cars";
+  const live = status?.state === "live";
+
+  // Rejoin only the active Session. Opening the picker never starts capture.
+  const active = !!status;
+  useEffect(() => {
+    let stopped = false;
+    let timer = 0;
+    async function poll() {
+      try {
+        const next = await api<Status | { state: "off" }>("/live");
+        if (stopped) return;
+        if (next.state === "off") {
+          setStatus(null);
+          return;
+        }
+        if (next.activity_id !== session.id) {
+          setError("The live camera is already on.");
+          return;
+        }
+        setStatus(next);
+      } catch (e) {
+        if (!stopped) setError((e as Error).message);
+      }
+      if (!stopped && active) timer = window.setTimeout(poll, 200);
+    }
+    if (!busy) void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [session.id, active, busy]);
+
+  function open(device?: string) {
+    void act(async () => {
+      shown.current = { connection: 0, frame: -1 };
+      enter();
+      setStatus(
+        await api<Status>("/live/start", {
+          method: "POST",
+          body: JSON.stringify({ activity_id: session.id, device_id: device }),
+        }),
+      );
+    });
+  }
+
+  // Ask for the next picture only after showing the last one. A slow window
+  // then skips frames and never falls behind the camera.
+  useEffect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    (async () => {
+      while (!controller.signal.aborted) {
+        if (frozen.current) {
+          await new Promise((r) => setTimeout(r, 100));
+          continue;
+        }
+        try {
+          const { connection, frame } = shown.current;
+          const reply = await fetch(
+            `/api/live/frame?connection=${connection}&after=${frame}`,
+            { signal: controller.signal },
+          );
+          if (reply.status !== 200) {
+            await new Promise((r) => setTimeout(r, 200));
+            continue;
+          }
+          const data = await reply.blob();
+          // Replacing an image source shows a blank frame in WebKit, the engine
+          // of the Mac app. A canvas keeps the old picture until it is drawn over.
+          const next = await createImageBitmap(data);
+          const canvas = picture.current;
+          if (controller.signal.aborted || frozen.current || !canvas) {
+            next.close();
+            continue;
+          }
+          canvas
+            .getContext("2d")!
+            .drawImage(next, 0, 0, canvas.width, canvas.height);
+          next.close();
+          shown.current = {
+            connection: Number(reply.headers.get("X-Connection")),
+            frame: Number(reply.headers.get("X-Frame")),
+          };
+        } catch {
+          if (!controller.signal.aborted)
+            await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [live]);
+
+  async function act(job: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await job();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function enter(next?: Mode) {
+    setMode(next);
+    setPoints([]);
+    setPicks([]);
+    setFound([]);
+    setDrag(undefined);
+    setError("");
+    if (next === "cars") {
+      // Hold this picture. Tracking starts here and catches up with the camera.
+      frozen.current = true;
+      const { connection, frame } = shown.current;
+      void act(async () =>
+        setFound(
+          await api<Box[]>(
+            `/live/find?connection=${connection}&frame=${frame}`,
+          ),
+        ),
+      );
+    }
+  }
+
+  function saveMarks(marks: { area: Point[]; finish: Point[] }) {
+    void act(async () => {
+      setStatus(
+        await api<Status>("/live/marks", {
+          method: "PUT",
+          body: JSON.stringify(marks),
+        }),
+      );
+      enter();
+    });
+  }
+
+  function startTiming() {
+    void act(async () => {
+      const { connection, frame } = shown.current;
+      setStatus(
+        await api<Status>("/live/cars", {
+          method: "POST",
+          body: JSON.stringify({
+            connection,
+            frame,
+            cars: picks.map((pick, i) => ({ id: i + 1, ...pick })),
+          }),
+        }),
+      );
+      enter();
+    });
+  }
+
+  function stop(save: boolean) {
+    if (
+      !save &&
+      status?.can_save &&
+      !window.confirm(tr("Discard this recording?"))
+    )
+      return;
+    void act(async () => {
+      const result = await api<{ session: Activity }>("/live/stop", {
+        method: "POST",
+        body: JSON.stringify({ save }),
+      });
+      done(result.session);
+    });
+  }
+
+  function choose(bbox: Box) {
+    setPicks((prev) => {
+      const same = prev.filter((pick) => pick.bbox.join() !== bbox.join());
+      if (same.length < prev.length) return same;
+      if (prev.length >= 6) return prev;
+      const old = status?.cars[prev.length]?.name;
+      return [...prev, { name: old ?? "Car " + (prev.length + 1), bbox }];
+    });
+  }
+
+  function at(e: PointerEvent<SVGSVGElement>): Point {
+    const box = e.currentTarget.getBoundingClientRect();
+    const clamp = (v: number, high: number) => Math.min(high, Math.max(0, v));
+    return [
+      clamp(((e.clientX - box.left) / box.width) * 1280, 1280),
+      clamp(((e.clientY - box.top) / box.height) * 720, 720),
+    ];
+  }
+
+  function down(e: PointerEvent<SVGSVGElement>) {
+    if (!mode || busy || !status) return;
+    const point = at(e);
+    if (mode === "cars") {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDrag([point, point]);
+    } else if (mode === "area") setPoints([...points, point]);
+    else if (!points.length) setPoints([point]);
+    else saveMarks({ area: status.area, finish: [points[0], point] });
+  }
+
+  function up() {
+    if (!drag) return;
+    const [a, b] = drag;
+    setDrag(undefined);
+    const box: Box = [
+      Math.min(a[0], b[0]),
+      Math.min(a[1], b[1]),
+      Math.abs(a[0] - b[0]),
+      Math.abs(a[1] - b[1]),
+    ];
+    if (box[2] >= 6 && box[3] >= 6) return choose(box);
+    // A click picks the nearest moving object.
+    const near = found
+      .map((bbox) => ({
+        bbox,
+        distance: Math.hypot(
+          bbox[0] + bbox[2] / 2 - b[0],
+          bbox[1] + bbox[3] / 2 - b[1],
+        ),
+      }))
+      .sort((m, n) => m.distance - n.distance)[0];
+    if (near && near.distance < Math.max(30, near.bbox[2], near.bbox[3]))
+      choose(near.bbox);
+  }
+
+  const address = (host: string) => `rtmp://${host}:${status?.port}/live`;
+  const copy = (text: string) =>
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => setCopied(text))
+      .catch(() => undefined);
+  const hosts = status?.addresses.length ? status.addresses : ["—"];
+  const copyRow = (text: string) => (
+    <dd key={text}>
+      <code translate="no">{text}</code>
+      <button onClick={() => copy(text)}>
+        <Copy size={14} />
+        {copied === text ? "Copied" : "Copy"}
+      </button>
+    </dd>
+  );
+  const hint =
+    mode === "area"
+      ? "Click around the outside of the track, then choose Save area."
+      : mode === "finish"
+        ? "Click both ends of the finish line."
+        : mode === "cars"
+          ? "Click each car to time, or drag a box around it."
+          : status && live && !status.finish.length
+            ? "Mark the track area and the finish line first."
+            : status && live && !status.tracking
+              ? "Let the cars drive a lap, then choose Select cars."
+              : "";
+
+  if (status === null)
+    return (
+      <section className="liveCamera" aria-label="Live camera">
+        {error && (
+          <p role="alert" className="liveWarn">
+            {error}
+          </p>
+        )}
+        <CameraPicker busy={busy} start={open} close={() => done()} />
+      </section>
+    );
+
+  if (!status)
+    return (
+      <section className="liveCamera" aria-label="Live camera">
+        <p role="status">{error || "Working…"}</p>
+        {error && <button onClick={() => done()}>Close</button>}
+      </section>
+    );
+
+  return (
+    <section className="liveCamera" aria-label="Live camera">
+      <div className="liveBar">
+        <span className={"liveState " + status.state}>
+          <Radio size={16} />
+          <b>
+            {live
+              ? "Live"
+              : status.device
+                ? status.error
+                  ? "Camera stopped"
+                  : "Opening camera…"
+                : "Waiting for the phone"}
+          </b>
+        </span>
+        {status.device && (
+          <span translate="no" className="cameraName">
+            {status.device}
+          </span>
+        )}
+        {live && (
+          <small>
+            <span>{Math.round(status.fps ?? 0)}</span> fps ·{" "}
+            <time>{seconds(status.seconds, 0)}</time> s
+          </small>
+        )}
+        {status.behind > 1 && (
+          <small className="liveWarn">
+            <span>Catching up</span> <b>{seconds(status.behind, 1)}</b> s
+          </small>
+        )}
+        <div className="push" />
+        <button disabled={busy} onClick={() => stop(false)}>
+          {status.can_save || live ? "Discard" : "Close"}
+        </button>
+        <button
+          className="cta"
+          disabled={busy || !status.can_save}
+          onClick={() => stop(true)}
+        >
+          <Square size={14} /> Stop and save run
+        </button>
+      </div>
+      {(error || status.error) && (
+        <p className="banner warn" role="alert">
+          {error || status.error}
+        </p>
+      )}
+      <div className="liveGrid">
+        <div className="liveStage">
+          {live ? (
+            <>
+              <div className="livePicture">
+                <canvas
+                  ref={picture}
+                  width={status.width}
+                  height={status.height}
+                  role="img"
+                  aria-label={status.device ? "Windows camera" : "Phone camera"}
+                />
+                <svg
+                  viewBox={`0 0 ${status.width} ${status.height}`}
+                  className={mode ? "marking" : ""}
+                  onPointerDown={down}
+                  onPointerMove={(e) => {
+                    if (drag) setDrag([drag[0], at(e)]);
+                  }}
+                  onPointerUp={up}
+                >
+                  <polygon
+                    className="liveArea"
+                    points={path(mode === "area" ? points : status.area)}
+                  />
+                  {mode !== "finish" && status.finish.length === 2 && (
+                    <polyline
+                      className="liveFinish"
+                      points={path(status.finish)}
+                    />
+                  )}
+                  {points.map(([x, y], i) => (
+                    <circle key={i} cx={x} cy={y} r={5} className="livePoint" />
+                  ))}
+                  {mode === "cars" ? (
+                    <>
+                      {found.map(([x, y, w, h], i) => (
+                        <rect
+                          key={i}
+                          className="liveFound"
+                          x={x - 4}
+                          y={y - 4}
+                          width={w + 8}
+                          height={h + 8}
+                        />
+                      ))}
+                      {picks.map(({ bbox: [x, y, w, h] }, i) => (
+                        <rect
+                          key={i}
+                          className="liveCar"
+                          stroke={colors[i]}
+                          x={x - 4}
+                          y={y - 4}
+                          width={w + 8}
+                          height={h + 8}
+                        />
+                      ))}
+                      {drag && (
+                        <rect
+                          className="liveFound"
+                          x={Math.min(drag[0][0], drag[1][0])}
+                          y={Math.min(drag[0][1], drag[1][1])}
+                          width={Math.abs(drag[0][0] - drag[1][0])}
+                          height={Math.abs(drag[0][1] - drag[1][1])}
+                        />
+                      )}
+                    </>
+                  ) : (
+                    status.cars.map((car, i) => {
+                      if (!car.position) return null;
+                      const [x, y, w, h] = car.position.bbox;
+                      return (
+                        <g key={car.id}>
+                          <rect
+                            className={
+                              "liveCar" +
+                              (car.position.observed ? "" : " guessed")
+                            }
+                            stroke={colors[i]}
+                            x={x - 4}
+                            y={y - 4}
+                            width={w + 8}
+                            height={h + 8}
+                          />
+                          <text
+                            x={x}
+                            y={y - 10}
+                            fill={colors[i]}
+                            {...{ translate: "no" }}
+                          >
+                            {car.name}
+                          </text>
+                        </g>
+                      );
+                    })
+                  )}
+                </svg>
+              </div>
+              <div className="liveTools">
+                <button
+                  disabled={busy}
+                  aria-pressed={mode === "area"}
+                  onClick={() => enter(mode === "area" ? undefined : "area")}
+                >
+                  <Spline size={16} /> Track area
+                </button>
+                <button
+                  disabled={busy}
+                  aria-pressed={mode === "finish"}
+                  onClick={() =>
+                    enter(mode === "finish" ? undefined : "finish")
+                  }
+                >
+                  <Flag size={16} /> Finish line
+                </button>
+                <button
+                  disabled={busy || status.finish.length !== 2}
+                  aria-pressed={mode === "cars"}
+                  onClick={() => enter(mode === "cars" ? undefined : "cars")}
+                >
+                  <ScanSearch size={16} /> Select cars
+                </button>
+                {mode === "area" && (
+                  <button
+                    className="cta"
+                    disabled={busy || points.length < 3}
+                    onClick={() =>
+                      saveMarks({ area: points, finish: status.finish })
+                    }
+                  >
+                    Save area
+                  </button>
+                )}
+                {mode === "cars" && (
+                  <button
+                    className="cta"
+                    disabled={busy || !picks.length}
+                    onClick={startTiming}
+                  >
+                    Start timing
+                  </button>
+                )}
+                {hint && <small>{hint}</small>}
+              </div>
+            </>
+          ) : status.device ? (
+            <div className="liveConnect" role="status">
+              {status.error
+                ? status.can_save
+                  ? "Save the video before leaving."
+                  : "Close and choose a camera again."
+                : "Waiting for the first frame…"}
+            </div>
+          ) : (
+            <div className="liveConnect">
+              <h2>Connect a phone</h2>
+              <ol>
+                <li>Connect the phone and this computer to the same Wi-Fi.</li>
+                <li>
+                  Open an RTMP camera app on the iPhone or Android phone and
+                  enter this address and key.
+                </li>
+                <li>
+                  Choose 1080p at 60 fps. Lock focus and exposure. Mount the
+                  phone sideways and start streaming.
+                </li>
+              </ol>
+              <dl>
+                <dt>Full address, for apps with one URL field</dt>
+                {hosts.map((host) => copyRow(address(host) + "/" + status.key))}
+                <dt>Server address</dt>
+                {hosts.map((host) => copyRow(address(host)))}
+                <dt>Stream key</dt>
+                {copyRow(status.key)}
+              </dl>
+              {status.refused > 0 && (
+                <p className="liveWarn" role="status">
+                  A connection used the wrong stream key. Check the key in the
+                  camera app.
+                </p>
+              )}
+              {status.recordings > 0 && (
+                <p role="status">
+                  The phone disconnected. Its video so far is kept. Stream again
+                  to continue, or stop to save it.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="liveBoard">
+          {mode === "cars" && picks.length > 0 ? (
+            picks.map((pick, i) => (
+              <label key={i}>
+                <i style={{ background: colors[i] }} />
+                <input
+                  aria-label="Car name"
+                  maxLength={40}
+                  value={pick.name}
+                  onChange={(e) =>
+                    setPicks(
+                      picks.map((p, j) =>
+                        j === i ? { ...p, name: e.target.value } : p,
+                      ),
+                    )
+                  }
+                />
+              </label>
+            ))
+          ) : status.cars.length ? (
+            status.cars.map((car, i) => (
+              <article key={car.id}>
+                <h3>
+                  <i style={{ background: colors[i] }} />
+                  <span translate="no">{car.name}</span>
+                  <small>
+                    <span>{car.laps.length}</span> laps
+                  </small>
+                </h3>
+                <strong className="liveLast">
+                  {seconds(car.laps.at(-1)?.time)}
+                </strong>
+                <dl>
+                  <div>
+                    <dt>Current lap</dt>
+                    <dd>{seconds(car.current, 1)}</dd>
+                  </div>
+                  <div>
+                    <dt>Best lap</dt>
+                    <dd className="liveBest">{seconds(car.best)}</dd>
+                  </div>
+                </dl>
+                <ol reversed>
+                  {car.laps
+                    .slice(-8)
+                    .reverse()
+                    .map((lap) => (
+                      <li key={lap.number} value={lap.number}>
+                        <span>{lap.number}</span>
+                        <b className={lap.time === car.best ? "liveBest" : ""}>
+                          {lap.estimated && "≈ "}
+                          {seconds(lap.time)}
+                        </b>
+                      </li>
+                    ))}
+                </ol>
+              </article>
+            ))
+          ) : (
+            <p>Lap times appear here once cars are selected.</p>
+          )}
+          <small>
+            Live times are provisional. Track the saved run for final results.
+          </small>
+        </div>
+      </div>
+    </section>
+  );
+}
