@@ -190,3 +190,38 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.cameraSources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 14px;
+}
+.cameraSources > div {
+  padding: 16px;
+  background: var(--surface-deep);
+  border-radius: var(--panel-radius);
+  border: 1px solid var(--line);
+}
+.cameraSources h3 {
+  margin: 0 0 12px;
+}
+.cameraSources p {
+  color: var(--muted);
+  line-height: 1.5;
+  font-size: 14px;
+}
+.cameraDevices {
+  display: flex;
+  gap: 8px;
+}
+.cameraDevices select {
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+.liveBar .cameraName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(65vw, 24rem);
+}

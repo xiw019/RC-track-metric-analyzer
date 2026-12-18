@@ -727,7 +727,7 @@ export default function ActivityWorkspace({
                           {liveReady && (
                             <button
                               onClick={() => setLive(true)}
-                              title="Use a phone as a live camera for this session."
+                              title="Record a run and time laps with a live camera."
                             >
                               <Radio size={16} />
                               Live camera

@@ -3,15 +3,20 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 from browser_fixture import main
+from src.live.devices import CameraDevice
+from src.live.receiver import WindowsReceiver
 
 
 def check_activities():
     originals: dict[Path, bytes] = {}
+    source = ['-re', '-stream_loop', '-1', '-i']
 
     def prepare(root: Path):
         library = root / 'users' / 'local'
+        source.append(str(library / 'videos' / 'Oval.avi'))
         studio, = (library / 'studio').iterdir()
         calibration = studio / 'calibration.json'
         data = json.loads(calibration.read_bytes())
@@ -28,7 +33,11 @@ def check_activities():
             if sha256(path.read_bytes()).digest() != digest:
                 raise AssertionError(f'Activity edited the original {path.relative_to(root)}')
 
-    main(runner='frontend/tests/runActivities.mjs', setup=prepare, verify=verify)
+    # Replace only the physical input. FFmpeg, recording and Run import are real.
+    inputs = [CameraDevice('Desk camera', '@desk'), CameraDevice('Track camera', '@track')]
+    with patch('src.web.routes.live.cameras', return_value=inputs), \
+            patch.object(WindowsReceiver, 'source', return_value=source):
+        main(runner='frontend/tests/runActivities.mjs', setup=prepare, verify=verify)
 
 
 if __name__ == '__main__':

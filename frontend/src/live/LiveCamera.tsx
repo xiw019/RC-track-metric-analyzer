@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Copy, Flag, Radio, ScanSearch, Spline, Square } from "lucide-react";
+import { tr } from "../locale/Language";
 import { api } from "../api";
 import type { Activity } from "../activity/model";
+import CameraPicker from "./CameraPicker";
 import "./live.css";
 
 type Point = [number, number];
@@ -18,6 +20,8 @@ type LiveCar = {
 type Status = {
   state: "waiting" | "live";
   activity_id: string;
+  device: string | null;
+  can_save: boolean;
   addresses: string[];
   port: number;
   key: string;
@@ -55,9 +59,9 @@ type Props = {
   done: (session?: Activity) => void;
 };
 
-/** Phone camera, marks and provisional lap times for one open session. */
+/** Live video, marks and provisional lap times for one open session. */
 export default function LiveCamera({ session, done }: Props) {
-  const [status, setStatus] = useState<Status>();
+  const [status, setStatus] = useState<Status | null>();
   const [error, setError] = useState("");
   const [mode, setMode] = useState<Mode>();
   const [points, setPoints] = useState<Point[]>([]);
@@ -72,7 +76,8 @@ export default function LiveCamera({ session, done }: Props) {
   frozen.current = mode === "cars";
   const live = status?.state === "live";
 
-  // Open the camera, or rejoin one that is still running.
+  // Rejoin only the active Session. Opening the picker never starts capture.
+  const active = !!status;
   useEffect(() => {
     let stopped = false;
     let timer = 0;
@@ -80,34 +85,39 @@ export default function LiveCamera({ session, done }: Props) {
       try {
         const next = await api<Status | { state: "off" }>("/live");
         if (stopped) return;
-        if (next.state !== "off") setStatus(next);
+        if (next.state === "off") {
+          setStatus(null);
+          return;
+        }
+        if (next.activity_id !== session.id) {
+          setError("The live camera is already on.");
+          return;
+        }
+        setStatus(next);
       } catch (e) {
         if (!stopped) setError((e as Error).message);
       }
-      if (!stopped) timer = window.setTimeout(poll, 200);
+      if (!stopped && active) timer = window.setTimeout(poll, 200);
     }
-    (async () => {
-      try {
-        const now = await api<Status | { state: "off" }>("/live");
-        if (stopped) return;
-        setStatus(
-          now.state === "off"
-            ? await api<Status>("/live/start", {
-                method: "POST",
-                body: JSON.stringify({ activity_id: session.id }),
-              })
-            : now,
-        );
-        if (!stopped) void poll();
-      } catch (e) {
-        if (!stopped) setError((e as Error).message);
-      }
-    })();
+    if (!busy) void poll();
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [session.id]);
+  }, [session.id, active, busy]);
+
+  function open(device?: string) {
+    void act(async () => {
+      shown.current = { connection: 0, frame: -1 };
+      enter();
+      setStatus(
+        await api<Status>("/live/start", {
+          method: "POST",
+          body: JSON.stringify({ activity_id: session.id, device_id: device }),
+        }),
+      );
+    });
+  }
 
   // Ask for the next picture only after showing the last one. A slow window
   // then skips frames and never falls behind the camera.
@@ -135,7 +145,7 @@ export default function LiveCamera({ session, done }: Props) {
           // of the Mac app. A canvas keeps the old picture until it is drawn over.
           const next = await createImageBitmap(data);
           const canvas = picture.current;
-          if (frozen.current || !canvas) {
+          if (controller.signal.aborted || frozen.current || !canvas) {
             next.close();
             continue;
           }
@@ -219,6 +229,12 @@ export default function LiveCamera({ session, done }: Props) {
   }
 
   function stop(save: boolean) {
+    if (
+      !save &&
+      status?.can_save &&
+      !window.confirm(tr("Discard this recording?"))
+    )
+      return;
     void act(async () => {
       const result = await api<{ session: Activity }>("/live/stop", {
         method: "POST",
@@ -312,6 +328,18 @@ export default function LiveCamera({ session, done }: Props) {
               ? "Let the cars drive a lap, then choose Select cars."
               : "";
 
+  if (status === null)
+    return (
+      <section className="liveCamera" aria-label="Live camera">
+        {error && (
+          <p role="alert" className="liveWarn">
+            {error}
+          </p>
+        )}
+        <CameraPicker busy={busy} start={open} close={() => done()} />
+      </section>
+    );
+
   if (!status)
     return (
       <section className="liveCamera" aria-label="Live camera">
@@ -325,8 +353,21 @@ export default function LiveCamera({ session, done }: Props) {
       <div className="liveBar">
         <span className={"liveState " + status.state}>
           <Radio size={16} />
-          <b>{live ? "Live" : "Waiting for the phone"}</b>
+          <b>
+            {live
+              ? "Live"
+              : status.device
+                ? status.error
+                  ? "Camera stopped"
+                  : "Opening camera…"
+                : "Waiting for the phone"}
+          </b>
         </span>
+        {status.device && (
+          <span translate="no" className="cameraName">
+            {status.device}
+          </span>
+        )}
         {live && (
           <small>
             <span>{Math.round(status.fps ?? 0)}</span> fps ·{" "}
@@ -340,9 +381,13 @@ export default function LiveCamera({ session, done }: Props) {
         )}
         <div className="push" />
         <button disabled={busy} onClick={() => stop(false)}>
-          Discard
+          {status.can_save || live ? "Discard" : "Close"}
         </button>
-        <button className="cta" disabled={busy} onClick={() => stop(true)}>
+        <button
+          className="cta"
+          disabled={busy || !status.can_save}
+          onClick={() => stop(true)}
+        >
           <Square size={14} /> Stop and save run
         </button>
       </div>
@@ -361,7 +406,7 @@ export default function LiveCamera({ session, done }: Props) {
                   width={status.width}
                   height={status.height}
                   role="img"
-                  aria-label="Phone camera"
+                  aria-label={status.device ? "Windows camera" : "Phone camera"}
                 />
                 <svg
                   viewBox={`0 0 ${status.width} ${status.height}`}
@@ -496,6 +541,14 @@ export default function LiveCamera({ session, done }: Props) {
                 {hint && <small>{hint}</small>}
               </div>
             </>
+          ) : status.device ? (
+            <div className="liveConnect" role="status">
+              {status.error
+                ? status.can_save
+                  ? "Save the video before leaving."
+                  : "Close and choose a camera again."
+                : "Waiting for the first frame…"}
+            </div>
           ) : (
             <div className="liveConnect">
               <h2>Connect a phone</h2>
