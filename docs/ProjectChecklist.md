@@ -2,6 +2,20 @@
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.
 
+## Continuous timing
+
+Coordinator owns this branch from `668f03e`. See the [plan and acceptance gates](ContinuousTiming.md). Keep these priorities separate from earlier activity work.
+
+* [ ] **Application · P0.1** Journal timing and rotate optional media. Verify recovery and bounded buffers.
+* [ ] **Domain · P0.2** Admit moving cars, retain short losses and return to standby.
+* [ ] **Domain · P0.3** Commit independent Stints and laps. Keep concurrent cars in one Run.
+* [ ] **Workspace · P0.4** Revisit identities conservatively. Expose automatic timing, saved results and corrections.
+* [ ] **Verification** Run the integrated suite and private CPU comparisons. Document unresolved limits.
+* [ ] **Workspace · P1.1** Dedicated timing board with capture health.
+* [ ] **Workspace · P1.2** Session dashboard and comparison by vehicle.
+* [ ] **Application · P1.3** Review history during capture with independent navigation.
+* [ ] **Verification · P1.4** Exercise real hardware and sustained recovery for eight to twelve hours.
+
 ## P0 · Event, Session and Run
 
 * [x] **Domain · S1** Create a Session without an Event, map or media. Preserve identity through rename and Run reorder.

@@ -38,7 +38,9 @@ Read [Development](docs/Development.md) for setup, [frontend notes](frontend/REA
 
 ## Next task for an agent
 
-**D1 · Map review.** Follow [Sessions, Runs and Assets](docs/SessionPlan.md) and the [Digital Track sequence](docs/DigitalTrack.md#delivery-sequence). Check scope with the latest user instructions.
+**Continuous timing · active.** Coordinator owns P0 on `feature/continuous-timing` from `668f03e`. Read the [architecture and development plan](docs/ContinuousTiming.md) and [checklist](docs/ProjectChecklist.md) first. These priorities are local to unattended practice. Preserve the existing manual phone and Windows paths. Use recorded inputs for routine verification. A real camera and a long soak require separate evidence.
+
+**D1 · Map review · queued.** Follow [Sessions, Runs and Assets](docs/SessionPlan.md) and the [Digital Track sequence](docs/DigitalTrack.md#delivery-sequence). Check scope with the latest user instructions.
 
 1. Trace [revision publication](src/web/services/track_library.py), [the library UI](frontend/src/activity/TrackLibrary.tsx) and [activity reference validation](src/web/routes/activities.py). Preserve the difference between local camera calibration and a fixed map.
 2. Review an editable metric outline before publishing a new revision. Check an RCP example and a layout without a grid. Preserve earlier revisions and existing Session selections. Test invalid geometry and cancel without writing.
