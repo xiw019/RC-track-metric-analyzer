@@ -9,6 +9,8 @@ from math import dist, hypot
 from statistics import median
 from typing import Iterable
 
+from .livery import AppearanceMemory, comparable, profile
+
 PREDICTION_HORIZON = .12
 CONFIRM = 1.
 REJOIN = 2.
@@ -271,20 +273,25 @@ def _seen_apart(left: Track, right: Track) -> bool:
     return False
 
 
-def _livery_match(incoming: Track, prior: list[Track], hue: int) -> Track | None:
+def _livery_match(incoming: Track, prior: list[Track], hue: int,
+                  memories: dict[int, AppearanceMemory] | None = None) -> Track | None:
     """Compare paint and white coverage at similar apparent sizes."""
     scale = median(o.size for _, o in incoming.trail)
 
     def views(track):
         return [(*o.chroma, o.palette[hue], o.palette[9]) for _, o in track.trail
-                if o.chroma and len(o.palette) == 11 and .7 * scale <= o.size <= scale / .7]
-
-    def profile(samples):
-        return tuple(map(median, zip(*samples)))
+                if o.chroma and len(o.palette) == 11 and comparable(o.size, scale)]
 
     samples = views(incoming)
+    if len(samples) < 7:
+        return None
     histories = [views(car) for car in prior]
-    if len(samples) < 7 or any(len(history) < 7 for history in histories):
+    if any(len(history) < 7 for history in histories) and memories:
+        # Compare both cars on equal terms when a recent track lacks this scale.
+        if any(car.key not in memories for car in prior):
+            return None
+        histories = [memories[car.key].samples(scale, hue) for car in prior]
+    if any(len(history) < 7 for history in histories):
         return None
     current = profile(samples)
     a, b = map(profile, histories)
@@ -300,7 +307,7 @@ def _livery_match(incoming: Track, prior: list[Track], hue: int) -> Track | None
     return winner if votes * 3 >= len(samples) * 2 else None
 
 
-def _paired_returns(options, contenders, open_tracks, candidates):
+def _paired_returns(options, contenders, open_tracks, candidates, memories):
     """Resolve an isolated pair only when both cars independently agree."""
     links = {}
     for key, choices in options.items():
@@ -328,7 +335,7 @@ def _paired_returns(options, contenders, open_tracks, candidates):
             continue
         matches = {}
         for car in arrivals:
-            old = _livery_match(car, prior, hue)
+            old = _livery_match(car, prior, hue, memories)
             if (old is None or conflicting_tone(old, car, rivals)
                     or not supports_return(old, car, open_tracks)):
                 break
@@ -338,7 +345,8 @@ def _paired_returns(options, contenders, open_tracks, candidates):
     return links
 
 
-def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track]):
+def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track], *,
+                    memories: dict[int, AppearanceMemory] | None = None):
     """Link only reciprocal unique matches, including rivals still being confirmed."""
     review = set()
     options = {}
@@ -349,7 +357,7 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track])
             if possible_return(previous, incoming, crowded=crowded, field_tracks=open_tracks):
                 options.setdefault(key, []).append(old)
                 contenders.setdefault(old, []).append(key)
-    links = _paired_returns(options, contenders, open_tracks, candidates) if len(options) >= 2 else {}
+    links = _paired_returns(options, contenders, open_tracks, candidates, memories) if len(options) >= 2 else {}
     for key, choices in options.items():
         if key in links:
             continue
@@ -372,7 +380,7 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track])
                           and car.pigment[0] == hue and car.pigment[1] > .1)
                 if any(abs(car.pigment[1] - strength) < .15 or (
                         REJOIN < incoming.first - car.seen < ABSENCE
-                        and _livery_match(incoming, [prior, car], hue) is not prior) for car in rivals):
+                        and _livery_match(incoming, [prior, car], hue, memories) is not prior) for car in rivals):
                     review.add(key)
                     continue
         links[key] = old

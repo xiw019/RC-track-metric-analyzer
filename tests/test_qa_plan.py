@@ -109,6 +109,7 @@ class PlanTests(unittest.TestCase):
             ("src/core/grid_detection.py", "grid_detection"),
             ("src/web/services/tracking_jobs.py", "web_services"),
             ("src/web/services/practice_store.py", "practice_storage"),
+            ("src/domain/livery.py", "practice"),
             ("tests/practice_benchmark.py", "practice_storage"),
             ("src/web/measurements.py", "session_laps"),
             ("apps/windows/Upgrade.cs", "windows_upgrade"),

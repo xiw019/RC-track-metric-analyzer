@@ -101,7 +101,7 @@ RULES = (
      "web_services track_publication activity_api " + GROUPS["tracking"]),
     ("src/web/services/recording_store.py src/web/routes/recordings.py src/web/saved_sessions.py "
      "src/web/camera.py src/web/preview.py src/web/routes/calibration.py src/auth/*.py", GROUPS["api"]),
-    ("src/live/*.py src/web/routes/live.py src/web/services/practice_*.py src/domain/practice.py",
+    ("src/live/*.py src/web/routes/live.py src/web/services/practice_*.py src/domain/practice.py src/domain/livery.py",
      "live windows_camera practice"),
     ("src/web/services/practice_*.py src/web/routes/live.py tests/practice_benchmark.py", "practice_storage"),
     ("export_session.py", "export_session analysis_contract"),

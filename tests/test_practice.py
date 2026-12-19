@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from src.domain.activity import ActivitySession
+from src.domain.livery import AppearanceMemory
 from src.domain.practice import Attendance, Observation, Gate, Track, resolve_returns
 from src.live.practice import Practice, returning_vehicle
 from src.web.services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
@@ -242,6 +243,8 @@ class PracticeTests(unittest.TestCase):
 
         for i in range(50):
             board = engine.step(i / 10, [box(i * 10, .4), box(100 + i * 10, .6)])
+        memories = {s.vehicle: s.memory for s in engine.stints.values()}
+        self.assertTrue(all(len(m.samples(20, 0)) >= 7 for m in memories.values()))
         before = {row['vehicle']: row['id'] for row in self.store.history()}
         self.assertEqual(len(before), 2)
         first, second = [row['id'] for row in sorted(board, key=lambda row: row['position']['bbox'][0])]
@@ -250,7 +253,10 @@ class PracticeTests(unittest.TestCase):
             board = engine.step(8 + i / 10, [box(150 + i * 10, .6), box(250 + i * 10, .4)])
         self.assertEqual({row['id']: row['position']['bbox'][0] for row in board},
                          {first: 360, second: 260})
+        for stint in engine.stints.values():
+            self.assertIs(stint.memory, memories[stint.vehicle])
         engine.close('stopped')
+        self.assertFalse(engine.stints)
         rows = self.store.history()
         self.assertEqual(len(rows), 2)
         for row in rows:
@@ -570,6 +576,45 @@ class LiveryTests(unittest.TestCase):
         for old in (self.old, dict(reversed(self.old.items()))):
             for new in (self.new, dict(reversed(self.new.items()))):
                 self.assertEqual(resolve_returns(old, new), ({3: 2, 4: 1}, set()))
+
+    def test_earlier_views_resolve_another_gap_at_a_forgotten_scale(self):
+        memories = {}
+        for key, car in self.old.items():
+            memory = memories[key] = AppearanceMemory()
+            for i in range(20):
+                box = (500 + i * 10, 30, 18, 10)
+                view = Observation(box, car.observation.palette, car.observation.chroma)
+                car.update(5 + i / 10, view)
+                memory.observe(car, [view])
+        # Both replacement tracks only saw the cars close to the camera.
+        recent = {1: self.path(1, 0, 0, .4, 50, width=32),
+                  2: self.path(2, 0, 100, .6, 50, width=32)}
+        self.assertFalse(resolve_returns(recent, self.new)[0])
+        self.assertFalse(resolve_returns(recent, self.new, memories={1: memories[1]})[0])
+        self.assertEqual(resolve_returns(recent, self.new, memories=memories), ({3: 2, 4: 1}, set()))
+
+    def test_gallery_keeps_isolated_views_and_preserves_the_first_anchor(self):
+        car = self.old[1]
+        memory = AppearanceMemory()
+        for i in range(100):
+            amount = .4 if not i else .5
+            palette = (amount,) + (0.,) * 8 + (1. - amount, 0.)
+            obs = Observation((500 + i * 10, 30, 18, 10), palette, (.24, .02))
+            car.update(5 + i / 10, obs)
+            memory.observe(car, [obs])
+        learned = memory.samples(20, 0)
+        self.assertEqual(len(learned), 12)
+        self.assertEqual(learned[0][2], .4)
+        for i in range(4):
+            obs = Observation((1500 + 10 * i, 30, 18, 10), palette,
+                              (.55, .08) if i == 0 else (.22, .01))
+            car.update(15 + i / 10, obs)
+            car.uncertain = i == 2
+            car.confirmed = i != 3
+            nearby = Observation((1512, 32, 10, 10))
+            memory.observe(car, [obs, nearby] if i == 1 else [obs])
+        self.assertEqual(memory.samples(20, 0), learned)
+        self.assertFalse(memory.samples(50, 0))
 
     def test_compare_similar_sizes_and_ignore_occasional_glare(self):
         # At larger scales the historical paint proportions reverse.

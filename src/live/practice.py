@@ -3,6 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, field
 
+from ..domain.livery import AppearanceMemory
 from ..domain.practice import ABSENCE, Attendance, Gate, Observation, REJOIN, Track, resolve_returns
 
 
@@ -13,6 +14,7 @@ class Stint:
     gate: Gate
     track: Track
     review: bool = False
+    memory: AppearanceMemory = field(default_factory=AppearanceMemory)
     count: int = 0
     best: float | None = None
     recent: deque = field(default_factory=lambda: deque(maxlen=8))
@@ -71,6 +73,8 @@ class Practice:
             observed = car.seen == at
             if observed:
                 record.observe(self.store, at, car.observation)
+                if not record.review:
+                    record.memory.observe(car, observations)
             if at - car.seen > REJOIN or car.uncertain:
                 continue
             start = record.gate.start
@@ -100,7 +104,8 @@ class Practice:
         awaiting = set()
         if arrivals and self.stints:
             previous = {key: record.track for key, record in self.stints.items()}
-            links, review = resolve_returns(previous, arrivals)
+            memories = {key: s.memory for key, s in self.stints.items() if not s.review}
+            links, review = resolve_returns(previous, arrivals, memories=memories)
             # A fast car may have emerged on another part of the circuit.
             # Gather more evidence before issuing a provisional number.
             for old, prior in previous.items():
