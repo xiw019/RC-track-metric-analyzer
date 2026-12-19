@@ -747,7 +747,21 @@ try {
   await home.getByText(/Secure the camera/).waitFor();
   assert.equal(await button("Start recording").count(), 0);
   await overlay.waitFor();
+  await page.route("**/api/live", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), has_saved_finish: true },
+    });
+  });
+  const reuse = field("Reuse saved finish if the view matches");
+  await reuse.waitFor();
+  assert.ok(await reuse.isChecked());
+  await reuse.uncheck();
+  const detection = page.waitForRequest("**/api/live/track?reuse_finish=false");
   await button("Start track detection").click();
+  await detection;
+  await page.unroute("**/api/live");
   await home.getByText(/No reliable tile grid found/).waitFor();
   await button("Detect track again").waitFor();
   await expectMovingPreview();

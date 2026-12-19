@@ -28,6 +28,7 @@ type Status = {
   activity_id: string;
   device: string | null;
   preview_id?: string;
+  has_saved_finish?: boolean;
   can_save: boolean;
   automatic?: boolean;
   run_id?: string;
@@ -97,6 +98,7 @@ type Props = {
 export default function LiveCamera({ session, rejoin, done }: Props) {
   const [ended, setEnded] = useState<Activity>();
   const [status, setStatus] = useState<Status | null>();
+  const [reuseFinish, setReuseFinish] = useState(true);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<Mode>();
@@ -290,7 +292,8 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   function detectTrack() {
     void act(async () => {
       enter();
-      setStatus(await api<Status>("/live/track", { method: "POST" }));
+      const query = reuseFinish ? "" : "?reuse_finish=false";
+      setStatus(await api<Status>("/live/track" + query, { method: "POST" }));
     });
   }
 
@@ -597,6 +600,17 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
               <ScanSearch size={17} />
               {track ? "Detect track again" : "Start track detection"}
             </button>
+          )}
+          {status.has_saved_finish && !status.tracking && !scanning && (
+            <label>
+              <input
+                type="checkbox"
+                checked={reuseFinish}
+                disabled={busy}
+                onChange={(event) => setReuseFinish(event.target.checked)}
+              />{" "}
+              Reuse saved finish if the view matches
+            </label>
           )}
           {scanning && (
             <span role="status">Detecting track… Keep the camera still.</span>

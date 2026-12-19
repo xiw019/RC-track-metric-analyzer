@@ -26,6 +26,7 @@ from ..services.practice_store import PracticeStore
 from ..services.run_analysis import RunAnalysis
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
+from ..services.track_library import TrackLibrary
 from ..services.track_recognition import TrackRecognition
 
 log = logging.getLogger(__name__)
@@ -99,6 +100,7 @@ class LiveCamera:
 def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs) -> LiveCamera:
     current_user = Depends(user)
     camera = app.state.live = LiveCamera()
+    tracks = TrackLibrary(store)
 
     try:
         PracticeStore.recover_library(ActivityWorkspace(store, 'local'))
@@ -107,6 +109,13 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     def home(username):
         return store.data_root / 'users' / username
+
+    def remember_finish(username, session, marks):
+        if marks and session.finish_scope:
+            try:
+                tracks.save_live_finish(username, session.finish_scope, session.device.id, marks)
+            except (HTTPException, ValueError):
+                log.warning('Could not save the confirmed finish for future Runs', exc_info=True)
 
     def devices():
         try:
@@ -131,7 +140,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             raise HTTPException(422, 'Choose a storage mode for a live run.')
         if body.preview and (body.automatic or not body.device_id):
             raise HTTPException(422, 'Manual preview requires a local camera.')
-        ActivityWorkspace(store, username).catalogue.get(body.activity_id)
+        activity, _ = ActivityWorkspace(store, username).catalogue.get(body.activity_id)
         if queue.active(username):
             raise HTTPException(409, 'Finish the current tracking run first.')
         device = None
@@ -148,12 +157,23 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
                 journal = PracticeStore(ActivityWorkspace(store, username), body.activity_id)
                 journal.prepare()
                 practice = Continuous(journal, body.automatic)
-            marks = read_optional(home(username) / LiveSession.marks_name(device)) or {}
+            finish_scope = None
+            marks = None
+            if body.scope and device:
+                revision = activity.track_revision_id
+                finish_scope = f'revision:{revision}' if revision else f'session:{activity.id}'
+                try:
+                    marks = tracks.live_finish(username, finish_scope, device.id)
+                except (HTTPException, ValueError):
+                    log.warning('Could not load a saved finish', exc_info=True)
+            if marks is None:
+                marks = read_optional(home(username) / LiveSession.marks_name(device)) or {}
             if body.scope:
                 journal.begin_run(body.scope, body.name)
             try:
                 camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host,
-                                             device=device, practice=practice, preview=body.preview)
+                                             device=device, practice=practice, preview=body.preview,
+                                             finish_scope=finish_scope)
             except OSError as exc:
                 if body.scope:
                     journal.end_run('interrupted')
@@ -181,11 +201,11 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             'X-Connection': str(serial), 'X-Frame': str(index)})
 
     @app.post('/api/live/track', status_code=202)
-    def detect_track(username=current_user):
+    def detect_track(reuse_finish: bool = True, username=current_user):
         with camera.lock:
             session = camera.current()
             try:
-                session.detect_track()
+                session.detect_track(reuse_finish=reuse_finish)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
             return session.status()
@@ -220,36 +240,36 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         finish = []
         if accepted and result['status'] == 'review':
             try:
-                line = track.camera_line(result['candidates'][0]['finish'])
-                if (line and all(0 <= x <= WIDTH and 0 <= y <= HEIGHT for x, y in line)
-                        and math.dist(*line) >= 2):
-                    finish = line
+                finish = track.camera_line(result['candidates'][0]['finish'])
             except (cv2.error, ValueError):
                 pass
         with camera.lock:
             if camera.session is not session:
                 raise HTTPException(409, 'The camera or map changed. Check the match again.')
             try:
-                session.review(key, service.query, lambda: service.decide(body.token, accepted),
-                               accepted, finish)
+                saved = session.review(key, service.query, lambda: service.decide(body.token, accepted),
+                                       accepted, finish)
+                remember_finish(username, session, saved)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
             return session.status()
 
     @app.put('/api/live/marks')
     def marks(body: LiveMarks, track_id: str | None = None, begin: bool = False, username=current_user):
-        session = camera.current()
         if any(not (0 <= x <= WIDTH and 0 <= y <= HEIGHT) for x, y in (*body.area, *body.finish)):
             raise HTTPException(422, 'Points must be inside the video.')
         if len(body.area) in (1, 2):
             raise HTTPException(422, 'The track area needs at least three points.')
         if len(body.finish) == 1 or (body.finish and math.dist(*body.finish) < 2):
             raise HTTPException(422, 'A finish line needs two endpoints.')
-        try:
-            extra = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin)
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
-        store.atomic_json(home(username) / session.marks_name(session.device), {**body.model_dump(), **extra})
+        with camera.lock:
+            session = camera.current()
+            try:
+                saved = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            remember_finish(username, session, saved)
+            store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
         if session.run and track_id and begin:
             try:
                 _, query = session.floor(track_id, active=True)
@@ -263,7 +283,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         with camera.lock:
             session = camera.current()
             try:
-                session.arm(selected_only=selected_only)
+                saved = session.arm(selected_only=selected_only)
+                remember_finish(username, session, saved)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
             return session.status()

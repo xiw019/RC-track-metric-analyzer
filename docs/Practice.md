@@ -12,12 +12,18 @@ Live timing in Windows 0.4.17 is experimental. Use a powerful computer and test 
 
 1. Open a Session and choose **Live run**. You can also use **New run** or **Live camera**. Select **All cars** for automatic admission or **Selected cars only** to time cars you click. Choose data only, driving clips or all video separately. Leave the name blank for the next numbered Run.
 2. Read the warning and confirm. **Open camera** creates the Run and previews the picture. Secure the camera above the entire circuit. Press **Start track detection** when the 50 cm seams are visible. For a preview without a Run, choose **Manual recording** instead.
-3. Check the metric reference beside the moving picture. Draw **Track area** if necessary. Click both ends of the **Finish line** across one lane if prompted. Studio can reuse a confirmed line when the same Windows camera sees the same view in this Session. With no grid, mark the area and finish manually. Unscaled timing has no physical speed.
+3. Check the metric reference beside the moving picture. Draw **Track area** if necessary. Click both ends of the **Finish line** across one lane if prompted. When the same Windows camera sees the same view, Studio can reuse a saved finish. With no grid, mark the area and finish manually. Unscaled timing has no physical speed.
 4. Watch **Overview** as cars arrive and leave. In selection mode, click a highlighted car in either view or use its numbered button. Timing starts at the first valid crossing after admission. Select again after a departure or identity loss. In **Lap Analysis**, choose up to six completed laps while timing continues. Compare speed by elapsed time. Overlay paths only from the same view.
 5. A sustained change to a detected view pauses timing. Detect the track again and check the finish. Previous laps remain in the Run. A manual setup without a detected map needs your supervision.
 6. Choose **End run**. Inspect the results or return to the Run list and choose **Run data** later. The same view opens from a tracked recording. Use **Practice history** for identity corrections. A Stint covers one car's attendance in the Run.
 
 Check the numbers after close passes, long gaps or camera movement. Similar paint can cause duplicate numbers or incorrect matches. A missing observation can invalidate a lap. Use a supervised test before relying on this feature at the track.
+
+### Reuse a finish in Live Run
+
+After you draw a valid finish or confirm a projected one, Studio remembers it for that camera. Start detection on the next Run. Leave **Reuse saved finish if the view matches** checked to use the line after the camera view is verified. Clear the checkbox before detection to draw a replacement. The replacement becomes the default once timing starts. If the track area is missing, draw it before timing can begin.
+
+Sessions pinned to the same map revision share their latest confirmed line for each camera. Without a pinned revision, the default belongs only to the current Session. Changing the angle requires checking the proposed alignment or drawing a new line. After a lost view, start detection again.
 
 ## Recognize a track
 

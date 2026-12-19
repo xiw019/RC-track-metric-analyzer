@@ -65,7 +65,8 @@ class CameraTests(unittest.TestCase):
                 area=first.area, finish=[[300, 200], [400, 200]])).raise_for_status()
             self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
             shifted = cv2.warpAffine(frame, np.float32([[1, 0, 40], [0, 1, 20]]), (1280, 720))
-            second = start(CameraDevice('New', '@two'), shifted)
+            other_camera = CameraDevice('New', '@two')
+            second = start(other_camera, shifted)
             base = '/api/live/matches/'
             self.assertEqual(self.client.get(base+first.id).status_code, 409)
             match = self.client.get(base+second.id).json()
@@ -79,6 +80,73 @@ class CameraTests(unittest.TestCase):
             np.testing.assert_allclose(response.json()['finish'], [[340, 220], [440, 220]], atol=3)
             self.assertEqual(self.client.post(base+second.id, json=body).status_code, 409)
             self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
+
+            # A reviewed projection should be as reusable as a hand drawn line.
+            start(other_camera, shifted)
+            reused = self.client.get('/api/live').json()
+            self.assertTrue(reused['tracking'])
+            self.assertEqual(reused['finish'], response.json()['finish'])
+            self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
+
+    def test_finish_defaults_follow_the_pinned_revision_or_the_private_session(self):
+        from src.live.session import LiveSession
+        from test_live_track import metric, scene
+
+        def create(url, **fields):
+            result = self.client.post(url, json=fields)
+            result.raise_for_status()
+            return result.json()
+
+        base = '/api/track-library'
+        track = create(base, name='Club')
+        layouts = base + '/' + track['id'] + '/layouts'
+        layout = create(layouts, name='Practice')['layouts'][0]
+        revisions = layouts + '/' + layout['id'] + '/revisions'
+        def publish():
+            result = create(revisions, outer=[[0, 0], [6, 0], [6, 3], [0, 3]])
+            return result['layouts'][0]['revisions'][-1]['id']
+
+        def visit(pin=None):
+            return create('/api/activities', name='Club', date='2026-12-18', track_revision_id=pin)['id']
+
+        def detect(activity, *, reuse=True, expected=None, set_line=None, image=None):
+            image = scene() if image is None else image
+            live = create('/api/live/start', activity_id=activity, device_id=self.camera.id,
+                          automatic='data', scope='selected')
+            self.assertFalse(live['tracking'])
+            session = self.app.state.live.session
+            session._arrived(0, 0., image)
+            track = metric(image)
+            with patch('src.live.session.scan_track', return_value=track):
+                create('/api/live/track' if reuse else '/api/live/track?reuse_finish=false')
+                session._scan.join(3)
+            status = self.client.get('/api/live').json()
+            self.assertEqual(status['track']['state'], 'ready')
+            self.assertEqual(status['tracking'], bool(expected))
+            self.assertEqual(status['finish'], expected or [])
+            if expected:
+                self.assertTrue(status['selected_only'])
+            if set_line:
+                self.client.put('/api/live/marks?begin=true&track_id=' + track.id,
+                                json=dict(area=track.area, finish=set_line)).raise_for_status()
+            create('/api/live/stop', save=True)
+
+        first, second = publish(), publish()
+        self.assertNotEqual(first, second)
+        a, b, c = visit(first), visit(first), visit(second)
+        original, revised = [[100, 100], [200, 100]], [[300, 100], [400, 100]]
+        with patch.object(LiveSession, '_receive'):
+            detect(a, set_line=original)
+            detect(b, expected=original)
+            detect(c, set_line=revised)
+            detect(a, image=np.roll(scene(), 35, axis=1))
+            detect(b, reuse=False)
+            detect(a, expected=original)
+            detect(b, reuse=False, set_line=revised)
+            detect(a, expected=revised)
+            detect(self.session['id'], set_line=original)
+            detect(visit(), set_line=revised)
+            detect(self.session['id'], expected=original)
 
     def test_shell_document_is_never_reused_across_app_upgrades(self):
         dist = self.root / 'dist'

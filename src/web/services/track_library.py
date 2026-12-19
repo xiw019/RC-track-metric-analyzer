@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS registrations (
 CREATE TABLE IF NOT EXISTS floor_references (
     id TEXT PRIMARY KEY, body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS live_finishes (
+    scope TEXT NOT NULL, device TEXT NOT NULL, body TEXT NOT NULL,
+    PRIMARY KEY (scope, device)
+);
 CREATE TABLE IF NOT EXISTS match_decisions (
     id TEXT PRIMARY KEY, session TEXT, source TEXT, body TEXT NOT NULL,
     saved TEXT DEFAULT CURRENT_TIMESTAMP
@@ -115,6 +119,21 @@ class TrackLibrary:
     def list_tracks(self, owner: str) -> list[DigitalTrack]:
         with self._open(owner) as db:
             return self._tracks(db) if db else []
+
+    def live_finish(self, owner: str, scope: str, device: str) -> dict | None:
+        with self._open(owner) as db:
+            if not db or not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_finishes'"
+            ).fetchone():
+                return None
+            row = db.execute('SELECT body FROM live_finishes WHERE scope=? AND device=?',
+                             (scope, device)).fetchone()
+            return json.loads(row[0]) if row else None
+
+    def save_live_finish(self, owner: str, scope: str, device: str, marks: dict):
+        with self._open(owner, write=True) as db:
+            db.execute('INSERT OR REPLACE INTO live_finishes VALUES (?, ?, ?)',
+                       (scope, device, json.dumps(marks, allow_nan=False)))
 
     def revision(self, owner: str, revision_id: str) -> TrackRevision | None:
         with self._open(owner) as db:

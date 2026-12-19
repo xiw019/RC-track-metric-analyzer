@@ -4,7 +4,7 @@
 
 Choose a Session and start a Live Run from the Run list or Live camera. Keep video import and manual recording available. Explain the experimental timing, resource demands and risks before capture. Offer All cars and Selected cars independently of video storage. Default to All cars and data only. The live detector runs on CPU. A dedicated GPU helps supported offline analysis. Never infer the active engine from hardware availability.
 
-Stabilize the camera and frame the whole track. Confirm to calibrate. Show camera and metric reference together in the Run workspace. Reuse a finish only when the current view matches a verified reference for this camera and Session. Otherwise request the finish once. Start discovery when valid marks are supplied. Manual marking remains available. A sustained change invalidates the map and closes active Stints. Resume only after a fresh setup.
+Stabilize the camera and frame the whole track. Confirm to calibrate. Show camera and metric reference together in the Run workspace. Check the saved finish against the current camera view. Group defaults by device and pinned revision, falling back to the Session for an unpinned track. A driver can bypass reuse before detection. Save manual lines and confirmed projections only when timing starts. Automatic reuse never refreshes the reference edges. Start discovery when valid marks are supplied. Manual marking remains available. A sustained change invalidates the map and closes active Stints. Resume only after a fresh setup.
 
 ## Stages
 

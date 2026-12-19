@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import deque
 import logging
+import math
 from pathlib import Path
 import secrets
 import threading
@@ -33,7 +34,7 @@ class LiveSession:
 
     def __init__(self, folder: Path, activity_id: str, setup: dict, *, host: str = '0.0.0.0',
                  device: CameraDevice | None = None, practice: Continuous | None = None,
-                 preview: bool = False):
+                 preview: bool = False, finish_scope: str | None = None):
         if preview and (not device or practice):
             raise ValueError('Manual preview requires a local camera.')
         folder.mkdir(parents=True, exist_ok=True)
@@ -41,7 +42,13 @@ class LiveSession:
         self.activity_id = activity_id
         self.practice = practice
         self.run = practice.store.run if practice and practice.store.scope in ('all', 'selected') else None
-        self._prior = setup if self.run and device and setup.get('session') == activity_id else {}
+        self.finish_scope = finish_scope
+        self._prior = {}
+        if self.run and device:
+            if finish_scope and setup.get('scope') == finish_scope:
+                self._prior = setup
+            elif 'scope' not in setup and setup.get('session') == activity_id:
+                self._prior = setup
         self._clock = deque(maxlen=60)
         self._boxes = ()
         self._elapsed = self._offset = 0.
@@ -261,7 +268,6 @@ class LiveSession:
             return
         self._scan_cancel.set()
         self._track_state = 'lost'
-        self._prior = {}
         self._map = None
         self.area, self.finish = [], []
         self._tracker = None
@@ -270,7 +276,7 @@ class LiveSession:
         if self.practice:
             self.practice.marks = None
 
-    def detect_track(self):
+    def detect_track(self, *, reuse_finish=True):
         with self._change:
             if (not self._frames or self._stopping or self._switching or self._tracker
                     or (self.practice and self.practice.marks)
@@ -280,10 +286,10 @@ class LiveSession:
             self._track_state = 'scanning'
             self._scan_cancel = threading.Event()
             self._scan = threading.Thread(target=self._detect, daemon=True,
-                                          args=(self._frames[-1][1], self._scan_cancel))
+                                          args=(self._frames[-1][1], self._scan_cancel, reuse_finish))
             self._scan.start()
 
-    def _detect(self, jpeg, cancel):
+    def _detect(self, jpeg, cancel, reuse_finish):
         track = None
         try:
             track = scan_track(_decode(jpeg), cancel)
@@ -308,13 +314,24 @@ class LiveSession:
             self._track_state = 'ready' if track else 'missing'
             # A new view cannot inherit the finish line of another layout.
             self.area, self.finish = (track.area if track else []), []
-            if track and self.run and self.area and self._prior.get('finish'):
+            if reuse_finish and track and self.run and self._prior.get('finish'):
                 try:
                     if track.check.same_view(self._prior.get('anchors')):
-                        self.finish = self._prior['finish']
-                        self.arm()
-                except (ValueError, TypeError, IndexError):
+                        self._apply_finish(self._prior['finish'], remember=False)
+                except (ValueError, TypeError, IndexError, OverflowError):
                     self.finish = []
+
+    def _apply_finish(self, line, *, remember):
+        """A saved line can be shown before the driver draws a missing area."""
+        if (len(line) != 2 or not all(0 <= x <= WIDTH and 0 <= y <= HEIGHT for x, y in line)
+                or math.dist(*line) < 2):
+            return
+        self.finish = line
+        if self.area:
+            try:
+                return self.arm(remember=remember)
+            except ValueError:
+                self.finish = []
 
     def floor(self, key, *, active=False):
         with self._change:
@@ -335,12 +352,7 @@ class LiveSession:
             if not accepted:
                 return
             track.registration = decision
-            if finish and self.area:
-                self.finish = finish
-                try:
-                    self.arm()
-                except ValueError:
-                    self.finish = []
+            return self._apply_finish(finish, remember=True)
 
     def track_image(self, key):
         with self._change:
@@ -357,7 +369,7 @@ class LiveSession:
             receiver = self._receiver
         receiver.stop()
 
-    def arm(self, *, selected_only=False):
+    def arm(self, *, selected_only=False, remember=True):
         with self._change:
             if not self.practice or not self._frames or self._stopping or self._track_state == 'scanning':
                 raise ValueError('Wait for a live camera picture.')
@@ -367,6 +379,10 @@ class LiveSession:
                                   area=self.area, finish=self.finish)
             self.practice.arm(self.area, self.finish, selected_only=selected_only or bool(self._map),
                               projection=projection)
+            if remember and self.run and self.device and self._map and not self._map.check.misses:
+                self._prior = dict(scope=self.finish_scope, finish=self.finish,
+                                   anchors=self._map.check.anchors())
+                return self._prior
 
     def choose(self, token):
         with self._change:
@@ -391,10 +407,7 @@ class LiveSession:
             self._tracker = None
             self._cars = []
             if self.run and begin:
-                self.arm()
-            if self.run and self._map and self.device and finish:
-                return dict(session=self.activity_id, anchors=self._map.check.anchors())
-            return {}
+                return self.arm()
 
     def _still(self, serial: int, index: int):
         """One chosen picture with a spread of others that show the empty track."""
@@ -480,7 +493,8 @@ class LiveSession:
                               tracking=bool(p.marks) and not p.failed, can_save=True,
                               error=self.error or p.warning, recordings=p.clips.saved)
             if self.run:
-                result.update(run_id=self.run.id, run_name=self.run.name, scope=p.store.scope,
+                result.update(has_saved_finish=bool(self._prior.get('finish')),
+                              run_id=self.run.id, run_name=self.run.name, scope=p.store.scope,
                               engine='CPU', seconds=self._elapsed)
                 if len(self._clock) >= 5:
                     span = self._clock[-1] - self._clock[0]
