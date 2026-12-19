@@ -549,12 +549,12 @@ class TrafficIdentityTests(unittest.TestCase):
 
 class LiveryTests(unittest.TestCase):
     @staticmethod
-    def path(key, start, x, red, count=12, width=18, step=10):
+    def path(key, start, x, red, count=12, width=18, step=10, tone=(.24, .02)):
         def sample(i):
             amount = red(i) if callable(red) else red
             palette = (amount,) + (0.,) * 8 + (1. - amount, 0.)
             box = (x + step * i, 30, width(i) if callable(width) else width, 10)
-            return Observation(box, palette, (.24, .02))
+            return Observation(box, palette, tone)
 
         initial = sample(0)
         track = Track(key, start, start, initial, initial.center)
@@ -586,6 +586,15 @@ class LiveryTests(unittest.TestCase):
             self.assertEqual(resolve_returns(self.old, self.new), ({}, {3, 4}))
         self.old[2] = self.path(2, 0, 100, .4, 50)
         self.assertEqual(resolve_returns(self.old, self.new), ({}, {3, 4}))
+
+    def test_losing_lane_support_does_not_remove_a_missing_livery_rival(self):
+        # Both cars were visible together. Only one drove this particular lane.
+        rival = self.path(2, 0, 600, .65, 50, tone=(.34, -.09))
+        old = {1: self.old[1], 2: rival}
+        ambiguous = self.path(3, 8, 150, .52)
+        self.assertEqual(resolve_returns(old, {3: ambiguous}), ({}, {3}))
+        clear = self.path(3, 8, 150, .4)
+        self.assertEqual(resolve_returns(old, {3: clear}), ({3: 1}, set()))
 
     def test_no_pair_from_split_boxes_or_sequential_sightings(self):
         for start, x in [(0, 10), (5, 100)]:

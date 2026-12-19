@@ -364,11 +364,17 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track])
                 review.add(key)
                 continue
             hue, strength = prior.pigment
-            if hue is not None and strength > .1 and any(
-                    other != old and car.pigment[0] == hue and car.pigment[1] > .1
-                    and abs(car.pigment[1] - strength) < .15 for other, car in open_tracks.items()):
-                review.add(key)
-                continue
+            if hue is not None and strength > .1:
+                # A rival may lose its lane evidence for one frame. Its livery
+                # still matters while both cars are missing from the field.
+                incoming = candidates[key]
+                rivals = (car for other, car in open_tracks.items() if other != old
+                          and car.pigment[0] == hue and car.pigment[1] > .1)
+                if any(abs(car.pigment[1] - strength) < .15 or (
+                        REJOIN < incoming.first - car.seen < ABSENCE
+                        and _livery_match(incoming, [prior, car], hue) is not prior) for car in rivals):
+                    review.add(key)
+                    continue
         links[key] = old
     return links, review
 
