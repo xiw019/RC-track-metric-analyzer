@@ -53,9 +53,9 @@ Coordinator owns this branch from `668f03e`. See the [plan and acceptance gates]
 
 Coordinator owns D1 and D2 from `bbba0dd` on `feature/digital-track-registration`. See the [map plan](DigitalTrack.md).
 
-* [ ] **D1** Review metric boundaries and exclusions, cancel safely and publish immutable corrections with source provenance.
-* [ ] **D2** Fit a camera to a pinned revision. Preview errors on independent landmarks, confirm and reopen. Reject stale inputs.
-* [ ] **Verification** Repeat the release suite and real recording checks. Distinguish controlled geometry tests from physical measurement.
+* [x] **D1** Review metric boundaries and exclusions, cancel safely and publish immutable corrections with source provenance.
+* [x] **D2** Fit a camera to a pinned revision. Preview errors on independent landmarks, confirm and reopen. Reject stale inputs.
+* [x] **Verification** Repeat the release suite and real recording checks. See [results](#map-review-and-registration).
 * [ ] **D3 and D4** Freeze labelled captures before tuning recognition, registration and abstention. Require review until acceptance criteria are met.
 
 * [x] **Track Library** Create a Track and Layout, publish a revision and keep earlier geometry readable.
@@ -101,12 +101,26 @@ To roll back, revert the environment fix and planner in that order and restore t
 
 ## Later work
 
-* [ ] **Mapping** Review geometry in a map editor and support photo inputs.
-* [ ] **Registration** Establish manual alignment, independent measurements and an ambiguity benchmark before automatic acceptance.
+* [ ] **Mapping** Evaluate reference photos and surveyed control points.
+* [ ] **Registration** Establish independent measurements and an ambiguity benchmark before automatic acceptance.
 * [ ] **Analysis** Compare compatible Runs on a common path. Preserve the distinction between travel distance and reference distance.
 * [ ] **Engine** Review tracker adapters separately from activity and map changes.
 
 ## Evidence
+
+### Map review and registration
+
+Coordinator ran Windows CPU verification on 18 December 2026. The baseline `bbba0dd` passed 365 Python and 100 frontend tests in the 0.4.14 release run. The plan is `5d6812c`. Both feature stages ran `python dev.py release`, including TypeScript, a production build and both Chrome exercises.
+
+* **D1** · `f4d595a` passed 367 Python and 100 frontend tests in 191.1 seconds. [Library tests](../tests/test_track_library.py) cover source changes, invalid islands, immutable parents and concurrent publication. Chrome checked review, cancellation, gridless editing, spacing and preservation of the original pin.
+* **D2** · `c41b7c5` passed 371 Python and 100 frontend tests in 189.6 seconds. [Geometry](../tests/test_registration.py) and [API](../tests/test_activity_api.py) cover rotation, translation, scale diagnostics, reflections, insufficient points, independent residuals, old databases, concurrent confirmation, owner boundaries, changed inputs and restart. [Chrome](../frontend/tests/runActivities.mjs) checked matching, undo, preview, confirmation and reopening. Both languages ran. Alignment widths included 390, 768 and 1366. The analysis exercise covered four viewports and 2412 telemetry values.
+* **Compatibility.** Compared the generated OpenAPI document to `bbba0dd`. All 46 paths remain unchanged. Three paths and five schemas were added. Two existing schemas gained optional source and parent fields. No required fields changed.
+* **Recorded analysis.** Replayed copies at both stages with the established CPU selections. Full ranges were 0 through 2361 for 0174, 0 through 4265 for White and 0 through 1613 for both Hong Kong cars. All 21 laps, raw tracks, result bodies, CSV, JSON and overhead JPEGs matched the private reference after normalizing generated link IDs and image URLs. Restoring individual Runs and a Session after restart preserved the data. Additional Chrome checks on 0174 found one candidate, drew a manual box and cancelled tracking.
+* **Continuous timing.** FFmpeg replay produced 4122 White, 2171 0174 and 10660 Hong Kong positions. All three position digests matched 0.4.14. The dense scene still has 19 automatic entries. This regression does not validate vehicle identities.
+* **Physical views.** Two different recordings of the same visible rail arrangement used separate existing grid calibrations. A partial map from one view served as the reference. Five manually labelled pairs produced a mean fit residual of 24.5 mm. Four withheld pairs gave 43.4, 57.6, 40.2 and 8.1 mm, averaging 37.3 mm. The spread ratio was 1.00369. Both records reopened. Changing one calibration invalidated only that view. These are image correspondence errors on one course. No independent ground survey or automatic identification benchmark exists yet.
+* **Resources.** After five warmups, 100 cached preview requests on the real pair took 21.8 ms median and 23.9 ms at the 95th percentile. Process working set was 102.3 to 102.6 MiB with 400 handles and three Python threads at all three samples. No Studio worker remained after shutdown. Longer operation, physical capture, CUDA, macOS, remote CI and packaging this branch were outside this run.
+
+**Recovery.** Back up the Library. Revert D2 before D1 or switch back to the released build. Older code ignores the extra table and optional fields. Keep published geometry and registration history. Never restore over newer user measurements just to remove the editor.
 
 ### Vehicle identity and storage
 

@@ -16,7 +16,9 @@ To choose an interval or use Windows 0.4.9, select **New run** in the existing S
 2. Choose **New run** once per outing. Leave the name blank for **Run 1**, **Run 2** and so on, or enter a name such as Warmup. Each Session numbers new Runs by their position and skips names already in use. Reordering leaves saved names intact.
 3. Choose **Link video**. Upload a clip or select a recording in the library. Both frame bounds are inclusive. A continuous video can supply several Runs. Add another link to the same Run for a second camera.
 4. Choose **Open run** for setup or **Open report** for a completed analysis. Expand **Sources** for the filename and frame range. When several sources share a Run, choose one from the expanded list. The report selector switches between available sources in this Session. Press **Esc** in a live report to return to the Session.
-5. Set Track Limits in a calibrated view. Open **Track library**, create a Track and Layout, select the reference Run and choose **Publish revision**. Edit the Session to select that revision. Publishing another revision leaves the original selection intact.
+5. Open **Track library** and create a Track and Layout. Select a Run with saved Track Limits and choose **Review outline**, or start with **Draw map**. Adjust corners and exclusions in metres. Leave tile spacing blank on carpet or asphalt. Choose **Publish revision**. To correct an existing version use **Edit map**. Earlier revisions remain available.
+6. Edit the Session and select the published map. Choose **Align camera**, then pick a calibrated Run source. Click a visible ground landmark on the camera image and the matching point on the map. Space at least three pairs widely. Use **Add fit point** for additional pairs. Reserve one or more different points for checks.
+7. Choose **Preview alignment**. Review the overlaid outline, individual errors and scale difference before choosing **Confirm alignment**. Repeat for each camera. Closing without confirmation leaves the previous registration intact. If the map cannot be identified confidently, continue with ordinary Run analysis.
 
 Create and save actions persist metadata. An unsubmitted form is a draft. The latest successful tracking result belongs to that Run source. Reopen it with **Open report**. Export CSV or JSON before replacing measurements you want to keep.
 
@@ -56,7 +58,7 @@ DigitalTrack
 * [Measured Session](../src/domain/race.py) and [recorded analysis](../src/analysis/recorded.py) still serve the analysis boundary. Participant observations live in result files. The catalogue does not maintain another lap total. The default API omits [legacy snapshots](../src/web/saved_sessions.py). The workspace uses `/api/activities` and `/api/events`.
 * [Track storage](../src/web/services/track_library.py) assigns successive revision numbers within each Layout. The [publication API](../src/web/routes/track_library.py) accepts a metric outline with optional holes and tile spacing or a calibrated recording with Track Limits. The latter records the calibration digest and source stamp. [The UI](../frontend/src/activity/TrackLibrary.tsx) publishes from a Run source and previews saved outlines. A Session pins one revision from its own library.
 
-A pinned outline identifies the intended layout. It supplies no camera transform, synchronization or shared distance axis. Until [registration](DigitalTrack.md) is verified, inspect each source independently.
+A pinned outline identifies the intended layout. Each [manual registration](DigitalTrack.md#implementation-contract) belongs to a specific source and revision. It supplies neither synchronization nor a shared distance axis. Inspect each source independently.
 
 ## Storage and recovery
 

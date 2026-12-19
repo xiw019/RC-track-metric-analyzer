@@ -1,12 +1,22 @@
 # Digital Track and camera registration
 
-**Design and delivery · 16 December 2026**
+**Design and delivery · 18 December 2026**
 
-The [activity workspace](ActivityWorkspace.md) includes the D1 catalogue, immutable revisions and outline previews. It lets a driver publish calibrated Track Limits and pin one revision to a Session. The API also accepts metric outlines without tiles. Editing geometry on a map, aligning cameras and comparing driving lines across Runs remain future work.
+The development branch implements D1 and D2 in the [activity workspace](ActivityWorkspace.md). Edit a metric map, pin one revision to a Session and manually register each calibrated view. Automatic identification and comparison across Runs remain future work.
 
 This is the mapping portion of the [Session plan](SessionPlan.md). A driver should be able to visit A Track on Thursday, move the camera between outings and compare driving lines in the same corner. Each recording keeps its own calibration. A reusable map gives the corner a stable location.
 
-## What exists today
+## Implementation contract
+
+**D1.** [LayoutEditor](../frontend/src/activity/LayoutEditor.tsx) starts with a rectangle, saved limits or an immutable revision. A draft lives in React until publication. Make numerical changes or drag vertices. The server validates the outline, disjoint islands and source identity. Tile spacing is descriptive. Cancel discards local edits. A correction references the parent revision, so its ancestry survives removal of the media. The older direct publication request remains valid.
+
+**D2.** [CameraAlignment](../frontend/src/activity/CameraAlignment.tsx) loads a calibrated overhead image on demand. Convert image coordinates to local metres with the crop origin and pixels per metre. The [fit](../src/domain/registration.py) uses centred correspondences. It rejects singular and reflected fits and preserves scale. Inspect individual residuals in millimetres, the ratio of map spread to source spread and the inverse overlay on the camera. An independent check cannot affect the transform. A large residual is a reason to revisit calibration or skip confirmation.
+
+The [service](../src/web/services/registrations.py) requires the current Session pin and an active source link. Recheck calibration, file size, modification time, source interval, lens, applicable floor data and projection identity. A source stamp cannot detect a replacement that preserves both size and timestamp. A stale record stays in history but supplies no current overlay. A changed revision requires separate registration. The original timing, exported measurements and local replay never read a registration.
+
+Use `GET /api/track-library/registrations/{session_id}/{revision_id}/{video_id}` to reopen. Submit pairs to `POST` on the same path with `/preview` appended. Confirmation posts to the original path and recomputes the transform on the server. Include the previous record ID or null. The [catalogue](../src/web/services/track_library.py) appends only if that ID still matches. Older libraries acquire the table on a write. Store the reference frame, link, asset, interval, input keys, pairs, transform, errors and anchor hull. This hull describes the spread of fit points. It does not prove accuracy or complete coverage.
+
+## Existing projection and analysis
 
 * [Grid detection](../src/core/grid_detection.py) assigns local tile indices. [Tile fitting](../src/core/tile_fit.py) and [floor projection](../src/core/bird.py) currently use a tile spacing of 0.5 metres. The same local index can refer to different physical intersections in another recording.
 * [TrackPlane](../src/core/bird.py) accounts for camera motion within a recording. Its world coordinates are local to that calibration. An overhead image crop can move independently.
