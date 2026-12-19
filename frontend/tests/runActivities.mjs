@@ -721,35 +721,43 @@ try {
   await camera.locator("option").nth(2).waitFor({ state: "attached" });
   await camera.selectOption({ label: "2 · Track camera" });
   assert.equal(await select("Timing mode").inputValue(), "data");
+  assert.equal(await select("Vehicles to time").inputValue(), "all");
+  await select("Vehicles to time").selectOption("selected");
+  assert.ok(await button("Open camera").isDisabled());
+  await field("Do not show again").check();
+  await button("I understand, continue").click();
   await button("Open camera").click();
   await expectMovingPreview();
+  await home.getByText(/Secure the camera/).waitFor();
   assert.equal(await button("Start recording").count(), 0);
   await overlay.waitFor();
   await button("Start track detection").click();
   await home.getByText(/No reliable tile grid found/).waitFor();
   await button("Detect track again").waitFor();
   await expectMovingPreview();
-  await button("Track area").click();
-  const area = await overlay.boundingBox();
-  for (const [x, y] of [
-    [0.01, 0.01],
-    [0.99, 0.01],
-    [0.99, 0.99],
-    [0.01, 0.99],
-  ]) {
-    await overlay.click({
-      position: { x: area.width * x, y: area.height * y },
-    });
+  async function markOval() {
+    await button("Track area").click();
+    const area = await overlay.boundingBox();
+    for (const [x, y] of [
+      [0.01, 0.01],
+      [0.99, 0.01],
+      [0.99, 0.99],
+      [0.01, 0.99],
+    ]) {
+      await overlay.click({
+        position: { x: area.width * x, y: area.height * y },
+      });
+    }
+    await button("Save area").click();
+    assert.equal(await button("Find cars").count(), 0);
+    await button("Finish line").click();
+    for (const height of [0.05, 0.32]) {
+      await overlay.click({
+        position: { x: area.width / 2, y: area.height * height },
+      });
+    }
   }
-  await button("Save area").click();
-  assert.ok(await button("Find cars").isDisabled());
-  await button("Finish line").click();
-  for (const height of [0.05, 0.32]) {
-    await overlay.click({
-      position: { x: area.width / 2, y: area.height * height },
-    });
-  }
-  await button("Find cars").click();
+  await markOval();
   const candidate = overlay.locator(".liveChoice rect").first();
   await candidate.waitFor();
   const waiting = await read("live");
@@ -758,16 +766,17 @@ try {
   assert.deepEqual(await read("practice/" + capture.activity_id), []);
   const token = waiting.choices[0].token;
   await candidate.dispatchEvent("pointerdown", { button: 0 });
-  await home.locator(".liveBoard article").first().waitFor();
+  await home.locator(".runSummary tbody tr").first().waitFor();
   const duplicate = await page.request.post(
     origin + "/api/live/choose/" + token,
   );
   assert.equal(duplicate.status(), 409);
   console.log("Track fallback and explicit car admission passed.");
   await page.reload();
-  await button("End automatic timing").waitFor();
+  await button("End run").waitFor();
   await button("简体中文", page).click();
-  await button("结束自动计时").click();
+  await button("结束出车").click();
+  await button("返回出车记录").click();
   await home.getByText("练习记录", { exact: true }).click();
   await home
     .locator(".actAssets summary")
@@ -792,7 +801,42 @@ try {
   console.log(
     "Automatic entry, reload, data only Run and vehicle assignment passed.",
   );
-  console.log("Camera selection, preview, marks, reload and Run save passed.");
+  await button("Run data", run("Run 2")).click();
+  await home.locator(".runSummary tbody tr").first().waitFor();
+  await button("Back to runs").click();
+  await button("Live run").click();
+  await camera.selectOption({ label: "2 · Track camera" });
+  await field("Run name").fill("Afternoon");
+  assert.equal(await button("I understand, continue").count(), 0);
+  await button("Open camera").click();
+  await expectMovingPreview();
+  await markOval();
+  await home.locator(".runSummary tbody tr").first().waitFor();
+  const all = await read("live");
+  assert.equal(all.scope, "all");
+  assert.equal(all.run_name, "Afternoon");
+  assert.ok(!all.selected_only);
+  await button("Lap Analysis").click();
+  const laps = home.locator(".runLaps section button");
+  await laps.first().click({ timeout: 35000 });
+  await home.locator(".runPath path").first().waitFor();
+  await laps.nth(1).click({ timeout: 40000 });
+  await home.locator(".runPath path").nth(1).waitFor();
+  assert.equal((await read("live")).run_id, all.run_id);
+  await button("End run").click();
+  await button("Back to runs").waitFor();
+  assert.equal(await home.locator(".runLegend b").count(), 2);
+  await button("Back to runs").click();
+  await button("Run data", run("Afternoon")).click();
+  await button("Lap Analysis").click();
+  await laps.nth(1).waitFor();
+  const timedRun = await read(
+    "practice/" + capture.activity_id + "/runs/" + all.run_id,
+  );
+  assert.equal(timedRun.reason, "stopped");
+  assert.ok(timedRun.laps.length >= 2);
+  assert.equal((await read("live")).state, "off");
+  console.log("Live admission, comparison during timing and reopening passed.");
   assert.deepEqual(legacy, []);
   assert.deepEqual(
     errors.filter(

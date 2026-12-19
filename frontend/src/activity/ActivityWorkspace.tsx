@@ -42,6 +42,7 @@ import ActivityTrash, {
 } from "./ActivityTrash";
 import "./activities.css";
 
+const RunWorkbench = lazy(() => import("../analysis/workbench/RunWorkbench"));
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
 type Panel =
@@ -81,6 +82,7 @@ export default function ActivityWorkspace({
   const [query, search] = useState("");
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
+  const [review, setReview] = useState<Run>();
   const [live, setLive] = useState(false);
   const [retryingCamera, setRetryingCamera] = useState(false);
   const [undo, setUndo] = useState<{ id: string; name: string }>();
@@ -228,13 +230,19 @@ export default function ActivityWorkspace({
         ].some((value) => value?.toLowerCase().includes(needle)),
       );
   const welcome = !items.length && !panel;
-  const blocked = disabled || busy || !ready || !!panel || !!trash || live;
+  const locked = disabled || busy || !ready || !!trash || live || !!review;
+  const blocked = locked || !!panel;
   const file = useRef<HTMLInputElement>(null);
   const runFile = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
   function importVideo(files: FileList, into?: Activity) {
-    if (blocked || !files.length) return;
+    if (
+      locked ||
+      !files.length ||
+      (panel && (panel.kind !== "run" || panel.run))
+    )
+      return;
     if (files.length !== 1) return setError("Import one video at a time.");
     const video = files[0];
     const path = into
@@ -457,7 +465,16 @@ export default function ActivityWorkspace({
           />
         </Suspense>
       )}
-      {ready && !live && (
+      {ready && !live && review && session && (
+        <Suspense fallback={<p>Working…</p>}>
+          <RunWorkbench
+            title={review.name}
+            base={`/practice/${session.id}/runs/${review.id}`}
+            back={() => setReview(undefined)}
+          />
+        </Suspense>
+      )}
+      {ready && !live && !review && (
         <fieldset className="actBody" disabled={busy || disabled}>
           {tab === "tracks" ? (
             <TrackLibrary
@@ -709,20 +726,51 @@ export default function ActivityWorkspace({
                       </p>
                     )}
                     {panel?.kind === "run" ? (
-                      <RunForm
-                        run={panel.run}
-                        close={() => edit()}
-                        save={(body) =>
-                          save(
-                            "/" +
-                              session.id +
-                              "/runs" +
-                              (panel.run ? "/" + panel.run.id : ""),
-                            body,
-                            panel.run ? "PUT" : "POST",
-                          )
-                        }
-                      />
+                      <>
+                        {desktop && !panel.run && (
+                          <div className="actBar">
+                            <button
+                              onClick={() => {
+                                edit();
+                                setLive(true);
+                              }}
+                            >
+                              <Radio size={16} />
+                              Live run
+                            </button>
+                            <button onClick={() => runFile.current?.click()}>
+                              <Upload size={16} />
+                              Add run from video
+                            </button>
+                            <input
+                              hidden
+                              ref={runFile}
+                              type="file"
+                              accept=".mp4,.mov,.avi,.webm,.mkv"
+                              onChange={(e) => {
+                                if (e.target.files?.length) {
+                                  edit();
+                                  importVideo(e.target.files, session);
+                                }
+                              }}
+                            />
+                          </div>
+                        )}
+                        <RunForm
+                          run={panel.run}
+                          close={() => edit()}
+                          save={(body) =>
+                            save(
+                              "/" +
+                                session.id +
+                                "/runs" +
+                                (panel.run ? "/" + panel.run.id : ""),
+                              body,
+                              panel.run ? "PUT" : "POST",
+                            )
+                          }
+                        />
+                      </>
                     ) : panel?.kind === "link" ? (
                       <>
                         <h3 translate="no">{panel.run.name}</h3>
@@ -761,6 +809,15 @@ export default function ActivityWorkspace({
                               e.target.value = "";
                             }}
                           />
+                          {desktop && (
+                            <button
+                              className="cameraEntry"
+                              onClick={() => setLive(true)}
+                            >
+                              <Radio size={16} />
+                              Live run
+                            </button>
+                          )}
                           <button
                             onClick={() => runFile.current?.click()}
                             title="Drop a video on this session to add a new run."
@@ -792,6 +849,7 @@ export default function ActivityWorkspace({
                           />
                         )}
                         <RunList
+                          timing={desktop ? setReview : undefined}
                           runs={session.runs}
                           move={(index) => {
                             const ids = session.runs.map((item) => item.id);

@@ -6,19 +6,44 @@ type Device = { id: string; name: string };
 type Inputs = { windows: boolean; devices: Device[] };
 
 type Props = {
-  start: (device?: string, automatic?: string) => void;
+  start: (
+    device?: string,
+    automatic?: string,
+    scope?: string,
+    name?: string,
+  ) => void;
   close: () => void;
   busy: boolean;
 };
 
 export default function CameraPicker({ start, close, busy }: Props) {
+  const [scope, setScope] = useState("all");
+  const [name, setName] = useState("");
+  const warningKey = "rcTrack.live.warning.v1";
+  const [hide, setHide] = useState(false);
+  const [confirmed, confirm] = useState(() => {
+    try {
+      return localStorage.getItem(warningKey) === "yes";
+    } catch {
+      return false;
+    }
+  });
   const [choice, setPolicy] = useState<string>();
   const [inputs, setInputs] = useState<Inputs>();
-  const policy = choice ?? (inputs?.windows ? "data" : "");
+  const policy = choice ?? "data";
   const [selected, setSelected] = useState("");
   const [attempt, refresh] = useState(0);
   const [error, setError] = useState("");
 
+  const blocked = busy || (!!policy && !confirmed);
+  function launch(id?: string) {
+    start(
+      id,
+      policy || undefined,
+      policy ? scope : undefined,
+      policy ? name.trim() : undefined,
+    );
+  }
   useEffect(() => {
     setInputs(undefined);
     setError("");
@@ -63,11 +88,63 @@ export default function CameraPicker({ start, close, busy }: Props) {
           <option value="continuous">Automatic · all video</option>
         </select>
         {policy && (
-          <small>
-            Detect the track, mark the finish line and click each car to time.
-          </small>
+          <>
+            <label htmlFor="timingScope">Vehicles to time</label>
+            <select
+              id="timingScope"
+              value={scope}
+              disabled={busy}
+              onChange={(e) => setScope(e.target.value)}
+            >
+              <option value="all">All cars</option>
+              <option value="selected">Selected cars only</option>
+            </select>
+            <label htmlFor="runName">Run name</label>
+            <input
+              id="runName"
+              disabled={busy}
+              placeholder="Optional"
+              maxLength={120}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </>
         )}
       </div>
+      {policy && !confirmed && (
+        <section className="liveNotice">
+          <strong>Experimental live timing</strong>
+          <p>
+            Use a powerful computer. Live detection runs on the CPU. A dedicated
+            GPU with CUDA is recommended for supported video analysis.
+          </p>
+          <p>
+            Slow processing can miss laps or confuse cars. Check the results
+            before using them for competition.
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={hide}
+              onChange={(e) => setHide(e.target.checked)}
+            />{" "}
+            Do not show again
+          </label>
+          <button
+            onClick={() => {
+              confirm(true);
+              if (hide)
+                try {
+                  localStorage.setItem(warningKey, "yes");
+                } catch {
+                  /* Private window */
+                }
+            }}
+          >
+            I understand, continue
+          </button>
+        </section>
+      )}
       <div className="cameraSources">
         {inputs?.windows !== false && (
           <div>
@@ -112,8 +189,8 @@ export default function CameraPicker({ start, close, busy }: Props) {
             </p>
             <button
               className="cta"
-              disabled={busy || !selected || !inputs}
-              onClick={() => start(selected, policy || undefined)}
+              disabled={blocked || !selected || !inputs}
+              onClick={() => launch(selected)}
             >
               <Camera size={16} /> Open camera
             </button>
@@ -125,10 +202,7 @@ export default function CameraPicker({ start, close, busy }: Props) {
             Use a trusted local network. Connecting opens a temporary RTMP
             receiver for your phone.
           </p>
-          <button
-            disabled={busy}
-            onClick={() => start(undefined, policy || undefined)}
-          >
+          <button disabled={blocked} onClick={() => launch()}>
             <Smartphone size={16} /> Connect a phone
           </button>
         </div>

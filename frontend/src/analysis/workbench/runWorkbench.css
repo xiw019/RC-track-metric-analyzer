@@ -1,0 +1,150 @@
+.replayInsights {
+  position: fixed;
+  inset: 0;
+  z-index: 2401;
+  background: var(--bg);
+  overflow: auto;
+  padding: clamp(12px, 3vw, 48px);
+}
+.runWorkbench {
+  max-width: 1600px;
+  margin: auto;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.runWorkbench > header,
+.runLegend,
+.runLegend > div,
+.runLaps > div,
+.runWorkbench .backToRuns {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.runWorkbench > header {
+  padding: 12px 0;
+}
+.runWorkbench > header strong {
+  margin-right: auto;
+  font-size: 1.3rem;
+  overflow-wrap: anywhere;
+}
+.runWorkbench > header small,
+.liveNotice strong {
+  color: var(--amber);
+}
+.runWorkbench button[aria-pressed="true"] {
+  border-color: var(--grid-mark);
+  background: var(--raised);
+}
+.runSummary,
+.runDetails,
+.liveNotice {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: var(--panel-radius);
+}
+.runSummary {
+  overflow: auto;
+}
+.runSummary table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.runSummary :is(th, td) {
+  text-align: right;
+  white-space: nowrap;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.runSummary :is(th, td):first-child {
+  text-align: left;
+}
+.runSummary th,
+.runSummary small,
+.runLegend small {
+  color: var(--muted);
+  font-weight: normal;
+}
+.runSummary small {
+  margin-left: 10px;
+}
+.runBest {
+  color: var(--positive);
+}
+.runDetails {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: minmax(250px, 1fr) minmax(0, 3fr);
+}
+.runLaps {
+  max-height: 65vh;
+  overflow: auto;
+}
+.runLaps section {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+}
+.runLaps section button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.runLaps b {
+  margin-left: auto;
+}
+.runWorkbench i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+.runLegend > div {
+  padding: 8px;
+  background: var(--raised);
+}
+.runCharts svg {
+  display: block;
+  width: 100%;
+  max-height: 36vh;
+  background: var(--inset);
+  margin: 12px 0;
+}
+.runCharts path {
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  fill: none;
+}
+.runCharts text {
+  fill: var(--muted);
+  font-size: 12px;
+}
+.liveNotice {
+  border-color: var(--amber);
+  margin: 14px 0;
+}
+.liveNotice label {
+  margin-right: 20px;
+}
+.liveNotice input {
+  width: auto;
+}
+.runWorkbench .livePicture {
+  max-height: min(48vh, 610px);
+}
+.runWorkbench:has(.runDetails) .livePicture,
+.runWorkbench:has(.runDetails) .liveMetric svg {
+  max-height: 28vh;
+}
+@media (max-width: 760px) {
+  .runDetails {
+    grid-template-columns: 1fr;
+  }
+  .runLaps {
+    max-height: 34vh;
+  }
+}
