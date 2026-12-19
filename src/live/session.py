@@ -43,6 +43,7 @@ class LiveSession:
         self.run = practice.store.run if practice and practice.store.scope in ('all', 'selected') else None
         self._prior = setup if self.run and device and setup.get('session') == activity_id else {}
         self._clock = deque(maxlen=60)
+        self._boxes = ()
         self._elapsed = self._offset = 0.
         self._preview_id = secrets.token_hex(12) if preview else None
         self._switching = False
@@ -171,7 +172,7 @@ class LiveSession:
             raise ValueError('Cannot encode a live frame.')
         jpeg = data.tobytes()
         track = self._map
-        if track and track.check.lost(seconds, image):
+        if track and track.check.lost(seconds, image, guided=bool(self.run)):
             with self._change:
                 self._invalidate_map()
             if self.practice:
@@ -182,7 +183,8 @@ class LiveSession:
                     raise
         if self.practice:
             try:
-                self.practice.frame(seconds, image, jpeg)
+                obscured = bool(self.run and track and track.check.misses)
+                self.practice.frame(seconds, image, jpeg, obscured=obscured)
             except Exception:
                 self.practice.failed = True
                 raise
@@ -193,6 +195,8 @@ class LiveSession:
                 self._serial += 1
             self._times.append(seconds)
             if self.run:
+                self._boxes = tuple((c['id'], c['position']['observed'], *map(round, c['position']['bbox']))
+                                    for c in self.practice.board if c['position'])
                 self._elapsed = seconds
                 self._clock.append(time.monotonic())
             self._frames.append((index, jpeg))
@@ -397,14 +401,18 @@ class LiveSession:
             self._change.notify_all()
 
     def picture(self, serial: int, after: int, timeout: float = 1.) -> tuple[int, int, bytes] | None:
-        """The newest frame that the caller has not shown yet."""
+        result = self.preview(serial, after, timeout)
+        return result[:3] if result else None
+
+    def preview(self, serial: int, after: int, timeout: float = 1.):
+        """Publish boxes with their own JPEG, independent of the status poll."""
         with self._change:
             def fresh():
                 return self._stopping or (self._frames and (self._serial, self._frames[-1][0]) > (serial, after))
             if not self._change.wait_for(fresh, timeout) or not self._frames:
                 return None
             index, data = self._frames[-1]
-            return self._serial, index, data
+            return self._serial, index, data, self._boxes
 
     def status(self) -> dict:
         with self._change:
@@ -435,7 +443,8 @@ class LiveSession:
                 p = self.practice
                 engine = p.engine
                 if p.selected_only:
-                    result.update(selected_only=True, choices=engine.choices.visible if engine else [])
+                    hidden = self.run and self._map and self._map.check.misses
+                    result.update(selected_only=True, choices=engine.choices.visible if engine and not hidden else [])
                 result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in p.board],
                               tracking=bool(p.marks) and not p.failed, can_save=True,
                               error=self.error or p.warning, recordings=p.clips.saved)

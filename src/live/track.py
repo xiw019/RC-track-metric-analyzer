@@ -54,11 +54,13 @@ class ViewCheck:
         y, x = np.int32(anchors).T
         return len(y) >= 100 and np.mean(cv2.dilate(edges, np.ones((3, 3), np.uint8))[y, x]) >= .92
 
-    def lost(self, seconds, frame):
+    def lost(self, seconds, frame, *, guided=False):
         if self.next is not None and self.next - .5 <= seconds < self.next:
             return False
-        self.next = seconds + .5
         self.misses = 0 if self.matches(frame) else self.misses + 1
+        # Catch shifts before motion can confirm a new vehicle. Confirm loss
+        # over the original interval so a passing obstruction can still clear.
+        self.next = seconds + (.1 if guided and not self.misses else .5)
         return self.misses >= 3
 
 

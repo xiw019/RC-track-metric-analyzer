@@ -12,6 +12,8 @@ Coordinator owns [Windows 0.4.16](LiveRun.md) on `feature/live-run-workspace` fr
 
 **Evidence** · `6a0140a` owns the Run lifetime. During browser testing, manual views lacked an identity for comparing two laps. The regression in `e019825` verifies shared coordinates without a speed scale. All 42 practice tests passed. `1182aa3` adds the shared workspace. Preserve the hardware caveats and [rollback steps](LiveRun.md#ownership-and-recovery).
 
+**Camera movement regression** · A forced shift during a real 0174 replay admitted an extra car while the view guard was confirming loss. Hold detection on the first mismatch and keep the existing confirmation interval. Check that two completed laps survive with one Stint. Send timed car boxes with their own preview frame to avoid drift between the status poll and live video.
+
 ## Windows 0.4.15
 
 * **Coordinator** From `6e0098d` verify the release tree, packaged camera workflow, upgrade and public download. Follow [release verification](../RELEASING.md#release-verification). Keep private recordings and machine logs local.

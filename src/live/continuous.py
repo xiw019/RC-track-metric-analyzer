@@ -39,8 +39,13 @@ class Continuous:
         self.selected_only = selected_only
         self.marks = (area, finish)
 
-    def frame(self, at, image, jpeg):
+    def frame(self, at, image, jpeg, *, obscured=False):
         if not self.marks or self.failed:
+            return
+        if obscured:
+            self.board = []
+            if self.engine:
+                self._video(at, jpeg)
             return
         if self.last is not None:
             if at == self.last:
@@ -53,6 +58,9 @@ class Continuous:
             self.engine = Practice(self.store, *self.marks, selected_only=self.selected_only)
         self.last = at
         self.board = self.engine.step(at, self.detector.detect(image))
+        self._video(at, jpeg)
+
+    def _video(self, at, jpeg):
         try:
             run = self.engine.run
             if self.clips.policy == 'continuous' and self.store.run:

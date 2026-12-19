@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import hashlib
+import json
 import logging
 import math
 import secrets
@@ -164,12 +165,13 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.get('/api/live/frame')
     def frame(connection: int = 0, after: int = -1, username=current_user):
-        picture = camera.current().picture(connection, after)
+        picture = camera.current().preview(connection, after)
         if picture is None:
             return Response(status_code=204)
-        serial, index, data = picture
+        serial, index, data, boxes = picture
         return Response(data, media_type='image/jpeg', headers={
-            'Cache-Control': 'no-store', 'X-Connection': str(serial), 'X-Frame': str(index)})
+            'Cache-Control': 'no-store', 'X-Timed-Cars': json.dumps(boxes),
+            'X-Connection': str(serial), 'X-Frame': str(index)})
 
     @app.post('/api/live/track', status_code=202)
     def detect_track(username=current_user):

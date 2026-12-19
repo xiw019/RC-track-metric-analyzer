@@ -66,6 +66,21 @@ const colors = [
   "#ffcb65",
   "#ceacff",
 ];
+type FrameBox = [id: number, observed: boolean, ...bounds: Box];
+function drawBoxes(ctx: CanvasRenderingContext2D, boxes: FrameBox[]) {
+  if (!boxes.length) return;
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.font = "bold 17px sans-serif";
+  boxes.forEach(([id, observed, x, y, w, h], i) => {
+    ctx.strokeStyle = ctx.fillStyle = colors[i % colors.length];
+    ctx.setLineDash(observed ? [] : [4, 4]);
+    ctx.strokeRect(x - 4, y - 4, w + 8, h + 8);
+    ctx.fillText("Car " + id, x, Math.max(18, y - 10));
+  });
+  ctx.restore();
+}
+
 const seconds = (value?: number | null, digits = 3) =>
   value == null ? "—" : value.toFixed(digits);
 const path = (points: Point[]) => points.map((p) => p.join(",")).join(" ");
@@ -184,10 +199,11 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
             next.close();
             continue;
           }
-          canvas
-            .getContext("2d")!
-            .drawImage(next, 0, 0, canvas.width, canvas.height);
+          const ctx = canvas.getContext("2d")!;
+          ctx.drawImage(next, 0, 0, canvas.width, canvas.height);
           next.close();
+          const boxes = reply.headers.get("X-Timed-Cars");
+          if (boxes) drawBoxes(ctx, JSON.parse(boxes));
           shown.current = {
             connection: Number(reply.headers.get("X-Connection")),
             frame: Number(reply.headers.get("X-Frame")),
@@ -695,7 +711,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                         />
                       )}
                     </>
-                  ) : (
+                  ) : status.run_id ? null : (
                     status.cars.map((car, i) => {
                       if (!car.position) return null;
                       const [x, y, w, h] = car.position.bbox;
