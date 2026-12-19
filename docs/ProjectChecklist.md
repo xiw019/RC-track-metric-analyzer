@@ -2,13 +2,25 @@
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.
 
+## Assisted track recognition
+
+Coordinator owns [D3 and D4](DigitalTrack.md) from `2df2d8c`. Keep tuning and evaluation data separate.
+
+* [x] D3 · Seven frozen geometry cases and an external camera pair with eight independent visual labels. See the [benchmark](DigitalTrack.md#frozen-evaluation).
+* [x] D4a · Retrieve metric layout candidates and report ambiguous or conflicting evidence.
+* [x] D4b · Estimate rigid poses, check spatial support and reject stale inputs.
+* [x] D4c · Preview, explicitly confirm or decline and preserve existing manual workflows.
+Evidence from `3005e73`, `941ba12` and `2cac68e` includes the geometry controls, 52 focused Python tests, browser review and two calibrated views. See the [Windows release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.17) for package and recording results. Roll back to manual alignment and retain the additive tables.
+
+* [ ] Expand D3 with surveyed views at other venues before enabling automatic decisions.
+
 ## Live Run and shared analysis
 
 Coordinator owns [Windows 0.4.16](LiveRun.md) on `feature/live-run-workspace` from `5a1a6d4`. Keep each stage independently reviewable.
 
 * [x] L1 · Explicit Run ownership, capture boundaries and measurement queries. Practice and live suites passed with 53 tests including view reuse and scoped reads.
 * [x] L2 · Guided camera setup, timing scope, warnings and shared Run analysis. Chrome exercised both scopes, reload, continuing capture during lap comparison and reopening. The recording exercise checked four viewports and 2412 telemetry values.
-* [ ] L3 · Release regression, packaged validation, integration and publication. Record final evidence against the exact [Windows release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.16) after verification.
+* [x] L3 · Release regression, packaged validation, integration and publication. Record final evidence against the exact [Windows release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.16) after verification.
 
 **Evidence** · `6a0140a` owns the Run lifetime. During browser testing, manual views lacked an identity for comparing two laps. The regression in `e019825` verifies shared coordinates without a speed scale. All 42 practice tests passed. `1182aa3` adds the shared workspace. Preserve the hardware caveats and [rollback steps](LiveRun.md#ownership-and-recovery).
 
@@ -78,7 +90,7 @@ Coordinator owns D1 and D2 from `bbba0dd` on `feature/digital-track-registration
 * [x] **D1** Review metric boundaries and exclusions, cancel safely and publish immutable corrections with source provenance.
 * [x] **D2** Fit a camera to a pinned revision. Preview errors on independent landmarks, confirm and reopen. Reject stale inputs.
 * [x] **Verification** Repeat the release suite and real recording checks. See [results](#map-review-and-registration).
-* [ ] **D3 and D4** Freeze labelled captures before tuning recognition, registration and abstention. Require review until acceptance criteria are met.
+* [x] **D3 and D4** Freeze the initial benchmark and require review. Collect surveyed data before automatic acceptance.
 
 * [x] **Track Library** Create a Track and Layout, publish a revision and keep earlier geometry readable.
 * [x] **Track Library** Validate metric geometry for Mini Z and a circuit without a grid. Keep tile spacing optional.

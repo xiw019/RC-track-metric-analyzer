@@ -68,6 +68,73 @@ class ActivityApiTests(unittest.TestCase):
         self.asset = self.client.get('/api/videos').json()[0]['id']
         return path
 
+    def test_session_reference_expires_when_its_calibration_disappears(self):
+        self.recording()
+        body = dict(points=[[20, 20], [140, 20], [140, 80], [20, 80]], width=6, height=3,
+                    drive_mask=dict(outer=[[7, 13.5], [13, 13.5], [13, 15], [11, 15], [11, 16.5], [7, 16.5]]))
+        self.assertTrue(self.client.put('/api/videos/' + self.asset + '/calibration', json=body).is_success)
+        activity = self.post('/api/activities', **DRAFT)
+        key = activity['id']
+        for version in (1, 2):
+            activity = self.post('/api/activities/' + key + '/runs/import',
+                                 asset_id=self.asset, version=version)
+        a, b = (run['sources'][0]['id'] for run in activity['runs'])
+        base = f'/api/track-library/matches/{key}/'
+        token = self.client.get(base + a).json()['token']
+        self.assertEqual(self.client.post(base + a, json=dict(token=token, action='remember')).status_code, 200)
+        result = self.client.get(base + b).json()
+        self.assertEqual(result['status'], 'review')
+        (self.home / 'studio' / a / 'calibration.json').unlink()
+        stale = dict(token=result['token'], action='confirm')
+        self.assertEqual(self.client.post(base + b, json=stale).status_code, 409)
+        result = self.client.get(base + b).json()
+        self.assertTrue(result['outdated'])
+        self.assertFalse(result['candidates'])
+        replacement = dict(token=result['token'], action='remember')
+        self.assertEqual(self.client.post(base + b, json=replacement).status_code, 200)
+
+    def test_assisted_review_is_scoped_read_only_and_rejects_stale_decisions(self):
+        self.recording()
+        body = dict(points=[[20, 20], [140, 20], [140, 80], [20, 80]], width=6, height=3,
+                    drive_mask=dict(outer=[[7, 13.5], [13, 13.5], [13, 15], [11, 15], [11, 16.5], [7, 16.5]]))
+        self.assertTrue(self.client.put('/api/videos/' + self.asset + '/calibration', json=body).is_success)
+        base = '/api/track-library'
+        venue = self.post(base, name='Club')
+        layouts = base + '/' + venue['id'] + '/layouts'
+        layout = self.post(layouts, name='Sprint')['layouts'][0]
+        revisions = layouts + '/' + layout['id'] + '/revisions'
+        outline = [[0, 0], [6, 0], [6, 1.5], [4, 1.5], [4, 3], [0, 3]]
+        pin = self.post(revisions, outer=outline)['layouts'][0]['revisions'][0]['id']
+        session = self.post('/api/activities', **DRAFT, track_revision_id=pin)
+        key = session['id']
+        session = self.post('/api/activities/' + key + '/runs/import', asset_id=self.asset, version=1)
+        source = session['runs'][0]['sources'][0]['id']
+        url = f'{base}/matches/{key}/{source}'
+        registration = f'{base}/registrations/{key}/{pin}/{source}'
+        result = self.client.get(url).json()
+        self.assertEqual(result['status'], 'review', result)
+        self.assertEqual(result['candidates'][0]['id'], pin)
+        self.assertIsNone(self.client.get(registration).json()['saved'])
+        decision = dict(token=result['token'], action='decline')
+        self.assertEqual(self.client.post(url, json=decision).status_code, 200)
+        self.assertIsNone(self.client.get(registration).json()['saved'])
+        decision['action'] = 'confirm'
+        self.assertEqual(self.client.post(url, json=decision).status_code, 409)
+        decision['token'] = self.client.get(url).json()['token']
+        self.assertEqual(self.client.post(url, json=decision).status_code, 200)
+        saved = self.client.get(registration).json()['saved']
+        self.assertEqual(saved['method'], 'reviewed_outline')
+        self.assertEqual(self.client.post(url, json=decision).status_code, 409)
+        self.assertEqual(self.client.get('/api/activities/' + key).json(), session)
+        decision['token'] = self.client.get(url).json()['token']
+        self.post(revisions, outer=outline)
+        self.assertEqual(self.client.post(url, json=decision).status_code, 409)
+        tied = self.client.get(url).json()
+        self.assertEqual(tied['status'], 'ambiguous')
+        self.assertEqual(self.client.post(url, json=dict(decision, token=tied['token'])).status_code, 409)
+        self.login('bobby')
+        self.assertEqual(self.client.get(url).status_code, 404)
+
     def test_manual_camera_review_pins_inputs_and_appends_only_on_confirmation(self):
         self.recording()
         body = dict(points=[[20, 20], [140, 20], [140, 80], [20, 80]], width=6, height=3)

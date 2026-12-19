@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import sqlite3
 from contextlib import closing, contextmanager
@@ -15,6 +16,7 @@ from ...core.drivable import DriveMask, islands_overlap
 from ...domain.registration import Registration
 from ...domain.track_library import DigitalTrack, TrackLayout, TrackRevision
 from .recording_store import RecordingStore
+from .track_observation import recording_floor
 
 
 _SCHEMA = """
@@ -32,6 +34,14 @@ CREATE TABLE IF NOT EXISTS registrations (
     id TEXT PRIMARY KEY, revision TEXT NOT NULL REFERENCES revisions,
     video TEXT NOT NULL, body TEXT NOT NULL, saved TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS floor_references (
+    id TEXT PRIMARY KEY, body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS match_decisions (
+    id TEXT PRIMARY KEY, session TEXT, source TEXT, body TEXT NOT NULL,
+    saved TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS match_history ON match_decisions (session, source);
 CREATE INDEX IF NOT EXISTS registration_history ON registrations (revision, video);
 """
 _revision = TypeAdapter(TrackRevision)
@@ -175,7 +185,7 @@ class TrackLibrary:
     def publish(self, owner: str, track_id: str, layout_id: str, mask: DriveMask, *,
                 tile_size_m: float | None = None, video_id: str | None = None,
                 source_key: str | None = None, base_revision_id: str | None = None) -> DigitalTrack:
-        digest = stamp = None
+        digest = stamp = observation = None
         if video_id:
             with self.store.lock:
                 source = self.snapshot(owner, video_id)
@@ -186,6 +196,15 @@ class TrackLibrary:
             if not source_key:
                 mask = source.mask
             digest, stamp, source_key = source.calibration_digest, source.stamp, source.source_key
+            if stamp[0]:
+                try:
+                    _, observation = recording_floor(self.store, owner, source)
+                except HTTPException:
+                    # A published outline remains useful without a readable frame.
+                    observation = None
+                with self.store.lock:
+                    if self.snapshot(owner, video_id).source_key != source_key:
+                        raise HTTPException(409, 'The recording changed. Open the view again.')
         if not mask.outer:
             raise HTTPException(422, 'A published layout needs an outline.')
         check_islands(mask)
@@ -205,4 +224,7 @@ class TrackLibrary:
             )
             db.execute('INSERT INTO revisions VALUES (?, ?, ?, ?)',
                        (revision.id, layout_id, number, _revision.dump_json(revision).decode()))
+            if observation:
+                db.execute('INSERT INTO floor_references VALUES (?, ?)',
+                           (revision.id, json.dumps(observation)))
             return self._tracks(db, track_id)[0]

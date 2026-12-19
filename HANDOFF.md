@@ -1,10 +1,12 @@
 # RC Track Studio engineering handoff
 
+**Track recognition** · D3 and reviewed D4 build on `2df2d8c`. See `b0222e6` for controls, `3005e73` for matching, `941ba12` for decisions and `2cac68e` for review. Read the [plan](docs/DigitalTrack.md) and [checklist](docs/ProjectChecklist.md#assisted-track-recognition). Never treat matching grid indices as common landmarks. Keep review separate from identification, preserve map history and recheck every input before writing. Test the two calibrated private camera views as well as the three recording regressions. Keep all media outside Git.
+
 **Live Run** · Start with the [delivery plan](docs/LiveRun.md) and [checklist](docs/ProjectChecklist.md#live-run-and-shared-analysis). Baseline `5a1a6d4` creates Runs on admission and closes them when the track empties. Preserve this contract for existing clients. A Live Run owns its recording policy and timing scope separately. Keep measurements in the local catalogue. The optional scope in `6a0140a` reserves a Run before calibration. Omitting it preserves automatic grouping. `RunWorkbench` reads committed passages independently of capture and adapts recorded results in memory. The Windows camera can reuse a confirmed finish in a matching view. Live detection uses CPU. Verify scope, loss, timing continuity and review against the [practice guide](docs/Practice.md#automatic-practice-timing).
 
-**Source 0.4.16** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
+**Source 0.4.17** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
 
-**Platform builds** · [Windows 0.4.16](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.16) and [macOS 0.4.13](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+**Platform builds** · [Windows 0.4.17](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.17) and [macOS 0.4.13](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
 
 **Desktop camera recovery · Windows 0.4.15.** Branch `fix/live-camera-readiness` starts at `0461f86` and includes the map branch. Read the [camera checklist](docs/ProjectChecklist.md#desktop-camera-recovery) and [workflow](docs/Practice.md#automatic-practice-timing). In `365bc1a`, desktop identity controls entry visibility. Retry status and device reads with bounded delays. Never replay a capture command on a failed response. In `4b5b86b`, opening a Windows camera previews before timing or recording. Verify actual DirectShow startup and transition latency on hardware before publishing. Windows 0.4.14 predates these fixes.
 
@@ -62,7 +64,7 @@ Read [Development](docs/Development.md) for setup, [frontend notes](frontend/REA
 
 **D1 and D2 · Coordinator · baseline `bbba0dd`.** On `feature/digital-track-registration`, plan `5d6812c`, editor `f4d595a` and registration `c41b7c5` implement the [map contract](docs/DigitalTrack.md#implementation-contract). Review [Sessions and Runs](docs/SessionPlan.md) before adding a consumer.
 
-1. Next is D3. Freeze independent surveyed landmarks and held out captures before tuning. Include partial views, tile shifts, repeated barriers, different layouts at one venue and a surface without tiles.
+1. Before D5 or automatic acceptance, collect independent surveyed landmarks and held out captures before tuning. Include partial views, tile shifts, repeated barriers, different layouts at one venue and a surface without tiles.
 2. Follow the [recognition plan](docs/DigitalTrack.md#recognition-architecture). Evaluate library identification separately from pose accuracy. The two real views tested here establish repeatability on one course only.
 3. Keep manual records out of timing and spatial comparison. Preserve source data and earlier revision pins. Do not use a manual confirmation as an automatic acceptance label.
 

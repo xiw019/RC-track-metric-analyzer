@@ -9,6 +9,7 @@ import numpy as np
 from ..core.grid_detection import detect_grid, grid_attempts
 from ..core.tile_fit import camera_pixels, fit_tiles
 from ..core.track_limits import detect_limits
+from ..core.track_features import fingerprint
 
 
 @dataclass
@@ -98,9 +99,27 @@ class TrackMap:
         if not ok:
             raise ValueError('Cannot render the track.')
         self.jpeg = jpg.tobytes()
+        self.features = None
+        self.registration = None
+        self.reviewed = False
+
+    def extract_features(self):
+        image = cv2.imdecode(np.frombuffer(self.jpeg, np.uint8), cv2.IMREAD_COLOR)
+        self.features = fingerprint(image, self.ppm)
+
+    def observation(self, area, finish):
+        def metres(points):
+            return (np.float64(self.project(points)) / self.ppm).tolist()
+        return dict(features=self.features, outer=metres(area), holes=[], finish=metres(finish))
+
+    def camera_line(self, points):
+        if len(points) != 2:
+            return []
+        pixels = camera_pixels(np.float64(points) * self.ppm, np.linalg.inv(self.matrix), self.lens)
+        return pixels.tolist()
 
     def geometry(self, area, finish):
-        return dict(id=self.id, ppm=self.ppm, matrix=self.matrix.tolist(), lens=self.lens,
+        return dict(id=self.id, ppm=self.ppm, registration=self.registration, matrix=self.matrix.tolist(), lens=self.lens,
                     width=self.width, height=self.height, area=self.project(area), finish=self.project(finish))
 
     def project(self, points):
@@ -131,7 +150,7 @@ class TrackMap:
                     if 0 < elapsed < .25:
                         car['speed'] = round(float(np.linalg.norm(np.subtract(xy[-1], xy[-2])))
                                              / self.ppm / elapsed * 3.6, 2)
-        return dict(state='ready', id=self.id, width=self.width, height=self.height,
+        return dict(state='ready', id=self.id, reviewed=self.reviewed, width=self.width, height=self.height,
                     ppm=self.ppm, positions=dict(zip(positions, points)), trails=trails,
                     finish=self.project(status['finish']))
 

@@ -200,6 +200,22 @@ try {
   assert.notEqual(full.id, clip.id);
   assert.equal(full.tracked, true);
   assert.equal(clip.tracked, false);
+  await button("Identify track").click();
+  await select("Recording to identify").selectOption(clip.id);
+  await home.locator(".trackMatch polygon").first().waitFor();
+  await button("Confirm match").click();
+  await home.getByText("Camera match confirmed", { exact: true }).waitFor();
+  await button("Close matching").click();
+  const reviewed = await read(
+    "track-library/registrations/" +
+      [activity.id, activity.track_revision_id, clip.id].join("/"),
+  );
+  assert.match(reviewed.saved.method, /^reviewed_(features|outline)$/);
+  assert.ok(Math.abs(reviewed.saved.alignment.scale_ratio - 1) < 0.01);
+  assert.deepEqual((await read("activities"))[0], activity);
+  console.log(
+    "Reviewed layout match left the Session and recording untouched.",
+  );
   assert.deepEqual([clip.start_frame, clip.end_frame], [100, 200]);
 
   await button("Track library").click();

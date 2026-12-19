@@ -8,7 +8,7 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 ## Automatic practice timing
 
-Live timing in Windows 0.4.16 is experimental. Use a powerful computer and test the setup with one car. Live detection runs on the CPU. A dedicated GPU with CUDA helps supported offline tracking. Slow input or processing can miss crossings.
+Live timing in Windows 0.4.17 is experimental. Use a powerful computer and test the setup with one car. Live detection runs on the CPU. A dedicated GPU with CUDA helps supported offline tracking. Slow input or processing can miss crossings.
 
 1. Open a Session and choose **Live run**. You can also use **New run** or **Live camera**. Select **All cars** for automatic admission or **Selected cars only** to time cars you click. Choose data only, driving clips or all video separately. Leave the name blank for the next numbered Run.
 2. Read the warning and confirm. **Open camera** creates the Run and previews the picture. Secure the camera above the entire circuit. Press **Start track detection** when the 50 cm seams are visible. For a preview without a Run, choose **Manual recording** instead.
@@ -18,6 +18,14 @@ Live timing in Windows 0.4.16 is experimental. Use a powerful computer and test 
 6. Choose **End run**. Inspect the results or return to the Run list and choose **Run data** later. The same view opens from a tracked recording. Use **Practice history** for identity corrections. A Stint covers one car's attendance in the Run.
 
 Check the numbers after close passes, long gaps or camera movement. Similar paint can cause duplicate numbers or incorrect matches. A missing observation can invalidate a lap. Use a supervised test before relying on this feature at the track.
+
+## Recognize a track
+
+Calibrate each recording first. In the Session, choose **Identify track** and select a clear view. If you have no suitable map, choose **Use as session reference**. Select another recording. Studio compares the calibrated floor with that reference and your published maps. Older vector maps need a distinctive matching outline.
+
+Look for the same hairpin, island ends and barriers across the image. Green marks show the reference projected into the current view. Cyan marks show observations and red marks show disagreements. Check the yellow finish if present. Even a small check residual can hide a shift by one tile. Choose **Confirm match** only if the landmarks agree. The Session keeps its existing map. A match alone does not combine laps.
+
+During live setup a confirmed finish can serve as a reference. When a new view looks familiar, check the overlay before reusing a visible finish. If the layout has changed, choose **Decline match** and draw the finish yourself. If there is no clear match, use manual alignment for a recording or mark the live track again. Studio pauses timing if it loses a detected view.
 
 ## Record with a Windows camera
 
