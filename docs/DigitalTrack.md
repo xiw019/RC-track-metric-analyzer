@@ -1,6 +1,6 @@
 # Digital Track and camera registration
 
-**Design and delivery · 18 December 2026**
+**Design and delivery · 19 December 2026**
 
 ## Windows 0.4.17 scope
 
@@ -19,6 +19,12 @@ This is the mapping portion of the [Session plan](SessionPlan.md). A driver shou
 The [service](../src/web/services/registrations.py) requires the current Session pin and an active source link. Recheck calibration, file size, modification time, source interval, lens, applicable floor data and projection identity. A source stamp cannot detect a replacement that preserves both size and timestamp. A stale record stays in history but supplies no current overlay. A changed revision requires separate registration. The original timing, exported measurements and local replay never read a registration.
 
 Use `GET /api/track-library/registrations/{session_id}/{revision_id}/{video_id}` to reopen. Submit pairs to `POST` on the same path with `/preview` appended. Confirmation posts to the original path and recomputes the transform on the server. Include the previous record ID or null. The [catalogue](../src/web/services/track_library.py) appends only if that ID still matches. Older libraries acquire the table on a write. Store the reference frame, link, asset, interval, input keys, pairs, transform, errors and anchor hull. This hull describes the spread of fit points. It does not prove accuracy or complete coverage.
+
+**D4a.** Compare each revision and the optional Session reference. The [geometry matcher](../src/domain/layout_match.py) checks corner order and islands in metres. The [visual matcher](../src/core/track_features.py) stores SIFT descriptors from a rectified frame and requires mutual matches. A single frame can contain moving objects or unrelated room details. Inspect the floor before accepting.
+
+**D4b.** Estimate rotation and translation at fixed scale. A visual proposal needs at least seven matches, 40 percent support and a hull of at least 0.4 square metres. Reject competing poses, scale disagreement above four percent, median error above 65 mm or any retained error above 150 mm. These are screening heuristics. A score gap below 0.08 blocks confirmation. Check points excluded from the final fit also participated in consensus. Only external labels provide a separate evaluation.
+
+**D4c.** The [review service](../src/web/services/track_recognition.py) rechecks the query, reference and catalogue before recording a decision. The owner database adds `floor_references` and `match_decisions`. Published maps retain descriptors when available. A Session reference can be replaced after its source expires. Confirmation against a revision appends a registration. A Session match retains its pose in the decision. Live setup can transfer a visible line after review. D5 recovery and D6 comparison remain separate. Follow the [practice guide](Practice.md#recognize-a-track).
 
 ## Existing projection and analysis
 
@@ -69,7 +75,7 @@ Show the reference map beside the calibrated view. Ask for the same recognizable
 
 For two calibrated metric planes, start with rotation and translation. Investigate a scale discrepancy before allowing a scale adjustment. A second unconstrained perspective warp can conceal calibration errors. Insufficient evidence should leave the source usable for local analysis.
 
-### Automatic alignment
+### Future automatic alignment
 
 1. Extract stationary features from one or more clear frames. Mask vehicles, people and transient objects. Separate visible areas from unknown areas. Give inferred rails less weight than verified ground features.
 2. Generate candidates. For a regular grid, test quarter turns and plausible row and column offsets. For any surface, use distinctive barrier junctions, boundary geometry, markings or known landmarks. Optional markers can supply identities when their positions are known.
@@ -122,6 +128,8 @@ The domain owns metric geometry. The web service snapshots recording inputs and 
 [Benchmark inputs](../experiments/track_benchmark.py) define seven geometry cases. Use separate procedural scenes for development. Compare against a rectangle with one asymmetric island. The plain rectangle case uses the plain version as its target to test orientation ambiguity. Include separate quarter turn, arbitrary rotation, origin shift, duplicate layout and unknown query checks.
 
 The external evaluation uses two preexisting calibrated views of a shared visible rail arrangement. Eight hand marked rail ends and junctions in previews of width 900 are withheld from pose fitting. The private label file digest starts with `b841d5e96226afc7`. Supply a folder with numbered overhead JPEG files and matching JSON metadata. Supply labels with query, reference, preview_width and checkpoints in query then reference order. These are visual correspondences with perspective and calibration uncertainty. They cannot certify the entire layout or true surveyed millimetres.
+
+All seven controls passed in the initial evaluation. The two actual views yielded 26 consistent pairs out of 48. Across eight external visual checks, the median discrepancy was 23.07 mm, the 95th percentile was 55.28 mm and the maximum was 55.95 mm. This is one course. Use `read_pair`, `fingerprint`, `visual_match` and `statistics` to repeat the measurement.
 
 ## Evidence required before automatic acceptance
 

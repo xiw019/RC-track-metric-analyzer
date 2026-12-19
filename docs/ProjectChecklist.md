@@ -7,10 +7,12 @@
 Coordinator owns [D3 and D4](DigitalTrack.md) from `2df2d8c`. Keep tuning and evaluation data separate.
 
 * [x] D3 · Seven frozen geometry cases and an external camera pair with eight independent visual labels. See the [benchmark](DigitalTrack.md#frozen-evaluation).
-* [ ] D4a · Retrieve metric layout candidates and report ambiguous or conflicting evidence.
-* [ ] D4b · Estimate rigid poses, check spatial support and reject stale inputs.
-* [ ] D4c · Preview, explicitly confirm or decline and preserve existing manual workflows.
-* [ ] Verify the Windows package, private recordings and publication against the integrated tree.
+* [x] D4a · Retrieve metric layout candidates and report ambiguous or conflicting evidence.
+* [x] D4b · Estimate rigid poses, check spatial support and reject stale inputs.
+* [x] D4c · Preview, explicitly confirm or decline and preserve existing manual workflows.
+Evidence from `3005e73`, `941ba12` and `2cac68e` includes the geometry controls, 52 focused Python tests, browser review and two calibrated views. See the [Windows release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.17) for package and recording results. Roll back to manual alignment and retain the additive tables.
+
+* [ ] Expand D3 with surveyed views at other venues before enabling automatic decisions.
 
 ## Live Run and shared analysis
 
@@ -88,7 +90,7 @@ Coordinator owns D1 and D2 from `bbba0dd` on `feature/digital-track-registration
 * [x] **D1** Review metric boundaries and exclusions, cancel safely and publish immutable corrections with source provenance.
 * [x] **D2** Fit a camera to a pinned revision. Preview errors on independent landmarks, confirm and reopen. Reject stale inputs.
 * [x] **Verification** Repeat the release suite and real recording checks. See [results](#map-review-and-registration).
-* [ ] **D3 and D4** Freeze labelled captures before tuning recognition, registration and abstention. Require review until acceptance criteria are met.
+* [x] **D3 and D4** Freeze the initial benchmark and require review. Collect surveyed data before automatic acceptance.
 
 * [x] **Track Library** Create a Track and Layout, publish a revision and keep earlier geometry readable.
 * [x] **Track Library** Validate metric geometry for Mini Z and a circuit without a grid. Keep tile spacing optional.
