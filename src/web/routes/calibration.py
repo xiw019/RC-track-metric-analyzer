@@ -7,8 +7,7 @@ import cv2
 import numpy as np
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 
-from ...core.bird import FloorProjection, TrackPlane, file_key, read_optional
-from ...core.drivable import mask_origin
+from ...core.bird import FloorProjection, file_key, read_optional
 from ...core.grid_detection import detect_grid, grid_attempts, grid_views
 from ...core.seam_detection import detect_seams
 from ...core.tile_fit import fit_tiles, inspect_tiles
@@ -20,6 +19,7 @@ from ..schemas import (
     TimingLine,
 )
 from ..services import media
+from ..services.overhead import overhead
 from ..services.recording_store import RecordingStore
 
 
@@ -238,29 +238,4 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
     @app.get('/api/videos/{video_id}/overhead')
     @app.get('/api/videos/{video_id}/limits')
     def limits_preview(video_id: str, detect: bool = False, username=current_user):
-        cal = store.calibration(username, video_id)
-        if not cal:
-            raise HTTPException(422, 'Calibrate the track first.')
-        try:
-            with store.projection_lock:
-                # Only the calibration image is needed to draw the track boundary.
-                plane = TrackPlane(
-                    store.video(username, video_id),
-                    store.artifact(username, video_id, 'calibration.json').parent,
-                    cal,
-                    matrix_for(cal),
-                    frame_range=(cal.reference, cal.reference),
-                )
-                suggestion = suggest_limits(plane) if detect else None
-                boundary = list(cal.drive_mask.outer) if cal.drive_mask else []
-                if suggestion:
-                    boundary.extend(suggestion.outer)
-                data = {'cars': []}
-                plane.render(data, video_id, boundary=boundary)
-                return dict(
-                    data['bird'], maskOrigin=mask_origin(plane, data['bird']), suggestedLimits=suggestion
-                )
-        except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
-            raise HTTPException(
-                422, 'Check the track calibration before opening the overhead view.'
-            ) from exc
+        return overhead(store, username, video_id, suggest_limits if detect else None)

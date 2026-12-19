@@ -68,6 +68,70 @@ class ActivityApiTests(unittest.TestCase):
         self.asset = self.client.get('/api/videos').json()[0]['id']
         return path
 
+    def test_manual_camera_review_pins_inputs_and_appends_only_on_confirmation(self):
+        self.recording()
+        body = dict(points=[[20, 20], [140, 20], [140, 80], [20, 80]], width=6, height=3)
+        self.assertTrue(self.client.put('/api/videos/' + self.asset + '/calibration', json=body).is_success)
+        base = '/api/track-library'
+        venue = self.post(base, name='Club')
+        layouts = base + '/' + venue['id'] + '/layouts'
+        layout = self.post(layouts, name='Oval')['layouts'][0]
+        revisions = layouts + '/' + layout['id'] + '/revisions'
+        outline = [[0, 0], [6, 0], [6, 3], [0, 3]]
+        pin = self.post(revisions, outer=outline)['layouts'][0]['revisions'][0]['id']
+        session = self.post('/api/activities', **DRAFT, track_revision_id=pin)
+        activity = '/api/activities/' + session['id']
+        for version in (1, 2):
+            session = self.post(activity + '/runs/import', asset_id=self.asset, version=version)
+        first, second = (run['sources'][0]['id'] for run in session['runs'])
+        prefix = f"{base}/registrations/{session['id']}/{pin}/"
+        url = prefix + first
+        with sqlite3.connect(self.home / 'tracks.sqlite3') as db:
+            db.execute('DROP TABLE registrations')
+        db.close()
+        opened = self.client.get(url)
+        self.assertEqual(opened.status_code, 200, opened.text)
+        state = opened.json()
+        self.assertIsNone(state['saved'])
+        pairs = [dict(local=[x+7, y+13.5], target=[x, y]) for x, y in outline]
+        data = dict(source_key=state['source_key'], plane_key=state['bird']['planeKey'],
+                    previous_id=None, anchors=pairs[:3], checks=pairs[3:])
+        preview = self.client.post(url + '/preview', json=data)
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertIsNone(self.client.get(url).json()['saved'])
+        self.assertEqual(self.client.post(url, json=dict(data, checks=[])).status_code, 422)
+        outside = dict(local=[0, 0], target=[0, 3])
+        self.assertEqual(self.client.post(url, json=dict(data, checks=[outside])).status_code, 422)
+        self.assertEqual(self.client.post(prefix + second, json=data).status_code, 409)
+        self.assertEqual(self.client.get(prefix + self.asset).status_code, 404)
+        saved = self.post(url, **data)
+        self.assertEqual(saved['alignment'], preview.json())
+        self.assertEqual(saved['interval'], [0, 23])
+        self.assertEqual(saved['asset_id'], self.asset)
+        self.assertEqual(self.client.post(url, json=data).status_code, 409)
+        self.assertIsNone(self.client.get(prefix + second).json()['saved'])
+        self.open_app()
+        self.assertEqual(self.client.get(url).json()['saved'], saved)
+        self.login('bobby')
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.login('alice')
+        data['previous_id'] = saved['id']
+        body['width'] = 6.1
+        self.assertTrue(self.client.put('/api/videos/' + first + '/calibration', json=body).is_success)
+        stale = self.client.get(url).json()
+        self.assertTrue(stale['stale'])
+        self.assertIsNone(stale['saved'])
+        self.assertEqual(self.client.post(url, json=data).status_code, 409)
+        data.update(source_key=stale['source_key'], plane_key=stale['bird']['planeKey'])
+        with ThreadPoolExecutor(2) as pool:
+            writes = [pool.submit(self.client.post, url, json=data) for _ in range(2)]
+            self.assertEqual(sorted(f.result(timeout=10).status_code for f in writes), [201, 409])
+        with sqlite3.connect(self.home / 'tracks.sqlite3') as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM registrations').fetchone()[0], 2)
+        db.close()
+        self.assertTrue(self.client.put(activity, json=dict(DRAFT, version=session['version'])).is_success)
+        self.assertEqual(self.client.get(url).status_code, 409)
+
     def test_default_run_names_are_local_stable_and_skip_existing_names(self):
         self.setup_runs(0)
         runs = self.url + '/runs'

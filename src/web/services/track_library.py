@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
 import secrets
 import sqlite3
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 
 from ...core.drivable import DriveMask, islands_overlap
+from ...domain.registration import Registration
 from ...domain.track_library import DigitalTrack, TrackLayout, TrackRevision
 from .recording_store import RecordingStore
 
@@ -27,8 +28,14 @@ CREATE TABLE IF NOT EXISTS revisions (
     id TEXT PRIMARY KEY, layout TEXT NOT NULL REFERENCES layouts,
     number INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE (layout, number)
 );
+CREATE TABLE IF NOT EXISTS registrations (
+    id TEXT PRIMARY KEY, revision TEXT NOT NULL REFERENCES revisions,
+    video TEXT NOT NULL, body TEXT NOT NULL, saved TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS registration_history ON registrations (revision, video);
 """
 _revision = TypeAdapter(TrackRevision)
+_registration = TypeAdapter(Registration)
 
 
 @dataclass(frozen=True)
@@ -38,7 +45,6 @@ class MapSource:
     calibration_digest: str
     stamp: tuple[int, int]
     mask: DriveMask | None
-    reference: int
     asset_id: str
     interval: tuple[int, int] | None
 
@@ -107,6 +113,30 @@ class TrackLibrary:
             row = db.execute('SELECT body FROM revisions WHERE id = ?', (revision_id,)).fetchone()
             return _revision.validate_json(row[0]) if row else None
 
+    @staticmethod
+    def _latest(db, revision_id: str, video_id: str) -> Registration | None:
+        if not db or not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='registrations'"
+        ).fetchone():
+            return None
+        row = db.execute(
+            'SELECT body FROM registrations WHERE revision=? AND video=? ORDER BY rowid DESC LIMIT 1',
+            (revision_id, video_id),
+        ).fetchone()
+        return _registration.validate_json(row[0]) if row else None
+
+    def latest(self, owner: str, revision_id: str, video_id: str) -> Registration | None:
+        with self._open(owner) as db:
+            return self._latest(db, revision_id, video_id)
+
+    def append_registration(self, owner: str, record: Registration, previous_id: str | None):
+        with self._open(owner, write=True) as db:
+            latest = self._latest(db, record.revision_id, record.video_id)
+            if (latest.id if latest else None) != previous_id:
+                raise HTTPException(409, 'This alignment changed. Open the view again.')
+            db.execute('INSERT INTO registrations (id, revision, video, body) VALUES (?, ?, ?, ?)',
+                       (record.id, record.revision_id, record.video_id, _registration.dump_json(record).decode()))
+
     def create(self, owner: str, name: str) -> DigitalTrack:
         track = DigitalTrack(secrets.token_hex(12), name)
         with self._open(owner, write=True) as db:
@@ -138,8 +168,7 @@ class TrackLibrary:
                 path = folder / name
                 if path.exists() and (name != 'floor.json' or cal.use_grid):
                     key.update(name.encode() + hashlib.sha256(path.read_bytes()).digest())
-            return MapSource(video_id, key.hexdigest(), digest, stamp, cal.drive_mask,
-                             cal.reference, asset, interval)
+            return MapSource(video_id, key.hexdigest(), digest, stamp, cal.drive_mask, asset, interval)
         except (ValidationError, OSError) as exc:
             raise HTTPException(422, 'Check the recording and its calibration.') from exc
 

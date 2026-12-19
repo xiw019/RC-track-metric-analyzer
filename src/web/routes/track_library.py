@@ -3,9 +3,11 @@
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ...core.drivable import DriveMask
+from ...core.drivable import DriveMask, Point
+from ...domain.registration import Alignment, Landmark, Registration
 from ...domain.track_library import DigitalTrack
 from ..services.recording_store import RecordingStore
+from ..services.registrations import RegistrationService
 from ..services.track_library import TrackLibrary
 
 
@@ -30,9 +32,47 @@ class LayoutDraft(DriveMask):
         return self
 
 
+class PointPair(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    local: Point
+    target: Point
+
+
+class MatchingPoints(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    source_key: str = Field(pattern='^[a-f0-9]{64}$')
+    plane_key: str = Field(pattern='^[a-f0-9]{24}$')
+    previous_id: str | None = Field(pattern='^[a-f0-9]{24}$')
+    anchors: list[PointPair] = Field(min_length=3, max_length=32)
+    checks: list[PointPair] = Field(min_length=1, max_length=32)
+
+    def fit(self, service: RegistrationService, *, confirm: bool):
+        return service.align(self.source_key, self.plane_key,
+                             tuple(Landmark(p.local, p.target) for p in self.anchors),
+                             tuple(Landmark(p.local, p.target) for p in self.checks),
+                             self.previous_id, confirm)
+
+
 def register_track_library(app: FastAPI, user, store: RecordingStore):
     library = TrackLibrary(store)
     current = Depends(user)
+
+    def registration(session_id: str, revision_id: str, video_id: str, username=current):
+        return RegistrationService(library, username, session_id, revision_id, video_id)
+
+    endpoint = '/api/track-library/registrations/{session_id}/{revision_id}/{video_id}'
+
+    @app.get(endpoint)
+    def open_registration(service=Depends(registration)):
+        return service.open()
+
+    @app.post(endpoint + '/preview')
+    def preview_registration(body: MatchingPoints, service=Depends(registration)) -> Alignment:
+        return body.fit(service, confirm=False)
+
+    @app.post(endpoint, status_code=201)
+    def confirm_registration(body: MatchingPoints, service=Depends(registration)) -> Registration:
+        return body.fit(service, confirm=True)
 
     @app.get('/api/track-library/sources/{video_id}')
     def review(video_id: str, username=current):

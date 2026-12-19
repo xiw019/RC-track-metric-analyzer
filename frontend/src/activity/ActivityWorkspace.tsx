@@ -32,6 +32,7 @@ import {
   type UploadVideo,
 } from "./ActivityForms";
 import TrackLibrary, { TrackMap } from "./TrackLibrary";
+import CameraAlignment from "./CameraAlignment";
 import PracticeHistory from "../live/PracticeHistory";
 import RunList from "./RunList";
 import ActivityTrash, {
@@ -668,6 +669,14 @@ export default function ActivityWorkspace({
                         </>
                       )}
                     </div>
+                    {map && !panel && (
+                      <CameraAlignment
+                        key={session.id + "/" + session.version}
+                        session={session}
+                        revision={map.revision}
+                        act={act}
+                      />
+                    )}
                     {session.notes && (
                       <p className="actNotes" translate="no">
                         {session.notes}

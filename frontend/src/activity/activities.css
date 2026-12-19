@@ -376,6 +376,27 @@ form.actBar {
   display: block;
   font-size: 13px;
 }
+.alignmentViews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+.alignmentViews svg {
+  margin-top: 8px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.alignmentOverlay path {
+  stroke: #00f5cf;
+  stroke-width: 2;
+  fill: none;
+}
+.alignmentErrors {
+  display: grid;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 .metricCanvas {
   display: block;
   width: 100%;

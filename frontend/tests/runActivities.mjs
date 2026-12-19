@@ -191,6 +191,62 @@ try {
   assert.equal((await read("activities"))[0].track_revision_id, versions[0].id);
   await button("Sessions").click();
 
+  await button("Align camera").click();
+  const views = home.locator(".alignmentViews svg");
+  await views.first().locator("image").waitFor();
+  const registration =
+    "track-library/registrations/" +
+    [activity.id, versions[0].id, full.id].join("/");
+  const clickMetres = async (svg, x, y) => {
+    const position = await svg.evaluate(
+      (node, [x, y]) => {
+        const p = new DOMPoint(x, y).matrixTransform(node.getScreenCTM());
+        const rect = node.getBoundingClientRect();
+        return { x: p.x - rect.left, y: p.y - rect.top };
+      },
+      [x, y],
+    );
+    await svg.click({ position });
+  };
+  for (const [x, y] of [
+    [8, 14],
+    [12, 14],
+    [12, 16],
+    [8, 16],
+  ]) {
+    await clickMetres(views.first(), x, y);
+    await home.getByText("Select on the map", { exact: true }).waitFor();
+    await clickMetres(views.last(), x, y);
+  }
+  await button("Preview alignment").click();
+  await home.locator(".alignmentOverlay path").waitFor();
+  assert.equal((await read(registration)).saved, null);
+  await button("Undo pair").click();
+  assert.equal(await button("Confirm alignment").count(), 0);
+  await clickMetres(views.first(), 8, 16);
+  await clickMetres(views.last(), 8, 16);
+  await button("Preview alignment").click();
+  await button("Confirm alignment").click();
+  await home.getByText("Manual alignment saved", { exact: true }).waitFor();
+  const alignment = (await read(registration)).saved;
+  assert.ok(alignment.alignment.check_errors_m[0] < 0.08);
+  await button("Close alignment").click();
+  await button("Align camera").click();
+  await home.getByText("Manual alignment saved", { exact: true }).waitFor();
+  await button("简体中文", page).click();
+  await home.getByText("独立检验误差", { exact: true }).waitFor();
+  for (const width of [390, 768, 1366]) {
+    await page.setViewportSize({ width, height: 768 });
+    for (const view of await views.all()) {
+      const box = await view.boundingBox();
+      assert.ok(
+        box && box.width > 160 && box.x >= 0 && box.x + box.width <= width,
+      );
+    }
+  }
+  await button("关闭配准").click();
+  await button("English", page).click();
+
   const [result] = await Promise.all([
     page.waitForResponse(
       (r) => r.url() === origin + "/api/videos/" + full.id + "/results",
