@@ -31,9 +31,15 @@ Point = tuple[float, float]
 
 class LiveStart(BaseModel):
     model_config = ConfigDict(extra='forbid')
+    preview: bool = Field(default=False, strict=True)
     activity_id: str = Field(pattern='^[a-f0-9]{24}$')
     automatic: Literal['data', 'activity', 'continuous'] | None = None
     device_id: str | None = Field(default=None, pattern='^[a-f0-9]{64}$')
+
+
+class RecordPreview(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    preview_id: str = Field(pattern='^[a-f0-9]{24}$')
 
 
 class LiveMarks(BaseModel):
@@ -110,6 +116,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.post('/api/live/start', status_code=201)
     def start(body: LiveStart, username=current_user):
+        if body.preview and (body.automatic or not body.device_id):
+            raise HTTPException(422, 'Manual preview requires a local camera.')
         ActivityWorkspace(store, username).catalogue.get(body.activity_id)
         if queue.active(username):
             raise HTTPException(409, 'Finish the current tracking run first.')
@@ -130,10 +138,20 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             marks = read_optional(home(username) / LiveSession.marks_name(device)) or {}
             try:
                 camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host,
-                                             device=device, practice=practice)
+                                             device=device, practice=practice, preview=body.preview)
             except OSError as exc:
                 raise HTTPException(503, str(exc)) from exc
             return camera.session.status()
+
+    @app.post('/api/live/record')
+    def record(body: RecordPreview, username=current_user):
+        with camera.lock:
+            session = camera.current()
+            try:
+                session.record(body.preview_id)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return session.status()
 
     @app.get('/api/live/frame')
     def frame(connection: int = 0, after: int = -1, username=current_user):
@@ -144,8 +162,25 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         return Response(data, media_type='image/jpeg', headers={
             'Cache-Control': 'no-store', 'X-Connection': str(serial), 'X-Frame': str(index)})
 
+    @app.post('/api/live/track', status_code=202)
+    def detect_track(username=current_user):
+        with camera.lock:
+            session = camera.current()
+            try:
+                session.detect_track()
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return session.status()
+
+    @app.get('/api/live/track/{key}')
+    def track_image(key: str, username=current_user):
+        jpeg = camera.current().track_image(key)
+        if not jpeg:
+            raise HTTPException(404, 'Track unavailable.')
+        return Response(jpeg, media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
+
     @app.put('/api/live/marks')
-    def marks(body: LiveMarks, username=current_user):
+    def marks(body: LiveMarks, track_id: str | None = None, username=current_user):
         session = camera.current()
         if any(not (0 <= x <= WIDTH and 0 <= y <= HEIGHT) for x, y in (*body.area, *body.finish)):
             raise HTTPException(422, 'Points must be inside the video.')
@@ -154,21 +189,30 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         if len(body.finish) == 1 or (body.finish and math.dist(*body.finish) < 2):
             raise HTTPException(422, 'A finish line needs two endpoints.')
         try:
-            session.set_marks(body.area, body.finish)
+            session.set_marks(body.area, body.finish, track_id=track_id)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
         return session.status()
 
     @app.post('/api/live/arm')
-    def arm(username=current_user):
+    def arm(selected_only: bool = False, username=current_user):
         with camera.lock:
             session = camera.current()
             try:
-                session.arm()
+                session.arm(selected_only=selected_only)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
             return session.status()
+
+    @app.post('/api/live/choose/{token}', status_code=202)
+    def choose(token: str, username=current_user):
+        with camera.lock:
+            try:
+                camera.current().choose(token)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return {'accepted': True}
 
     @app.get('/api/practice/{key}')
     def history(key: str, username=current_user):

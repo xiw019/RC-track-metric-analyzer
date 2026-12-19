@@ -2,7 +2,7 @@
 
 **Product plan · 16 December 2026**
 
-The [activity workspace](ActivityWorkspace.md) implements S1 through S3 and the catalogue portion of S4. Users explicitly link recordings and submit edits. Quick import creates a new Session and Run 1. Every analysis belongs to a Run. [Continuous timing](ContinuousTiming.md) extends this model for live practice. Each car has its own Stints inside a shared Run. Automatic grouping of imported clips, draft autosave, camera registration and combined analysis remain proposals.
+The [activity workspace](ActivityWorkspace.md) implements S1 through S3 and manual mapping in S4 on the development branch. Users explicitly link recordings and submit edits. Quick import creates a new Session and Run 1. Every analysis belongs to a Run. [Continuous timing](ContinuousTiming.md) extends this model for live practice. Each car has its own Stints inside a shared Run. Automatic grouping of imported clips, draft autosave and combined analysis remain proposals.
 
 Read the [engineering handoff](../HANDOFF.md) for the current implementation and the next task. [Digital Track](DigitalTrack.md) defines how recordings from different cameras can share a map. The [race data guide](RaceDomain.md) describes what already works.
 
@@ -101,6 +101,8 @@ Choose a catalogue after a recovery trial. Add create, edit, reopen and source a
 Connect one default Run to the current workflow before enabling multiple Runs. Prove rerunning one interval cannot overwrite another, cancellation preserves the last good result and switching Sessions cannot display stale work. Exercise both languages and the quick import path. Roll back to recording navigation while keeping the new metadata.
 
 ### S4 · Digital Track and registration
+
+Match a recording to a reviewed physical layout before comparing driving lines. Follow the [recognition architecture](DigitalTrack.md#recognition-architecture) for candidate selection and rejection. Each camera retains a separate metric transform. Never combine clips based on course similarity alone.
 
 Follow [the map delivery sequence](DigitalTrack.md#delivery-sequence). Establish a reusable map, manual alignment and an independent benchmark before enabling automatic acceptance. Keep local analysis available if a registration is missing, stale or ambiguous. Roll back by ignoring registration references.
 

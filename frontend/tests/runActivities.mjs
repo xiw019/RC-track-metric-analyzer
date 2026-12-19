@@ -11,10 +11,24 @@ try {
     viewport: { width: 1366, height: 768 },
   });
   const errors = [];
+  const expectedFailures = [];
+  async function failProbe(route) {
+    expectedFailures.push(route.request().url());
+    await route.fulfill({ status: 503, json: { detail: "Busy" } });
+  }
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error")
-      errors.push(message.text() + " " + message.location().url);
+    if (message.type() !== "error") return;
+    const index = expectedFailures.indexOf(message.location().url);
+    if (
+      index >= 0 &&
+      message.text().includes("Failed to load resource") &&
+      message.text().includes("503")
+    ) {
+      expectedFailures.splice(index, 1);
+      return;
+    }
+    errors.push(message.text() + " " + message.location().url);
   });
   const frame = page.frameLocator("iframe").first();
   const home = page.locator("section.activities");
@@ -93,8 +107,37 @@ try {
     await button("Open run", run(name)).waitFor();
   }
 
+  // A slow desktop service must not decide whether the action exists.
+  let unavailable = true;
+  let probes = 0;
+  await page.route("**/api/live", async (route) => {
+    probes++;
+    if (unavailable) await failProbe(route);
+    else await route.continue();
+  });
+  await page.route("**/api/me", (route) =>
+    route.fulfill({
+      json: { username: "local", desktop: false, rf_detr: false },
+    }),
+  );
   await page.goto(origin);
   await expectHome();
+  assert.equal(await button("Live camera").count(), 0);
+  assert.equal(probes, 0);
+  await page.unroute("**/api/me");
+  await page.reload();
+  await expectHome();
+  const retrying = home.getByText("Camera service unavailable. Retrying…", {
+    exact: true,
+  });
+  await retrying.waitFor();
+  await button("Live camera").click();
+  await field("Session name").waitFor();
+  await button("Cancel").click();
+  unavailable = false;
+  await retrying.waitFor({ state: "detached" });
+  assert.ok(probes >= 2);
+  await page.unroute("**/api/live");
   assert.deepEqual(opened, []);
   await heading("Start your first session").waitFor();
   assert.equal(await button("Saved reports").count(), 0);
@@ -116,6 +159,7 @@ try {
   await field("Layout name").fill("Oval");
   await button("Add layout").click();
   await select("Reference run").selectOption({ value: warmup.id });
+  await button("Review outline").click();
   await button("Publish revision").click();
   await home.getByRole("img", { name: "Track limits" }).waitFor();
 
@@ -160,13 +204,91 @@ try {
 
   await button("Track library").click();
   await select("Reference run").selectOption({ value: full.id });
+  await button("Review outline").click();
   await button("Publish revision").click();
   await home.getByText("v2", { exact: true }).waitFor();
   const [venue] = await read("track-library");
   const versions = venue.layouts[0].revisions;
   assert.equal(versions[1].video_id, full.id);
   assert.equal(activity.track_revision_id, versions[0].id);
+  await button("Edit map").first().click();
+  await button("Insert corner").click();
+  await button("Remove corner").click();
+  await button("Cancel").click();
+  assert.deepEqual((await read("track-library"))[0], venue);
+  await button("Draw map").click();
+  await button("Add exclusion").click();
+  await field("X (m)").fill("1");
+  await button("Publish revision").click();
+  await home.getByText("v3", { exact: true }).waitFor();
+  await button("Edit map").last().click();
+  await field("Tile spacing (m)").fill("0.5");
+  await button("Publish revision").click();
+  await home.getByText("v4", { exact: true }).waitFor();
+  const history = (await read("track-library"))[0].layouts[0].revisions;
+  assert.deepEqual(history.slice(0, 2), versions);
+  assert.equal(history[2].tile_size_m, null);
+  assert.equal(history[2].holes[0][0][0], 1);
+  assert.equal(history[3].base_revision_id, history[2].id);
+  assert.equal(history[3].tile_size_m, 0.5);
+  assert.equal((await read("activities"))[0].track_revision_id, versions[0].id);
   await button("Sessions").click();
+
+  await button("Align camera").click();
+  const views = home.locator(".alignmentViews svg");
+  await views.first().locator("image").waitFor();
+  const registration =
+    "track-library/registrations/" +
+    [activity.id, versions[0].id, full.id].join("/");
+  const clickMetres = async (svg, x, y) => {
+    const position = await svg.evaluate(
+      (node, [x, y]) => {
+        const p = new DOMPoint(x, y).matrixTransform(node.getScreenCTM());
+        const rect = node.getBoundingClientRect();
+        return { x: p.x - rect.left, y: p.y - rect.top };
+      },
+      [x, y],
+    );
+    await svg.click({ position });
+  };
+  for (const [x, y] of [
+    [8, 14],
+    [12, 14],
+    [12, 16],
+    [8, 16],
+  ]) {
+    await clickMetres(views.first(), x, y);
+    await home.getByText("Select on the map", { exact: true }).waitFor();
+    await clickMetres(views.last(), x, y);
+  }
+  await button("Preview alignment").click();
+  await home.locator(".alignmentOverlay path").waitFor();
+  assert.equal((await read(registration)).saved, null);
+  await button("Undo pair").click();
+  assert.equal(await button("Confirm alignment").count(), 0);
+  await clickMetres(views.first(), 8, 16);
+  await clickMetres(views.last(), 8, 16);
+  await button("Preview alignment").click();
+  await button("Confirm alignment").click();
+  await home.getByText("Manual alignment saved", { exact: true }).waitFor();
+  const alignment = (await read(registration)).saved;
+  assert.ok(alignment.alignment.check_errors_m[0] < 0.08);
+  await button("Close alignment").click();
+  await button("Align camera").click();
+  await home.getByText("Manual alignment saved", { exact: true }).waitFor();
+  await button("简体中文", page).click();
+  await home.getByText("独立检验误差", { exact: true }).waitFor();
+  for (const width of [390, 768, 1366]) {
+    await page.setViewportSize({ width, height: 768 });
+    for (const view of await views.all()) {
+      const box = await view.boundingBox();
+      assert.ok(
+        box && box.width > 160 && box.x >= 0 && box.x + box.width <= width,
+      );
+    }
+  }
+  await button("关闭配准").click();
+  await button("English", page).click();
 
   const [result] = await Promise.all([
     page.waitForResponse(
@@ -462,15 +584,109 @@ try {
     prior.find((s) => s.name === "Thursday Practice").runs,
   );
   await createSession("Camera practice");
+  let statusAttempts = 0;
+  let deviceAttempts = 0;
+  await page.route("**/api/live", async (route) => {
+    if (++statusAttempts === 1) await failProbe(route);
+    else await route.continue();
+  });
+  await page.route("**/api/live/devices", async (route) => {
+    if (++deviceAttempts === 1) await failProbe(route);
+    else await route.continue();
+  });
   await button("Live camera").click();
+  await retrying.waitFor();
+  await home
+    .getByText("Could not list cameras. Retrying…", { exact: true })
+    .waitFor();
   const camera = select("Windows camera");
   await camera.locator("option").nth(2).waitFor({ state: "attached" });
+  assert.equal(statusAttempts, 2);
+  assert.equal(deviceAttempts, 2);
+  await page.unroute("**/api/live");
+  await page.unroute("**/api/live/devices");
+  console.log("Desktop camera action and automatic recovery passed.");
   assert.equal((await read("live")).state, "off");
-  assert.ok(await button("Start recording").isDisabled());
+  const picture = home.locator(".livePicture canvas");
+  async function expectMovingPreview() {
+    await home.getByText("Live preview", { exact: true }).waitFor();
+    await picture.waitFor();
+    // Compare a small downsample of the rendered picture with a later one.
+    await picture.evaluate(async (canvas) => {
+      const copy = document.createElement("canvas");
+      copy.width = 160;
+      copy.height = 90;
+      const ctx = copy.getContext("2d", { willReadFrequently: true });
+      const end = performance.now() + 8000;
+      let first;
+      while (performance.now() < end) {
+        ctx.drawImage(canvas, 0, 0, 160, 90);
+        const pixels = ctx.getImageData(0, 0, 160, 90).data;
+        if (pixels[3] === 255) {
+          if (first && pixels.some((v, i) => Math.abs(v - first[i]) > 40))
+            return;
+          first ??= pixels;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error("Live preview never advanced");
+    });
+    assert.equal((await read("live")).tracking, false);
+  }
+  assert.equal(await select("Timing mode").inputValue(), "data");
+  assert.ok(await button("Open camera").isDisabled());
+  await select("Timing mode").selectOption("");
   await camera.selectOption({ label: "2 · Track camera" });
   await button("Refresh").click();
+  await button("Open camera").click();
+  await expectMovingPreview();
+  await page.reload();
+  await expectMovingPreview();
+  // The oval has no tiles. Exercise the map and loss states separately from
+  // the real failed scan and manual fallback below.
+  let track = {
+    state: "ready",
+    id: "fixture",
+    width: 640,
+    height: 360,
+    ppm: 60,
+    finish: [],
+    positions: {},
+  };
+  await page.route("**/api/live/track/fixture", async (route) => {
+    const response = await page.request.get(origin + "/api/live/frame");
+    await route.fulfill({ response });
+  });
+  await page.route("**/api/live", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), track },
+    });
+  });
+  await home.locator(".liveMetric image").waitFor();
+  await expectMovingPreview();
+  track = { state: "lost" };
+  await home.getByText(/Track lost or changed/).waitFor();
+  assert.equal(await home.locator(".liveMetric").count(), 0);
+  await button("Detect track again").waitFor();
+  await page.unroute("**/api/live");
+  await page.unroute("**/api/live/track/fixture");
+  await button("Close").click();
+  await heading("Camera practice").waitFor();
+  assert.equal((await read("live")).state, "off");
+  assert.equal(
+    (await read("activities")).find((s) => s.name === "Camera practice").runs
+      .length,
+    0,
+  );
+  await button("Live camera").click();
+  await camera.selectOption({ label: "2 · Track camera" });
+  await select("Timing mode").selectOption("");
+  await button("Open camera").click();
+  await expectMovingPreview();
   await button("Start recording").click();
-  await home.locator(".livePicture canvas").waitFor();
+  await home.getByText("Recording video", { exact: true }).waitFor();
   const capture = await read("live");
   assert.equal(capture.device, "Track camera");
   assert.equal(capture.port, 0);
@@ -504,9 +720,15 @@ try {
   await button("Live camera").click();
   await camera.locator("option").nth(2).waitFor({ state: "attached" });
   await camera.selectOption({ label: "2 · Track camera" });
-  await select("Timing mode").selectOption("data");
+  assert.equal(await select("Timing mode").inputValue(), "data");
   await button("Open camera").click();
+  await expectMovingPreview();
+  assert.equal(await button("Start recording").count(), 0);
   await overlay.waitFor();
+  await button("Start track detection").click();
+  await home.getByText(/No reliable tile grid found/).waitFor();
+  await button("Detect track again").waitFor();
+  await expectMovingPreview();
   await button("Track area").click();
   const area = await overlay.boundingBox();
   for (const [x, y] of [
@@ -520,8 +742,28 @@ try {
     });
   }
   await button("Save area").click();
-  await button("Start automatic timing").click();
+  assert.ok(await button("Find cars").isDisabled());
+  await button("Finish line").click();
+  for (const height of [0.05, 0.32]) {
+    await overlay.click({
+      position: { x: area.width / 2, y: area.height * height },
+    });
+  }
+  await button("Find cars").click();
+  const candidate = overlay.locator(".liveChoice rect").first();
+  await candidate.waitFor();
+  const waiting = await read("live");
+  assert.equal(waiting.selected_only, true);
+  assert.deepEqual(waiting.cars, []);
+  assert.deepEqual(await read("practice/" + capture.activity_id), []);
+  const token = waiting.choices[0].token;
+  await candidate.dispatchEvent("pointerdown", { button: 0 });
   await home.locator(".liveBoard article").first().waitFor();
+  const duplicate = await page.request.post(
+    origin + "/api/live/choose/" + token,
+  );
+  assert.equal(duplicate.status(), 409);
+  console.log("Track fallback and explicit car admission passed.");
   await page.reload();
   await button("End automatic timing").waitFor();
   await button("简体中文", page).click();

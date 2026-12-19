@@ -32,7 +32,9 @@ import {
   type UploadVideo,
 } from "./ActivityForms";
 import TrackLibrary, { TrackMap } from "./TrackLibrary";
+import CameraAlignment from "./CameraAlignment";
 import PracticeHistory from "../live/PracticeHistory";
+import { cameraRead } from "../live/cameraRead";
 import RunList from "./RunList";
 import ActivityTrash, {
   type TrashPanel,
@@ -43,13 +45,15 @@ import "./activities.css";
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
 type Panel =
-  | { kind: "new" | "edit" }
+  | { kind: "new"; camera?: boolean }
+  | { kind: "edit" }
   | { kind: "event"; event: RaceEvent }
   | { kind: "run"; run?: Run }
   | { kind: "link"; run: Run };
 
 export type HomeTab = "sessions" | "tracks";
 type Props = {
+  desktop: boolean;
   tab: HomeTab;
   changeTab: (tab: HomeTab) => void;
   disabled: boolean;
@@ -61,6 +65,7 @@ type Props = {
 };
 
 export default function ActivityWorkspace({
+  desktop,
   upload,
   tab,
   changeTab,
@@ -77,7 +82,7 @@ export default function ActivityWorkspace({
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
   const [live, setLive] = useState(false);
-  const [liveReady, setLiveReady] = useState(false);
+  const [retryingCamera, setRetryingCamera] = useState(false);
   const [undo, setUndo] = useState<{ id: string; name: string }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -115,21 +120,19 @@ export default function ActivityWorkspace({
   // Only the desktop app has a live camera. Return to one that is still on,
   // for example after a reload, so that it never runs out of sight.
   useEffect(() => {
-    let stopped = false;
-    api<{ state: string; activity_id?: string }>("/live")
-      .then((camera) => {
-        if (stopped) return;
-        setLiveReady(true);
+    if (!desktop || live) return;
+    return cameraRead<{ activity_id?: string }>(
+      "/live",
+      (camera) => {
+        setRetryingCamera(false);
         if (camera.activity_id) {
           select(camera.activity_id);
           setLive(true);
         }
-      })
-      .catch(() => undefined);
-    return () => {
-      stopped = true;
-    };
-  }, []);
+      },
+      () => setRetryingCamera(true),
+    );
+  }, [desktop, live, select]);
 
   function edit(next?: Panel) {
     setPanel(next);
@@ -164,6 +167,7 @@ export default function ActivityWorkspace({
       setItems((prev) => updated(prev, next));
       select(next.id);
       search("");
+      if (panel?.kind === "new" && panel.camera) setLive(true);
       edit();
     });
   }
@@ -328,6 +332,23 @@ export default function ActivityWorkspace({
         <div className="push" />
         {tab === "sessions" && (
           <>
+            {desktop && !live && (
+              <button
+                className="cameraEntry"
+                disabled={blocked}
+                onClick={() => {
+                  if (session) setLive(true);
+                  else edit({ kind: "new", camera: true });
+                }}
+                title={
+                  session
+                    ? "Preview a camera for this session."
+                    : "Create a session to use the camera."
+                }
+              >
+                <Radio size={16} /> Live camera
+              </button>
+            )}
             <input
               type="file"
               hidden
@@ -361,6 +382,11 @@ export default function ActivityWorkspace({
           </>
         )}
       </header>
+      {desktop && !live && retryingCamera && tab === "sessions" && (
+        <p role="status" className="actStatus">
+          Camera service unavailable. Retrying…
+        </p>
+      )}
       {trash && (
         <ActivityTrash
           panel={trash}
@@ -420,6 +446,7 @@ export default function ActivityWorkspace({
         <Suspense fallback={<p role="status">Working…</p>}>
           <LiveCamera
             session={session}
+            rejoin={select}
             done={(next) => {
               setLive(false);
               if (next) {
@@ -436,13 +463,14 @@ export default function ActivityWorkspace({
             <TrackLibrary
               tracks={tracks}
               library={mapSources(items)}
-              publish={(path, body) =>
+              publish={(path, body, done) =>
                 void act(async () => {
                   const track = await api<Track>("/track-library" + path, {
                     method: "POST",
                     body: JSON.stringify(body),
                   });
                   setTracks((prev) => updated(prev, track));
+                  done?.();
                 })
               }
             />
@@ -667,6 +695,14 @@ export default function ActivityWorkspace({
                         </>
                       )}
                     </div>
+                    {map && !panel && (
+                      <CameraAlignment
+                        key={session.id + "/" + session.version}
+                        session={session}
+                        revision={map.revision}
+                        act={act}
+                      />
+                    )}
                     {session.notes && (
                       <p className="actNotes" translate="no">
                         {session.notes}
@@ -725,15 +761,6 @@ export default function ActivityWorkspace({
                               e.target.value = "";
                             }}
                           />
-                          {liveReady && (
-                            <button
-                              onClick={() => setLive(true)}
-                              title="Record a run and time laps with a live camera."
-                            >
-                              <Radio size={16} />
-                              Live camera
-                            </button>
-                          )}
                           <button
                             onClick={() => runFile.current?.click()}
                             title="Drop a video on this session to add a new run."
@@ -755,7 +782,7 @@ export default function ActivityWorkspace({
                             to the same run.
                           </p>
                         )}
-                        {liveReady && session.runs.length > 0 && (
+                        {desktop && session.runs.length > 0 && (
                           <PracticeHistory
                             key={session.id + "/" + session.version}
                             session={session.id}

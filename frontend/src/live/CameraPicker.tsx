@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Camera, RefreshCw, Smartphone, X } from "lucide-react";
-import { api } from "../api";
+import { cameraRead } from "./cameraRead";
 
 type Device = { id: string; name: string };
 type Inputs = { windows: boolean; devices: Device[] };
@@ -12,20 +12,20 @@ type Props = {
 };
 
 export default function CameraPicker({ start, close, busy }: Props) {
-  const [policy, setPolicy] = useState("");
+  const [choice, setPolicy] = useState<string>();
   const [inputs, setInputs] = useState<Inputs>();
+  const policy = choice ?? (inputs?.windows ? "data" : "");
   const [selected, setSelected] = useState("");
   const [attempt, refresh] = useState(0);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
     setInputs(undefined);
     setError("");
-    api<Inputs>("/live/devices", { signal })
-      .then((next) => {
-        if (signal.aborted) return;
+    return cameraRead<Inputs>(
+      "/live/devices",
+      (next) => {
+        setError("");
         setInputs(next);
         setSelected((id) =>
           next.devices.some((item) => item.id === id)
@@ -34,11 +34,9 @@ export default function CameraPicker({ start, close, busy }: Props) {
               ? next.devices[0].id
               : "",
         );
-      })
-      .catch((e: Error) => {
-        if (!signal.aborted) setError(e.message);
-      });
-    return () => controller.abort();
+      },
+      () => setError("Could not list cameras. Retrying…"),
+    );
   }, [attempt]);
 
   return (
@@ -66,8 +64,7 @@ export default function CameraPicker({ start, close, busy }: Props) {
         </select>
         {policy && (
           <small>
-            Confirm the area and finish line once. Cars join and leave
-            automatically.
+            Detect the track, mark the finish line and click each car to time.
           </small>
         )}
       </div>
@@ -109,23 +106,16 @@ export default function CameraPicker({ start, close, busy }: Props) {
                 {error}
               </p>
             )}
-            {policy ? (
-              <p>
-                Practice timing is experimental. Check car identities after
-                close passes.
-              </p>
-            ) : (
-              <p>
-                Record video without audio. Stop and save after at least two
-                seconds to create a run.
-              </p>
-            )}
+            <p>
+              Preview the live picture first. Recording and timing stay off
+              until you start them.
+            </p>
             <button
               className="cta"
               disabled={busy || !selected || !inputs}
               onClick={() => start(selected, policy || undefined)}
             >
-              <Camera size={16} /> {policy ? "Open camera" : "Start recording"}
+              <Camera size={16} /> Open camera
             </button>
           </div>
         )}

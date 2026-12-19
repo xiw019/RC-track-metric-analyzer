@@ -14,6 +14,7 @@ from .continuous import Continuous
 from .devices import CameraDevice
 from .receiver import HEIGHT, WIDTH, Receiver, WindowsReceiver, frame_rate, free_port, lan_addresses
 from .timing import LiveTracker, moving_boxes
+from .track import TrackMap, scan_track
 
 BUFFER_SECONDS = 30
 MINIMUM_SECONDS = 2
@@ -30,11 +31,16 @@ class LiveSession:
         return f'live-{device.id}.json' if device else 'live.json'
 
     def __init__(self, folder: Path, activity_id: str, setup: dict, *, host: str = '0.0.0.0',
-                 device: CameraDevice | None = None, practice: Continuous | None = None):
+                 device: CameraDevice | None = None, practice: Continuous | None = None,
+                 preview: bool = False):
+        if preview and (not device or practice):
+            raise ValueError('Manual preview requires a local camera.')
         folder.mkdir(parents=True, exist_ok=True)
         self.folder = folder
         self.activity_id = activity_id
         self.practice = practice
+        self._preview_id = secrets.token_hex(12) if preview else None
+        self._switching = False
         self._first = None
         self._cancel = threading.Event()
         self.host = host
@@ -56,6 +62,10 @@ class LiveSession:
         self._cars: list[dict] = []
         self._receiver: Receiver | None = None
         self._stopping = False
+        self._map: TrackMap | None = None
+        self._scan = None
+        self._scan_cancel = threading.Event()
+        self._track_state = None
         tasks = (self._receive,) if practice else (self._receive, self._track)
         self._threads = [threading.Thread(target=target, daemon=True) for target in tasks]
         for thread in self._threads:
@@ -67,7 +77,7 @@ class LiveSession:
         preferred = True
         while not self._stopping:
             part = self.folder / f'part-{secrets.token_hex(6)}.mp4'
-            target = None if self.practice else part
+            target = None if self.practice or self._preview_id else part
             try:
                 if self.device:
                     receiver = WindowsReceiver(self.device, target, self._arrived, preferred=preferred)
@@ -94,8 +104,10 @@ class LiveSession:
                     self.practice.failed = True
             with self._change:
                 self._receiver = None
+                if not self._switching:
+                    self._invalidate_map()
                 times, self._times = self._times, []
-                if self.practice:
+                if self.practice or self._preview_id:
                     self._first = None
                 elif len(times) > 1 and times[-1] - times[0] >= MINIMUM_SECONDS:
                     self.parts.append((part, times))
@@ -108,6 +120,12 @@ class LiveSession:
                     car['position'] = None
                     car['lap_start'] = None
                 self._change.notify_all()
+                if self._switching:
+                    # The old FFmpeg process has released DirectShow. Reopen the
+                    # same input with an output file and a fresh recording clock.
+                    self._preview_id = None
+                    self._switching = False
+                    continue
             if self.practice and self.practice.failed:
                 self.error = 'Timing stopped. Check storage and restart automatic timing.'
                 return
@@ -118,7 +136,7 @@ class LiveSession:
                     # Older cameras may only support their default mode.
                     preferred = False
                     continue
-                if self.practice:
+                if self.practice or self._preview_id:
                     self.error = 'Camera disconnected. Retrying…'
                     self._cancel.wait(3)
                     continue
@@ -136,6 +154,16 @@ class LiveSession:
         if not ok:
             raise ValueError('Cannot encode a live frame.')
         jpeg = data.tobytes()
+        track = self._map
+        if track and track.check.lost(seconds, image):
+            with self._change:
+                self._invalidate_map()
+            if self.practice:
+                try:
+                    self.practice.disconnect('track_lost')
+                except Exception:
+                    self.practice.failed = True
+                    raise
         if self.practice:
             try:
                 self.practice.frame(seconds, image, jpeg)
@@ -149,7 +177,7 @@ class LiveSession:
                 self._serial += 1
             self._times.append(seconds)
             self._frames.append((index, jpeg))
-            if self.practice:
+            if self.practice or self._preview_id:
                 del self._times[:-120]
                 while len(self._frames) > 1:
                     self._frames.popleft()
@@ -205,14 +233,89 @@ class LiveSession:
 
     # Requests -------------------------------------------------------------
 
-    def arm(self):
-        with self._change:
-            if not self.practice or not self._frames or self._stopping:
-                raise ValueError('Wait for a live camera picture.')
-            self.practice.arm(self.area, self.finish)
+    def _invalidate_map(self):
+        if self._track_state not in ('ready', 'scanning'):
+            return
+        self._scan_cancel.set()
+        self._track_state = 'lost'
+        self._map = None
+        self.area, self.finish = [], []
+        self._tracker = None
+        for car in self._cars:
+            car['position'] = car['lap_start'] = None
+        if self.practice:
+            self.practice.marks = None
 
-    def set_marks(self, area, finish):
+    def detect_track(self):
         with self._change:
+            if (not self._frames or self._stopping or self._switching or self._tracker
+                    or (self.practice and self.practice.marks)
+                    or (self._scan and self._scan.is_alive())):
+                raise ValueError('Wait for a live camera picture.')
+            self._map = None
+            self._track_state = 'scanning'
+            self._scan_cancel = threading.Event()
+            self._scan = threading.Thread(target=self._detect, daemon=True,
+                                          args=(self._frames[-1][1], self._scan_cancel))
+            self._scan.start()
+
+    def _detect(self, jpeg, cancel):
+        track = None
+        try:
+            track = scan_track(_decode(jpeg), cancel)
+            with self._change:
+                if cancel.is_set() or not self._frames:
+                    return
+                latest = self._frames[-1][1]
+            if track and not track.check.matches(_decode(latest)):
+                track = None
+        except Exception:
+            log.exception('Live track detection failed')
+            track = None
+        with self._change:
+            if cancel.is_set():
+                return
+            self._map = track
+            self._track_state = 'ready' if track else 'missing'
+            # A new view cannot inherit the finish line of another layout.
+            self.area, self.finish = (track.area if track else []), []
+
+    def track_image(self, key):
+        with self._change:
+            return self._map.jpeg if self._map and self._map.id == key else None
+
+    def record(self, preview_id: str):
+        """Only the current manual preview can transition to recording."""
+        with self._change:
+            if (self._track_state == 'scanning' or not self._preview_id
+                    or self._preview_id != preview_id or self._switching
+                    or not self._frames or not self._receiver or self._stopping):
+                raise ValueError('Wait for a live camera picture.')
+            self._switching = True
+            receiver = self._receiver
+        receiver.stop()
+
+    def arm(self, *, selected_only=False):
+        with self._change:
+            if not self.practice or not self._frames or self._stopping or self._track_state == 'scanning':
+                raise ValueError('Wait for a live camera picture.')
+            self.practice.arm(self.area, self.finish, selected_only=selected_only or bool(self._map))
+
+    def choose(self, token):
+        with self._change:
+            engine = self.practice.engine if self.practice else None
+            if not engine or not engine.choices or self._stopping:
+                raise ValueError('Car no longer available. Click a visible car.')
+            engine.choices.choose(token)
+
+    def set_marks(self, area, finish, *, track_id=None):
+        with self._change:
+            if track_id and (not self._map or self._map.id != track_id):
+                raise ValueError('Track lost or changed. Detect the track again.')
+            if self._track_state == 'scanning':
+                raise ValueError('Wait for track detection to finish.')
+            if self._track_state in ('missing', 'lost'):
+                self._track_state = None
             if self.practice and self.practice.marks:
                 raise ValueError('End automatic timing before changing the track.')
             self.area, self.finish = area, finish
@@ -222,6 +325,10 @@ class LiveSession:
     def _still(self, serial: int, index: int):
         """One chosen picture with a spread of others that show the empty track."""
         with self._change:
+            if self._track_state == 'scanning':
+                raise ValueError('Wait for track detection to finish.')
+            if self._preview_id:
+                raise ValueError('Start recording before selecting cars.')
             chosen = self._frame(index) if serial == self._serial else None
             if chosen is None:
                 raise ValueError('That picture is too old. Select the cars on a new one.')
@@ -240,7 +347,8 @@ class LiveSession:
             finish, area = self.finish, self.area
         tracker = LiveTracker(index, *self._still(serial, index), cars, fps, finish, area)
         with self._change:
-            if serial != self._serial or not self._frames:
+            if (serial != self._serial or not self._frames or self._track_state == 'scanning'
+                    or self.finish != finish or self.area != area):
                 raise ValueError('The camera disconnected. Select the cars again.')
             previous = {car['name']: car['laps'] for car in self._cars}
             self._tracker, self._next, self.error = tracker, index + 1, ''
@@ -261,7 +369,7 @@ class LiveSession:
 
     def status(self) -> dict:
         with self._change:
-            live = bool(self._frames)
+            live = bool(self._frames) and not self._switching
             now = self._times[-1] if live else None
             cars = []
             for car in self._cars:
@@ -282,21 +390,31 @@ class LiveSession:
                 engine=self._tracker.engine if self._tracker else None,
                 behind=behind / rate if rate else 0, error=self.error, recordings=len(self.parts))
 
+            if self._preview_id:
+                result.update(preview_id=self._preview_id, can_save=False)
             if self.practice:
                 p = self.practice
+                engine = p.engine
+                if p.selected_only:
+                    result.update(selected_only=True, choices=engine.choices.visible if engine else [])
                 result.update(automatic=True, storage=p.clips.policy, cars=p.board,
                               tracking=bool(p.marks) and not p.failed, can_save=True,
                               error=self.error or p.warning, recordings=p.clips.saved)
+            if self._track_state:
+                result['track'] = self._map.describe(result) if self._map else dict(state=self._track_state)
             return result
 
     def stop(self) -> list[tuple[Path, list[float]]]:
         with self._change:
             self._stopping = True
             self._cancel.set()
+            self._scan_cancel.set()
             receiver = self._receiver
             self._change.notify_all()
         if receiver:
             receiver.stop()
         for thread in self._threads:
             thread.join(None if self.practice else 10)
+        if self._scan:
+            self._scan.join(3)
         return self.parts

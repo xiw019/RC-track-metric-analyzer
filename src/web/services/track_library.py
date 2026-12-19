@@ -6,11 +6,13 @@ import hashlib
 import secrets
 import sqlite3
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 
-from ...core.drivable import DriveMask
+from ...core.drivable import DriveMask, islands_overlap
+from ...domain.registration import Registration
 from ...domain.track_library import DigitalTrack, TrackLayout, TrackRevision
 from .recording_store import RecordingStore
 
@@ -26,8 +28,32 @@ CREATE TABLE IF NOT EXISTS revisions (
     id TEXT PRIMARY KEY, layout TEXT NOT NULL REFERENCES layouts,
     number INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE (layout, number)
 );
+CREATE TABLE IF NOT EXISTS registrations (
+    id TEXT PRIMARY KEY, revision TEXT NOT NULL REFERENCES revisions,
+    video TEXT NOT NULL, body TEXT NOT NULL, saved TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS registration_history ON registrations (revision, video);
 """
 _revision = TypeAdapter(TrackRevision)
+_registration = TypeAdapter(Registration)
+
+
+@dataclass(frozen=True)
+class MapSource:
+    video_id: str
+    source_key: str
+    calibration_digest: str
+    stamp: tuple[int, int]
+    mask: DriveMask | None
+    asset_id: str
+    interval: tuple[int, int] | None
+
+
+def check_islands(mask: DriveMask):
+    for index, ring in enumerate(mask.holes):
+        for other in mask.holes[:index]:
+            if islands_overlap(ring, other):
+                raise HTTPException(422, 'Exclusions cannot touch or overlap.')
 
 
 class TrackLibrary:
@@ -87,6 +113,30 @@ class TrackLibrary:
             row = db.execute('SELECT body FROM revisions WHERE id = ?', (revision_id,)).fetchone()
             return _revision.validate_json(row[0]) if row else None
 
+    @staticmethod
+    def _latest(db, revision_id: str, video_id: str) -> Registration | None:
+        if not db or not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='registrations'"
+        ).fetchone():
+            return None
+        row = db.execute(
+            'SELECT body FROM registrations WHERE revision=? AND video=? ORDER BY rowid DESC LIMIT 1',
+            (revision_id, video_id),
+        ).fetchone()
+        return _registration.validate_json(row[0]) if row else None
+
+    def latest(self, owner: str, revision_id: str, video_id: str) -> Registration | None:
+        with self._open(owner) as db:
+            return self._latest(db, revision_id, video_id)
+
+    def append_registration(self, owner: str, record: Registration, previous_id: str | None):
+        with self._open(owner, write=True) as db:
+            latest = self._latest(db, record.revision_id, record.video_id)
+            if (latest.id if latest else None) != previous_id:
+                raise HTTPException(409, 'This alignment changed. Open the view again.')
+            db.execute('INSERT INTO registrations (id, revision, video, body) VALUES (?, ?, ?, ?)',
+                       (record.id, record.revision_id, record.video_id, _registration.dump_json(record).decode()))
+
     def create(self, owner: str, name: str) -> DigitalTrack:
         track = DigitalTrack(secrets.token_hex(12), name)
         with self._open(owner, write=True) as db:
@@ -100,26 +150,50 @@ class TrackLibrary:
             db.execute('INSERT INTO layouts VALUES (?, ?, ?)', (secrets.token_hex(12), name, track_id))
             return self._tracks(db, track_id)[0]
 
+    def snapshot(self, owner: str, video_id: str) -> MapSource:
+        """Read under the recording lock. Keep nanosecond timestamps out of JS comparisons."""
+        try:
+            video, view = self.store.recording(owner, video_id)
+            cal = self.store.calibration(owner, video_id)
+            if not cal:
+                raise HTTPException(422, 'Calibrate the track first.')
+            stat = video.stat()
+            stamp = (stat.st_size, stat.st_mtime_ns)
+            digest = hashlib.sha256(cal.model_dump_json().encode()).hexdigest()
+            interval = (view.first, view.last) if view else None
+            asset = view.asset_id if view else video_id
+            key = hashlib.sha256(repr((video_id, asset, interval, stamp, digest)).encode())
+            folder = self.store.data_root / 'users' / owner / 'studio' / video_id
+            for name in ('lens.json', 'floor.json'):
+                path = folder / name
+                if path.exists() and (name != 'floor.json' or cal.use_grid):
+                    key.update(name.encode() + hashlib.sha256(path.read_bytes()).digest())
+            return MapSource(video_id, key.hexdigest(), digest, stamp, cal.drive_mask, asset, interval)
+        except (ValidationError, OSError) as exc:
+            raise HTTPException(422, 'Check the recording and its calibration.') from exc
+
     def publish(self, owner: str, track_id: str, layout_id: str, mask: DriveMask, *,
-                tile_size_m: float | None = None, video_id: str | None = None) -> DigitalTrack:
+                tile_size_m: float | None = None, video_id: str | None = None,
+                source_key: str | None = None, base_revision_id: str | None = None) -> DigitalTrack:
         digest = stamp = None
         if video_id:
-            # Release the recording lock before opening a catalogue transaction.
-            try:
-                with self.store.lock:
-                    video = self.store.video(owner, video_id)
-                    cal = self.store.calibration(owner, video_id)
-                    stat = video.stat()
-            except (ValidationError, OSError) as exc:
-                raise HTTPException(422, 'Check the recording and its calibration.') from exc
-            if not cal or not cal.drive_mask or not cal.drive_mask.outer:
+            with self.store.lock:
+                source = self.snapshot(owner, video_id)
+            if source_key and source_key != source.source_key:
+                raise HTTPException(409, 'The recording changed. Open the view again.')
+            if not source.mask or not source.mask.outer:
                 raise HTTPException(422, 'Set the track limits before publishing this recording.')
-            mask = cal.drive_mask
-            digest = hashlib.sha256(cal.model_dump_json().encode()).hexdigest()
-            stamp = (stat.st_size, stat.st_mtime_ns)
+            if not source_key:
+                mask = source.mask
+            digest, stamp, source_key = source.calibration_digest, source.stamp, source.source_key
         if not mask.outer:
             raise HTTPException(422, 'A published layout needs an outline.')
+        check_islands(mask)
         with self._open(owner, write=True) as db:
+            if base_revision_id and not db.execute(
+                'SELECT 1 FROM revisions WHERE id = ? AND layout = ?', (base_revision_id, layout_id)
+            ).fetchone():
+                raise HTTPException(404, 'Layout revision not found.')
             if not db.execute('SELECT 1 FROM layouts WHERE id = ? AND track = ?',
                               (layout_id, track_id)).fetchone():
                 raise HTTPException(404, 'Layout not found.')
@@ -127,7 +201,7 @@ class TrackLibrary:
                                  (layout_id,)).fetchone()
             revision = TrackRevision(
                 secrets.token_hex(12), number, tuple(mask.outer), tuple(map(tuple, mask.holes)),
-                tile_size_m, video_id, digest, stamp,
+                tile_size_m, video_id, digest, stamp, source_key, base_revision_id,
             )
             db.execute('INSERT INTO revisions VALUES (?, ?, ?, ?)',
                        (revision.id, layout_id, number, _revision.dump_json(revision).decode()))

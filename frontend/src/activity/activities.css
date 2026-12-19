@@ -18,6 +18,13 @@
   color: var(--muted);
   font-size: 14px;
 }
+.activities > header .cameraEntry {
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+.activities > header .cameraEntry svg {
+  color: var(--grid-mark);
+}
 .activities > header button[aria-pressed="true"] {
   color: var(--text);
   box-shadow: inset 0 -2px var(--grid-mark);
@@ -375,6 +382,38 @@ form.actBar {
 .actSource small {
   display: block;
   font-size: 13px;
+}
+.alignmentViews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+.alignmentViews svg {
+  margin-top: 8px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.alignmentOverlay path {
+  stroke: #00f5cf;
+  stroke-width: 2;
+  fill: none;
+}
+.alignmentErrors {
+  display: grid;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.metricCanvas {
+  display: block;
+  width: 100%;
+  height: clamp(210px, 36vh, 420px);
+  background: var(--inset);
+  border-radius: var(--control-radius);
+  touch-action: none;
+}
+.metricCanvas circle {
+  cursor: grab;
 }
 .actMaps {
   display: flex;

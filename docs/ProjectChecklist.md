@@ -2,6 +2,16 @@
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.
 
+## Windows 0.4.15
+
+* **Coordinator** From `6e0098d` verify the release tree, packaged camera workflow, upgrade and public download. Follow [release verification](../RELEASING.md#release-verification). Keep private recordings and machine logs local.
+
+## Desktop camera recovery
+
+* [x] **Coordinator** From `1086edf` guide live track detection, show metric positions and guard against camera movement. See [guided timing evidence](#guided-live-timing).
+
+* [x] **Coordinator** From `0461f86` on `fix/live-camera-readiness`, keep the camera action visible during startup, retry reads and separate live preview from recording. See [camera evidence](#camera-recovery-and-preview).
+
 ## Vehicle identity and streaming storage
 
 Coordinator owns the [continuous learning plan](IdentityStorage.md#continuous-learning-plan) from `7705bdd`.
@@ -51,6 +61,13 @@ Coordinator owns this branch from `668f03e`. See the [plan and acceptance gates]
 
 ## P1 · Digital Track data foundation
 
+Coordinator owns D1 and D2 from `bbba0dd` on `feature/digital-track-registration`. See the [map plan](DigitalTrack.md).
+
+* [x] **D1** Review metric boundaries and exclusions, cancel safely and publish immutable corrections with source provenance.
+* [x] **D2** Fit a camera to a pinned revision. Preview errors on independent landmarks, confirm and reopen. Reject stale inputs.
+* [x] **Verification** Repeat the release suite and real recording checks. See [results](#map-review-and-registration).
+* [ ] **D3 and D4** Freeze labelled captures before tuning recognition, registration and abstention. Require review until acceptance criteria are met.
+
 * [x] **Track Library** Create a Track and Layout, publish a revision and keep earlier geometry readable.
 * [x] **Track Library** Validate metric geometry for Mini Z and a circuit without a grid. Keep tile spacing optional.
 * [x] **Application** Pin an owner scoped published revision to an activity. Reject an unknown revision.
@@ -94,12 +111,47 @@ To roll back, revert the environment fix and planner in that order and restore t
 
 ## Later work
 
-* [ ] **Mapping** Review geometry in a map editor and support photo inputs.
-* [ ] **Registration** Establish manual alignment, independent measurements and an ambiguity benchmark before automatic acceptance.
+* [ ] **Mapping** Evaluate reference photos and surveyed control points.
+* [ ] **Registration** Establish independent measurements and an ambiguity benchmark before automatic acceptance.
 * [ ] **Analysis** Compare compatible Runs on a common path. Preserve the distinction between travel distance and reference distance.
 * [ ] **Engine** Review tracker adapters separately from activity and map changes.
 
 ## Evidence
+
+### Guided live timing
+
+Windows verification on 18 December 2026 passed `python dev.py release` in 202.3 seconds. This included 380 Python tests, 100 frontend tests, the production build and both Chrome exercises. A separate simulated camera shift after two laps stopped timing, retained 5.336 s and 5.172 s, and allowed a new scan. The loss panel fit an 800 pixel window.
+
+* **Selection** · `072b963`. The [practice tests](../tests/test_practice.py) verify no Run before a click, no earlier crossing, rejection of duplicate and expired choices, concurrent selections, brief absence and retirement after identity uncertainty. A candidate handle belongs to one visible observation track. The receiver alone starts a Stint on the next observed frame. Old clients can still request automatic admission without a detected map.
+* **Geometry** · `bf0ced0`. The [live track tests](../tests/test_live_track.py) cover real grid fitting, a blank view, projection, occlusion, movement, stale results, cancellation and closing a clock on loss. Calibration assumes 50 cm tiles. Only a detected outer boundary can propose an area. Validate the line again after scanning. The guard samples fixed edges twice per second and requires three consecutive misses. It can miss small changes or react to prolonged obstruction.
+* **Interaction** · `934520f`. The [Chrome exercise](../frontend/tests/runActivities.mjs) simulates ready and lost map states. Its featureless oval exercises actual scan failure, manual marking, explicit admission, reload and assignment. The right panel displays a reference JPEG with current positions. It can include cars present during calibration.
+* **Private replay** · Chinese Chrome used 0174 as a camera input. Scans lasted about 2.3 to 24.6 seconds with the preview advancing. Starting the continuous driving segment at discovery and clicking a map marker produced a 5.335 s lap. A simulated obstruction closed the Stint with reason `track_lost` and kept the lap. Two initial looping trials lost the chosen track before completing the check. Do not carry a click across an identity break.
+* **Recording checks** · Automatic admission retained all three position digests from the preview baseline. Replaying measured observations with selection enabled yielded one Stint in each of four separate tests. White and 0174 produced 13 and 4 laps. Selecting only green or only red in Hong Kong produced one complete lap each after the click. The CPU analysis fixtures matched all 21 original laps, positions, results, exports and JPEG bytes after normalizing generated references. Session recovery and Run restoration passed.
+* **Recovery** · Revert the interaction, geometry and selection commits in reverse order. No storage migration is needed. Physical cameras, long sessions, CUDA, packaged builds and macOS remain unverified. This temporary map does not establish a verified track identity.
+
+### Camera recovery and preview
+
+On Windows, `python dev.py release` passed 374 Python tests, 100 frontend tests, the production build and both Chrome exercises in 204.7 seconds. The lens test passed despite a diagnostic from an empty OpenCL cache file. The three CPU recording fixtures matched all 21 laps, sample data, result and export bodies and overhead JPEGs after normalizing generated link IDs and image URLs. Run restoration and Session recovery after restart also passed.
+
+* **Startup** · `365bc1a`. In 0.4.14 the action disappeared on the actual desktop and returned on refresh. The original request failure was not captured. Desktop identity now controls visibility. The Windows host requests a versioned document and the server prevents document reuse. Hashed assets retain normal caching. The native host compiled against the packaged WebView2 libraries.
+* **Recovery** · [Chrome](../frontend/tests/runActivities.mjs) exercised web mode, the empty desktop library, a new Session, service and device failures with HTTP 503, automatic retries, live reload and manual save. A separate timeout exercise recovered on the second status read. Closing the picker cancelled device retries. No capture command ran during recovery.
+* **Preview** · `4b5b86b`. The [camera suite](../tests/test_windows_camera.py) used FFmpeg with generated inputs. All four Windows modes delivered changing frames before any video output. Manual preview requires an explicit record request with its own preview ID. The capture thread releases and reopens the device before starting the new recording clock. Old clients that omit `preview` retain the previous API behavior.
+* **Playback** · In Chinese Chrome, 0174 as a simulated camera produced 145 distinct automatic preview frames and 142 manual preview frames in separate short checks. Closing either left the original Session unchanged with no video output. White, 0174 and Hong Kong automatic timing reproduced 4122, 2171 and 10660 positions respectively with the same position digests as Windows 0.4.14.
+* **Limits and rollback.** Physical camera startup, latency, disconnects on actual hardware, CUDA, macOS and packaged installation remain untested on this branch. Revert the preview commit to restore immediate manual recording while retaining startup recovery. Revert the startup commit separately to return to the original toolbar and host. No catalogue migration is needed.
+
+### Map review and registration
+
+Coordinator ran Windows CPU verification on 18 December 2026. The baseline `bbba0dd` passed 365 Python and 100 frontend tests in the 0.4.14 release run. The plan is `5d6812c`. Both feature stages ran `python dev.py release`, including TypeScript, a production build and both Chrome exercises.
+
+* **D1** · `f4d595a` passed 367 Python and 100 frontend tests in 191.1 seconds. [Library tests](../tests/test_track_library.py) cover source changes, invalid islands, immutable parents and concurrent publication. Chrome checked review, cancellation, gridless editing, spacing and preservation of the original pin.
+* **D2** · `c41b7c5` passed 371 Python and 100 frontend tests in 189.6 seconds. [Geometry](../tests/test_registration.py) and [API](../tests/test_activity_api.py) cover rotation, translation, scale diagnostics, reflections, insufficient points, independent residuals, old databases, concurrent confirmation, owner boundaries, changed inputs and restart. [Chrome](../frontend/tests/runActivities.mjs) checked matching, undo, preview, confirmation and reopening. Both languages ran. Alignment widths included 390, 768 and 1366. The analysis exercise covered four viewports and 2412 telemetry values.
+* **Compatibility.** Compared the generated OpenAPI document to `bbba0dd`. All 46 paths remain unchanged. Three paths and five schemas were added. Two existing schemas gained optional source and parent fields. No required fields changed.
+* **Recorded analysis.** Replayed copies at both stages with the established CPU selections. Full ranges were 0 through 2361 for 0174, 0 through 4265 for White and 0 through 1613 for both Hong Kong cars. All 21 laps, raw tracks, result bodies, CSV, JSON and overhead JPEGs matched the private reference after normalizing generated link IDs and image URLs. Restoring individual Runs and a Session after restart preserved the data. Additional Chrome checks on 0174 found one candidate, drew a manual box and cancelled tracking.
+* **Continuous timing.** FFmpeg replay produced 4122 White, 2171 0174 and 10660 Hong Kong positions. All three position digests matched 0.4.14. The dense scene still has 19 automatic entries. This regression does not validate vehicle identities.
+* **Physical views.** Two different recordings of the same visible rail arrangement used separate existing grid calibrations. A partial map from one view served as the reference. Five manually labelled pairs produced a mean fit residual of 24.5 mm. Four withheld pairs gave 43.4, 57.6, 40.2 and 8.1 mm, averaging 37.3 mm. The spread ratio was 1.00369. Both records reopened. Changing one calibration invalidated only that view. These are image correspondence errors on one course. No independent ground survey or automatic identification benchmark exists yet.
+* **Resources.** After five warmups, 100 cached preview requests on the real pair took 21.8 ms median and 23.9 ms at the 95th percentile. Process working set was 102.3 to 102.6 MiB with 400 handles and three Python threads at all three samples. No Studio worker remained after shutdown. Longer operation, physical capture, CUDA, macOS, remote CI and packaging this branch were outside this run.
+
+**Recovery.** Back up the Library. Revert D2 before D1 or switch back to the released build. Older code ignores the extra table and optional fields. Keep published geometry and registration history. Never restore over newer user measurements just to remove the editor.
 
 ### Vehicle identity and storage
 

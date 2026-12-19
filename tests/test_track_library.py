@@ -82,6 +82,43 @@ class TrackLibraryTests(unittest.TestCase):
         source.unlink()
         self.assertEqual(self.client.get(LIBRARY).json(), [track])
 
+    def test_review_is_read_only_and_rejects_changed_inputs(self):
+        source = self.store.videos_dir('alice') / 'practice.mp4'
+        source.touch()
+        key, = self.store.listing('alice')
+        path = self.store.artifact('alice', key, 'calibration.json')
+        data = dict(points=OUTER, width=6.5, height=5, drive_mask=dict(outer=OUTER))
+        self.store.atomic_json(path, data)
+        url = f'{LIBRARY}/sources/{key}'
+        self.assertEqual(self.open_library('bob').get(url).status_code, 404)
+        draft = self.client.get(url).json()
+        self.assertEqual(self.client.get(LIBRARY).json()[0]['layouts'][0]['revisions'], [])
+        draft['holes'] = [HOLE]
+        first, = self.post(self.revisions, draft)['layouts'][0]['revisions']
+        self.assertEqual(first['source_key'], draft['source_key'])
+        self.assertEqual(first['holes'], [HOLE])
+        self.assertFalse(self.store.calibration('alice', key).drive_mask.holes)
+        for change in (lambda: source.write_bytes(b'new'),
+                       lambda: self.store.atomic_json(path, dict(data, width=7)),
+                       lambda: self.store.atomic_json(path.with_name('lens.json'), {})):
+            draft = self.client.get(url).json()
+            change()
+            self.assertEqual(self.client.post(self.revisions, json=draft).status_code, 409)
+        self.assertEqual(self.client.get(LIBRARY).json()[0]['layouts'][0]['revisions'], [first])
+
+    def test_corrections_require_matching_layout_and_disjoint_islands(self):
+        first, = self.post(self.revisions, dict(outer=OUTER))['layouts'][0]['revisions']
+        other = self.post(self.layouts, {'name': 'Other'})['layouts'][1]
+        draft = dict(outer=OUTER, base_revision_id=first['id'])
+        wrong = f"{self.layouts}/{other['id']}/revisions"
+        self.assertEqual(self.client.post(wrong, json=draft).status_code, 404)
+        for island in (HOLE, [[1.2, 1.2], [2, 1.2], [2, 1.8]], [[3, 1], [4, 1], [4, 3]]):
+            response = self.client.post(self.revisions, json=dict(draft, holes=[HOLE, island]))
+            self.assertEqual(response.status_code, 422)
+        history = self.post(self.revisions, draft)['layouts'][0]['revisions']
+        self.assertEqual(history[0], first)
+        self.assertEqual(history[1]['base_revision_id'], first['id'])
+
     def test_owner_and_layout_scope(self):
         track = self.post(self.revisions, dict(outer=OUTER))
         rid = track['layouts'][0]['revisions'][0]['id']

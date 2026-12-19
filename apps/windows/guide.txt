@@ -6,11 +6,18 @@ and video runtimes. It does not require an Anaconda environment, Node.js or
 a separate browser session. Keep the files together.
 
 LIVE CAMERA
-Open a Session and choose Live camera. Connect a Windows camera, select it
-and choose Start recording. Studio records video without audio. Mark the
-finish line and select the cars to see provisional laps. Record for at
-least two seconds, then choose Stop and save run. Open the saved Run for
-calibration and final analysis. Close other camera apps if the device is busy.
+Open a Session and choose Live camera in the top bar. Select the Windows
+camera and choose Open camera. Check the moving picture before starting.
+Close ends a preview without saving a Run.
+
+Automatic timing defaults to data only. Mark the track area and finish
+line, then choose Start automatic timing. Check car numbers after close
+passes. Select a video option before opening the camera to keep footage.
+
+For one video, select Manual recording before opening the camera. Choose
+Start recording when ready. The picture may pause briefly while Studio
+reopens the camera. Record at least two seconds, then choose Stop and save
+run. Studio records video without audio. Open the saved Run for analysis.
 
 @STEPS@
 Installed recordings and sessions are stored locally in

@@ -17,6 +17,7 @@ class Continuous:
         self.store = store
         self.clips = Clips(store, policy)
         self.marks = None
+        self.selected_only = False
         self.engine = None
         self.detector = None
         self.last = None
@@ -24,7 +25,7 @@ class Continuous:
         self.failed = False
         self.warning = ''
 
-    def arm(self, area, finish):
+    def arm(self, area, finish, *, selected_only=False):
         if self.marks or len(finish) != 2 or len(area) < 3:
             raise ValueError('Confirm the track area and finish line before starting.')
         polygon = np.float32(area)
@@ -32,6 +33,7 @@ class Continuous:
                 or all(cv2.pointPolygonTest(polygon, tuple(point), False) < 0
                        for point in np.linspace(*finish, num=21))):
             raise ValueError('Confirm the track area and finish line before starting.')
+        self.selected_only = selected_only
         self.marks = (area, finish)
 
     def frame(self, at, image, jpeg):
@@ -45,7 +47,7 @@ class Continuous:
         if not self.engine:
             self.detector = Discovery(self.marks[0])
             self.store.start_stream()
-            self.engine = Practice(self.store, *self.marks)
+            self.engine = Practice(self.store, *self.marks, selected_only=self.selected_only)
         self.last = at
         self.board = self.engine.step(at, self.detector.detect(image))
         try:

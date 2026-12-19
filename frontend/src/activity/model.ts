@@ -33,6 +33,7 @@ export type Track = Named & {
       number: number;
       outer: number[][];
       holes: number[][][];
+      tile_size_m?: number | null;
     }[];
   })[];
 };

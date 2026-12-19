@@ -1,8 +1,12 @@
 # RC Track Studio engineering handoff
 
-**Source 0.4.14** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
+**Source 0.4.15** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
 
-**Platform builds** · [Windows 0.4.14](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.14) and [macOS 0.4.13](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+**Platform builds** · [Windows 0.4.15](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.15) and [macOS 0.4.13](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+
+**Desktop camera recovery · Windows 0.4.15.** Branch `fix/live-camera-readiness` starts at `0461f86` and includes the map branch. Read the [camera checklist](docs/ProjectChecklist.md#desktop-camera-recovery) and [workflow](docs/Practice.md#automatic-practice-timing). In `365bc1a`, desktop identity controls entry visibility. Retry status and device reads with bounded delays. Never replay a capture command on a failed response. In `4b5b86b`, opening a Windows camera previews before timing or recording. Verify actual DirectShow startup and transition latency on hardware before publishing. Windows 0.4.14 predates these fixes.
+
+**Guided live timing · Windows 0.4.15.** From `1086edf`, see [practice setup](docs/Practice.md#automatic-practice-timing) and [verification](docs/ProjectChecklist.md#guided-live-timing). In `072b963` the capture thread admits only a clicked observation track in selection mode. In `bf0ced0` the camera can build a temporary metric reference and stop timing after sustained view loss. In `934520f` the UI requests selection mode even when the user marks the area manually. Keep legacy clients compatible. Do not publish a detected view as a Digital Track revision. Verify hardware before release.
 
 **Windows 0.4.14** includes [automatic practice timing](docs/Practice.md#automatic-practice-timing). Review [learning evidence](docs/IdentityStorage.md#live-learning-verification) before changing identity rules. The mode remains experimental. Keep manual recording available. The Mac release remains separate.
 
@@ -18,7 +22,7 @@
 
 **Run analysis · 0.4.9.** Baseline `389fc05`. Drop a video on Sessions to create a dated Session and Run 1. Link video adds a source to a chosen Run. All Studio analysis, report navigation and exports require a source link. Keep the compatibility API disabled in Studio. Released 0.4.8 builds retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation) and [verification](docs/ActivityWorkspace.md#run-import-verification).
 
-**Activity workspace · 16 December 2026.** This development branch implements optional Events, activity Sessions, ordered Runs, independent video links and a versioned Digital Track library. Read the [implementation and verification notes](docs/ActivityWorkspace.md) and [project checklist](docs/ProjectChecklist.md). Cross camera registration and combined analysis remain future work.
+**Activity workspace · 18 December 2026.** Windows 0.4.15 adds metric map editing and manual camera registration. Read the [workflow](docs/ActivityWorkspace.md) and [evidence](docs/ProjectChecklist.md#map-review-and-registration). Windows 0.4.14 predates these changes. Combined analysis remains future work.
 
 **Run imports in 0.4.10.** Preserve the three [drop targets](docs/ActivityWorkspace.md#start-with-a-video). For an open Session, use `POST /api/activities/{key}/runs/import` with the observed version and uploaded asset ID. Keep the Run and first source in one transaction. Verify a stale edit, concurrent requests and a failed write with [API tests](tests/test_activity_api.py). Exercise both entry points in [Chrome](frontend/tests/runActivities.mjs).
 
@@ -54,11 +58,11 @@ Read [Development](docs/Development.md) for setup, [frontend notes](frontend/REA
 
 **Continuous timing · P0.1 through P0.4 implemented.** Coordinator maintains `feature/continuous-timing` from `668f03e`. Read the [architecture and development plan](docs/ContinuousTiming.md) and [checklist](docs/ProjectChecklist.md) first. These priorities are local to unattended practice. Preserve the existing manual phone and Windows paths. Use recorded inputs for routine verification. A real camera and a long soak require separate evidence. Start with the [verification record](docs/ContinuousTiming.md#verification-record). The earlier timing baseline is `ac2f010`. Follow P1.1 for capture health, recent exits and the dedicated timing board. Keep the feature experimental until P1.4. Review the short Stints in dense traffic before relying on field totals. Do not infer a camera measurement from the offline references.
 
-**D1 · Map review · queued.** Follow [Sessions, Runs and Assets](docs/SessionPlan.md) and the [Digital Track sequence](docs/DigitalTrack.md#delivery-sequence). Check scope with the latest user instructions.
+**D1 and D2 · Coordinator · baseline `bbba0dd`.** On `feature/digital-track-registration`, plan `5d6812c`, editor `f4d595a` and registration `c41b7c5` implement the [map contract](docs/DigitalTrack.md#implementation-contract). Review [Sessions and Runs](docs/SessionPlan.md) before adding a consumer.
 
-1. Trace [revision publication](src/web/services/track_library.py), [the library UI](frontend/src/activity/TrackLibrary.tsx) and [activity reference validation](src/web/routes/activities.py). Preserve the difference between local camera calibration and a fixed map.
-2. Review an editable metric outline before publishing a new revision. Check an RCP example and a layout without a grid. Preserve earlier revisions and existing Session selections. Test invalid geometry and cancel without writing.
-3. Keep registration, timing changes and spatial comparisons separate. Verify manual registration against withheld measurements before evaluating automatic matching. The three regression videos alone cannot validate physical accuracy.
+1. Next is D3. Freeze independent surveyed landmarks and held out captures before tuning. Include partial views, tile shifts, repeated barriers, different layouts at one venue and a surface without tiles.
+2. Follow the [recognition plan](docs/DigitalTrack.md#recognition-architecture). Evaluate library identification separately from pose accuracy. The two real views tested here establish repeatability on one course only.
+3. Keep manual records out of timing and spatial comparison. Preserve source data and earlier revision pins. Do not use a manual confirmation as an automatic acceptance label.
 
 Use a separate branch and focused commits. Record baseline, tests, omissions, risks and rollback in the checklist. Follow the verification section below. Keep recordings and local data private. Wait for explicit authorization before merging, pushing, releasing or updating a desktop installation.
 

@@ -1,0 +1,125 @@
+"""Exercise live calibration, cancellation and safe loss with no physical camera."""
+
+from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import cv2
+import numpy as np
+
+from src.live.continuous import Continuous
+from src.live.devices import CameraDevice
+from src.live.session import LiveSession
+from src.live.track import Plane, TrackMap, scan_track
+from test_grid_detection import camera, floor
+
+
+def scene():
+    frame = np.full((720, 1280, 3), 60, np.uint8)
+    for x in range(100, 1200, 100):
+        cv2.line(frame, (x, 50), (x, 680), (200, 200, 200), 10)
+    return frame
+
+
+def metric(frame):
+    corners = np.float64([[0, 0], [12, 0], [12, 7], [0, 7]])
+    plane = Plane(np.diag([.01, .01, 1.]), None, corners)
+    return TrackMap(frame, plane, SimpleNamespace(outer=corners))
+
+
+class LiveTrackTests(unittest.TestCase):
+    def test_real_grid_does_not_imply_a_drivable_area(self):
+        frame, _ = camera(floor())
+        track = scan_track(frame, Event())
+        self.assertIsNotNone(track)
+        self.assertEqual(track.area, [])
+        self.assertTrue(track.check.matches(frame))
+        self.assertIsNone(scan_track(np.zeros_like(frame), Event()))
+
+    def test_projection_and_guard_allow_moving_cars_and_short_occlusions(self):
+        frame = scene()
+        track = metric(frame)
+        self.assertEqual(len(track.area), 4)
+        self.assertLessEqual(track.width, 800)
+        data = track.describe(dict(finish=[[100, 100], [200, 100]],
+                                   cars=[dict(id=7, position=dict(observed=True, bbox=[90, 90, 20, 20]))],
+                                   choices=[dict(token='candidate', bbox=[190, 90, 20, 20])]))
+        a, b = data['finish']
+        self.assertEqual(data['positions'], {'7': a, 'candidate': b})
+        self.assertAlmostEqual(b[0] - a[0], data['ppm'], delta=.02)
+        blank = np.zeros_like(frame)
+        for t in (0, .1, .5):
+            self.assertFalse(track.check.lost(t, blank))
+        cv2.rectangle(frame, (200, 20), (250, 70), (0, 0, 255), -1)
+        self.assertFalse(track.check.lost(1., frame))
+        moved = np.roll(frame, 35, axis=1)
+        self.assertFalse(track.check.lost(1.5, moved))
+        self.assertFalse(track.check.lost(2., moved))
+        self.assertTrue(track.check.lost(2.5, moved))
+
+    def session(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(LiveSession, '_receive'))
+        session = LiveSession(folder, 'session', {}, device=CameraDevice('Test', '@test'),
+                              practice=Continuous(Mock(), 'data'))
+        self.addCleanup(session.stop)
+        session._arrived(0, 0, scene())
+        return session
+
+    def test_loss_closes_timing_and_rejects_stale_map(self):
+        session = self.session()
+        with patch('src.live.session.scan_track', return_value=metric(scene())):
+            session.detect_track()
+            session._scan.join(2)
+        status = session.status()
+        key = status['track']['id']
+        self.assertTrue(session.track_image(key))
+        session.set_marks(status['area'], [[100, 100], [200, 100]])
+        session.arm()
+        self.assertTrue(session.status()['selected_only'])
+        with self.assertRaises(ValueError):
+            session.detect_track()
+        session._arrived(1, .1, scene())
+        engine = session.practice.engine
+        with patch.object(engine, 'close') as close:
+            for index in range(2, 5):
+                session._arrived(index, index * .6, np.zeros_like(scene()))
+            close.assert_called_once_with('track_lost')
+        status = session.status()
+        self.assertFalse(status['tracking'])
+        self.assertEqual(status['track']['state'], 'lost')
+        self.assertEqual(status['finish'], [])
+        self.assertIsNone(session.track_image(key))
+        with self.assertRaises(ValueError):
+            session.arm()
+
+    def test_scan_cannot_replace_new_connection_or_hold_preview_lock(self):
+        session = self.session()
+        entered, release = Event(), Event()
+
+        def scan(frame, cancel):
+            entered.set()
+            release.wait(2)
+            return metric(frame)
+
+        with patch('src.live.session.scan_track', side_effect=scan):
+            session.detect_track()
+            self.assertTrue(entered.wait(1))
+            with self.assertRaises(ValueError):
+                session.detect_track()
+            session._arrived(1, .1, scene())
+            self.assertEqual(session.picture(1, 0)[1], 1)
+            with session._change:
+                session._invalidate_map()
+            release.set()
+            session._scan.join(2)
+        self.assertEqual(session.status()['track']['state'], 'lost')
+        with patch('src.live.session.scan_track', return_value=None):
+            session.detect_track()
+            session._scan.join(2)
+        self.assertEqual(session.status()['track']['state'], 'missing')
+        session.set_marks([[0, 0], [500, 0], [500, 500]], [])
+        self.assertNotIn('track', session.status())

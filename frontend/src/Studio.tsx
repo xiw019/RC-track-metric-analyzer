@@ -350,6 +350,7 @@ export default function App() {
         ) : (
           <Suspense fallback={<p role="status">Working…</p>}>
             <ActivityWorkspace
+              desktop={user.desktop}
               onSaving={setSaving}
               tab={tab}
               changeTab={setTab}

@@ -1,12 +1,22 @@
 # Digital Track and camera registration
 
-**Design and delivery · 16 December 2026**
+**Design and delivery · 18 December 2026**
 
-The [activity workspace](ActivityWorkspace.md) includes the D1 catalogue, immutable revisions and outline previews. It lets a driver publish calibrated Track Limits and pin one revision to a Session. The API also accepts metric outlines without tiles. Editing geometry on a map, aligning cameras and comparing driving lines across Runs remain future work.
+Windows 0.4.15 implements D1 and D2 in the [activity workspace](ActivityWorkspace.md). Edit a metric map, pin one revision to a Session and manually register each calibrated view. Automatic identification and comparison across Runs remain future work.
 
 This is the mapping portion of the [Session plan](SessionPlan.md). A driver should be able to visit A Track on Thursday, move the camera between outings and compare driving lines in the same corner. Each recording keeps its own calibration. A reusable map gives the corner a stable location.
 
-## What exists today
+## Implementation contract
+
+**D1.** [LayoutEditor](../frontend/src/activity/LayoutEditor.tsx) starts with a rectangle, saved limits or an immutable revision. A draft lives in React until publication. Make numerical changes or drag vertices. The server validates the outline, disjoint islands and source identity. Tile spacing is descriptive. Cancel discards local edits. A correction references the parent revision, so its ancestry survives removal of the media. The older direct publication request remains valid.
+
+**D2.** [CameraAlignment](../frontend/src/activity/CameraAlignment.tsx) loads a calibrated overhead image on demand. Convert image coordinates to local metres with the crop origin and pixels per metre. The [fit](../src/domain/registration.py) uses centred correspondences. It rejects singular and reflected fits and preserves scale. Inspect individual residuals in millimetres, the ratio of map spread to source spread and the inverse overlay on the camera. An independent check cannot affect the transform. A large residual is a reason to revisit calibration or skip confirmation.
+
+The [service](../src/web/services/registrations.py) requires the current Session pin and an active source link. Recheck calibration, file size, modification time, source interval, lens, applicable floor data and projection identity. A source stamp cannot detect a replacement that preserves both size and timestamp. A stale record stays in history but supplies no current overlay. A changed revision requires separate registration. The original timing, exported measurements and local replay never read a registration.
+
+Use `GET /api/track-library/registrations/{session_id}/{revision_id}/{video_id}` to reopen. Submit pairs to `POST` on the same path with `/preview` appended. Confirmation posts to the original path and recomputes the transform on the server. Include the previous record ID or null. The [catalogue](../src/web/services/track_library.py) appends only if that ID still matches. Older libraries acquire the table on a write. Store the reference frame, link, asset, interval, input keys, pairs, transform, errors and anchor hull. This hull describes the spread of fit points. It does not prove accuracy or complete coverage.
+
+## Existing projection and analysis
 
 * [Grid detection](../src/core/grid_detection.py) assigns local tile indices. [Tile fitting](../src/core/tile_fit.py) and [floor projection](../src/core/bird.py) currently use a tile spacing of 0.5 metres. The same local index can refer to different physical intersections in another recording.
 * [TrackPlane](../src/core/bird.py) accounts for camera motion within a recording. Its world coordinates are local to that calibration. An overhead image crop can move independently.
@@ -78,12 +88,28 @@ A spatial overlay needs compatible map revisions and valid overlapping coverage.
 
 Keep the driver's actual travelled distance separate from reference distance. Preserve the existing per recording calculation and exports. Geometry alignment alone does not synchronize cameras or guarantee accurate vehicle locations. Check body height and viewpoint bias separately before interpreting small changes in racing line.
 
+## Recognition architecture
+
+The library answers which physical course a Run may show. Registration answers where a point on that course falls. The first can be plausible while the second remains ambiguous. Never assign a venue from a matching name, mat dimensions, lap time, vehicle identity or tile count alone.
+
+1. Keep observations per source interval. Include calibration identity, metres, visible footprint, uncertainty and how each edge was obtained. Exclude moving objects. Derived descriptors are disposable.
+2. Index each immutable Layout Revision within its owner. Version the descriptor algorithm separately. Use scale aware dimensions, sorted distances among junctions, turns, island shapes and rail connectivity. Add measured tile spacing only when available. Similar outlines may share a venue or describe different courses.
+3. Retrieve several candidates including plausible older revisions. Score geometric agreement over visible overlap in both directions. Penalize contradictory rails. Report support, conflicts, runner up and unknown area. Require distinctive evidence against tile offsets, reflections and rearrangements. Abstain on a tie.
+4. Offer a labelled overlay for each candidate. Let the driver confirm an existing revision, draw a correction, choose another layout or skip. Never merge histories or silently change the Session pin. Preserve rejections to measure false positives.
+5. Keep accepted observations and decisions in the local catalogue. Invalidate derived matches on changes to source, calibration, revision or algorithm. Rebuild the index from reviewed maps without opening original videos.
+
+The domain owns metric geometry. The web service snapshots recording inputs and opens the owner catalogue. React owns unsaved draft state. Registration records are append only and scoped to one source and map revision. A manual decision records evidence for inspection and grants no automatic accuracy rating. Reverting the application leaves the additive records intact. Back up the Library first.
+
 ## Delivery sequence
 
 1. **D1 · Map and editor.** Save and reopen a reviewed vector map. Prove a gridless circuit works alongside an RCP example. View old revisions after an edit. Roll back by hiding draft tools and retaining the catalogue.
 2. **D2 · Manual registration.** Align two views of one course, check withheld ground points and invalidate a stale camera calibration. Demonstrate a useful fallback with no map. Roll back by disabling the transform at the comparison boundary.
 3. **D3 · Benchmark.** Freeze reference cases and labels before tuning automatic acceptance. Separate tuning and evaluation captures. Record failures and uncertainty. No user data changes are needed.
 4. **D4 · Assisted and automatic registration.** Start with reviewed proposals. Enable automatic acceptance only after D3 supports an agreed error budget and ambiguity policy. Roll back to manual review without removing prior registrations.
+   * **D4a** Rank library candidates and measure recall, confusion between layouts at one venue and correct abstentions on unknown courses. Disable lookup independently.
+   * **D4b** Estimate pose against a chosen candidate. Gate recognition and pose separately. Keep a manual override for partial views and symmetric courses.
+5. **D5 · Driving analysis.** Compare selected laps within common coverage. Check direction, timing configuration and path version before comparing sectors. Hide derived overlays on rollback.
+6. **D6 · Multiple feeds.** Require measured clock drift, overlap and identity continuity before combining simultaneous observations. Preserve each original feed as the fallback.
 
 ## Evidence required before automatic acceptance
 

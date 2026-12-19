@@ -19,6 +19,8 @@ class TrackRevision:
     video_id: str | None = None
     calibration_digest: str | None = None
     source_stamp: tuple[int, int] | None = None
+    source_key: str | None = None
+    base_revision_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

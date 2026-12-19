@@ -34,6 +34,62 @@ class PracticeTests(unittest.TestCase):
         self.store = PracticeStore(self.ws, self.key)
         self.store.prepare()
 
+    def test_only_clicks_start_clocks_and_write_samples(self):
+        engine = Practice(self.store, [], [(145, 0), (145, 300)], selected_only=True)
+
+        def pair(i):
+            return [Observation((60 + 6 * i, y, 20, 10), (.9, .1)) for y in (50, 200)]
+
+        for i in range(16):
+            self.assertEqual(engine.step(i / 10, pair(i)), [])
+        self.assertEqual(self.store.history(), [])
+        self.assertFalse(self.ws.catalogue.get(self.key)[0].runs)
+        first, other = engine.choices.visible
+        engine.choices.choose(first['token'])
+        with self.assertRaises(ValueError):
+            engine.choices.choose(first['token'])
+        car, = engine.step(1.6, pair(16))
+        self.assertIsNone(car['current'])
+        self.assertIsNone(next(iter(engine.stints.values())).gate.start)
+        self.assertEqual(engine.choices.visible[0]['token'], other['token'])
+        engine.step(1.7, [])
+        with self.assertRaises(ValueError):
+            engine.choices.choose(other['token'])
+        car, = engine.step(1.8, pair(18))
+        self.assertTrue(car['position']['observed'])
+        engine.step(4., [])
+        self.assertIsNone(engine.run)
+        for i in range(20):
+            self.assertEqual(engine.step(4.1 + i / 10, pair(i)), [])
+        engine.close('stopped')
+        row, = self.store.history()
+        self.assertEqual((row['started'], row['seen']), (1.6, 1.8))
+        with self.ws.catalogue.transaction() as db:
+            self.assertEqual([tuple(r) for r in db.execute('SELECT at,y FROM positions ORDER BY at')],
+                             [(1.6, 50), (1.8, 50)])
+
+    def test_selection_never_follows_an_uncertain_or_replaced_track(self):
+        engine = Practice(self.store, [], [(145, 0), (145, 300)], selected_only=True)
+
+        def drive(i):
+            return engine.step(i / 10, [Observation((50 + 5*i, y, 20, 10), (.9, .1))
+                                        for y in (50, 200)])
+
+        for i in range(15):
+            drive(i)
+        for option in engine.choices.visible:
+            engine.choices.choose(option['token'])
+        self.assertEqual(len(drive(15)), 2)
+        engine.attendance.tracks[1].uncertain = True
+        self.assertEqual(len(drive(16)), 1)
+        for i in range(17, 34):
+            self.assertEqual(len(drive(i)), 1)
+        token = engine.choices.visible[0]['token']
+        engine.close('stopped')
+        with self.assertRaises(ValueError):
+            engine.choices.choose(token)
+        self.assertEqual(len(self.store.history()), 2)
+
     def test_interruption_keeps_lap_and_last_commit(self):
         run, stint, vehicle = self.store.admit(None, 1, {})
         self.store.sample(stint, 1, (1, 2, 3, 4))

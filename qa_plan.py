@@ -68,7 +68,7 @@ GROUPS = {
                 "motion_lock ort_detector reacquire rf_recovery tracking_engine traffic",
     "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment track_limits",
     "metrics": "bird chrono frame_reader g_meter session_laps",
-    "api": "studio_api activity activity_api track_library analysis_contract race_domain "
+    "api": "studio_api activity activity_api track_library registration analysis_contract race_domain "
            "web_services track_publication export_session",
     "windows": "ai_install payload release windows_upgrade",
 }
@@ -77,6 +77,9 @@ GROUPS = {
 ACTIVITY = "activity activity_api track_library"
 RESULTS = GROUPS["metrics"] + " analysis_contract race_domain export_session"
 RULES = (
+    ("src/domain/registration.py src/web/services/registrations.py src/web/services/overhead.py "
+     "src/web/routes/track_library.py src/web/services/track_library.py", "registration activity_api track_library"),
+    ("src/web/services/overhead.py", "studio_api bird drivable"),
     ("src/domain/activity.py src/domain/track_library.py src/web/routes/activities.py "
      "src/web/services/activity_catalogue.py src/web/services/activity_workspace.py "
      "src/web/routes/track_library.py src/web/services/track_library.py", ACTIVITY),
