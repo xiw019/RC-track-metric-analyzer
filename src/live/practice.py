@@ -1,6 +1,8 @@
 """Relate attendance and independent lap clocks to durable practice records."""
 
 from collections import deque
+import secrets
+import threading
 from dataclasses import dataclass, field
 
 from ..domain.livery import AppearanceMemory
@@ -43,8 +45,35 @@ def returning_vehicle(profile, history, busy):
     return None
 
 
+class CarChoices:
+    """Expose temporary handles. Only the capture thread may start a clock."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._tokens = {}
+        self._pending = set()
+        self.visible = []
+
+    def choose(self, token):
+        with self._lock:
+            if token not in self._tokens.values() or token in self._pending:
+                raise ValueError('Car no longer available. Click a visible car.')
+            self._pending.add(token)
+
+    def update(self, visible):
+        with self._lock:
+            selected = {k for k in visible if self._tokens.get(k) in self._pending}
+            self._pending.clear()
+            self._tokens = {k: self._tokens.get(k) or secrets.token_hex(12)
+                            for k in visible if k not in selected}
+            self.visible = [dict(token=token, bbox=visible[k].observation.box)
+                            for k, token in self._tokens.items()]
+            return selected
+
+
 class Practice:
-    def __init__(self, store, area, finish):
+    def __init__(self, store, area, finish, *, selected_only=False):
+        self.choices = CarChoices() if selected_only else None
         self.store = store
         self.marks = dict(area=area, finish=finish)
         self.attendance = Attendance()
@@ -54,6 +83,8 @@ class Practice:
 
     def step(self, at: float, observations: list[Observation]):
         active = {car.key: car for car in self.attendance.update(at, observations)}
+        if self.choices:
+            return self._selected_step(at, active, observations)
         # A first crossing can occur during admission. Keep only a provisional
         # clock until motion confirms the car. Noise never creates a Run.
         tracks = self.attendance.tracks
@@ -65,6 +96,22 @@ class Practice:
                     self.candidates[key] = Gate(self.marks['finish'])
                 self.candidates[key].observe(at, car.observation.center)
         review = self._reassociate(at, active, tracks)
+        return self._board(at, active, observations, review)
+
+    def _selected_step(self, at, active, observations):
+        # Never transfer consent to a different observation track by appearance.
+        current = {k: car for k, car in active.items()
+                   if not car.uncertain and at - car.seen <= REJOIN}
+        self._depart(self.stints.keys() - current.keys())
+        visible = {k: car for k, car in current.items()
+                   if k not in self.stints and car.seen == at}
+        for key in sorted(self.choices.update(visible)):
+            self.candidates[key] = Gate(self.marks['finish'])
+            self._admit(current[key], False, started=at)
+        timed = {k: current[k] for k in self.stints}
+        return self._board(at, timed, observations, set())
+
+    def _board(self, at, active, observations, review):
         board = []
         for key, car in active.items():
             if key not in self.stints:
@@ -85,12 +132,12 @@ class Practice:
         self.store.checkpoint(at)
         return board
 
-    def _admit(self, car, review):
+    def _admit(self, car, review, *, started=None):
         profile = (car.signature, car.observation.size)
         busy = {s.vehicle for s in self.stints.values()}
         vehicle = None if review else returning_vehicle(profile, self.store.profiles(), busy)
         self.run, stint, vehicle = self.store.admit(
-            self.run, car.first, self.marks, vehicle, profile, review=review)
+            self.run, car.first if started is None else started, self.marks, vehicle, profile, review=review)
         self.stints[car.key] = Stint(stint, vehicle, self.candidates.pop(car.key), car, review)
 
     def _reassociate(self, at, active, tracks):
@@ -144,7 +191,10 @@ class Practice:
                 tracks.pop(old, None)
                 active.pop(old, None)
 
-        left = self.stints.keys() - active.keys() - awaiting
+        self._depart(self.stints.keys() - active.keys() - awaiting)
+        return review
+
+    def _depart(self, left):
         if left:
             closing = len(left) == len(self.stints)
             self.store.flush(leaving=[self.stints[k].id for k in left], reason='absent',
@@ -153,11 +203,12 @@ class Practice:
                 self.run = None
             for key in left:
                 del self.stints[key]
-        return review
 
     def close(self, reason):
         self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason, run=self.run)
         self.run = None
         self.stints.clear()
         self.candidates.clear()
+        if self.choices:
+            self.choices.update({})
         self.attendance = Attendance()

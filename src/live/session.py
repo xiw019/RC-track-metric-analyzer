@@ -226,11 +226,18 @@ class LiveSession:
             receiver = self._receiver
         receiver.stop()
 
-    def arm(self):
+    def arm(self, *, selected_only=False):
         with self._change:
             if not self.practice or not self._frames or self._stopping:
                 raise ValueError('Wait for a live camera picture.')
-            self.practice.arm(self.area, self.finish)
+            self.practice.arm(self.area, self.finish, selected_only=selected_only)
+
+    def choose(self, token):
+        with self._change:
+            engine = self.practice.engine if self.practice else None
+            if not engine or not engine.choices or self._stopping:
+                raise ValueError('Car no longer available. Click a visible car.')
+            engine.choices.choose(token)
 
     def set_marks(self, area, finish):
         with self._change:
@@ -309,6 +316,9 @@ class LiveSession:
                 result.update(preview_id=self._preview_id, can_save=False)
             if self.practice:
                 p = self.practice
+                engine = p.engine
+                if p.selected_only:
+                    result.update(selected_only=True, choices=engine.choices.visible if engine else [])
                 result.update(automatic=True, storage=p.clips.policy, cars=p.board,
                               tracking=bool(p.marks) and not p.failed, can_save=True,
                               error=self.error or p.warning, recordings=p.clips.saved)

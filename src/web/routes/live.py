@@ -179,14 +179,23 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         return session.status()
 
     @app.post('/api/live/arm')
-    def arm(username=current_user):
+    def arm(selected_only: bool = False, username=current_user):
         with camera.lock:
             session = camera.current()
             try:
-                session.arm()
+                session.arm(selected_only=selected_only)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
             return session.status()
+
+    @app.post('/api/live/choose/{token}', status_code=202)
+    def choose(token: str, username=current_user):
+        with camera.lock:
+            try:
+                camera.current().choose(token)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return {'accepted': True}
 
     @app.get('/api/practice/{key}')
     def history(key: str, username=current_user):
