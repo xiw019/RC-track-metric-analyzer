@@ -117,6 +117,12 @@ The domain owns metric geometry. The web service snapshots recording inputs and 
 6. **D6 · Driving analysis.** Compare selected laps within common coverage. Check direction, timing configuration and path version before comparing sectors. Hide derived overlays on rollback.
 7. **D7 · Multiple feeds.** Require measured clock drift, overlap and identity continuity before combining simultaneous observations. Preserve each original feed as the fallback.
 
+## Frozen evaluation
+
+[Benchmark inputs](../experiments/track_benchmark.py) define seven geometry cases. Use separate procedural scenes for development. Compare against a rectangle with one asymmetric island. The plain rectangle case uses the plain version as its target to test orientation ambiguity. Include separate quarter turn, arbitrary rotation, origin shift, duplicate layout and unknown query checks.
+
+The external evaluation uses two preexisting calibrated views of a shared visible rail arrangement. Eight hand marked rail ends and junctions in previews of width 900 are withheld from pose fitting. The private label file digest starts with `b841d5e96226afc7`. Supply a folder with numbered overhead JPEG files and matching JSON metadata. Supply labels with query, reference, preview_width and checkpoints in query then reference order. These are visual correspondences with perspective and calibration uncertainty. They cannot certify the entire layout or true surveyed millimetres.
+
 ## Evidence required before automatic acceptance
 
 Capture the same physical Layout from different heights, directions, resolutions and crops. Include partial visibility, occlusion, lighting changes, repeated patterns, an almost symmetric layout and a genuinely different layout on the same floor. Include a surface without tiles. Measure independent ground locations across the map. Synthetic transformations can check coordinate conventions but cannot establish real accuracy.

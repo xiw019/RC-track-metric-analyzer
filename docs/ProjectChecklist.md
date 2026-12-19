@@ -6,7 +6,7 @@
 
 Coordinator owns [D3 and D4](DigitalTrack.md) from `2df2d8c`. Keep tuning and evaluation data separate.
 
-* [ ] D3 · Freeze geometric controls and an external camera pair with independent labels.
+* [x] D3 · Seven frozen geometry cases and an external camera pair with eight independent visual labels. See the [benchmark](DigitalTrack.md#frozen-evaluation).
 * [ ] D4a · Retrieve metric layout candidates and report ambiguous or conflicting evidence.
 * [ ] D4b · Estimate rigid poses, check spatial support and reject stale inputs.
 * [ ] D4c · Preview, explicitly confirm or decline and preserve existing manual workflows.
