@@ -10,7 +10,15 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 Windows 0.4.14 includes experimental practice timing. Mount the camera above the circuit and keep it still. For a first test, start with an empty track and one car.
 
-**Development build.** The Sessions toolbar keeps **Live camera** visible while the desktop service starts. When the library is empty, use that action to create the first Session. Status and device queries retry automatically. Studio opens a camera only when you ask. Windows defaults to **Automatic · data only**. During **Live preview**, you can check the angle, adjust marks or close without creating a Run. Timing begins only after you press **Start automatic timing**.
+**Development build.** The Sessions toolbar keeps **Live camera** visible while the desktop service starts. When the library is empty, use that action to create the first Session. Status and device queries retry automatically. Studio opens a camera only when you ask. Windows defaults to **Automatic · data only**. During **Live preview**, you can check the angle, adjust marks or close without creating a Run.
+
+1. Choose **Open camera** and **Start track detection**. Keep the camera still and leave the 50 cm tile seams visible. The preview continues while Studio looks for a reliable grid.
+2. **Live Track Metric** opens beside the camera. Its background is a reference image. The markers show current positions. Check the proposed outline. If it is missing or incorrect, draw the **Track area** and choose **Save area**. Without a reliable grid you can retry or mark the area manually for timing without a map.
+3. Choose **Finish line** and click both ends across one lane. Press **Find cars** to begin looking for moving cars. This also starts the selected video policy. **Automatic · all video** can record before any selection. Choose **Automatic · data only** to avoid saving footage.
+4. Click the highlighted car in either view or use its numbered button. Repeat for each car you want to time. Only selected cars create timing records. Earlier crossings do not count. Lap measurement begins with the first valid crossing after selection. Select again when a vehicle leaves or its identity becomes uncertain.
+5. If the camera moves or the track disappears for several checks, Studio closes the current timing records and removes the stale map. Previously saved laps remain available. Choose **Detect track again**, review the area and mark the finish again. This guard requires a detected map. Check manual setups yourself after any change.
+
+**Windows 0.4.14 release**
 
 1. Open a Session and choose **Live camera**. In **Timing mode**, select **Automatic · data only** to save timing without video. Choose **Automatic · driving clips** to keep footage around driving activity or **Automatic · all video** to keep footage throughout timing. Check free space before longer sessions.
 2. Select your Windows camera and choose **Open camera**. Under **Track area**, mark at least three points around the racing surface. Choose **Save area**. Use **Finish line** to mark two ends across one lane.

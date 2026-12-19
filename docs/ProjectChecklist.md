@@ -4,6 +4,8 @@
 
 ## Desktop camera recovery
 
+* [x] **Coordinator** From `1086edf` guide live track detection, show metric positions and guard against camera movement. See [guided timing evidence](#guided-live-timing).
+
 * [x] **Coordinator** From `0461f86` on `fix/live-camera-readiness`, keep the camera action visible during startup, retry reads and separate live preview from recording. See [camera evidence](#camera-recovery-and-preview).
 
 ## Vehicle identity and streaming storage
@@ -111,6 +113,17 @@ To roll back, revert the environment fix and planner in that order and restore t
 * [ ] **Engine** Review tracker adapters separately from activity and map changes.
 
 ## Evidence
+
+### Guided live timing
+
+Windows verification on 18 December 2026 passed `python dev.py release` in 202.3 seconds. This included 380 Python tests, 100 frontend tests, the production build and both Chrome exercises. A separate simulated camera shift after two laps stopped timing, retained 5.336 s and 5.172 s, and allowed a new scan. The loss panel fit an 800 pixel window.
+
+* **Selection** · `072b963`. The [practice tests](../tests/test_practice.py) verify no Run before a click, no earlier crossing, rejection of duplicate and expired choices, concurrent selections, brief absence and retirement after identity uncertainty. A candidate handle belongs to one visible observation track. The receiver alone starts a Stint on the next observed frame. Old clients can still request automatic admission without a detected map.
+* **Geometry** · `bf0ced0`. The [live track tests](../tests/test_live_track.py) cover real grid fitting, a blank view, projection, occlusion, movement, stale results, cancellation and closing a clock on loss. Calibration assumes 50 cm tiles. Only a detected outer boundary can propose an area. Validate the line again after scanning. The guard samples fixed edges twice per second and requires three consecutive misses. It can miss small changes or react to prolonged obstruction.
+* **Interaction** · `934520f`. The [Chrome exercise](../frontend/tests/runActivities.mjs) simulates ready and lost map states. Its featureless oval exercises actual scan failure, manual marking, explicit admission, reload and assignment. The right panel displays a reference JPEG with current positions. It can include cars present during calibration.
+* **Private replay** · Chinese Chrome used 0174 as a camera input. Scans lasted about 2.3 to 24.6 seconds with the preview advancing. Starting the continuous driving segment at discovery and clicking a map marker produced a 5.335 s lap. A simulated obstruction closed the Stint with reason `track_lost` and kept the lap. Two initial looping trials lost the chosen track before completing the check. Do not carry a click across an identity break.
+* **Recording checks** · Automatic admission retained all three position digests from the preview baseline. Replaying measured observations with selection enabled yielded one Stint in each of four separate tests. White and 0174 produced 13 and 4 laps. Selecting only green or only red in Hong Kong produced one complete lap each after the click. The CPU analysis fixtures matched all 21 original laps, positions, results, exports and JPEG bytes after normalizing generated references. Session recovery and Run restoration passed.
+* **Recovery** · Revert the interaction, geometry and selection commits in reverse order. No storage migration is needed. Physical cameras, long sessions, CUDA, packaged builds and macOS remain unverified. This temporary map does not establish a verified track identity.
 
 ### Camera recovery and preview
 
