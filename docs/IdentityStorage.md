@@ -30,7 +30,8 @@ A Run groups simultaneous activity. A Stint spans continuous driving by an entry
 3. **P0.6 · Streaming writes.** Use a single bounded position queue per active capture. A writer thread owns its connection. Submit immutable batches approximately every second or at 600 points. Apply backpressure on saturation. Completed laps, identity changes and closure wait for ordered commits. Surface errors and leave the last durable evidence recoverable. Test blocked storage, failed transactions, queue bounds and resource release. Compare memory and throughput with the existing thirty minute simulation.
 4. **P0.5c · Dense traffic follow up.** Label competing cars frame by frame at the four unresolved Hong Kong gaps and independent close passes. Record incorrect merges, splits, missed laps and time to reacquire separately. Require fewer splits with no additional incorrect merges and unchanged reference laps. Keep reciprocal evidence and avoid raising timeouts to hide a split.
 5. **P0.7 · Historical measurements.** Benchmark indexed queries and archive size at ten hours and multiple car counts. Keep the original input timestamps, sensor provenance, coordinate units and calibration revision. Derived metric positions and telemetry must be reproducible independently. Evaluate a separate file per Session or compressed columnar archives only after testing backup and cross file recovery. Maintain immutable videos as separate files.
-6. **P0.8 · Operational checks.** Exercise process death, disk exhaustion, lock contention, camera reconnect and long hardware runs. Track pending batches, write latency, committed sample time, missed frames, distinct entries and false associations. Keep the timing board experimental until these checks and the P1 field exercise pass.
+6. **P0.5d · Concurrent liveries.** Compare both returning cars at similar apparent sizes. Verify that a missing car cannot donate its number to a rival. See [replay evidence](#concurrent-livery-verification).
+7. **P0.8 · Operational checks.** Exercise process death, disk exhaustion, lock contention, camera reconnect and long hardware runs. Track pending batches, write latency, committed sample time, missed frames, distinct entries and false associations. Keep the timing board experimental until these checks and the P1 field exercise pass.
 
 ## Implemented contracts
 
@@ -139,6 +140,46 @@ The windows overlap and come from one recording. Some informed the implementatio
 The targeted practice suite passed 25 tests, including five [traffic checks](../tests/test_practice.py). The final `python dev.py release` run at `69b95ab` passed 347 Python tests, 100 frontend tests, TypeScript, the production build and both Chrome exercises in 180.5 seconds. Browser coverage included four analysis viewports, preview, language switching, automatic admission, reload and vehicle assignment.
 
 The full Windows receiver replay with FFmpeg file input reproduced the three [ordinary playback](#ordinary-playback) digests, displayed laps and Stint counts. Hong Kong still yielded nineteen Stints in the field. The single car exercises stayed at 39 of 40. The separate CPU exercise again matched raw tracks, results and exports after normalizing source IDs and image URLs, identical JPEG bytes, Trash restoration and a reopened Session. Real camera endurance, physical timing accuracy, CUDA and macOS remain unverified.
+
+## Concurrent livery verification
+
+P0.5d starts at `62efe0c`. Commits `c78c696` and `9337c49` affect live practice within an open Stint. They use the existing sparse observation trail. Neither the detector nor the offline ReID engine changes. The two second association window, twenty second departure rule, database and lap clock stay intact.
+
+### Decision rule
+
+[Attendance](../src/domain/practice.py) first collects possible returns and competing arrivals as before. Consider a pair only when exactly two arrivals have the same two possible histories and neither history has another claimant. Both arrivals must be confirmed, observed at the same capture time and separated from both histories by more than two seconds. Each pair must have at least five sightings within 50 ms of each other with centres more than two apparent body diagonals apart. This excludes sequential fragments and nearby duplicate boxes.
+
+Compare only views between 70 percent and the reciprocal of 70 percent of each arrival's median box diagonal. Require at least seven usable samples for each of the three profiles in each comparison. A profile contains the median of each chroma channel, dominant hue coverage and white coverage. The closest profile must be within 0.20 in Euclidean distance and beat its rival by at least 0.15. At least two thirds of the individual views must also favour it by more than 0.05. These are empirical thresholds.
+
+Both arrivals must independently choose distinct histories. Observed lane direction and sustained colour must support each choice. Uncertain tracks, competing moving cars with the same dominant paint and conflicting tones can veto a pair. The original review path handles unresolved cases. If only one car comes back, a missing rival of the same hue can still block the match even after it temporarily loses lane support. This last guard prevents a false association seen at 13.517 seconds.
+
+### Replay results
+
+Use the [traffic protocol](#dense-traffic-verification) with the same chroma values in both builds. Compare the dominant number within 16 preview pixels over the three seconds before each gap and five seconds after it. Run to the end to check laps. All windows below come from one recording and some overlap.
+
+1. Mask both Hong Kong reference cars across the original four windows. Seven of eight retained numbers became eight. Across all fourteen windows, retention rose from 26 of 28 to 27 of 28. No original number timed a lap across the entire gap. The nearest number within 12 pixels differed from the original on 346 frames across recovery windows, down from 521. These counts include nearby traffic and confirmation delays.
+2. In the gap from second 8 to 12, frame inspection showed two distinct red cars. Temporary track 46 had a larger white roof area. Track 51 showed more red paint. At second 13 they resumed numbers 1 and 5 respectively. Number 5 recovered a subsequent 10.123 second lap. Two centres over 35 pixels from the offline red reference at frames 895 and 1502 matched the ordinary live detections at the edge of the image.
+3. One reference split remains when both reference cars disappear from second 10 to 12.5. The other red car reappears as track 45 at second 11.5 after a shorter gap. It receives number 12 without a review flag before track 54 confirms. Track 54 gets number 13 with review requested. Investigate both assignments. Do not silently rewrite admitted identities.
+4. Hiding one reference at a time retained 28 of 28. The ten absence controls and 39 of 40 single car outcomes matched the earlier logs. The 0174 gap starting at second 20 for 15 seconds still produced a provisional number.
+
+### Similar paint controls
+
+Replay ordinary detections through Attendance at 60 Hz. Use current positions of temporary tracks 1 and 7 as proxies for the two red cars only when observed. Suppress detections within 24 pixels of either proxy during the following windows, given as start and duration in seconds. After the gap, score the nearest observed number within 12 pixels for five seconds. Skip close passes within 35 pixels. These proxies are derived from the tracker and cannot replace independent labels.
+
+* Both original numbers resumed in windows (8, 4), (10, 3) and (16, 4). Neither resumed in (6, 3), (12, 4) or (14, 3). The baseline recovered neither number in any of the six windows.
+* Repeat each window twice while continuing to suppress one car through the end. In twelve trials the remaining car took the missing number once on the baseline and never with the final guard. Only three trials recovered the correct original number. All nine remaining dominant numbers had the review flag in saved history. This protects against a false merge at the cost of unresolved splits.
+
+The [regression tests](../tests/test_practice.py) cover detection order, scale, glare, mixed evidence, simultaneous sightings, a third competitor, stale tracks, a missing rival and both persisted Stint boundaries. Acquire a second labelled scene before tuning thresholds. Audit all nineteen natural Stints separately.
+
+### Cost and compatibility
+
+At `9337c49`, the 32 practice tests passed. The complete `python dev.py release` check passed in 214.4 seconds with 359 Python tests, 100 frontend tests, TypeScript, a production build and both Chrome exercises. Browser checks included four viewports, automatic admission, preview, saving, reload and assignment.
+
+Five timed passes after warmup used the 1614 recorded Hong Kong frames, an in memory sink and no video decoding. Median total time for ordinary playback was 642 ms before and 557 ms after. For the gap from second 8 to 12 it was 795 ms and 565 ms. The 99th percentile per frame was 0.90 and 0.97 ms in ordinary playback, 3.42 and 0.96 ms with the gap. Background load varied and the matcher can stop searching sooner on success. These measurements cannot establish a general speedup. Two additional masked passes with Python allocation tracing peaked at 725484 and 690606 bytes for the respective builds. Live traced bytes after collection stayed constant between passes in each build. This excludes native camera and database memory.
+
+The Windows receiver with FFmpeg file input reproduced the three original detection traces byte for byte. Saved position digests, Stint counts and displayed times matched [ordinary playback](#ordinary-playback). Separate CPU checks compared 2362, 4266 and two sets of 1614 samples, lap results, CSV, JSON and image exports, Trash restoration and reopening. Hardware camera endurance, CUDA and macOS remain unverified.
+
+To roll back, stop capture and revert `9337c49` followed by `c78c696`. No storage migration is required. Existing recorded assignments remain intact.
 
 ## Historical storage verification
 

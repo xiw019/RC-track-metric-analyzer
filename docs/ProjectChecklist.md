@@ -11,7 +11,8 @@ Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c u
 * [x] **Storage · P0.6** Queue position batches with bounded capacity, ordered durable event barriers and explicit failure handling.
 * [x] **Verification** Compare ordinary and interrupted footage, old exports, simulated failures and the automated suite.
 * [x] **Domain · P0.5c** Resolve the four Hong Kong return failures. Inspect nearby competitors, separate possible takeovers from splits and verify additional close passes.
-* [ ] **Verification · Dense traffic** Review the simultaneous loss of the red and green cars at seconds 8 through 12. Label all nearby competitors and verify similar liveries on another recording.
+* [x] **Domain · P0.5d** Starting from `62efe0c`, distinguish concurrent returns with similar paint. Preserve review for weak evidence.
+* [ ] **Verification · Dense traffic** Inspect staggered admission at seconds 10 through 12.5. Label the surrounding cars and verify similar liveries on a separate recording.
 * [x] **Storage · P0.7** Benchmark migration, concurrent reads, online copies and recovery with synthetic histories from `f2e3f7f`.
 * [ ] **Verification · P0.8** Test hardware exhaustion and recovery with sustained camera input. Correlate commit delays with frame gaps and writer backlog.
 
@@ -92,6 +93,8 @@ To roll back, revert the environment fix and planner in that order and restore t
 ## Evidence
 
 ### Vehicle identity and storage
+
+* **P0.5d** · `c78c696` and `9337c49` resolve the original simultaneous loss at seconds 8 through 12. See [controlled losses and recovery](IdentityStorage.md#concurrent-livery-verification). Both red cars kept their numbers in three of six additional pair windows. When one stayed absent, incorrect takeovers fell from one to zero in twelve trials. Nine still require review. Single masks, normal playback, offline results and exports matched the earlier evidence.
 
 * **P0.7** · `3e6624a` and `c6640a3` reduce history queries and exercise two legacy catalogues under concurrent reads, lap commits and SQLite backup. The six car copy preserved 4320000 historical positions and 30 concurrent lap commits. Read [verification and rollback](IdentityStorage.md#historical-storage-verification). A dedicated [small fixture](../tests/test_practice_storage.py) covers interrupted migration and retry. The extended test remains separate from daily checks.
 
