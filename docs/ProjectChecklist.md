@@ -6,8 +6,8 @@
 
 Coordinator owns the [continuous learning plan](IdentityStorage.md#continuous-learning-plan) from `7705bdd`.
 
-* [ ] **Domain · P0.5e** Carry bounded trusted views across observation tracks within one Stint.
-* [ ] **Application · P0.5f** Delay disputed matches, require consistent evidence and prevent contamination after gaps.
+* [x] **Domain · P0.5e** Carry bounded trusted views across observation tracks within one Stint.
+* [x] **Application · P0.5f** Delay disputed matches, require consistent evidence and prevent contamination after gaps.
 * [ ] **Storage · P0.9** Add verified shell profiles and optional recognition across Sessions.
 * [ ] **Identity · P1** Derive reversible examples from confirmed corrections.
 * [ ] **Engine · P2** Benchmark a dedicated encoder with independent labels.
@@ -21,7 +21,7 @@ Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c u
 * [x] **Verification** Compare ordinary and interrupted footage, old exports, simulated failures and the automated suite.
 * [x] **Domain · P0.5c** Resolve the four Hong Kong return failures. Inspect nearby competitors, separate possible takeovers from splits and verify additional close passes.
 * [x] **Domain · P0.5d** Starting from `62efe0c`, distinguish concurrent returns with similar paint. Preserve review for weak evidence.
-* [ ] **Verification · Dense traffic** Inspect staggered admission at seconds 10 through 12.5. Label the surrounding cars and verify similar liveries on a separate recording.
+* [ ] **Verification · Dense traffic** Review the six short simultaneous losses and confirmation delays. Label surrounding cars and verify similar liveries on a separate recording.
 * [x] **Storage · P0.7** Benchmark migration, concurrent reads, online copies and recovery with synthetic histories from `f2e3f7f`.
 * [ ] **Verification · P0.8** Test hardware exhaustion and recovery with sustained camera input. Correlate commit delays with frame gaps and writer backlog.
 
@@ -102,6 +102,8 @@ To roll back, revert the environment fix and planner in that order and restore t
 ## Evidence
 
 ### Vehicle identity and storage
+
+* **P0.5e and P0.5f** · `e1119bb` and `fcf6c8a` retain trusted views, resolve staggered admission at seconds 10 through 12.5 and quarantine new samples. See [measurements and rollback](IdentityStorage.md#live-learning-verification). Simultaneous reference retention reached 28 of 28. In twelve short trials with one red car absent, correct returns rose from two to eight with no takeovers of the missing number. Keep separate counts for unresolved splits and missed observations.
 
 * **P0.5d** · `c78c696` and `9337c49` resolve the original simultaneous loss at seconds 8 through 12. See [controlled losses and recovery](IdentityStorage.md#concurrent-livery-verification). Both red cars kept their numbers in three of six additional pair windows. When one stayed absent, incorrect takeovers fell from one to zero in twelve trials. Nine still require review. Single masks, normal playback, offline results and exports matched the earlier evidence.
 

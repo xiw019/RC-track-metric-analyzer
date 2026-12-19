@@ -203,6 +203,45 @@ The Windows receiver with FFmpeg file input reproduced the three original detect
 
 To roll back, stop capture and revert `9337c49` followed by `c78c696`. No storage migration is required. Existing recorded assignments remain intact.
 
+## Live learning verification
+
+P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.
+
+### What the gallery learns
+
+At `e1119bb`, the [live service](../src/live/practice.py) retains [appearance memory](../src/domain/livery.py) when the active track changes. A sample must be confirmed, measured, moving and clear of neighbouring detections. Disputed Stints do not teach the gallery. At most one view enters per sparse trail timestamp. Three size ranges separated at 20 and 36 preview pixels and four travel directions each hold twelve observations. Travel direction approximates viewpoint. Each bucket preserves its first sample and rejects large palette or chroma changes. Total capacity is 144 views per open Stint.
+
+The recent track remains the primary source for the existing pair resolver. When one side lacks enough comparable views, compare both galleries at the requested scale. Keep the existing margin, vote and lane requirements. A missing gallery cannot fill in the answer by elimination. [Tests](../tests/test_practice.py) include a second gap where neither recent track contains the required scale. The gallery restores both matches. Removing either gallery leaves them unresolved.
+
+### Staggered returns and confidence
+
+At `fcf6c8a`, [return resolution](../src/domain/practice.py) adds two narrow cases for cars sharing a dominant paint. The first arrival can be considered when both gaps at first sighting were over one second and at most two seconds, motion predictions have expired, the prior cars were seen apart and the winner has its own route evidence. The later arrival can be compared with a visible resumed rival if the two were seen apart and the rival returned after the missing car disappeared. That comparison requires trusted galleries on both sides. Other claims and inconsistent motion still veto a link.
+
+For these decisions, three distinct sampled times must support one winner. Missing support, a new winner or a gap over 250 ms resets the vote. A pending short return uses the existing two second admission budget measured from first sighting. Unresolved cases receive a review flag. The confidence measure counts consistent decisions and is not a calibrated probability.
+
+A resumed Stint keeps its previous gallery. The first three consistent observations after resumption are withheld. Subsequent samples must still agree with at least three historical views at a comparable scale. Crowding, contradictory evidence or a long observation gap restarts the check. Sparse galleries may stay frozen. A boundary is still saved before the live service swaps the track and restarts the gate. Each car retains its own completed laps.
+
+### Recorded comparisons
+
+Repeat the [controlled windows](#concurrent-livery-verification) using identical detection traces. The P0.5e logs matched the baseline for all five control groups. At P0.5f the following observations changed.
+
+* With the two reference cars suppressed from second 10 to 12.5, tracks 45 and 54 recovered numbers 1 and 5 at 12.75 and 13.85 seconds. Their next completed laps were 12.102 and 10.123 seconds. Withholding just the resumed gallery in an additional replay preserved the first return but left the second car with a new number. No recorded lap crossed the entire mask.
+* Across the fourteen simultaneous reference windows, dominant number retention rose from 27 of 28 to 28. Nearby observations under a different number fell from 346 to 166. Positions over 35 pixels from the offline reference increased from 51 to 53. The additional positions at frames 895 and 1502 matched the unmasked live boxes. Agreement on a dominant number does not imply perfect positioning.
+* Individual masks retained all 28 numbers. The ten absence controls stayed unchanged. Single car playback retained 39 of 40 numbers. The 0174 loss at second 20 for 15 seconds still produced a split.
+* In the six longer similar paint windows, three recovered both numbers. In twelve trials with one car still absent, three recovered the correct number and nine remained unresolved. There were no takeovers of the absent number. These results did not change.
+
+For a separate short gap diagnostic use the same live red proxies with windows (5, 1.5), (8, 1.75), (10, 1.5), (12, 1.5), (14, 1.75) and (16, 1.5). Score the first five seconds after the gap. In twelve trials with one car still suppressed, correct dominant numbers rose from two to eight. Neither build took the absent number. When both came back together, neither build recovered both in any of the six windows. Waiting for confirmation also reduced the number of reported positions in some windows. These are overlapping diagnostics on one camera, not independent validation.
+
+### Regression and recovery
+
+The practice suite passed 34 tests at `e1119bb` and 38 at `fcf6c8a`. The complete `python dev.py release` check passed at both stages. P0.5e ran 361 Python tests in the suite and finished all checks in 205.7 seconds. P0.5f ran 365 Python tests and finished in 198.1 seconds. Each run included 100 frontend tests, TypeScript, a production build and both Chrome exercises. Browser coverage included four viewports, playback, automatic admission, reload, assignment, camera setup and Run saving. The camera input used files.
+
+At both commits, Windows receiver replay with FFmpeg file input reproduced the three detector traces byte for byte, including order, box coordinates, palettes and chroma. The saved position digests, displayed laps and Stint counts matched [ordinary playback](#ordinary-playback). Hong Kong still produced nineteen Stints. CPU checks compared raw tracks, timing, CSV, JSON, bird images, Trash and reopening. The sorted desktop OpenAPI schema matched the baseline.
+
+With the same five pass procedure used for [livery costs](#cost-and-compatibility), median ordinary times in baseline, P0.5e and P0.5f order were 544, 381 and 495 ms. The corresponding masked times were 487, 383 and 517 ms. Final 99th percentile step time was 0.90 ms ordinarily and 0.95 ms with the mask. Peak traced Python memory was 690606, 720014 and 719598 bytes respectively. Two masked passes at each revision retained the same 1552 traced bytes after collection. Concurrent workloads varied. These numbers exclude decoding, storage and hardware latency.
+
+Stop capture before reverting `fcf6c8a`, then `e1119bb` if necessary. No schema changes or media conversions are required. Reverting will not change identities already saved. Further work needs independent labels, physical camera endurance, CUDA and macOS checks.
+
 ## Historical storage verification
 
 P0.7 started at `f2e3f7f`. Keep the owner catalogue and existing journal mode. The measurements support retaining the indexed SQLite tables. They do not establish a need to split Sessions into files or to rewrite older position tables.
