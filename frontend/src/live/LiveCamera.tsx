@@ -3,6 +3,7 @@ import { Copy, Flag, Radio, ScanSearch, Spline, Square } from "lucide-react";
 import { tr } from "../locale/Language";
 import { api } from "../api";
 import type { Activity } from "../activity/model";
+import RunWorkbench from "../analysis/workbench/RunWorkbench";
 import CameraPicker from "./CameraPicker";
 import LiveMetric, { Candidate, type Choice, type Track } from "./LiveMetric";
 import { cameraRead } from "./cameraRead";
@@ -28,6 +29,12 @@ type Status = {
   preview_id?: string;
   can_save: boolean;
   automatic?: boolean;
+  run_id?: string;
+  run_name?: string;
+  scope?: "all" | "selected";
+  engine?: string;
+  processed_fps?: number;
+  delay?: number;
   selected_only?: boolean;
   choices?: Choice[];
   track?: Track;
@@ -59,6 +66,21 @@ const colors = [
   "#ffcb65",
   "#ceacff",
 ];
+type FrameBox = [id: number, observed: boolean, ...bounds: Box];
+function drawBoxes(ctx: CanvasRenderingContext2D, boxes: FrameBox[]) {
+  if (!boxes.length) return;
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.font = "bold 17px sans-serif";
+  boxes.forEach(([id, observed, x, y, w, h], i) => {
+    ctx.strokeStyle = ctx.fillStyle = colors[i % colors.length];
+    ctx.setLineDash(observed ? [] : [4, 4]);
+    ctx.strokeRect(x - 4, y - 4, w + 8, h + 8);
+    ctx.fillText("Car " + id, x, Math.max(18, y - 10));
+  });
+  ctx.restore();
+}
+
 const seconds = (value?: number | null, digits = 3) =>
   value == null ? "—" : value.toFixed(digits);
 const path = (points: Point[]) => points.map((p) => p.join(",")).join(" ");
@@ -72,6 +94,7 @@ type Props = {
 
 /** Live video, marks and provisional lap times for one open session. */
 export default function LiveCamera({ session, rejoin, done }: Props) {
+  const [ended, setEnded] = useState<Activity>();
   const [status, setStatus] = useState<Status | null>();
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState("");
@@ -87,7 +110,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   const shown = useRef({ connection: 0, frame: -1 });
   const frozen = useRef(false);
   frozen.current = mode === "cars";
-  const live = status?.state === "live";
+  const live = !ended && status?.state === "live";
   const track = status?.track;
   const scanning = track?.state === "scanning";
   const metric = track?.state === "ready" ? track : undefined;
@@ -100,7 +123,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   // Rejoin only the active Session. Opening the picker never starts capture.
   const active = !!status;
   useEffect(() => {
-    if (busy) return;
+    if (busy || ended) return;
     return cameraRead<Status | { state: "off" }>(
       "/live",
       (next) => {
@@ -118,9 +141,14 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
       },
       () => setRetrying(true),
     );
-  }, [session.id, active, busy, rejoin]);
+  }, [session.id, active, busy, rejoin, ended]);
 
-  function open(device?: string, automatic?: string) {
+  function open(
+    device?: string,
+    automatic?: string,
+    scope?: string,
+    name?: string,
+  ) {
     void act(async () => {
       shown.current = { connection: 0, frame: -1 };
       enter();
@@ -132,6 +160,8 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
             device_id: device,
             preview: !!device && !automatic,
             automatic,
+            scope,
+            name,
           }),
         }),
       );
@@ -169,10 +199,11 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
             next.close();
             continue;
           }
-          canvas
-            .getContext("2d")!
-            .drawImage(next, 0, 0, canvas.width, canvas.height);
+          const ctx = canvas.getContext("2d")!;
+          ctx.drawImage(next, 0, 0, canvas.width, canvas.height);
           next.close();
+          const boxes = reply.headers.get("X-Timed-Cars");
+          if (boxes) drawBoxes(ctx, JSON.parse(boxes));
           shown.current = {
             connection: Number(reply.headers.get("X-Connection")),
             frame: Number(reply.headers.get("X-Frame")),
@@ -223,15 +254,16 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   }
 
   function saveMarks(marks: { area: Point[]; finish: Point[] }) {
+    const query = new URLSearchParams();
+    if (metric) query.set("track_id", metric.id);
+    if (status?.run_id && marks.area.length >= 3 && marks.finish.length === 2)
+      query.set("begin", "true");
     void act(async () => {
       setStatus(
-        await api<Status>(
-          metric ? `/live/marks?track_id=${metric.id}` : "/live/marks",
-          {
-            method: "PUT",
-            body: JSON.stringify(marks),
-          },
-        ),
+        await api<Status>("/live/marks" + (query.size ? "?" + query : ""), {
+          method: "PUT",
+          body: JSON.stringify(marks),
+        }),
       );
       enter();
     });
@@ -294,7 +326,8 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         method: "POST",
         body: JSON.stringify({ save }),
       });
-      done(result.session);
+      if (status?.run_id) setEnded(result.session);
+      else done(result.session);
     });
   }
 
@@ -415,7 +448,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   const previewId = status.preview_id;
   const previewOnly =
     !!previewId || (status.automatic && !status.tracking && !status.error);
-  return (
+  const capture = (
     <section className="liveCamera" aria-label="Live camera">
       <div className="liveBar">
         <span
@@ -449,9 +482,33 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         )}
         {live && (
           <small>
-            <span>{Math.round(status.fps ?? 0)}</span> fps ·{" "}
+            {!status.run_id && (
+              <>
+                <span>{Math.round(status.fps ?? 0)}</span> fps ·{" "}
+              </>
+            )}
             <time>{seconds(status.seconds, 0)}</time> s
           </small>
+        )}
+        {status.run_id && (
+          <>
+            <b>{status.scope === "all" ? "All cars" : "Selected cars only"}</b>
+            <small translate="no">
+              {status.engine} · {status.processed_fps ?? "—"} fps
+            </small>
+            {(status.delay ?? 0) > 1 ? (
+              <small className="liveWarn" role="status">
+                Camera frames delayed
+              </small>
+            ) : (
+              status.processed_fps != null &&
+              status.processed_fps < 10 && (
+                <small className="liveWarn" role="status">
+                  Low frame rate. Timing may be inaccurate.
+                </small>
+              )
+            )}
+          </>
         )}
         {status.behind > 1 && (
           <small className="liveWarn">
@@ -475,7 +532,11 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         ) : status.automatic ? (
           <button className="cta" disabled={busy} onClick={() => stop(true)}>
             <Square size={14} />{" "}
-            {status.tracking ? "End automatic timing" : "Close"}
+            {status.run_id
+              ? "End run"
+              : status.tracking
+                ? "End automatic timing"
+                : "Close"}
           </button>
         ) : (
           <>
@@ -500,6 +561,19 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
       )}
       {live && !mode && (
         <div className="liveGuide">
+          {status.run_id && !track && !status.tracking && (
+            <strong>
+              Secure the camera and keep the whole track in view. Start
+              detection when ready.
+            </strong>
+          )}
+          {status.run_id && status.tracking && status.scope === "all" && (
+            <strong>
+              {status.cars.length
+                ? "Automatic timing saves as you drive."
+                : "Waiting for moving cars…"}
+            </strong>
+          )}
           {!status.tracking && !scanning && (
             <button
               className={metric ? "" : "cta"}
@@ -637,7 +711,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                         />
                       )}
                     </>
-                  ) : (
+                  ) : status.run_id ? null : (
                     status.cars.map((car, i) => {
                       if (!car.position) return null;
                       const [x, y, w, h] = car.position.bbox;
@@ -696,6 +770,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                   <Flag size={16} /> Finish line
                 </button>
                 {previewId ? null : status.automatic ? (
+                  !status.run_id &&
                   !status.tracking &&
                   !mode && (
                     <button
@@ -819,7 +894,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                   : "Automatic · all video"}
             </b>
           )}
-          {mode === "cars" && picks.length > 0 ? (
+          {status.run_id ? null : mode === "cars" && picks.length > 0 ? (
             picks.map((pick, i) => (
               <label key={i}>
                 <i style={{ background: colors[i % colors.length] }} />
@@ -900,5 +975,17 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         </div>
       </div>
     </section>
+  );
+  if (!status.run_id) return capture;
+  return (
+    <RunWorkbench
+      base={`/practice/${session.id}/runs/${status.run_id}`}
+      title={status.run_name ?? session.name}
+      setup={!ended && !metric && !status.tracking && track?.state !== "lost"}
+      cars={ended ? undefined : status.cars}
+      back={ended ? () => done(ended) : undefined}
+    >
+      {!ended && capture}
+    </RunWorkbench>
   );
 }

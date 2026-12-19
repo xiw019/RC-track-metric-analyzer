@@ -10,6 +10,7 @@ import { recordingName, type Run } from "./model";
 
 type Props = {
   runs: Run[];
+  timing?: (run: Run) => void;
   move: (index: number) => void;
   edit: (run: Run) => void;
   trash: (run: Run) => void;
@@ -19,6 +20,7 @@ type Props = {
 
 export default function RunList({
   runs,
+  timing,
   move,
   edit,
   trash,
@@ -59,6 +61,12 @@ export default function RunList({
                 <Plus size={14} />
                 Link video
               </button>
+              {run.timing && timing && (
+                <button className="actOpen" onClick={() => timing(run)}>
+                  <Timer size={15} />
+                  Run data
+                </button>
+              )}
               {single && single.available && (
                 <button className="actOpen" onClick={() => open(single.id)}>
                   {single.tracked ? (
@@ -76,7 +84,7 @@ export default function RunList({
               </p>
             )}
             {!run.sources.length ? (
-              <p>No sources yet</p>
+              !run.timing && <p>No sources yet</p>
             ) : (
               <details
                 className="actAssets"

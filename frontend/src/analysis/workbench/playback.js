@@ -192,6 +192,7 @@ function render() {
       ? btn("Replay", "go(2)", page === 2 ? "on" : "")
       : btn("Lap Analysis", "go(3)", page === 3 ? "on" : ""));
   $("tools").innerHTML =
+    btn("Run data", "runData()", "") +
     btn("Track setup", "go(5)", "") +
     btn("Tracking", "go(6)", "") +
     btn("All tools", "leave(&quot;review&quot;)", "") +

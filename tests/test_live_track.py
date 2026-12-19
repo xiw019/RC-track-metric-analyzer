@@ -60,14 +60,58 @@ class LiveTrackTests(unittest.TestCase):
         self.assertFalse(track.check.lost(2., moved))
         self.assertTrue(track.check.lost(2.5, moved))
 
-    def session(self):
+    def session(self, scope=None, setup=None):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(LiveSession, '_receive'))
-        session = LiveSession(folder, 'session', {}, device=CameraDevice('Test', '@test'),
-                              practice=Continuous(Mock(), 'data'))
+        store = Mock(scope=scope, run=SimpleNamespace(id='run', name='Morning'))
+        session = LiveSession(folder, 'session', setup or {}, device=CameraDevice('Test', '@test'),
+                              practice=Continuous(store, 'data'))
         self.addCleanup(session.stop)
         session._arrived(0, 0, scene())
         return session
+
+    def test_confirmed_finish_is_scoped_to_matching_camera_view_and_session(self):
+        setup = dict(session='session', anchors=metric(scene()).check.anchors(),
+                     finish=[[100, 100], [200, 100]])
+        for scope in ('all', 'selected'):
+            session = self.session(scope, setup)
+            with patch('src.live.session.scan_track', return_value=metric(scene())):
+                session.detect_track()
+                session._scan.join(2)
+            self.assertTrue(session.status()['tracking'])
+            self.assertEqual(session.practice.selected_only, scope == 'selected')
+        for other in (dict(setup, session='other'), dict(setup, anchors=[[1, 2]])):
+            session = self.session('all', other)
+            with patch('src.live.session.scan_track', return_value=metric(scene())):
+                session.detect_track()
+                session._scan.join(2)
+            status = session.status()
+            self.assertFalse(status['tracking'])
+            with self.assertRaises(ValueError):
+                session.set_marks(status['area'], setup['finish'], begin=True)
+            session.set_marks(status['area'], setup['finish'], track_id=status['track']['id'], begin=True)
+            self.assertTrue(session.status()['tracking'])
+
+    def test_shift_holds_admission_and_preserves_frame_alignment(self):
+        session = self.session('all')
+        track = metric(scene())
+        with patch('src.live.session.scan_track', return_value=track):
+            session.detect_track()
+            session._scan.join(2)
+        session.set_marks(track.area, [[100, 100], [200, 100]], track_id=track.id, begin=True)
+        session._arrived(1, .1, scene())
+        engine = session.practice.engine
+        car = dict(id=5, position=dict(bbox=[1, 2, 3, 4], observed=True))
+        with patch.object(engine, 'step', return_value=[car]) as step:
+            session._arrived(2, .15, scene())
+            self.assertEqual(session.preview(1, 1)[3], ((5, True, 1, 2, 3, 4),))
+            session._arrived(3, .25, np.zeros_like(scene()))
+            session._arrived(4, .45, np.zeros_like(scene()))
+            self.assertEqual(step.call_count, 1)
+            self.assertFalse(session.preview(1, 3)[3])
+            session._arrived(5, .8, scene())
+            self.assertEqual(step.call_count, 2)
+            self.assertTrue(session.status()['tracking'])
 
     def test_loss_closes_timing_and_rejects_stale_map(self):
         session = self.session()

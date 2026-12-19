@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import hashlib
+import json
 import logging
 import math
 import secrets
@@ -22,6 +23,7 @@ from ...live.session import LiveSession
 from ..schemas import Car
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.practice_store import PracticeStore
+from ..services.run_analysis import RunAnalysis
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
 
@@ -34,6 +36,8 @@ class LiveStart(BaseModel):
     preview: bool = Field(default=False, strict=True)
     activity_id: str = Field(pattern='^[a-f0-9]{24}$')
     automatic: Literal['data', 'activity', 'continuous'] | None = None
+    scope: Literal['all', 'selected'] | None = None
+    name: str = Field('', max_length=120, pattern=r'^[^\x00-\x1f\x7f]*$')
     device_id: str | None = Field(default=None, pattern='^[a-f0-9]{64}$')
 
 
@@ -116,6 +120,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.post('/api/live/start', status_code=201)
     def start(body: LiveStart, username=current_user):
+        if body.scope and not body.automatic:
+            raise HTTPException(422, 'Choose a storage mode for a live run.')
         if body.preview and (body.automatic or not body.device_id):
             raise HTTPException(422, 'Manual preview requires a local camera.')
         ActivityWorkspace(store, username).catalogue.get(body.activity_id)
@@ -136,10 +142,14 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
                 journal.prepare()
                 practice = Continuous(journal, body.automatic)
             marks = read_optional(home(username) / LiveSession.marks_name(device)) or {}
+            if body.scope:
+                journal.begin_run(body.scope, body.name)
             try:
                 camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host,
                                              device=device, practice=practice, preview=body.preview)
             except OSError as exc:
+                if body.scope:
+                    journal.end_run('interrupted')
                 raise HTTPException(503, str(exc)) from exc
             return camera.session.status()
 
@@ -155,12 +165,13 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.get('/api/live/frame')
     def frame(connection: int = 0, after: int = -1, username=current_user):
-        picture = camera.current().picture(connection, after)
+        picture = camera.current().preview(connection, after)
         if picture is None:
             return Response(status_code=204)
-        serial, index, data = picture
+        serial, index, data, boxes = picture
         return Response(data, media_type='image/jpeg', headers={
-            'Cache-Control': 'no-store', 'X-Connection': str(serial), 'X-Frame': str(index)})
+            'Cache-Control': 'no-store', 'X-Timed-Cars': json.dumps(boxes),
+            'X-Connection': str(serial), 'X-Frame': str(index)})
 
     @app.post('/api/live/track', status_code=202)
     def detect_track(username=current_user):
@@ -180,7 +191,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         return Response(jpeg, media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
 
     @app.put('/api/live/marks')
-    def marks(body: LiveMarks, track_id: str | None = None, username=current_user):
+    def marks(body: LiveMarks, track_id: str | None = None, begin: bool = False, username=current_user):
         session = camera.current()
         if any(not (0 <= x <= WIDTH and 0 <= y <= HEIGHT) for x, y in (*body.area, *body.finish)):
             raise HTTPException(422, 'Points must be inside the video.')
@@ -189,10 +200,10 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         if len(body.finish) == 1 or (body.finish and math.dist(*body.finish) < 2):
             raise HTTPException(422, 'A finish line needs two endpoints.')
         try:
-            session.set_marks(body.area, body.finish, track_id=track_id)
+            extra = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-        store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
+        store.atomic_json(home(username) / session.marks_name(session.device), {**body.model_dump(), **extra})
         return session.status()
 
     @app.post('/api/live/arm')
@@ -213,6 +224,14 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
             return {'accepted': True}
+
+    @app.get('/api/practice/{key}/runs/{run}')
+    def analysis(key: str, run: str, after: int = 0, username=current_user):
+        return RunAnalysis(ActivityWorkspace(store, username), key, run).summary(after)
+
+    @app.get('/api/practice/{key}/runs/{run}/laps/{stint}/{number}')
+    def trace(key: str, run: str, stint: str, number: int, username=current_user):
+        return RunAnalysis(ActivityWorkspace(store, username), key, run).trace(stint, number)
 
     @app.get('/api/practice/{key}')
     def history(key: str, username=current_user):

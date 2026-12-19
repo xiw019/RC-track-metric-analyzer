@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 import secrets
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -39,6 +40,11 @@ class LiveSession:
         self.folder = folder
         self.activity_id = activity_id
         self.practice = practice
+        self.run = practice.store.run if practice and practice.store.scope in ('all', 'selected') else None
+        self._prior = setup if self.run and device and setup.get('session') == activity_id else {}
+        self._clock = deque(maxlen=60)
+        self._boxes = ()
+        self._elapsed = self._offset = 0.
         self._preview_id = secrets.token_hex(12) if preview else None
         self._switching = False
         self._first = None
@@ -50,6 +56,8 @@ class LiveSession:
         self.key = '' if device else ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(10))
         self.area = setup.get('area') or []
         self.finish = setup.get('finish') or []
+        if self.run:
+            self.area, self.finish = [], []
         self.parts: list[tuple[Path, list[float]]] = []
         self.refused = 0
         self.error = ''
@@ -106,6 +114,11 @@ class LiveSession:
                 self._receiver = None
                 if not self._switching:
                     self._invalidate_map()
+                    if self.run:
+                        self.practice.marks = None
+                        self.area, self.finish = [], []
+                        self._track_state = 'lost' if self._serial else None
+                        self._clock.clear()
                 times, self._times = self._times, []
                 if self.practice or self._preview_id:
                     self._first = None
@@ -150,12 +163,16 @@ class LiveSession:
                 threading.Event().wait(1)
 
     def _arrived(self, index: int, seconds: float, image):
+        if self.run:
+            if index == 0:
+                self._offset = self._elapsed + (.1 if self._serial else 0) - seconds
+            seconds += self._offset
         ok, data = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, 90])
         if not ok:
             raise ValueError('Cannot encode a live frame.')
         jpeg = data.tobytes()
         track = self._map
-        if track and track.check.lost(seconds, image):
+        if track and track.check.lost(seconds, image, guided=bool(self.run)):
             with self._change:
                 self._invalidate_map()
             if self.practice:
@@ -166,7 +183,8 @@ class LiveSession:
                     raise
         if self.practice:
             try:
-                self.practice.frame(seconds, image, jpeg)
+                obscured = bool(self.run and track and track.check.misses)
+                self.practice.frame(seconds, image, jpeg, obscured=obscured)
             except Exception:
                 self.practice.failed = True
                 raise
@@ -176,6 +194,11 @@ class LiveSession:
                 self.error = ''
                 self._serial += 1
             self._times.append(seconds)
+            if self.run:
+                self._boxes = tuple((c['id'], c['position']['observed'], *map(round, c['position']['bbox']))
+                                    for c in self.practice.board if c['position'])
+                self._elapsed = seconds
+                self._clock.append(time.monotonic())
             self._frames.append((index, jpeg))
             if self.practice or self._preview_id:
                 del self._times[:-120]
@@ -238,6 +261,7 @@ class LiveSession:
             return
         self._scan_cancel.set()
         self._track_state = 'lost'
+        self._prior = {}
         self._map = None
         self.area, self.finish = [], []
         self._tracker = None
@@ -279,6 +303,13 @@ class LiveSession:
             self._track_state = 'ready' if track else 'missing'
             # A new view cannot inherit the finish line of another layout.
             self.area, self.finish = (track.area if track else []), []
+            if track and self.run and self.area and self._prior.get('finish'):
+                try:
+                    if track.check.same_view(self._prior.get('anchors')):
+                        self.finish = self._prior['finish']
+                        self.arm()
+                except (ValueError, TypeError, IndexError):
+                    self.finish = []
 
     def track_image(self, key):
         with self._change:
@@ -299,7 +330,12 @@ class LiveSession:
         with self._change:
             if not self.practice or not self._frames or self._stopping or self._track_state == 'scanning':
                 raise ValueError('Wait for a live camera picture.')
-            self.practice.arm(self.area, self.finish, selected_only=selected_only or bool(self._map))
+            projection = self._map.geometry(self.area, self.finish) if self.run and self._map else None
+            if self.run and not projection:
+                projection = dict(id=secrets.token_hex(12), width=WIDTH, height=HEIGHT,
+                                  area=self.area, finish=self.finish)
+            self.practice.arm(self.area, self.finish, selected_only=selected_only or bool(self._map),
+                              projection=projection)
 
     def choose(self, token):
         with self._change:
@@ -308,8 +344,10 @@ class LiveSession:
                 raise ValueError('Car no longer available. Click a visible car.')
             engine.choices.choose(token)
 
-    def set_marks(self, area, finish, *, track_id=None):
+    def set_marks(self, area, finish, *, track_id=None, begin=False):
         with self._change:
+            if self.run and self._map and track_id != self._map.id:
+                raise ValueError('Track lost or changed. Detect the track again.')
             if track_id and (not self._map or self._map.id != track_id):
                 raise ValueError('Track lost or changed. Detect the track again.')
             if self._track_state == 'scanning':
@@ -321,6 +359,11 @@ class LiveSession:
             self.area, self.finish = area, finish
             self._tracker = None
             self._cars = []
+            if self.run and begin:
+                self.arm()
+            if self.run and self._map and self.device and finish:
+                return dict(session=self.activity_id, anchors=self._map.check.anchors())
+            return {}
 
     def _still(self, serial: int, index: int):
         """One chosen picture with a spread of others that show the empty track."""
@@ -358,14 +401,18 @@ class LiveSession:
             self._change.notify_all()
 
     def picture(self, serial: int, after: int, timeout: float = 1.) -> tuple[int, int, bytes] | None:
-        """The newest frame that the caller has not shown yet."""
+        result = self.preview(serial, after, timeout)
+        return result[:3] if result else None
+
+    def preview(self, serial: int, after: int, timeout: float = 1.):
+        """Publish boxes with their own JPEG, independent of the status poll."""
         with self._change:
             def fresh():
                 return self._stopping or (self._frames and (self._serial, self._frames[-1][0]) > (serial, after))
             if not self._change.wait_for(fresh, timeout) or not self._frames:
                 return None
             index, data = self._frames[-1]
-            return self._serial, index, data
+            return self._serial, index, data, self._boxes
 
     def status(self) -> dict:
         with self._change:
@@ -396,12 +443,22 @@ class LiveSession:
                 p = self.practice
                 engine = p.engine
                 if p.selected_only:
-                    result.update(selected_only=True, choices=engine.choices.visible if engine else [])
-                result.update(automatic=True, storage=p.clips.policy, cars=p.board,
+                    hidden = self.run and self._map and self._map.check.misses
+                    result.update(selected_only=True, choices=engine.choices.visible if engine and not hidden else [])
+                result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in p.board],
                               tracking=bool(p.marks) and not p.failed, can_save=True,
                               error=self.error or p.warning, recordings=p.clips.saved)
+            if self.run:
+                result.update(run_id=self.run.id, run_name=self.run.name, scope=p.store.scope,
+                              engine='CPU', seconds=self._elapsed)
+                if len(self._clock) >= 5:
+                    span = self._clock[-1] - self._clock[0]
+                    result['processed_fps'] = round((len(self._clock)-1) / max(.001, span), 1)
+                    result['delay'] = time.monotonic() - self._clock[-1]
             if self._track_state:
                 result['track'] = self._map.describe(result) if self._map else dict(state=self._track_state)
+            for car in result['cars']:
+                car.pop('trail', None)
             return result
 
     def stop(self) -> list[tuple[Path, list[float]]]:
@@ -417,4 +474,6 @@ class LiveSession:
             thread.join(None if self.practice else 10)
         if self._scan:
             self._scan.join(3)
+        if self.run:
+            self.practice.store.end_run('interrupted' if self.practice.failed else 'stopped')
         return self.parts

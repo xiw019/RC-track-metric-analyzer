@@ -7,6 +7,7 @@ import { attachLanguage, toggleLanguage, tr } from "../../locale/Language";
 import { useRef, useEffect, useState } from "react";
 import type { AnalysisChoice } from "../../library/recording";
 import type { recordingSession } from "./session";
+import RunWorkbench from "./RunWorkbench";
 import theme from "../../theme.css?raw";
 import layout from "./desk.html?raw";
 import styles from "./desk.css?raw";
@@ -42,11 +43,14 @@ type Props = {
   exit: (mode: "scale" | "select" | "review" | "finish", frame: number) => void;
 };
 type Desk = Window & {
-  mountDesk: (props: Props & { display: object }) => void;
+  mountDesk: (
+    props: Props & { display: object; onRunData: () => void },
+  ) => void;
 };
 
 export default function AnalysisDesk(props: Props) {
   const { mode, unit, changeDisplay } = useReplayDisplay();
+  const [insights, setInsights] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -69,57 +73,74 @@ export default function AnalysisDesk(props: Props) {
       </button>
     </section>
   ) : (
-    <iframe
-      key={attempt}
-      ref={frame}
-      title="Run analysis"
-      allowFullScreen
-      srcDoc={documentSource}
-      style={{
-        position: "fixed",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        border: 0,
-        zIndex: 2400,
-        background: "var(--bg)",
-      }}
-      onLoad={() => {
-        const child = frame.current?.contentWindow as Desk | null;
-        if (!child?.mountDesk) {
-          setFailed(true);
-          return;
-        }
-        try {
-          child.mountDesk({
-            ...props,
-            display: {
-              ...historyFor(props.data),
-              alignment,
-              selection,
-              unit,
-              toggleLanguage,
-              tr,
-              speedTicks,
-              speedStops,
-              trends,
-              generateCircuit,
-              drawCircuit,
-              setUnit: (next: typeof unit) =>
-                changeDisplay({ mode, unit: next }),
-            },
-          });
-          disconnect.current();
-          disconnect.current = attachLanguage(
-            child.document,
-            props.data.cars.map((c) => c.name),
-          );
-          child.focus();
-        } catch (error) {
-          console.error("Analysis initialization failed", error);
-          setFailed(true);
-        }
-      }}
-    />
+    <>
+      <iframe
+        inert={insights}
+        key={attempt}
+        ref={frame}
+        title="Run analysis"
+        allowFullScreen
+        srcDoc={documentSource}
+        style={{
+          position: "fixed",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          border: 0,
+          zIndex: 2400,
+          background: "var(--bg)",
+        }}
+        onLoad={() => {
+          const child = frame.current?.contentWindow as Desk | null;
+          if (!child?.mountDesk) {
+            setFailed(true);
+            return;
+          }
+          try {
+            child.mountDesk({
+              ...props,
+              onRunData: () => setInsights(true),
+              display: {
+                ...historyFor(props.data),
+                alignment,
+                selection,
+                unit,
+                toggleLanguage,
+                tr,
+                speedTicks,
+                speedStops,
+                trends,
+                generateCircuit,
+                drawCircuit,
+                setUnit: (next: typeof unit) =>
+                  changeDisplay({ mode, unit: next }),
+              },
+            });
+            disconnect.current();
+            disconnect.current = attachLanguage(
+              child.document,
+              props.data.cars.map((c) => c.name),
+            );
+            child.focus();
+          } catch (error) {
+            console.error("Analysis initialization failed", error);
+            setFailed(true);
+          }
+        }}
+      />
+      {insights && (
+        <div className="replayInsights">
+          <RunWorkbench
+            title={props.data.title}
+            base={props.data.key}
+            replay={props.data}
+            back={() => {
+              setInsights(false);
+              frame.current?.focus();
+            }}
+          />
+        </div>
+      )}
+    </>
   );
 }

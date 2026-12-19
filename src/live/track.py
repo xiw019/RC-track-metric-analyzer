@@ -41,11 +41,26 @@ class ViewCheck:
         edges = cv2.dilate(_edges(frame), np.ones((3, 3), np.uint8))
         return np.count_nonzero(edges[self.reference]) >= .58 * len(self.reference[0])
 
-    def lost(self, seconds, frame):
+    def anchors(self):
+        y, x = self.reference
+        return np.column_stack((y, x))[::max(1, len(y) // 512)].tolist()
+
+    def same_view(self, anchors):
+        # Reuse requires much closer agreement than the obstruction alarm.
+        if not anchors:
+            return False
+        edges = np.zeros((180, 320), np.uint8)
+        edges[self.reference] = 1
+        y, x = np.int32(anchors).T
+        return len(y) >= 100 and np.mean(cv2.dilate(edges, np.ones((3, 3), np.uint8))[y, x]) >= .92
+
+    def lost(self, seconds, frame, *, guided=False):
         if self.next is not None and self.next - .5 <= seconds < self.next:
             return False
-        self.next = seconds + .5
         self.misses = 0 if self.matches(frame) else self.misses + 1
+        # Catch shifts before motion can confirm a new vehicle. Confirm loss
+        # over the original interval so a passing obstruction can still clear.
+        self.next = seconds + (.1 if guided and not self.misses else .5)
         return self.misses >= 3
 
 
@@ -84,6 +99,10 @@ class TrackMap:
             raise ValueError('Cannot render the track.')
         self.jpeg = jpg.tobytes()
 
+    def geometry(self, area, finish):
+        return dict(id=self.id, ppm=self.ppm, matrix=self.matrix.tolist(), lens=self.lens,
+                    width=self.width, height=self.height, area=self.project(area), finish=self.project(finish))
+
     def project(self, points):
         if not points:
             return []
@@ -101,8 +120,19 @@ class TrackMap:
         for item in status.get('choices', []):
             positions[item['token']] = item['bbox']
         points = self.project([(x + w / 2, y + h / 2) for x, y, w, h in positions.values()])
+        trails = {}
+        for car in status['cars']:
+            recent = car.get('trail')
+            if recent and car['position'] and car['position']['observed']:
+                xy = self.project([p for t, p in recent])
+                trails[str(car['id'])] = xy
+                if len(xy) > 1:
+                    elapsed = recent[-1][0] - recent[-2][0]
+                    if 0 < elapsed < .25:
+                        car['speed'] = round(float(np.linalg.norm(np.subtract(xy[-1], xy[-2])))
+                                             / self.ppm / elapsed * 3.6, 2)
         return dict(state='ready', id=self.id, width=self.width, height=self.height,
-                    ppm=self.ppm, positions=dict(zip(positions, points)),
+                    ppm=self.ppm, positions=dict(zip(positions, points)), trails=trails,
                     finish=self.project(status['finish']))
 
 

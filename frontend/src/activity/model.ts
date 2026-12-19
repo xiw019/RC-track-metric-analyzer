@@ -15,7 +15,11 @@ export type Source = Named & {
   start_frame: number | null;
   end_frame: number | null;
 };
-export type Run = Named & { notes: string; sources: Source[] };
+export type Run = Named & {
+  timing?: boolean;
+  notes: string;
+  sources: Source[];
+};
 export type Activity = Named & {
   version: number;
   date: string;

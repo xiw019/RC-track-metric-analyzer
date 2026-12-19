@@ -24,6 +24,9 @@ class PracticeStore:
         self.pending = []
         self.last_flush = None
         self.writer = None
+        self.run = None
+        self.scope = None
+        self.projection = None
 
     def start_stream(self):
         if self.writer is not None:
@@ -74,6 +77,8 @@ class PracticeStore:
                 stint TEXT, previous INTEGER, vehicle INTEGER, changed TEXT DEFAULT CURRENT_TIMESTAMP)""")
             db.execute("CREATE INDEX IF NOT EXISTS run_session ON practice_runs(session)")
             db.execute("CREATE INDEX IF NOT EXISTS stint_run ON stints(run)")
+            db.execute("""CREATE TABLE IF NOT EXISTS live_geometry (
+                stint TEXT PRIMARY KEY, projection TEXT NOT NULL)""")
             identity.install(db)
         self.recover()
 
@@ -106,8 +111,30 @@ class PracticeStore:
         except (KeyError, ValueError, TypeError) as exc:
             raise CatalogueUnavailable('Could not read the activity record.') from exc
 
+    def begin_run(self, scope, name=''):
+        """Reserve one Run before calibration. Empty intervals do not close it."""
+        with self.catalogue.transaction(write=True) as db:
+            activity = self._session(db)
+            if self.run or db.execute('SELECT 1 FROM practice_runs WHERE session=? AND reason IS NULL',
+                                      (self.session,)).fetchone():
+                raise Conflict('This Session already has an active Run.')
+            run = Run(secrets.token_hex(12), name.strip() or activity.next_run_name())
+            db.execute('UPDATE activities SET body=?, version=version+1 WHERE id=?',
+                       (_document(activity.add_run(run)), self.session))
+            db.execute('INSERT INTO practice_runs(id,session,started,marks) VALUES(?,?,?,?)',
+                       (run.id, self.session, 0., json.dumps(dict(scope=scope))))
+        self.run, self.scope = run, scope
+
+    def end_run(self, reason):
+        if self.run:
+            with self.catalogue.transaction(write=True) as db:
+                db.execute('UPDATE stints SET reason=? WHERE run=? AND reason IS NULL', (reason, self.run.id))
+                db.execute('UPDATE practice_runs SET reason=? WHERE id=? AND reason IS NULL', (reason, self.run.id))
+
     def admit(self, run, at, marks, vehicle=None, profile=None, *, review=False):
         self.flush()
+        if self.run:
+            run = self.run.id
         stint = secrets.token_hex(12)
         with self.catalogue.transaction(write=True) as db:
             activity = self._session(db)
@@ -137,6 +164,8 @@ class PracticeStore:
             db.execute('INSERT INTO stints VALUES(?,?,?,?,?,?,NULL)',
                        (stint, run, vehicle, at, at, json.dumps(profile)))
             identity.add_track(db, stint, at, method, profile)
+            if self.run and self.projection:
+                db.execute('INSERT INTO live_geometry VALUES(?,?)', (stint, json.dumps(self.projection)))
         return run, stint, vehicle
 
     def resume(self, stint, at, profile):
@@ -166,7 +195,7 @@ class PracticeStore:
             if self.writer and wait:
                 self.writer.check(wait=True)
             return
-        batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, run)
+        batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, None if self.run else run)
         if self.writer:
             self.writer.submit(batch, wait=wait or bool(lap or leaving or run))
         else:

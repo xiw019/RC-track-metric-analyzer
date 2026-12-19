@@ -25,7 +25,7 @@ class Continuous:
         self.failed = False
         self.warning = ''
 
-    def arm(self, area, finish, *, selected_only=False):
+    def arm(self, area, finish, *, selected_only=False, projection=None):
         if self.marks or len(finish) != 2 or len(area) < 3:
             raise ValueError('Confirm the track area and finish line before starting.')
         polygon = np.float32(area)
@@ -33,11 +33,19 @@ class Continuous:
                 or all(cv2.pointPolygonTest(polygon, tuple(point), False) < 0
                        for point in np.linspace(*finish, num=21))):
             raise ValueError('Confirm the track area and finish line before starting.')
+        if self.store.scope in ('all', 'selected'):
+            selected_only = self.store.scope == 'selected'
+            self.store.projection = projection
         self.selected_only = selected_only
         self.marks = (area, finish)
 
-    def frame(self, at, image, jpeg):
+    def frame(self, at, image, jpeg, *, obscured=False):
         if not self.marks or self.failed:
+            return
+        if obscured:
+            self.board = []
+            if self.engine:
+                self._video(at, jpeg)
             return
         if self.last is not None:
             if at == self.last:
@@ -50,8 +58,14 @@ class Continuous:
             self.engine = Practice(self.store, *self.marks, selected_only=self.selected_only)
         self.last = at
         self.board = self.engine.step(at, self.detector.detect(image))
+        self._video(at, jpeg)
+
+    def _video(self, at, jpeg):
         try:
-            self.clips.frame(at, jpeg, self.engine.run)
+            run = self.engine.run
+            if self.clips.policy == 'continuous' and self.store.run:
+                run = self.store.run.id
+            self.clips.frame(at, jpeg, run)
         except Exception:
             self._video_failure()
 

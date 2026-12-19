@@ -71,6 +71,12 @@ try {
   assert.deepEqual(errors, []);
 
   const frame = page.frameLocator("iframe").first();
+  await frame.getByRole("button", { name: "Run data", exact: true }).click();
+  const shared = page.locator(".replayInsights");
+  await shared.getByText("Lap Analysis", { exact: true }).click();
+  await shared.locator(".runLaps section button").first().click();
+  await shared.locator(".runPath path").waitFor();
+  await shared.getByText("Back to replay").click();
   assert.equal(await frame.locator(".overviewTables input:checked").count(), 2);
   await frame.locator("#primary button").last().click();
   assert.equal(await frame.locator("#slider").inputValue(), "200");

@@ -297,9 +297,14 @@ window.mountDesk = ({
   exit: close,
   display,
   onActivities,
+  onRunData,
 }) => {
   // Inline controls call a single public interface. Keep playback state private.
   window.desk = {
+    runData() {
+      halt();
+      onRunData();
+    },
     go,
     openRow,
     leave,

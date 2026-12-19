@@ -12,6 +12,7 @@ export type Track =
       height: number;
       ppm: number;
       finish: Point[];
+      trails?: Record<string, Point[]>;
       positions: Record<string, Point>;
     };
 export type Choice = {
@@ -109,6 +110,19 @@ export default function LiveMetric({
             )
           );
         })}
+        {cars.map(
+          ({ id, color }) =>
+            track.trails?.[id] && (
+              <polyline
+                key={id}
+                fill="none"
+                stroke={color}
+                strokeWidth={4}
+                points={track.trails[id].join(" ")}
+                pointerEvents="none"
+              />
+            ),
+        )}
         {cars.map(({ id, color }) => {
           const p = positions[id];
           return (
