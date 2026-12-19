@@ -14,6 +14,14 @@ Evidence from `3005e73`, `941ba12` and `2cac68e` includes the geometry controls,
 
 * [ ] Expand D3 with surveyed views at other venues before enabling automatic decisions.
 
+## Saved finish defaults
+
+Coordinator started from `971deea`. Implementation `d066488` ships in [Windows 0.4.18](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.18). A reused finish needs the same camera and a verified view. Keep cross Session reuse scoped to one pinned revision.
+
+* [x] Check manual marks, a confirmed projection, an incompatible view, a different map revision and independent unpinned Sessions in `test_windows_camera.py`.
+* [x] Verify the saved line remains inactive without a driving area in `test_live_track.py`. Replay 0174 across three Runs with manual setup, default reuse and a redraw. The playback source substitutes for the camera. Physical capture remains untested.
+* [x] Keep the old camera marks readable. Roll back by ignoring the additive `live_finishes` table.
+
 ## Live Run and shared analysis
 
 Coordinator owns [Windows 0.4.16](LiveRun.md) on `feature/live-run-workspace` from `5a1a6d4`. Keep each stage independently reviewable.

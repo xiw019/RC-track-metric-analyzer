@@ -92,6 +92,28 @@ class LiveTrackTests(unittest.TestCase):
             session.set_marks(status['area'], setup['finish'], track_id=status['track']['id'], begin=True)
             self.assertTrue(session.status()['tracking'])
 
+    def test_reuse_waits_for_area_and_a_fresh_view_after_loss(self):
+        session = self.session('all')
+        first = metric(scene())
+        with patch('src.live.session.scan_track', return_value=first):
+            session.detect_track()
+            session._scan.join(2)
+        line = [[100, 100], [200, 100]]
+        session.set_marks(first.area, line, track_id=first.id, begin=True)
+        with session._change:
+            session._invalidate_map()
+        self.assertEqual(session.status()['finish'], [])
+        self.assertFalse(session.status()['tracking'])
+        next_view = metric(scene())
+        next_view.area = []
+        with patch('src.live.session.scan_track', return_value=next_view):
+            session.detect_track()
+            session._scan.join(2)
+        self.assertEqual(session.status()['finish'], line)
+        self.assertFalse(session.status()['tracking'])
+        session.set_marks(first.area, line, track_id=next_view.id, begin=True)
+        self.assertTrue(session.status()['tracking'])
+
     def test_shift_holds_admission_and_preserves_frame_alignment(self):
         session = self.session('all')
         track = metric(scene())

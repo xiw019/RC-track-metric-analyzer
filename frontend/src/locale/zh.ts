@@ -192,6 +192,7 @@ export const zh: Readonly<Record<string, string>> = {
   "The camera or map changed. Check the match again.": "机位或赛道图已改变，请重新匹配。",
   "No distinctive track features found.": "未找到可区分的赛道特征。",
   "Reference changed. Choose a new session reference.": "参考录像已变更，请重新选择场次参考。",
+  "Reuse saved finish if the view matches": "机位一致时沿用已保存的终点线",
   "Track library": "赛道库",
   "Track name": "赛道名称",
   "Track map": "赛道地图",
