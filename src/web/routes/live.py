@@ -180,8 +180,6 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             if camera.session:
                 raise HTTPException(409, 'End automatic timing before assigning a car.')
             journal = PracticeStore(ActivityWorkspace(store, username), key)
-            if not any(s['id'] == stint for s in journal.history()):
-                raise HTTPException(404, 'Stint not found.')
             journal.assign(stint, body.previous, body.vehicle)
             return journal.history()
 

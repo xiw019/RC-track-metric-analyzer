@@ -38,12 +38,31 @@ def add_track(db, stint, at, method, profile):
                (secrets.token_hex(12), stint, at, method, json.dumps(profile, allow_nan=False)))
 
 
-def describe(db, row):
-    tracks = [dict(track) for track in db.execute("""SELECT id, started, method FROM practice_tracks
-        WHERE stint=? ORDER BY started""", (row['id'],))]
-    corrections = [dict(item) for item in db.execute("""SELECT previous, vehicle, changed
-        FROM assignments WHERE stint=? ORDER BY rowid""", (row['id'],))]
-    return dict(row, tracks=tracks, corrections=corrections,
-                review=any(t['method'] == 'review' for t in tracks) and not corrections,
-                laps=[dict(lap) for lap in db.execute(
-                    'SELECT number,at,duration FROM passages WHERE stint=? ORDER BY number', (row['id'],))])
+def describe(db, rows):
+    """Load the visible Stints in admission order within the caller's snapshot."""
+    records = {row['id']: dict(row, tracks=[], corrections=[], review=False, laps=[]) for row in rows}
+    keys = list(records)
+    cursor = db.cursor()
+    cursor.row_factory = None
+    # Stay below the parameter limit even on older desktop SQLite builds.
+    for offset in range(0, len(keys), 500):
+        batch = keys[offset:offset + 500]
+        slots = ','.join('?' for _ in batch)
+        for stint, key, started, method in cursor.execute(f"""
+                SELECT stint, id, started, method FROM practice_tracks
+                WHERE stint IN ({slots}) ORDER BY stint, started""", batch):
+            record = records[stint]
+            record['tracks'].append(dict(id=key, started=started, method=method))
+            if method == 'review':
+                record['review'] = True
+        for stint, previous, vehicle, changed in cursor.execute(f"""
+                SELECT stint, previous, vehicle, changed FROM assignments
+                WHERE stint IN ({slots}) ORDER BY stint, rowid""", batch):
+            record = records[stint]
+            record['corrections'].append(dict(previous=previous, vehicle=vehicle, changed=changed))
+            record['review'] = False
+        for stint, number, at, duration in cursor.execute(f"""
+                SELECT stint, number, at, duration FROM passages
+                WHERE stint IN ({slots}) ORDER BY stint, number""", batch):
+            records[stint]['laps'].append(dict(number=number, at=at, duration=duration))
+    return list(records.values())
