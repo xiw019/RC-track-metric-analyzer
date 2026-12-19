@@ -2,7 +2,7 @@
 
 **Design and delivery · 18 December 2026**
 
-The development branch implements D1 and D2 in the [activity workspace](ActivityWorkspace.md). Edit a metric map, pin one revision to a Session and manually register each calibrated view. Automatic identification and comparison across Runs remain future work.
+Windows 0.4.15 implements D1 and D2 in the [activity workspace](ActivityWorkspace.md). Edit a metric map, pin one revision to a Session and manually register each calibrated view. Automatic identification and comparison across Runs remain future work.
 
 This is the mapping portion of the [Session plan](SessionPlan.md). A driver should be able to visit A Track on Thursday, move the camera between outings and compare driving lines in the same corner. Each recording keeps its own calibration. A reusable map gives the corner a stable location.
 

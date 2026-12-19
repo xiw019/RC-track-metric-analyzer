@@ -2,6 +2,10 @@
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.
 
+## Windows 0.4.15
+
+* **Coordinator** From `6e0098d` verify the release tree, packaged camera workflow, upgrade and public download. Follow [release verification](../RELEASING.md#release-verification). Keep private recordings and machine logs local.
+
 ## Desktop camera recovery
 
 * [x] **Coordinator** From `1086edf` guide live track detection, show metric positions and guard against camera movement. See [guided timing evidence](#guided-live-timing).
