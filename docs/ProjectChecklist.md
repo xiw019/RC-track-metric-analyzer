@@ -4,7 +4,7 @@
 
 ## Desktop camera recovery
 
-* [ ] **Coordinator** From `0461f86` on `fix/live-camera-readiness`, keep the camera action visible during startup, retry reads and separate live preview from recording.
+* [x] **Coordinator** From `0461f86` on `fix/live-camera-readiness`, keep the camera action visible during startup, retry reads and separate live preview from recording. See [camera evidence](#camera-recovery-and-preview).
 
 ## Vehicle identity and streaming storage
 
@@ -111,6 +111,16 @@ To roll back, revert the environment fix and planner in that order and restore t
 * [ ] **Engine** Review tracker adapters separately from activity and map changes.
 
 ## Evidence
+
+### Camera recovery and preview
+
+On Windows, `python dev.py release` passed 374 Python tests, 100 frontend tests, the production build and both Chrome exercises in 204.7 seconds. The lens test passed despite a diagnostic from an empty OpenCL cache file. The three CPU recording fixtures matched all 21 laps, sample data, result and export bodies and overhead JPEGs after normalizing generated link IDs and image URLs. Run restoration and Session recovery after restart also passed.
+
+* **Startup** · `365bc1a`. In 0.4.14 the action disappeared on the actual desktop and returned on refresh. The original request failure was not captured. Desktop identity now controls visibility. The Windows host requests a versioned document and the server prevents document reuse. Hashed assets retain normal caching. The native host compiled against the packaged WebView2 libraries.
+* **Recovery** · [Chrome](../frontend/tests/runActivities.mjs) exercised web mode, the empty desktop library, a new Session, service and device failures with HTTP 503, automatic retries, live reload and manual save. A separate timeout exercise recovered on the second status read. Closing the picker cancelled device retries. No capture command ran during recovery.
+* **Preview** · `4b5b86b`. The [camera suite](../tests/test_windows_camera.py) used FFmpeg with generated inputs. All four Windows modes delivered changing frames before any video output. Manual preview requires an explicit record request with its own preview ID. The capture thread releases and reopens the device before starting the new recording clock. Old clients that omit `preview` retain the previous API behavior.
+* **Playback** · In Chinese Chrome, 0174 as a simulated camera produced 145 distinct automatic preview frames and 142 manual preview frames in separate short checks. Closing either left the original Session unchanged with no video output. White, 0174 and Hong Kong automatic timing reproduced 4122, 2171 and 10660 positions respectively with the same position digests as Windows 0.4.14.
+* **Limits and rollback.** Physical camera startup, latency, disconnects on actual hardware, CUDA, macOS and packaged installation remain untested on this branch. Revert the preview commit to restore immediate manual recording while retaining startup recovery. Revert the startup commit separately to return to the original toolbar and host. No catalogue migration is needed.
 
 ### Map review and registration
 

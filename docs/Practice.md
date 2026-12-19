@@ -10,6 +10,8 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 Windows 0.4.14 includes experimental practice timing. Mount the camera above the circuit and keep it still. For a first test, start with an empty track and one car.
 
+**Development build.** The Sessions toolbar keeps **Live camera** visible while the desktop service starts. When the library is empty, use that action to create the first Session. Status and device queries retry automatically. Studio opens a camera only when you ask. Windows defaults to **Automatic · data only**. During **Live preview**, you can check the angle, adjust marks or close without creating a Run. Timing begins only after you press **Start automatic timing**.
+
 1. Open a Session and choose **Live camera**. In **Timing mode**, select **Automatic · data only** to save timing without video. Choose **Automatic · driving clips** to keep footage around driving activity or **Automatic · all video** to keep footage throughout timing. Check free space before longer sessions.
 2. Select your Windows camera and choose **Open camera**. Under **Track area**, mark at least three points around the racing surface. Choose **Save area**. Use **Finish line** to mark two ends across one lane.
 3. Choose **Start automatic timing**. Cars join as they move. Studio saves positions and laps during practice. A new Run begins when activity resumes after the previous Run closes.
@@ -22,7 +24,7 @@ Check the numbers after close passes, long gaps or camera movement. Similar pain
 Choose **Manual recording** to record one Run. Studio can use a built in camera or a USB camera that Windows exposes through DirectShow. Mount it above the track. Keep the camera still and include the full circuit.
 
 1. Create or open a Session. Choose **Live camera**. Opening the list does not start recording.
-2. Select the device under **Windows camera**. Use **Refresh** after plugging in a camera. Choose **Start recording** to record video without sound. Studio tries 1280 × 720 at 30 fps first, then the device default.
+2. Select the device under **Windows camera**. Use **Refresh** after plugging in a camera. In the development build, choose **Open camera** to preview. Choose **Start recording** when ready. A short pause is possible as Studio reopens the device for silent video. Preview time is excluded. Windows 0.4.14 goes directly to **Start recording** in manual mode. Studio tries 1280 × 720 at 30 fps first, then the device default.
 3. For provisional timing, mark the **Track area** and choose **Save area**. Click **Finish line** and select both ends across one lane. Check these marks whenever the camera moves.
 4. Let the cars drive a lap. Choose **Select cars** and click each moving car or drag a box around it. Choose **Start timing**. You can record without timing.
 5. After at least two seconds, choose **Stop and save run**. Open the new Run for calibration, tracking and final analysis. Live times are provisional. **Discard** removes the unsaved recording.
