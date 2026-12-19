@@ -9,7 +9,7 @@ from math import dist, hypot
 from statistics import median
 from typing import Iterable
 
-from .livery import AppearanceMemory, comparable, profile
+from .livery import AppearanceMemory, ReturnConfidence, comparable, profile
 
 PREDICTION_HORIZON = .12
 CONFIRM = 1.
@@ -47,6 +47,7 @@ class Track:
     uncertain: bool = False
     signature: tuple[float, ...] = ()
     paint: int | None = None
+    confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
     initial: Observation = field(init=False)
     trail: deque = field(default_factory=lambda: deque(maxlen=360), repr=False)
     _pigment: tuple[int | None, float] | None = field(default=None, init=False, repr=False)
@@ -274,7 +275,8 @@ def _seen_apart(left: Track, right: Track) -> bool:
 
 
 def _livery_match(incoming: Track, prior: list[Track], hue: int,
-                  memories: dict[int, AppearanceMemory] | None = None) -> Track | None:
+                  memories: dict[int, AppearanceMemory] | None = None, *,
+                  trusted_only: bool = False) -> Track | None:
     """Compare paint and white coverage at similar apparent sizes."""
     scale = median(o.size for _, o in incoming.trail)
 
@@ -285,10 +287,10 @@ def _livery_match(incoming: Track, prior: list[Track], hue: int,
     samples = views(incoming)
     if len(samples) < 7:
         return None
-    histories = [views(car) for car in prior]
-    if any(len(history) < 7 for history in histories) and memories:
+    histories = [] if trusted_only else [views(car) for car in prior]
+    if trusted_only or any(len(history) < 7 for history in histories):
         # Compare both cars on equal terms when a recent track lacks this scale.
-        if any(car.key not in memories for car in prior):
+        if not memories or any(car.key not in memories for car in prior):
             return None
         histories = [memories[car.key].samples(scale, hue) for car in prior]
     if any(len(history) < 7 for history in histories):
@@ -345,6 +347,43 @@ def _paired_returns(options, contenders, open_tracks, candidates, memories):
     return links
 
 
+def _staggered_return(car: Track, previous: dict[int, Track], memories: dict[int, AppearanceMemory],
+                     arrivals: dict[int, Track]) -> tuple[bool, int | None]:
+    """Consider a short first gap and the subsequent return beside a known rival."""
+    hue, amount = car.pigment
+    if car.uncertain or hue is None or amount <= .1:
+        return False, None
+    pair = [p for p in previous.values() if p.pigment[0] == hue and p.pigment[1] > .1]
+    if len(pair) != 2 or any(p.uncertain or p.key not in memories for p in pair):
+        return False, None
+    missing = [p for p in pair if CONFIRM < car.first - p.seen < ABSENCE]
+    if len(missing) == 2:
+        # The motion window still covered the first sighting, although the
+        # older predictions have expired by the time the car is confirmed.
+        if (not all(car.first - p.seen <= REJOIN and car.seen - p.seen > REJOIN for p in pair)
+                or not _seen_apart(*pair)):
+            return False, None
+    elif len(missing) == 1:
+        visible = next(p for p in pair if p is not missing[0])
+        if (not memories[visible.key].resumed or visible.seen != car.seen
+                or visible.first <= missing[0].seen
+                or not _seen_apart(visible, car) or car.first - missing[0].seen <= REJOIN):
+            return False, None
+    else:
+        return False, None
+    if any(p is not car and p.pigment[0] == hue and p.pigment[1] > .1
+           and (p.confirmed or dist(p.origin, p.observation.center) > 18) for p in arrivals.values()):
+        return True, None
+    winner = _livery_match(car, pair, hue, memories, trusted_only=len(missing) == 1)
+    if winner is None or not any(winner is p for p in missing):
+        return True, None
+    others = (p for p in previous.values() if p.key not in (pair[0].key, pair[1].key))
+    if (conflicting_tone(winner, car, others) or not supports_return(winner, car, previous)
+            or (len(missing) == 2 and not follows_route(winner, car))):
+        return True, None
+    return True, winner.key
+
+
 def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track], *,
                     memories: dict[int, AppearanceMemory] | None = None):
     """Link only reciprocal unique matches, including rivals still being confirmed."""
@@ -384,6 +423,25 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
                     review.add(key)
                     continue
         links[key] = old
+    if memories and len(memories) >= 2:
+        for key, car in candidates.items():
+            if key in links or not car.confirmed:
+                continue
+            eligible, winner = _staggered_return(car, open_tracks, memories, candidates)
+            if not eligible and car.confidence is None:
+                continue
+            if car.confidence is None:
+                car.confidence = ReturnConfidence()
+            # Do not bypass a competing claim or a different eligible history.
+            if winner is not None and (
+                    winner in links.values() or any(k != key for k in contenders.get(winner, ()))
+                    or (key in options and options[key] != [winner])):
+                winner = None
+            if car.confidence.confirm(car.trail[-1][0], winner):
+                links[key] = winner
+                review.discard(key)
+            else:
+                review.add(key)
     return links, review
 
 

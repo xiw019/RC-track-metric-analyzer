@@ -106,6 +106,12 @@ class Practice:
             previous = {key: record.track for key, record in self.stints.items()}
             memories = {key: s.memory for key, s in self.stints.items() if not s.review}
             links, review = resolve_returns(previous, arrivals, memories=memories)
+            # Pending evidence uses the same admission budget as a long loss.
+            for key in review:
+                car = arrivals[key]
+                if key in active and car.confidence is not None and at < car.first + REJOIN:
+                    self.candidates[key].observe(at, car.observation.center)
+                    del active[key]
             # A fast car may have emerged on another part of the circuit.
             # Gather more evidence before issuing a provisional number.
             for old, prior in previous.items():
@@ -131,6 +137,7 @@ class Practice:
                 record = self.stints[old]
                 self.store.resume(record.id, car.first, (car.signature, car.observation.size))
                 del self.stints[old]
+                record.memory.resume()
                 record.track = active[key]
                 record.gate = self.candidates.pop(key)
                 self.stints[key] = record

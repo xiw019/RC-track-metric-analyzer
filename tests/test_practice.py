@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from src.domain.activity import ActivitySession
-from src.domain.livery import AppearanceMemory
+from src.domain.livery import AppearanceMemory, ReturnConfidence
 from src.domain.practice import Attendance, Observation, Gate, Track, resolve_returns
 from src.live.practice import Practice, returning_vehicle
 from src.web.services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
@@ -263,6 +263,57 @@ class PracticeTests(unittest.TestCase):
             self.assertEqual(before[row['vehicle']], row['id'])
             self.assertEqual([track['method'] for track in row['tracks']], ['new', 'resume'])
             self.assertFalse(row['laps'])
+
+    def test_staggered_returns_wait_for_persistent_evidence_before_learning(self):
+        engine = Practice(self.store, [], [(380, 0), (380, 100)])
+
+        def box(x, red):
+            palette = (red,) + (0.,) * 8 + (1. - red, 0.)
+            return Observation((x, 30, 18, 10), palette, (.24, .02))
+
+        for i in range(50):
+            engine.step(i / 10, [box(i * 10, .4), box(100 + i * 10, .6)])
+        before = {s.vehicle: s.id for s in engine.stints.values()}
+        engine.step(6, [])
+        for i in range(26):
+            boxes = [box(150 + 10 * i, .4)]
+            if i >= 12:
+                boxes.append(box(150 + 10 * (i - 12), .6))
+            board = engine.step((62 + i) / 10, boxes)
+            if i in (10, 11):
+                self.assertFalse(board)
+            if i == 12:
+                self.assertEqual([r['id'] for r in board], [1])
+        self.assertEqual({r['id']: r['position']['bbox'][0] for r in board}, {1: 400, 2: 280})
+        engine.close('stop')
+        rows = self.store.history()
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertEqual(row['id'], before[row['vehicle']])
+            self.assertEqual([t['method'] for t in row['tracks']], ['new', 'resume'])
+            self.assertFalse(row['laps'])
+
+    def test_disputed_short_return_expires_into_review_without_learned_views(self):
+        engine = Practice(self.store, [], [(380, 0), (380, 100)])
+
+        def box(x):
+            return Observation((x, 30, 18, 10), (.5,) + (0.,) * 8 + (.5, 0.), (.24, .02))
+
+        for i in range(50):
+            engine.step(i / 10, [box(i * 10), box(100 + i * 10)])
+        for i in range(35):
+            board = engine.step((62 + i) / 10, [box(150 + i * 10)])
+            if i == 19:
+                self.assertFalse(board)
+            if i == 20:
+                self.assertTrue(board[0]['review'])
+        self.assertEqual([row['id'] for row in board], [3])
+        disputed, = [s for s in engine.stints.values() if s.review]
+        self.assertFalse(disputed.memory.samples(20, 0))
+        engine.close('stop')
+        rows = self.store.history()
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(next(row for row in rows if row['vehicle'] == 3)['review'])
 
     def test_return_within_absence_preserves_stint_and_completed_laps(self):
         import math
@@ -615,6 +666,35 @@ class LiveryTests(unittest.TestCase):
             memory.observe(car, [obs, nearby] if i == 1 else [obs])
         self.assertEqual(memory.samples(20, 0), learned)
         self.assertFalse(memory.samples(50, 0))
+
+    def test_return_confidence_needs_fresh_consistent_evidence(self):
+        confidence = ReturnConfidence()
+        for at, winner in [(1, 1), (1, 1), (1.1, 1), (1.2, None), (1.3, 1),
+                           (1.4, 1), (1.5, 2), (1.6, 2), (2, 2), (2.1, 2)]:
+            self.assertFalse(confidence.confirm(at, winner))
+        self.assertTrue(confidence.confirm(2.2, 2))
+
+    def test_quarantine_restarts_on_contact_and_rejects_another_livery(self):
+        memory = AppearanceMemory()
+        car = self.old[1]
+
+        def feed(i, red, crowded=False):
+            palette = (red,) + (0.,) * 8 + (1. - red, 0.)
+            obs = Observation((500 + 10 * i, 30, 18, 10), palette, (.24, .02))
+            car.update(5 + i / 10, obs)
+            memory.observe(car, [obs, Observation(obs.box)] if crowded else [obs])
+
+        for i in range(10):
+            feed(i, .4)
+        original = memory.samples(20, 0)
+        memory.resume()
+        for i in range(10, 16):
+            feed(i, .7)
+        for i in range(16, 22):
+            feed(i, .41, crowded=i == 18)
+        self.assertEqual(memory.samples(20, 0), original)
+        feed(22, .41)
+        self.assertEqual(memory.samples(20, 0)[-1][2], .41)
 
     def test_compare_similar_sizes_and_ignore_occasional_glare(self):
         # At larger scales the historical paint proportions reverse.
