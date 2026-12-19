@@ -2,7 +2,7 @@
 
 Organize practice and race days by Session. Add a Run for each outing and use a fixed camera recording to measure lap times, racing lines and telemetry for up to six RC cars. Compare two laps at the same place on the track and replay the corner where the gap changed. Studio runs locally without a transponder or cloud account.
 
-[Windows x64 installer · 0.4.13](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.13/RC-Track-Studio-0.4.13-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.12](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.12-macos/RC-Track-Studio-0.4.12-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
+[Windows x64 installer · 0.4.14](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.14/RC-Track-Studio-0.4.14-Windows-x64-Setup.exe) · [Mac with Apple silicon · 0.4.13](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.13-macos/RC-Track-Studio-0.4.13-macOS-arm64.dmg) · [Release history](https://github.com/xiw019/RC-track-metric-analyzer/releases)
 
 [Time your first lap](#time-your-first-lap) · [Compare two laps](docs/Replay.md) · [Save and export](#keep-your-results) · [Troubleshooting](#troubleshooting) · [Build from source](docs/Development.md)
 
@@ -16,7 +16,9 @@ Organize practice and race days by Session. Add a Run for each outing and use a 
 
 ## Start here
 
-**New in Windows 0.4.13** · Open a Session and choose **Live camera**. Select a Windows camera and press **Start recording**. Watch the track, draw a finish line and select the cars for provisional lap times. Choose **Stop and save run** to add the video to the Session. [Camera setup and troubleshooting](docs/Practice.md#record-with-a-windows-camera).
+**New in Windows 0.4.14** · [Automatic practice timing](docs/Practice.md#automatic-practice-timing) is experimental. Open a Session, choose **Live camera** and select an automatic mode. Mark the racing area and finish line once. Studio records laps as cars join and leave. Check car numbers in **Practice history** after close passes.
+
+**Manual recording** · Select a Windows camera and press **Start recording**. Watch the track, draw a finish line and select the cars for provisional lap times. Choose **Stop and save run** to add the video to the Session. [Camera setup and troubleshooting](docs/Practice.md#record-with-a-windows-camera).
 
 **Start with a file** · Drop one video on the Session list or choose **New session from video**. Studio creates a dated Session, adds **Run 1** and opens setup. Rename the Session and add your track when ready.
 
@@ -30,9 +32,9 @@ Use **Track library** to publish a layout from calibrated Track Limits. Select a
 
 **Upgrading from 0.4.8** · Existing linked Runs stay available. Choose **Link video** to reuse an older recording and track it in the Run. Studio leaves older recording results and ZIP files on disk. Review historical archives in 0.4.8 before upgrading.
 
-**Windows 0.4.13 and Mac 0.4.12** · In **Run overview**, choose **All cars** to compare lap times, speed and distance. Watch the G circle in **Current cars** to see how the driver feels each turn. The screenshots below show Studio 0.4.7. Use the language button to switch between English and Simplified Chinese.
+**Windows 0.4.14 and Mac 0.4.13** · In **Run overview**, choose **All cars** to compare lap times, speed and distance. Watch the G circle in **Current cars** to see how the driver feels each turn. The screenshots below show Studio 0.4.7. Use the language button to switch between English and Simplified Chinese.
 
-[Windows release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13) · [Mac release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.12-macos) · [System architecture](docs/Architecture.md)
+[Windows release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.14) · [Mac release notes](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13-macos) · [System architecture](docs/Architecture.md)
 
 ## Review a session
 
@@ -147,19 +149,19 @@ Studio uses [RF-DETR](https://github.com/roboflow/rf-detr) for car detection and
 
 ## Install on Windows
 
-Use Windows 10 or 11 on an x64 PC with .NET Framework 4.8 and Microsoft Edge WebView2. Close Studio before upgrading. The [installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.13/RC-Track-Studio-0.4.13-Windows-x64-Setup.exe) is unsigned. Compare its SHA256 digest with the [published checksum](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.13/SHA256SUMS.txt).
+Use Windows 10 or 11 on an x64 PC with .NET Framework 4.8 and Microsoft Edge WebView2. Close Studio before upgrading. The [installer](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.14/RC-Track-Studio-0.4.14-Windows-x64-Setup.exe) is unsigned. Compare its SHA256 digest with the [published checksum](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.14/SHA256SUMS.txt).
 
 * **CPU.** The installer includes the detector, Python, ONNX Runtime, OpenCV and FFmpeg. No separate developer tools are needed.
 * **NVIDIA.** Select **Download NVIDIA GPU pack from GitHub** in Setup. Allow 10 GB of free space for the 3.03 GB download and extraction. If the download fails, you can continue on CPU.
 * **Upgrades.** Setup updates existing shortcuts and removes older installations after the new files are in place. Your recordings and sessions stay in the library. If an older copy is still open, close it and launch the new version to finish cleanup. Portable copies and folders with extra files stay in place.
-* **Offline GPU setup.** Save [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside Setup. Keep both filenames unchanged. Version 0.4.13 reuses the 0.3.0 GPU pack. Setup joins and verifies the archive before extraction.
-* **Portable use.** Run `RC-Track-Studio-0.4.13-Windows-x64-Setup.exe /extract "C:\Studio"` with an empty destination. To include GPU support, place the parts beside Setup first. Create an empty `portable.flag` beside `RCTrackStudio.exe` before opening it to keep the library there.
+* **Offline GPU setup.** Save [part 1](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.001) and [part 2](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.3.0/RC-Track-Studio-0.3.0-AI.zip.002) beside Setup. Keep both filenames unchanged. Version 0.4.14 reuses the 0.3.0 GPU pack. Setup joins and verifies the archive before extraction.
+* **Portable use.** Run `RC-Track-Studio-0.4.14-Windows-x64-Setup.exe /extract "C:\Studio"` with an empty destination. To include GPU support, place the parts beside Setup first. Create an empty `portable.flag` beside `RCTrackStudio.exe` before opening it to keep the library there.
 
 Installed sessions live in `%LOCALAPPDATA%\RC Track Studio\Library`. Quit Studio before copying the library.
 
 ## Install on macOS
 
-Use a Mac with Apple silicon and macOS 14 or later. Download the [disk image](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.12-macos/RC-Track-Studio-0.4.12-macOS-arm64.dmg), check the [release files](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.12-macos) and drag RC Track Studio into Applications. The package uses an ad hoc signature and has no Apple notarization. See the Mac release for first launch instructions.
+Use a Mac with Apple silicon and macOS 14 or later. Download the [disk image](https://github.com/xiw019/RC-track-metric-analyzer/releases/download/v0.4.13-macos/RC-Track-Studio-0.4.13-macOS-arm64.dmg), check the [release files](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13-macos) and drag RC Track Studio into Applications. The package uses an ad hoc signature and has no Apple notarization. See the Mac release for first launch instructions.
 
 Use **File → Show Library in Finder** to find recordings in `~/Library/Application Support/RC Track Studio/Library`. Quit the app before making a backup. Logs are in `~/Library/Logs/RC Track Studio`.
 

@@ -1,8 +1,10 @@
 # RC Track Studio engineering handoff
 
-**Source 0.4.13** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
+**Source 0.4.14** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
 
-**Platform builds** · [Windows 0.4.13](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13) and [macOS 0.4.12](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.12-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+**Platform builds** · [Windows 0.4.14](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.14) and [macOS 0.4.13](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.
+
+**Windows 0.4.14** includes [automatic practice timing](docs/Practice.md#automatic-practice-timing). Review [learning evidence](docs/IdentityStorage.md#live-learning-verification) before changing identity rules. The mode remains experimental. Keep manual recording available. The Mac release remains separate.
 
 **Windows live camera · 0.4.13.** See [camera setup](docs/Practice.md#record-with-a-windows-camera) and the [delivery checklist](docs/ProjectChecklist.md). The desktop API enumerates video devices via DirectShow. Start a local capture by device ID. The phone option uses a separate RTMP receiver. Keep the local path free of network listeners. The camera tests substitute only the physical input and keep FFmpeg and Run import active. The Mac test branch also contains separate analysis changes that are outside this Windows release.
 
