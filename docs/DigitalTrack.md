@@ -2,7 +2,11 @@
 
 **Design and delivery · 18 December 2026**
 
-Windows 0.4.15 implements D1 and D2 in the [activity workspace](ActivityWorkspace.md). Edit a metric map, pin one revision to a Session and manually register each calibrated view. Automatic identification and comparison across Runs remain future work.
+## Windows 0.4.17 scope
+
+D3 freezes independent cases before matching. D4 proposes a camera pose for explicit review. First rank immutable maps from this owner's library. A calibrated recording or a new Live Run can also use a confirmed local reference. Compare real distances in metres. Grid spacing and venue names alone never establish identity. A proposal must not overwrite a Session pin, change a published map or recalculate a lap. Revalidate inputs at confirmation. Leave manual alignment available.
+
+Windows 0.4.15 implements D1 and D2 in the [activity workspace](ActivityWorkspace.md). Edit a metric map, pin one revision to a Session and manually register each calibrated view.
 
 This is the mapping portion of the [Session plan](SessionPlan.md). A driver should be able to visit A Track on Thursday, move the camera between outings and compare driving lines in the same corner. Each recording keeps its own calibration. A reusable map gives the corner a stable location.
 
@@ -108,8 +112,10 @@ The domain owns metric geometry. The web service snapshots recording inputs and 
 4. **D4 · Assisted and automatic registration.** Start with reviewed proposals. Enable automatic acceptance only after D3 supports an agreed error budget and ambiguity policy. Roll back to manual review without removing prior registrations.
    * **D4a** Rank library candidates and measure recall, confusion between layouts at one venue and correct abstentions on unknown courses. Disable lookup independently.
    * **D4b** Estimate pose against a chosen candidate. Gate recognition and pose separately. Keep a manual override for partial views and symmetric courses.
-5. **D5 · Driving analysis.** Compare selected laps within common coverage. Check direction, timing configuration and path version before comparing sectors. Hide derived overlays on rollback.
-6. **D6 · Multiple feeds.** Require measured clock drift, overlap and identity continuity before combining simultaneous observations. Preserve each original feed as the fallback.
+   * **D4c** Show the reference over the rectified view, distinguish fit residuals from independent checks and require a decision. Store scoped decisions locally. Preserve the original camera space.
+5. **D5 · Live recovery.** Detect a stable replacement view after a shift and prompt before resuming. Keep earlier measurements.
+6. **D6 · Driving analysis.** Compare selected laps within common coverage. Check direction, timing configuration and path version before comparing sectors. Hide derived overlays on rollback.
+7. **D7 · Multiple feeds.** Require measured clock drift, overlap and identity continuity before combining simultaneous observations. Preserve each original feed as the fallback.
 
 ## Evidence required before automatic acceptance
 

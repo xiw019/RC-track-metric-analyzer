@@ -1,5 +1,7 @@
 # RC Track Studio engineering handoff
 
+**Track recognition** · Start at `2df2d8c` on `feature/track-recognition`. Read the [plan](docs/DigitalTrack.md) and [checklist](docs/ProjectChecklist.md#assisted-track-recognition). Never treat matching grid indices as common landmarks. Keep review separate from identification, preserve map history and recheck every input before writing. Test the two calibrated private camera views as well as the three recording regressions. Keep all media outside Git.
+
 **Live Run** · Start with the [delivery plan](docs/LiveRun.md) and [checklist](docs/ProjectChecklist.md#live-run-and-shared-analysis). Baseline `5a1a6d4` creates Runs on admission and closes them when the track empties. Preserve this contract for existing clients. A Live Run owns its recording policy and timing scope separately. Keep measurements in the local catalogue. The optional scope in `6a0140a` reserves a Run before calibration. Omitting it preserves automatic grouping. `RunWorkbench` reads committed passages independently of capture and adapts recorded results in memory. The Windows camera can reuse a confirmed finish in a matching view. Live detection uses CPU. Verify scope, loss, timing continuity and review against the [practice guide](docs/Practice.md#automatic-practice-timing).
 
 **Source 0.4.16** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
