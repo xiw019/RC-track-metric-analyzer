@@ -162,8 +162,25 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         return Response(data, media_type='image/jpeg', headers={
             'Cache-Control': 'no-store', 'X-Connection': str(serial), 'X-Frame': str(index)})
 
+    @app.post('/api/live/track', status_code=202)
+    def detect_track(username=current_user):
+        with camera.lock:
+            session = camera.current()
+            try:
+                session.detect_track()
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return session.status()
+
+    @app.get('/api/live/track/{key}')
+    def track_image(key: str, username=current_user):
+        jpeg = camera.current().track_image(key)
+        if not jpeg:
+            raise HTTPException(404, 'Track unavailable.')
+        return Response(jpeg, media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
+
     @app.put('/api/live/marks')
-    def marks(body: LiveMarks, username=current_user):
+    def marks(body: LiveMarks, track_id: str | None = None, username=current_user):
         session = camera.current()
         if any(not (0 <= x <= WIDTH and 0 <= y <= HEIGHT) for x, y in (*body.area, *body.finish)):
             raise HTTPException(422, 'Points must be inside the video.')
@@ -172,7 +189,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         if len(body.finish) == 1 or (body.finish and math.dist(*body.finish) < 2):
             raise HTTPException(422, 'A finish line needs two endpoints.')
         try:
-            session.set_marks(body.area, body.finish)
+            session.set_marks(body.area, body.finish, track_id=track_id)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())

@@ -1,14 +1,21 @@
 """Find the outer edge of an RCP mat in calibrated floor coordinates."""
 from __future__ import annotations
 
+from typing import Protocol
+
 import cv2
 import numpy as np
 
-from .bird import FloorProjection
 from .drivable import DriveMask
 
 
-def detect_limits(frame: np.ndarray, plane: FloorProjection) -> DriveMask | None:
+class FloorGeometry(Protocol):
+    matrix: np.ndarray
+    lens: dict | None
+    corners: np.ndarray
+
+
+def detect_limits(frame: np.ndarray, plane: FloorGeometry) -> DriveMask | None:
     """Look beyond the selected tiles. The calibration rectangle may be inside a lane."""
     low, high = plane.corners.min(axis=0), plane.corners.max(axis=0)
     span = high - low
