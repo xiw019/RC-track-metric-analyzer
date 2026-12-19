@@ -32,6 +32,7 @@ import {
   type UploadVideo,
 } from "./ActivityForms";
 import TrackLibrary, { TrackMap } from "./TrackLibrary";
+import PracticeHistory from "../live/PracticeHistory";
 import RunList from "./RunList";
 import ActivityTrash, {
   type TrashPanel,
@@ -753,6 +754,15 @@ export default function ActivityWorkspace({
                             Add one run for each outing. Link clips or cameras
                             to the same run.
                           </p>
+                        )}
+                        {liveReady && session.runs.length > 0 && (
+                          <PracticeHistory
+                            key={session.id + "/" + session.version}
+                            session={session.id}
+                            runNames={Object.fromEntries(
+                              session.runs.map((run) => [run.id, run.name]),
+                            )}
+                          />
                         )}
                         <RunList
                           runs={session.runs}

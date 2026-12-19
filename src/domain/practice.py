@@ -1,0 +1,563 @@
+"""Attendance rules in capture seconds and preview coordinates."""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field
+from itertools import chain
+from math import dist, hypot
+from statistics import median
+from typing import Iterable
+
+from .livery import AppearanceMemory, ReturnConfidence, comparable, profile
+
+PREDICTION_HORIZON = .12
+CONFIRM = 1.
+REJOIN = 2.
+ABSENCE = 20.
+MAX_CARS = 12
+
+
+@dataclass(frozen=True)
+class Observation:
+    box: tuple[float, float, float, float]
+    palette: tuple[float, ...] = ()
+    chroma: tuple[float, float] | None = None
+
+    @property
+    def center(self):
+        x, y, w, h = self.box
+        return x + w / 2, y + h / 2
+
+    @property
+    def size(self):
+        return hypot(*self.box[2:])
+
+
+@dataclass
+class Track:
+    key: int
+    first: float
+    seen: float
+    observation: Observation
+    origin: tuple[float, float]
+    velocity: tuple[float, float] = (0., 0.)
+    hits: int = 1
+    confirmed: bool = False
+    uncertain: bool = False
+    signature: tuple[float, ...] = ()
+    paint: int | None = None
+    confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
+    initial: Observation = field(init=False)
+    trail: deque = field(default_factory=lambda: deque(maxlen=360), repr=False)
+    _pigment: tuple[int | None, float] | None = field(default=None, init=False, repr=False)
+    _tone: tuple[float, float] | None = field(default=None, init=False, repr=False)
+
+    @property
+    def tone(self) -> tuple[float, float] | None:
+        if self._tone is None and self.observation.chroma is not None and len(self.trail) >= 7:
+            colours = [o.chroma for _, o in self.trail if o.chroma is not None]
+            if len(colours) >= 7:
+                red, blue = zip(*colours)
+                self._tone = (sum(red) / len(red), sum(blue) / len(blue))
+        return self._tone
+
+    def __post_init__(self):
+        self.initial = self.observation
+        self.trail.append((self.first, self.initial))
+
+    @property
+    def pigment(self) -> tuple[int | None, float]:
+        if self._pigment is None:
+            patches = [o.palette[:8] for _, o in self.trail if len(o.palette) >= 8]
+            if len(patches) < 7:
+                return None, 0.
+            amounts = [sum(values) / len(patches) for values in zip(*patches)]
+            self._pigment = (amounts.index(max(amounts)), max(amounts))
+        return self._pigment
+
+    def score(self, at, candidate):
+        age = at - self.seen
+        old = self.observation
+        if self.uncertain or age > REJOIN or not .26 < candidate.size / old.size < 3.8:
+            return None
+        expected = tuple(x + v * min(age, PREDICTION_HORIZON) for x, v in zip(old.center, self.velocity))
+        error = dist(expected, candidate.center)
+        limit = min(160., max(18., old.size * .8) + age * (550 if self.hits > 1 else 1500))
+        evidence = candidate.palette[:8]
+        pigment = max(evidence, default=0)
+        hue = evidence.index(pigment) if pigment > .16 else None
+        distinct = self.paint is not None and self.paint == hue
+        if self.paint is not None and hue is not None and self.paint != hue and pigment > .25:
+            return None
+        # Beyond the prediction horizon, a car on the adjacent lane can
+        # enter the search radius while travelling in the opposite direction.
+        if age > PREDICTION_HORIZON and self.confirmed and candidate.chroma:
+            prior = self.tone
+            faded_nearby = error <= 2 * old.size and hypot(*candidate.chroma) < .075
+            if (prior and hypot(*prior) >= .14 and not faded_nearby
+                    and dist(prior, candidate.chroma) > .18 and tone_distance(prior, candidate.chroma) > .12):
+                return None
+        # Avoid letting a stale prediction claim a distant car on colour alone.
+        if (age > .4 and self.confirmed and self.pigment[1] > .1
+                and (not distinct or error > max(32., old.size * 1.5))):
+            return None
+        if error > limit and not (distinct and error < min(200, 30 + 1300 * age)):
+            return None
+        color = sum(abs(a - b) for a, b in zip(old.palette, candidate.palette)) / 2
+        if not distinct and (color > .95 or (age > .25 and color > .55)):
+            return None
+        paint = sum(abs(a - b) for a, b in zip(self.signature[:8], candidate.palette[:8]))
+        base = error / limit + color * .24 + paint * .52 + min(age * 4, 1) * .75
+        if distinct:
+            base = base * .55 - .25
+        return base + (.6 if not self.confirmed else 0)
+
+    def update(self, at, candidate):
+        dt = at - self.seen
+        self.velocity = tuple(.7 * (b - a) / dt + .3 * v for a, b, v in zip(
+            self.observation.center, candidate.center, self.velocity))
+        self.signature = tuple(.9 * a + .1 * b for a, b in zip(
+            self.signature or candidate.palette, candidate.palette))
+        if self.paint is not None and (not self.signature or self.signature[self.paint] < .04):
+            self.paint = None
+        if self.paint is None and self.hits > 6 and max(self.signature[:8], default=0) > .21:
+            self.paint = self.signature.index(max(self.signature[:8]))
+        if at - self.trail[-1][0] >= .075:
+            self.trail.append((at, candidate))
+            self._pigment = None
+            self._tone = None
+        self.seen, self.observation = at, candidate
+        self.hits += 1
+        moved = dist(self.origin, candidate.center)
+        if at - self.first >= CONFIRM and self.hits >= 6 and moved > max(18, candidate.size):
+            self.confirmed = True
+
+
+def follows_route(previous: Track, incoming: Track, *, geometry_only=False) -> bool:
+    """Compare a moving sequence against prior travel in the same direction."""
+    if not incoming.confirmed or len(incoming.trail) < 7 or len(previous.trail) < 30:
+        return False
+    samples = list(incoming.trail)[-12:]
+    if max(dist(samples[0][1].center, obs.center) for _, obs in samples) < 60:
+        return False
+    prior = list(previous.trail)
+    for index, (start, anchor) in enumerate(prior):
+        if dist(anchor.center, samples[0][1].center) > 90:
+            continue
+        hits = 0
+        direction = 0.
+        last = index - 1
+        last_point = None
+        for t, observation in samples:
+            elapsed = t - samples[0][0]
+            # Keep correspondences ordered and tolerate small pace changes.
+            for n in range(last + 1, min(len(prior), index + 18)):
+                old_at, old = prior[n]
+                delta = old_at - start - elapsed
+                if delta > .24:
+                    break
+                if delta < -.24 or dist(observation.center, old.center) > max(40, old.size * 1.6):
+                    continue
+                if not .55 <= observation.size / old.size <= 1.8:
+                    continue
+                if not geometry_only:
+                    if not observation.palette or len(observation.palette) != len(old.palette):
+                        continue
+                    if sum(abs(a - b) for a, b in zip(observation.palette, old.palette)) > .65:
+                        continue
+                if last_point is not None:
+                    direction += sum((x - a) * (y - b) for x, a, y, b in zip(
+                        observation.center, last_point, old.center, prior[last][1].center))
+                last_point = observation.center
+                hits += 1
+                last = n
+                break
+        if hits >= .7 * len(samples) and direction > 0:
+            return True
+    return False
+
+
+def distinctive_body(previous: Track, incoming: Track) -> bool:
+    """Require recurring coloured features across views before searching a pack."""
+    old, strength = previous.pigment
+    new, amount = incoming.pigment
+    if old is None or old != new or strength <= .1 or abs(strength - amount) >= .25:
+        return False
+    # Reflections can wash out a coloured patch. Require repeated sightings
+    # rather than trusting one strong frame in the new sequence.
+    return sum(len(o.palette) >= 8 and o.palette[old] > .12 for _, o in incoming.trail) >= 3
+
+
+def tone_distance(prior: tuple[float, float], sample: tuple[float, float]) -> float:
+    """Allow the same paint to lose saturation in a distant view."""
+    ratio = max(.4, min(1.25, hypot(*sample) / max(.01, hypot(*prior))))
+    return dist((prior[0] * ratio, prior[1] * ratio), sample)
+
+
+def supports_return(previous: Track, incoming: Track, others: dict[int, Track]) -> bool:
+    """Check sustained body colour against motion on a previously observed lane."""
+    if len(previous.trail) < 30:
+        return False
+    prior, current = previous.tone, incoming.tone
+    if not prior or not current or hypot(*prior) < .14 or hypot(*current) < .075:
+        return False
+    if tone_distance(prior, current) > .065:
+        return False
+    # An average can resemble the missing car after two rivals cross.
+    samples = list(incoming.trail)[-12:]
+    matches = sum(o.chroma is not None and hypot(*o.chroma) >= .06
+                  and tone_distance(prior, o.chroma) < .09 for _, o in samples)
+    if matches < .6 * len(samples):
+        return False
+    # A car can disappear before completing a lap. Other cars provide
+    # evidence of the lane and direction, never of this car's identity.
+    return any(not car.uncertain and follows_route(car, incoming, geometry_only=True)
+               for car in others.values())
+
+
+def possible_return(previous: Track, incoming: Track, *, crowded: bool,
+                    field_tracks: dict[int, Track]) -> bool:
+    """Compare the beginning of a new observation track with the last known box."""
+    gap = incoming.first - previous.seen
+    if not 0 < gap < ABSENCE:
+        return False
+    if previous.paint is not None and incoming.paint is not None and previous.paint != incoming.paint:
+        return False
+    if gap > REJOIN and incoming.confirmed and not previous.uncertain:
+        if (not crowded or distinctive_body(previous, incoming)) and follows_route(previous, incoming):
+            return True
+        if crowded and supports_return(previous, incoming, field_tracks):
+            return True
+    before, after = previous.observation, incoming.initial
+    if not .65 <= after.size / before.size <= 1.55:
+        return False
+    # A car can be well away from the point of reappearance by confirmation.
+    radius = (2.5 if crowded else 5) * max(before.size, after.size)
+    if dist(before.center, after.center) > min(160., max(25., radius)):
+        return False
+    left = previous.signature or before.palette
+    right = incoming.signature or after.palette
+    if not left or len(left) != len(right):
+        return False
+    return sum(abs(a - b) for a, b in zip(left, right)) / 2 <= (.2 if crowded else .32)
+
+
+def conflicting_tone(prior: Track, incoming: Track, rivals: Iterable[Track]) -> bool:
+    """Reject competing paint evidence even when the location looks plausible."""
+    old, new = prior.tone, incoming.tone
+    if not old or not new or hypot(*old) < .14:
+        return False
+    if hypot(*new) >= .075 and tone_distance(old, new) > .14:
+        return True
+    return any(other is not prior and other is not incoming and other.tone is not None
+               and (dist(other.tone, old) < .08 or dist(other.tone, new) < .055)
+               for other in rivals)
+
+
+def _seen_apart(left: Track, right: Track) -> bool:
+    """Require repeated simultaneous sightings in separate locations."""
+    other = iter(right.trail)
+    sample = next(other, None)
+    hits = 0
+    for at, obs in left.trail:
+        while sample and sample[0] < at - .05:
+            sample = next(other, None)
+        if not sample:
+            break
+        when, rival = sample
+        if when <= at + .05 and dist(obs.center, rival.center) > 2 * max(obs.size, rival.size):
+            hits += 1
+            if hits >= 5:
+                return True
+            sample = next(other, None)
+    return False
+
+
+def _livery_match(incoming: Track, prior: list[Track], hue: int,
+                  memories: dict[int, AppearanceMemory] | None = None, *,
+                  trusted_only: bool = False) -> Track | None:
+    """Compare paint and white coverage at similar apparent sizes."""
+    scale = median(o.size for _, o in incoming.trail)
+
+    def views(track):
+        return [(*o.chroma, o.palette[hue], o.palette[9]) for _, o in track.trail
+                if o.chroma and len(o.palette) == 11 and comparable(o.size, scale)]
+
+    samples = views(incoming)
+    if len(samples) < 7:
+        return None
+    histories = [] if trusted_only else [views(car) for car in prior]
+    if trusted_only or any(len(history) < 7 for history in histories):
+        # Compare both cars on equal terms when a recent track lacks this scale.
+        if not memories or any(car.key not in memories for car in prior):
+            return None
+        histories = [memories[car.key].samples(scale, hue) for car in prior]
+    if any(len(history) < 7 for history in histories):
+        return None
+    current = profile(samples)
+    a, b = map(profile, histories)
+    winner = prior[0]
+    if dist(current, b) < dist(current, a):
+        a, b = b, a
+        winner = prior[1]
+    # A median alone can hide a mixture of two cars after a crossing.
+    error = dist(current, a)
+    if error > .2 or dist(current, b) - error < .15:
+        return None
+    votes = sum(dist(view, a) + .05 < dist(view, b) for view in samples)
+    return winner if votes * 3 >= len(samples) * 2 else None
+
+
+def _paired_returns(options, contenders, open_tracks, candidates, memories):
+    """Resolve an isolated pair only when both cars independently agree."""
+    links = {}
+    for key, choices in options.items():
+        if len(choices) != 2:
+            continue
+        pair = contenders[choices[0]]
+        if (len(pair) != 2 or key != pair[0] or contenders[choices[1]] != pair
+                or options[pair[1]] != choices):
+            continue
+        prior = [open_tracks[k] for k in choices]
+        arrivals = [candidates[k] for k in pair]
+        if (arrivals[0].seen != arrivals[1].seen
+                or min(car.first for car in arrivals) - max(car.seen for car in prior) <= REJOIN):
+            continue
+        hue = prior[0].pigment[0]
+        if hue is None or any(car.uncertain or not car.confirmed or car.pigment[0] != hue
+                              or car.pigment[1] <= .1 for car in prior + arrivals):
+            continue
+        if not _seen_apart(*prior) or not _seen_apart(*arrivals):
+            continue
+        rivals = [car for k, car in chain(open_tracks.items(), candidates.items())
+                  if k not in choices and k not in pair
+                  and (car.confirmed or any(dist(car.origin, o.center) > 18 for _, o in car.trail))]
+        if any(car.pigment[0] == hue and car.pigment[1] > .1 for car in rivals):
+            continue
+        matches = {}
+        for car in arrivals:
+            old = _livery_match(car, prior, hue, memories)
+            if (old is None or conflicting_tone(old, car, rivals)
+                    or not supports_return(old, car, open_tracks)):
+                break
+            matches[car.key] = old.key
+        if len(set(matches.values())) == 2:
+            links.update(matches)
+    return links
+
+
+def _staggered_return(car: Track, previous: dict[int, Track], memories: dict[int, AppearanceMemory],
+                     arrivals: dict[int, Track]) -> tuple[bool, int | None]:
+    """Consider a short first gap and the subsequent return beside a known rival."""
+    hue, amount = car.pigment
+    if car.uncertain or hue is None or amount <= .1:
+        return False, None
+    pair = [p for p in previous.values() if p.pigment[0] == hue and p.pigment[1] > .1]
+    if len(pair) != 2 or any(p.uncertain or p.key not in memories for p in pair):
+        return False, None
+    missing = [p for p in pair if CONFIRM < car.first - p.seen < ABSENCE]
+    if len(missing) == 2:
+        # The motion window still covered the first sighting, although the
+        # older predictions have expired by the time the car is confirmed.
+        if (not all(car.first - p.seen <= REJOIN and car.seen - p.seen > REJOIN for p in pair)
+                or not _seen_apart(*pair)):
+            return False, None
+    elif len(missing) == 1:
+        visible = next(p for p in pair if p is not missing[0])
+        if (not memories[visible.key].resumed or visible.seen != car.seen
+                or visible.first <= missing[0].seen
+                or not _seen_apart(visible, car) or car.first - missing[0].seen <= REJOIN):
+            return False, None
+    else:
+        return False, None
+    if any(p is not car and p.pigment[0] == hue and p.pigment[1] > .1
+           and (p.confirmed or dist(p.origin, p.observation.center) > 18) for p in arrivals.values()):
+        return True, None
+    winner = _livery_match(car, pair, hue, memories, trusted_only=len(missing) == 1)
+    if winner is None or not any(winner is p for p in missing):
+        return True, None
+    others = (p for p in previous.values() if p.key not in (pair[0].key, pair[1].key))
+    if (conflicting_tone(winner, car, others) or not supports_return(winner, car, previous)
+            or (len(missing) == 2 and not follows_route(winner, car))):
+        return True, None
+    return True, winner.key
+
+
+def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track], *,
+                    memories: dict[int, AppearanceMemory] | None = None):
+    """Link only reciprocal unique matches, including rivals still being confirmed."""
+    review = set()
+    options = {}
+    contenders = {}
+    crowded = len(open_tracks) > 1 or sum(car.confirmed for car in candidates.values()) > 1
+    for key, incoming in candidates.items():
+        for old, previous in open_tracks.items():
+            if possible_return(previous, incoming, crowded=crowded, field_tracks=open_tracks):
+                options.setdefault(key, []).append(old)
+                contenders.setdefault(old, []).append(key)
+    links = _paired_returns(options, contenders, open_tracks, candidates, memories) if len(options) >= 2 else {}
+    for key, choices in options.items():
+        if key in links:
+            continue
+        old = choices[0]
+        prior = open_tracks[old]
+        if len(choices) != 1 or len(contenders[old]) != 1 or prior.uncertain:
+            review.add(key)
+            continue
+        # A visible rival cannot be a return, but can invalidate the paint evidence.
+        if (crowded or len(candidates) > 1) and candidates[key].first - prior.seen > REJOIN:
+            if conflicting_tone(prior, candidates[key], chain(open_tracks.values(), candidates.values())):
+                review.add(key)
+                continue
+            hue, strength = prior.pigment
+            if hue is not None and strength > .1:
+                # A rival may lose its lane evidence for one frame. Its livery
+                # still matters while both cars are missing from the field.
+                incoming = candidates[key]
+                rivals = (car for other, car in open_tracks.items() if other != old
+                          and car.pigment[0] == hue and car.pigment[1] > .1)
+                if any(abs(car.pigment[1] - strength) < .15 or (
+                        REJOIN < incoming.first - car.seen < ABSENCE
+                        and _livery_match(incoming, [prior, car], hue, memories) is not prior) for car in rivals):
+                    review.add(key)
+                    continue
+        links[key] = old
+    if memories and len(memories) >= 2:
+        for key, car in candidates.items():
+            if key in links or not car.confirmed:
+                continue
+            eligible, winner = _staggered_return(car, open_tracks, memories, candidates)
+            if not eligible and car.confidence is None:
+                continue
+            if car.confidence is None:
+                car.confidence = ReturnConfidence()
+            # Do not bypass a competing claim or a different eligible history.
+            if winner is not None and (
+                    winner in links.values() or any(k != key for k in contenders.get(winner, ()))
+                    or (key in options and options[key] != [winner])):
+                winner = None
+            if car.confidence.confirm(car.trail[-1][0], winner):
+                links[key] = winner
+                review.discard(key)
+            else:
+                review.add(key)
+    return links, review
+
+
+class Attendance:
+    """Track temporary identities. Do not turn a missed detection into a passage."""
+
+    def __init__(self):
+        self.tracks: dict[int, Track] = {}
+        self.serial = 0
+        self.last = None
+
+    def update(self, at: float, candidates: list[Observation]) -> list[Track]:
+        if self.last is not None and at <= self.last:
+            raise ValueError('Capture time must advance.')
+        self.last = at
+        for key, car in list(self.tracks.items()):
+            age = at - car.seen
+            if age >= ABSENCE or (not car.confirmed and (age > .25 or at - car.first > 3)):
+                del self.tracks[key]
+
+        # A missing car can emerge beside a rival. Keep a plausible return
+        # available for confirmation instead of feeding it into a different track.
+        missing = [car.tone for car in self.tracks.values()
+                   if car.confirmed and not car.uncertain and at - car.seen > REJOIN
+                   and car.tone and hypot(*car.tone) >= .14]
+        protected = {i for i, o in enumerate(candidates)
+                     if missing and o.chroma and hypot(*o.chroma) >= .10
+                     and any(tone_distance(tone, o.chroma) < .055 for tone in missing)}
+        choices = []
+        for key, car in self.tracks.items():
+            for i, candidate in enumerate(candidates):
+                score = car.score(at, candidate)
+                if score is not None and i in protected:
+                    prior = car.tone or car.observation.chroma
+                    if prior and dist(prior, candidate.chroma) > .16:
+                        continue
+                if score is not None:
+                    choices.append((score, key, i))
+        used, matched = set(), set()
+        for score, key, i in sorted(choices):
+            if key in matched or i in used:
+                continue
+            # With indistinguishable competitors prefer a fresh track to an ID swap.
+            clashes = [other for cost, other, j in choices
+                       if self.tracks[key].confirmed and self.tracks[other].confirmed and i == j
+                       and self.tracks[key].paint == self.tracks[other].paint
+                       and sum(abs(a - b) for a, b in zip(self.tracks[key].signature,
+                                                         self.tracks[other].signature)) < .2
+                       and key != other and other not in matched and abs(cost - score) < .065
+                       and at - self.tracks[other].seen < .2 and at - self.tracks[key].seen < .2]
+            if clashes and not any(j != i and j not in used and other in clashes and cost < score + .15
+                                   for cost, other, j in choices):
+                for k in [key, *clashes]:
+                    self.tracks[k].uncertain = True
+                    matched.add(k)
+                used.add(i)
+                continue
+            car = self.tracks[key]
+            if not car.uncertain:
+                car.update(at, candidates[i])
+                used.add(i)
+            matched.add(key)
+
+        for i, candidate in enumerate(candidates):
+            if i in used or len(self.tracks) >= MAX_CARS * 2:
+                continue
+            # Split bodywork often produces a second small box for a few frames.
+            if any(car.seen == at and dist(car.observation.center, candidate.center)
+                   < max(18, .7 * (car.observation.size + candidate.size)) for car in self.tracks.values()):
+                continue
+            self.serial += 1
+            self.tracks[self.serial] = Track(self.serial, at, at, candidate, candidate.center)
+        return [car for car in self.tracks.values() if car.confirmed]
+
+
+class Gate:
+    """Accept observed passages through a finite line, once per circuit."""
+
+    def __init__(self, finish):
+        self.a, b = finish
+        self.dx, self.dy = b[0] - self.a[0], b[1] - self.a[1]
+        self.previous = None
+        self.start = None
+        self.direction = None
+        self.away = False
+
+    def observe(self, at, point):
+        x, y = point[0] - self.a[0], point[1] - self.a[1]
+        side = x * self.dy - y * self.dx
+        previous = self.previous
+        self.previous = (at, point, side)
+        if not previous:
+            return
+        t, old, before = previous
+        if at - t > .4 or dist(old, point) > min(380, 25 + 2600 * (at - t)):
+            self.start = None
+            return
+        if abs(side) > 45 * hypot(self.dx, self.dy):
+            self.away = True
+        if not (before < 0 <= side or before > 0 >= side):
+            return
+        fraction = before / (before - side)
+        px = old[0] + fraction * (point[0] - old[0]) - self.a[0]
+        py = old[1] + fraction * (point[1] - old[1]) - self.a[1]
+        if not 0 <= px * self.dx + py * self.dy <= self.dx ** 2 + self.dy ** 2:
+            return
+        direction = before < 0
+        if self.direction is not None and direction != self.direction:
+            if self.away:
+                self.start = None
+            return
+        passed = t + fraction * (at - t)
+        if self.start is not None and (not self.away or passed - self.start < 1):
+            return
+        start, self.start = self.start, passed
+        self.away = False
+        self.direction = direction
+        if start is not None:
+            return passed, passed - start

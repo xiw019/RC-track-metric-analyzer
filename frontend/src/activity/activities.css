@@ -349,6 +349,10 @@ form.actBar {
   flex: 1;
   min-width: 110px;
 }
+.practiceHistory > summary {
+  cursor: pointer;
+}
+.practiceHistory,
 .actRun {
   padding: 16px;
   border: 1px solid var(--line);
@@ -358,6 +362,7 @@ form.actBar {
 .actNotes {
   white-space: pre-wrap;
 }
+.practiceHistory > :not(:first-child),
 .actRun > :not(:first-child) {
   margin-top: 12px;
 }

@@ -1,0 +1,738 @@
+"""Continuous timing with private temporary libraries and synthetic frames."""
+
+from datetime import date
+from pathlib import Path
+import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
+import unittest
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+
+from src.domain.activity import ActivitySession
+from src.domain.livery import AppearanceMemory, ReturnConfidence
+from src.domain.practice import Attendance, Observation, Gate, Track, resolve_returns
+from src.live.practice import Practice, returning_vehicle
+from src.web.services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
+from src.web.services.practice_writer import Measurements
+from src.live.discovery import Discovery
+from src.live.clips import Clips
+from src.live.continuous import Continuous
+from src.web.services.activity_workspace import ActivityWorkspace
+from src.web.services.practice_store import PracticeStore
+from src.web.services.recording_store import RecordingStore
+
+
+class PracticeTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.ws = ActivityWorkspace(RecordingStore(self.root), 'local')
+        self.key = 'a' * 24
+        self.ws.catalogue.save(ActivitySession(self.key, 'Thursday', date.today()))
+        self.store = PracticeStore(self.ws, self.key)
+        self.store.prepare()
+
+    def test_interruption_keeps_lap_and_last_commit(self):
+        run, stint, vehicle = self.store.admit(None, 1, {})
+        self.store.sample(stint, 1, (1, 2, 3, 4))
+        self.store.sample(stint, 1.5, (2, 3, 3, 4))
+        self.store.flush(lap=(stint, 1, 1.5, .5))
+        self.store.sample(stint, 1.6, (3, 4, 3, 4))
+        reopened = PracticeStore(self.ws, self.key)
+        PracticeStore.recover_library(self.ws)
+        PracticeStore.recover_library(self.ws)
+        row, = reopened.history()
+        self.assertEqual((row['reason'], row['seen'], row['laps'][0]['duration']), ('interrupted', 1.5, .5))
+        another, _, number = reopened.admit(None, 0, {})
+        self.assertNotEqual(another, run)
+        self.assertGreater(number, vehicle)
+        self.assertEqual([r.name for r in self.ws.catalogue.get(self.key)[0].runs], ['Run 1', 'Run 2'])
+
+    def test_media_policy_rotation_and_recovery(self):
+        run, _, _ = self.store.admit(None, 3, {})
+        jpeg = cv2.imencode('.jpg', np.zeros((180, 320, 3), np.uint8))[1].tobytes()
+        data = Clips(self.store, 'data')
+        clips = Clips(self.store, 'activity')
+        for i in range(100):
+            data.frame(i / 30, jpeg, run)
+            clips.frame(i / 30, jpeg, None)
+        self.assertFalse(self.ws.store.listing('local'))
+        self.assertFalse(data.lead)
+        self.assertLessEqual(len(clips.lead), 61)
+        clips.seconds = 2.1
+        for i in range(100, 112):
+            clips.frame(i / 30, jpeg, run)
+        self.assertEqual(clips.saved, 1)
+        with patch.object(self.ws, 'attach', side_effect=OSError('restart')):
+            with self.assertRaises(OSError):
+                clips.close()
+        self.store.prepare()
+        self.store.prepare()
+        saved, = self.ws.catalogue.get(self.key)[0].runs
+        self.assertEqual(len(saved.sources), 2)
+        self.assertEqual(saved.id, run)
+        full = Clips(self.store, 'continuous')
+        full.frame(0, jpeg, None)
+        full.close()
+        self.assertEqual(len(self.ws.store.listing('local')), 3)
+        for file in self.ws.store.listing('local').values():
+            stream = cv2.VideoCapture(str(file))
+            try:
+                self.assertTrue(stream.read()[0])
+            finally:
+                stream.release()
+
+    def test_noise_stop_occlusion_and_exit(self):
+        scene = Attendance()
+        def see(t, x):
+            return scene.update(t, [Observation((x, 40, 14, 10))])
+        for i in range(14):
+            cars = see(i / 10, i * 8)
+        car, = cars
+        self.assertEqual(see(1.4, 104), [car])
+        self.assertEqual(scene.update(2, []), [car])
+        self.assertEqual(see(2.1, 106)[0].key, car.key)
+        for i in range(22, 300):
+            self.assertEqual(see(i / 10, 106)[0].key, car.key)
+        self.assertEqual(scene.update(50, []), [])
+        for i in range(100):
+            self.assertFalse(see(51 + i / 10, 25 + i % 3))
+
+    def test_mask_and_simultaneous_admission(self):
+        detector = Discovery([(0, 0), (800, 0), (800, 500), (0, 500)])
+        scene = Attendance()
+        for i in range(60):
+            image = np.zeros((720, 1280, 3), np.uint8)
+            if i >= 10:
+                for y in (100, 200, 600):
+                    cv2.circle(image, (10 + 4 * i, y), 9, (0, 0, 255), -1)
+            cars = scene.update(i / 30, detector.detect(image))
+        self.assertEqual(len(cars), 2)
+        self.assertFalse(detector.seed)
+        self.assertEqual(len(scene.tracks), 2)
+
+    def test_independent_stints_one_run_and_idle(self):
+        import math
+        engine = Practice(self.store, [], [(640, 0), (640, 300)])
+        for i in range(900):
+            t = i / 30
+            angle = math.pi * t
+            obs = [Observation((630 + r * math.sin(angle), 350 - r * math.cos(angle), 20, 20))
+                   for r in (120, 210) if r == 120 or t < 8]
+            board = engine.step(t, obs)
+        self.assertEqual(len(board), 1)
+        self.assertEqual(len(board[0]['laps']), 8)
+        self.assertGreater(board[0]['count'], 8)
+        self.assertAlmostEqual(board[0]['best'], 2)
+        rows = self.store.history()
+        self.assertEqual([row['reason'] for row in rows], [None, 'absent'])
+        self.assertEqual(rows[0]['run'], rows[1]['run'])
+        self.assertNotEqual(rows[0]['vehicle'], rows[1]['vehicle'])
+        self.assertEqual(len(rows[0]['laps']), board[0]['count'])
+        self.assertEqual(engine.step(51, []), [])
+        self.assertIsNone(engine.run)
+        engine.close('stopped')
+        self.assertTrue(all(row['reason'] == 'absent' for row in self.store.history()))
+
+    def test_gate_uses_elapsed_time_and_never_bridges_loss(self):
+        gate = Gate([(0, 0), (0, 100)])
+        for at, x, y in [(0, -5, 50), (.1, 5, 50), (.2, 50, 50), (.3, 50, 150), (.5, -50, 150),
+                         (.8, -50, 50), (1, -10, 50)]:
+            self.assertIsNone(gate.observe(at, (x, y)))
+        end, lap = gate.observe(1.2, (10, 50))
+        self.assertAlmostEqual(end, 1.1)
+        self.assertAlmostEqual(lap, 1.05)
+        self.assertIsNone(gate.observe(1.3, (-5, 50)))
+        self.assertIsNone(gate.observe(3, (10, 50)))
+        self.assertIsNone(gate.start)
+
+    def test_identity_requires_unique_evidence_and_corrections_preserve_laps(self):
+        plain = ([1., 0], 15)
+        paint = ([.55, .45], 16)
+        self.assertIsNone(returning_vehicle(plain, [(1, plain)], set()))
+        self.assertIsNone(returning_vehicle(paint, [(1, paint), (2, paint)], set()))
+        self.assertIsNone(returning_vehicle(paint, [(1, paint)], {1}))
+        run, a, car = self.store.admit(None, 0, {}, profile=paint)
+        _, b, other = self.store.admit(run, 0, {}, profile=plain)
+        self.store.flush(lap=(a, 1, 5, 4), leaving=[a, b], run=run, reason='absent')
+        self.assertEqual(returning_vehicle(paint, self.store.profiles(), set()), car)
+        with self.assertRaises(Conflict):
+            self.store.assign(a, car, other)
+        with self.assertRaises(NotFound):
+            self.store.assign(a, car, 999)
+        _, c, fresh = self.store.admit(None, 0, {})
+        self.store.flush(leaving=[c], reason='stopped')
+        self.store.assign(a, car, fresh)
+        with self.assertRaises(Conflict):
+            self.store.assign(a, car, None)
+        self.store.assign(a, fresh, None)
+        first = self.store.history()[0]
+        self.assertGreater(first['vehicle'], fresh)
+        self.assertEqual(first['laps'][0]['duration'], 4)
+        self.assertIsNone(returning_vehicle(paint, self.store.profiles(), set()))
+
+    def test_checkpoint_during_absence_and_input_clock_reset(self):
+        run, stint, _ = self.store.admit(None, 500, {})
+        self.store.sample(stint, 500, (1, 2, 3, 4))
+        self.store.checkpoint(500)
+        self.store.sample(stint, 500.3, (2, 3, 3, 4))
+        self.store.checkpoint(501)
+        self.assertEqual(self.store.history()[0]['seen'], 500.3)
+        self.store.flush(leaving=[stint], reason='gap', run=run)
+        _, second, _ = self.store.admit(None, 1, {})
+        self.store.sample(second, 1.1, (1, 2, 3, 4))
+        self.store.checkpoint(1.1)
+        self.assertEqual(self.store.history()[1]['seen'], 1.1)
+
+    def test_video_failure_keeps_observations_and_restarts_after_gap(self):
+        practice = Continuous(self.store, 'continuous')
+        image = np.zeros((720, 1280, 3), np.uint8)
+        practice.arm([(0, 0), (1200, 0), (800, 700)], [(50, 0), (50, 100)])
+        with patch.object(self.store, 'reserve', side_effect=OSError('disk')), self.assertLogs('src.live.continuous'):
+            practice.frame(1, image, b'')
+        self.assertEqual(practice.clips.policy, 'data')
+        self.assertTrue(practice.warning)
+        with patch.object(practice.detector, 'detect', side_effect=lambda frame: [Observation((i * 6, 10, 10, 10))]):
+            for i in range(15):
+                practice.frame(1.1 + i / 10, image, b'')
+        practice.frame(0, image, b'')
+        row, = self.store.history()
+        self.assertEqual(row['reason'], 'gap')
+        self.assertEqual(row['laps'], [])
+        self.assertFalse(practice.board)
+        practice.disconnect("stopped")
+
+    def test_indistinguishable_contact_cannot_transfer_a_stint(self):
+        scene = Attendance()
+        for i in range(12):
+            scene.update(i / 10, [Observation((i * 5, 30, 10, 10)), Observation((120 - i * 5, 30, 10, 10))])
+        cars = scene.update(1.2, [Observation((60, 30, 10, 10))])
+        self.assertEqual(len(cars), 2)
+        self.assertTrue(all(c.uncertain for c in cars))
+
+    def test_gate_can_arm_during_confirmation_without_publishing_noise(self):
+        engine = Practice(self.store, [], [(100, 10), (100, 80)])
+        for i in range(10):
+            engine.step(i / 10, [Observation((50 + i * 10, 35, 10, 10))])
+        self.assertFalse(self.store.history())
+        board = engine.step(1, [Observation((150, 35, 10, 10))])
+        self.assertAlmostEqual(board[0]['current'], .55)
+        self.assertFalse(board[0]['laps'])
+        engine.close('stopped')
+        self.assertEqual(self.store.history()[0]['started'], 0)
+
+    def test_paint_seen_only_at_entry_does_not_override_later_observations(self):
+        scene = Attendance()
+        for i in range(90):
+            red = max(0, min(.8, (26 - i) * .1))
+            palette = (red,) + (0.,) * 8 + (1 - red,)
+            cars = scene.update(i / 30, [Observation((i * 3, 50, 16, 10), palette)])
+        car, = cars
+        self.assertEqual(car.key, 1)
+        self.assertEqual(car.seen, scene.last)
+        self.assertIsNone(car.paint)
+
+    def test_two_returning_liveries_keep_their_stints_when_detection_order_changes(self):
+        engine = Practice(self.store, [], [(320, 0), (320, 100)])
+
+        def box(x, red):
+            palette = (red,) + (0.,) * 8 + (1. - red, 0.)
+            return Observation((x, 30, 18, 10), palette, (.24, .02))
+
+        for i in range(50):
+            board = engine.step(i / 10, [box(i * 10, .4), box(100 + i * 10, .6)])
+        memories = {s.vehicle: s.memory for s in engine.stints.values()}
+        self.assertTrue(all(len(m.samples(20, 0)) >= 7 for m in memories.values()))
+        before = {row['vehicle']: row['id'] for row in self.store.history()}
+        self.assertEqual(len(before), 2)
+        first, second = [row['id'] for row in sorted(board, key=lambda row: row['position']['bbox'][0])]
+        self.assertFalse(engine.step(7, []))
+        for i in range(12):
+            board = engine.step(8 + i / 10, [box(150 + i * 10, .6), box(250 + i * 10, .4)])
+        self.assertEqual({row['id']: row['position']['bbox'][0] for row in board},
+                         {first: 360, second: 260})
+        for stint in engine.stints.values():
+            self.assertIs(stint.memory, memories[stint.vehicle])
+        engine.close('stopped')
+        self.assertFalse(engine.stints)
+        rows = self.store.history()
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertEqual(before[row['vehicle']], row['id'])
+            self.assertEqual([track['method'] for track in row['tracks']], ['new', 'resume'])
+            self.assertFalse(row['laps'])
+
+    def test_staggered_returns_wait_for_persistent_evidence_before_learning(self):
+        engine = Practice(self.store, [], [(380, 0), (380, 100)])
+
+        def box(x, red):
+            palette = (red,) + (0.,) * 8 + (1. - red, 0.)
+            return Observation((x, 30, 18, 10), palette, (.24, .02))
+
+        for i in range(50):
+            engine.step(i / 10, [box(i * 10, .4), box(100 + i * 10, .6)])
+        before = {s.vehicle: s.id for s in engine.stints.values()}
+        engine.step(6, [])
+        for i in range(26):
+            boxes = [box(150 + 10 * i, .4)]
+            if i >= 12:
+                boxes.append(box(150 + 10 * (i - 12), .6))
+            board = engine.step((62 + i) / 10, boxes)
+            if i in (10, 11):
+                self.assertFalse(board)
+            if i == 12:
+                self.assertEqual([r['id'] for r in board], [1])
+        self.assertEqual({r['id']: r['position']['bbox'][0] for r in board}, {1: 400, 2: 280})
+        engine.close('stop')
+        rows = self.store.history()
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertEqual(row['id'], before[row['vehicle']])
+            self.assertEqual([t['method'] for t in row['tracks']], ['new', 'resume'])
+            self.assertFalse(row['laps'])
+
+    def test_disputed_short_return_expires_into_review_without_learned_views(self):
+        engine = Practice(self.store, [], [(380, 0), (380, 100)])
+
+        def box(x):
+            return Observation((x, 30, 18, 10), (.5,) + (0.,) * 8 + (.5, 0.), (.24, .02))
+
+        for i in range(50):
+            engine.step(i / 10, [box(i * 10), box(100 + i * 10)])
+        for i in range(35):
+            board = engine.step((62 + i) / 10, [box(150 + i * 10)])
+            if i == 19:
+                self.assertFalse(board)
+            if i == 20:
+                self.assertTrue(board[0]['review'])
+        self.assertEqual([row['id'] for row in board], [3])
+        disputed, = [s for s in engine.stints.values() if s.review]
+        self.assertFalse(disputed.memory.samples(20, 0))
+        engine.close('stop')
+        rows = self.store.history()
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(next(row for row in rows if row['vehicle'] == 3)['review'])
+
+    def test_return_within_absence_preserves_stint_and_completed_laps(self):
+        import math
+        engine = Practice(self.store, [], [(640, 0), (640, 300)])
+        def car(t):
+            return Observation((630 + 180 * math.sin(t * math.pi), 350 - 180 * math.cos(t * math.pi), 20, 20),
+                               (0., 0., 1.))
+        for i in range(161):
+            board = engine.step(i / 30, [car(i / 30)])
+        previous, = self.store.history()
+        self.assertGreater(board[0]['count'], 0)
+        for i in range(161, 281):
+            board = engine.step(i / 30, [])
+            if i > 220:
+                self.assertFalse(board)
+        for i in range(281, 315):
+            board = engine.step(i / 30, [car(i / 30)])
+        current, = self.store.history()
+        self.assertEqual(current['id'], previous['id'])
+        self.assertEqual(current['entry_id'], previous['entry_id'])
+        self.assertEqual(current['vehicle_id'], previous['vehicle_id'])
+        self.assertEqual([track['method'] for track in current['tracks']], ['new', 'resume'])
+        self.assertEqual(len({track['id'] for track in current['tracks']}), 2)
+        self.assertEqual(current['laps'], previous['laps'])
+        self.assertEqual(board[0]['id'], previous['vehicle'])
+        self.assertEqual(board[0]['count'], len(previous['laps']))
+        self.assertEqual(len(engine.stints), 1)
+        self.assertEqual(len(engine.attendance.tracks), 1)
+        engine.close('stopped')
+
+    def test_arrival_before_timeout_can_finish_confirmation_after_timeout(self):
+        engine = Practice(self.store, [], [(0, 0), (0, 100)])
+        def box(x):
+            return Observation((x, 20, 15, 10), (1., 0.))
+        for i in range(13):
+            engine.step(i / 10, [box(20 + 4 * i)])
+        engine.step(19, [])
+        for i in range(13):
+            board = engine.step(20.9 + i / 10, [box(70 + 4 * i)])
+        self.assertEqual(board[0]['id'], 1)
+        self.assertEqual(len(self.store.history()), 1)
+        engine.step(45, [])
+        for i in range(13):
+            board = engine.step(46 + i / 10, [box(118 + 4 * i)])
+        self.assertEqual(board[0]['id'], 2)
+        self.assertEqual(len(self.ws.catalogue.get(self.key)[0].runs), 2)
+
+    def test_reassociation_requires_unique_evidence_on_both_sides(self):
+        def track(key, at, x=100, palette=(1., 0.)):
+            obs = Observation((x, 20, 22, 15), palette)
+            return Track(key, at, at, obs, obs.center)
+        old = {1: track(1, 1)}
+        incoming = {3: track(3, 5, 120)}
+        self.assertEqual(resolve_returns(old, incoming), ({3: 1}, set()))
+        self.assertEqual(resolve_returns({**old, 2: track(2, 1, 128)}, incoming), ({}, {3}))
+        self.assertEqual(resolve_returns(old, {**incoming, 4: track(4, 5, 90)}), ({}, {3, 4}))
+        for rival in [track(3, 5, 400), track(3, 5, 120, (0., 1.)), track(3, 1), track(3, 21)]:
+            self.assertEqual(resolve_returns(old, {3: rival})[0], {})
+        old[1].uncertain = True
+        self.assertEqual(resolve_returns(old, incoming), ({}, {3}))
+
+    def test_legacy_identity_backfill_is_idempotent_and_preserves_history(self):
+        run, stint, car = self.store.admit(None, 0, {})
+        self.store.sample(stint, 3, (12, 13, 20, 20))
+        self.store.flush(lap=(stint, 1, 3, 2), leaving=[stint], reason='stopped', run=run)
+        # Simulate the previous schema on an isolated fixture.
+        with self.ws.catalogue.transaction(write=True) as db:
+            db.execute('DROP TABLE practice_tracks')
+            db.execute('DROP TABLE practice_entries')
+            db.execute('DROP TABLE practice_vehicles')
+        PracticeStore.recover_library(self.ws)
+        original, = self.store.history()
+        self.assertEqual(original['tracks'][0]['method'], 'legacy')
+        self.store.prepare()
+        self.assertEqual(self.store.history(), [original])
+        _, _, number = self.store.admit(None, 0, {}, car)
+        self.assertEqual(number, car)
+        previous, later = self.store.history()
+        self.assertEqual(later['entry_id'], original['entry_id'])
+        self.assertEqual(later['vehicle_id'], original['vehicle_id'])
+        self.assertNotEqual(later['tracks'][0]['id'], original['tracks'][0]['id'])
+        self.store.assign(stint, car, None)
+        revised = self.store.history()[0]
+        self.assertNotEqual(revised['entry_id'], original['entry_id'])
+        self.assertNotEqual(revised['vehicle_id'], original['vehicle_id'])
+        self.assertEqual(revised['tracks'], original['tracks'])
+        self.assertEqual(revised['laps'], original['laps'])
+        self.assertEqual(revised['corrections'][0]['previous'], car)
+        with self.ws.catalogue.transaction() as db:
+            self.assertEqual(tuple(db.execute('SELECT * FROM positions').fetchone()), (stint, 3, 12, 13, 20, 20))
+
+    def test_entries_are_isolated_and_survive_trash_and_restore(self):
+        run, stint, car = self.store.admit(None, 1, {}, review=True)
+        with self.assertRaises(Conflict):
+            self.store.admit(run, 2, {}, car)
+        self.store.flush(leaving=[stint], reason='stopped', run=run)
+        old, = self.store.history()
+        self.assertTrue(old['review'])
+        self.store.assign(stint, car, car)
+        saved, = self.store.history()
+        self.assertFalse(saved['review'])
+        session, version = self.ws.catalogue.get(self.key)
+        trash, _ = self.ws.catalogue.move_to_trash(session, version, 0)
+        self.assertFalse(self.store.history())
+        self.ws.catalogue.restore(trash)
+        self.assertEqual([saved], self.store.history())
+        key = 'b' * 24
+        self.ws.catalogue.save(ActivitySession(key, 'Friday', date.today()))
+        other = PracticeStore(self.ws, key)
+        other.prepare()
+        _, _, local = other.admit(None, 1, {})
+        self.assertEqual(local, car)
+        self.assertNotEqual(other.history()[0]['vehicle_id'], saved['vehicle_id'])
+        with self.assertRaises(Conflict):
+            other.resume(stint, 2, None)
+        with self.assertRaises(NotFound):
+            other.assign(stint, local, None)
+
+    def test_stream_backpressure_and_lap_barrier(self):
+        run, stint, _ = self.store.admit(None, 1, {})
+        self.store.start_stream()
+        self.addCleanup(self.store.stop_stream)
+        entered, unblock = threading.Event(), threading.Event()
+        apply = Measurements.apply
+        connections = []
+
+        def slow_write(batch, db):
+            connections.append((id(db), threading.get_ident()))
+            entered.set()
+            if not unblock.wait(5):
+                raise TimeoutError()
+            apply(batch, db)
+
+        with patch.object(Measurements, 'apply', slow_write), ThreadPoolExecutor(1) as producer:
+            self.store.sample(stint, 2, (1, 1, 10, 10))
+            self.store.checkpoint(2)
+            self.assertTrue(entered.wait(2))
+            self.store.sample(stint, 3, (2, 1, 10, 10))
+            self.store.checkpoint(3)
+            self.assertEqual(self.store.history()[0]['seen'], 1)
+            self.store.sample(stint, 4, (3, 1, 10, 10))
+            blocked = producer.submit(self.store.checkpoint, 4)
+            try:
+                with self.assertRaises(TimeoutError):
+                    blocked.result(timeout=.05)
+            finally:
+                unblock.set()
+            blocked.result(timeout=3)
+            self.store.flush(lap=(stint, 1, 4, 3))
+            saved, = self.store.history()
+            self.assertEqual(saved['seen'], 4)
+            self.assertEqual(len(saved['laps']), 1)
+            self.store.flush(leaving=[stint], run=run, reason='stopped')
+            self.store.stop_stream()
+        self.assertEqual(len(connections), 5)
+        self.assertEqual(len(set(connections)), 1)
+        self.assertNotEqual(connections[0][1], threading.get_ident())
+        with self.ws.catalogue.transaction() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM positions').fetchone()[0], 3)
+
+    def test_writer_rolls_back_and_rejects_later_laps_on_failure(self):
+        run, stint, _ = self.store.admit(None, 0, {})
+        self.store.start_stream()
+        self.store.sample(stint, 1, (0, 1, 20, 20))
+        self.store.flush(lap=(stint, 1, 1, 1))
+        self.store.sample(stint, 2, (2, 1, 20, 20))
+        self.store.sample(stint, 1, (3, 1, 20, 20))
+        self.store.flush(wait=False)
+        with self.assertRaises(CatalogueUnavailable):
+            self.store.flush(lap=(stint, 2, 2, 1))
+        with self.assertRaises(CatalogueUnavailable):
+            self.store.stop_stream()
+        self.assertIsNone(self.store.writer)
+        PracticeStore.recover_library(self.ws)
+        row, = self.store.history()
+        self.assertEqual((row['reason'], row['seen'], len(row['laps'])), ('interrupted', 1, 1))
+        with self.ws.catalogue.transaction() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM positions').fetchone()[0], 1)
+            self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+
+    def test_route_recovery_requires_motion_direction_appearance_and_no_rival(self):
+        def path(key, start, steps, palette):
+            def sample(x):
+                return Observation((x, 30, 18, 10), palette)
+            first = sample(steps[0])
+            track = Track(key, start, start, first, first.center)
+            for i, x in enumerate(steps[1:], 1):
+                track.update(start + i / 10, sample(x))
+            return track
+
+        white = (0., 0., 1.)
+        old = path(1, 0, list(range(0, 700, 10)), white)
+        earlier_lane = list(range(100, 250, 10))
+        incoming = path(2, 10, earlier_lane, white)
+        self.assertEqual(resolve_returns({1: old}, {2: incoming})[0], {2: 1})
+        rival = path(3, 10, earlier_lane, white)
+        self.assertFalse(resolve_returns({1: old}, {2: incoming, 3: rival})[0])
+        for other in (path(2, 10, earlier_lane[::-1], white), path(2, 10, earlier_lane, (0., 1., 0.))):
+            self.assertFalse(resolve_returns({1: old}, {2: other})[0])
+        green = (0., 0., .5, 0., 0., 0., 0., 0., .5)
+        red = (.5, 0., 0., 0., 0., 0., 0., 0., .5)
+        missing = path(1, 0, list(range(0, 700, 10)), green)
+        arrival = path(2, 10, earlier_lane, green)
+        other = path(3, 10, earlier_lane, red)
+        self.assertEqual(resolve_returns({1: missing, 3: other}, {2: arrival}), ({2: 1}, set()))
+        similar = path(3, 10, earlier_lane, green)
+        self.assertEqual(resolve_returns({1: missing, 3: similar}, {2: arrival}), ({}, {2}))
+        self.assertEqual(resolve_returns({1: missing}, {2: arrival, 3: similar}), ({}, {2, 3}))
+
+        for i in range(500):
+            incoming.update(12 + i / 10, incoming.observation)
+        self.assertLessEqual(len(incoming.trail), 360)
+
+
+class TrafficIdentityTests(unittest.TestCase):
+    white = (0.,) * 9 + (1., 0.)
+
+    @classmethod
+    def path(cls, key, start, x, tone, count=40, step=10):
+        def sample(i):
+            colour = tone(i) if callable(tone) else tone
+            return Observation((x + step * i, 30, 18, 10), cls.white, colour)
+
+        initial = sample(0)
+        track = Track(key, start, start, initial, initial.center)
+        for i in range(1, count):
+            track.update(start + i / 10, sample(i))
+        return track
+
+    def test_discovery_preserves_colour_below_the_saturation_threshold(self):
+        detector = Discovery([])
+        image = np.zeros((720, 1280, 3), np.uint8)
+        for _ in range(9):
+            detector.detect(image)
+        image[100:110, 150:170] = (190, 200, 170)
+        image[200:210, 150:170] = (200, 200, 200)
+        tinted, plain = sorted(detector.detect(image), key=lambda o: o.center[1])
+        self.assertEqual(tinted.palette, plain.palette)
+        self.assertEqual(plain.chroma, (0., 0.))
+        self.assertEqual(tinted.chroma, (-.15, -.05))
+
+    def test_faint_return_uses_an_observed_lane_and_rejects_reverse_travel(self):
+        old = self.path(1, 0, 0, (-.2, -.1))
+        lane = self.path(2, 5, 600, (.3, 0.))
+        arrival = self.path(3, 7, 650, (-.09, -.04), 12)
+        self.assertFalse(resolve_returns({1: old}, {3: arrival})[0])
+        self.assertEqual(resolve_returns({1: old, 2: lane}, {3: arrival}), ({3: 1}, set()))
+        for rival in (self.path(3, 7, 800, (-.09, -.04), 12, -10),
+                      self.path(3, 7, 650, None, 12),
+                      self.path(3, 7, 650, (.25, 0.), 12),
+                      self.path(3, 7, 650, lambda i: (-.2, .1 if i % 2 else -.3), 12)):
+            self.assertFalse(resolve_returns({1: old, 2: lane}, {3: rival})[0])
+
+    def test_similar_cars_veto_a_return_even_with_identical_white_histograms(self):
+        old = self.path(1, 0, 0, (-.2, -.1))
+        arrival = self.path(3, 7, 650, (-.09, -.04), 12)
+        twin = self.path(2, 5, 600, (-.19, -.11))
+        self.assertEqual(resolve_returns({1: old, 2: twin}, {3: arrival}), ({}, {3}))
+        lane = self.path(2, 5, 600, (.3, 0.))
+        other = self.path(4, 7, 740, (-.09, -.04), 12)
+        self.assertEqual(resolve_returns({1: old, 2: lane}, {3: arrival, 4: other}), ({}, {3, 4}))
+        # The proximity shortcut must also respect incompatible colour.
+        wrong = self.path(3, 7, 390, (.3, 0.), 12)
+        self.assertEqual(resolve_returns({1: old, 2: lane}, {3: wrong}), ({}, {3}))
+
+    def test_a_rival_cannot_take_over_a_missing_cars_return(self):
+        for count in (5, 15):
+            scene = Attendance()
+            old = self.path(1, 0, 0, (.3, .02))
+            rival = self.path(2, 7, 600, (0., .02), count)
+            scene.tracks = {1: old, 2: rival}
+            scene.serial = 2
+            last = rival.seen
+            incoming = Observation((600 + count * 10, 30, 18, 10), self.white, (.29, .03))
+            scene.update(last + .1, [incoming])
+            self.assertEqual(rival.seen, last)
+            self.assertEqual(scene.tracks[3].observation, incoming)
+            self.assertFalse(scene.tracks[3].confirmed)
+
+    def test_stale_prediction_rejects_an_adjacent_lane_but_allows_nearby_glare(self):
+        car = self.path(1, 0, 0, (-.22, -.12))
+        at = car.seen + .15
+        # Both boxes fit the motion search radius and have identical histograms.
+        other = Observation((480, 30, 18, 10), self.white, (-.03, .08))
+        self.assertIsNone(car.score(at, other))
+        self.assertIsNotNone(car.score(at, Observation(other.box, self.white, (-.2, -.09))))
+        faded = Observation((404, 30, 18, 10), self.white, (.01, .01))
+        self.assertIsNotNone(car.score(at, faded))
+
+
+class LiveryTests(unittest.TestCase):
+    @staticmethod
+    def path(key, start, x, red, count=12, width=18, step=10, tone=(.24, .02)):
+        def sample(i):
+            amount = red(i) if callable(red) else red
+            palette = (amount,) + (0.,) * 8 + (1. - amount, 0.)
+            box = (x + step * i, 30, width(i) if callable(width) else width, 10)
+            return Observation(box, palette, tone)
+
+        initial = sample(0)
+        track = Track(key, start, start, initial, initial.center)
+        for i in range(1, count):
+            track.update(start + i / 10, sample(i))
+        return track
+
+    def setUp(self):
+        self.old = {1: self.path(1, 0, 0, .4, 50), 2: self.path(2, 0, 100, .6, 50)}
+        self.new = {3: self.path(3, 8, 150, .6), 4: self.path(4, 8, 250, .4)}
+
+    def test_similar_paint_has_two_independent_winners_in_either_order(self):
+        for old in (self.old, dict(reversed(self.old.items()))):
+            for new in (self.new, dict(reversed(self.new.items()))):
+                self.assertEqual(resolve_returns(old, new), ({3: 2, 4: 1}, set()))
+
+    def test_earlier_views_resolve_another_gap_at_a_forgotten_scale(self):
+        memories = {}
+        for key, car in self.old.items():
+            memory = memories[key] = AppearanceMemory()
+            for i in range(20):
+                box = (500 + i * 10, 30, 18, 10)
+                view = Observation(box, car.observation.palette, car.observation.chroma)
+                car.update(5 + i / 10, view)
+                memory.observe(car, [view])
+        # Both replacement tracks only saw the cars close to the camera.
+        recent = {1: self.path(1, 0, 0, .4, 50, width=32),
+                  2: self.path(2, 0, 100, .6, 50, width=32)}
+        self.assertFalse(resolve_returns(recent, self.new)[0])
+        self.assertFalse(resolve_returns(recent, self.new, memories={1: memories[1]})[0])
+        self.assertEqual(resolve_returns(recent, self.new, memories=memories), ({3: 2, 4: 1}, set()))
+
+    def test_gallery_keeps_isolated_views_and_preserves_the_first_anchor(self):
+        car = self.old[1]
+        memory = AppearanceMemory()
+        for i in range(100):
+            amount = .4 if not i else .5
+            palette = (amount,) + (0.,) * 8 + (1. - amount, 0.)
+            obs = Observation((500 + i * 10, 30, 18, 10), palette, (.24, .02))
+            car.update(5 + i / 10, obs)
+            memory.observe(car, [obs])
+        learned = memory.samples(20, 0)
+        self.assertEqual(len(learned), 12)
+        self.assertEqual(learned[0][2], .4)
+        for i in range(4):
+            obs = Observation((1500 + 10 * i, 30, 18, 10), palette,
+                              (.55, .08) if i == 0 else (.22, .01))
+            car.update(15 + i / 10, obs)
+            car.uncertain = i == 2
+            car.confirmed = i != 3
+            nearby = Observation((1512, 32, 10, 10))
+            memory.observe(car, [obs, nearby] if i == 1 else [obs])
+        self.assertEqual(memory.samples(20, 0), learned)
+        self.assertFalse(memory.samples(50, 0))
+
+    def test_return_confidence_needs_fresh_consistent_evidence(self):
+        confidence = ReturnConfidence()
+        for at, winner in [(1, 1), (1, 1), (1.1, 1), (1.2, None), (1.3, 1),
+                           (1.4, 1), (1.5, 2), (1.6, 2), (2, 2), (2.1, 2)]:
+            self.assertFalse(confidence.confirm(at, winner))
+        self.assertTrue(confidence.confirm(2.2, 2))
+
+    def test_quarantine_restarts_on_contact_and_rejects_another_livery(self):
+        memory = AppearanceMemory()
+        car = self.old[1]
+
+        def feed(i, red, crowded=False):
+            palette = (red,) + (0.,) * 8 + (1. - red, 0.)
+            obs = Observation((500 + 10 * i, 30, 18, 10), palette, (.24, .02))
+            car.update(5 + i / 10, obs)
+            memory.observe(car, [obs, Observation(obs.box)] if crowded else [obs])
+
+        for i in range(10):
+            feed(i, .4)
+        original = memory.samples(20, 0)
+        memory.resume()
+        for i in range(10, 16):
+            feed(i, .7)
+        for i in range(16, 22):
+            feed(i, .41, crowded=i == 18)
+        self.assertEqual(memory.samples(20, 0), original)
+        feed(22, .41)
+        self.assertEqual(memory.samples(20, 0)[-1][2], .41)
+
+    def test_compare_similar_sizes_and_ignore_occasional_glare(self):
+        # At larger scales the historical paint proportions reverse.
+        for k, x, amount in [(1, 0, .4), (2, 100, .6)]:
+            self.old[k] = self.path(k, 0, x, lambda i: amount if i < 16 else 1. - amount,
+                                    50, width=lambda i: 18 if i < 16 else 40)
+        self.new[3] = self.path(3, 8, 110, lambda i: .4 if i in (2, 9) else .6)
+        self.new[4] = self.path(4, 8, 10, .4)
+        self.assertEqual(resolve_returns(self.old, self.new), ({3: 2, 4: 1}, set()))
+
+    def test_never_assign_the_second_car_by_elimination(self):
+        for amount in (.4, .5, .8, lambda i: .6 if i < 7 else .4):
+            self.new[3] = self.path(3, 8, 150, amount)
+            self.assertEqual(resolve_returns(self.old, self.new), ({}, {3, 4}))
+        self.old[2] = self.path(2, 0, 100, .4, 50)
+        self.assertEqual(resolve_returns(self.old, self.new), ({}, {3, 4}))
+
+    def test_losing_lane_support_does_not_remove_a_missing_livery_rival(self):
+        # Both cars were visible together. Only one drove this particular lane.
+        rival = self.path(2, 0, 600, .65, 50, tone=(.34, -.09))
+        old = {1: self.old[1], 2: rival}
+        ambiguous = self.path(3, 8, 150, .52)
+        self.assertEqual(resolve_returns(old, {3: ambiguous}), ({}, {3}))
+        clear = self.path(3, 8, 150, .4)
+        self.assertEqual(resolve_returns(old, {3: clear}), ({3: 1}, set()))
+
+    def test_no_pair_from_split_boxes_or_sequential_sightings(self):
+        for start, x in [(0, 10), (5, 100)]:
+            self.old[2] = self.path(2, start, x, .6, 50)
+            new = {3: self.path(3, 13, 150, .6), 4: self.path(4, 13, 250, .4)}
+            self.assertEqual(resolve_returns(self.old, new), ({}, {3, 4}))
+
+    def test_reject_competition_missing_evidence_and_stale_returns(self):
+        third = self.path(5, 8, 350, .6)
+        self.assertFalse(resolve_returns(self.old, {**self.new, 5: third})[0])
+        self.assertFalse(resolve_returns({**self.old, 5: third}, self.new)[0])
+        for car in (self.path(3, 8, 248, .6), self.path(3, 7.9, 150, .6),
+                    self.path(3, 8, 300, .6, step=-10), self.path(3, 8, 150, .6, count=6)):
+            self.assertFalse(resolve_returns(self.old, {3: car, 4: self.new[4]})[0])
+        self.old[1].uncertain = True
+        self.assertFalse(resolve_returns(self.old, self.new)[0])

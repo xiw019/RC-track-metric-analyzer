@@ -116,6 +116,15 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
         return ws.present([ws.catalogue.restore(entry)])[0]
 
     def move_to_trash(ws, key: str, version: int, run_id: str | None = None):
+        camera = getattr(app.state, 'live', None)
+        if camera is None:
+            return trash_inactive(ws, key, version, run_id)
+        with camera.lock:
+            if camera.session and camera.session.activity_id == key:
+                raise Conflict('Close the live camera before moving this item to Trash.')
+            return trash_inactive(ws, key, version, run_id)
+
+    def trash_inactive(ws, key, version, run_id):
         session, latest = ws.catalogue.get(key)
         if version != latest:
             raise Conflict('This session changed. Reopen it before saving.')

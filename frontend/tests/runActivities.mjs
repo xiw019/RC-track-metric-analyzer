@@ -501,6 +501,55 @@ try {
   await button("关闭").click();
   await button("English", page).click();
   await button("Open run", run("Run 1")).waitFor();
+  await button("Live camera").click();
+  await camera.locator("option").nth(2).waitFor({ state: "attached" });
+  await camera.selectOption({ label: "2 · Track camera" });
+  await select("Timing mode").selectOption("data");
+  await button("Open camera").click();
+  await overlay.waitFor();
+  await button("Track area").click();
+  const area = await overlay.boundingBox();
+  for (const [x, y] of [
+    [0.01, 0.01],
+    [0.99, 0.01],
+    [0.99, 0.99],
+    [0.01, 0.99],
+  ]) {
+    await overlay.click({
+      position: { x: area.width * x, y: area.height * y },
+    });
+  }
+  await button("Save area").click();
+  await button("Start automatic timing").click();
+  await home.locator(".liveBoard article").first().waitFor();
+  await page.reload();
+  await button("End automatic timing").waitFor();
+  await button("简体中文", page).click();
+  await button("结束自动计时").click();
+  await home.getByText("练习记录", { exact: true }).click();
+  await home
+    .locator(".actAssets summary")
+    .filter({ hasText: "驾驶段" })
+    .first()
+    .click();
+  const assigned = page.waitForResponse(
+    (r) => r.url().includes("/api/practice/") && r.request().method() === "PUT",
+  );
+  await select("归属车辆").first().selectOption("0");
+  const updatedStints = await (await assigned).json();
+  assert.ok(updatedStints[0].vehicle > 1);
+  const [assignedStint] = updatedStints;
+  assert.ok(assignedStint.entry_id && assignedStint.vehicle_id);
+  assert.ok(assignedStint.tracks[0].id);
+  assert.equal(assignedStint.corrections[0].previous, 1);
+  const reopened = await read("practice/" + capture.activity_id);
+  assert.deepEqual(reopened[0], assignedStint);
+  await button("English", page).click();
+  await run("Run 2").waitFor();
+  assert.equal((await read("live")).state, "off");
+  console.log(
+    "Automatic entry, reload, data only Run and vehicle assignment passed.",
+  );
   console.log("Camera selection, preview, marks, reload and Run save passed.");
   assert.deepEqual(legacy, []);
   assert.deepEqual(

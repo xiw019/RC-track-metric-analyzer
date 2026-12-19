@@ -1,12 +1,18 @@
 # RC Track Studio architecture
 
-**Source version 0.4.9** · [Workspace walkthrough](ActivityWorkspace.md) · [Project checklist](ProjectChecklist.md) · [Engineering handoff](../HANDOFF.md)
+**Desktop baseline 0.4.13** · [Workspace walkthrough](ActivityWorkspace.md) · [Project checklist](ProjectChecklist.md) · [Engineering handoff](../HANDOFF.md)
 
 Start with one Thursday practice at A Track. The driver takes three outings, moves a camera and wants to revisit the first outing. The visit owns three Runs. A recording supplies observations, a published map identifies a layout, and each Run owns its latest results. Each has its own identity and lifetime.
 
+## Continuous timing on the development branch
+
+See [Vehicle identity and streaming storage](IdentityStorage.md) for the current data model. The timing board uses a Session entry number. Each Stint may contain several observation tracks. Reconnecting a track preserves completed laps. Only the application service attaches observations to persistent identities.
+
+[Continuous practice timing](ContinuousTiming.md) adds an optional desktop input to the same Session catalogue. A Run covers a period of track activity. Each vehicle has its own Stint and lap clock. Camera timestamps, observations and identity corrections stay with the Run even without video. The receiver owns capture independently of browser polling. The application commits measurements incrementally and publishes optional clips through the existing recording views. Manual recording and file imports keep their previous lifecycle.
+
 ## Session navigation
 
-Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Startup reads catalogue metadata and checks for active work. An active tracking job resumes in its editor. An idle launch leaves recording details and results unloaded.
+Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Startup reads catalogue metadata and checks for active work. An active tracking job resumes in its editor. An idle launch leaves recording details and offline results unloaded. On desktop the selected Session can also load its saved practice history.
 
 [Studio](../frontend/src/Studio.tsx) retains the selected activity ID when the driver opens a Run. The [Run list](../frontend/src/activity/RunList.tsx) presents the links. Each available link supplies one ID and a display label to the report selector. The original filename stays on the video. Opening a different source keeps the current report mounted until the replacement loads successfully. Returning home disposes the workbench and refreshes the catalogue.
 

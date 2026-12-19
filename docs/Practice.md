@@ -6,9 +6,20 @@ Start with one question. **Which car carried more speed through the hairpin?** Y
 
 The illustrations use White and Red. The separate race example uses Green and Red from a real recording. In your footage, use whatever names help you recognize the cars.
 
+## Automatic practice timing
+
+Windows 0.4.14 includes experimental practice timing. Mount the camera above the circuit and keep it still. For a first test, start with an empty track and one car.
+
+1. Open a Session and choose **Live camera**. In **Timing mode**, select **Automatic · data only** to save timing without video. Choose **Automatic · driving clips** to keep footage around driving activity or **Automatic · all video** to keep footage throughout timing. Check free space before longer sessions.
+2. Select your Windows camera and choose **Open camera**. Under **Track area**, mark at least three points around the racing surface. Choose **Save area**. Use **Finish line** to mark two ends across one lane.
+3. Choose **Start automatic timing**. Cars join as they move. Studio saves positions and laps during practice. A new Run begins when activity resumes after the previous Run closes.
+4. Choose **End automatic timing** and open **Practice history**. A Stint covers one car's time in a Run. Review **Check identity** entries and use **Confirm car** or **Assign car** for a completed Stint. Assignment keeps the lap times.
+
+Check the numbers after close passes, long gaps or camera movement. Similar paint can cause duplicate numbers or incorrect matches. A missing observation can invalidate a lap. Use a supervised test before relying on this feature at the track.
+
 ## Record with a Windows camera
 
-Windows 0.4.13 can use a built in camera or a USB camera that Windows exposes through DirectShow. Mount it above the track. Keep the camera still and include the full circuit.
+Choose **Manual recording** to record one Run. Studio can use a built in camera or a USB camera that Windows exposes through DirectShow. Mount it above the track. Keep the camera still and include the full circuit.
 
 1. Create or open a Session. Choose **Live camera**. Opening the list does not start recording.
 2. Select the device under **Windows camera**. Use **Refresh** after plugging in a camera. Choose **Start recording** to record video without sound. Studio tries 1280 × 720 at 30 fps first, then the device default.

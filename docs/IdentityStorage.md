@@ -1,0 +1,274 @@
+# Vehicle identity and streaming storage
+
+## Decision
+
+Coordinator baseline `dd02e5f`. Keep the existing branch and SQLite catalogue. Retain the desktop camera workflow, offline analysis, recording views and exports. Vehicle identity must survive a temporary loss of observations. A durable association must be inspectable after a restart.
+
+```text
+Vehicle in the owner library
+    Session entry with local car number
+        Stint in one Run
+            Observation track A
+            Observation track B after a confirmed return
+            Laps and measured positions
+
+Camera observations → attendance → identity resolution → Stint clock
+                                             ↓
+                                  practice storage service
+                                             ↓
+                              bounded batches → SQLite
+```
+
+A Vehicle is a durable library identity. An unknown car starts provisionally. A Session entry owns the number displayed on the timing board. That number remains the existing vehicle field in API responses. Keep the separate opaque identifiers stable across restarts. Cross Session recognition requires explicit evidence such as a registered transponder or a driver choice. Never match across owners or infer the driver.
+
+A Run groups simultaneous activity. A Stint spans continuous driving by an entry. Several observation tracks may belong to that Stint. Raw samples stay attached to their original Stint and capture time. A reassignment changes the entry association and records the prior number. Reject stale corrections and collisions. The offline Vehicle value continues to describe one analysis result.
+
+## Continuous learning plan
+
+The aim is to recognise a car after a gap without transferring a rival's laps or teaching the system its own mistakes. Body shell, physical Vehicle, Session entry and driver are separate concepts. Paint identifies an appearance. A shell can move to another chassis and a driver can change cars. Keep manual ownership and transponder evidence separate from visual similarity.
+
+### Boundaries
+
+1. The camera produces measured boxes, palette fractions and chroma. The tracker owns local motion and tentative identities. Never train on predictions.
+2. The domain owns appearance evidence, comparisons and confidence rules. It knows nothing about SQLite, image decoders or model files. The live service owns one gallery per open Stint. It can replace an observation track without replacing that memory. Store only measured summaries in memory. Release them when the Stint closes.
+3. The live service owns admission and lap boundaries. It may delay admission within the existing capture time budget. Preserve completed laps and restart the provisional clock at each confirmed return. Never backfill gaps, rewrite an admitted identity or propagate gallery changes into an earlier result.
+4. The existing SQLite catalogue owns saved entries, corrections and boundaries. The current Session recall rule remains separate. Offline analysis keeps its own fitted gallery for each analysis. No live samples enter offline training automatically.
+
+### Delivery gates
+
+* **P0.5e · Domain and live service.** Starting at `7705bdd`, learn a bounded range of views at different sizes and travel directions from isolated, confirmed observations. Keep stable anchors and compare only similar scales. Use learned evidence when a recent segment lacks enough views. Verify memory bounds, continuity across a second loss, review exclusion, reset and ordinary playback. Revert this stage after any dependent stage. No migration is needed.
+* **P0.5f · Identity confidence.** Separate clear, pending and disputed decisions. Require sustained agreement against competing cars before using learned evidence to resolve staggered returns. Quarantine new observations after a gap. Crossings, missing evidence, contradictions and unresolved assignments must not strengthen an identity. Keep the established time limits. Test the failed Hong Kong window and both absence controls. A lower split count cannot justify a new takeover. Revert this stage independently to restore the earlier admission policy.
+* **P0.9 · Library memory.** Persist selected verified views with owner, Vehicle, body shell revision, camera context, descriptor version, source track and trust provenance. Keep the current Session number local. Across Sessions suggest a match for confirmation. Bound retention, support deletion and invalidate evidence when a shell changes. Verify owner isolation, migration, reopening and rollback to local memory with the reader disabled.
+* **P1 · Corrections and examples.** Record human confirmations separately from automatic associations. A corrected link can supply a positive pair. Confirmed distinct cars in the same scene supply difficult negative pairs. An undo must invalidate dependent examples and rebuild affected profiles. Preserve original positions, assignment history and export compatibility. Use local storage by default with explicit control over retained crops.
+* **P2 · Dedicated encoder.** Compare a compact model trained on verified RC examples against the existing descriptors. Keep entire Sessions, camera setups and vehicles apart across training and evaluation. Report false merges, splits, switches, missed laps, unknown rejection, processing time and memory. Require independent scenes with similar shells. Keep the current matcher available as fallback.
+* **P3 · Controlled model updates.** Version examples, preprocessing, descriptors, weights and evaluations together. Stage candidates separately and compare in replay before activation. Reject regressions, retain a known working version and roll back incompatible features with the model. Never replace weights during a live Run.
+
+Track the [delivery checklist](ProjectChecklist.md). Repeat [the livery controls](#concurrent-livery-verification) and compare the same decoded inputs, saved samples, laps and exports. Measure ordinary and interrupted playback separately. Treat tracker derived references as diagnostic proxies only.
+
+## Development sequence
+
+1. **P0.5a · Identity.** Preserve the existing short association window and twenty second departure rule. Compare a confirmed new track with missing open Stints using first sighting, elapsed time, position, size and accumulated appearance. Require a unique match in both directions. Exclude simultaneous tracks and ambiguous contacts. Single colour requires supporting geometry. Restart the provisional lap clock across a loss while retaining completed laps. Verify returns, fresh arrivals, identical competitors, noise and misleading colour.
+2. **P0.5b · Durable links.** Add owner scoped identity records and track boundaries in the existing database. Support libraries from before this change. Store each new association with the same transaction as its admission or resumption. History exposes the links and correction audit without copying samples. Test migration, restart, isolation, Trash and conflicting edits.
+3. **P0.6 · Streaming writes.** Use a single bounded position queue per active capture. A writer thread owns its connection. Submit immutable batches approximately every second or at 600 points. Apply backpressure on saturation. Completed laps, identity changes and closure wait for ordered commits. Surface errors and leave the last durable evidence recoverable. Test blocked storage, failed transactions, queue bounds and resource release. Compare memory and throughput with the existing thirty minute simulation.
+4. **P0.5c · Dense traffic follow up.** Label competing cars frame by frame at the four unresolved Hong Kong gaps and independent close passes. Record incorrect merges, splits, missed laps and time to reacquire separately. Require fewer splits with no additional incorrect merges and unchanged reference laps. Keep reciprocal evidence and avoid raising timeouts to hide a split.
+5. **P0.7 · Historical measurements.** Benchmark indexed queries and archive size at ten hours and multiple car counts. Keep the original input timestamps, sensor provenance, coordinate units and calibration revision. Derived metric positions and telemetry must be reproducible independently. Evaluate a separate file per Session or compressed columnar archives only after testing backup and cross file recovery. Maintain immutable videos as separate files.
+6. **P0.5d · Concurrent liveries.** Compare both returning cars at similar apparent sizes. Verify that a missing car cannot donate its number to a rival. See [replay evidence](#concurrent-livery-verification).
+7. **P0.8 · Operational checks.** Exercise process death, disk exhaustion, lock contention, camera reconnect and long hardware runs. Track pending batches, write latency, committed sample time, missed frames, distinct entries and false associations. Keep the timing board experimental until these checks and the P1 field exercise pass.
+
+## Implemented contracts
+
+[Attendance](../src/domain/practice.py) assigns temporary track keys. [Practice](../src/live/practice.py) alone decides when a new key needs a new car number. A driver leaving the field, an observation disappearing and a camera losing its clock are three different events.
+
+* Keep the existing short association window of two seconds. After a longer loss, keep the open Stint eligible until twenty seconds since the last sighting. A candidate that appeared before expiry may finish confirmation after expiry. A camera disconnect or a gap in the input clock closes the Stint.
+* Compare a return near its last location by size, appearance and the first new position. When the car reappears farther away, check ordered movement, direction and appearance against up to 360 prior observations. In traffic, require recurring body colour for a distant match. A similar rival can block it. Both directions must have one eligible match.
+* Normally motion confirmation takes at least one second. Where route evidence could resolve a match, allow up to two seconds from first sighting before issuing a provisional number. A confirmed return resumes the existing Stint with its count and best lap. The new provisional clock replaces the old clock. No lap spans the loss. No positions are synthesized during confirmation.
+* A closed Stint stays closed. The existing Session recall rule looks for two prominent hues and compatible size among recent eligible profiles. A plain car returning after departure can still receive another number. A driver can confirm a provisional number or assign the completed Stint to another number in Practice history. Confirmation records an assignment to the same number. Overlapping Stints within a Run cannot share a number.
+
+### Storage contract
+
+The owner catalogue supplies isolation. [Identity records](../src/web/services/practice_identity.py) and [PracticeStore](../src/web/services/practice_store.py) use the same SQLite file as the activity.
+
+* `practice_vehicles.id` identifies a vehicle in this library. `practice_entries.id` identifies its participation in a Session. The pair of Session and number selects the entry. `stints.vehicle` keeps the existing integer. History adds `entry_id`, `vehicle_id`, `tracks`, `review` and `corrections`. A new entry receives a fresh library identity. No automatic sharing across Sessions is enabled.
+* `practice_tracks` has a unique key on Stint and start time. The methods are `new`, `recall`, `review`, `resume` and `legacy`. Each interval starts at first sighting and excludes the start of the next interval. The first saved measurement may follow admission. An upgraded library receives one initial boundary per existing Stint and one entry per current Session number. Repeating setup preserves the identifiers.
+* Read `positions` by Stint and capture time. They are observed preview boxes in pixels. Fresh catalogues use a composite primary key with `WITHOUT ROWID`. Older tables stay in place. Reassignment updates the Stint and appends to `assignments` in one transaction. Neither samples nor `passages` change. Keep corrected and disputed profiles out of automatic recall.
+* [PracticeWriter](../src/web/services/practice_writer.py) owns a single SQLite connection on a worker thread with full synchronization. The capture loop submits immutable batches at about one second of input time or 600 points. At most two submitted batches can be outstanding in addition to the producer buffer. A full queue blocks the producer. Video and catalogue changes still run synchronously.
+* A lap commits with any pending samples after earlier batches finish. Admission and resumption wait for the queue and then use their own catalogue transaction. Closure drains the writer. A failed batch rolls back and prevents further commits on that stream. Recovery marks unfinished Stints interrupted. Abrupt exit can lose uncommitted data. The batching interval alone cannot guarantee a maximum loss during slow writes.
+
+### Dense traffic decisions
+
+[Discovery](../src/live/discovery.py) computes two optional colour differences from the same foreground pixels used for the palette. Subtract mean green from mean red and mean blue, then normalize both by the largest channel mean. This preserves weak colour in cars whose bright panels fall into the same white histogram bin. No extra image or feature vector is written to the catalogue.
+
+[Attendance](../src/domain/practice.py) caches the mean of this signal over the existing bounded trail. Beyond the 120 ms motion prediction horizon, a strongly inconsistent colour can reject a candidate inside the search radius. A nearby washed out observation can still match. When a distinctive car has been missing for over two seconds, protect compatible observations from a conflicting established or tentative track.
+
+During return matching, a moving car may reach a section that it has never visited on camera. Another car can supply an example of the lane, travel direction and apparent size. The returning car must supply its own distinctive colour evidence across multiple observations. Check the mean and at least sixty percent of up to twelve recent samples. A similar visible competitor or competing arrival can veto the link. Require reciprocal uniqueness. A return starts a new observation segment in the same Stint with a fresh clock. The two second association window, twenty second absence rule, gate maths and storage schema are unchanged.
+
+Cameras with poor colour separation, identical liveries and different vehicles entering after another leaves remain difficult cases. A shared route cannot identify a driver. Preserve the review action. Require separate evidence for recognition across Sessions.
+
+## Boundaries and recovery
+
+Keep the current journal mode for this branch. Verify the packaged SQLite runtime and local volume before enabling WAL. An upgrade must include safe backup of a live library and a checkpoint policy. Avoid extra database services and additional desktop dependencies. The video writer remains separate from position transactions.
+
+Compare the same recordings with and without injected observation loss. Record natural playback separately from fault injection. A match by spatial proximity is a diagnostic and cannot establish identity in a pack. Require the existing offline result and export digests, four reference lap counts and stable durable identifiers. A reduction in raw counts alone cannot justify merging cars. Use the [continuous timing verification](ContinuousTiming.md#verification-record) as the earlier reference.
+
+Stop capture, back up the closed library and revert changes in reverse commit order to return to `dd02e5f`. Preserve added tables. Older builds can still read Stints, laps, positions and assignments. Restore a backup on a separate copy if an older build has subsequently changed associations. Never erase the only copy of an observation.
+
+## Verification
+
+The following measurements describe the earlier baseline. See [Dense traffic verification](#dense-traffic-verification) for P0.5c.
+
+Implementation `fee1970`. The full local `python dev.py release` check passed in 181.7 seconds with 342 Python tests, 100 frontend tests, TypeScript, the production build and both Chrome exercises. Browser coverage included four analysis viewports, language switching, automatic admission, reload, assignment and reading the correction back. The desktop OpenAPI document matched the baseline for 57 paths and 35 schemas. Additional response fields in untyped history and board records are checked separately.
+
+Baseline `dd02e5f`. Use temporary catalogues and local copies only. The private recordings, reference files, detector traces and experiment logs stay outside Git. The [practice tests](../tests/test_practice.py) cover the event rules without private media.
+
+### Ordinary playback
+
+Repeat the [automatic replay](ContinuousTiming.md#verification-record) through FFmpeg and the Windows receiver with file input. Preserve capture timestamps. Both builds produced identical ordered digests of car number, time and centre coordinates and the same displayed lap durations.
+
+* 0174 had one Stint, 2171 positions and four laps. The digest prefix was `e3d8458cc781`.
+* White had one Stint, 4122 positions and thirteen laps. The digest prefix was `ae5516cf957b`.
+* Hong Kong had 10660 positions and nineteen Stints across the field. The digest prefix was `da42f5e4c975`. Green retained number 3 with 10.199 and 11.616 seconds. Red retained number 5 with 12.893 and 10.123 seconds. Other short segments persist. These nineteen records cannot establish the number of physical cars.
+
+The separate offline CPU run reproduced 2362 samples and four laps for 0174, 4266 and thirteen for white, and 1614 and two per reference car for Hong Kong. After normalizing generated source IDs and image URLs, raw tracks, results, CSV and JSON matched the private baseline. Bird view JPEGs matched byte for byte. Run restoration and Session restoration across restart preserved the files.
+
+### Controlled observation loss
+
+Replay the same detector output into Practice at frame index divided by nominal frame rate. Continue advancing the input clock. Keep the loss of observations distinct from a receiver disconnect.
+
+1. For 0174 and white, hide all observations for approximately one lap at seconds 4, 6, 8, 10 and 12. Use 5.3 seconds for 0174 and 10.2 for white. Also hide 2.5, 4, 7, 12 and 15 seconds starting at seconds 16, 18 and 20. Observe four seconds after each gap. Require observations on both sides, a single Stint and a single number. Reject laps spanning the gap.
+2. Baseline retained the same Stint and number in zero of forty cases. This build retained both in nineteen of twenty for 0174 and twenty of twenty for white. No lap crossed a gap. The 0174 loss from second 20 to 35 produced a provisional number flagged for review.
+3. For Hong Kong, remove observations within 24 preview pixels of just one reference car. Repeat for each car using start and duration pairs in seconds of (5, 2.5), (8, 4), (12, 3) and (14, 5). Compare the most frequent nearest visible number within 16 pixels during three seconds before and five seconds after each gap.
+4. The dominant number persisted in zero of eight baseline cases and four of eight here. Green retained it at starts 8 and 12. Red retained it at 12 and 14. The earliest losses for both cars and the red loss at 8 seconds still need investigation. The green loss at 14 seconds yielded a provisional number. Nearby vehicles can enter the mask or the measurement radius. This diagnostic cannot certify actual identity or rule out swaps.
+
+### Failure and resource checks
+
+A separate child terminated after a committed lap and one buffered sample. Two desktop API restarts each found the lap once, marked the Stint interrupted and kept the camera off. The pending sample was lost. A second connection holding a write transaction triggered `SQLITE_BUSY`. Limiting the writer connection to its current page count triggered `SQLITE_FULL` in a temporary database. Each failed batch rolled back. Reopening retained the previous position and lap and passed the SQLite integrity check. Actual loss of power or physical disk capacity remains untested.
+
+At 20 Hz the accelerated two car practice loop wrote 71960 positions and 596 laps over 1800 seconds of input time. The fresh catalogue used 4956160 bytes versus 8044544 previously. Traced Python allocations rose from 321698 bytes at second 100 to 331122 at the end. The old ending value was 94575 bytes. The extra observation history and worker have a memory cost. These measurements exclude native allocations, decoding, discovery, the UI and video recording.
+
+### Storage scale
+
+An accelerated position fixture used ten hours of timestamps at 20 Hz per car and full batches of 600 samples. The test bypassed the periodic checkpoint to isolate table size and indexed reads. Each query materialized one minute for one Stint in timestamp order. SQLite used the composite primary key. All 100 queries per fixture returned 1200 ordered samples and each database passed `quick_check`.
+
+* Two cars produced 1440000 positions in 116076544 bytes. Median query time was 1.02 ms and the 95th percentile was 2.15 ms.
+* Six cars produced 4320000 positions in 346443776 bytes. Median query time was 1.01 ms and the 95th percentile was 1.19 ms.
+
+These are local measurements of fresh databases with synthetic boxes, short histories and no videos. Caching and concurrent work affect query timings. Keep SQLite for the next iteration. Measure older libraries, migration, concurrent reads, backup and long histories before choosing another archive. Physical camera operation, sustained capture for a full day, CUDA, macOS and installed desktop upgrades remain outside this check.
+
+## Dense traffic verification
+
+Baseline `565a766`. The first change `431bccd` protects distinctive returning observations and checks lane evidence. The second change `69b95ab` rejects an incompatible car after the local motion prediction expires. To roll back, stop capture and revert these two code changes in reverse order. No data migration is required.
+
+### What failed
+
+Time aligned inspection of Hong Kong frames and track assignments found three failure modes.
+
+* With a loss starting at second 5, the returning green car approached a pale car near frame 450. Numbers 7 and 1 took observations near the green reference. The returning red car lost its detections to number 4 near frame 480. These cars already had numbers before masking.
+* The red loss starting at 8 and green loss starting at 14 produced new numbers 12 and 14. The car had insufficient evidence on its own earlier route or the palette reported mostly white. The new approach can use another observed lap path with separate colour evidence.
+* In an additional green case starting at 4.5 seconds, the last green position was near (307, 264). After 150 ms the tracker accepted a conflicting vehicle near (442, 292) moving back on the adjacent lane. Number 3 followed that car and recorded a lap across the mask. This persisted through the first change. The prediction guard fixed it. A stricter trial also removed a lap from another car in ordinary playback. Keeping nearby glare eligible preserved that lap.
+
+### Replay protocol and measurements
+
+Use the [original masking procedure](#controlled-observation-loss). Keep the same capture order, detection boxes and palettes for both builds. Pass the additional chroma values only to the new code. Run through the end of the recording. Continue to score the three seconds before and five seconds after each mask. Classify a changed dominant number as an apparent split if it is new or a possible takeover if it had been observed before the mask. Check each original Stint separately for laps spanning the entire mask.
+
+1. The original eight vehicle cases improved from four to eight retained numbers. Add (4, 3), (6, 4), (10, 2.5), (15, 3), (16, 4), (17, 2.5), (4.5, 3.75), (7.5, 3.25), (11, 4.5) and (13, 3.5) in seconds. Mask just one reference car at a time. Across all 28 cases the baseline retained 12 numbers, produced 13 apparent splits and three possible takeovers. The final build retained all 28. Each target had two observation segments. Laps spanning the entire loss fell from one to zero. Affected numbers recorded 22 laps in total across the 28 replays. Missing passages still invalidate laps.
+2. The median delay to the first observed original number nearest the reference within 12 pixels was 1.00 second. The range was 0.57 to 2.12 seconds. A different number was nearest within that radius on 166 frames across the 28 recovery windows. Neighbouring vehicles and the confirmation delay affect this count. Dominant number agreement cannot prove every observation was assigned correctly.
+3. Mask both reference cars simultaneously for each of the four original windows. Score each car separately. Retention improved from four of eight to seven of eight. Possible takeovers fell from two to zero. One split remains. With both hidden from second 8 to 12, a similar competitor still conflicted with the red car at second 14. The system assigned number 13 for review. Inspect competing track 46 and its history before changing the veto.
+4. As a negative control, keep each reference hidden for ten seconds from 4.5, 5, 8, 12 and 14 seconds while others drive. One baseline identity kept following another vehicle through the end of the mask. In the final build none of the ten original numbers received a position later than 0.12 seconds after masking began. The spatial mask can leave edge fragments visible.
+
+The windows overlap and come from one recording. Some informed the implementation. Only the two reference trajectories are labelled throughout. Review more independent camera angles and similarly painted vehicles before generalizing these findings.
+
+### Compatibility
+
+The targeted practice suite passed 25 tests, including five [traffic checks](../tests/test_practice.py). The final `python dev.py release` run at `69b95ab` passed 347 Python tests, 100 frontend tests, TypeScript, the production build and both Chrome exercises in 180.5 seconds. Browser coverage included four analysis viewports, preview, language switching, automatic admission, reload and vehicle assignment.
+
+The full Windows receiver replay with FFmpeg file input reproduced the three [ordinary playback](#ordinary-playback) digests, displayed laps and Stint counts. Hong Kong still yielded nineteen Stints in the field. The single car exercises stayed at 39 of 40. The separate CPU exercise again matched raw tracks, results and exports after normalizing source IDs and image URLs, identical JPEG bytes, Trash restoration and a reopened Session. Real camera endurance, physical timing accuracy, CUDA and macOS remain unverified.
+
+## Concurrent livery verification
+
+P0.5d starts at `62efe0c`. Commits `c78c696` and `9337c49` affect live practice within an open Stint. They use the existing sparse observation trail. Neither the detector nor the offline ReID engine changes. The two second association window, twenty second departure rule, database and lap clock stay intact.
+
+### Decision rule
+
+[Attendance](../src/domain/practice.py) first collects possible returns and competing arrivals as before. Consider a pair only when exactly two arrivals have the same two possible histories and neither history has another claimant. Both arrivals must be confirmed, observed at the same capture time and separated from both histories by more than two seconds. Each pair must have at least five sightings within 50 ms of each other with centres more than two apparent body diagonals apart. This excludes sequential fragments and nearby duplicate boxes.
+
+Compare only views between 70 percent and the reciprocal of 70 percent of each arrival's median box diagonal. Require at least seven usable samples for each of the three profiles in each comparison. A profile contains the median of each chroma channel, dominant hue coverage and white coverage. The closest profile must be within 0.20 in Euclidean distance and beat its rival by at least 0.15. At least two thirds of the individual views must also favour it by more than 0.05. These are empirical thresholds.
+
+Both arrivals must independently choose distinct histories. Observed lane direction and sustained colour must support each choice. Uncertain tracks, competing moving cars with the same dominant paint and conflicting tones can veto a pair. The original review path handles unresolved cases. If only one car comes back, a missing rival of the same hue can still block the match even after it temporarily loses lane support. This last guard prevents a false association seen at 13.517 seconds.
+
+### Replay results
+
+Use the [traffic protocol](#dense-traffic-verification) with the same chroma values in both builds. Compare the dominant number within 16 preview pixels over the three seconds before each gap and five seconds after it. Run to the end to check laps. All windows below come from one recording and some overlap.
+
+1. Mask both Hong Kong reference cars across the original four windows. Seven of eight retained numbers became eight. Across all fourteen windows, retention rose from 26 of 28 to 27 of 28. No original number timed a lap across the entire gap. The nearest number within 12 pixels differed from the original on 346 frames across recovery windows, down from 521. These counts include nearby traffic and confirmation delays.
+2. In the gap from second 8 to 12, frame inspection showed two distinct red cars. Temporary track 46 had a larger white roof area. Track 51 showed more red paint. At second 13 they resumed numbers 1 and 5 respectively. Number 5 recovered a subsequent 10.123 second lap. Two centres over 35 pixels from the offline red reference at frames 895 and 1502 matched the ordinary live detections at the edge of the image.
+3. One reference split remains when both reference cars disappear from second 10 to 12.5. The other red car reappears as track 45 at second 11.5 after a shorter gap. It receives number 12 without a review flag before track 54 confirms. Track 54 gets number 13 with review requested. Investigate both assignments. Do not silently rewrite admitted identities.
+4. Hiding one reference at a time retained 28 of 28. The ten absence controls and 39 of 40 single car outcomes matched the earlier logs. The 0174 gap starting at second 20 for 15 seconds still produced a provisional number.
+
+### Similar paint controls
+
+Replay ordinary detections through Attendance at 60 Hz. Use current positions of temporary tracks 1 and 7 as proxies for the two red cars only when observed. Suppress detections within 24 pixels of either proxy during the following windows, given as start and duration in seconds. After the gap, score the nearest observed number within 12 pixels for five seconds. Skip close passes within 35 pixels. These proxies are derived from the tracker and cannot replace independent labels.
+
+* Both original numbers resumed in windows (8, 4), (10, 3) and (16, 4). Neither resumed in (6, 3), (12, 4) or (14, 3). The baseline recovered neither number in any of the six windows.
+* Repeat each window twice while continuing to suppress one car through the end. In twelve trials the remaining car took the missing number once on the baseline and never with the final guard. Only three trials recovered the correct original number. All nine remaining dominant numbers had the review flag in saved history. This protects against a false merge at the cost of unresolved splits.
+
+The [regression tests](../tests/test_practice.py) cover detection order, scale, glare, mixed evidence, simultaneous sightings, a third competitor, stale tracks, a missing rival and both persisted Stint boundaries. Acquire a second labelled scene before tuning thresholds. Audit all nineteen natural Stints separately.
+
+### Cost and compatibility
+
+At `9337c49`, the 32 practice tests passed. The complete `python dev.py release` check passed in 214.4 seconds with 359 Python tests, 100 frontend tests, TypeScript, a production build and both Chrome exercises. Browser checks included four viewports, automatic admission, preview, saving, reload and assignment.
+
+Five timed passes after warmup used the 1614 recorded Hong Kong frames, an in memory sink and no video decoding. Median total time for ordinary playback was 642 ms before and 557 ms after. For the gap from second 8 to 12 it was 795 ms and 565 ms. The 99th percentile per frame was 0.90 and 0.97 ms in ordinary playback, 3.42 and 0.96 ms with the gap. Background load varied and the matcher can stop searching sooner on success. These measurements cannot establish a general speedup. Two additional masked passes with Python allocation tracing peaked at 725484 and 690606 bytes for the respective builds. Live traced bytes after collection stayed constant between passes in each build. This excludes native camera and database memory.
+
+The Windows receiver with FFmpeg file input reproduced the three original detection traces byte for byte. Saved position digests, Stint counts and displayed times matched [ordinary playback](#ordinary-playback). Separate CPU checks compared 2362, 4266 and two sets of 1614 samples, lap results, CSV, JSON and image exports, Trash restoration and reopening. Hardware camera endurance, CUDA and macOS remain unverified.
+
+To roll back, stop capture and revert `9337c49` followed by `c78c696`. No storage migration is required. Existing recorded assignments remain intact.
+
+## Live learning verification
+
+P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.
+
+### What the gallery learns
+
+At `e1119bb`, the [live service](../src/live/practice.py) retains [appearance memory](../src/domain/livery.py) when the active track changes. A sample must be confirmed, measured, moving and clear of neighbouring detections. Disputed Stints do not teach the gallery. At most one view enters per sparse trail timestamp. Three size ranges separated at 20 and 36 preview pixels and four travel directions each hold twelve observations. Travel direction approximates viewpoint. Each bucket preserves its first sample and rejects large palette or chroma changes. Total capacity is 144 views per open Stint.
+
+The recent track remains the primary source for the existing pair resolver. When one side lacks enough comparable views, compare both galleries at the requested scale. Keep the existing margin, vote and lane requirements. A missing gallery cannot fill in the answer by elimination. [Tests](../tests/test_practice.py) include a second gap where neither recent track contains the required scale. The gallery restores both matches. Removing either gallery leaves them unresolved.
+
+### Staggered returns and confidence
+
+At `fcf6c8a`, [return resolution](../src/domain/practice.py) adds two narrow cases for cars sharing a dominant paint. The first arrival can be considered when both gaps at first sighting were over one second and at most two seconds, motion predictions have expired, the prior cars were seen apart and the winner has its own route evidence. The later arrival can be compared with a visible resumed rival if the two were seen apart and the rival returned after the missing car disappeared. That comparison requires trusted galleries on both sides. Other claims and inconsistent motion still veto a link.
+
+For these decisions, three distinct sampled times must support one winner. Missing support, a new winner or a gap over 250 ms resets the vote. A pending short return uses the existing two second admission budget measured from first sighting. Unresolved cases receive a review flag. The confidence measure counts consistent decisions and is not a calibrated probability.
+
+A resumed Stint keeps its previous gallery. The first three consistent observations after resumption are withheld. Subsequent samples must still agree with at least three historical views at a comparable scale. Crowding, contradictory evidence or a long observation gap restarts the check. Sparse galleries may stay frozen. A boundary is still saved before the live service swaps the track and restarts the gate. Each car retains its own completed laps.
+
+### Recorded comparisons
+
+Repeat the [controlled windows](#concurrent-livery-verification) using identical detection traces. The P0.5e logs matched the baseline for all five control groups. At P0.5f the following observations changed.
+
+* With the two reference cars suppressed from second 10 to 12.5, tracks 45 and 54 recovered numbers 1 and 5 at 12.75 and 13.85 seconds. Their next completed laps were 12.102 and 10.123 seconds. Withholding just the resumed gallery in an additional replay preserved the first return but left the second car with a new number. No recorded lap crossed the entire mask.
+* Across the fourteen simultaneous reference windows, dominant number retention rose from 27 of 28 to 28. Nearby observations under a different number fell from 346 to 166. Positions over 35 pixels from the offline reference increased from 51 to 53. The additional positions at frames 895 and 1502 matched the unmasked live boxes. Agreement on a dominant number does not imply perfect positioning.
+* Individual masks retained all 28 numbers. The ten absence controls stayed unchanged. Single car playback retained 39 of 40 numbers. The 0174 loss at second 20 for 15 seconds still produced a split.
+* In the six longer similar paint windows, three recovered both numbers. In twelve trials with one car still absent, three recovered the correct number and nine remained unresolved. There were no takeovers of the absent number. These results did not change.
+
+For a separate short gap diagnostic use the same live red proxies with windows (5, 1.5), (8, 1.75), (10, 1.5), (12, 1.5), (14, 1.75) and (16, 1.5). Score the first five seconds after the gap. In twelve trials with one car still suppressed, correct dominant numbers rose from two to eight. Neither build took the absent number. When both came back together, neither build recovered both in any of the six windows. Waiting for confirmation also reduced the number of reported positions in some windows. These are overlapping diagnostics on one camera, not independent validation.
+
+### Regression and recovery
+
+The practice suite passed 34 tests at `e1119bb` and 38 at `fcf6c8a`. The complete `python dev.py release` check passed at both stages. P0.5e ran 361 Python tests in the suite and finished all checks in 205.7 seconds. P0.5f ran 365 Python tests and finished in 198.1 seconds. Each run included 100 frontend tests, TypeScript, a production build and both Chrome exercises. Browser coverage included four viewports, playback, automatic admission, reload, assignment, camera setup and Run saving. The camera input used files.
+
+At both commits, Windows receiver replay with FFmpeg file input reproduced the three detector traces byte for byte, including order, box coordinates, palettes and chroma. The saved position digests, displayed laps and Stint counts matched [ordinary playback](#ordinary-playback). Hong Kong still produced nineteen Stints. CPU checks compared raw tracks, timing, CSV, JSON, bird images, Trash and reopening. The sorted desktop OpenAPI schema matched the baseline.
+
+With the same five pass procedure used for [livery costs](#cost-and-compatibility), median ordinary times in baseline, P0.5e and P0.5f order were 544, 381 and 495 ms. The corresponding masked times were 487, 383 and 517 ms. Final 99th percentile step time was 0.90 ms ordinarily and 0.95 ms with the mask. Peak traced Python memory was 690606, 720014 and 719598 bytes respectively. Two masked passes at each revision retained the same 1552 traced bytes after collection. Concurrent workloads varied. These numbers exclude decoding, storage and hardware latency.
+
+Stop capture before reverting `fcf6c8a`, then `e1119bb` if necessary. No schema changes or media conversions are required. Reverting will not change identities already saved. Further work needs independent labels, physical camera endurance, CUDA and macOS checks.
+
+## Historical storage verification
+
+P0.7 started at `f2e3f7f`. Keep the owner catalogue and existing journal mode. The measurements support retaining the indexed SQLite tables. They do not establish a need to split Sessions into files or to rewrite older position tables.
+
+### Reading a long Session
+
+[PracticeStore](../src/web/services/practice_store.py) now reads the Session, visible Runs, Stints, track boundaries, assignments and laps from one SQLite snapshot. [History assembly](../src/web/services/practice_identity.py) groups at most 500 Stint keys in each set of queries. Admission order, track chronology, assignment order, lap numbers, review flags and API keys stay intact. Assignment validates visibility inside its write transaction and reads the resulting history once. No new schema or client contract is required. The complete response still grows with the number of Stints and laps. Retain the P1 plan for history pagination.
+
+A Windows fixture used 100 Runs, 600 Stints, 21600 laps and 100 corrections. The previous read made 1805 SELECT calls. The new read made 10. The median of twelve local history calls went from 26.68 ms to 22.55 ms. The ordered payload digest matched after excluding random identity keys across fresh fixtures. Separate tests verify those keys survive reopening the same library. This timing excludes HTTP and rendering.
+
+### Migration and online copies
+
+Run [the benchmark](../tests/practice_benchmark.py) as described in [Development](Development.md#practice-storage-checks). Each temporary library starts with a rowid position table, 100 successive six minute Runs at 20 Hz per car and no practice identity tables. First open adds identities and track boundaries. The original position table stays intact. The migration time excludes fixture generation and digest computation.
+
+* Two cars produced 1440000 positions. The catalogue grew from 180662272 to 180748288 bytes. Migration took 5.67 ms. The copy took 1.299 seconds. A minute of positions took 2.49 ms at the median and 20.62 ms at the 95th percentile.
+* Six cars produced 4320000 positions. The catalogue grew from 545218560 to 545382400 bytes. Migration took 9.34 ms. The copy took 3.073 seconds. A minute of positions took 3.07 ms at the median and 22.03 ms at the 95th percentile.
+
+For each copy, the first page group triggers a finite burst of 30 new lap commits and a separate reader. The reader performs 100 indexed range queries and ten history reads. Each range contains 1200 boxes. The writer submits 20 positions per lap and waits for each commit. Both copies captured the full 30 commits in this run. Any consistent committed prefix is valid. Each restored library marked the open Stint interrupted while the original closed normally. The benchmark compares historical positions by digest, the complete historical Stint records, Session metadata and the current lap prefix. Repeating recovery must leave the result unchanged. SQLite quick and foreign key checks passed.
+
+The measurements used SQLite 3.51.1 while other local tests ran. Median lap commit times were 12.72 ms for two cars and 12.12 ms for six. The slowest commits were 36.45 and 121.76 ms respectively. These include scheduling and lock waits. A busy library can restart a paged copy. The experiment uses a progress deadline and finite writes. Measure capture stalls under sustained hardware input before considering unattended backups.
+
+Two more six car trials with both background reads and backup reached maximum commit waits of 32.67 and 33.95 ms. Control runs with only the writer varied from 4.31 to 54.66 ms at the maximum. All completed their 30 commits. The 121.76 ms observation is a reason to instrument P0.8. These samples cannot isolate its cause.
+
+### Regression and rollback
+
+At `c6640a3` the local `python dev.py release` run passed in 194.7 seconds with 352 Python tests, 100 frontend tests, TypeScript, a production build and both Chrome exercises. The [storage tests](../tests/test_practice_storage.py) include an interruption after inserting an identity. The transaction rolled back, the historical digest survived and a retry succeeded. Separate process termination, write lock and SQLite page limit tests preserved the previous committed lap. The accelerated half hour loop retained 71960 positions and 596 laps.
+
+All three recordings reproduced the ordinary playback digests, observed Stint counts and displayed laps. The private CPU comparisons covered raw tracks, results, CSV, JSON, bird images, Trash and restart. The controlled loss logs matched P0.5c, including 39 of 40 single car trials, 28 of 28 individual masks in traffic and seven of eight simultaneous returns. The unresolved red return still needs review. None of these exercises establishes physical endurance.
+
+This exercise uses SQLite online backup only in disposable test libraries. It does not add automatic backups to Studio. The catalogue excludes video bytes, separate analysis directories and camera files. For actual rollback, stop Studio and preserve the complete library according to [the recovery procedure](ActivityWorkspace.md#storage-and-recovery). Revert `c6640a3` and `3e6624a` in reverse implementation order to restore the earlier reader and QA selection. No conversion of existing data is needed.

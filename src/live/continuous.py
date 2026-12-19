@@ -1,0 +1,82 @@
+"""Automatic practice on one input. Only the receiver thread writes timing."""
+
+import logging
+
+import cv2
+import numpy as np
+
+from .clips import Clips
+from .discovery import Discovery
+from .practice import Practice
+
+log = logging.getLogger(__name__)
+
+
+class Continuous:
+    def __init__(self, store, policy):
+        self.store = store
+        self.clips = Clips(store, policy)
+        self.marks = None
+        self.engine = None
+        self.detector = None
+        self.last = None
+        self.board = []
+        self.failed = False
+        self.warning = ''
+
+    def arm(self, area, finish):
+        if self.marks or len(finish) != 2 or len(area) < 3:
+            raise ValueError('Confirm the track area and finish line before starting.')
+        polygon = np.float32(area)
+        if (cv2.contourArea(polygon) < 1
+                or all(cv2.pointPolygonTest(polygon, tuple(point), False) < 0
+                       for point in np.linspace(*finish, num=21))):
+            raise ValueError('Confirm the track area and finish line before starting.')
+        self.marks = (area, finish)
+
+    def frame(self, at, image, jpeg):
+        if not self.marks or self.failed:
+            return
+        if self.last is not None:
+            if at == self.last:
+                return
+            if at < self.last or at - self.last > 2:
+                self.disconnect('gap')
+        if not self.engine:
+            self.detector = Discovery(self.marks[0])
+            self.store.start_stream()
+            self.engine = Practice(self.store, *self.marks)
+        self.last = at
+        self.board = self.engine.step(at, self.detector.detect(image))
+        try:
+            self.clips.frame(at, jpeg, self.engine.run)
+        except Exception:
+            self._video_failure()
+
+    def _video_failure(self):
+        log.exception('Practice video stopped')
+        self.warning = 'Video saving failed. Timing continues without video. Check storage.'
+        self.clips.policy = 'data'
+        try:
+            self.clips.close()
+        except Exception:
+            log.exception('Closing failed video')
+
+    def disconnect(self, reason):
+        try:
+            if self.engine:
+                self.engine.close(reason)
+        finally:
+            try:
+                self.store.stop_stream()
+            finally:
+                self._close_clips()
+
+    def _close_clips(self):
+        self.board = []
+        self.engine = self.detector = self.last = None
+        self.clips.lead.clear()
+        try:
+            self.clips.close()
+        except Exception:
+            self._video_failure()

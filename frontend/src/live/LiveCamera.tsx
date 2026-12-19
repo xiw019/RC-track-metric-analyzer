@@ -13,6 +13,8 @@ type LiveCar = {
   id: number;
   name: string;
   laps: Lap[];
+  count?: number;
+  review?: boolean;
   best: number | null;
   current: number | null;
   position: { bbox: Box; observed: boolean } | null;
@@ -22,6 +24,8 @@ type Status = {
   activity_id: string;
   device: string | null;
   can_save: boolean;
+  automatic?: boolean;
+  storage?: string;
   addresses: string[];
   port: number;
   key: string;
@@ -107,14 +111,18 @@ export default function LiveCamera({ session, done }: Props) {
     };
   }, [session.id, active, busy]);
 
-  function open(device?: string) {
+  function open(device?: string, automatic?: string) {
     void act(async () => {
       shown.current = { connection: 0, frame: -1 };
       enter();
       setStatus(
         await api<Status>("/live/start", {
           method: "POST",
-          body: JSON.stringify({ activity_id: session.id, device_id: device }),
+          body: JSON.stringify({
+            activity_id: session.id,
+            device_id: device,
+            automatic,
+          }),
         }),
       );
     });
@@ -331,9 +339,13 @@ export default function LiveCamera({ session, done }: Props) {
           ? "Click each car to time, or drag a box around it."
           : status && live && !status.finish.length
             ? "Mark the track area and the finish line first."
-            : status && live && !status.tracking
-              ? "Let the cars drive a lap, then choose Select cars."
-              : "";
+            : status?.automatic
+              ? status.tracking
+                ? "Automatic timing saves as you drive."
+                : "Confirm the track area and finish line before starting."
+              : status && live && !status.tracking
+                ? "Let the cars drive a lap, then choose Select cars."
+                : "";
 
   if (status === null)
     return (
@@ -387,16 +399,25 @@ export default function LiveCamera({ session, done }: Props) {
           </small>
         )}
         <div className="push" />
-        <button disabled={busy} onClick={() => stop(false)}>
-          {status.can_save || live ? "Discard" : "Close"}
-        </button>
-        <button
-          className="cta"
-          disabled={busy || !status.can_save}
-          onClick={() => stop(true)}
-        >
-          <Square size={14} /> Stop and save run
-        </button>
+        {status.automatic ? (
+          <button className="cta" disabled={busy} onClick={() => stop(true)}>
+            <Square size={14} />{" "}
+            {status.tracking ? "End automatic timing" : "Close"}
+          </button>
+        ) : (
+          <>
+            <button disabled={busy} onClick={() => stop(false)}>
+              {status.can_save || live ? "Discard" : "Close"}
+            </button>
+            <button
+              className="cta"
+              disabled={busy || !status.can_save}
+              onClick={() => stop(true)}
+            >
+              <Square size={14} /> Stop and save run
+            </button>
+          </>
+        )}
       </div>
       {(error || status.error) && (
         <p className="banner warn" role="alert">
@@ -453,7 +474,7 @@ export default function LiveCamera({ session, done }: Props) {
                         <rect
                           key={i}
                           className="liveCar"
-                          stroke={colors[i]}
+                          stroke={colors[i % colors.length]}
                           x={x - 4}
                           y={y - 4}
                           width={w + 8}
@@ -481,7 +502,7 @@ export default function LiveCamera({ session, done }: Props) {
                               "liveCar" +
                               (car.position.observed ? "" : " guessed")
                             }
-                            stroke={colors[i]}
+                            stroke={colors[i % colors.length]}
                             x={x - 4}
                             y={y - 4}
                             width={w + 8}
@@ -490,7 +511,7 @@ export default function LiveCamera({ session, done }: Props) {
                           <text
                             x={x}
                             y={y - 10}
-                            fill={colors[i]}
+                            fill={colors[i % colors.length]}
                             {...{ translate: "no" }}
                           >
                             {car.name}
@@ -503,14 +524,14 @@ export default function LiveCamera({ session, done }: Props) {
               </div>
               <div className="liveTools">
                 <button
-                  disabled={busy}
+                  disabled={busy || (status.automatic && status.tracking)}
                   aria-pressed={mode === "area"}
                   onClick={() => enter(mode === "area" ? undefined : "area")}
                 >
                   <Spline size={16} /> Track area
                 </button>
                 <button
-                  disabled={busy}
+                  disabled={busy || (status.automatic && status.tracking)}
                   aria-pressed={mode === "finish"}
                   onClick={() =>
                     enter(mode === "finish" ? undefined : "finish")
@@ -518,13 +539,36 @@ export default function LiveCamera({ session, done }: Props) {
                 >
                   <Flag size={16} /> Finish line
                 </button>
-                <button
-                  disabled={busy || status.finish.length !== 2}
-                  aria-pressed={mode === "cars"}
-                  onClick={() => enter(mode === "cars" ? undefined : "cars")}
-                >
-                  <ScanSearch size={16} /> Select cars
-                </button>
+                {status.automatic ? (
+                  !status.tracking &&
+                  !mode && (
+                    <button
+                      className="cta"
+                      disabled={
+                        busy ||
+                        status.area.length < 3 ||
+                        status.finish.length !== 2
+                      }
+                      onClick={() =>
+                        void act(async () =>
+                          setStatus(
+                            await api<Status>("/live/arm", { method: "POST" }),
+                          ),
+                        )
+                      }
+                    >
+                      <Radio size={16} /> Start automatic timing
+                    </button>
+                  )
+                ) : (
+                  <button
+                    disabled={busy || status.finish.length !== 2}
+                    aria-pressed={mode === "cars"}
+                    onClick={() => enter(mode === "cars" ? undefined : "cars")}
+                  >
+                    <ScanSearch size={16} /> Select cars
+                  </button>
+                )}
                 {mode === "area" && (
                   <button
                     className="cta"
@@ -550,11 +594,13 @@ export default function LiveCamera({ session, done }: Props) {
             </>
           ) : status.device ? (
             <div className="liveConnect" role="status">
-              {status.error
-                ? status.can_save
-                  ? "Save the video before leaving."
-                  : "Close and choose a camera again."
-                : "Waiting for the first frame…"}
+              {status.automatic
+                ? "Waiting for the first frame…"
+                : status.error
+                  ? status.can_save
+                    ? "Save the video before leaving."
+                    : "Close and choose a camera again."
+                  : "Waiting for the first frame…"}
             </div>
           ) : (
             <div className="liveConnect">
@@ -584,7 +630,7 @@ export default function LiveCamera({ session, done }: Props) {
                   camera app.
                 </p>
               )}
-              {status.recordings > 0 && (
+              {!status.automatic && status.recordings > 0 && (
                 <p role="status">
                   The phone disconnected. Its video so far is kept. Stream again
                   to continue, or stop to save it.
@@ -594,10 +640,19 @@ export default function LiveCamera({ session, done }: Props) {
           )}
         </div>
         <div className="liveBoard">
+          {status.automatic && (
+            <b>
+              {status.storage === "data"
+                ? "Automatic · data only"
+                : status.storage === "activity"
+                  ? "Automatic · driving clips"
+                  : "Automatic · all video"}
+            </b>
+          )}
           {mode === "cars" && picks.length > 0 ? (
             picks.map((pick, i) => (
               <label key={i}>
-                <i style={{ background: colors[i] }} />
+                <i style={{ background: colors[i % colors.length] }} />
                 <input
                   aria-label="Car name"
                   maxLength={40}
@@ -616,12 +671,15 @@ export default function LiveCamera({ session, done }: Props) {
             status.cars.map((car, i) => (
               <article key={car.id}>
                 <h3>
-                  <i style={{ background: colors[i] }} />
+                  <i style={{ background: colors[i % colors.length] }} />
                   <span translate="no">{car.name}</span>
                   <small>
-                    <span>{car.laps.length}</span> laps
+                    <span>{car.count ?? car.laps.length}</span> laps
                   </small>
                 </h3>
+                {car.review && (
+                  <small className="liveWarn">Check identity</small>
+                )}
                 <strong className="liveLast">
                   {seconds(car.laps.at(-1)?.time)}
                 </strong>
@@ -652,10 +710,18 @@ export default function LiveCamera({ session, done }: Props) {
               </article>
             ))
           ) : (
-            <p>Lap times appear here once cars are selected.</p>
+            <p>
+              {status.automatic
+                ? status.tracking
+                  ? "Waiting for cars…"
+                  : "Confirm the track area and finish line before starting."
+                : "Lap times appear here once cars are selected."}
+            </p>
           )}
           <small>
-            Live times are provisional. Track the saved run for final results.
+            {status.automatic
+              ? "Practice timing is experimental. Check car identities after close passes."
+              : "Live times are provisional. Track the saved run for final results."}
           </small>
         </div>
       </div>

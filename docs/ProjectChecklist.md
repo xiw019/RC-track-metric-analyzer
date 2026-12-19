@@ -2,6 +2,43 @@
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.
 
+## Vehicle identity and streaming storage
+
+Coordinator owns the [continuous learning plan](IdentityStorage.md#continuous-learning-plan) from `7705bdd`.
+
+* [x] **Domain · P0.5e** Carry bounded trusted views across observation tracks within one Stint.
+* [x] **Application · P0.5f** Delay disputed matches, require consistent evidence and prevent contamination after gaps.
+* [ ] **Storage · P0.9** Add verified shell profiles and optional recognition across Sessions.
+* [ ] **Identity · P1** Derive reversible examples from confirmed corrections.
+* [ ] **Engine · P2** Benchmark a dedicated encoder with independent labels.
+* [ ] **Verification · P3** Gate model promotion and exercise rollback.
+
+Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c uses `565a766` as its baseline. See the [identity and storage plan](IdentityStorage.md). Finish this before the dedicated board.
+
+* [x] **Domain · P0.5a** Reconnect a unique returning observation track to its open Stint. Reject ambiguous and overlapping candidates.
+* [x] **Application · P0.5b** Persist vehicle, Session entry and observation track identities. Preserve corrections and old libraries.
+* [x] **Storage · P0.6** Queue position batches with bounded capacity, ordered durable event barriers and explicit failure handling.
+* [x] **Verification** Compare ordinary and interrupted footage, old exports, simulated failures and the automated suite.
+* [x] **Domain · P0.5c** Resolve the four Hong Kong return failures. Inspect nearby competitors, separate possible takeovers from splits and verify additional close passes.
+* [x] **Domain · P0.5d** Starting from `62efe0c`, distinguish concurrent returns with similar paint. Preserve review for weak evidence.
+* [ ] **Verification · Dense traffic** Review the six short simultaneous losses and confirmation delays. Label surrounding cars and verify similar liveries on a separate recording.
+* [x] **Storage · P0.7** Benchmark migration, concurrent reads, online copies and recovery with synthetic histories from `f2e3f7f`.
+* [ ] **Verification · P0.8** Test hardware exhaustion and recovery with sustained camera input. Correlate commit delays with frame gaps and writer backlog.
+
+## Continuous timing
+
+Coordinator owns this branch from `668f03e`. See the [plan and acceptance gates](ContinuousTiming.md). Keep these priorities separate from earlier activity work.
+
+* [x] **Application · P0.1** Journal timing and rotate optional media. Verify recovery and bounded buffers.
+* [x] **Domain · P0.2** Admit moving cars, retain short losses and return to standby.
+* [x] **Domain · P0.3** Commit independent Stints and laps. Keep concurrent cars in one Run.
+* [x] **Workspace · P0.4** Revisit identities conservatively. Expose automatic timing, saved results and corrections.
+* [x] **Verification** Run the integrated suite and private CPU comparisons. Document unresolved limits.
+* [ ] **Workspace · P1.1** Dedicated timing board with capture health.
+* [ ] **Workspace · P1.2** Session dashboard and comparison by vehicle.
+* [ ] **Application · P1.3** Review history during capture with independent navigation.
+* [ ] **Verification · P1.4** Exercise real hardware and sustained recovery for eight to twelve hours.
+
 ## P0 · Event, Session and Run
 
 * [x] **Domain · S1** Create a Session without an Event, map or media. Preserve identity through rename and Run reorder.
@@ -63,6 +100,29 @@ To roll back, revert the environment fix and planner in that order and restore t
 * [ ] **Engine** Review tracker adapters separately from activity and map changes.
 
 ## Evidence
+
+### Vehicle identity and storage
+
+* **P0.5e and P0.5f** · `e1119bb` and `fcf6c8a` retain trusted views, resolve staggered admission at seconds 10 through 12.5 and quarantine new samples. See [measurements and rollback](IdentityStorage.md#live-learning-verification). Simultaneous reference retention reached 28 of 28. In twelve short trials with one red car absent, correct returns rose from two to eight with no takeovers of the missing number. Keep separate counts for unresolved splits and missed observations.
+
+* **P0.5d** · `c78c696` and `9337c49` resolve the original simultaneous loss at seconds 8 through 12. See [controlled losses and recovery](IdentityStorage.md#concurrent-livery-verification). Both red cars kept their numbers in three of six additional pair windows. When one stayed absent, incorrect takeovers fell from one to zero in twelve trials. Nine still require review. Single masks, normal playback, offline results and exports matched the earlier evidence.
+
+* **P0.7** · `3e6624a` and `c6640a3` reduce history queries and exercise two legacy catalogues under concurrent reads, lap commits and SQLite backup. The six car copy preserved 4320000 historical positions and 30 concurrent lap commits. Read [verification and rollback](IdentityStorage.md#historical-storage-verification). A dedicated [small fixture](../tests/test_practice_storage.py) covers interrupted migration and retry. The extended test remains separate from daily checks.
+
+* **P0.5c** · `431bccd` and `69b95ab` protect returns and reject inconsistent observations from adjacent lanes. See [traffic verification](IdentityStorage.md#dense-traffic-verification). For 28 individual masks, new dominant numbers fell from 13 to zero and possible takeovers by existing numbers from three to zero. Simultaneous loss still left one red return for review. Offline comparisons, automatic file replay and ten absence controls ran against disposable libraries. The full suite passed with 347 Python tests, 100 frontend tests, the production build and both Chrome exercises.
+* **P0.5a** · `f285c2c`, `b2379df` and `fee1970` reconnect compatible observations. See [playback and artificial losses](IdentityStorage.md#verification). The single car exercise retained 39 of 40 identities. The traffic diagnostic retained the dominant number in 4 of 8 cases. Neither figure measures general recognition accuracy.
+* **P0.5b** · `0ae928e` and `08054e1` persist the links and expose corrections. The [practice suite](../tests/test_practice.py) verifies migration and recovery. [Chrome](../frontend/tests/runActivities.mjs) reads the corrected history back after assignment.
+* **P0.6** · `16e4e76` streams bounded batches. See [recovery](IdentityStorage.md#failure-and-resource-checks) and [storage scale](IdentityStorage.md#storage-scale). The integrated release suite, separate CPU references and automatic file replay passed at `fee1970`. A physical camera and a sustained practice day remain open.
+
+### Continuous timing on the feature branch
+
+* **P0.1** · `60c721b` and `81fc3d9` cover journal transactions, preview bounds, video rotation, retry and interrupted capture.
+* **P0.2 and P0.3** · `5b6829e`, `e322d7d` and `ac2f010` cover presence, independent clocks, early passages and ambiguity. See [practice tests](../tests/test_practice.py) and [camera tests](../tests/test_windows_camera.py).
+* **P0.4** · `8e0c50e`, `81fc3d9` and `09cc34f` implement vehicle recall, corrections and the desktop workflow. The [browser exercise](../frontend/tests/runActivities.mjs) checks automatic admission, reload, language switching, a Run without video and a persisted assignment.
+* **Verification** · At `ac2f010`, `python dev.py release` passed 334 Python tests, 100 frontend tests, TypeScript, production build and both Chrome exercises in 179.5 seconds. Four viewport sizes covered the analysis workspace. The automatic workflow ran at 1366 × 768. An early browser check found a duplicate Run selector, fixed by separating the history container. One isolated run encountered a 422 from automatic grid detection on the synthetic oval during import. It did not recur in the subsequent isolated or integrated runs. No assertion was removed.
+* The [private CPU comparison and recovery evidence](ContinuousTiming.md#verification-record) covers all three recordings. Automatic timing reproduced the four reference lap counts. Field identity and endurance remain open. Follow the [rollback procedure](ContinuousTiming.md#recovery-and-rollback). No release or installation change.
+
+### Earlier releases
 
 Windows 0.4.12 passed the [frontend](https://github.com/xiw019/RC-track-metric-analyzer/actions/runs/49942650070) and [Windows](https://github.com/xiw019/RC-track-metric-analyzer/actions/runs/49942650211) checks. Local release checks covered 308 Python tests, 100 frontend tests and both Chrome exercises. The packaged CPU engine reproduced the three recording baselines. WebView2 and CUDA verified playback, the G circle and cancellation on Windows 11. The Hong Kong pair exercised both languages and the expandable summary. Both public downloads matched the local files. Windows 10 was not tested. To roll back, close Studio, back up the Library and install [Windows 0.4.11](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.11).
 
