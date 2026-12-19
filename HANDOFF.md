@@ -1,5 +1,7 @@
 # RC Track Studio engineering handoff
 
+**Live Run** · Start with the [delivery plan](docs/LiveRun.md) and [checklist](docs/ProjectChecklist.md#live-run-and-shared-analysis). Baseline `5a1a6d4` creates Runs on admission and closes them when the track empties. Preserve this contract for existing clients. A Live Run owns its recording policy and timing scope separately. Keep measurements in the local catalogue.
+
 **Source 0.4.15** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
 
 **Platform builds** · [Windows 0.4.15](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.15) and [macOS 0.4.13](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.13-macos). Windows now includes the SQLite library, Python module and native extension. Build the runtime again when upgrading from 0.4.7. Follow [Releasing](RELEASING.md) for platform releases.

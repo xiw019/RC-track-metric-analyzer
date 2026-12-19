@@ -2,6 +2,14 @@
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.
 
+## Live Run and shared analysis
+
+Coordinator owns [Windows 0.4.16](LiveRun.md) on `feature/live-run-workspace` from `5a1a6d4`. Keep each stage independently reviewable.
+
+* [ ] L1 · Explicit Run ownership, capture boundaries and measurement queries.
+* [ ] L2 · Guided camera setup, timing scope, warnings and shared Run analysis.
+* [ ] L3 · Release regression, packaged validation, integration and publication.
+
 ## Windows 0.4.15
 
 * **Coordinator** From `6e0098d` verify the release tree, packaged camera workflow, upgrade and public download. Follow [release verification](../RELEASING.md#release-verification). Keep private recordings and machine logs local.
