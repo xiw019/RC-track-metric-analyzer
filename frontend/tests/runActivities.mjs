@@ -11,10 +11,24 @@ try {
     viewport: { width: 1366, height: 768 },
   });
   const errors = [];
+  const expectedFailures = [];
+  async function failProbe(route) {
+    expectedFailures.push(route.request().url());
+    await route.fulfill({ status: 503, json: { detail: "Busy" } });
+  }
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error")
-      errors.push(message.text() + " " + message.location().url);
+    if (message.type() !== "error") return;
+    const index = expectedFailures.indexOf(message.location().url);
+    if (
+      index >= 0 &&
+      message.text().includes("Failed to load resource") &&
+      message.text().includes("503")
+    ) {
+      expectedFailures.splice(index, 1);
+      return;
+    }
+    errors.push(message.text() + " " + message.location().url);
   });
   const frame = page.frameLocator("iframe").first();
   const home = page.locator("section.activities");
@@ -93,8 +107,37 @@ try {
     await button("Open run", run(name)).waitFor();
   }
 
+  // A slow desktop service must not decide whether the action exists.
+  let unavailable = true;
+  let probes = 0;
+  await page.route("**/api/live", async (route) => {
+    probes++;
+    if (unavailable) await failProbe(route);
+    else await route.continue();
+  });
+  await page.route("**/api/me", (route) =>
+    route.fulfill({
+      json: { username: "local", desktop: false, rf_detr: false },
+    }),
+  );
   await page.goto(origin);
   await expectHome();
+  assert.equal(await button("Live camera").count(), 0);
+  assert.equal(probes, 0);
+  await page.unroute("**/api/me");
+  await page.reload();
+  await expectHome();
+  const retrying = home.getByText("Camera service unavailable. Retrying…", {
+    exact: true,
+  });
+  await retrying.waitFor();
+  await button("Live camera").click();
+  await field("Session name").waitFor();
+  await button("Cancel").click();
+  unavailable = false;
+  await retrying.waitFor({ state: "detached" });
+  assert.ok(probes >= 2);
+  await page.unroute("**/api/live");
   assert.deepEqual(opened, []);
   await heading("Start your first session").waitFor();
   assert.equal(await button("Saved reports").count(), 0);
@@ -541,9 +584,28 @@ try {
     prior.find((s) => s.name === "Thursday Practice").runs,
   );
   await createSession("Camera practice");
+  let statusAttempts = 0;
+  let deviceAttempts = 0;
+  await page.route("**/api/live", async (route) => {
+    if (++statusAttempts === 1) await failProbe(route);
+    else await route.continue();
+  });
+  await page.route("**/api/live/devices", async (route) => {
+    if (++deviceAttempts === 1) await failProbe(route);
+    else await route.continue();
+  });
   await button("Live camera").click();
+  await retrying.waitFor();
+  await home
+    .getByText("Could not list cameras. Retrying…", { exact: true })
+    .waitFor();
   const camera = select("Windows camera");
   await camera.locator("option").nth(2).waitFor({ state: "attached" });
+  assert.equal(statusAttempts, 2);
+  assert.equal(deviceAttempts, 2);
+  await page.unroute("**/api/live");
+  await page.unroute("**/api/live/devices");
+  console.log("Desktop camera action and automatic recovery passed.");
   assert.equal((await read("live")).state, "off");
   assert.ok(await button("Start recording").isDisabled());
   await camera.selectOption({ label: "2 · Track camera" });

@@ -161,7 +161,8 @@ internal sealed class StudioWindow : Form {
                 }
                 else if(!leaving && status.Visible) ShowFailure("Could not load the workspace ("+e.HttpStatusCode+").");
             };
-            core.Navigate(origin.AbsoluteUri);
+            // The previous installation may have cached its document at this origin.
+            core.Navigate(origin.AbsoluteUri + "?build=" + Assembly.GetExecutingAssembly().GetName().Version);
         } catch(WebView2RuntimeNotFoundException) {
             ShowFailure("Install the Microsoft Edge WebView2 Evergreen Runtime for x64, then reopen RC Track Studio.");
         } catch(Exception ex) {

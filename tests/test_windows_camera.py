@@ -39,6 +39,18 @@ class CameraTests(unittest.TestCase):
             time.sleep(.06)
         self.fail(str(status))
 
+    def test_shell_document_is_never_reused_across_app_upgrades(self):
+        dist = self.root / 'dist'
+        (dist / 'assets').mkdir(parents=True)
+        (dist / 'index.html').write_text('Studio')
+        with patch.dict('os.environ', {'RC_STUDIO_DATA': str(self.root)}):
+            app = create_api(desktop=True, frontend_dir=dist)
+        with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)) as client:
+            for url in ('/', '/?build=0.4.14.0'):
+                document = client.get(url)
+                self.assertEqual(document.text, 'Studio')
+                self.assertEqual(document.headers['cache-control'], 'no-store')
+
     def test_video_devices_with_identical_labels_have_distinct_ids(self):
         output = """
 [dshow @ 1] "USB 相机" (video)

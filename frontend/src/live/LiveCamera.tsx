@@ -4,6 +4,7 @@ import { tr } from "../locale/Language";
 import { api } from "../api";
 import type { Activity } from "../activity/model";
 import CameraPicker from "./CameraPicker";
+import { cameraRead } from "./cameraRead";
 import "./live.css";
 
 type Point = [number, number];
@@ -59,13 +60,15 @@ const path = (points: Point[]) => points.map((p) => p.join(",")).join(" ");
 
 type Props = {
   session: Activity;
+  rejoin: (id: string) => void;
   /** Called with the changed session once its recordings are saved. */
   done: (session?: Activity) => void;
 };
 
 /** Live video, marks and provisional lap times for one open session. */
-export default function LiveCamera({ session, done }: Props) {
+export default function LiveCamera({ session, rejoin, done }: Props) {
   const [status, setStatus] = useState<Status | null>();
+  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<Mode>();
   const [points, setPoints] = useState<Point[]>([]);
@@ -84,32 +87,25 @@ export default function LiveCamera({ session, done }: Props) {
   // Rejoin only the active Session. Opening the picker never starts capture.
   const active = !!status;
   useEffect(() => {
-    let stopped = false;
-    let timer = 0;
-    async function poll() {
-      try {
-        const next = await api<Status | { state: "off" }>("/live");
-        if (stopped) return;
+    if (busy) return;
+    return cameraRead<Status | { state: "off" }>(
+      "/live",
+      (next) => {
+        setRetrying(false);
         if (next.state === "off") {
           setStatus(null);
           return;
         }
         if (next.activity_id !== session.id) {
-          setError("The live camera is already on.");
+          rejoin(next.activity_id);
           return;
         }
         setStatus(next);
-      } catch (e) {
-        if (!stopped) setError((e as Error).message);
-      }
-      if (!stopped && active) timer = window.setTimeout(poll, 200);
-    }
-    if (!busy) void poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [session.id, active, busy]);
+        return active;
+      },
+      () => setRetrying(true),
+    );
+  }, [session.id, active, busy, rejoin]);
 
   function open(device?: string, automatic?: string) {
     void act(async () => {
@@ -362,8 +358,10 @@ export default function LiveCamera({ session, done }: Props) {
   if (!status)
     return (
       <section className="liveCamera" aria-label="Live camera">
-        <p role="status">{error || "Working…"}</p>
-        {error && <button onClick={() => done()}>Close</button>}
+        <p role="status">
+          {retrying ? "Camera service unavailable. Retrying…" : "Working…"}
+        </p>
+        <button onClick={() => done()}>Close</button>
       </section>
     );
 
@@ -419,6 +417,7 @@ export default function LiveCamera({ session, done }: Props) {
           </>
         )}
       </div>
+      {retrying && <p role="status">Camera service unavailable. Retrying…</p>}
       {(error || status.error) && (
         <p className="banner warn" role="alert">
           {error || status.error}

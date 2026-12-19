@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Camera, RefreshCw, Smartphone, X } from "lucide-react";
-import { api } from "../api";
+import { cameraRead } from "./cameraRead";
 
 type Device = { id: string; name: string };
 type Inputs = { windows: boolean; devices: Device[] };
@@ -19,13 +19,12 @@ export default function CameraPicker({ start, close, busy }: Props) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
     setInputs(undefined);
     setError("");
-    api<Inputs>("/live/devices", { signal })
-      .then((next) => {
-        if (signal.aborted) return;
+    return cameraRead<Inputs>(
+      "/live/devices",
+      (next) => {
+        setError("");
         setInputs(next);
         setSelected((id) =>
           next.devices.some((item) => item.id === id)
@@ -34,11 +33,9 @@ export default function CameraPicker({ start, close, busy }: Props) {
               ? next.devices[0].id
               : "",
         );
-      })
-      .catch((e: Error) => {
-        if (!signal.aborted) setError(e.message);
-      });
-    return () => controller.abort();
+      },
+      () => setError("Could not list cameras. Retrying…"),
+    );
   }, [attempt]);
 
   return (

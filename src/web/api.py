@@ -175,6 +175,7 @@ def create_api(
 
         @app.get('/')
         def index():
-            return FileResponse(dist / 'index.html')
+            # The desktop origin survives upgrades. Only hashed assets are reusable.
+            return FileResponse(dist / 'index.html', headers={'Cache-Control': 'no-store'})
 
     return app
