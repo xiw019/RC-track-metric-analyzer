@@ -12,8 +12,9 @@ type Props = {
 };
 
 export default function CameraPicker({ start, close, busy }: Props) {
-  const [policy, setPolicy] = useState("");
+  const [choice, setPolicy] = useState<string>();
   const [inputs, setInputs] = useState<Inputs>();
+  const policy = choice ?? (inputs?.windows ? "data" : "");
   const [selected, setSelected] = useState("");
   const [attempt, refresh] = useState(0);
   const [error, setError] = useState("");
@@ -106,23 +107,16 @@ export default function CameraPicker({ start, close, busy }: Props) {
                 {error}
               </p>
             )}
-            {policy ? (
-              <p>
-                Practice timing is experimental. Check car identities after
-                close passes.
-              </p>
-            ) : (
-              <p>
-                Record video without audio. Stop and save after at least two
-                seconds to create a run.
-              </p>
-            )}
+            <p>
+              Preview the live picture first. Recording and timing stay off
+              until you start them.
+            </p>
             <button
               className="cta"
               disabled={busy || !selected || !inputs}
               onClick={() => start(selected, policy || undefined)}
             >
-              <Camera size={16} /> {policy ? "Open camera" : "Start recording"}
+              <Camera size={16} /> Open camera
             </button>
           </div>
         )}

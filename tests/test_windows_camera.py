@@ -75,6 +75,53 @@ class CameraTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/live/start', json=self.request).status_code, 404)
         self.assertEqual(self.client.get('/api/live').json(), {'state': 'off'})
 
+    def test_preview_delivers_new_frames_without_recording_and_closes_cleanly(self):
+        source = ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=30']
+        for automatic in (None, 'data', 'activity', 'continuous'):
+            with self.subTest(automatic=automatic), patch.object(WindowsReceiver, 'source', return_value=source):
+                body = dict(self.request, preview=automatic is None, automatic=automatic)
+                self.client.post('/api/live/start', json=body).raise_for_status()
+                self.wait_for(lambda s: s['state'] == 'live')
+                first = self.client.get('/api/live/frame')
+                self.assertEqual(first.status_code, 200)
+                second = self.client.get('/api/live/frame', params={
+                    'connection': first.headers['X-Connection'], 'after': first.headers['X-Frame']})
+                self.assertEqual(second.status_code, 200)
+                self.assertGreater(int(second.headers['X-Frame']), int(first.headers['X-Frame']))
+                self.assertNotEqual(first.content, second.content)
+                capture = self.app.state.live.session
+                self.assertIsNone(capture._receiver.target)
+                self.assertFalse(capture.status()['tracking'])
+                self.assertFalse(list((self.root / 'users/local/live').iterdir()))
+                reply = self.client.post('/api/live/stop', json={})
+                self.assertEqual(reply.json()['session']['runs'], [])
+                self.assertFalse(any(t.is_alive() for t in capture._threads))
+                self.assertFalse(list((self.root / 'users/local').rglob('*.mp4')))
+
+    def test_record_requires_current_preview_and_excludes_preview_time(self):
+        source = ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=30']
+        for body in [dict(activity_id=self.session['id'], preview=True),
+                     dict(self.request, preview=True, automatic='data')]:
+            self.assertEqual(self.client.post('/api/live/start', json=body).status_code, 422)
+        with patch.object(WindowsReceiver, 'source', return_value=source):
+            self.client.post('/api/live/start', json=dict(self.request, preview=True)).raise_for_status()
+            preview = self.wait_for(lambda s: s['seconds'] > 2.1)
+            self.assertFalse(preview['can_save'])
+            self.assertFalse(list((self.root / 'users/local/live').iterdir()))
+            self.assertEqual(self.client.post('/api/live/record', json={'preview_id': 'a'*24}).status_code, 409)
+            marks = dict(finish=[[50, 5], [50, 100]])
+            self.client.put('/api/live/marks', json=marks).raise_for_status()
+            request = dict(preview_id=preview['preview_id'])
+            self.client.post('/api/live/record', json=request).raise_for_status()
+            self.assertEqual(self.client.post('/api/live/record', json=request).status_code, 409)
+            live = self.wait_for(lambda s: s['can_save'])
+            self.assertNotIn('preview_id', live)
+            self.assertEqual(live['finish'], marks['finish'])
+            reply = self.client.post('/api/live/stop', json={'save': True})
+            self.assertEqual(len(reply.json()['session']['runs']), 1)
+            path, = (self.root / 'users/local/videos').glob('*.mp4')
+            self.assertAlmostEqual(video_metadata(path)['duration'], live['seconds'], delta=.65)
+
     def test_save_local_camera_to_run_without_network_or_sound(self):
         source = ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=30']
         with patch.object(WindowsReceiver, 'source', return_value=source), \

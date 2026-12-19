@@ -30,11 +30,16 @@ class LiveSession:
         return f'live-{device.id}.json' if device else 'live.json'
 
     def __init__(self, folder: Path, activity_id: str, setup: dict, *, host: str = '0.0.0.0',
-                 device: CameraDevice | None = None, practice: Continuous | None = None):
+                 device: CameraDevice | None = None, practice: Continuous | None = None,
+                 preview: bool = False):
+        if preview and (not device or practice):
+            raise ValueError('Manual preview requires a local camera.')
         folder.mkdir(parents=True, exist_ok=True)
         self.folder = folder
         self.activity_id = activity_id
         self.practice = practice
+        self._preview_id = secrets.token_hex(12) if preview else None
+        self._switching = False
         self._first = None
         self._cancel = threading.Event()
         self.host = host
@@ -67,7 +72,7 @@ class LiveSession:
         preferred = True
         while not self._stopping:
             part = self.folder / f'part-{secrets.token_hex(6)}.mp4'
-            target = None if self.practice else part
+            target = None if self.practice or self._preview_id else part
             try:
                 if self.device:
                     receiver = WindowsReceiver(self.device, target, self._arrived, preferred=preferred)
@@ -95,7 +100,7 @@ class LiveSession:
             with self._change:
                 self._receiver = None
                 times, self._times = self._times, []
-                if self.practice:
+                if self.practice or self._preview_id:
                     self._first = None
                 elif len(times) > 1 and times[-1] - times[0] >= MINIMUM_SECONDS:
                     self.parts.append((part, times))
@@ -108,6 +113,12 @@ class LiveSession:
                     car['position'] = None
                     car['lap_start'] = None
                 self._change.notify_all()
+                if self._switching:
+                    # The old FFmpeg process has released DirectShow. Reopen the
+                    # same input with an output file and a fresh recording clock.
+                    self._preview_id = None
+                    self._switching = False
+                    continue
             if self.practice and self.practice.failed:
                 self.error = 'Timing stopped. Check storage and restart automatic timing.'
                 return
@@ -118,7 +129,7 @@ class LiveSession:
                     # Older cameras may only support their default mode.
                     preferred = False
                     continue
-                if self.practice:
+                if self.practice or self._preview_id:
                     self.error = 'Camera disconnected. Retrying…'
                     self._cancel.wait(3)
                     continue
@@ -149,7 +160,7 @@ class LiveSession:
                 self._serial += 1
             self._times.append(seconds)
             self._frames.append((index, jpeg))
-            if self.practice:
+            if self.practice or self._preview_id:
                 del self._times[:-120]
                 while len(self._frames) > 1:
                     self._frames.popleft()
@@ -205,6 +216,16 @@ class LiveSession:
 
     # Requests -------------------------------------------------------------
 
+    def record(self, preview_id: str):
+        """Only the current manual preview can transition to recording."""
+        with self._change:
+            if (not self._preview_id or self._preview_id != preview_id or self._switching
+                    or not self._frames or not self._receiver or self._stopping):
+                raise ValueError('Wait for a live camera picture.')
+            self._switching = True
+            receiver = self._receiver
+        receiver.stop()
+
     def arm(self):
         with self._change:
             if not self.practice or not self._frames or self._stopping:
@@ -222,6 +243,8 @@ class LiveSession:
     def _still(self, serial: int, index: int):
         """One chosen picture with a spread of others that show the empty track."""
         with self._change:
+            if self._preview_id:
+                raise ValueError('Start recording before selecting cars.')
             chosen = self._frame(index) if serial == self._serial else None
             if chosen is None:
                 raise ValueError('That picture is too old. Select the cars on a new one.')
@@ -261,7 +284,7 @@ class LiveSession:
 
     def status(self) -> dict:
         with self._change:
-            live = bool(self._frames)
+            live = bool(self._frames) and not self._switching
             now = self._times[-1] if live else None
             cars = []
             for car in self._cars:
@@ -282,6 +305,8 @@ class LiveSession:
                 engine=self._tracker.engine if self._tracker else None,
                 behind=behind / rate if rate else 0, error=self.error, recordings=len(self.parts))
 
+            if self._preview_id:
+                result.update(preview_id=self._preview_id, can_save=False)
             if self.practice:
                 p = self.practice
                 result.update(automatic=True, storage=p.clips.policy, cars=p.board,

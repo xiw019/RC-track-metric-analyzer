@@ -30,6 +30,9 @@
   gap: 8px;
   color: var(--amber);
 }
+.liveState.preview {
+  color: var(--grid-mark);
+}
 .liveState.live {
   color: var(--negative);
 }

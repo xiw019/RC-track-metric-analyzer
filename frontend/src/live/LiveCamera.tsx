@@ -24,6 +24,7 @@ type Status = {
   state: "waiting" | "live";
   activity_id: string;
   device: string | null;
+  preview_id?: string;
   can_save: boolean;
   automatic?: boolean;
   storage?: string;
@@ -117,6 +118,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           body: JSON.stringify({
             activity_id: session.id,
             device_id: device,
+            preview: !!device && !automatic,
             automatic,
           }),
         }),
@@ -237,6 +239,18 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
     });
   }
 
+  function record(previewId: string) {
+    preview.current?.abort();
+    void act(async () => {
+      setStatus(
+        await api<Status>("/live/record", {
+          method: "POST",
+          body: JSON.stringify({ preview_id: previewId }),
+        }),
+      );
+    });
+  }
+
   function stop(save: boolean) {
     if (
       !save &&
@@ -333,15 +347,17 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         ? "Click both ends of the finish line."
         : mode === "cars"
           ? "Click each car to time, or drag a box around it."
-          : status && live && !status.finish.length
-            ? "Mark the track area and the finish line first."
-            : status?.automatic
-              ? status.tracking
-                ? "Automatic timing saves as you drive."
-                : "Confirm the track area and finish line before starting."
-              : status && live && !status.tracking
-                ? "Let the cars drive a lap, then choose Select cars."
-                : "";
+          : status?.preview_id
+            ? "Preview only. Start recording to save a run."
+            : status && live && !status.finish.length
+              ? "Mark the track area and the finish line first."
+              : status?.automatic
+                ? status.tracking
+                  ? "Automatic timing saves as you drive."
+                  : "Confirm the track area and finish line before starting."
+                : status && live && !status.tracking
+                  ? "Let the cars drive a lap, then choose Select cars."
+                  : "";
 
   if (status === null)
     return (
@@ -365,14 +381,25 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
       </section>
     );
 
+  const previewId = status.preview_id;
+  const previewOnly =
+    !!previewId || (status.automatic && !status.tracking && !status.error);
   return (
     <section className="liveCamera" aria-label="Live camera">
       <div className="liveBar">
-        <span className={"liveState " + status.state}>
+        <span
+          className={
+            "liveState " + (previewOnly && live ? "preview" : status.state)
+          }
+        >
           <Radio size={16} />
           <b>
             {live
-              ? "Live"
+              ? previewOnly
+                ? "Live preview"
+                : status.automatic
+                  ? "Live"
+                  : "Recording video"
               : status.device
                 ? status.error
                   ? "Camera stopped"
@@ -397,7 +424,20 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           </small>
         )}
         <div className="push" />
-        {status.automatic ? (
+        {previewId ? (
+          <>
+            <button disabled={busy} onClick={() => stop(false)}>
+              Close
+            </button>
+            <button
+              className="cta"
+              disabled={busy || !live || !!mode}
+              onClick={() => record(previewId)}
+            >
+              Start recording
+            </button>
+          </>
+        ) : status.automatic ? (
           <button className="cta" disabled={busy} onClick={() => stop(true)}>
             <Square size={14} />{" "}
             {status.tracking ? "End automatic timing" : "Close"}
@@ -538,7 +578,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                 >
                   <Flag size={16} /> Finish line
                 </button>
-                {status.automatic ? (
+                {previewId ? null : status.automatic ? (
                   !status.tracking &&
                   !mode && (
                     <button
@@ -714,13 +754,17 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                 ? status.tracking
                   ? "Waiting for cars…"
                   : "Confirm the track area and finish line before starting."
-                : "Lap times appear here once cars are selected."}
+                : previewId
+                  ? "You can check the camera angle and mark the track without recording."
+                  : "Lap times appear here once cars are selected."}
             </p>
           )}
           <small>
-            {status.automatic
-              ? "Practice timing is experimental. Check car identities after close passes."
-              : "Live times are provisional. Track the saved run for final results."}
+            {previewId
+              ? "Stop and save after at least two seconds of recording to create a run."
+              : status.automatic
+                ? "Practice timing is experimental. Check car identities after close passes."
+                : "Live times are provisional. Track the saved run for final results."}
           </small>
         </div>
       </div>

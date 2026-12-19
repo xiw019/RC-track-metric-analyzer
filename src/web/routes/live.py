@@ -31,9 +31,15 @@ Point = tuple[float, float]
 
 class LiveStart(BaseModel):
     model_config = ConfigDict(extra='forbid')
+    preview: bool = Field(default=False, strict=True)
     activity_id: str = Field(pattern='^[a-f0-9]{24}$')
     automatic: Literal['data', 'activity', 'continuous'] | None = None
     device_id: str | None = Field(default=None, pattern='^[a-f0-9]{64}$')
+
+
+class RecordPreview(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    preview_id: str = Field(pattern='^[a-f0-9]{24}$')
 
 
 class LiveMarks(BaseModel):
@@ -110,6 +116,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.post('/api/live/start', status_code=201)
     def start(body: LiveStart, username=current_user):
+        if body.preview and (body.automatic or not body.device_id):
+            raise HTTPException(422, 'Manual preview requires a local camera.')
         ActivityWorkspace(store, username).catalogue.get(body.activity_id)
         if queue.active(username):
             raise HTTPException(409, 'Finish the current tracking run first.')
@@ -130,10 +138,20 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             marks = read_optional(home(username) / LiveSession.marks_name(device)) or {}
             try:
                 camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host,
-                                             device=device, practice=practice)
+                                             device=device, practice=practice, preview=body.preview)
             except OSError as exc:
                 raise HTTPException(503, str(exc)) from exc
             return camera.session.status()
+
+    @app.post('/api/live/record')
+    def record(body: RecordPreview, username=current_user):
+        with camera.lock:
+            session = camera.current()
+            try:
+                session.record(body.preview_id)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return session.status()
 
     @app.get('/api/live/frame')
     def frame(connection: int = 0, after: int = -1, username=current_user):

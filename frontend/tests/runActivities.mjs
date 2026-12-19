@@ -607,11 +607,56 @@ try {
   await page.unroute("**/api/live/devices");
   console.log("Desktop camera action and automatic recovery passed.");
   assert.equal((await read("live")).state, "off");
-  assert.ok(await button("Start recording").isDisabled());
+  const picture = home.locator(".livePicture canvas");
+  async function expectMovingPreview() {
+    await home.getByText("Live preview", { exact: true }).waitFor();
+    await picture.waitFor();
+    // Compare a small downsample of the rendered picture with a later one.
+    await picture.evaluate(async (canvas) => {
+      const copy = document.createElement("canvas");
+      copy.width = 160;
+      copy.height = 90;
+      const ctx = copy.getContext("2d", { willReadFrequently: true });
+      const end = performance.now() + 8000;
+      let first;
+      while (performance.now() < end) {
+        ctx.drawImage(canvas, 0, 0, 160, 90);
+        const pixels = ctx.getImageData(0, 0, 160, 90).data;
+        if (pixels[3] === 255) {
+          if (first && pixels.some((v, i) => Math.abs(v - first[i]) > 40))
+            return;
+          first ??= pixels;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error("Live preview never advanced");
+    });
+    assert.equal((await read("live")).tracking, false);
+  }
+  assert.equal(await select("Timing mode").inputValue(), "data");
+  assert.ok(await button("Open camera").isDisabled());
+  await select("Timing mode").selectOption("");
   await camera.selectOption({ label: "2 · Track camera" });
   await button("Refresh").click();
+  await button("Open camera").click();
+  await expectMovingPreview();
+  await page.reload();
+  await expectMovingPreview();
+  await button("Close").click();
+  await heading("Camera practice").waitFor();
+  assert.equal((await read("live")).state, "off");
+  assert.equal(
+    (await read("activities")).find((s) => s.name === "Camera practice").runs
+      .length,
+    0,
+  );
+  await button("Live camera").click();
+  await camera.selectOption({ label: "2 · Track camera" });
+  await select("Timing mode").selectOption("");
+  await button("Open camera").click();
+  await expectMovingPreview();
   await button("Start recording").click();
-  await home.locator(".livePicture canvas").waitFor();
+  await home.getByText("Recording video", { exact: true }).waitFor();
   const capture = await read("live");
   assert.equal(capture.device, "Track camera");
   assert.equal(capture.port, 0);
@@ -645,8 +690,10 @@ try {
   await button("Live camera").click();
   await camera.locator("option").nth(2).waitFor({ state: "attached" });
   await camera.selectOption({ label: "2 · Track camera" });
-  await select("Timing mode").selectOption("data");
+  assert.equal(await select("Timing mode").inputValue(), "data");
   await button("Open camera").click();
+  await expectMovingPreview();
+  assert.equal(await button("Start recording").count(), 0);
   await overlay.waitFor();
   await button("Track area").click();
   const area = await overlay.boundingBox();
