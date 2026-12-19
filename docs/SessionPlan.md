@@ -102,6 +102,8 @@ Connect one default Run to the current workflow before enabling multiple Runs. P
 
 ### S4 · Digital Track and registration
 
+Match a recording to a reviewed physical layout before comparing driving lines. Follow the [recognition architecture](DigitalTrack.md#recognition-architecture) for candidate selection and rejection. Each camera retains a separate metric transform. Never combine clips based on course similarity alone.
+
 Follow [the map delivery sequence](DigitalTrack.md#delivery-sequence). Establish a reusable map, manual alignment and an independent benchmark before enabling automatic acceptance. Keep local analysis available if a registration is missing, stale or ambiguous. Roll back by ignoring registration references.
 
 ### S5 · Comparisons across Runs

@@ -51,6 +51,13 @@ Coordinator owns this branch from `668f03e`. See the [plan and acceptance gates]
 
 ## P1 · Digital Track data foundation
 
+Coordinator owns D1 and D2 from `bbba0dd` on `feature/digital-track-registration`. See the [map plan](DigitalTrack.md).
+
+* [ ] **D1** Review metric boundaries and exclusions, cancel safely and publish immutable corrections with source provenance.
+* [ ] **D2** Fit a camera to a pinned revision. Preview errors on independent landmarks, confirm and reopen. Reject stale inputs.
+* [ ] **Verification** Repeat the release suite and real recording checks. Distinguish controlled geometry tests from physical measurement.
+* [ ] **D3 and D4** Freeze labelled captures before tuning recognition, registration and abstention. Require review until acceptance criteria are met.
+
 * [x] **Track Library** Create a Track and Layout, publish a revision and keep earlier geometry readable.
 * [x] **Track Library** Validate metric geometry for Mini Z and a circuit without a grid. Keep tile spacing optional.
 * [x] **Application** Pin an owner scoped published revision to an activity. Reject an unknown revision.

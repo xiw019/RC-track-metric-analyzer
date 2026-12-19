@@ -78,12 +78,28 @@ A spatial overlay needs compatible map revisions and valid overlapping coverage.
 
 Keep the driver's actual travelled distance separate from reference distance. Preserve the existing per recording calculation and exports. Geometry alignment alone does not synchronize cameras or guarantee accurate vehicle locations. Check body height and viewpoint bias separately before interpreting small changes in racing line.
 
+## Recognition architecture
+
+The library answers which physical course a Run may show. Registration answers where a point on that course falls. The first can be plausible while the second remains ambiguous. Never assign a venue from a matching name, mat dimensions, lap time, vehicle identity or tile count alone.
+
+1. Keep observations per source interval. Include calibration identity, metres, visible footprint, uncertainty and how each edge was obtained. Exclude moving objects. Derived descriptors are disposable.
+2. Index each immutable Layout Revision within its owner. Version the descriptor algorithm separately. Use scale aware dimensions, sorted distances among junctions, turns, island shapes and rail connectivity. Add measured tile spacing only when available. Similar outlines may share a venue or describe different courses.
+3. Retrieve several candidates including plausible older revisions. Score geometric agreement over visible overlap in both directions. Penalize contradictory rails. Report support, conflicts, runner up and unknown area. Require distinctive evidence against tile offsets, reflections and rearrangements. Abstain on a tie.
+4. Offer a labelled overlay for each candidate. Let the driver confirm an existing revision, draw a correction, choose another layout or skip. Never merge histories or silently change the Session pin. Preserve rejections to measure false positives.
+5. Keep accepted observations and decisions in the local catalogue. Invalidate derived matches on changes to source, calibration, revision or algorithm. Rebuild the index from reviewed maps without opening original videos.
+
+The domain owns metric geometry. The web service snapshots recording inputs and opens the owner catalogue. React owns unsaved draft state. Registration records are append only and scoped to one source and map revision. A manual decision records evidence for inspection and grants no automatic accuracy rating. Reverting the application leaves the additive records intact. Back up the Library first.
+
 ## Delivery sequence
 
 1. **D1 · Map and editor.** Save and reopen a reviewed vector map. Prove a gridless circuit works alongside an RCP example. View old revisions after an edit. Roll back by hiding draft tools and retaining the catalogue.
 2. **D2 · Manual registration.** Align two views of one course, check withheld ground points and invalidate a stale camera calibration. Demonstrate a useful fallback with no map. Roll back by disabling the transform at the comparison boundary.
 3. **D3 · Benchmark.** Freeze reference cases and labels before tuning automatic acceptance. Separate tuning and evaluation captures. Record failures and uncertainty. No user data changes are needed.
 4. **D4 · Assisted and automatic registration.** Start with reviewed proposals. Enable automatic acceptance only after D3 supports an agreed error budget and ambiguity policy. Roll back to manual review without removing prior registrations.
+   * **D4a** Rank library candidates and measure recall, confusion between layouts at one venue and correct abstentions on unknown courses. Disable lookup independently.
+   * **D4b** Estimate pose against a chosen candidate. Gate recognition and pose separately. Keep a manual override for partial views and symmetric courses.
+5. **D5 · Driving analysis.** Compare selected laps within common coverage. Check direction, timing configuration and path version before comparing sectors. Hide derived overlays on rollback.
+6. **D6 · Multiple feeds.** Require measured clock drift, overlap and identity continuity before combining simultaneous observations. Preserve each original feed as the fallback.
 
 ## Evidence required before automatic acceptance
 
