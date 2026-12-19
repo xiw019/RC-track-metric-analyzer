@@ -65,7 +65,8 @@ def lap_trace(rows, start, geometry):
         return dict(points=[])
     values = np.float64(rows)
     xy = np.ascontiguousarray(values[:, 1:].reshape(-1, 1, 2))
-    if geometry:
+    calibrated = geometry and 'matrix' in geometry
+    if calibrated:
         lens = geometry['lens']
         if lens:
             k = np.float64(lens['K'])
@@ -81,7 +82,7 @@ def lap_trace(rows, start, geometry):
             continue
         speed = None
         origin = max(first, i - 4)
-        if geometry and origin < i:
+        if calibrated and origin < i:
             metres = math.dist(xy[i, 0], xy[origin, 0]) / geometry['ppm']
             speed = round(3.6 * metres / (at - rows[origin][0]), 3)
         points.append([round(at-start, 4), speed, *xy[i, 0].round(2).tolist(), first == i])

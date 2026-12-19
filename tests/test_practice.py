@@ -23,7 +23,7 @@ from src.live.continuous import Continuous
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
-from src.web.services.run_analysis import RunAnalysis
+from src.web.services.run_analysis import RunAnalysis, lap_trace
 
 
 class PracticeTests(unittest.TestCase):
@@ -34,6 +34,12 @@ class PracticeTests(unittest.TestCase):
         self.ws.catalogue.save(ActivitySession(self.key, 'Thursday', date.today()))
         self.store = PracticeStore(self.ws, self.key)
         self.store.prepare()
+
+    def test_manual_view_supports_paths_without_inventing_speed(self):
+        data = lap_trace([(1, 90, 20), (1.1, 96, 23)], 1,
+                         dict(id='manual', width=1280, height=720, area=[], finish=[]))
+        self.assertEqual(data['view'], 'manual')
+        self.assertEqual(data['points'][1], [.1, None, 96., 23., False])
 
     def test_explicit_run_survives_empty_intervals_and_scopes_laps(self):
         self.store.begin_run('all', 'Morning')

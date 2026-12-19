@@ -327,6 +327,9 @@ class LiveSession:
             if not self.practice or not self._frames or self._stopping or self._track_state == 'scanning':
                 raise ValueError('Wait for a live camera picture.')
             projection = self._map.geometry(self.area, self.finish) if self.run and self._map else None
+            if self.run and not projection:
+                projection = dict(id=secrets.token_hex(12), width=WIDTH, height=HEIGHT,
+                                  area=self.area, finish=self.finish)
             self.practice.arm(self.area, self.finish, selected_only=selected_only or bool(self._map),
                               projection=projection)
 
