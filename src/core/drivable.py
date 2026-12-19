@@ -45,6 +45,13 @@ def _validate_ring(ring):
                 raise ValueError('A track outline cannot cross itself.')
 
 
+def islands_overlap(ring: Ring, other: Ring) -> bool:
+    """Published maps require disjoint exclusions, including their boundaries."""
+    return (cv2.pointPolygonTest(np.float32(ring), other[0], False) >= 0 or
+            cv2.pointPolygonTest(np.float32(other), ring[0], False) >= 0 or
+            any(_intersect(a, b, c, d) for a, b in _edges(ring) for c, d in _edges(other)))
+
+
 class DriveMask(BaseModel):
     """One outer boundary, then any number of excluded islands inside it."""
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)

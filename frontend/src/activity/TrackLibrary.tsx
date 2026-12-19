@@ -2,45 +2,14 @@ import { useState } from "react";
 import { Map as MapIcon, Plus } from "lucide-react";
 import type { Track } from "./model";
 
+import LayoutEditor from "./LayoutEditor";
+export { TrackMap } from "./MetricMap";
+
 type Props = {
   tracks: Track[];
   library: { id: string; name: string }[];
-  publish: (path: string, body: object) => void;
+  publish: (path: string, body: object, done?: () => void) => void;
 };
-
-export function TrackMap({
-  revision,
-}: {
-  revision: Track["layouts"][number]["revisions"][number];
-}) {
-  const { outer, holes } = revision;
-  const x = outer.map((point) => point[0]),
-    y = outer.map((point) => point[1]);
-  const left = Math.min(...x),
-    top = Math.min(...y);
-  const width = Math.max(...x) - left,
-    height = Math.max(...y) - top;
-  const pad = Math.max(width, height) * 0.08;
-  return (
-    <svg
-      role="img"
-      aria-label="Track limits"
-      viewBox={[left - pad, top - pad, width + 2 * pad, height + 2 * pad].join(
-        " ",
-      )}
-    >
-      <path
-        d={[outer, ...holes]
-          .map((ring) => "M" + ring.map((p) => p.join(" ")).join("L") + "Z")
-          .join(" ")}
-        fill="var(--accent-tint)"
-        stroke="var(--grid-mark)"
-        fillRule="evenodd"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  );
-}
 
 export default function TrackLibrary({ tracks, library, publish }: Props) {
   const [selected, select] = useState("");
@@ -91,8 +60,8 @@ export default function TrackLibrary({ tracks, library, publish }: Props) {
       <div className="actMain">
         <h2 translate="no">{track?.name}</h2>
         <p>
-          Publish a map from a Run with a calibrated track and saved limits.
-          Earlier revisions stay available.
+          Review a Run outline or draw a map in metres. Earlier revisions stay
+          available.
         </p>
         {track && (
           <>
@@ -119,46 +88,17 @@ export default function TrackLibrary({ tracks, library, publish }: Props) {
             {track.layouts.map((layout) => (
               <section className="actRun" key={layout.id}>
                 <h3 translate="no">{layout.name}</h3>
-                {!!layout.revisions.length && (
-                  <div className="actMaps">
-                    {layout.revisions.map((rev) => (
-                      <figure key={rev.id}>
-                        <TrackMap revision={rev} />
-                        <figcaption>v{rev.number}</figcaption>
-                      </figure>
-                    ))}
-                  </div>
-                )}
-                {library.length > 0 ? (
-                  <form
-                    className="actBar"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const video_id = new FormData(e.currentTarget).get(
-                        "video",
-                      );
-                      publish(
-                        "/" + track.id + "/layouts/" + layout.id + "/revisions",
-                        { video_id },
-                      );
-                    }}
-                  >
-                    <label>
-                      Reference run
-                      <select required name="video" defaultValue="">
-                        <option value="">Choose a run</option>
-                        {library.map((v) => (
-                          <option translate="no" value={v.id} key={v.id}>
-                            {v.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <button>Publish revision</button>
-                  </form>
-                ) : (
-                  <p>Link a video to a Run before publishing a map.</p>
-                )}
+                <LayoutEditor
+                  revisions={layout.revisions}
+                  library={library}
+                  publish={(draft, done) =>
+                    publish(
+                      "/" + track.id + "/layouts/" + layout.id + "/revisions",
+                      draft,
+                      done,
+                    )
+                  }
+                />
               </section>
             ))}
           </>

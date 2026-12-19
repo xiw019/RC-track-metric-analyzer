@@ -376,6 +376,17 @@ form.actBar {
   display: block;
   font-size: 13px;
 }
+.metricCanvas {
+  display: block;
+  width: 100%;
+  height: clamp(210px, 36vh, 420px);
+  background: var(--inset);
+  border-radius: var(--control-radius);
+  touch-action: none;
+}
+.metricCanvas circle {
+  cursor: grab;
+}
 .actMaps {
   display: flex;
   flex-wrap: wrap;

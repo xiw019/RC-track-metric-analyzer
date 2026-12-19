@@ -436,13 +436,14 @@ export default function ActivityWorkspace({
             <TrackLibrary
               tracks={tracks}
               library={mapSources(items)}
-              publish={(path, body) =>
+              publish={(path, body, done) =>
                 void act(async () => {
                   const track = await api<Track>("/track-library" + path, {
                     method: "POST",
                     body: JSON.stringify(body),
                   });
                   setTracks((prev) => updated(prev, track));
+                  done?.();
                 })
               }
             />

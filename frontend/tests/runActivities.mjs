@@ -116,6 +116,7 @@ try {
   await field("Layout name").fill("Oval");
   await button("Add layout").click();
   await select("Reference run").selectOption({ value: warmup.id });
+  await button("Review outline").click();
   await button("Publish revision").click();
   await home.getByRole("img", { name: "Track limits" }).waitFor();
 
@@ -160,12 +161,34 @@ try {
 
   await button("Track library").click();
   await select("Reference run").selectOption({ value: full.id });
+  await button("Review outline").click();
   await button("Publish revision").click();
   await home.getByText("v2", { exact: true }).waitFor();
   const [venue] = await read("track-library");
   const versions = venue.layouts[0].revisions;
   assert.equal(versions[1].video_id, full.id);
   assert.equal(activity.track_revision_id, versions[0].id);
+  await button("Edit map").first().click();
+  await button("Insert corner").click();
+  await button("Remove corner").click();
+  await button("Cancel").click();
+  assert.deepEqual((await read("track-library"))[0], venue);
+  await button("Draw map").click();
+  await button("Add exclusion").click();
+  await field("X (m)").fill("1");
+  await button("Publish revision").click();
+  await home.getByText("v3", { exact: true }).waitFor();
+  await button("Edit map").last().click();
+  await field("Tile spacing (m)").fill("0.5");
+  await button("Publish revision").click();
+  await home.getByText("v4", { exact: true }).waitFor();
+  const history = (await read("track-library"))[0].layouts[0].revisions;
+  assert.deepEqual(history.slice(0, 2), versions);
+  assert.equal(history[2].tile_size_m, null);
+  assert.equal(history[2].holes[0][0][0], 1);
+  assert.equal(history[3].base_revision_id, history[2].id);
+  assert.equal(history[3].tile_size_m, 0.5);
+  assert.equal((await read("activities"))[0].track_revision_id, versions[0].id);
   await button("Sessions").click();
 
   const [result] = await Promise.all([

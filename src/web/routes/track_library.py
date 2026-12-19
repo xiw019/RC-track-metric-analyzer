@@ -1,6 +1,6 @@
 """Create and publish reusable track layouts independently of playback."""
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...core.drivable import DriveMask
@@ -18,9 +18,14 @@ class LayoutDraft(DriveMask):
     tile_size_m: float | None = Field(default=None, gt=0, strict=True)
     video_id: str | None = Field(default=None, pattern='^[a-f0-9]{24}$')
 
+    source_key: str | None = Field(default=None, pattern='^[a-f0-9]{64}$')
+    base_revision_id: str | None = Field(default=None, pattern='^[a-f0-9]{24}$')
+
     @model_validator(mode='after')
     def check_source(self):
-        if bool(self.outer) == bool(self.video_id):
+        if self.base_revision_id and self.video_id:
+            raise ValueError('Choose one revision or recording.')
+        if bool(self.source_key) != bool(self.outer and self.video_id) or not (self.outer or self.video_id):
             raise ValueError('Choose either a recording or a manual outline.')
         return self
 
@@ -28,6 +33,14 @@ class LayoutDraft(DriveMask):
 def register_track_library(app: FastAPI, user, store: RecordingStore):
     library = TrackLibrary(store)
     current = Depends(user)
+
+    @app.get('/api/track-library/sources/{video_id}')
+    def review(video_id: str, username=current):
+        with store.lock:
+            source = library.snapshot(username, video_id)
+        if not source.mask or not source.mask.outer:
+            raise HTTPException(422, 'Set the track limits before publishing this recording.')
+        return dict(video_id=video_id, source_key=source.source_key, **source.mask.model_dump())
 
     @app.get('/api/track-library')
     def tracks(username=current) -> list[DigitalTrack]:
@@ -44,4 +57,5 @@ def register_track_library(app: FastAPI, user, store: RecordingStore):
     @app.post('/api/track-library/{track_id}/layouts/{layout_id}/revisions', status_code=201)
     def publish_revision(track_id: str, layout_id: str, body: LayoutDraft, username=current) -> DigitalTrack:
         return library.publish(username, track_id, layout_id, body,
-                               tile_size_m=body.tile_size_m, video_id=body.video_id)
+                               tile_size_m=body.tile_size_m, video_id=body.video_id,
+                               source_key=body.source_key, base_revision_id=body.base_revision_id)
