@@ -139,3 +139,34 @@ The windows overlap and come from one recording. Some informed the implementatio
 The targeted practice suite passed 25 tests, including five [traffic checks](../tests/test_practice.py). The final `python dev.py release` run at `69b95ab` passed 347 Python tests, 100 frontend tests, TypeScript, the production build and both Chrome exercises in 180.5 seconds. Browser coverage included four analysis viewports, preview, language switching, automatic admission, reload and vehicle assignment.
 
 The full Windows receiver replay with FFmpeg file input reproduced the three [ordinary playback](#ordinary-playback) digests, displayed laps and Stint counts. Hong Kong still yielded nineteen Stints in the field. The single car exercises stayed at 39 of 40. The separate CPU exercise again matched raw tracks, results and exports after normalizing source IDs and image URLs, identical JPEG bytes, Trash restoration and a reopened Session. Real camera endurance, physical timing accuracy, CUDA and macOS remain unverified.
+
+## Historical storage verification
+
+P0.7 started at `f2e3f7f`. Keep the owner catalogue and existing journal mode. The measurements support retaining the indexed SQLite tables. They do not establish a need to split Sessions into files or to rewrite older position tables.
+
+### Reading a long Session
+
+[PracticeStore](../src/web/services/practice_store.py) now reads the Session, visible Runs, Stints, track boundaries, assignments and laps from one SQLite snapshot. [History assembly](../src/web/services/practice_identity.py) groups at most 500 Stint keys in each set of queries. Admission order, track chronology, assignment order, lap numbers, review flags and API keys stay intact. Assignment validates visibility inside its write transaction and reads the resulting history once. No new schema or client contract is required. The complete response still grows with the number of Stints and laps. Retain the P1 plan for history pagination.
+
+A Windows fixture used 100 Runs, 600 Stints, 21600 laps and 100 corrections. The previous read made 1805 SELECT calls. The new read made 10. The median of twelve local history calls went from 26.68 ms to 22.55 ms. The ordered payload digest matched after excluding random identity keys across fresh fixtures. Separate tests verify those keys survive reopening the same library. This timing excludes HTTP and rendering.
+
+### Migration and online copies
+
+Run [the benchmark](../tests/practice_benchmark.py) as described in [Development](Development.md#practice-storage-checks). Each temporary library starts with a rowid position table, 100 successive six minute Runs at 20 Hz per car and no practice identity tables. First open adds identities and track boundaries. The original position table stays intact. The migration time excludes fixture generation and digest computation.
+
+* Two cars produced 1440000 positions. The catalogue grew from 180662272 to 180748288 bytes. Migration took 5.67 ms. The copy took 1.299 seconds. A minute of positions took 2.49 ms at the median and 20.62 ms at the 95th percentile.
+* Six cars produced 4320000 positions. The catalogue grew from 545218560 to 545382400 bytes. Migration took 9.34 ms. The copy took 3.073 seconds. A minute of positions took 3.07 ms at the median and 22.03 ms at the 95th percentile.
+
+For each copy, the first page group triggers a finite burst of 30 new lap commits and a separate reader. The reader performs 100 indexed range queries and ten history reads. Each range contains 1200 boxes. The writer submits 20 positions per lap and waits for each commit. Both copies captured the full 30 commits in this run. Any consistent committed prefix is valid. Each restored library marked the open Stint interrupted while the original closed normally. The benchmark compares historical positions by digest, the complete historical Stint records, Session metadata and the current lap prefix. Repeating recovery must leave the result unchanged. SQLite quick and foreign key checks passed.
+
+The measurements used SQLite 3.51.1 while other local tests ran. Median lap commit times were 12.72 ms for two cars and 12.12 ms for six. The slowest commits were 36.45 and 121.76 ms respectively. These include scheduling and lock waits. A busy library can restart a paged copy. The experiment uses a progress deadline and finite writes. Measure capture stalls under sustained hardware input before considering unattended backups.
+
+Two more six car trials with both background reads and backup reached maximum commit waits of 32.67 and 33.95 ms. Control runs with only the writer varied from 4.31 to 54.66 ms at the maximum. All completed their 30 commits. The 121.76 ms observation is a reason to instrument P0.8. These samples cannot isolate its cause.
+
+### Regression and rollback
+
+At `c6640a3` the local `python dev.py release` run passed in 194.7 seconds with 352 Python tests, 100 frontend tests, TypeScript, a production build and both Chrome exercises. The [storage tests](../tests/test_practice_storage.py) include an interruption after inserting an identity. The transaction rolled back, the historical digest survived and a retry succeeded. Separate process termination, write lock and SQLite page limit tests preserved the previous committed lap. The accelerated half hour loop retained 71960 positions and 596 laps.
+
+All three recordings reproduced the ordinary playback digests, observed Stint counts and displayed laps. The private CPU comparisons covered raw tracks, results, CSV, JSON, bird images, Trash and restart. The controlled loss logs matched P0.5c, including 39 of 40 single car trials, 28 of 28 individual masks in traffic and seven of eight simultaneous returns. The unresolved red return still needs review. None of these exercises establishes physical endurance.
+
+This exercise uses SQLite online backup only in disposable test libraries. It does not add automatic backups to Studio. The catalogue excludes video bytes, separate analysis directories and camera files. For actual rollback, stop Studio and preserve the complete library according to [the recovery procedure](ActivityWorkspace.md#storage-and-recovery). Revert `c6640a3` and `3e6624a` in reverse implementation order to restore the earlier reader and QA selection. No conversion of existing data is needed.

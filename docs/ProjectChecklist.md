@@ -12,8 +12,8 @@ Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c u
 * [x] **Verification** Compare ordinary and interrupted footage, old exports, simulated failures and the automated suite.
 * [x] **Domain · P0.5c** Resolve the four Hong Kong return failures. Inspect nearby competitors, separate possible takeovers from splits and verify additional close passes.
 * [ ] **Verification · Dense traffic** Review the simultaneous loss of the red and green cars at seconds 8 through 12. Label all nearby competitors and verify similar liveries on another recording.
-* [ ] **Storage · P0.7** Benchmark migration, concurrent reads and backups after the initial ten hour synthetic range checks.
-* [ ] **Verification · P0.8** Test hardware exhaustion and recovery with sustained camera input before production use.
+* [x] **Storage · P0.7** Benchmark migration, concurrent reads, online copies and recovery with synthetic histories from `f2e3f7f`.
+* [ ] **Verification · P0.8** Test hardware exhaustion and recovery with sustained camera input. Correlate commit delays with frame gaps and writer backlog.
 
 ## Continuous timing
 
@@ -92,6 +92,8 @@ To roll back, revert the environment fix and planner in that order and restore t
 ## Evidence
 
 ### Vehicle identity and storage
+
+* **P0.7** · `3e6624a` and `c6640a3` reduce history queries and exercise two legacy catalogues under concurrent reads, lap commits and SQLite backup. The six car copy preserved 4320000 historical positions and 30 concurrent lap commits. Read [verification and rollback](IdentityStorage.md#historical-storage-verification). A dedicated [small fixture](../tests/test_practice_storage.py) covers interrupted migration and retry. The extended test remains separate from daily checks.
 
 * **P0.5c** · `431bccd` and `69b95ab` protect returns and reject inconsistent observations from adjacent lanes. See [traffic verification](IdentityStorage.md#dense-traffic-verification). For 28 individual masks, new dominant numbers fell from 13 to zero and possible takeovers by existing numbers from three to zero. Simultaneous loss still left one red return for review. Offline comparisons, automatic file replay and ten absence controls ran against disposable libraries. The full suite passed with 347 Python tests, 100 frontend tests, the production build and both Chrome exercises.
 * **P0.5a** · `f285c2c`, `b2379df` and `fee1970` reconnect compatible observations. See [playback and artificial losses](IdentityStorage.md#verification). The single car exercise retained 39 of 40 identities. The traffic diagnostic retained the dominant number in 4 of 8 cases. Neither figure measures general recognition accuracy.
