@@ -287,6 +287,11 @@ class LiveSession:
         track = None
         try:
             track = scan_track(_decode(jpeg), cancel)
+            if track and self.run and not cancel.is_set():
+                try:
+                    track.extract_features()
+                except (cv2.error, ValueError):
+                    log.exception('Cannot prepare camera landmarks')
             with self._change:
                 if cancel.is_set() or not self._frames:
                     return
@@ -309,6 +314,32 @@ class LiveSession:
                         self.finish = self._prior['finish']
                         self.arm()
                 except (ValueError, TypeError, IndexError):
+                    self.finish = []
+
+    def floor(self, key, *, active=False):
+        with self._change:
+            track = self._map
+            if (not self.run or self._stopping or not track or track.id != key or track.check.misses
+                    or not active and (self.practice.marks or track.reviewed)):
+                raise ValueError('The camera or map changed. Check the match again.')
+            return track, track.observation(self.area, self.finish)
+
+    def review(self, key, original, save, accepted, finish):
+        """Recheck the exact view after matching outside the frame lock."""
+        with self._change:
+            track, current = self.floor(key)
+            if current['outer'] != original['outer'] or current['finish'] != original['finish']:
+                raise ValueError('The camera or map changed. Check the match again.')
+            decision = save()
+            track.reviewed = True
+            if not accepted:
+                return
+            track.registration = decision
+            if finish and self.area:
+                self.finish = finish
+                try:
+                    self.arm()
+                except ValueError:
                     self.finish = []
 
     def track_image(self, key):

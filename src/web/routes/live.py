@@ -26,6 +26,7 @@ from ..services.practice_store import PracticeStore
 from ..services.run_analysis import RunAnalysis
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
+from ..services.track_recognition import TrackRecognition
 
 log = logging.getLogger(__name__)
 Point = tuple[float, float]
@@ -50,6 +51,12 @@ class LiveMarks(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
     area: list[Point] = Field(default_factory=list, max_length=40)
     finish: list[Point] = Field(default_factory=list, max_length=2)
+
+
+class LiveDecision(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    token: str = Field(pattern='^[a-f0-9]{64}$')
+    action: Literal['confirm', 'decline']
 
 
 class LiveCars(BaseModel):
@@ -190,6 +197,45 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             raise HTTPException(404, 'Track unavailable.')
         return Response(jpeg, media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
 
+    def proposal(session, key, username):
+        try:
+            track, query = session.floor(key)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        service = TrackRecognition(store, username, session.activity_id, key)
+        result = service.search(query, (key, query['outer'], query['finish']))
+        result.update(bird=dict(image='/api/live/track/' + key, ppm=track.ppm,
+                                width=track.width, height=track.height, maskOrigin=[0, 0]))
+        return service, result, track
+
+    @app.get('/api/live/matches/{key}')
+    def match_live(key: str, username=current_user):
+        return proposal(camera.current(), key, username)[1]
+
+    @app.post('/api/live/matches/{key}')
+    def review_live(key: str, body: LiveDecision, username=current_user):
+        session = camera.current()
+        service, result, track = proposal(session, key, username)
+        accepted = body.action == 'confirm'
+        finish = []
+        if accepted and result['status'] == 'review':
+            try:
+                line = track.camera_line(result['candidates'][0]['finish'])
+                if (line and all(0 <= x <= WIDTH and 0 <= y <= HEIGHT for x, y in line)
+                        and math.dist(*line) >= 2):
+                    finish = line
+            except (cv2.error, ValueError):
+                pass
+        with camera.lock:
+            if camera.session is not session:
+                raise HTTPException(409, 'The camera or map changed. Check the match again.')
+            try:
+                session.review(key, service.query, lambda: service.decide(body.token, accepted),
+                               accepted, finish)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return session.status()
+
     @app.put('/api/live/marks')
     def marks(body: LiveMarks, track_id: str | None = None, begin: bool = False, username=current_user):
         session = camera.current()
@@ -204,6 +250,12 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         store.atomic_json(home(username) / session.marks_name(session.device), {**body.model_dump(), **extra})
+        if session.run and track_id and begin:
+            try:
+                _, query = session.floor(track_id, active=True)
+                TrackRecognition(store, username, session.activity_id, track_id).remember(query)
+            except (HTTPException, ValueError):
+                log.warning('Could not retain a Session reference for matching')
         return session.status()
 
     @app.post('/api/live/arm')

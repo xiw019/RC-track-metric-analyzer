@@ -1,5 +1,7 @@
 """Create and publish reusable track layouts independently of playback."""
 
+from typing import Literal
+
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -9,6 +11,7 @@ from ...domain.track_library import DigitalTrack
 from ..services.recording_store import RecordingStore
 from ..services.registrations import RegistrationService
 from ..services.track_library import TrackLibrary
+from ..services.track_recognition import TrackRecognition
 
 
 class TrackName(BaseModel):
@@ -30,6 +33,12 @@ class LayoutDraft(DriveMask):
         if bool(self.source_key) != bool(self.outer and self.video_id) or not (self.outer or self.video_id):
             raise ValueError('Choose either a recording or a manual outline.')
         return self
+
+
+class MatchDecision(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    token: str = Field(pattern='^[a-f0-9]{64}$')
+    action: Literal['remember', 'confirm', 'decline']
 
 
 class PointPair(BaseModel):
@@ -73,6 +82,17 @@ def register_track_library(app: FastAPI, user, store: RecordingStore):
     @app.post(endpoint, status_code=201)
     def confirm_registration(body: MatchingPoints, service=Depends(registration)) -> Registration:
         return body.fit(service, confirm=True)
+
+    matches = '/api/track-library/matches/{session_id}/{video_id}'
+
+    @app.get(matches)
+    def identify(session_id: str, video_id: str, username=current):
+        return TrackRecognition(store, username, session_id, video_id).recording()
+
+    @app.post(matches)
+    def review_match(session_id: str, video_id: str, body: MatchDecision, username=current):
+        service = TrackRecognition(store, username, session_id, video_id)
+        return service.review_recording(body.token, body.action)
 
     @app.get('/api/track-library/sources/{video_id}')
     def review(video_id: str, username=current):

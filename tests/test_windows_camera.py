@@ -39,6 +39,47 @@ class CameraTests(unittest.TestCase):
             time.sleep(.06)
         self.fail(str(status))
 
+    def test_new_camera_requires_review_before_using_projected_finish(self):
+        from types import SimpleNamespace
+        from src.live.session import LiveSession
+        from src.live.track import Plane, TrackMap
+        from test_track_recognition import texture
+
+        frame = cv2.resize(texture(), (1280, 720))
+        boundary = np.float64([[0, 0], [12, 0], [12, 7], [0, 7]])
+        plane = Plane(np.diag([.01, .01, 1.]), None, boundary)
+        def start(device, image):
+            self.devices.return_value = [device]
+            body = dict(self.request, automatic='data', scope='all', device_id=device.id)
+            self.client.post('/api/live/start', json=body).raise_for_status()
+            session = self.app.state.live.session
+            session._arrived(0, 0., image)
+            track = TrackMap(image, plane, SimpleNamespace(outer=boundary))
+            with patch('src.live.session.scan_track', return_value=track):
+                session.detect_track()
+                session._scan.join(5)
+            return track
+        with patch.object(LiveSession, '_receive'):
+            first = start(self.camera, frame)
+            self.client.put('/api/live/marks?begin=true&track_id='+first.id, json=dict(
+                area=first.area, finish=[[300, 200], [400, 200]])).raise_for_status()
+            self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
+            shifted = cv2.warpAffine(frame, np.float32([[1, 0, 40], [0, 1, 20]]), (1280, 720))
+            second = start(CameraDevice('New', '@two'), shifted)
+            base = '/api/live/matches/'
+            self.assertEqual(self.client.get(base+first.id).status_code, 409)
+            match = self.client.get(base+second.id).json()
+            self.assertEqual(match['status'], 'review', match)
+            self.assertFalse(self.client.get('/api/live').json()['tracking'])
+            body = dict(token=match['token'], action='confirm')
+            bad = dict(body, token='f'*64)
+            self.assertEqual(self.client.post(base+second.id, json=bad).status_code, 409)
+            response = self.client.post(base+second.id, json=body)
+            self.assertTrue(response.json()['tracking'], response.text)
+            np.testing.assert_allclose(response.json()['finish'], [[340, 220], [440, 220]], atol=3)
+            self.assertEqual(self.client.post(base+second.id, json=body).status_code, 409)
+            self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
+
     def test_shell_document_is_never_reused_across_app_upgrades(self):
         dist = self.root / 'dist'
         (dist / 'assets').mkdir(parents=True)
