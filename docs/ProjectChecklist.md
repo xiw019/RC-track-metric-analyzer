@@ -4,6 +4,15 @@
 
 ## Vehicle identity and streaming storage
 
+Coordinator owns the [continuous learning plan](IdentityStorage.md#continuous-learning-plan) from `7705bdd`.
+
+* [ ] **Domain · P0.5e** Carry bounded trusted views across observation tracks within one Stint.
+* [ ] **Application · P0.5f** Delay disputed matches, require consistent evidence and prevent contamination after gaps.
+* [ ] **Storage · P0.9** Add verified shell profiles and optional recognition across Sessions.
+* [ ] **Identity · P1** Derive reversible examples from confirmed corrections.
+* [ ] **Engine · P2** Benchmark a dedicated encoder with independent labels.
+* [ ] **Verification · P3** Gate model promotion and exercise rollback.
+
 Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c uses `565a766` as its baseline. See the [identity and storage plan](IdentityStorage.md). Finish this before the dedicated board.
 
 * [x] **Domain · P0.5a** Reconnect a unique returning observation track to its open Stint. Reject ambiguous and overlapping candidates.

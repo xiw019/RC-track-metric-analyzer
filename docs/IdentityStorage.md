@@ -23,6 +23,28 @@ A Vehicle is a durable library identity. An unknown car starts provisionally. A 
 
 A Run groups simultaneous activity. A Stint spans continuous driving by an entry. Several observation tracks may belong to that Stint. Raw samples stay attached to their original Stint and capture time. A reassignment changes the entry association and records the prior number. Reject stale corrections and collisions. The offline Vehicle value continues to describe one analysis result.
 
+## Continuous learning plan
+
+The aim is to recognise a car after a gap without transferring a rival's laps or teaching the system its own mistakes. Body shell, physical Vehicle, Session entry and driver are separate concepts. Paint identifies an appearance. A shell can move to another chassis and a driver can change cars. Keep manual ownership and transponder evidence separate from visual similarity.
+
+### Boundaries
+
+1. The camera produces measured boxes, palette fractions and chroma. The tracker owns local motion and tentative identities. Never train on predictions.
+2. The domain owns appearance evidence, comparisons and confidence rules. It knows nothing about SQLite, image decoders or model files. The live service owns one gallery per open Stint. It can replace an observation track without replacing that memory. Store only measured summaries in memory. Release them when the Stint closes.
+3. The live service owns admission and lap boundaries. It may delay admission within the existing capture time budget. Preserve completed laps and restart the provisional clock at each confirmed return. Never backfill gaps, rewrite an admitted identity or propagate gallery changes into an earlier result.
+4. The existing SQLite catalogue owns saved entries, corrections and boundaries. The current Session recall rule remains separate. Offline analysis keeps its own fitted gallery for each analysis. No live samples enter offline training automatically.
+
+### Delivery gates
+
+* **P0.5e · Domain and live service.** Starting at `7705bdd`, learn a bounded range of views at different sizes and travel directions from isolated, confirmed observations. Keep stable anchors and compare only similar scales. Use learned evidence when a recent segment lacks enough views. Verify memory bounds, continuity across a second loss, review exclusion, reset and ordinary playback. Revert this stage after any dependent stage. No migration is needed.
+* **P0.5f · Identity confidence.** Separate clear, pending and disputed decisions. Require sustained agreement against competing cars before using learned evidence to resolve staggered returns. Quarantine new observations after a gap. Crossings, missing evidence, contradictions and unresolved assignments must not strengthen an identity. Keep the established time limits. Test the failed Hong Kong window and both absence controls. A lower split count cannot justify a new takeover. Revert this stage independently to restore the earlier admission policy.
+* **P0.9 · Library memory.** Persist selected verified views with owner, Vehicle, body shell revision, camera context, descriptor version, source track and trust provenance. Keep the current Session number local. Across Sessions suggest a match for confirmation. Bound retention, support deletion and invalidate evidence when a shell changes. Verify owner isolation, migration, reopening and rollback to local memory with the reader disabled.
+* **P1 · Corrections and examples.** Record human confirmations separately from automatic associations. A corrected link can supply a positive pair. Confirmed distinct cars in the same scene supply difficult negative pairs. An undo must invalidate dependent examples and rebuild affected profiles. Preserve original positions, assignment history and export compatibility. Use local storage by default with explicit control over retained crops.
+* **P2 · Dedicated encoder.** Compare a compact model trained on verified RC examples against the existing descriptors. Keep entire Sessions, camera setups and vehicles apart across training and evaluation. Report false merges, splits, switches, missed laps, unknown rejection, processing time and memory. Require independent scenes with similar shells. Keep the current matcher available as fallback.
+* **P3 · Controlled model updates.** Version examples, preprocessing, descriptors, weights and evaluations together. Stage candidates separately and compare in replay before activation. Reject regressions, retain a known working version and roll back incompatible features with the model. Never replace weights during a live Run.
+
+Track the [delivery checklist](ProjectChecklist.md). Repeat [the livery controls](#concurrent-livery-verification) and compare the same decoded inputs, saved samples, laps and exports. Measure ordinary and interrupted playback separately. Treat tracker derived references as diagnostic proxies only.
+
 ## Development sequence
 
 1. **P0.5a · Identity.** Preserve the existing short association window and twenty second departure rule. Compare a confirmed new track with missing open Stints using first sighting, elapsed time, position, size and accumulated appearance. Require a unique match in both directions. Exclude simultaneous tracks and ambiguous contacts. Single colour requires supporting geometry. Restart the provisional lap clock across a loss while retaining completed laps. Verify returns, fresh arrivals, identical competitors, noise and misleading colour.
