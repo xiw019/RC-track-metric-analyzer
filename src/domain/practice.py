@@ -6,6 +6,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from itertools import chain
 from math import dist, hypot
+from statistics import median
 from typing import Iterable
 
 PREDICTION_HORIZON = .12
@@ -251,9 +252,94 @@ def conflicting_tone(prior: Track, incoming: Track, rivals: Iterable[Track]) -> 
                for other in rivals)
 
 
+def _seen_apart(left: Track, right: Track) -> bool:
+    """Require repeated simultaneous sightings in separate locations."""
+    other = iter(right.trail)
+    sample = next(other, None)
+    hits = 0
+    for at, obs in left.trail:
+        while sample and sample[0] < at - .05:
+            sample = next(other, None)
+        if not sample:
+            break
+        when, rival = sample
+        if when <= at + .05 and dist(obs.center, rival.center) > 2 * max(obs.size, rival.size):
+            hits += 1
+            if hits >= 5:
+                return True
+            sample = next(other, None)
+    return False
+
+
+def _livery_match(incoming: Track, prior: list[Track], hue: int) -> Track | None:
+    """Compare paint and white coverage at similar apparent sizes."""
+    scale = median(o.size for _, o in incoming.trail)
+
+    def views(track):
+        return [(*o.chroma, o.palette[hue], o.palette[9]) for _, o in track.trail
+                if o.chroma and len(o.palette) == 11 and .7 * scale <= o.size <= scale / .7]
+
+    def profile(samples):
+        return tuple(map(median, zip(*samples)))
+
+    samples = views(incoming)
+    histories = [views(car) for car in prior]
+    if len(samples) < 7 or any(len(history) < 7 for history in histories):
+        return None
+    current = profile(samples)
+    a, b = map(profile, histories)
+    winner = prior[0]
+    if dist(current, b) < dist(current, a):
+        a, b = b, a
+        winner = prior[1]
+    # A median alone can hide a mixture of two cars after a crossing.
+    error = dist(current, a)
+    if error > .2 or dist(current, b) - error < .15:
+        return None
+    votes = sum(dist(view, a) + .05 < dist(view, b) for view in samples)
+    return winner if votes * 3 >= len(samples) * 2 else None
+
+
+def _paired_returns(options, contenders, open_tracks, candidates):
+    """Resolve an isolated pair only when both cars independently agree."""
+    links = {}
+    for key, choices in options.items():
+        if len(choices) != 2:
+            continue
+        pair = contenders[choices[0]]
+        if (len(pair) != 2 or key != pair[0] or contenders[choices[1]] != pair
+                or options[pair[1]] != choices):
+            continue
+        prior = [open_tracks[k] for k in choices]
+        arrivals = [candidates[k] for k in pair]
+        if (arrivals[0].seen != arrivals[1].seen
+                or min(car.first for car in arrivals) - max(car.seen for car in prior) <= REJOIN):
+            continue
+        hue = prior[0].pigment[0]
+        if hue is None or any(car.uncertain or not car.confirmed or car.pigment[0] != hue
+                              or car.pigment[1] <= .1 for car in prior + arrivals):
+            continue
+        if not _seen_apart(*prior) or not _seen_apart(*arrivals):
+            continue
+        rivals = [car for k, car in chain(open_tracks.items(), candidates.items())
+                  if k not in choices and k not in pair
+                  and (car.confirmed or any(dist(car.origin, o.center) > 18 for _, o in car.trail))]
+        if any(car.pigment[0] == hue and car.pigment[1] > .1 for car in rivals):
+            continue
+        matches = {}
+        for car in arrivals:
+            old = _livery_match(car, prior, hue)
+            if (old is None or conflicting_tone(old, car, rivals)
+                    or not supports_return(old, car, open_tracks)):
+                break
+            matches[car.key] = old.key
+        if len(set(matches.values())) == 2:
+            links.update(matches)
+    return links
+
+
 def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track]):
     """Link only reciprocal unique matches, including rivals still being confirmed."""
-    links = {}
     review = set()
     options = {}
     contenders = {}
@@ -263,7 +349,10 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track])
             if possible_return(previous, incoming, crowded=crowded, field_tracks=open_tracks):
                 options.setdefault(key, []).append(old)
                 contenders.setdefault(old, []).append(key)
+    links = _paired_returns(options, contenders, open_tracks, candidates) if len(options) >= 2 else {}
     for key, choices in options.items():
+        if key in links:
+            continue
         old = choices[0]
         prior = open_tracks[old]
         if len(choices) != 1 or len(contenders[old]) != 1 or prior.uncertain:

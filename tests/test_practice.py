@@ -233,6 +233,31 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(car.seen, scene.last)
         self.assertIsNone(car.paint)
 
+    def test_two_returning_liveries_keep_their_stints_when_detection_order_changes(self):
+        engine = Practice(self.store, [], [(320, 0), (320, 100)])
+
+        def box(x, red):
+            palette = (red,) + (0.,) * 8 + (1. - red, 0.)
+            return Observation((x, 30, 18, 10), palette, (.24, .02))
+
+        for i in range(50):
+            board = engine.step(i / 10, [box(i * 10, .4), box(100 + i * 10, .6)])
+        before = {row['vehicle']: row['id'] for row in self.store.history()}
+        self.assertEqual(len(before), 2)
+        first, second = [row['id'] for row in sorted(board, key=lambda row: row['position']['bbox'][0])]
+        self.assertFalse(engine.step(7, []))
+        for i in range(12):
+            board = engine.step(8 + i / 10, [box(150 + i * 10, .6), box(250 + i * 10, .4)])
+        self.assertEqual({row['id']: row['position']['bbox'][0] for row in board},
+                         {first: 360, second: 260})
+        engine.close('stopped')
+        rows = self.store.history()
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertEqual(before[row['vehicle']], row['id'])
+            self.assertEqual([track['method'] for track in row['tracks']], ['new', 'resume'])
+            self.assertFalse(row['laps'])
+
     def test_return_within_absence_preserves_stint_and_completed_laps(self):
         import math
         engine = Practice(self.store, [], [(640, 0), (640, 300)])
@@ -520,3 +545,60 @@ class TrafficIdentityTests(unittest.TestCase):
         self.assertIsNotNone(car.score(at, Observation(other.box, self.white, (-.2, -.09))))
         faded = Observation((404, 30, 18, 10), self.white, (.01, .01))
         self.assertIsNotNone(car.score(at, faded))
+
+
+class LiveryTests(unittest.TestCase):
+    @staticmethod
+    def path(key, start, x, red, count=12, width=18, step=10):
+        def sample(i):
+            amount = red(i) if callable(red) else red
+            palette = (amount,) + (0.,) * 8 + (1. - amount, 0.)
+            box = (x + step * i, 30, width(i) if callable(width) else width, 10)
+            return Observation(box, palette, (.24, .02))
+
+        initial = sample(0)
+        track = Track(key, start, start, initial, initial.center)
+        for i in range(1, count):
+            track.update(start + i / 10, sample(i))
+        return track
+
+    def setUp(self):
+        self.old = {1: self.path(1, 0, 0, .4, 50), 2: self.path(2, 0, 100, .6, 50)}
+        self.new = {3: self.path(3, 8, 150, .6), 4: self.path(4, 8, 250, .4)}
+
+    def test_similar_paint_has_two_independent_winners_in_either_order(self):
+        for old in (self.old, dict(reversed(self.old.items()))):
+            for new in (self.new, dict(reversed(self.new.items()))):
+                self.assertEqual(resolve_returns(old, new), ({3: 2, 4: 1}, set()))
+
+    def test_compare_similar_sizes_and_ignore_occasional_glare(self):
+        # At larger scales the historical paint proportions reverse.
+        for k, x, amount in [(1, 0, .4), (2, 100, .6)]:
+            self.old[k] = self.path(k, 0, x, lambda i: amount if i < 16 else 1. - amount,
+                                    50, width=lambda i: 18 if i < 16 else 40)
+        self.new[3] = self.path(3, 8, 110, lambda i: .4 if i in (2, 9) else .6)
+        self.new[4] = self.path(4, 8, 10, .4)
+        self.assertEqual(resolve_returns(self.old, self.new), ({3: 2, 4: 1}, set()))
+
+    def test_never_assign_the_second_car_by_elimination(self):
+        for amount in (.4, .5, .8, lambda i: .6 if i < 7 else .4):
+            self.new[3] = self.path(3, 8, 150, amount)
+            self.assertEqual(resolve_returns(self.old, self.new), ({}, {3, 4}))
+        self.old[2] = self.path(2, 0, 100, .4, 50)
+        self.assertEqual(resolve_returns(self.old, self.new), ({}, {3, 4}))
+
+    def test_no_pair_from_split_boxes_or_sequential_sightings(self):
+        for start, x in [(0, 10), (5, 100)]:
+            self.old[2] = self.path(2, start, x, .6, 50)
+            new = {3: self.path(3, 13, 150, .6), 4: self.path(4, 13, 250, .4)}
+            self.assertEqual(resolve_returns(self.old, new), ({}, {3, 4}))
+
+    def test_reject_competition_missing_evidence_and_stale_returns(self):
+        third = self.path(5, 8, 350, .6)
+        self.assertFalse(resolve_returns(self.old, {**self.new, 5: third})[0])
+        self.assertFalse(resolve_returns({**self.old, 5: third}, self.new)[0])
+        for car in (self.path(3, 8, 248, .6), self.path(3, 7.9, 150, .6),
+                    self.path(3, 8, 300, .6, step=-10), self.path(3, 8, 150, .6, count=6)):
+            self.assertFalse(resolve_returns(self.old, {3: car, 4: self.new[4]})[0])
+        self.old[1].uncertain = True
+        self.assertFalse(resolve_returns(self.old, self.new)[0])
