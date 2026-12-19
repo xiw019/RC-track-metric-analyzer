@@ -13,6 +13,7 @@ type Fit = {
   check_errors_m: number[];
 };
 type RecordData = {
+  method?: string;
   id: string;
   anchors: Pair[];
   checks: Pair[];
@@ -307,7 +308,11 @@ function AlignmentReview({
       )}
       <div className="actBar">
         {confirmed ? (
-          <strong role="status">Manual alignment saved</strong>
+          <strong role="status">
+            {record?.method?.startsWith("reviewed_")
+              ? "Camera match confirmed"
+              : "Manual alignment saved"}
+          </strong>
         ) : (
           <>
             <button disabled={!pairs.length && !pending} onClick={undo}>

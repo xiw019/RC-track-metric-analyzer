@@ -22,8 +22,9 @@ def check_activities():
         data = json.loads(calibration.read_bytes())
         # Older outlines predate the automatic check flag.
         data.pop('limits_checked')
-        # Manual calibration centers the rectangle at (10, 15) metres.
-        data['drive_mask'] = dict(outer=[[7, 13.4], [13, 13.4], [13, 16.6], [7, 16.6]], holes=[])
+        # A clipped corner distinguishes the two ends of the oval.
+        data['drive_mask'] = dict(outer=[[7, 13.4], [13, 13.4], [13, 16.6],
+                                         [7.4, 16.6], [7, 16.3]], holes=[])
         calibration.write_text(json.dumps(data), encoding='utf-8')
         for path in (library / 'videos' / 'Oval.avi', studio / 'tracks.json', calibration):
             originals[path] = sha256(path.read_bytes()).digest()

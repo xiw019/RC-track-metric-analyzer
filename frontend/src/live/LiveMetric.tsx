@@ -7,6 +7,7 @@ export type Track =
     }
   | {
       state: "ready";
+      reviewed?: boolean;
       id: string;
       width: number;
       height: number;

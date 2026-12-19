@@ -4,6 +4,7 @@ import { tr } from "../locale/Language";
 import { api } from "../api";
 import type { Activity } from "../activity/model";
 import RunWorkbench from "../analysis/workbench/RunWorkbench";
+import { TrackMatch } from "../activity/TrackMatch";
 import CameraPicker from "./CameraPicker";
 import LiveMetric, { Candidate, type Choice, type Track } from "./LiveMetric";
 import { cameraRead } from "./cameraRead";
@@ -559,6 +560,19 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           {error || status.error}
         </p>
       )}
+      {status.run_id &&
+        live &&
+        metric &&
+        !metric.reviewed &&
+        !status.tracking &&
+        !mode && (
+          <TrackMatch
+            key={metric.id + "/" + status.area.length}
+            url={"/live/matches/" + metric.id}
+            live
+            disabled={busy}
+          />
+        )}
       {live && !mode && (
         <div className="liveGuide">
           {status.run_id && !track && !status.tracking && (

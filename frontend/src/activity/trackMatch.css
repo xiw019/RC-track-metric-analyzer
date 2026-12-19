@@ -1,0 +1,74 @@
+.trackMatch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 14px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  margin: 12px 0;
+}
+.trackMatch > div {
+  flex: 1 1 290px;
+  min-width: 0;
+}
+.trackMatch svg {
+  flex: 2 1 400px;
+  min-width: 0;
+  width: 100%;
+  max-height: 44vh;
+  background: var(--surface-deep);
+}
+.trackMatch svg :is(polygon, polyline, circle) {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 2px;
+}
+.trackMatch svg :is(polygon, polyline) {
+  fill: none;
+}
+.trackMatch svg polyline {
+  stroke-width: 4px;
+}
+.trackMatch strong {
+  color: var(--amber);
+}
+.trackMatch h3 {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.trackMatch p {
+  color: var(--muted);
+  max-width: 54ch;
+  margin: 9px 0;
+}
+.trackMatch select {
+  max-width: 100%;
+}
+.trackMatch dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 6px;
+}
+.trackMatch dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+.matchKey,
+.matchActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.matchKey span:first-child {
+  color: #4cf0a2;
+}
+.matchKey span:nth-child(2) {
+  color: #53cbff;
+}
+.matchKey span:nth-child(3) {
+  color: #ffca50;
+}
+.matchKey b {
+  color: #ff675e;
+}

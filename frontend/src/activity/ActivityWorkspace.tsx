@@ -32,6 +32,7 @@ import {
   type UploadVideo,
 } from "./ActivityForms";
 import TrackLibrary, { TrackMap } from "./TrackLibrary";
+import { RecordingMatch } from "./TrackMatch";
 import CameraAlignment from "./CameraAlignment";
 import PracticeHistory from "../live/PracticeHistory";
 import { cameraRead } from "../live/cameraRead";
@@ -712,6 +713,12 @@ export default function ActivityWorkspace({
                         </>
                       )}
                     </div>
+                    {!panel && (
+                      <RecordingMatch
+                        key={"identify/" + session.id + "/" + session.version}
+                        session={session}
+                      />
+                    )}
                     {map && !panel && (
                       <CameraAlignment
                         key={session.id + "/" + session.version}
