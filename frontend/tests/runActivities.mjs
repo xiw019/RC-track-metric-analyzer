@@ -642,6 +642,36 @@ try {
   await expectMovingPreview();
   await page.reload();
   await expectMovingPreview();
+  // The oval has no tiles. Exercise the map and loss states separately from
+  // the real failed scan and manual fallback below.
+  let track = {
+    state: "ready",
+    id: "fixture",
+    width: 640,
+    height: 360,
+    ppm: 60,
+    finish: [],
+    positions: {},
+  };
+  await page.route("**/api/live/track/fixture", async (route) => {
+    const response = await page.request.get(origin + "/api/live/frame");
+    await route.fulfill({ response });
+  });
+  await page.route("**/api/live", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), track },
+    });
+  });
+  await home.locator(".liveMetric image").waitFor();
+  await expectMovingPreview();
+  track = { state: "lost" };
+  await home.getByText(/Track lost or changed/).waitFor();
+  assert.equal(await home.locator(".liveMetric").count(), 0);
+  await button("Detect track again").waitFor();
+  await page.unroute("**/api/live");
+  await page.unroute("**/api/live/track/fixture");
   await button("Close").click();
   await heading("Camera practice").waitFor();
   assert.equal((await read("live")).state, "off");
@@ -695,6 +725,10 @@ try {
   await expectMovingPreview();
   assert.equal(await button("Start recording").count(), 0);
   await overlay.waitFor();
+  await button("Start track detection").click();
+  await home.getByText(/No reliable tile grid found/).waitFor();
+  await button("Detect track again").waitFor();
+  await expectMovingPreview();
   await button("Track area").click();
   const area = await overlay.boundingBox();
   for (const [x, y] of [
@@ -708,8 +742,28 @@ try {
     });
   }
   await button("Save area").click();
-  await button("Start automatic timing").click();
+  assert.ok(await button("Find cars").isDisabled());
+  await button("Finish line").click();
+  for (const height of [0.05, 0.32]) {
+    await overlay.click({
+      position: { x: area.width / 2, y: area.height * height },
+    });
+  }
+  await button("Find cars").click();
+  const candidate = overlay.locator(".liveChoice rect").first();
+  await candidate.waitFor();
+  const waiting = await read("live");
+  assert.equal(waiting.selected_only, true);
+  assert.deepEqual(waiting.cars, []);
+  assert.deepEqual(await read("practice/" + capture.activity_id), []);
+  const token = waiting.choices[0].token;
+  await candidate.dispatchEvent("pointerdown", { button: 0 });
   await home.locator(".liveBoard article").first().waitFor();
+  const duplicate = await page.request.post(
+    origin + "/api/live/choose/" + token,
+  );
+  assert.equal(duplicate.status(), 409);
+  console.log("Track fallback and explicit car admission passed.");
   await page.reload();
   await button("End automatic timing").waitFor();
   await button("简体中文", page).click();

@@ -188,6 +188,61 @@
   border-top: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
 }
+.liveGuide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 42px;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.liveGuide strong {
+  color: var(--amber);
+}
+.liveMetric {
+  min-width: 0;
+  background: var(--surface-deep);
+  border-radius: var(--panel-radius);
+  padding: 12px;
+}
+.liveMetric header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.liveMetric svg {
+  display: block;
+  width: 100%;
+  max-height: 42vh;
+  margin: 10px 0;
+}
+.liveChoice {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.liveCamera .liveChoice :is(rect, circle) {
+  stroke: #ffcc60;
+  stroke-width: 2;
+  fill: #120e044d;
+  vector-effect: non-scaling-stroke;
+}
+.liveChoice:hover :is(rect, circle) {
+  stroke: white;
+}
+.liveCamera .liveChoice text {
+  font-size: 23px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #17130f;
+  stroke-width: 4;
+  fill: #ffcc60;
+}
+@media (min-width: 901px) {
+  .liveGrid.mapped {
+    grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  }
+}
 @media (max-width: 900px) {
   .liveGrid {
     grid-template-columns: minmax(0, 1fr);

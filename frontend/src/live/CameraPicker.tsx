@@ -64,8 +64,7 @@ export default function CameraPicker({ start, close, busy }: Props) {
         </select>
         {policy && (
           <small>
-            Confirm the area and finish line once. Cars join and leave
-            automatically.
+            Detect the track, mark the finish line and click each car to time.
           </small>
         )}
       </div>
