@@ -7,8 +7,10 @@
 Coordinator owns [Windows 0.4.16](LiveRun.md) on `feature/live-run-workspace` from `5a1a6d4`. Keep each stage independently reviewable.
 
 * [x] L1 · Explicit Run ownership, capture boundaries and measurement queries. Practice and live suites passed with 53 tests including view reuse and scoped reads.
-* [ ] L2 · Guided camera setup, timing scope, warnings and shared Run analysis.
-* [ ] L3 · Release regression, packaged validation, integration and publication.
+* [x] L2 · Guided camera setup, timing scope, warnings and shared Run analysis. Chrome exercised both scopes, reload, continuing capture during lap comparison and reopening. The recording exercise checked four viewports and 2412 telemetry values.
+* [ ] L3 · Release regression, packaged validation, integration and publication. Record final evidence against the exact [Windows release](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.16) after verification.
+
+**Evidence** · `6a0140a` owns the Run lifetime. During browser testing, manual views lacked an identity for comparing two laps. The regression in `e019825` verifies shared coordinates without a speed scale. All 42 practice tests passed. `1182aa3` adds the shared workspace. Preserve the hardware caveats and [rollback steps](LiveRun.md#ownership-and-recovery).
 
 ## Windows 0.4.15
 
