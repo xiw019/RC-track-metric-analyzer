@@ -6,7 +6,7 @@
 
 Coordinator owns [Windows 0.4.16](LiveRun.md) on `feature/live-run-workspace` from `5a1a6d4`. Keep each stage independently reviewable.
 
-* [ ] L1 · Explicit Run ownership, capture boundaries and measurement queries.
+* [x] L1 · Explicit Run ownership, capture boundaries and measurement queries. Practice and live suites passed with 53 tests including view reuse and scoped reads.
 * [ ] L2 · Guided camera setup, timing scope, warnings and shared Run analysis.
 * [ ] L3 · Release regression, packaged validation, integration and publication.
 

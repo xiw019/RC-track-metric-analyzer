@@ -26,10 +26,15 @@ class ActivityWorkspace:
             return []
         views = self.catalogue.views()
         files = self.store.listing(self.owner)
+        with self.catalogue.transaction() as db:
+            timing = {r[0] for r in db.execute('SELECT id FROM practice_runs')} if db and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='practice_runs'").fetchone() else set()
         items = []
         for session, version in records:
             item = dict(asdict(session), version=version)
             for run in item['runs']:
+                if run['id'] in timing:
+                    run['timing'] = True
                 for link in run['sources']:
                     view = views.get(link['id'])
                     if view is None or view.asset_id != link['asset_id']:

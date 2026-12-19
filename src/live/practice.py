@@ -21,7 +21,15 @@ class Stint:
     best: float | None = None
     recent: deque = field(default_factory=lambda: deque(maxlen=8))
 
+    trail: deque = field(default_factory=lambda: deque(maxlen=120))
+
     def observe(self, store, at, observation):
+        if store.projection:
+            if self.trail and at - self.trail[-1][0] > .25:
+                self.trail.clear()
+            while self.trail and at - self.trail[0][0] > 2:
+                self.trail.popleft()
+            self.trail.append((at, observation.center))
         store.sample(self.id, at, observation.box)
         lap = self.gate.observe(at, observation.center)
         if lap:
@@ -129,6 +137,8 @@ class Practice:
                               laps=list(record.recent), count=record.count, review=record.review,
                               current=at - start if start is not None and observed else None,
                               position=dict(bbox=car.observation.box, observed=observed)))
+            if self.store.projection and observed:
+                board[-1]['trail'] = list(record.trail)
         self.store.checkpoint(at)
         return board
 
