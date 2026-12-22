@@ -4,6 +4,8 @@
 
 ## Review follow-up
 
+* [x] Coordinator, from `26a3cfb`, define [three project roles](../AGENTS.md#three-agent-review). Validated all three TOML files and checked the project instructions with `codex debug prompt-input`. Three named agents in separate worktrees reviewed, reproduced and fixed a draft regression. Native role selection varies by client. The handoff uses explicit task names when necessary. Revert the role definitions and instructions together to roll back.
+
 * [x] Codex, from `6b72e4b`, remove the unused engine panel, its CSS and an unused lap formatter. Both app entry points were checked and the bundled offline JS and CSS were byte-identical. [Engine tests](../frontend/tests/engine.test.mjs) cover missing hardware and the return of the preferred device. `dev.py changed` passed 121 Node tests and the stricter TypeScript and production build. No physical GPU swap was tested. Revert this commit to restore the previous checks and panel.
 
 * [x] Codex, from `9744f03`, simplify selection, desk routing and [tracking requests](../frontend/tests/trackingRequest.test.mjs). [Chrome](../frontend/tests/runActivities.mjs) places six boxes, advances one frame and checks the limit message and disabled action. `dev.py changed` passed 120 Node tests, the build and both Chrome exercises. The [two recording controls](ReviewVerification.md) matched baseline boxes, stints and laps, and both undid reassignment. Recording B had no laps. These checks do not measure identification accuracy. Revert this frontend change independently.
