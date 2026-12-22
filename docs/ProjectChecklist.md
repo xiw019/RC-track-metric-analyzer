@@ -14,6 +14,20 @@ Evidence from `3005e73`, `941ba12` and `2cac68e` includes the geometry controls,
 
 * [ ] Expand D3 with surveyed views at other venues before enabling automatic decisions.
 
+## Live mode review
+
+Coordinator reviews the full driver workflow in `aefd826` and the overhead editor in `f3ea952`. Record observed failures separately from recommendations.
+
+* [x] Check capture, map reuse, timing, recovery, persistence, comparison and reopening against real recordings and disposable Sessions.
+
+The [review](LiveModeReview.md) records the probes, evidence limits, acceptance checks and rollback sequence. Remaining work is proposed.
+
+* [ ] Bind commands to a capture and distinguish arming from preference persistence.
+* [ ] Invalidate superseded finish proposals and challenge local layout conflicts.
+* [ ] Explain obstruction, recovery, timing direction and selection expiry in the workbench.
+* [ ] Define recording coverage and retain uncertainty through reopening.
+* [ ] Verify long sessions, device reconnects and resource limits on hardware.
+
 ## Live finish on the overhead map
 
 Coordinator starts from `aefd826`. Mark the timing line on the detected map. Keep timing and saved finishes in camera coordinates.
