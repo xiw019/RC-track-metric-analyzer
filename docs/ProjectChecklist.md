@@ -4,6 +4,8 @@
 
 ## Review follow-up
 
+* [x] Codex, from `17edb44`, share calibration mark rules and separate guided and manual setup. [Mark tests](../frontend/tests/marks.test.mjs) check frame selection and retained tiles across finish edits. [Chrome](../frontend/tests/runActivities.mjs) switches from manual scale to finish and back after a gridless import. `dev.py changed` passed 114 Node tests, the build and both Chrome exercises. Physical camera calibration remains untested. Revert this frontend commit to restore the previous editor.
+
 * [x] Codex, from `8ec58dd`, share tracking preferences and load the recording editor on demand. [Chrome](../frontend/tests/runActivities.mjs) reproduced stale appearance settings on return to Sessions and now checks that switch, modal drops and the manual fallback on four gridless imports. `dev.py changed` passed 111 Node tests, the production build and both Chrome exercises. Vite reported 351.22 kB for the entry script, previously 505.65 kB. The editor still loads on first use. Revert this commit for the earlier loading behavior.
 
 * [x] Codex, from `1fc764b`, separate Session navigation, overview and Run actions. Search now indexes events once per event list and skips revision lookup on unpinned Sessions. [Search tests](../frontend/tests/activity.test.mjs) and [Chrome](../frontend/tests/runActivities.mjs) cover missing events, name changes, no matches, Session selection, imports, Trash and simulated capture. `dev.py changed` passed 111 Node tests, the build and both Chrome exercises. Revert this frontend commit independently. Large catalogues still render all matching Sessions.

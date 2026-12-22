@@ -478,6 +478,13 @@ try {
     await page.locator(".editorName").innerText(),
     "Session 3 / Run 1",
   );
+  const tools = page.locator("fieldset.tools");
+  await button("Finish line", tools).click();
+  await page.getByRole("heading", { name: "Mark the finish line" }).waitFor();
+  await button("Scale", tools).click();
+  await page.getByRole("heading", {
+    name: "We need a little help with this track",
+  }).waitFor();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   const learn = settings.getByRole("switch", { name: "Tell similar cars apart" });
   await button("Settings", page).click();

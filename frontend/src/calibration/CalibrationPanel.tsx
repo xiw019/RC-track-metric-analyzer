@@ -15,26 +15,21 @@ import LensPanel from "./LensPanel";
 import type { BirdProjection } from "../types";
 import TileFit from "./TileFit";
 import AutoTiles from "./AutoTiles";
-import { useTrackGrid } from "./useTrackGrid";
+import type { useCalibration } from "./useCalibration";
+import { markTools, replaceMarks } from "./marks";
 
 type Props = {
   v: Video;
   mode: Mode;
   frame: number;
-  cal: Cal;
-  saved: Cal;
-  tiles: boolean;
-  trackGrid: ReturnType<typeof useTrackGrid>;
+  calibration: ReturnType<typeof useCalibration>;
   fit: BirdProjection["fit"];
   fitMode: string;
   locked: boolean;
-  updated: boolean;
   lineOnly: boolean;
   switchMode: (mode: Mode) => void;
   pause: () => void;
   seek: (n: number) => void;
-  setCal: (value: Cal) => void;
-  setTiles: (value: boolean) => void;
   inspect: (value: Cal) => void;
   applyTiles: (value: Cal) => Promise<void>;
   openFinish: () => void;
@@ -46,20 +41,14 @@ export default function CalibrationPanel({
   v,
   mode,
   frame,
-  cal,
-  saved,
-  tiles,
-  trackGrid,
+  calibration,
   fit,
   fitMode,
   locked,
-  updated,
   lineOnly,
   switchMode,
   pause,
   seek,
-  setCal,
-  setTiles,
   inspect,
   applyTiles,
   openFinish,
@@ -67,16 +56,41 @@ export default function CalibrationPanel({
   reloadLens,
   save,
 }: Props) {
-  const calibrated = !!saved.points.length;
-  const autoScale = mode === "scale" && trackGrid.state.kind !== "manual";
-  const previewGrid = trackGrid.edits?.data;
-  const k = mode === "finish" ? "finish" : "points";
+  const {
+    cal,
+    saved,
+    tiles,
+    setCal,
+    setTiles,
+    trackGrid,
+    calibrated,
+    updated,
+    autoScale,
+    previewGrid,
+  } = calibration;
+  const tool = mode === "finish" ? "finish" : "scale";
+  const { key: k, names: calNames } = markTools[tool];
   const grid = !!v.grid && cal.use_grid !== false;
-  const calNames =
-    mode === "finish"
-      ? ["Point A", "Point B"]
-      : ["Top left", "Top right", "Bottom right", "Bottom left"];
   const full = cal[k].length === calNames.length;
+  const labels = tiles
+    ? { width: "Columns", height: "Rows" }
+    : { width: "Width", height: "Height" };
+  const factor = tiles ? 2 : 1;
+  function instructions() {
+    if (tool === "finish")
+      return "Mark a line across one lane. Two passes in the same direction define a lap. With a fixed camera you can save this line without setting a scale.";
+    if (grid)
+      return "Uses 50 cm tile seams across the track. Switch off to use the four corners or mark your own grid.";
+    if (!tiles)
+      return "Mark the corners of a rectangle on the track and enter its actual dimensions.";
+    if (full) return "Check the tile counts across and down before saving.";
+    return "Mark a rectangle clockwise from the top left. Count the 50 cm tiles along each side.";
+  }
+  function status() {
+    if (autoScale && previewGrid) return "Preview";
+    if (updated) return "Unsaved";
+    return calibrated || saved.finish.length ? "Saved" : "Not set";
+  }
   return (
     <fieldset className="pane tools" disabled={locked}>
       <div className="line">
@@ -84,15 +98,7 @@ export default function CalibrationPanel({
           <Ruler size={18} />
           Calibrate
         </h2>
-        <small>
-          {autoScale && previewGrid
-            ? "Preview"
-            : updated
-              ? "Unsaved"
-              : calibrated || saved.finish.length
-                ? "Saved"
-                : "Not set"}
-        </small>
+        <small>{status()}</small>
       </div>
       <div className="segments">
         <button
@@ -116,7 +122,7 @@ export default function CalibrationPanel({
           cal={cal}
           frame={frame}
           search={trackGrid}
-          pause={() => pause()}
+          pause={pause}
           seek={seek}
           onApply={applyTiles}
         />
@@ -145,17 +151,7 @@ export default function CalibrationPanel({
               />
             </label>
           )}
-          <p>
-            {mode === "scale"
-              ? grid
-                ? "Uses 50 cm tile seams across the track. Switch off to use the four corners or mark your own grid."
-                : tiles
-                  ? full
-                    ? "Check the tile counts across and down before saving."
-                    : "Mark a rectangle clockwise from the top left. Count the 50 cm tiles along each side."
-                  : "Mark the corners of a rectangle on the track and enter its actual dimensions."
-              : "Mark a line across one lane. Two passes in the same direction define a lap. With a fixed camera you can save this line without setting a scale."}
-          </p>
+          <p>{instructions()}</p>
           {mode === "scale" && !full && (
             <div className="grid-next" role="status">
               <b>{cal.points.length + 1} / 4</b>
@@ -183,13 +179,7 @@ export default function CalibrationPanel({
             <button
               disabled={!cal[k].length}
               onClick={() =>
-                setCal({
-                  ...cal,
-                  [k]: cal[k].slice(0, -1),
-                  ...(k === "points"
-                    ? { use_grid: false, tile_points: null }
-                    : {}),
-                })
+                setCal(replaceMarks(cal, tool, cal[k].slice(0, -1)))
               }
             >
               <Undo2 size={14} />
@@ -197,15 +187,7 @@ export default function CalibrationPanel({
             </button>
             <button
               disabled={!cal[k].length}
-              onClick={() =>
-                setCal({
-                  ...cal,
-                  [k]: [],
-                  ...(k === "points"
-                    ? { use_grid: false, tile_points: null }
-                    : {}),
-                })
-              }
+              onClick={() => setCal(replaceMarks(cal, tool, []))}
             >
               <Trash2 size={14} />
               {mode === "scale" ? "Clear corners" : "Clear line"}
@@ -224,25 +206,19 @@ export default function CalibrationPanel({
               <div className="pair">
                 {(["width", "height"] as const).map((key) => (
                   <label key={key}>
-                    {tiles
-                      ? key === "width"
-                        ? "Columns"
-                        : "Rows"
-                      : key === "width"
-                        ? "Width"
-                        : "Height"}
+                    {labels[key]}
                     <div>
                       <input
                         type="number"
                         min={tiles ? 1 : 0.001}
                         step={tiles ? 1 : 0.01}
-                        value={cal[key] ? cal[key] * (tiles ? 2 : 1) : ""}
+                        value={cal[key] ? cal[key] * factor : ""}
                         onChange={(e) =>
                           setCal({
                             ...cal,
                             use_grid: false,
                             tile_points: null,
-                            [key]: +e.target.value / (tiles ? 2 : 1),
+                            [key]: +e.target.value / factor,
                           })
                         }
                       />

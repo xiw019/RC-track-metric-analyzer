@@ -16,35 +16,33 @@ export default function CalibrationStatus({
   failed,
   count,
 }: Props) {
-  const message = searching
-    ? "Calibrating your track. Looking for corners on the 50 cm floor tiles."
-    : failed
-      ? ready
+  const automatic = searching || !!count || !calibrated;
+  function message() {
+    if (searching)
+      return "Calibrating your track. Looking for corners on the 50 cm floor tiles.";
+    if (failed)
+      return ready
         ? "No new grid found. Your previous calibration is still in use."
-        : "Check the floor grid or mark four corners to set the scale."
-      : !calibrated
-        ? "Fitting the floor grid to 50 cm squares."
-        : !ready
-          ? "Correcting the camera perspective to build the overhead view."
-          : (count ? count + " tile corners matched. " : "") +
-            "Check the grid near the camera and at the far end of the track.";
+        : "Check the floor grid or mark four corners to set the scale.";
+    if (!calibrated) return "Fitting the floor grid to 50 cm squares.";
+    if (!ready)
+      return "Correcting the camera perspective to build the overhead view.";
+    return (
+      (count ? count + " tile corners matched. " : "") +
+      "Check the grid near the camera and at the far end of the track."
+    );
+  }
   return (
     <div role="status" aria-atomic="true">
       <FlowHead
-        title={
-          searching || count || !calibrated
-            ? "RCP Tile Detection"
-            : "Track calibration"
-        }
-        sub={message}
+        title={automatic ? "RCP Tile Detection" : "Track calibration"}
+        sub={message()}
       >
         {!failed && (
           <Milestones
             items={[
               [
-                count || searching || !calibrated
-                  ? "Find RCP tile corners"
-                  : "Mark corners",
+                automatic ? "Find RCP tile corners" : "Mark corners",
                 searching ? "now" : "done",
               ],
               [
@@ -60,5 +58,44 @@ export default function CalibrationStatus({
         )}
       </FlowHead>
     </div>
+  );
+}
+
+export function ManualCalibration({
+  mode,
+  calibrated,
+  adjusting,
+  back,
+}: {
+  mode: "scale" | "finish";
+  calibrated: boolean;
+  adjusting: boolean;
+  back: () => void;
+}) {
+  if (mode === "finish")
+    return (
+      <FlowHead
+        title="Mark the finish line"
+        sub="Click both ends of a line across one lane. Every car should pass it once per lap."
+      />
+    );
+  if (!calibrated && !adjusting)
+    return (
+      <FlowHead
+        title="We need a little help with this track"
+        sub="Studio could not find the floor tiles by itself. Show it four tile corners and it can do the rest."
+      />
+    );
+  return (
+    <FlowHead
+      title="Adjust the grid"
+      sub="Fine-tune the floor grid if speeds look wrong. Most tracks never need this."
+    >
+      {calibrated && (
+        <button type="button" className="text-btn" onClick={back}>
+          Back to the map
+        </button>
+      )}
+    </FlowHead>
   );
 }

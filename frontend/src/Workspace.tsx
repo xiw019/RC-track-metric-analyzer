@@ -10,8 +10,9 @@ import { useTrackingJob } from "./analysis/useTrackingJob";
 
 import { recordingSession } from "./analysis/workbench/session";
 import { tr } from "./locale/Language";
-import { FloorGrid, useVerifiedGrid } from "./calibration/VerifiedGrid";
-import CalibrationStatus from "./calibration/CalibrationStatus";
+import { useVerifiedGrid } from "./calibration/VerifiedGrid";
+import GuidedGrid from "./calibration/GuidedGrid";
+import { ManualCalibration } from "./calibration/CalibrationStatus";
 import {
   lazy,
   Suspense,
@@ -49,9 +50,10 @@ import type {
 } from "./types";
 import RacePlayer, { type Mode } from "./replay/RacePlayer";
 import { maxCars, placeCar, type Suggestion } from "./analysis/selection";
-import DriveMask, { LimitsOutline } from "./calibration/DriveMask";
+import DriveMask from "./calibration/DriveMask";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
 import { useCalibration } from "./calibration/useCalibration";
+import { addMark } from "./calibration/marks";
 import { useFinishLine } from "./calibration/useFinishLine";
 import type { BirdProjection } from "./types";
 import { GridShortcut } from "./calibration/AutoTiles";
@@ -63,7 +65,10 @@ import CarRecords from "./replay/CarRecords";
 import type { Lap } from "./types";
 
 import { SessionGuide, useGuide } from "./guide/QuickGuide";
-import Settings, { type StudioSettings, type TrackSettings } from "./flow/Settings";
+import Settings, {
+  type StudioSettings,
+  type TrackSettings,
+} from "./flow/Settings";
 import { usePreferences } from "./flow/preferences";
 import {
   CarPicker,
@@ -74,7 +79,11 @@ import {
 import { TimingActions } from "./replay/TimingActions";
 import { traceFrame } from "./replay/chrono";
 
-import { recordingCal, type EditorState, type AnalysisChoice } from "./library/recording";
+import {
+  recordingCal,
+  type EditorState,
+  type AnalysisChoice,
+} from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
@@ -170,7 +179,6 @@ export default function Workspace({
     adjusting,
     setAdjusting,
     trackBird,
-    mapFailed,
     inspection,
     setInspection,
     storeCalibration,
@@ -211,8 +219,12 @@ export default function Workspace({
   const backfilled = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (
-      !calibrated || updated || saved.limits_checked || saved.drive_mask ||
-      job || external
+      !calibrated ||
+      updated ||
+      saved.limits_checked ||
+      saved.drive_mask ||
+      job ||
+      external
     )
       return;
     if (backfilled.current === v.id) return;
@@ -226,7 +238,14 @@ export default function Workspace({
         if (current.current === id) setResult(refreshed);
       })
       .catch(() => {});
-  }, [v.id, calibrated, saved.limits_checked, saved.drive_mask, !!job, external]);
+  }, [
+    v.id,
+    calibrated,
+    saved.limits_checked,
+    saved.drive_mask,
+    !!job,
+    external,
+  ]);
   // The recording on screen, for requests that finish after a switch.
   const current = useRef<string | undefined>(v.id);
   useEffect(() => {
@@ -451,26 +470,14 @@ export default function Workspace({
     setError("");
     setNotice("");
     if (mode === "scale" || mode === "finish") {
-      const key = mode === "scale" ? "points" : "finish",
-        items = cal[key];
-      const next: Point[] = [
-        ...(items.length === (mode === "scale" ? 4 : 2) ? [] : items),
-        [x, y],
-      ];
-      const refKey = mode === "scale" ? "reference" : "finish_reference";
-      if (next.length > 1 && frame !== (cal[refKey] ?? 0)) {
-        seek(cal[refKey] ?? 0);
+      const next = addMark(cal, mode, frame, [x, y]);
+      if (next.value) setCal(next.value);
+      else {
+        seek(next.seek);
         setNotice(
           "Back on the first calibration frame. Mark the remaining points here.",
         );
-        return;
       }
-      setCal({
-        ...cal,
-        [key]: next,
-        [refKey]: frame,
-        ...(mode === "scale" ? { use_grid: false, tile_points: null } : {}),
-      });
       return;
     }
     const contains = ({ bbox: [a, b, w, h] }: Pick<Car, "bbox">) =>
@@ -790,8 +797,6 @@ export default function Workspace({
       : undefined;
   const overhead =
     calibrated && !searching ? (result?.bird ?? trackBird) : null;
-  const scanFailed =
-    trackGrid.state.kind === "manual" && trackGrid.state.message;
   if (sessionData) {
     return (
       <Suspense fallback={<p>Opening report…</p>}>
@@ -1026,7 +1031,9 @@ export default function Workspace({
           </div>
         )}
       </div>
-      {settingsOpen && <Settings {...settings} track={trackSettings} locked={locked} />}
+      {settingsOpen && (
+        <Settings {...settings} track={trackSettings} locked={locked} />
+      )}
       {(guide.open || guide.following) && (
         <SessionGuide
           guide={guide}
@@ -1138,42 +1145,13 @@ export default function Workspace({
             </button>
           </div>
         )}
-      {!job && trackGuided && (
-        <CalibrationStatus
-          searching={searching}
-          calibrated={calibrated}
-          ready={!!overhead}
-          failed={!searching && (!!scanFailed || (!overhead && mapFailed))}
-          count={saved.tile_points?.length}
-        />
-      )}
       {!job && (mode === "scale" || mode === "finish") && !trackGuided && (
-        <FlowHead
-          title={
-            mode === "finish"
-              ? "Mark the finish line"
-              : calibrated || adjusting
-                ? "Adjust the grid"
-                : "We need a little help with this track"
-          }
-          sub={
-            mode === "finish"
-              ? "Click both ends of a line across one lane. Every car should pass it once per lap."
-              : calibrated || adjusting
-                ? "Fine-tune the floor grid if speeds look wrong. Most tracks never need this."
-                : "Studio could not find the floor tiles by itself. Show it four tile corners and it can do the rest."
-          }
-        >
-          {calibrated && mode === "scale" && (
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() => setAdjusting(false)}
-            >
-              Back to the map
-            </button>
-          )}
-        </FlowHead>
+        <ManualCalibration
+          mode={mode}
+          calibrated={calibrated}
+          adjusting={adjusting}
+          back={() => setAdjusting(false)}
+        />
       )}
       {!job && mode === "select" && (
         <FlowHead
@@ -1254,109 +1232,27 @@ export default function Workspace({
           />
         </div>
       ) : trackGuided ? (
-        <>
-          <div className="desk track-desk" data-scanning={searching}>
-            {player}
-            <TrackFromAbove
-              view={overhead}
-              waiting={
-                searching
-                  ? "Waiting for the floor scale"
-                  : mapFailed
-                    ? "Check the grid or mark four corners"
-                    : "Building the overhead view…"
-              }
-              note={
-                verified?.changed
-                  ? "Save to update this view"
-                  : overhead && showGrid
-                    ? "50 cm grid"
-                    : undefined
-              }
-            >
-              {overhead && showGrid && <FloorGrid view={overhead} />}
-              {overhead && saved.drive_mask && (
-                <LimitsOutline view={overhead} value={saved.drive_mask} />
-              )}
-            </TrackFromAbove>
-          </div>
-          <div className="flow-actions">
-            {overhead && (
-              <button
-                type="button"
-                className="text-btn"
-                aria-pressed={showGrid}
-                onClick={() => setShowGrid(!showGrid)}
-              >
-                {showGrid ? "Hide grid" : "Show grid"}
-              </button>
-            )}
-            {verified && verified.data.reference !== frame && (
-              <button
-                type="button"
-                className="text-btn"
-                onClick={() => {
-                  setShowGrid(true);
-                  seek(verified.data.reference);
-                }}
-              >
-                Show corners
-              </button>
-            )}
-            {verified?.message && <span role="status">{verified.message}</span>}
-            {verified?.changed && (
-              <button
-                type="button"
-                className="text-btn"
-                disabled={locked || verified.pending}
-                onClick={verified.undo}
-              >
-                Undo
-              </button>
-            )}
-            <button
-              type="button"
-              className="text-btn"
-              disabled={
-                locked || searching || verified?.pending || verified?.changed
-              }
-              onClick={scanAgain}
-            >
-              <RotateCcw size={15} /> Scan again
-            </button>
-            <button
-              type="button"
-              className="text-btn"
-              disabled={locked || verified?.pending || verified?.changed}
-              onClick={() => {
-                if (searching) trackGrid.manual();
-                adjustGrid();
-              }}
-            >
-              <TrackMap size={15} />{" "}
-              {searching ? "Mark four corners" : "Adjust the grid"}
-            </button>
-            <button
-              type="button"
-              className="cta"
-              disabled={!calibrated || locked || searching || verified?.pending}
-              onClick={() =>
-                verified?.changed
-                  ? task(() => applyCalibration(verified.cal, true))
-                  : switchMode(result ? "review" : "select")
-              }
-            >
-              {verified?.pending
-                ? "Checking grid…"
-                : verified?.changed
-                  ? "Save grid"
-                  : result
-                    ? "Looks right, back to Run analysis"
-                    : "Looks right, choose cars"}{" "}
-              <ChevronRight size={16} />
-            </button>
-          </div>
-        </>
+        <GuidedGrid
+          {...{
+            calibration,
+            overhead,
+            verified,
+            frame,
+            locked,
+            showGrid,
+            setShowGrid,
+            seek,
+            scanAgain,
+            adjustGrid,
+          }}
+          saveGrid={(candidate) =>
+            task(() => applyCalibration(candidate, true))
+          }
+          hasReport={!!result}
+          proceed={() => switchMode(result ? "review" : "select")}
+        >
+          {player}
+        </GuidedGrid>
       ) : (
         <div
           ref={replayPane}
@@ -1465,19 +1361,13 @@ export default function Workspace({
                 v,
                 mode,
                 frame,
-                cal,
-                saved,
-                tiles,
-                trackGrid,
+                calibration,
                 fit,
                 fitMode,
                 locked,
-                updated,
                 lineOnly,
                 switchMode,
                 seek,
-                setCal,
-                setTiles,
                 inspect,
                 applyTiles,
                 openFinish,
