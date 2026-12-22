@@ -1,6 +1,8 @@
 """Exercise the desktop video pipeline without opening any real camera."""
 from pathlib import Path
+import errno
 import math
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -350,10 +352,11 @@ class CameraTests(unittest.TestCase):
         self.client.post('/api/live/start', json=body).raise_for_status()
         return self.app.state.live.session, send, receiver
 
-    def assert_timing_stopped(self, response):
+    def assert_timing_stopped(self, response, failure=None):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()['detail'], 'Timing stopped. Check storage and restart automatic timing.')
         self.assertEqual(response.headers.get('X-Timing-Failed'), '1')
+        self.assertEqual(response.headers.get('X-Timing-Failure'), failure)
         self.assertEqual(self.client.get('/api/live').json(), {'state': 'off'})
 
     def test_writer_failure_is_terminal_for_camera_and_phone(self):
@@ -390,6 +393,7 @@ class CameraTests(unittest.TestCase):
                     self.assertFalse(status['tracking'])
                     self.assertEqual(status['error'], 'Timing stopped. Check storage and restart automatic timing.')
                     self.assertIs(status.get('timing_failed'), True)
+                    self.assertNotIn('timing_failure', status)
                 self.assert_timing_stopped(reply)
                 saved = next(r for r in store.history() if r['id'] == key)
                 self.assertEqual(saved['reason'], 'interrupted')
@@ -399,6 +403,68 @@ class CameraTests(unittest.TestCase):
                 self.assertNotIn('timing_failed', self.client.get('/api/live').json())
                 self.client.post('/api/live/stop', json={'save': True}).raise_for_status()
 
+    def test_sqlite_full_survives_cleanup_and_keeps_the_last_committed_lap(self):
+        from src.web.services.activity_catalogue import CatalogueUnavailable
+        from src.web.services.practice_writer import Measurements
+
+        session, send, _ = self.simulated_practice(True)
+        store = session.practice.store
+        _, key, _ = store.admit(None, 0, {})
+        store.start_stream()
+        apply = Measurements.apply
+        disconnect = session.practice.disconnect
+        codes = []
+
+        def bounded(batch, db):
+            if batch.photos:
+                # SQLite will not shrink an existing file. Cap it at its current size.
+                db.execute('PRAGMA max_page_count=1')
+            try:
+                return apply(batch, db)
+            except sqlite3.Error as exc:
+                codes.append(exc.sqlite_errorcode)
+                raise
+
+        def write(at, *args, **kwargs):
+            store.sample(key, at, (10, 10, 20, 20))
+            if at:
+                store.photos[key] = bytes(128 * 1024)
+            store.flush(lap=(key, int(at) + 1, at, 1.0))
+
+        def cleanup(reason):
+            try:
+                disconnect(reason)
+            except CatalogueUnavailable:
+                raise CatalogueUnavailable('Secondary cleanup error') from None
+
+        with patch.object(Measurements, 'apply', bounded), patch.object(session.practice, 'frame', write), \
+                patch.object(session.practice, 'disconnect', cleanup), self.assertLogs('src.live'):
+            send.set()
+            session._threads[0].join(5)
+            status = self.client.get('/api/live').json()
+            reply = self.client.post('/api/live/stop', json={'save': True})
+        self.assertEqual(codes, [sqlite3.SQLITE_FULL])
+        [saved] = store.history()
+        self.assertEqual((saved['reason'], saved['seen'], len(saved['laps'])), ('interrupted', 0, 1))
+        self.assertIs(status['timing_failed'], True)
+        self.assertEqual(status.get('timing_failure'), 'storage_full')
+        self.assert_timing_stopped(reply, 'storage_full')
+
+    def test_stop_classifies_only_confirmed_exhaustion(self):
+        from src.web.services.activity_catalogue import CatalogueUnavailable
+
+        for cause, expected in [(OSError(errno.ENOSPC, 'write failed'), 'storage_full'),
+                                (sqlite3.OperationalError('database is locked'), None),
+                                (OSError(errno.EIO, 'disk is full'), None)]:
+            with self.subTest(cause=cause):
+                session, _, _ = self.simulated_practice(False)
+
+                def fail(reason):
+                    raise CatalogueUnavailable('Could not close the Run') from cause
+
+                with patch.object(session.practice.store, 'end_run', fail), self.assertLogs('src.live'):
+                    self.assert_timing_stopped(self.client.post('/api/live/stop', json={'save': True}), expected)
+
     def test_end_run_failure_releases_camera_but_unrelated_503_is_not_terminal(self):
         from src.web.services.activity_catalogue import CatalogueUnavailable
 
@@ -406,6 +472,7 @@ class CameraTests(unittest.TestCase):
             failed = self.client.get('/api/live/devices')
         self.assertEqual(failed.status_code, 503)
         self.assertNotIn('X-Timing-Failed', failed.headers)
+        self.assertNotIn('X-Timing-Failure', failed.headers)
         session, _, _ = self.simulated_practice(True)
         with patch.object(session.practice.store, 'end_run', side_effect=CatalogueUnavailable('full')), \
                 self.assertLogs('src.live'):
@@ -415,10 +482,12 @@ class CameraTests(unittest.TestCase):
         session, _, _ = self.simulated_practice(True, 'activity')
         practice = session.practice
         practice.arm([(0, 0), (1200, 0), (800, 700)], [(50, 0), (50, 100)])
-        with patch.object(practice.clips, 'frame', side_effect=OSError('full')), self.assertLogs('src.live'):
+        with patch.object(practice.clips, 'frame', side_effect=OSError(errno.ENOSPC, 'full')), \
+                self.assertLogs('src.live'):
             practice.frame(0, np.zeros((720, 1280, 3), np.uint8), b'')
         status = self.client.get('/api/live').json()
         self.assertNotIn('timing_failed', status)
+        self.assertNotIn('timing_failure', status)
         self.assertTrue(status['tracking'])
         self.assertEqual(status['storage'], 'data')
         self.assertIn('Timing continues', status['error'])

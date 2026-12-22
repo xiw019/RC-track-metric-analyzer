@@ -19,7 +19,7 @@ from ...core.bird import read_optional
 from ...live.continuous import Continuous
 from ...live.devices import cameras
 from ...live.receiver import HEIGHT, WIDTH, finish_recording
-from ...live.session import TIMING_STOPPED, LiveSession
+from ...live.session import TIMING_STOPPED, LiveSession, storage_full
 from ..schemas import Car
 from ..services import practice_archive
 from ..services.activity_catalogue import CatalogueUnavailable
@@ -399,13 +399,17 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     def stop_capture(session):
         try:
             parts = session.stop()
-        except (CatalogueUnavailable, OSError):
-            if not session.practice or not session.practice.failed:
+        except Exception as exc:
+            storage_error = isinstance(exc, (CatalogueUnavailable, OSError)) or storage_full(exc)
+            if not session.timing_failed or not storage_error:
                 raise
-            parts = []
-        if session.practice and session.practice.failed:
-            raise HTTPException(503, TIMING_STOPPED, headers={'X-Timing-Failed': '1'})
-        return parts
+        else:
+            if not session.timing_failed:
+                return parts
+        headers = {'X-Timing-Failed': '1'}
+        if session.timing_failure:
+            headers['X-Timing-Failure'] = session.timing_failure
+        raise HTTPException(503, TIMING_STOPPED, headers=headers)
 
     @app.post('/api/live/stop')
     def stop(body: LiveStop, username=current_user):

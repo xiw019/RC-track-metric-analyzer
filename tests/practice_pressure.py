@@ -1,6 +1,7 @@
-"""Compare paced FFmpeg capture before, during and after SQLite contention."""
+"""Compare paced FFmpeg capture under SQLite contention or a database page limit."""
 
 import argparse
+from contextlib import contextmanager
 from datetime import date
 from hashlib import sha256
 import json
@@ -24,7 +25,7 @@ from src.live.receiver import Receiver
 from src.web.services.activity_catalogue import CatalogueUnavailable
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
-from src.web.services.practice_writer import PracticeWriter
+from src.web.services.practice_writer import Measurements, PracticeWriter
 from src.web.services.recording_store import RecordingStore
 
 
@@ -62,6 +63,32 @@ class PressureStore(PracticeStore):
                 self.release = Timer(self.delay, lock.close)
                 self.release.start()
         super().flush(**kwargs)
+
+
+@contextmanager
+def page_probe(store, full, checkpoint):
+    """Match a failed write to the same transaction in an unrestricted replay."""
+    if not full and checkpoint is None:
+        yield
+        return
+    apply = Measurements.apply
+    committed = 0
+
+    def measure(batch, db):
+        nonlocal committed
+        # PressureStore drains earlier writes before arming the limit. Existing
+        # pages can still hold more rows, so checkpoint each subsequent attempt.
+        if full and store.prefix is not None:
+            db.execute('PRAGMA max_page_count=1')
+            store.prefix = evidence(store.catalogue)
+        elif committed == checkpoint:
+            store.prefix = evidence(store.catalogue)
+        result = apply(batch, db)
+        committed += 1
+        return result
+
+    with patch.object(Measurements, 'apply', measure):
+        yield
 
 
 class Replay(Receiver):
@@ -128,7 +155,7 @@ def verify_recovery(store, interrupted):
     return reason, result
 
 
-def capture(home, path, marks, fps, *, delay, at, paced=True, video=True):
+def capture(home, path, marks, fps, *, delay, at, paced=True, video=True, full=False, checkpoint=None):
     workspace = ActivityWorkspace(RecordingStore(Path(home)), 'local')
     store = PressureStore(workspace, delay, at)
     store.catalogue.save(ActivitySession(store.session, 'Pressure', date.today()))
@@ -150,10 +177,11 @@ def capture(home, path, marks, fps, *, delay, at, paced=True, video=True):
     interrupted = False
     receiver = Replay(path, frame, paced)
     try:
-        with patch('src.web.services.practice_store.PracticeWriter', trace.writer):
+        with patch('src.web.services.practice_store.PracticeWriter', trace.writer), page_probe(store, full, checkpoint):
             receiver.drive(live)
     except CatalogueUnavailable as exc:
-        if getattr(exc.__cause__, 'sqlite_errorcode', None) != sqlite3.SQLITE_BUSY:
+        expected = sqlite3.SQLITE_FULL if full else sqlite3.SQLITE_BUSY
+        if getattr(exc.__cause__, 'sqlite_errorcode', None) != expected:
             raise
         interrupted = True
     finally:
@@ -162,7 +190,7 @@ def capture(home, path, marks, fps, *, delay, at, paced=True, video=True):
     if receiver.timed_out or (not interrupted and receiver.process.returncode):
         raise RuntimeError('Receiver timeout or FFmpeg failure.')
     if not store.prefix or not store.prefix['samples']:
-        raise RuntimeError('Choose a lock time after the first saved sample and before the last batch.')
+        raise RuntimeError('Choose a pressure point after the first saved sample and before the last batch.')
     reason, result = verify_recovery(store, interrupted)
     report = trace.summary()
     if result['last'] != report['last_committed_at'] or report['pending_peak'] > PracticeWriter.capacity:
@@ -171,6 +199,19 @@ def capture(home, path, marks, fps, *, delay, at, paced=True, video=True):
         raise AssertionError('Video could not be saved.')
     return dict(lock_seconds=delay, disconnect_ms=receiver.disconnect_ms, reason=reason, clock=clock.hexdigest(),
                 clip_frames=verify_clips(store), evidence=result, prefix=store.prefix, **report)
+
+
+def exhaustion(path, marks, fps, *, at, **options):
+    with tempfile.TemporaryDirectory() as home:
+        failed = capture(home, path, marks, fps, at=at, delay=0, full=True, **options)
+    if not failed['failed_writes'] or failed['reason'] != 'interrupted':
+        raise AssertionError('The writer did not exhaust SQLite pages. Choose an earlier pressure point.')
+    with tempfile.TemporaryDirectory() as home:
+        control = capture(home, path, marks, fps, at=at, delay=0, checkpoint=failed['writes'], **options)
+    if control['failed_writes'] or control['writes'] <= failed['writes'] or control['prefix'] != failed['evidence']:
+        raise AssertionError('Exhaustion did not preserve exactly the unrestricted pre-failure checkpoint.')
+    yield control
+    yield dict(failed, sqlite_error='SQLITE_FULL')
 
 
 def compare(path, marks, fps, *, at=5., delay=1.5, **options):
@@ -199,11 +240,13 @@ if __name__ == '__main__':
     parser.add_argument('video', type=Path)
     parser.add_argument('marks', type=Path, help='JSON with area and finish in receiver pixels')
     parser.add_argument('--at', type=float, default=5., help='First sample batch at or after this PTS')
+    parser.add_argument('--full', action='store_true', help='Compare SQLite page exhaustion with a clean replay')
     args = parser.parse_args()
     video = cv2.VideoCapture(str(args.video.resolve(strict=True)))
     fps = video.get(cv2.CAP_PROP_FPS)
     video.release()
     if fps <= 0:
         parser.error('Cannot read the video rate.')
-    for trial in compare(args.video, json.loads(args.marks.read_text()), fps, at=args.at):
+    run = exhaustion if args.full else compare
+    for trial in run(args.video, json.loads(args.marks.read_text()), fps, at=args.at):
         print(json.dumps(trial, allow_nan=False), flush=True)

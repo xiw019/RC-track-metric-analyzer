@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from collections import deque
+import errno
 import logging
 import math
 from pathlib import Path
 import secrets
+import sqlite3
 import threading
 import time
 
@@ -28,6 +30,19 @@ def _decode(data: bytes):
     return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
 
 
+def storage_full(error):
+    """Follow explicit storage wrappers only, never text or incidental cleanup context."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, OSError) and error.errno == errno.ENOSPC:
+            return True
+        if isinstance(error, sqlite3.Error) and getattr(error, 'sqlite_errorcode', None) == sqlite3.SQLITE_FULL:
+            return True
+        error = error.__cause__
+    return False
+
+
 class LiveSession:
     @staticmethod
     def marks_name(device: CameraDevice | None) -> str:
@@ -42,6 +57,7 @@ class LiveSession:
         self.folder = folder
         self.activity_id = activity_id
         self.practice = practice
+        self.timing_failure = None
         self.run = practice.store.run if practice and practice.store.scope in ('all', 'selected') else None
         self.finish_scope = finish_scope
         self._prior = {}
@@ -90,6 +106,17 @@ class LiveSession:
 
     # Connection -----------------------------------------------------------
 
+    @property
+    def timing_failed(self):
+        return bool(self.practice and self.practice.failed)
+
+    def _fail_timing(self, error):
+        with self._change:
+            self.practice.failed = True
+            # Retain only a reason code. A later cleanup failure must not overwrite it.
+            if storage_full(error):
+                self.timing_failure = 'storage_full'
+
     def _receive(self):
         preferred = True
         while not self._stopping:
@@ -116,9 +143,9 @@ class LiveSession:
             if self.practice:
                 try:
                     self.practice.disconnect('stopped' if self._stopping else 'disconnected')
-                except Exception:
+                except Exception as exc:
+                    self._fail_timing(exc)
                     log.exception('Could not close practice records')
-                    self.practice.failed = True
             with self._change:
                 self._receiver = None
                 if not self._switching:
@@ -148,7 +175,7 @@ class LiveSession:
                     self._preview_id = None
                     self._switching = False
                     continue
-            if self.practice and self.practice.failed:
+            if self.timing_failed:
                 self.error = TIMING_STOPPED
                 return
             if self.device:
@@ -191,8 +218,8 @@ class LiveSession:
                     self.practice.disconnect('track_lost')
                 obscured = bool(self.run and track and track.check.misses)
                 self.practice.frame(seconds, image, jpeg, obscured=obscured)
-            except Exception:
-                self.practice.failed = True
+            except Exception as exc:
+                self._fail_timing(exc)
                 raise
         with self._change:
             if index == 0:
@@ -461,7 +488,7 @@ class LiveSession:
 
     def status(self) -> dict:
         with self._change:
-            failed = bool(self.practice and self.practice.failed)
+            failed = self.timing_failed
             live = bool(self._frames) and not self._switching and not failed
             now = self._times[-1] if live else None
             cars = []
@@ -499,6 +526,8 @@ class LiveSession:
                               error=TIMING_STOPPED if failed else self.error or p.warning, recordings=p.clips.saved)
                 if failed:
                     result['timing_failed'] = True
+                    if self.timing_failure:
+                        result['timing_failure'] = self.timing_failure
                 if getattr(p.store, 'photo_limit_reached', False):
                     result['photo_limit_reached'] = True
                 if getattr(p.store, 'unlinked_clips', None):
@@ -533,8 +562,8 @@ class LiveSession:
         if self.run:
             try:
                 self.practice.store.end_run('interrupted' if self.practice.failed else 'stopped')
-            except Exception:
-                self.practice.failed = True
+            except Exception as exc:
+                self._fail_timing(exc)
                 log.exception('Could not close the live Run')
                 raise
         return self.parts

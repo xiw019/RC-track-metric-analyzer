@@ -1102,6 +1102,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Camera disconnected. Retrying…": "摄像头已断开，正在重连…",
   "Video saving failed. Timing continues without video. Check storage.": "录像保存失败，已转为仅计时。请检查存储空间。",
   "Timing stopped. Check storage and restart automatic timing.": "计时已停止，请检查存储空间并重新开启自动计时。",
+  "Timing stopped. Storage is full. Recent laps may be missing. Free up space before restarting.": "存储空间已满，计时已停止。最近的圈次可能未保存。请先释放空间再重新开始。",
   "Timing stopped. Recent laps may be missing. Check storage before restarting.": "计时已停止，最近的圈次可能未保存。请检查存储空间后再重新开始。",
   "Camera closed. Check the run data to see what was saved.": "相机已关闭，请核对出车数据以确认保存结果。",
   "Local ReID": "本机 ReID",

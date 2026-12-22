@@ -40,8 +40,7 @@ export default function LiveCamera(props: CameraProps) {
     checkingStop,
     ended,
     finishCapture,
-    needsReview,
-    unconfirmed,
+    issue,
     live,
     back,
   } = useCameraSession(props, busy);
@@ -220,13 +219,13 @@ export default function LiveCamera(props: CameraProps) {
     !status.run_id &&
     !status.tracking &&
     !mode;
-  const capture = needsReview ? (
+  const capture = issue ? (
     <TimingFailure
       status={status}
       busy={busy}
       stop={stop}
       released={!!ended}
-      unconfirmed={unconfirmed}
+      issue={issue}
       back={back}
     />
   ) : (
@@ -402,15 +401,15 @@ export default function LiveCamera(props: CameraProps) {
       title={status.run_name ?? session.name}
       setup={
         !ended &&
-        !needsReview &&
+        !issue &&
         !metric &&
         !status.tracking &&
         track?.state !== "lost"
       }
-      cars={ended || needsReview ? undefined : status.cars}
+      cars={ended || issue ? undefined : status.cars}
       back={ended ? back : undefined}
     >
-      {(!ended || needsReview) && capture}
+      {(!ended || issue) && capture}
     </RunWorkbench>
   );
 }

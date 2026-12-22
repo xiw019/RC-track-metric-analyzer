@@ -6,6 +6,7 @@ import {
   seconds,
   setupHint,
   type Status,
+  type TimingIssue,
 } from "./cameraState";
 
 type BarProps = {
@@ -48,23 +49,29 @@ export function UnlinkedClips({ names }: { names?: string[] }) {
   );
 }
 
+const timingMessages: Record<TimingIssue, string> = {
+  interrupted:
+    "Timing stopped. Recent laps may be missing. Check storage before restarting.",
+  storage_full:
+    "Timing stopped. Storage is full. Recent laps may be missing. Free up space before restarting.",
+  unconfirmed: "Camera closed. Check the run data to see what was saved.",
+};
+
 export function TimingFailure({
   released,
-  unconfirmed,
+  issue,
   back,
   ...props
 }: TimingProps & {
   released: boolean;
-  unconfirmed: boolean;
+  issue: TimingIssue;
   back: () => void;
 }) {
   return (
     <section className="liveCamera" aria-label="Live camera">
       <div className="liveBar">
         <p className="liveWarn" role="alert">
-          {unconfirmed
-            ? "Camera closed. Check the run data to see what was saved."
-            : "Timing stopped. Recent laps may be missing. Check storage before restarting."}
+          {timingMessages[issue]}
         </p>
         {!released && <EndTiming {...props} />}
         {released && !props.status.run_id && (

@@ -12,6 +12,7 @@ export type LiveCar = {
   current: number | null;
   position: { bbox: Box; observed: boolean } | null;
 };
+export type TimingIssue = "interrupted" | "unconfirmed" | "storage_full";
 export type Status = {
   state: "waiting" | "live";
   activity_id: string;
@@ -21,6 +22,7 @@ export type Status = {
   can_save: boolean;
   automatic?: boolean;
   timing_failed?: boolean;
+  timing_failure?: "storage_full";
   photo_limit_reached?: boolean;
   run_id?: string;
   run_name?: string;

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import type { Activity } from "../activity/model";
-import type { Status } from "./cameraState";
+import type { Status, TimingIssue } from "./cameraState";
 import { cameraRead } from "./cameraRead";
 
 export type CameraProps = {
@@ -11,6 +11,15 @@ export type CameraProps = {
   done: (session?: Activity | "refresh") => void;
 };
 
+function timingIssue(
+  status?: Status | null,
+  stopped?: TimingIssue,
+): TimingIssue | undefined {
+  if (!status?.timing_failed) return stopped;
+  if (status.timing_failure === "storage_full") return "storage_full";
+  return stopped ?? "interrupted";
+}
+
 /** Keep the last Run available while reconciling a stop with the camera service. */
 export function useCameraSession(
   { session, rejoin, done }: CameraProps,
@@ -18,12 +27,13 @@ export function useCameraSession(
 ) {
   const [status, setStatus] = useState<Status | null>();
   const [retrying, setRetrying] = useState(false);
-  const [outcome, setOutcome] = useState<
-    Activity | "checking" | "interrupted" | "unconfirmed"
-  >();
+  const [outcome, setOutcome] = useState<Activity | "checking" | TimingIssue>();
   const checkingStop = outcome === "checking";
   const ended = !!outcome && !checkingStop;
   const failed = !!status?.timing_failed;
+  const stopped =
+    typeof outcome === "string" && !checkingStop ? outcome : undefined;
+  const issue = timingIssue(status, stopped);
 
   // Rejoin only the active Session. Opening the picker never starts capture.
   const active = !!status;
@@ -66,7 +76,8 @@ export function useCameraSession(
         e.response.status === 503 &&
         e.response.headers.get("X-Timing-Failed") === "1"
       ) {
-        setOutcome("interrupted");
+        const reason = e.response.headers.get("X-Timing-Failure");
+        setOutcome(reason === "storage_full" ? reason : "interrupted");
         return;
       }
       // Reconcile a lost response with a read before offering another stop.
@@ -82,9 +93,7 @@ export function useCameraSession(
     checkingStop,
     ended,
     finishCapture,
-    needsReview:
-      failed || outcome === "interrupted" || outcome === "unconfirmed",
-    unconfirmed: outcome === "unconfirmed",
+    issue,
     live: !outcome && !failed && status?.state === "live",
     back: () => done(typeof outcome === "string" ? "refresh" : outcome),
   };

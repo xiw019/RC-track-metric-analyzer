@@ -76,6 +76,8 @@ The [probe](../tests/practice_pressure.py) creates three temporary libraries. Ea
 
 Each successful pass prints one JSON line. Require all three and a zero exit status. Compare the input clock digest, measurement digest and decoded frame counts across the first two passes. The last pass must fail a write, reopen as interrupted and match the first pass at the checkpoint. A partial clip is expected there. Read the [limits of these measurements](IdentityStorage.md#capture-under-storage-pressure) before interpreting the results. Run `python -m unittest discover -s tests -p "test_*pressure*.py"` for the synthetic controls.
 
+For a database size limit, add \`--full\` to the same replay command. It uses two disposable libraries and emits the clean control first, then the interrupted trial with \`sqlite_error\` set to \`SQLITE_FULL\`. The writer connection cannot allocate new pages once the selected batch starts. SQLite can still use room in existing pages. The probe records the number of successfully committed batches and checks the same boundary in a fresh unrestricted replay. Choose an earlier time if the remaining writes fit. This exercises SQLite allocation failure without filling the drive or constraining the video directory.
+
 ### Focused commands
 
 | Command | What it runs |

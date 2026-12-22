@@ -354,6 +354,19 @@ Two local [recording excerpts](ProjectChecklist.md#fast-returns-after-short-simu
 
 Both 1.5 s trials reproduced the full control clock and evidence digests. At the largest callback intervals, source frames were 33.37 ms and 16.68 ms apart. A already had one 66.73 ms source interval in the control. B had no intervals above threshold. MP4 output uses a regular 30 Hz clock. The two 4.5 s trials each failed one write, closed playable partial clips and reopened as interrupted. The committed data matched the control checkpoints through 14.748 s and 14.798 s respectively. Disconnect took another 1,234 and 1,171 ms. SQLite quick and foreign key checks passed.
 
+### SQLite page exhaustion
+
+P0.8d starts from `4ec6c22`. With [the same two inputs](#paced-recording-controls) and `--full --at 15`, [the replay](../tests/practice_pressure.py) limits the measurement writer to pages already allocated in its temporary database. A separate unrestricted replay checkpoints the transaction immediately before the failed write. Its full clock, evidence and clip frame counts matched the P0.8a controls. This compares committed evidence, not latency. Reading a checkpoint adds work inside the writer.
+
+| Trial | Committed batches | Last position (s) | Positions | Laps | Stints | Decoded partial frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 21 | 14.748 | 2,682 | 5 | 7 | 459 |
+| B | 26 | 15.098 | 3,786 | 0 | 17 | 480 |
+
+Both trials raised SQLite error 13 on one write, passed quick and foreign key checks and matched their respective control digests after recovery. The first attempted batch failed immediately on A. B committed 25 more positions and then 11 more before needing another page. Do not use the instant of imposing the limit as the expected cutoff. Even with identical inputs a fresh database can have different free space within pages.
+
+A separate local API check passed paced A and B through LiveSession in place of Windows and phone inputs. A capped at 78 pages. Repeated B libraries capped at 93, 95 and 96 pages. At 93 pages B stopped after 3,775 positions, at the other two limits it reached 3,786. The digests for both boundaries matched independently recorded control transactions. The final pair returned the [storage reason](LiveRun.md#interrupted-timing) on live status and stop, released the input and reopened without a stale warning. This limits one measurement connection only. It does not constrain the filesystem, the video writer or recovery transactions.
+
 ### Decoder sensitivity
 
 B differed from the earlier OpenCV replay. In a separate data-only check all 1,800 FFmpeg BGR frames differed from the corresponding OpenCV images. Keeping the FFmpeg images and deriving time by frame index still produced 24 Stints and 6,017 samples. Feeding OpenCV images with the receiver timestamps produced 30 Stints and 5,560 samples. The largest timestamp difference was below 4 × 10⁻¹⁵ seconds. Compare like decoders for storage and tracking regressions. Neither count proves better recognition.
