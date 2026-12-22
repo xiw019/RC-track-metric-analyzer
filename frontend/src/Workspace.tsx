@@ -49,8 +49,6 @@ import type {
 } from "./types";
 import RacePlayer, { type Mode } from "./replay/RacePlayer";
 import { maxCars, placeCar, type Suggestion } from "./analysis/selection";
-import type { DeviceInfo } from "./analysis/EnginePanel";
-import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
 import DriveMask, { LimitsOutline } from "./calibration/DriveMask";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
 import { useCalibration } from "./calibration/useCalibration";
@@ -65,7 +63,7 @@ import CarRecords from "./replay/CarRecords";
 import type { Lap } from "./types";
 
 import { SessionGuide, useGuide } from "./guide/QuickGuide";
-import Settings, { type TrackSettings } from "./flow/Settings";
+import Settings, { type StudioSettings, type TrackSettings } from "./flow/Settings";
 import { usePreferences } from "./flow/preferences";
 import {
   CarPicker,
@@ -89,12 +87,10 @@ export default function Workspace({
   initial,
   guide,
   drafts,
-  device,
-  probeError,
+  settings,
   onLock,
   external,
   settingsOpen,
-  closeSettings,
 }: {
   initial: EditorState;
   showActivities: () => void;
@@ -102,12 +98,10 @@ export default function Workspace({
   openRecording: (id: string) => void;
   guide: ReturnType<typeof useGuide>;
   drafts: Map<string, Draft>;
-  device: DeviceInfo | null;
-  probeError: string;
+  settings: StudioSettings;
   onLock: (busy: boolean) => void;
   external: boolean;
   settingsOpen: boolean;
-  closeSettings: () => void;
 }) {
   const prefs = usePreferences();
   const autoMapped = useRef(false);
@@ -242,7 +236,7 @@ export default function Workspace({
     };
   }, [v.id]);
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
-  const [options, setOptions] = useState(enginePreferences);
+  const { options, info: device, error: probeError } = settings;
   const checking = !device && !probeError;
   const analysis = {
     bidirectional: options.bidirectional,
@@ -1032,20 +1026,7 @@ export default function Workspace({
           </div>
         )}
       </div>
-      {settingsOpen && (
-        <Settings
-          close={closeSettings}
-          track={trackSettings}
-          info={device}
-          error={probeError}
-          options={options}
-          onOptions={(next) => {
-            setOptions(next);
-            saveEnginePreferences(next);
-          }}
-          locked={locked}
-        />
-      )}
+      {settingsOpen && <Settings {...settings} track={trackSettings} locked={locked} />}
       {(guide.open || guide.following) && (
         <SessionGuide
           guide={guide}

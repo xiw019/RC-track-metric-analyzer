@@ -13,18 +13,18 @@ try {
   const errors = [];
   const expectedFailures = [];
   async function failProbe(route) {
-    expectedFailures.push(route.request().url());
+    expectedFailures.push({ url: route.request().url(), status: 503 });
     await route.fulfill({ status: 503, json: { detail: "Busy" } });
   }
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() !== "error") return;
-    const index = expectedFailures.indexOf(message.location().url);
-    if (
-      index >= 0 &&
+    const index = expectedFailures.findIndex(({ url, status }) =>
+      url === message.location().url &&
       message.text().includes("Failed to load resource") &&
-      message.text().includes("503")
-    ) {
+      message.text().includes("status of " + status),
+    );
+    if (index >= 0) {
       expectedFailures.splice(index, 1);
       return;
     }
@@ -455,20 +455,52 @@ try {
   assert.notEqual(changed.runs[1].sources[1].asset_id, clip.asset_id);
   assert.equal(changed.runs[1].sources[1].tracked, false);
 
-  await drop(home.locator(".sessionRail"));
-  await button("Back to runs", page).waitFor();
+  // Every newly imported oval lacks a grid. Exercise the real fallback
+  // before leaving the editor instead of racing its automatic scan.
+  async function importOval(action) {
+    const gridURL = "**/api/videos/*/calibration/auto?reference=0";
+    await page.route(gridURL, (route) => {
+      expectedFailures.push({ url: route.request().url(), status: 422 });
+      return route.continue();
+    }, { times: 1 });
+    const scan = page.waitForResponse(gridURL);
+    await action();
+    const response = await scan;
+    assert.equal(response.status(), 422);
+    assert.match((await response.json()).detail, /^No reliable grid found\./);
+    await page.getByRole("heading", {
+      name: "We need a little help with this track",
+    }).waitFor();
+    return response.url();
+  }
+  const firstScan = await importOval(() => drop(home.locator(".sessionRail")));
   assert.equal(
     await page.locator(".editorName").innerText(),
     "Session 3 / Run 1",
   );
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  const learn = settings.getByRole("switch", { name: "Tell similar cars apart" });
+  await button("Settings", page).click();
+  const initialLearning = await learn.isChecked();
+  await learn.click();
+  assert.equal(await learn.isChecked(), !initialLearning);
+  await button("Done", settings).click();
   await button("Back to runs", page).click();
   await heading("Session 3").waitFor();
+  await button("Settings", page).click();
+  assert.equal(await learn.isChecked(), !initialLearning);
+  const beforeModalDrop = opened.length;
+  await drop(settings);
+  await learn.click();
+  await button("Done", settings).click();
+  assert.equal(opened.length, beforeModalDrop);
   const [created, ...prior] = await read("activities");
   assert.deepEqual(prior, saved);
   assert.equal(created.runs.length, 1);
   assert.equal(created.runs[0].sources.length, 1);
   const [source] = created.runs[0].sources;
   assert.notEqual(source.id, source.asset_id);
+  assert.equal(firstScan, origin + "/api/videos/" + source.id + "/calibration/auto?reference=0");
   assert.ok(opened.includes(origin + "/api/videos/" + source.id));
   assert.ok(!opened.includes(origin + "/api/videos/" + source.asset_id));
   await page.reload();
@@ -497,17 +529,15 @@ try {
   assert.deepEqual(writes, []);
   let previous = created;
   for (const n of [2, 3, 4]) {
-    if (n === 2) {
-      await drop(home.locator(".actMain"));
-    } else {
+    const scanURL = await importOval(async () => {
+      if (n === 2) return drop(home.locator(".actMain"));
       if (n === 4) await button("New run").click();
       const [picker] = await Promise.all([
         page.waitForEvent("filechooser"),
         button("Add run from video").click(),
       ]);
       await picker.setFiles(path);
-    }
-    await button("Back to runs", page).waitFor();
+    });
     assert.equal(
       await page.locator(".editorName").innerText(),
       "Session 3 / Run " + n,
@@ -520,6 +550,7 @@ try {
     assert.equal(added.sources.length, 1);
     const [linked] = added.sources;
     assert.notEqual(linked.id, linked.asset_id);
+    assert.equal(scanURL, origin + "/api/videos/" + linked.id + "/calibration/auto?reference=0");
     assert.ok(opened.includes(origin + "/api/videos/" + linked.id));
     await button("Back to runs", page).click();
     await heading("Session 3").waitFor();

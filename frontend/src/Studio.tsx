@@ -15,16 +15,16 @@ import type { Video, Result, Job } from "./types";
 import type { DeviceInfo } from "./analysis/EnginePanel";
 import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
 import "./pit.css";
-import Workspace from "./Workspace";
 import { recordingCal, type EditorState } from "./library/recording";
 
 import { QuickGuide, useGuide } from "./guide/QuickGuide";
-import Settings from "./flow/Settings";
+import Settings, { type StudioSettings } from "./flow/Settings";
 import { usePreferences } from "./flow/preferences";
 
 import { initialActivity, runChoices, type Activity } from "./activity/model";
 import type { HomeTab } from "./activity/ActivityWorkspace";
 
+const Workspace = lazy(() => import("./Workspace"));
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
@@ -210,6 +210,16 @@ export default function App() {
         )}
       </main>
     );
+  const settings: StudioSettings = {
+    close: () => setSettingsOpen(false),
+    info: device,
+    error: probeError,
+    options: appOptions,
+    onOptions(next) {
+      setAppOptions(next);
+      saveEnginePreferences(next);
+    },
+  };
   const v = editor?.video;
   const runName = editor?.runs.find((row) => row.id === v?.id)?.name;
   return (
@@ -305,24 +315,22 @@ export default function App() {
             Working…
           </div>
         )}
-        {editor ? (
-          <Workspace
-            key={editor.video.id}
-            initial={editor}
-            showActivities={showActivities}
-            library={editor.runs}
-            openRecording={(id) => void run(() => load(id, editor.runs))}
-            guide={guide}
-            drafts={drafts}
-            device={device}
-            probeError={probeError}
-            onLock={setLock}
-            external={loading}
-            settingsOpen={settingsOpen}
-            closeSettings={() => setSettingsOpen(false)}
-          />
-        ) : (
-          <Suspense fallback={<p role="status">Working…</p>}>
+        <Suspense fallback={<p role="status">Working…</p>}>
+          {editor ? (
+            <Workspace
+              key={editor.video.id}
+              initial={editor}
+              showActivities={showActivities}
+              library={editor.runs}
+              openRecording={(id) => void run(() => load(id, editor.runs))}
+              guide={guide}
+              drafts={drafts}
+              settings={settings}
+              onLock={setLock}
+              external={loading}
+              settingsOpen={settingsOpen}
+            />
+          ) : (
             <ActivityWorkspace
               desktop={user.desktop}
               onSaving={setSaving}
@@ -330,7 +338,7 @@ export default function App() {
               changeTab={setTab}
               selected={selected}
               select={select}
-              disabled={loading}
+              disabled={loading || settingsOpen}
               open={async (id, activity) => {
                 if (pending.current) return;
                 pending.current = true;
@@ -342,8 +350,8 @@ export default function App() {
                 }
               }}
             />
-          </Suspense>
-        )}
+          )}
+        </Suspense>
       </main>
       {!editor && guide.open && (
         <QuickGuide
@@ -352,19 +360,7 @@ export default function App() {
           choose={() => setTab("sessions")}
         />
       )}
-      {!editor && settingsOpen && (
-        <Settings
-          close={() => setSettingsOpen(false)}
-          info={device}
-          error={probeError}
-          options={appOptions}
-          onOptions={(next) => {
-            setAppOptions(next);
-            saveEnginePreferences(next);
-          }}
-          locked={disabled}
-        />
-      )}
+      {!editor && settingsOpen && <Settings {...settings} locked={disabled} />}
     </div>
   );
 }

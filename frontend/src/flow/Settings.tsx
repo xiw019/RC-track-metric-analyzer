@@ -52,6 +52,14 @@ function Row({ title, sub, off, children }: { title: string; sub: string; off?: 
   );
 }
 
+export type StudioSettings = {
+  close: () => void;
+  info: DeviceInfo | null;
+  error: string;
+  options: EngineOptions;
+  onOptions: (next: EngineOptions) => void;
+};
+
 export default function Settings({
   close,
   track,
@@ -60,15 +68,7 @@ export default function Settings({
   options,
   onOptions,
   locked,
-}: {
-  close: () => void;
-  track?: TrackSettings;
-  info: DeviceInfo | null;
-  error: string;
-  options: EngineOptions;
-  onOptions: (next: EngineOptions) => void;
-  locked: boolean;
-}) {
+}: StudioSettings & { track?: TrackSettings; locked: boolean }) {
   const prefs = useStoredPreferences();
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
