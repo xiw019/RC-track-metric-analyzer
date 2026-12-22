@@ -39,6 +39,17 @@ Never recycle a Stint identifier. A transient observation track may disappear. A
 7. **P1.3 · Concurrent review.** Move capture ownership outside the active screen. Page historical reads and prevent destructive edits during capture. Prove slow playback cannot block timing. Fall back to exclusive capture.
 8. **P1.4 · Endurance.** Run eight to twelve hours on actual hardware. Measure memory, CPU, disk growth, ingest delay and lap error against an independent reference. Exercise repeated disconnection, sleep, low disk, abrupt process exit and restart. Record wrong associations and missed cars separately. Keep the feature experimental until measured.
 
+## Timing board
+
+Automatic capture publishes a small optional `timing_health` object on the existing status poll. The board uses the active Stint's own counter, best and recent lap, independently of the Run overview. No history scan or extra request is needed for these fields. Switching views pauses JPEG requests and keeps capture running. Reopen the camera view to choose vehicles. Ending capture, losing setup or a terminal timing failure takes precedence over the board.
+
+* `saved_at` is Unix wall time after a successful measurement transaction with positions, laps or a closure. The first save is unknown until confirmed. Queue submission, failed writes, photos alone and empty flushes do not advance it. Camera time still determines every lap.
+* `free_bytes` is the available space on the catalogue volume, cached for five seconds outside the frame lock. Zero is distinct from an unavailable reading. This value does not predict remaining video duration.
+* `exits` lists up to three recently closed absent Stints during this capture, newest closures first. Repeated entry numbers are allowed. Reconnection preserves these summaries. Track loss, brief occlusion and a failed close do not count as departures.
+* Processed frame rate below 10 fps warns of unreliable timing. More than one second since a processed frame suppresses live times, as do disconnection and failed status reads. Identity review and a missing observation are independent signals. Neither is a calibrated probability.
+
+For fallback use **Back to camera** or Escape. Stop capture before reverting the board change. The fields are additive and no database migration is required.
+
 ## Recovery and rollback
 
 Close open Stints at the last durable observation on interrupted capture. Preserve completed laps. Never bridge a clock reset or camera outage. Restart monitoring explicitly in the same Session. Retain previous runs, clips and vehicle assignments. A software rollback starts with stopping capture and copying the entire user library while Studio is closed. Revert dependent commits in reverse order or return to `668f03e`. Older builds can display ordinary Runs and linked recordings but ignore the extra timing tables. Keep the database and any unlinked files for a later recovery. Never delete recordings as a rollback step.
@@ -66,6 +77,10 @@ This is an experimental desktop feature. The published 0.4.13 build has manual t
 * The [camera picker](../frontend/src/live/CameraPicker.tsx), [preview](../frontend/src/live/LiveCamera.tsx) and [history](../frontend/src/live/PracticeHistory.tsx) use the existing activity workspace. P1 owns the dedicated board, large history pagination and background review.
 
 ## Verification record
+
+**P1.1 at coordinator baseline `f07facc`.** The [writer and capture tests](../tests/test_timing_health.py) hold an asynchronous transaction before commit, reject photos at a zero limit, fail a close, simulate unavailable storage and exercise departures, gaps, reconnection and manual capture. The [Chrome exercise](../frontend/tests/timingBoard.browser.mjs) uses the oval camera fixture for the initial save and Run continuity. It injects status values for delayed frames, missing observations, repeated exits, low frame rate, zero free space and a failed poll. Keyboard checks cover both languages, a settings dialog, restoring focus and returning to the same Run. Local inspection covered 360 × 800, 1366 × 768 and 2560 × 1370.
+
+The two private traffic recordings were decoded in order with OpenCV and fed directly to the automatic Live frame callback with the original input clock, all cars, continuous clips and photo limits of three and zero respectively. The gate was at x = 490 from y = 495 to 715. A used the marked racing polygon and B the full image. Every sixth input frame was compared against the same callback at baseline. All 151 and 300 snapshots matched for cars, elapsed time and tracking state. The full 901 and 1800 frames also matched existing observations, Stint boundaries, lap durations and retained photo digests. A had 11 Stints and 16 laps. B had 30 Stints and zero laps in both builds. These comparisons establish continuity only. Physical endurance and accuracy against an independent reference remain open.
 
 The branch starts at `668f03e`. The original offline CPU regression covered 2362 samples and four laps on 0174, 4266 samples and thirteen laps for the white car and 1614 samples with two laps each for the Hong Kong pair. The private comparison uses copies and checks the source digest, normalized tracking and export bytes, bird view JPEGs, trash recovery and a reopened Session.
 

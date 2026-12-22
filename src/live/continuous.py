@@ -23,6 +23,7 @@ class Continuous:
         self.detector = None
         self.last = None
         self.board = []
+        self.exits = ()
         self._photo_scores = {}
         self.failed = False
         self.warning = ''
@@ -57,13 +58,19 @@ class Continuous:
         if not self.engine:
             self.detector = Discovery(self.marks[0])
             self.store.start_stream()
-            self.engine = Practice(self.store, *self.marks, selected_only=self.selected_only)
+            self.engine = Practice(self.store, *self.marks, selected_only=self.selected_only,
+                                   on_depart=self._departed)
         self.last = at
         observations = self.detector.detect(image)
         self.board = self.engine.step(at, observations)
         if self.clips.policy != 'data':
             self._photos(at, image, observations)
         self._video(at, jpeg)
+
+    def _departed(self, records):
+        # Keep only published summaries across reconnects, not the Stints or their images.
+        recent = tuple(dict(id=s.vehicle, count=s.count, review=s.review) for s in records)
+        self.exits = (recent + self.exits)[:3]
 
     def _photos(self, at, image, observations):
         # Keep one bounded crop per Stint, sampling sharpness at most five times per second.

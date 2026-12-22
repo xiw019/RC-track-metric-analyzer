@@ -26,6 +26,7 @@ import {
   UnlinkedClips,
 } from "./CameraPanels";
 import CameraBoard from "./CameraBoard";
+import TimingBoard, { useTimingBoard } from "./TimingBoard";
 import { useCameraPreview } from "./useCameraPreview";
 
 /** Live video, marks and provisional lap times for one open session. */
@@ -50,9 +51,14 @@ export default function LiveCamera(props: CameraProps) {
   const [points, setPoints] = useState<Point[]>([]);
   const [found, setFound] = useState<Box[]>([]);
   const [picks, setPicks] = useState<CarPick[]>([]);
+  const { board, toggle } = useTimingBoard(
+    status,
+    !!issue || !!ended,
+    busy || !!mode,
+  );
   const previewId = status?.preview_id;
   const { picture, shown, pause, ready } = useCameraPreview(
-    live && !busy && mode !== "cars",
+    live && !board && !busy && mode !== "cars",
     previewId,
   );
   const visible = live && ready && !status?.retrying_camera;
@@ -230,9 +236,12 @@ export default function LiveCamera(props: CameraProps) {
         live={visible}
         busy={busy}
         marking={!!mode}
+        stale={retrying}
         record={startRecording}
         stop={stop}
-      />
+      >
+        {toggle}
+      </CameraBar>
       {retrying && <p role="status">Camera service unavailable. Retrying…</p>}
       {status.photo_limit_reached && (
         <p role="status" className="liveWarn">
@@ -258,7 +267,7 @@ export default function LiveCamera(props: CameraProps) {
             disabled={busy}
           />
         )}
-      {visible && !mode && (
+      {!board && visible && !mode && (
         <CameraGuide
           status={status}
           busy={busy}
@@ -268,71 +277,75 @@ export default function LiveCamera(props: CameraProps) {
           chooseCar={chooseCar}
         />
       )}
-      <div className={metric ? "liveGrid mapped" : "liveGrid"}>
-        <div className="liveStage">
-          {live && (
-            <div className="livePicture" hidden={!visible}>
-              <canvas
-                ref={picture}
-                width={status.width}
-                height={status.height}
-                role="img"
-                aria-label={status.device ? "Windows camera" : "Phone camera"}
-              />
-              {visible && (
-                <CameraOverlay
-                  key={mode ?? "watch"}
-                  status={status}
-                  busy={busy}
-                  mode={mode}
-                  points={points}
-                  found={found}
-                  picks={picks}
-                  setPoints={setPoints}
-                  saveMarks={saveMarks}
-                  choose={choose}
-                  chooseCar={chooseCar}
+      {board ? (
+        <TimingBoard status={status} stale={retrying} />
+      ) : (
+        <div className={metric ? "liveGrid mapped" : "liveGrid"}>
+          <div className="liveStage">
+            {live && (
+              <div className="livePicture" hidden={!visible}>
+                <canvas
+                  ref={picture}
+                  width={status.width}
+                  height={status.height}
+                  role="img"
+                  aria-label={status.device ? "Windows camera" : "Phone camera"}
                 />
-              )}
-            </div>
-          )}
-          {visible ? (
-            <CameraTools
+                {visible && (
+                  <CameraOverlay
+                    key={mode ?? "watch"}
+                    status={status}
+                    busy={busy}
+                    mode={mode}
+                    points={points}
+                    found={found}
+                    picks={picks}
+                    setPoints={setPoints}
+                    saveMarks={saveMarks}
+                    choose={choose}
+                    chooseCar={chooseCar}
+                  />
+                )}
+              </div>
+            )}
+            {visible ? (
+              <CameraTools
+                status={status}
+                busy={busy}
+                mode={mode}
+                enter={enter}
+                points={points}
+                picks={picks}
+                arm={() => updateCamera("/arm?selected_only=true")}
+                saveArea={() =>
+                  saveMarks({ area: points, finish: status.finish })
+                }
+                startTiming={startTiming}
+              />
+            ) : (
+              <CameraConnection status={status} />
+            )}
+          </div>
+          <div className="liveBoard">
+            {metric && visible && (
+              <LiveMetric
+                track={metric}
+                choices={choices}
+                choose={chooseCar}
+                cars={status.cars.map(({ id }, i) => ({
+                  id,
+                  color: colors[i % colors.length],
+                }))}
+              />
+            )}
+            <CameraBoard
               status={status}
-              busy={busy}
-              mode={mode}
-              enter={enter}
-              points={points}
-              picks={picks}
-              arm={() => updateCamera("/arm?selected_only=true")}
-              saveArea={() =>
-                saveMarks({ area: points, finish: status.finish })
-              }
-              startTiming={startTiming}
+              picks={mode === "cars" ? picks : []}
+              setPicks={setPicks}
             />
-          ) : (
-            <CameraConnection status={status} />
-          )}
+          </div>
         </div>
-        <div className="liveBoard">
-          {metric && visible && (
-            <LiveMetric
-              track={metric}
-              choices={choices}
-              choose={chooseCar}
-              cars={status.cars.map(({ id }, i) => ({
-                id,
-                color: colors[i % colors.length],
-              }))}
-            />
-          )}
-          <CameraBoard
-            status={status}
-            picks={mode === "cars" ? picks : []}
-            setPicks={setPicks}
-          />
-        </div>
-      </div>
+      )}
     </section>
   );
   if (!status.run_id) return capture;
@@ -341,6 +354,7 @@ export default function LiveCamera(props: CameraProps) {
       key={status.run_id}
       base={`/practice/${session.id}/runs/${status.run_id}`}
       title={status.run_name ?? session.name}
+      focusCapture={board}
       setup={
         !ended &&
         !issue &&

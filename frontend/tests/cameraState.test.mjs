@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   cameraHint,
+  frameWarning,
+  freeSpace,
   cameraLabel,
   isPreview,
   emptyBoard,
@@ -40,6 +42,9 @@ test("camera labels distinguish setup, recording, selected timing and disconnect
     cameraLabel({ ...live, state: "waiting", device: "USB", error: "lost" }),
     "Camera stopped",
   );
+  const all = { ...live, automatic: true, tracking: true };
+  assert.equal(cameraLabel(all), "Finding cars");
+  assert.equal(cameraLabel({ ...all, cars: [{}] }), "Timing");
   const selected = { ...live, automatic: true, selected_only: true };
   assert.equal(isPreview(selected), true);
   assert.equal(cameraLabel(selected), "Live preview");
@@ -100,4 +105,21 @@ test("manual drag normalizes endpoints and clicks choose the nearest visible bod
   assert.equal(selectedBox([14, 4], [14, 4], boxes), boxes[1]);
   assert.equal(selectedBox([10, 5], [10, 5], boxes), boxes[0]);
   assert.equal(selectedBox([250, 40], [250, 40], boxes), undefined);
+});
+
+test("delayed frames take precedence over low rate and clear on disconnect", () => {
+  const slow = { ...live, processed_fps: 9, delay: 1 };
+  assert.match(frameWarning(slow), /Low frame rate/);
+  assert.equal(frameWarning({ ...slow, processed_fps: 10 }), "");
+  assert.equal(frameWarning({ ...slow, delay: 1.1 }), "Camera frames delayed");
+  assert.equal(frameWarning({ ...slow, state: "waiting" }), "");
+  assert.equal(frameWarning({ ...slow, retrying_camera: true }), "");
+});
+
+test("disk budget distinguishes zero, unknown, and small positive values", () => {
+  assert.equal(freeSpace(null), "Unknown");
+  assert.equal(freeSpace(0), "0 B");
+  assert.equal(freeSpace(4096), "<1 MB");
+  assert.equal(freeSpace(12500000), "12 MB");
+  assert.equal(freeSpace(3120000000), "3.1 GB");
 });

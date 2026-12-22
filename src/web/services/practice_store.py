@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import logging
 import secrets
+import shutil
+import time
 from contextlib import contextmanager
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 
 from ...domain.activity import Run
 from . import practice_identity as identity
@@ -32,6 +34,10 @@ class PracticeStore:
         self._photo_limit_reached = Event()
         self.unlinked_clips = []
         self.last_flush = None
+        self.saved_at = None
+        self._space_lock = Lock()
+        self._free_bytes = None
+        self._check_space_at = 0.
         self.writer = None
         self.run = None
         self.scope = None
@@ -41,10 +47,27 @@ class PracticeStore:
     def photo_limit_reached(self):
         return self._photo_limit_reached.is_set()
 
+    def free_bytes(self):
+        """Status polls only. A slow volume must never hold up the capture writer."""
+        with self._space_lock:
+            if time.monotonic() >= self._check_space_at:
+                try:
+                    self._free_bytes = shutil.disk_usage(self.catalogue.path.parent).free
+                except OSError:
+                    self._free_bytes = None
+                self._check_space_at = time.monotonic() + 5
+            return self._free_bytes
+
+    def _committed(self, batch):
+        # last_flush is an input timestamp at submission, not proof of a commit.
+        if batch.samples or batch.lap or batch.leaving or batch.run:
+            self.saved_at = time.time()
+
     def start_stream(self):
         if self.writer is not None:
             raise RuntimeError('Practice writer already started.')
-        self.writer = PracticeWriter(self.catalogue.path, photo_limit_reached=self._photo_limit_reached)
+        self.writer = PracticeWriter(self.catalogue.path, photo_limit_reached=self._photo_limit_reached,
+                                     on_commit=self._committed)
         self.last_flush = None
 
     def stop_stream(self):
@@ -231,6 +254,7 @@ class PracticeStore:
         else:
             with self.catalogue.transaction(write=True) as db:
                 limited = batch.apply(db)
+            self._committed(batch)
             if limited:
                 self._photo_limit_reached.set()
         if self.pending:

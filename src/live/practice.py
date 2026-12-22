@@ -80,9 +80,10 @@ class CarChoices:
 
 
 class Practice:
-    def __init__(self, store, area, finish, *, selected_only=False):
+    def __init__(self, store, area, finish, *, selected_only=False, on_depart=None):
         self.choices = CarChoices() if selected_only else None
         self.store = store
+        self._on_depart = on_depart
         self.marks = dict(area=area, finish=finish)
         self.attendance = Attendance()
         self.run = None
@@ -208,12 +209,15 @@ class Practice:
     def _depart(self, left):
         if left:
             closing = len(left) == len(self.stints)
-            self.store.flush(leaving=[self.stints[k].id for k in left], reason='absent',
+            records = sorted((self.stints[k] for k in left), key=lambda s: (s.track.seen, s.vehicle), reverse=True)
+            self.store.flush(leaving=[s.id for s in records], reason='absent',
                              run=self.run if closing else None)
             if closing:
                 self.run = None
             for key in left:
                 del self.stints[key]
+            if self._on_depart:
+                self._on_depart(records)
 
     def close(self, reason):
         self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason, run=self.run)

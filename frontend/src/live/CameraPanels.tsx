@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Copy, Radio, ScanSearch, Square } from "lucide-react";
 import {
   cameraLabel,
+  frameWarning,
   isPreview,
   seconds,
   setupHint,
@@ -14,6 +15,8 @@ type BarProps = {
   live: boolean;
   busy: boolean;
   marking: boolean;
+  stale: boolean;
+  children?: ReactNode;
   record: (id: string) => void;
   stop: (save: boolean) => void;
 };
@@ -127,14 +130,16 @@ function CaptureActions({
 }
 
 export function CameraBar(props: BarProps) {
-  const { status, live } = props;
+  const { status, stale } = props;
+  const live = props.live && !stale;
+  const warning = live && frameWarning(status);
   let state = "waiting";
-  if (live) state = isPreview(status) ? "preview" : "live";
+  if (live && !warning) state = isPreview(status) ? "preview" : "live";
   return (
     <div className="liveBar">
       <span className={"liveState " + state} role="status">
         <Radio size={16} />
-        <b>{cameraLabel(status, live)}</b>
+        <b>{stale ? "Status unavailable" : cameraLabel(status, live)}</b>
       </span>
       {status.device && (
         <span translate="no" className="cameraName">
@@ -143,7 +148,7 @@ export function CameraBar(props: BarProps) {
       )}
       {live && (
         <small>
-          {!status.run_id && (
+          {!status.automatic && (
             <>
               <span>{Math.round(status.fps ?? 0)}</span> fps ·{" "}
             </>
@@ -152,31 +157,26 @@ export function CameraBar(props: BarProps) {
         </small>
       )}
       {status.run_id && (
-        <>
-          <b>{status.scope === "all" ? "All cars" : "Selected cars only"}</b>
-          <small translate="no">
-            {status.engine} · {status.processed_fps ?? "—"} fps
-          </small>
-          {(status.delay ?? 0) > 1 ? (
-            <small className="liveWarn" role="status">
-              Camera frames delayed
-            </small>
-          ) : (
-            status.processed_fps != null &&
-            status.processed_fps < 10 && (
-              <small className="liveWarn" role="status">
-                Low frame rate. Timing may be inaccurate.
-              </small>
-            )
-          )}
-        </>
+        <b>{status.scope === "all" ? "All cars" : "Selected cars only"}</b>
       )}
-      {status.behind > 1 && (
+      {live && status.automatic && (
+        <small translate="no">
+          {status.engine && status.engine + " · "}
+          {status.processed_fps ?? "—"} fps
+        </small>
+      )}
+      {warning && (
+        <small className="liveWarn" role="status">
+          {warning}
+        </small>
+      )}
+      {live && status.behind > 1 && (
         <small className="liveWarn">
           <span>Catching up</span> <b>{seconds(status.behind, 1)}</b> s
         </small>
       )}
       <div className="push" />
+      {props.children}
       <CaptureActions {...props} />
     </div>
   );

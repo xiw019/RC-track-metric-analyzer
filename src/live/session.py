@@ -185,13 +185,13 @@ class LiveSession:
         else:
             part.unlink(missing_ok=True)
         self._frames.clear()
+        self._clock.clear()
         if not self._switching:
             self._invalidate_map()
             if self.run:
                 self.practice.marks = None
                 self.area, self.finish = [], []
                 self._track_state = 'lost' if self._serial else None
-                self._clock.clear()
         self._change.notify_all()
 
     def _retry_delay(self, receiver, had_frames):
@@ -246,6 +246,7 @@ class LiveSession:
                 self._boxes = tuple((c['id'], c['position']['observed'], *map(round, c['position']['bbox']))
                                     for c in self.practice.board if c['position'])
                 self._elapsed = seconds
+            if self.practice:
                 self._clock.append(time.monotonic())
             self._frames.append((index, jpeg))
             if self.practice or self._preview_id:
@@ -512,6 +513,7 @@ class LiveSession:
             return self._serial, index, data, self._boxes, self._preview_id
 
     def status(self) -> dict:
+        free_bytes = self.practice.store.free_bytes() if self.practice else None
         with self._change:
             failed = self.timing_failed
             live = bool(self._frames) and not self._switching and not failed
@@ -551,6 +553,13 @@ class LiveSession:
                 result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in p.board],
                               tracking=bool(p.marks) and not failed, can_save=True,
                               error=TIMING_STOPPED if failed else self.error or p.warning, recordings=p.clips.saved)
+                result['timing_health'] = dict(saved_at=p.store.saved_at, free_bytes=free_bytes,
+                                               exits=[dict(item) for item in p.exits])
+                if live and self._clock:
+                    result['delay'] = time.monotonic() - self._clock[-1]
+                    if len(self._clock) >= 5:
+                        span = self._clock[-1] - self._clock[0]
+                        result['processed_fps'] = round((len(self._clock)-1) / max(.001, span), 1)
                 if failed:
                     result['timing_failed'] = True
                     if self.timing_failure:
@@ -563,10 +572,6 @@ class LiveSession:
                 result.update(has_saved_finish=bool(self._prior.get('finish')),
                               run_id=self.run.id, run_name=self.run.name, scope=p.store.scope,
                               engine='CPU', seconds=self._elapsed)
-                if len(self._clock) >= 5:
-                    span = self._clock[-1] - self._clock[0]
-                    result['processed_fps'] = round((len(self._clock)-1) / max(.001, span), 1)
-                    result['delay'] = time.monotonic() - self._clock[-1]
             if self._track_state:
                 result['track'] = self._map.describe(result) if self._map else dict(state=self._track_state)
             for car in result['cars']:

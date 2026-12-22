@@ -54,9 +54,10 @@ class PracticeWriter:
 
     capacity = 2
 
-    def __init__(self, path: Path, *, photo_limit_reached=None):
+    def __init__(self, path: Path, *, photo_limit_reached=None, on_commit=None):
         self.path = path
         self._photo_limit_reached = photo_limit_reached
+        self._on_commit = on_commit
         self._db = None
         self._failed = False
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='practice')
@@ -80,6 +81,8 @@ class PracticeWriter:
             # No later batch may publish a lap across missing evidence.
             self._failed = True
             raise CatalogueUnavailable('Could not save practice measurements.') from exc
+        if self._on_commit:
+            self._on_commit(batch)
 
     def check(self, *, wait=False):
         while self._pending and (wait or self._pending[0].done()):

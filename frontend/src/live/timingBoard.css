@@ -1,0 +1,53 @@
+.timingBoard {
+  display: grid;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.timingHealth,
+.timingExits {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.timingHealth > b {
+  margin-right: auto;
+}
+.timingHealth div b,
+.timingExits small {
+  margin-left: 6px;
+}
+.timingHealth div b {
+  font: 600 20px var(--numbers);
+}
+.timingHealth span,
+.timingExits > b,
+.timingBoard > small {
+  color: var(--muted);
+}
+.liveBoard.timingCars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+}
+.timingCars article {
+  container-type: inline-size;
+  background: var(--surface-deep);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.timingCars article > small {
+  display: block;
+  margin-top: 8px;
+}
+.timingCars h3 small {
+  flex: none;
+}
+.timingCars .liveLast {
+  font-size: clamp(36px, 22cqi, 84px);
+}
+.liveBar button[aria-pressed="true"] {
+  border-color: var(--grid-mark);
+  background: var(--raised);
+}

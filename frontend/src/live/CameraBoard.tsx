@@ -58,7 +58,16 @@ function ManualPicks({ status, picks, setPicks }: Props) {
   ));
 }
 
-function CarTimes({ car, color }: { car: LiveCar; color: string }) {
+export function CarTimes({
+  car,
+  color,
+  focused = false,
+}: {
+  car: LiveCar;
+  color: string;
+  focused?: boolean;
+}) {
+  const last = car.laps.at(-1);
   return (
     <article>
       <h3>
@@ -68,8 +77,11 @@ function CarTimes({ car, color }: { car: LiveCar; color: string }) {
           <span>{car.count ?? car.laps.length}</span> laps
         </small>
       </h3>
-      {car.review && <small className="liveWarn">Check identity</small>}
-      <strong className="liveLast">{seconds(car.laps.at(-1)?.time)}</strong>
+      {focused && <small>Last lap</small>}
+      <strong className="liveLast">
+        {last?.estimated && "≈ "}
+        {seconds(last?.time)}
+      </strong>
       <dl>
         <div>
           <dt>Current lap</dt>
@@ -80,20 +92,26 @@ function CarTimes({ car, color }: { car: LiveCar; color: string }) {
           <dd className="liveBest">{seconds(car.best)}</dd>
         </div>
       </dl>
-      <ol reversed>
-        {car.laps
-          .slice(-8)
-          .reverse()
-          .map((lap) => (
-            <li key={lap.number} value={lap.number}>
-              <span>{lap.number}</span>
-              <b className={lap.time === car.best ? "liveBest" : ""}>
-                {lap.estimated && "≈ "}
-                {seconds(lap.time)}
-              </b>
-            </li>
-          ))}
-      </ol>
+      {car.review && <small className="liveWarn">Check identity</small>}
+      {focused && !car.position?.observed && (
+        <small className="liveWarn">Out of view</small>
+      )}
+      {!focused && (
+        <ol reversed>
+          {car.laps
+            .slice(-8)
+            .reverse()
+            .map((lap) => (
+              <li key={lap.number} value={lap.number}>
+                <span>{lap.number}</span>
+                <b className={lap.time === car.best ? "liveBest" : ""}>
+                  {lap.estimated && "≈ "}
+                  {seconds(lap.time)}
+                </b>
+              </li>
+            ))}
+        </ol>
+      )}
     </article>
   );
 }
@@ -110,7 +128,7 @@ function BoardContents(props: Props) {
   return message ? <p>{message}</p> : null;
 }
 
-function timingNote(status: Status) {
+export function timingNote(status: Status) {
   if (status.preview_id)
     return "Stop and save after at least two seconds of recording to create a run.";
   if (status.automatic)

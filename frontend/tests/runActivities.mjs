@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { checkPreviewReconnect } from "./previewReconnect.browser.mjs";
+import { checkTimingBoard } from "./timingBoard.browser.mjs";
 import { checkTimingFailure } from "./timingFailure.browser.mjs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -1033,6 +1034,7 @@ try {
   assert.equal(all.scope, "all");
   assert.equal(all.run_name, "Afternoon");
   assert.ok(!all.selected_only);
+  await checkTimingBoard({ page, home, button, read, failProbe });
   await button("Lap Analysis").click();
   const laps = home.locator(".runLaps section button");
   await laps.first().click({ timeout: 35000 });
@@ -1043,6 +1045,9 @@ try {
   await home.getByText(/Photo limit reached/).waitFor();
   assert.equal((await read("live")).photo_limit_reached, true);
   assert.equal((await read("live/photo-archive")).count, 1);
+  await button("Timing board").click();
+  await home.locator(".timingBoard").waitFor();
+  await home.getByText(/Photo limit reached/).waitFor();
   await button("End run").click();
   await button("Back to runs").waitFor();
   assert.equal(await home.locator(".runLegend b").count(), 2);

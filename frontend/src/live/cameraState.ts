@@ -22,6 +22,11 @@ export type Status = {
   has_saved_finish?: boolean;
   can_save: boolean;
   automatic?: boolean;
+  timing_health?: {
+    saved_at: number | null;
+    free_bytes: number | null;
+    exits: { id: number; count: number; review: boolean }[];
+  };
   timing_failed?: boolean;
   timing_failure?: "storage_full";
   photo_limit_reached?: boolean;
@@ -119,8 +124,28 @@ export function cameraLabel(s: Status, visible = true) {
   }
   if (isPreview(s)) return "Live preview";
   if (!s.automatic) return "Recording video";
-  if (!s.selected_only) return "Live";
+  if (!s.tracking) return "Live";
   return s.cars.length ? "Timing" : "Finding cars";
+}
+
+export function hasRecentFrame(s: Status) {
+  return s.state === "live" && !s.retrying_camera && (s.delay ?? 0) <= 1;
+}
+
+export function frameWarning(s: Status) {
+  if (s.state !== "live" || s.retrying_camera) return "";
+  if (!hasRecentFrame(s)) return "Camera frames delayed";
+  if (s.processed_fps != null && s.processed_fps < 10)
+    return "Low frame rate. Timing may be inaccurate.";
+  return "";
+}
+
+export function freeSpace(bytes?: number | null) {
+  if (bytes == null) return "Unknown";
+  if (bytes === 0) return "0 B";
+  if (bytes < 1e6) return "<1 MB";
+  if (bytes < 1e9) return Math.floor(bytes / 1e6) + " MB";
+  return (bytes / 1e9).toFixed(1) + " GB";
 }
 
 export function isPreview(s: Status) {

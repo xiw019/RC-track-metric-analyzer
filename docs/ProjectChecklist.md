@@ -133,7 +133,9 @@ Coordinator owns this branch from `668f03e`. See the [plan and acceptance gates]
 * [x] **Domain · P0.3** Commit independent Stints and laps. Keep concurrent cars in one Run.
 * [x] **Workspace · P0.4** Revisit identities conservatively. Expose automatic timing, saved results and corrections.
 * [x] **Verification** Run the integrated suite and private CPU comparisons. Document unresolved limits.
-* [ ] **Workspace · P1.1** Dedicated timing board with capture health.
+* [x] **Workspace · P1.1** [Dedicated timing board with capture health](ContinuousTiming.md#timing-board).
+  * Coordinator from `f07facc`. Reuse delivered automatic capture status. Independent verification covered commit timing, rejected photos, the disk probe and real Stint closures. UI review caught stale clocks and Escape priority. Coordinator integrated the bilingual controls and [two recording comparisons](ContinuousTiming.md#verification-record). All 451 sampled board snapshots matched. B still produced zero laps.
+  * `python dev.py changed` passed 153 Python and 143 Node tests, the build and both Chrome exercises. After layout and keyboard refinements, `python dev.py web`, the activity Chrome fixture including ending from the board, and a separate compact and large display check passed. Use **Back to camera** or Escape for fallback. The board remains experimental pending P0.8c and P1.4.
 * [ ] **Workspace · P1.2** Session dashboard and comparison by vehicle.
 * [ ] **Application · P1.3** Review history during capture with independent navigation.
 * [ ] **Verification · P1.4** Exercise real hardware and sustained recovery for eight to twelve hours.

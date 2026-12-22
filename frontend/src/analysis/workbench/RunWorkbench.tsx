@@ -186,6 +186,7 @@ type Props = {
   replay?: Replay;
   cars?: Car[];
   setup?: boolean;
+  focusCapture?: boolean;
   children?: ReactNode;
   back?: () => void;
 };
@@ -197,11 +198,13 @@ export default function RunWorkbench({
   cars,
   children,
   setup,
+  focusCapture,
   back,
 }: Props) {
   const { unit } = useReplayDisplay();
   const { rows, error } = useRows(base, !!cars, replay);
   const [detail, setDetail] = useState(false);
+  const showData = !setup && !focusCapture;
   const [chosen, select] = useState<Lap[]>([]);
   function toggle(lap: Lap) {
     select((prev) =>
@@ -221,9 +224,8 @@ export default function RunWorkbench({
         )}
         <Activity size={20} />
         <strong translate="no">{title}</strong>
-        {setup ? (
-          <b>Camera setup</b>
-        ) : (
+        {setup && <b>Camera setup</b>}
+        {showData && (
           <>
             <button aria-pressed={!detail} onClick={() => setDetail(false)}>
               Overview
@@ -237,7 +239,7 @@ export default function RunWorkbench({
       </header>
       {children}
       {error && <p role="alert">Cannot read lap data. Retrying…</p>}
-      {setup ? null : !detail ? (
+      {!showData ? null : !detail ? (
         <div className="runSummary">
           <table>
             <thead>
