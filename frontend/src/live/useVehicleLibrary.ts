@@ -1,0 +1,142 @@
+import { useEffect, useMemo, useState } from "react";
+import { api } from "../api";
+import { tr } from "../locale/Language";
+import {
+  assignments,
+  feedbackChanges,
+  undoChanges,
+  indexLibrary,
+  type Change,
+  type Stint,
+  type Library,
+  type Summary,
+  type Identity,
+} from "./vehicleChanges";
+
+export type VehicleLibrary = ReturnType<typeof useVehicleLibrary>;
+export function useVehicleLibrary(session: string) {
+  const path = "/practice/" + session;
+  const [data, setData] = useState<Library>({ entries: [], identities: [] });
+  const { entries, identities } = data;
+  const [summary, setSummary] = useState<Summary>();
+  const [requested, requestDetails] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [selected, select] = useState(new Set<string>());
+  const [undo, setUndo] = useState<Change[]>([]);
+  const [filter, setFilter] = useState("");
+  const [revision, reload] = useState(0);
+  const [notice, setNotice] = useState("");
+
+  function filterBy(id: string) {
+    setFilter(id);
+    select(new Set());
+  }
+
+  useEffect(() => {
+    const c = new AbortController();
+    async function load() {
+      setBusy(true);
+      try {
+        const url = path + "/identities" + (requested ? "" : "/summary");
+        const result = await api<Library | Summary>(url, { signal: c.signal });
+        if (c.signal.aborted) return;
+        setError("");
+        if ("stints" in result) return setSummary(result);
+        setSummary(undefined);
+        setData(result);
+        filterBy("");
+        setUndo([]);
+        setNotice("");
+      } catch (e) {
+        if (!c.signal.aborted) setError((e as Error).message);
+      } finally {
+        if (!c.signal.aborted) setBusy(false);
+      }
+    }
+    void load();
+    return () => c.abort();
+  }, [path, revision, requested]);
+
+  const { groups, byId } = useMemo(() => indexLibrary(data), [data]);
+  const chosen = useMemo(
+    () => entries.filter((row) => selected.has(row.id)),
+    [entries, selected],
+  );
+  const counts = summary ?? { cars: groups.size, stints: entries.length };
+  const label = (id: string) => {
+    const car = byId.get(id);
+    return car?.name || tr("Car") + " " + (car?.number ?? "?");
+  };
+  function toggle(id: string) {
+    select((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  async function write(method: string, body: unknown) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await api<Library>(path + "/identities", {
+        method,
+        body: JSON.stringify(body),
+      });
+      setData(result);
+      return result;
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function move(changes: Change[], restore = false) {
+    if (busy || !changes.length) return;
+    const result = await write("PATCH", { changes });
+    if (!result) return;
+    setUndo(restore ? [] : undoChanges(entries, result.entries, changes));
+    setNotice(
+      restore ? "Previous assignments restored." : "Car assignments saved.",
+    );
+    filterBy("");
+  }
+
+  async function saveName(car: Identity | null, name: string) {
+    if (busy || !name.trim()) return false;
+    const saved = await write("POST", {
+      vehicle: car?.id ?? null,
+      previous: car?.name ?? "",
+      name: name.trim(),
+    });
+    if (saved) setNotice("Identity saved.");
+    return !!saved;
+  }
+
+  return {
+    entries,
+    identities,
+    groups,
+    label,
+    counts,
+    notice,
+    error,
+    busy,
+    selected,
+    chosen,
+    filter,
+    filterBy,
+    toggle,
+    saveName,
+    load: () => requestDetails(true),
+    refresh: () => reload((n) => n + 1),
+    photo: (id: string) => "/api" + path + "/photos/" + id,
+    clear: () => select(new Set()),
+    assign: (items: Stint[], target: string | null, confirm = false) =>
+      move(assignments(items, target, confirm)),
+    feedback: (learn: boolean) => move(feedbackChanges(chosen, learn)),
+    undo: undo.length ? () => move(undo, true) : undefined,
+  };
+}
