@@ -1,11 +1,6 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react";
-import { Upload } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import VideoPicker from "../library/VideoPicker";
+import { uploadVideo } from "../library/videoUpload";
 import { api } from "../api";
 import type { VideoAsset } from "../types";
 import {
@@ -14,6 +9,7 @@ import {
   recordingName,
   revisions,
   sessionKinds,
+  updated,
   type RaceEvent,
   type Track,
   type Run,
@@ -248,18 +244,7 @@ export function RunForm({
   );
 }
 
-export type UploadVideo = (
-  file: File,
-  progress: (n: number) => void,
-) => Promise<VideoAsset>;
-
-export function LinkForm({
-  upload,
-  save,
-  close,
-  act,
-}: Props & { upload: UploadVideo }) {
-  const fileInput = useRef<HTMLInputElement>(null);
+export function LinkForm({ save, close, act }: Props) {
   const [asset, setAsset] = useState("");
   const [assets, setAssets] = useState<VideoAsset[]>([]);
   const [failed, setFailed] = useState(false);
@@ -268,11 +253,12 @@ export function LinkForm({
     const { signal } = controller;
     api<VideoAsset[]>("/videos", { signal })
       .then((rows) => {
-        if (!signal.aborted)
-          setAssets((uploaded) => [
-            ...uploaded,
-            ...rows.filter((v) => !uploaded.some((item) => item.id === v.id)),
-          ]);
+        if (signal.aborted) return;
+        setAssets((uploaded) => {
+          if (!uploaded.length) return rows;
+          const known = new Set(uploaded.map((item) => item.id));
+          return [...uploaded, ...rows.filter((v) => !known.has(v.id))];
+        });
       })
       .catch(() => {
         if (!signal.aborted) setFailed(true);
@@ -287,11 +273,8 @@ export function LinkForm({
     act(async () => {
       setTransfer(0);
       try {
-        const video = await upload(file, setTransfer);
-        setAssets((items) => [
-          video,
-          ...items.filter((v) => v.id !== video.id),
-        ]);
+        const video = await uploadVideo(file, setTransfer);
+        setAssets((items) => updated(items, video));
         setAsset(video.id);
       } finally {
         setTransfer(undefined);
@@ -342,21 +325,9 @@ export function LinkForm({
               ))}
             </select>
           </label>
-          <button type="button" onClick={() => fileInput.current?.click()}>
-            <Upload size={14} />
+          <VideoPicker size={14} onPick={addFile}>
             Upload video
-          </button>
-          <input
-            ref={fileInput}
-            hidden
-            type="file"
-            accept=".mp4,.mov,.avi,.webm,.mkv"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) addFile(file);
-            }}
-          />
+          </VideoPicker>
         </div>
         {transfer != null && <progress value={transfer} max={1} />}
       </div>

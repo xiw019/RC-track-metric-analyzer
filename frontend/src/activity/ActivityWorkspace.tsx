@@ -12,6 +12,8 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import VideoPicker from "../library/VideoPicker";
+import { uploadVideo } from "../library/videoUpload";
 import { api } from "../api";
 import {
   mapSources,
@@ -25,12 +27,7 @@ import {
   type Run,
   type Track,
 } from "./model";
-import {
-  SessionForm,
-  RunForm,
-  LinkForm,
-  type UploadVideo,
-} from "./ActivityForms";
+import { SessionForm, RunForm, LinkForm } from "./ActivityForms";
 import TrackLibrary, { TrackMap } from "./TrackLibrary";
 import { RecordingMatch } from "./TrackMatch";
 import CameraAlignment from "./CameraAlignment";
@@ -62,13 +59,11 @@ type Props = {
   onSaving: (saving: boolean) => void;
   selected?: string;
   select: (id: string) => void;
-  upload: UploadVideo;
   open: (id: string, session: Activity) => Promise<void>;
 };
 
 export default function ActivityWorkspace({
   desktop,
-  upload,
   tab,
   changeTab,
   disabled,
@@ -233,19 +228,10 @@ export default function ActivityWorkspace({
   const welcome = !items.length && !panel;
   const locked = disabled || busy || !ready || !!trash || live || !!review;
   const blocked = locked || !!panel;
-  const file = useRef<HTMLInputElement>(null);
-  const runFile = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
-  function importVideo(files: FileList, into?: Activity) {
-    if (
-      locked ||
-      !files.length ||
-      (panel && (panel.kind !== "run" || panel.run))
-    )
-      return;
-    if (files.length !== 1) return setError("Import one video at a time.");
-    const video = files[0];
+  function importVideo(video: File, into?: Activity) {
+    if (locked) return;
     const path = into
       ? "/activities/" + into.id + "/runs/import"
       : "/activities/import";
@@ -255,7 +241,7 @@ export default function ActivityWorkspace({
     void act(async () => {
       progress(0);
       try {
-        const asset = await upload(video, progress);
+        const asset = await uploadVideo(video, progress);
         const saved = await api<Activity>(path, {
           method: "POST",
           body: JSON.stringify({ ...draft, asset_id: asset.id }),
@@ -274,20 +260,24 @@ export default function ActivityWorkspace({
       }
     });
   }
-  const target = (e: DragEvent) =>
-    session && e.target instanceof Element && e.target.closest(".actMain")
-      ? "run"
-      : "session";
   useEffect(() => {
+    function target(e: DragEvent) {
+      if (
+        blocked ||
+        tab !== "sessions" ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      return session &&
+        e.target instanceof Element &&
+        e.target.closest(".actMain")
+        ? "run"
+        : "session";
+    }
     const over = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes("Files")) return;
       e.preventDefault();
-      if (
-        !blocked &&
-        tab === "sessions" &&
-        !document.querySelector("dialog[open]")
-      )
-        setDrag(target(e));
+      setDrag(target(e));
     };
     const leave = (e: DragEvent) => {
       if (!e.relatedTarget) setDrag(undefined);
@@ -295,16 +285,11 @@ export default function ActivityWorkspace({
     const drop = (e: DragEvent) => {
       e.preventDefault();
       setDrag(undefined);
-      if (
-        tab !== "sessions" ||
-        !e.dataTransfer ||
-        document.querySelector("dialog[open]")
-      )
-        return;
-      importVideo(
-        e.dataTransfer.files,
-        target(e) === "run" ? session : undefined,
-      );
+      const into = target(e);
+      const files = e.dataTransfer?.files;
+      if (!into || !files?.length) return;
+      if (files.length !== 1) return setError("Import one video at a time.");
+      importVideo(files[0], into === "run" ? session : undefined);
     };
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
@@ -358,24 +343,14 @@ export default function ActivityWorkspace({
                 <Radio size={16} /> Live camera
               </button>
             )}
-            <input
-              type="file"
-              hidden
-              ref={file}
-              accept=".mp4,.mov,.avi,.webm,.mkv"
-              onChange={(e) => {
-                if (e.target.files) importVideo(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            <button
+            <VideoPicker
               className="actImport"
               disabled={blocked}
-              onClick={() => file.current?.click()}
+              onPick={(file) => importVideo(file)}
               title="Drop a video to create a new session and Run 1."
             >
-              <Upload size={16} /> New session from video
-            </button>
+              New session from video
+            </VideoPicker>
             <button
               className="trashOpen"
               disabled={blocked}
@@ -745,22 +720,14 @@ export default function ActivityWorkspace({
                               <Radio size={16} />
                               Live run
                             </button>
-                            <button onClick={() => runFile.current?.click()}>
-                              <Upload size={16} />
-                              Add run from video
-                            </button>
-                            <input
-                              hidden
-                              ref={runFile}
-                              type="file"
-                              accept=".mp4,.mov,.avi,.webm,.mkv"
-                              onChange={(e) => {
-                                if (e.target.files?.length) {
-                                  edit();
-                                  importVideo(e.target.files, session);
-                                }
+                            <VideoPicker
+                              onPick={(file) => {
+                                edit();
+                                importVideo(file, session);
                               }}
-                            />
+                            >
+                              Add run from video
+                            </VideoPicker>
                           </div>
                         )}
                         <RunForm
@@ -782,7 +749,6 @@ export default function ActivityWorkspace({
                       <>
                         <h3 translate="no">{panel.run.name}</h3>
                         <LinkForm
-                          upload={upload}
                           act={act}
                           close={() => edit()}
                           save={(body) =>
@@ -805,17 +771,6 @@ export default function ActivityWorkspace({
                             <span>Runs</span>{" "}
                             <small>{session.runs.length}</small>
                           </h2>
-                          <input
-                            type="file"
-                            hidden
-                            ref={runFile}
-                            accept=".mp4,.mov,.avi,.webm,.mkv"
-                            onChange={(e) => {
-                              if (e.target.files)
-                                importVideo(e.target.files, session);
-                              e.target.value = "";
-                            }}
-                          />
                           {desktop && (
                             <button
                               className="cameraEntry"
@@ -825,13 +780,12 @@ export default function ActivityWorkspace({
                               Live run
                             </button>
                           )}
-                          <button
-                            onClick={() => runFile.current?.click()}
+                          <VideoPicker
+                            onPick={(file) => importVideo(file, session)}
                             title="Drop a video on this session to add a new run."
                           >
-                            <Upload size={16} />
                             Add run from video
-                          </button>
+                          </VideoPicker>
                           <button
                             className="cta"
                             onClick={() => edit({ kind: "run" })}

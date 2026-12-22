@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { restoreDraft, type Draft } from "./library/drafts";
-import type { Video, VideoAsset, Result, Job } from "./types";
+import type { Video, Result, Job } from "./types";
 import type { DeviceInfo } from "./analysis/EnginePanel";
 import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
 import "./pit.css";
@@ -46,32 +46,6 @@ const logo = (
     {beta && <em translate="no">BETA</em>}
   </div>
 );
-function uploadFile(f: File, progress: (n: number) => void) {
-  return new Promise<VideoAsset>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/videos");
-    xhr.responseType = "json";
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) progress(e.loaded / e.total);
-    };
-    xhr.onerror = () =>
-      reject(new Error("Connection lost. Check the local server."));
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
-      else
-        reject(
-          new Error(
-            xhr.status === 422
-              ? "Could not read this video. Try an H.264 MP4 file."
-              : xhr.response?.detail || "Import failed. Try again.",
-          ),
-        );
-    };
-    const form = new FormData();
-    form.append("file", f);
-    xhr.send(form);
-  });
-}
 
 export default function App() {
   const [tab, setTab] = useState<HomeTab>("sessions");
@@ -366,15 +340,6 @@ export default function App() {
                 } finally {
                   pending.current = false;
                 }
-              }}
-              upload={async (file, onProgress) => {
-                if (!file.size || file.size > 512 * 1024 ** 2)
-                  throw new Error("Choose a nonempty video up to 512 MB.");
-                if (!/\.(mp4|mov|avi|webm|mkv)$/i.test(file.name))
-                  throw new Error(
-                    "Choose an MP4, MOV, AVI, MKV or WebM video.",
-                  );
-                return uploadFile(file, onProgress);
               }}
             />
           </Suspense>

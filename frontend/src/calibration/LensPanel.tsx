@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Aperture,
   Check,
@@ -6,8 +6,8 @@ import {
   Download,
   LoaderCircle,
   RotateCcw,
-  Upload,
 } from "lucide-react";
+import VideoPicker from "../library/VideoPicker";
 import { api } from "../api";
 import type { Video } from "../types";
 import "./lens.css";
@@ -21,13 +21,12 @@ type Props = {
 export default function LensPanel({ video, task, reload }: Props) {
   const [lens, setLens] = useState(video.lens);
   const [pending, setPending] = useState("");
-  const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     setLens(video.lens);
   }, [video.id, video.lens]);
 
   async function update(file: File | null) {
-    if (pending || input.current?.matches(":disabled")) return;
+    if (pending) return;
     if (
       lens &&
       !window.confirm(
@@ -105,27 +104,15 @@ export default function LensPanel({ video, task, reload }: Props) {
           Match the original lens, zoom, and stabilization settings. Record at{" "}
           {video.width} × {video.height} and {+video.fps.toFixed(2)} fps.
         </p>
-        <input
-          hidden
-          ref={input}
-          type="file"
-          accept=".mp4,.mov,.avi,.webm,.mkv"
-          onChange={(e) => {
-            const file = e.currentTarget.files?.[0];
-            e.currentTarget.value = "";
-            if (file) void update(file);
-          }}
-        />
         <div className="lens-actions">
-          <button
-            type="button"
+          <VideoPicker
             disabled={!!pending}
             title="MP4, MOV, AVI, MKV, or WebM up to 512 MB"
-            onClick={() => input.current?.click()}
+            onPick={update}
+            size={15}
           >
-            <Upload size={15} />
             {lens ? "Replace clip" : "Upload calibration clip"}
-          </button>
+          </VideoPicker>
           {lens && (
             <button
               type="button"

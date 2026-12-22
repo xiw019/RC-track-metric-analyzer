@@ -4,6 +4,8 @@
 
 ## Review follow-up
 
+* [x] Codex, from `8ee76bc`, share video selection and upload validation. [Chrome](../frontend/tests/runActivities.mjs) reproduced a background drop starting an import during Run editing. After the fix, the draft stays intact and the explicit pickers and link uploads work. `dev.py changed` passed 110 Node tests, the build and both browser exercises. Lens file selection shares the picker but requires a separate physical calibration check. Revert this change alone to roll back the frontend.
+
 * [x] Codex, simplify the vehicle library and live capture from `1d6e1f8`. Split vehicle edits and rendering in `f488d55`, separate capture and preview in `891eadb`, and share camera guards and batch preparation. See [verification, scope and rollback](ReviewVerification.md#live-workflow-refactor).
 
 * [x] Codex, stage 1 from `12492e7` to `02a3de6`. Resolve timing, manual car continuity, review and training undo, projection isolation, clip recovery and the Chrome storage contract. See [boundary regressions](../tests/test_review_boundaries.py), [identity tests](../tests/test_vehicle_library.py) and [Chrome](../frontend/tests/runActivities.mjs). The targeted suite passed 105 tests, followed by 18 checks including the new retry and CSV cases. Chrome passed playback, data-only, photo, drag, undo and reload checks with a simulated camera input.

@@ -479,11 +479,24 @@ try {
     )
       writes.push(req.url());
   });
+  // A background drop must never replace a draft or create a different Session.
+  await button("New run").click();
+  await field("Run name").fill("Unsaved run");
+  const requestsBeforeDrop = opened.length;
+  await drop(home.locator(".sessionRail"));
+  await drop(home.locator(".actMain"));
+  assert.equal(await field("Run name").inputValue(), "Unsaved run");
+  assert.ok(await button("Cancel").isEnabled());
+  await field("Run name").press("Escape");
+  await button("New run").waitFor();
+  assert.equal(opened.length, requestsBeforeDrop);
+  assert.deepEqual(writes, []);
   let previous = created;
-  for (const n of [2, 3]) {
+  for (const n of [2, 3, 4]) {
     if (n === 2) {
       await drop(home.locator(".actMain"));
     } else {
+      if (n === 4) await button("New run").click();
       const [picker] = await Promise.all([
         page.waitForEvent("filechooser"),
         button("Add run from video").click(),
@@ -530,7 +543,7 @@ try {
   assert.deepEqual(await read(activityPath), await edit.json());
   await page.reload();
   await heading("Session 3").waitFor();
-  assert.equal(await home.locator(".actRun").count(), 3);
+  assert.equal(await home.locator(".actRun").count(), previous.runs.length);
   const dialog = home.getByRole("dialog");
   const beforeTrash = await read(activityPath);
   await button("Delete run", run("Run 2")).click();
@@ -544,7 +557,7 @@ try {
   await button("Delete run", run("Run 2")).click();
   await button("Move to Trash", dialog).click();
   await button("Undo").waitFor();
-  assert.equal(await home.locator(".actRun").count(), 2);
+  assert.equal(await home.locator(".actRun").count(), beforeTrash.runs.length - 1);
   assert.equal(await run("Run 2").count(), 0);
   await button("Undo").click();
   await run("Run 2").waitFor();
@@ -570,7 +583,7 @@ try {
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   await button("恢复", dialog).first().click();
   await heading("Session 3").waitFor();
-  assert.equal(await home.locator(".actRun").count(), 2);
+  assert.equal(await home.locator(".actRun").count(), beforeTrash.runs.length - 1);
   await button("回收站").click();
   await button("恢复", child).click();
   await run("Run 2").waitFor();
