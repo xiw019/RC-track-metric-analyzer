@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import logging
 import json
+import logging
 import secrets
+from contextlib import contextmanager
 from pathlib import Path
 
 from ...domain.activity import Run
@@ -232,14 +233,20 @@ class PracticeStore:
         with self.catalogue.transaction() as db:
             return identity.recall_profiles(db, self.session)
 
-    def assign(self, stint, previous, vehicle):
+    @contextmanager
+    def assignment_batch(self):
         with self.catalogue.transaction(write=True) as db:
-            self._assign(db, stint, previous, vehicle)
+            self._session(db)
+            if not self._has_timing(db):
+                raise NotFound('Stint not found.')
+            identity.prepare_changes(db)
+            yield db
 
-    def _assign(self, db, stint, previous, vehicle, *, revision=None, known_entry=False, learn=True, undo=False):
-        self._session(db)
-        if not self._has_timing(db):
-            raise NotFound('Stint not found.')
+    def assign(self, stint, previous, vehicle):
+        with self.assignment_batch() as db:
+            self.assign_stint(db, stint, previous, vehicle)
+
+    def assign_stint(self, db, stint, previous, vehicle, *, revision=None, known_entry=False, learn=True, undo=False):
         row = identity.visible_stint(db, self.session, stint)
         if row['reason'] is None or row['vehicle'] != previous:
             raise Conflict('Reopen the completed Stint before assigning a car.')

@@ -115,6 +115,31 @@ class LiveCamera:
             raise HTTPException(404, 'The live camera is off.')
         return self.session
 
+    def manual(self) -> LiveSession:
+        session = self.current()
+        if session.practice:
+            raise HTTPException(409, 'Automatic timing selects cars.')
+        return session
+
+    @contextmanager
+    def editing_identities(self):
+        with self.lock:
+            if self.session:
+                raise HTTPException(409, 'End automatic timing before assigning a car.')
+            yield
+
+    @contextmanager
+    def command(self, expected=None):
+        """Recheck a previously inspected session before applying a camera command."""
+        with self.lock:
+            if expected is not None and self.session is not expected:
+                raise HTTPException(409, 'The camera or map changed. Check the match again.')
+            session = self.current()
+            try:
+                yield session
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+
     @contextmanager
     def opening(self):
         with self.lock:
@@ -147,6 +172,7 @@ class LiveCamera:
 def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs) -> LiveCamera:
     current_user = Depends(user)
     camera = app.state.live = LiveCamera(queue)
+    register_practice(app, current_user, store, camera)
     tracks = TrackLibrary(store)
 
     try:
@@ -181,36 +207,40 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         session = camera.session
         return session.status() if session else {'state': 'off'}
 
+    def initial_marks(username, activity, device, scope):
+        # Pinned revisions share a camera setup. Other Sessions keep their own.
+        finish_scope = None
+        if scope and device:
+            revision = activity.track_revision_id
+            finish_scope = f'revision:{revision}' if revision else f'session:{activity.id}'
+            try:
+                marks = tracks.live_finish(username, finish_scope, device.id)
+                if marks is not None:
+                    return finish_scope, marks
+            except (HTTPException, ValueError):
+                log.warning('Could not load a saved finish', exc_info=True)
+        return finish_scope, read_optional(home(username) / LiveSession.marks_name(device)) or {}
+
     @app.post('/api/live/start', status_code=201)
     def start(body: LiveStart, username=current_user):
         if body.scope and not body.automatic:
             raise HTTPException(422, 'Choose a storage mode for a live run.')
         if body.preview and (body.automatic or not body.device_id):
             raise HTTPException(422, 'Manual preview requires a local camera.')
-        activity, _ = ActivityWorkspace(store, username).catalogue.get(body.activity_id)
+        workspace = ActivityWorkspace(store, username)
+        activity, _ = workspace.catalogue.get(body.activity_id)
         device = None
         if body.device_id is not None:
             device = next((item for item in devices() if item.id == body.device_id), None)
             if device is None:
                 raise HTTPException(404, 'Camera unavailable. Refresh the camera list.')
         with camera.opening():
-            # A tripod often stays in place between outings, so keep its marks.
             practice = None
             if body.automatic:
-                journal = PracticeStore(ActivityWorkspace(store, username), body.activity_id)
+                journal = PracticeStore(workspace, body.activity_id)
                 journal.prepare()
                 practice = Continuous(journal, body.automatic)
-            finish_scope = None
-            marks = None
-            if body.scope and device:
-                revision = activity.track_revision_id
-                finish_scope = f'revision:{revision}' if revision else f'session:{activity.id}'
-                try:
-                    marks = tracks.live_finish(username, finish_scope, device.id)
-                except (HTTPException, ValueError):
-                    log.warning('Could not load a saved finish', exc_info=True)
-            if marks is None:
-                marks = read_optional(home(username) / LiveSession.marks_name(device)) or {}
+            finish_scope, marks = initial_marks(username, activity, device, body.scope)
             if body.scope:
                 journal.begin_run(body.scope, body.name)
             try:
@@ -225,12 +255,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.post('/api/live/record')
     def record(body: RecordPreview, username=current_user):
-        with camera.lock:
-            session = camera.current()
-            try:
-                session.record(body.preview_id)
-            except ValueError as exc:
-                raise HTTPException(409, str(exc)) from exc
+        with camera.command() as session:
+            session.record(body.preview_id)
             return session.status()
 
     @app.get('/api/live/frame')
@@ -245,12 +271,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.post('/api/live/track', status_code=202)
     def detect_track(reuse_finish: bool = True, username=current_user):
-        with camera.lock:
-            session = camera.current()
-            try:
-                session.detect_track(reuse_finish=reuse_finish)
-            except ValueError as exc:
-                raise HTTPException(409, str(exc)) from exc
+        with camera.command() as session:
+            session.detect_track(reuse_finish=reuse_finish)
             return session.status()
 
     @app.get('/api/live/track/{key}')
@@ -286,15 +308,10 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
                 finish = track.camera_line(result['candidates'][0]['finish'])
             except (cv2.error, ValueError):
                 pass
-        with camera.lock:
-            if camera.session is not session:
-                raise HTTPException(409, 'The camera or map changed. Check the match again.')
-            try:
-                saved = session.review(key, service.query, lambda: service.decide(body.token, accepted),
-                                       accepted, finish)
-                remember_finish(username, session, saved)
-            except ValueError as exc:
-                raise HTTPException(409, str(exc)) from exc
+        with camera.command(expected=session) as session:
+            saved = session.review(key, service.query, lambda: service.decide(body.token, accepted),
+                                   accepted, finish)
+            remember_finish(username, session, saved)
             return session.status()
 
     @app.put('/api/live/marks')
@@ -323,85 +340,20 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.post('/api/live/arm')
     def arm(selected_only: bool = False, username=current_user):
-        with camera.lock:
-            session = camera.current()
-            try:
-                saved = session.arm(selected_only=selected_only)
-                remember_finish(username, session, saved)
-            except ValueError as exc:
-                raise HTTPException(409, str(exc)) from exc
+        with camera.command() as session:
+            saved = session.arm(selected_only=selected_only)
+            remember_finish(username, session, saved)
             return session.status()
 
     @app.post('/api/live/choose/{token}', status_code=202)
     def choose(token: str, username=current_user):
-        with camera.lock:
-            try:
-                camera.current().choose(token)
-            except ValueError as exc:
-                raise HTTPException(409, str(exc)) from exc
+        with camera.command() as session:
+            session.choose(token)
             return {'accepted': True}
-
-    @app.get('/api/practice/{key}/runs/{run}')
-    def analysis(key: str, run: str, after: int = 0, username=current_user):
-        return RunAnalysis(ActivityWorkspace(store, username), key, run).summary(after)
-
-    @app.get('/api/practice/{key}/runs/{run}/laps/{stint}/{number}')
-    def trace(key: str, run: str, stint: str, number: int, username=current_user):
-        return RunAnalysis(ActivityWorkspace(store, username), key, run).trace(stint, number)
-
-    def library(key, username):
-        return VehicleLibrary(PracticeStore(ActivityWorkspace(store, username), key))
-
-    @app.get('/api/practice/{key}/identities/summary')
-    def identity_summary(key: str, username=current_user):
-        return library(key, username).summary()
-
-    @app.get('/api/practice/{key}/identities')
-    def identities(key: str, username=current_user):
-        return library(key, username).read()
-
-    @app.get('/api/practice/{key}/photos/{stint}')
-    def photo(key: str, stint: str, username=current_user):
-        data = library(key, username).photo(stint)
-        return Response(data, media_type='image/jpeg', status_code=200 if data else 204,
-                        headers={'Cache-Control': 'private, no-store'})
-
-    @app.post('/api/practice/{key}/identities')
-    def name_vehicle(key: str, body: VehicleName, username=current_user):
-        with camera.lock:
-            if camera.session:
-                raise HTTPException(409, 'End automatic timing before assigning a car.')
-            vehicles = library(key, username)
-            vehicles.save_name(body.vehicle, body.name, body.previous)
-        return vehicles.read()
-
-    @app.patch('/api/practice/{key}/identities')
-    def move_stints(key: str, body: StintBatch, username=current_user):
-        with camera.lock:
-            if camera.session:
-                raise HTTPException(409, 'End automatic timing before assigning a car.')
-            vehicles = library(key, username)
-            vehicles.move(body.changes)
-        return vehicles.read()
-
-    @app.get('/api/practice/{key}')
-    def history(key: str, username=current_user):
-        return PracticeStore(ActivityWorkspace(store, username), key).history()
-
-    @app.put('/api/practice/{key}/{stint}')
-    def assign(key: str, stint: str, body: Assignment, username=current_user):
-        with camera.lock:
-            if camera.session:
-                raise HTTPException(409, 'End automatic timing before assigning a car.')
-            journal = PracticeStore(ActivityWorkspace(store, username), key)
-            journal.assign(stint, body.previous, body.vehicle)
-            return journal.history()
 
     @app.get('/api/live/find')
     def find(connection: int, frame: int, username=current_user):
-        session = camera.current()
-        if session.practice:
-            raise HTTPException(409, 'Automatic timing selects cars.')
+        session = camera.manual()
         try:
             return session.find_cars(connection, frame)
         except ValueError as exc:
@@ -409,9 +361,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.post('/api/live/cars')
     def cars(body: LiveCars, username=current_user):
-        session = camera.current()
-        if session.practice:
-            raise HTTPException(409, 'Automatic timing selects cars.')
+        session = camera.manual()
         if len({car.id for car in body.cars}) != len(body.cars):
             raise HTTPException(422, 'Car IDs must be unique.')
         for car in body.cars:
@@ -464,3 +414,59 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         return dict(sources=saved, session=workspace.present([workspace.catalogue.get(session.activity_id)])[0])
 
     return camera
+
+
+def register_practice(app: FastAPI, current_user, store: RecordingStore, camera: LiveCamera):
+    """Read committed timing independently of camera operation. Serialize edits with capture."""
+    @app.get('/api/practice/{key}/runs/{run}')
+    def analysis(key: str, run: str, after: int = 0, username=current_user):
+        return RunAnalysis(ActivityWorkspace(store, username), key, run).summary(after)
+
+    @app.get('/api/practice/{key}/runs/{run}/laps/{stint}/{number}')
+    def trace(key: str, run: str, stint: str, number: int, username=current_user):
+        return RunAnalysis(ActivityWorkspace(store, username), key, run).trace(stint, number)
+
+    def journal_for(key, username):
+        return PracticeStore(ActivityWorkspace(store, username), key)
+
+    def library(key, username):
+        return VehicleLibrary(journal_for(key, username))
+
+    @app.get('/api/practice/{key}/identities/summary')
+    def identity_summary(key: str, username=current_user):
+        return library(key, username).summary()
+
+    @app.get('/api/practice/{key}/identities')
+    def identities(key: str, username=current_user):
+        return library(key, username).read()
+
+    @app.get('/api/practice/{key}/photos/{stint}')
+    def photo(key: str, stint: str, username=current_user):
+        data = library(key, username).photo(stint)
+        return Response(data, media_type='image/jpeg', status_code=200 if data else 204,
+                        headers={'Cache-Control': 'private, no-store'})
+
+    @app.post('/api/practice/{key}/identities')
+    def name_vehicle(key: str, body: VehicleName, username=current_user):
+        with camera.editing_identities():
+            vehicles = library(key, username)
+            vehicles.save_name(body.vehicle, body.name, body.previous)
+        return vehicles.read()
+
+    @app.patch('/api/practice/{key}/identities')
+    def move_stints(key: str, body: StintBatch, username=current_user):
+        with camera.editing_identities():
+            vehicles = library(key, username)
+            vehicles.move(body.changes)
+        return vehicles.read()
+
+    @app.get('/api/practice/{key}')
+    def history(key: str, username=current_user):
+        return journal_for(key, username).history()
+
+    @app.put('/api/practice/{key}/{stint}')
+    def assign(key: str, stint: str, body: Assignment, username=current_user):
+        with camera.editing_identities():
+            journal = journal_for(key, username)
+            journal.assign(stint, body.previous, body.vehicle)
+            return journal.history()

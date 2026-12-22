@@ -19,6 +19,11 @@ def _names(db):
     return dict(db.execute('SELECT vehicle_id, name FROM vehicle_names ORDER BY name COLLATE NOCASE'))
 
 
+def _numbers(db, session):
+    return dict(db.execute('SELECT vehicle_id, number FROM practice_entries WHERE session=? ORDER BY number',
+                           (session,)))
+
+
 def run_names(db, session):
     if not _has(db, 'vehicle_names'):
         return {}
@@ -50,8 +55,7 @@ class VehicleLibrary:
         names = _names(db)
         if not rows:
             return dict(entries=[], identities=[])
-        numbers = dict(db.execute('SELECT vehicle_id, number FROM practice_entries WHERE session=? ORDER BY number',
-                                  (self.store.session,)))
+        numbers = _numbers(db, self.store.session)
         visible = {row['vehicle_id'] for row in rows}
         identities = [dict(id=k, name=names.get(k, ''), number=numbers.get(k))
                       for k in dict.fromkeys([*names, *numbers]) if k in visible or k in names]
@@ -75,31 +79,31 @@ class VehicleLibrary:
                 vehicle_id TEXT PRIMARY KEY REFERENCES practice_vehicles(id), name TEXT NOT NULL)""")
             db.execute('INSERT OR REPLACE INTO vehicle_names VALUES(?,?)', (vehicle, name))
 
+    def _new_number(self, db, target, names):
+        number = self.store.next_vehicle(db)
+        if target is None:
+            add_entry(db, self.store.session, number)
+        elif target in names:
+            db.execute('INSERT INTO practice_entries VALUES(?,?,?,?)',
+                       (secrets.token_hex(12), self.store.session, number, target))
+        else:
+            raise NotFound('Car not found.')
+        return number
+
     def move(self, changes):
-        with self.store.catalogue.transaction(write=True) as db:
-            self.store._session(db)
-            if not self.store._has_timing(db):
-                raise NotFound('Stint not found.')
-            session = self.store.session
-            numbers = dict(db.execute('SELECT vehicle_id, number FROM practice_entries WHERE session=? ORDER BY number',
-                                      (session,)))
-            names = _names(db)
+        with self.store.assignment_batch() as db:
             if len({c.stint for c in changes}) != len(changes):
                 raise Conflict('Select each stint once.')
+            numbers = _numbers(db, self.store.session)
+            names = _names(db)
             for change in changes:
                 target = change.target
+                # A null target means one new identity for the entire selection.
                 if target not in numbers:
-                    number = self.store.next_vehicle(db)
-                    if target is None:
-                        add_entry(db, session, number)
-                    elif target in names:
-                        db.execute('INSERT INTO practice_entries VALUES(?,?,?,?)',
-                                   (secrets.token_hex(12), session, number, target))
-                    else:
-                        raise NotFound('Car not found.')
-                    numbers[target] = number
-                self.store._assign(db, change.stint, change.previous, numbers[target],
-                                   revision=change.revision, known_entry=True, learn=change.learn, undo=change.undo)
+                    numbers[target] = self._new_number(db, target, names)
+                self.store.assign_stint(db, change.stint, change.previous, numbers[target],
+                                        revision=change.revision, known_entry=True,
+                                        learn=change.learn, undo=change.undo)
 
     def photo(self, stint):
         with self.store.catalogue.transaction() as db:

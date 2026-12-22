@@ -73,6 +73,25 @@ class ReviewTests(unittest.TestCase):
         finally:
             release.set()
 
+    def test_camera_command_rechecks_session_and_releases_lock_on_failure(self):
+        from fastapi import HTTPException
+        from src.web.routes.live import LiveCamera
+        camera = LiveCamera(None)
+        camera.session = object()
+        with self.assertRaises(HTTPException) as changed:
+            with camera.command(expected=object()):
+                self.fail('A replaced camera must not receive the command.')
+        self.assertEqual(changed.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as busy:
+            with camera.editing_identities():
+                self.fail('An open camera must prevent identity edits.')
+        self.assertEqual(busy.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as failed:
+            with camera.command(expected=camera.session):
+                raise ValueError('stale preview')
+        self.assertEqual((failed.exception.status_code, failed.exception.detail), (409, 'stale preview'))
+        self.assertFalse(camera.lock.locked())
+
     def test_touch_slide_and_real_crossing(self):
         line = [(100, 0), (100, 100)]
         for middle, expected in [([100, 85], 0), ([100, 100, 110], 0), ([100, 110], 1), ([105, 110], 1)]:

@@ -36,6 +36,11 @@ def recall_profiles(db, session):
         ORDER BY s.rowid DESC LIMIT 100""", (session,))]
 
 
+def _install_photos(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS practice_photos (
+        stint TEXT PRIMARY KEY REFERENCES stints(id), jpeg BLOB NOT NULL)""")
+
+
 def install(db):
     """Backfill existing Stints once without rewriting their measurements."""
     db.execute("""CREATE TABLE IF NOT EXISTS practice_vehicles (
@@ -48,8 +53,7 @@ def install(db):
         id TEXT PRIMARY KEY, stint TEXT NOT NULL REFERENCES stints(id),
         started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,
         UNIQUE(stint, started))""")
-    db.execute("""CREATE TABLE IF NOT EXISTS practice_photos (
-        stint TEXT PRIMARY KEY REFERENCES stints(id), jpeg BLOB NOT NULL)""")
+    _install_photos(db)
     db.execute("CREATE INDEX IF NOT EXISTS assignment_stint ON assignments(stint)")
     db.execute("""CREATE INDEX IF NOT EXISTS stint_vehicle ON stints(run, vehicle, started)""")
     for session, number in db.execute("""SELECT DISTINCT r.session, s.vehicle FROM stints s
@@ -72,14 +76,18 @@ def add_track(db, stint, at, method, profile):
                (secrets.token_hex(12), stint, at, method, json.dumps(profile, allow_nan=False)))
 
 
-def record_change(db, stint, previous, vehicle, *, learn, undo):
-    """Append an audit record and restore prior review and feedback on explicit undo."""
-    # Optional columns keep old catalogues readable before the first edit.
+def prepare_changes(db):
+    """Upgrade older catalogues once per editing transaction, including batch moves."""
+    _install_photos(db)
     columns = {row[1] for row in db.execute('PRAGMA table_info(assignments)')}
     for column in ('before_review', 'after_review', 'before_example'):
         if column not in columns:
             db.execute(f'ALTER TABLE assignments ADD COLUMN {column} INTEGER')
     db.execute('CREATE TABLE IF NOT EXISTS practice_feedback (stint TEXT PRIMARY KEY REFERENCES stints(id))')
+
+
+def record_change(db, stint, previous, vehicle, *, learn, undo):
+    """Append an audit record and restore prior review and feedback on explicit undo."""
     last = db.execute("""SELECT previous, before_review, after_review, before_example
                          FROM assignments WHERE stint=? ORDER BY rowid DESC LIMIT 1""", (stint,)).fetchone()
     review = bool(last['after_review']) if last else bool(db.execute(
@@ -101,7 +109,7 @@ def record_change(db, stint, previous, vehicle, *, learn, undo):
     db.execute('DELETE FROM practice_feedback WHERE stint=?', (stint,))
     if restore is not None:
         db.execute('INSERT INTO practice_feedback(rowid,stint) VALUES(?,?)', (restore, stint))
-    elif not undo and learn and db.execute("SELECT 1 FROM sqlite_master WHERE name='practice_photos'").fetchone():
+    elif not undo and learn:
         # One assignment per label, including removed labels. Its monotonically
         # increasing key keeps a withdrawn view's slot free for a subsequent undo.
         db.execute('INSERT INTO practice_feedback(rowid,stint) SELECT ?,stint FROM practice_photos WHERE stint=?',
