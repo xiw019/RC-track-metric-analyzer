@@ -18,6 +18,7 @@ export type Status = {
   activity_id: string;
   device: string | null;
   preview_id?: string;
+  retrying_camera?: boolean;
   has_saved_finish?: boolean;
   can_save: boolean;
   automatic?: boolean;
@@ -109,7 +110,9 @@ export function cameraHint(s: Status, mode?: Mode) {
   return "";
 }
 
-export function cameraLabel(s: Status) {
+export function cameraLabel(s: Status, visible = true) {
+  if (s.retrying_camera) return "Reconnecting camera…";
+  if (s.preview_id && s.state === "live" && !visible) return "Opening camera…";
   if (s.state !== "live") {
     if (!s.device) return "Waiting for the phone";
     return s.error ? "Camera stopped" : "Opening camera…";

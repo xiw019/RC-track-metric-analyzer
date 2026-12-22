@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkPreviewReconnect } from "./previewReconnect.browser.mjs";
 import { checkTimingFailure } from "./timingFailure.browser.mjs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -879,8 +880,7 @@ try {
   await select("Timing mode").selectOption("");
   await button("Open camera").click();
   await expectMovingPreview();
-  await button("Start recording").click();
-  await home.getByText("Recording video", { exact: true }).waitFor();
+  await checkPreviewReconnect({ page, home, button, read, expectMovingPreview, failProbe });
   const capture = await read("live");
   assert.equal(capture.device, "Track camera");
   assert.equal(capture.port, 0);

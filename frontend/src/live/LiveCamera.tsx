@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Flag, Radio, ScanSearch, Spline } from "lucide-react";
+import CameraTools from "./CameraTools";
 import { tr } from "../locale/Language";
 import { api } from "../api";
 import RunWorkbench from "../analysis/workbench/RunWorkbench";
@@ -10,7 +10,6 @@ import { useCameraSession, type CameraProps } from "./useCameraSession";
 import CameraOverlay from "./CameraOverlay";
 import "./live.css";
 import {
-  cameraHint,
   colors,
   pickCar,
   type CarPick,
@@ -37,7 +36,8 @@ export default function LiveCamera(props: CameraProps) {
     status,
     setStatus,
     retrying,
-    checkingStop,
+    checking,
+    record,
     ended,
     finishCapture,
     issue,
@@ -50,11 +50,13 @@ export default function LiveCamera(props: CameraProps) {
   const [points, setPoints] = useState<Point[]>([]);
   const [found, setFound] = useState<Box[]>([]);
   const [picks, setPicks] = useState<CarPick[]>([]);
-  const { picture, shown, pause } = useCameraPreview(
+  const previewId = status?.preview_id;
+  const { picture, shown, pause, ready } = useCameraPreview(
     live && !busy && mode !== "cars",
+    previewId,
   );
+  const visible = live && ready && !status?.retrying_camera;
   const track = status?.track;
-  const scanning = track?.state === "scanning";
   const metric = track?.state === "ready" ? track : undefined;
   const choices = status?.choices ?? [];
 
@@ -64,7 +66,7 @@ export default function LiveCamera(props: CameraProps) {
 
   useEffect(() => {
     if (status) enter();
-  }, [status?.activity_id, status?.run_id]);
+  }, [status?.activity_id, status?.run_id, previewId]);
 
   function open(
     device?: string,
@@ -132,17 +134,17 @@ export default function LiveCamera(props: CameraProps) {
     }
   }
 
+  function viewPath(path: "/track" | "/marks", query: URLSearchParams) {
+    if (previewId) query.set("preview_id", previewId);
+    return query.size ? path + "?" + query : path;
+  }
+
   function saveMarks(marks: { area: Point[]; finish: Point[] }) {
     const query = new URLSearchParams();
     if (metric) query.set("track_id", metric.id);
     if (status?.run_id && marks.area.length >= 3 && marks.finish.length === 2)
       query.set("begin", "true");
-    updateCamera(
-      "/marks" + (query.size ? "?" + query : ""),
-      marks,
-      "PUT",
-      enter,
-    );
+    updateCamera(viewPath("/marks", query), marks, "PUT", enter);
   }
 
   function startTiming() {
@@ -151,7 +153,9 @@ export default function LiveCamera(props: CameraProps) {
 
   function detectTrack() {
     enter();
-    updateCamera("/track" + (reuseFinish ? "" : "?reuse_finish=false"));
+    const query = new URLSearchParams();
+    if (!reuseFinish) query.set("reuse_finish", "false");
+    updateCamera(viewPath("/track", query));
   }
 
   function chooseCar(token: string) {
@@ -161,9 +165,9 @@ export default function LiveCamera(props: CameraProps) {
     });
   }
 
-  function record(previewId: string) {
+  function startRecording(previewId: string) {
     pause();
-    updateCamera("/record", { preview_id: previewId });
+    void act(() => record(previewId));
   }
 
   function stop(save: boolean) {
@@ -199,26 +203,17 @@ export default function LiveCamera(props: CameraProps) {
       </section>
     );
 
-  if (!status || checkingStop)
+  if (!status || checking)
     return (
       <section className="liveCamera" aria-label="Live camera">
         <p role="status">
           {retrying ? "Camera service unavailable. Retrying…" : "Working…"}
         </p>
-        {!checkingStop && <button onClick={() => done()}>Close</button>}
+        {!checking && <button onClick={() => done()}>Close</button>}
       </section>
     );
 
-  const previewId = status.preview_id;
-  const hint = cameraHint(status, mode);
-  const marksLocked =
-    busy || scanning || !!(status.automatic && status.tracking);
-  const canArm =
-    !previewId &&
-    status.automatic &&
-    !status.run_id &&
-    !status.tracking &&
-    !mode;
+  const warning = error || (!status.retrying_camera && status.error);
   const capture = issue ? (
     <TimingFailure
       status={status}
@@ -232,10 +227,10 @@ export default function LiveCamera(props: CameraProps) {
     <section className="liveCamera" aria-label="Live camera">
       <CameraBar
         status={status}
-        live={live}
+        live={visible}
         busy={busy}
         marking={!!mode}
-        record={record}
+        record={startRecording}
         stop={stop}
       />
       {retrying && <p role="status">Camera service unavailable. Retrying…</p>}
@@ -245,9 +240,9 @@ export default function LiveCamera(props: CameraProps) {
         </p>
       )}
       <UnlinkedClips names={status.unlinked_clips} />
-      {(error || status.error) && (
+      {warning && (
         <p className="banner warn" role="alert">
-          {error || status.error}
+          {warning}
         </p>
       )}
       {status.run_id &&
@@ -263,7 +258,7 @@ export default function LiveCamera(props: CameraProps) {
             disabled={busy}
           />
         )}
-      {live && !mode && (
+      {visible && !mode && (
         <CameraGuide
           status={status}
           busy={busy}
@@ -275,16 +270,16 @@ export default function LiveCamera(props: CameraProps) {
       )}
       <div className={metric ? "liveGrid mapped" : "liveGrid"}>
         <div className="liveStage">
-          {live ? (
-            <>
-              <div className="livePicture">
-                <canvas
-                  ref={picture}
-                  width={status.width}
-                  height={status.height}
-                  role="img"
-                  aria-label={status.device ? "Windows camera" : "Phone camera"}
-                />
+          {live && (
+            <div className="livePicture" hidden={!visible}>
+              <canvas
+                ref={picture}
+                width={status.width}
+                height={status.height}
+                role="img"
+                aria-label={status.device ? "Windows camera" : "Phone camera"}
+              />
+              {visible && (
                 <CameraOverlay
                   key={mode ?? "watch"}
                   status={status}
@@ -298,82 +293,29 @@ export default function LiveCamera(props: CameraProps) {
                   choose={choose}
                   chooseCar={chooseCar}
                 />
-              </div>
-              <div className="liveTools">
-                <button
-                  disabled={marksLocked}
-                  className={metric && !status.area.length ? "cta" : ""}
-                  aria-pressed={mode === "area"}
-                  onClick={() => enter(mode === "area" ? undefined : "area")}
-                >
-                  <Spline size={16} /> Track area
-                </button>
-                <button
-                  disabled={marksLocked}
-                  className={
-                    metric && status.area.length && !status.finish.length
-                      ? "cta"
-                      : ""
-                  }
-                  aria-pressed={mode === "finish"}
-                  onClick={() =>
-                    enter(mode === "finish" ? undefined : "finish")
-                  }
-                >
-                  <Flag size={16} /> Finish line
-                </button>
-                {canArm && (
-                  <button
-                    className="cta"
-                    disabled={
-                      busy ||
-                      scanning ||
-                      status.area.length < 3 ||
-                      status.finish.length !== 2
-                    }
-                    onClick={() => updateCamera("/arm?selected_only=true")}
-                  >
-                    <Radio size={16} /> Find cars
-                  </button>
-                )}
-                {!previewId && !status.automatic && (
-                  <button
-                    disabled={busy || scanning || status.finish.length !== 2}
-                    aria-pressed={mode === "cars"}
-                    onClick={() => enter(mode === "cars" ? undefined : "cars")}
-                  >
-                    <ScanSearch size={16} /> Select cars
-                  </button>
-                )}
-                {mode === "area" && (
-                  <button
-                    className="cta"
-                    disabled={busy || points.length < 3}
-                    onClick={() =>
-                      saveMarks({ area: points, finish: status.finish })
-                    }
-                  >
-                    Save area
-                  </button>
-                )}
-                {mode === "cars" && (
-                  <button
-                    className="cta"
-                    disabled={busy || !picks.length || picks.some((p) => !p.id)}
-                    onClick={startTiming}
-                  >
-                    Start timing
-                  </button>
-                )}
-                {hint && <small>{hint}</small>}
-              </div>
-            </>
+              )}
+            </div>
+          )}
+          {visible ? (
+            <CameraTools
+              status={status}
+              busy={busy}
+              mode={mode}
+              enter={enter}
+              points={points}
+              picks={picks}
+              arm={() => updateCamera("/arm?selected_only=true")}
+              saveArea={() =>
+                saveMarks({ area: points, finish: status.finish })
+              }
+              startTiming={startTiming}
+            />
           ) : (
             <CameraConnection status={status} />
           )}
         </div>
         <div className="liveBoard">
-          {metric && live && (
+          {metric && visible && (
             <LiveMetric
               track={metric}
               choices={choices}

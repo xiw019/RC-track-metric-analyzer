@@ -192,7 +192,7 @@ class CameraTests(unittest.TestCase):
             with self.subTest(automatic=automatic), patch.object(WindowsReceiver, 'source', return_value=source):
                 body = dict(self.request, preview=automatic is None, automatic=automatic)
                 self.client.post('/api/live/start', json=body).raise_for_status()
-                self.wait_for(lambda s: s['state'] == 'live')
+                live = self.wait_for(lambda s: s['state'] == 'live')
                 first = self.client.get('/api/live/frame')
                 self.assertEqual(first.status_code, 200)
                 second = self.client.get('/api/live/frame', params={
@@ -208,6 +208,90 @@ class CameraTests(unittest.TestCase):
                 self.assertEqual(reply.json()['session']['runs'], [])
                 self.assertFalse(any(t.is_alive() for t in capture._threads))
                 self.assertFalse(list((self.root / 'users/local').rglob('*.mp4')))
+                if automatic is None:
+                    self.assertEqual(first.headers['X-Preview-Id'], live['preview_id'])
+                else:
+                    self.assertNotIn('X-Preview-Id', first.headers)
+
+    def test_reconnected_preview_rejects_old_record_and_edit_commands(self):
+        from threading import Event
+        from types import SimpleNamespace
+
+        targets = []
+        frames = [Event() for _ in range(3)]
+        disconnect = [Event() for _ in frames]
+        retrying, reconnect = Event(), Event()
+
+        def receiver(device, target, on_frame, *, preferred):
+            i = len(targets)
+            targets.append(target)
+
+            def run():
+                on_frame(0, 0., np.zeros((720, 1280, 3), np.uint8))
+                frames[i].set()
+                disconnect[i].wait(10)
+
+            return SimpleNamespace(run=run, stop=disconnect[i].set)
+
+        def retry(timeout):
+            retrying.set()
+            return not reconnect.wait(10)  # The retry timer elapsed without cancellation.
+
+        def reject_edits(token):
+            with patch('src.live.session.scan_track', return_value=None) as scan:
+                edit = self.client.put('/api/live/marks', params=token, json={'finish': [[5, 1], [65, 2]]})
+                self.assertEqual(edit.status_code, 409)
+                self.assertEqual(self.client.post('/api/live/track', params=token).status_code, 409)
+                self.assertIsNone(session._scan)
+                scan.assert_not_called()
+
+        self.enterContext(patch('src.live.session.WindowsReceiver', side_effect=receiver))
+        self.addCleanup(self.app.state.live.close)
+        self.client.post('/api/live/start', json=dict(self.request, preview=True)).raise_for_status()
+        session = self.app.state.live.session
+        self.assertTrue(frames[0].wait(5))
+        old = dict(preview_id=self.client.get('/api/live').json()['preview_id'])
+        marks = dict(area=[[1, 1], [100, 1], [100, 100]], finish=[[50, 5], [50, 40]])
+        initial = self.client.put('/api/live/marks', json=marks).json()
+        self.assertEqual((initial['area'], initial['finish']), (marks['area'], marks['finish']))
+        with patch.object(session._cancel, 'wait', side_effect=retry):
+            try:
+                disconnect[0].set()
+                self.assertTrue(retrying.wait(5))
+                waiting = self.client.get('/api/live').json()
+            finally:
+                reconnect.set()
+        self.assertTrue(frames[1].wait(5))
+        live = self.client.get('/api/live').json()
+        fresh = dict(preview_id=live['preview_id'])
+        self.assertEqual(self.client.post('/api/live/record', json=old).status_code, 409)
+        self.assertEqual(targets, [None, None])
+        self.assertFalse(disconnect[1].is_set())
+        self.assertIs(waiting.get('retrying_camera'), True)
+        self.assertNotIn('retrying_camera', live)
+        self.assertNotEqual(old, fresh)
+        self.assertEqual(self.client.get('/api/live/frame').headers['X-Preview-Id'], fresh['preview_id'])
+        reject_edits(old)
+        self.assertEqual((live['area'], live['finish']), ([], []))
+        self.assertEqual(self.client.get('/api/live').json()['finish'], [])
+
+        self.client.put('/api/live/marks', params=fresh, json=marks).raise_for_status()
+        self.client.post('/api/live/record', json=fresh).raise_for_status()
+        self.assertTrue(frames[2].wait(5))
+        self.assertIsNotNone(targets[2])
+        reject_edits(fresh)
+        recording = self.client.get('/api/live').json()
+        self.assertEqual((recording['area'], recording['finish']), (marks['area'], marks['finish']))
+        self.assertNotIn('preview_id', recording)
+        frame = self.client.get('/api/live/frame')
+        self.assertEqual(frame.status_code, 200)
+        self.assertNotIn('X-Preview-Id', frame.headers)
+        disconnect[2].set()
+        session._threads[0].join(5)
+        self.assertFalse(session._threads[0].is_alive())
+        stopped = self.client.get('/api/live').json()
+        self.assertTrue(stopped['error'])
+        self.assertNotIn('retrying_camera', stopped)
 
     def test_record_requires_current_preview_and_excludes_preview_time(self):
         source = ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=30']

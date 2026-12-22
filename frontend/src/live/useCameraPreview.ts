@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { colors, type Box } from "./cameraState";
 
 type FrameBox = [id: number, observed: boolean, ...bounds: Box];
@@ -18,18 +18,32 @@ function drawBoxes(ctx: CanvasRenderingContext2D, boxes: FrameBox[]) {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function useCameraPreview(enabled: boolean) {
+export function useCameraPreview(enabled: boolean, previewId?: string) {
+  const [drawnPreview, setDrawnPreview] = useState<string>();
   const picture = useRef<HTMLCanvasElement>(null);
   const preview = useRef<AbortController | null>(null);
   const shown = useRef({ connection: 0, frame: -1 });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    shown.current = { connection: 0, frame: -1 };
+    setDrawnPreview(undefined);
+  }, [previewId]);
+
+  useLayoutEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
     preview.current = controller;
 
+    let matched = false;
     async function draw(reply: Response) {
+      // Status and JPEG requests can see opposite sides of a reconnect.
+      if (previewId && reply.headers.get("X-Preview-Id") !== previewId) {
+        matched = false;
+        setDrawnPreview(undefined);
+        await reply.body?.cancel();
+        return wait(200);
+      }
       // Drawing on canvas keeps the last frame visible while WebKit decodes the next.
       const bitmap = await createImageBitmap(await reply.blob());
       try {
@@ -37,6 +51,10 @@ export function useCameraPreview(enabled: boolean) {
         if (signal.aborted || !canvas) return;
         const ctx = canvas.getContext("2d")!;
         ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        if (previewId && !matched) {
+          matched = true;
+          setDrawnPreview(previewId);
+        }
         const boxes = reply.headers.get("X-Timed-Cars");
         if (boxes) drawBoxes(ctx, JSON.parse(boxes));
         shown.current = {
@@ -57,6 +75,7 @@ export function useCameraPreview(enabled: boolean) {
             `/api/live/frame?connection=${connection}&after=${frame}`,
             { signal },
           );
+          if (signal.aborted) return;
           if (reply.status === 200) await draw(reply);
           else await wait(200);
         } catch {
@@ -69,6 +88,14 @@ export function useCameraPreview(enabled: boolean) {
       controller.abort();
       preview.current = null;
     };
-  }, [enabled]);
-  return { picture, shown, pause: () => preview.current?.abort() };
+  }, [enabled, previewId]);
+  return {
+    picture,
+    shown,
+    ready: !previewId || drawnPreview === previewId,
+    pause: () => {
+      preview.current?.abort();
+      if (previewId) setDrawnPreview(undefined);
+    },
+  };
 }

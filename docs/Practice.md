@@ -71,7 +71,7 @@ Choose **Manual recording** to record one Run. Studio can use a built in camera 
 4. Let the cars drive a lap. Choose **Select cars** and click each moving car or drag a box around it. When reselecting, use **Resume car** to pick an earlier car by number and lap count. A new identity starts with zero laps. Changing the track clears this manual roster. Choose **Start timing**. You can record without timing.
 5. After at least two seconds, choose **Stop and save run**. Open the new Run for calibration, tracking and final analysis. Live times are provisional. **Discard** removes the unsaved recording.
 
-If the list is empty, check the cable and Windows camera privacy settings for desktop apps. Close other camera apps and refresh. If a camera disconnects after two seconds, save the available recording before reconnecting.
+If the list is empty, check the cable and Windows camera privacy settings for desktop apps. Close other camera apps and refresh. If the camera disconnects during preview, wait for the new picture and check the framing. Mark the area and finish again before timing. The preview reconnects automatically. Starting a recording deliberately keeps the marks and starts a fresh clock. If the camera disconnects during a manual recording, save the available video before reconnecting. Saving requires at least two seconds of recording.
 
 For a phone, choose **Connect a phone** and use the displayed RTMP settings on a trusted network. Keep the stream key private. Only this option opens a network receiver. A local Windows camera needs no phone or network connection.
 

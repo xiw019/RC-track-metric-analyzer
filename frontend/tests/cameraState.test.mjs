@@ -50,6 +50,23 @@ test("camera labels distinguish setup, recording, selected timing and disconnect
   );
 });
 
+test("preview readiness and local retries have distinct camera labels", () => {
+  const preview = { ...live, device: "USB", preview_id: "new" };
+  assert.equal(cameraLabel(preview, false), "Opening camera…");
+  assert.equal(cameraLabel(preview, true), "Live preview");
+  const retry = {
+    ...preview,
+    state: "waiting",
+    error: "lost",
+    retrying_camera: true,
+  };
+  assert.equal(cameraLabel(retry), "Reconnecting camera…");
+  assert.equal(
+    cameraLabel({ ...retry, automatic: true, preview_id: undefined }),
+    "Reconnecting camera…",
+  );
+});
+
 test("manual selection resumes a number only on request and never reuses a name as a key", () => {
   const cars = [
     { id: 1, name: "White" },

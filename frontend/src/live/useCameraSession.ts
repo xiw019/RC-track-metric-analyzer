@@ -20,19 +20,21 @@ function timingIssue(
   return stopped ?? "interrupted";
 }
 
-/** Keep the last Run available while reconciling a stop with the camera service. */
+type Outcome = Activity | TimingIssue | "checking-record" | "checking-stop";
+
+/** Reconcile uncertain commands with a read before offering another action. */
 export function useCameraSession(
   { session, rejoin, done }: CameraProps,
   busy: boolean,
 ) {
   const [status, setStatus] = useState<Status | null>();
   const [retrying, setRetrying] = useState(false);
-  const [outcome, setOutcome] = useState<Activity | "checking" | TimingIssue>();
-  const checkingStop = outcome === "checking";
-  const ended = !!outcome && !checkingStop;
+  const [outcome, setOutcome] = useState<Outcome>();
+  const checking = outcome === "checking-stop" || outcome === "checking-record";
+  const ended = !!outcome && !checking;
   const failed = !!status?.timing_failed;
   const stopped =
-    typeof outcome === "string" && !checkingStop ? outcome : undefined;
+    typeof outcome === "string" && !checking ? outcome : undefined;
   const issue = timingIssue(status, stopped);
 
   // Rejoin only the active Session. Opening the picker never starts capture.
@@ -43,13 +45,13 @@ export function useCameraSession(
       "/live",
       (next) => {
         setRetrying(false);
+        if (checking) setOutcome(undefined);
         if (next.state === "off") {
           if (failed) setOutcome("interrupted");
-          else if (checkingStop) setOutcome("unconfirmed");
+          else if (outcome === "checking-stop") setOutcome("unconfirmed");
           else setStatus(null);
           return;
         }
-        if (checkingStop) setOutcome(undefined);
         if (next.activity_id !== session.id) {
           setStatus(undefined);
           rejoin(next.activity_id);
@@ -60,7 +62,21 @@ export function useCameraSession(
       },
       () => setRetrying(true),
     );
-  }, [session.id, active, busy, rejoin, ended, failed, checkingStop]);
+  }, [session.id, active, busy, rejoin, ended, failed, outcome]);
+
+  async function record(previewId: string) {
+    try {
+      const next = await api<Status>("/live/record", {
+        method: "POST",
+        body: JSON.stringify({ preview_id: previewId }),
+      });
+      setStatus(next);
+    } catch (error) {
+      // The camera may already be recording. Even Close would discard it.
+      setOutcome("checking-record");
+      throw error;
+    }
+  }
 
   async function finishCapture(save: boolean) {
     try {
@@ -81,7 +97,7 @@ export function useCameraSession(
         return;
       }
       // Reconcile a lost response with a read before offering another stop.
-      if (status?.automatic) setOutcome("checking");
+      if (status?.automatic) setOutcome("checking-stop");
       throw e;
     }
   }
@@ -90,7 +106,8 @@ export function useCameraSession(
     status,
     setStatus,
     retrying,
-    checkingStop,
+    checking,
+    record,
     ended,
     finishCapture,
     issue,

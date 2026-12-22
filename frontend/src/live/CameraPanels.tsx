@@ -128,16 +128,13 @@ function CaptureActions({
 
 export function CameraBar(props: BarProps) {
   const { status, live } = props;
-  const previewOnly = isPreview(status);
+  let state = "waiting";
+  if (live) state = isPreview(status) ? "preview" : "live";
   return (
     <div className="liveBar">
-      <span
-        className={
-          "liveState " + (previewOnly && live ? "preview" : status.state)
-        }
-      >
+      <span className={"liveState " + state} role="status">
         <Radio size={16} />
-        <b>{cameraLabel(status)}</b>
+        <b>{cameraLabel(status, live)}</b>
       </span>
       {status.device && (
         <span translate="no" className="cameraName">
@@ -283,6 +280,7 @@ export function CameraGuide({
 
 export function CameraConnection({ status }: { status: Status }) {
   const [copied, setCopied] = useState("");
+  if (status.retrying_camera) return null;
   if (status.device) {
     let hint = "Waiting for the first frame…";
     if (!status.automatic && status.error)

@@ -1226,6 +1226,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Use a trusted local network. Connecting opens a temporary RTMP receiver for your phone.":
     "请使用可信的局域网。连接后将临时开启 RTMP 接收端，供手机推流。",
   "Camera stopped": "相机已停止",
+  "Reconnecting camera…": "正在重连摄像头…",
   "Opening camera…": "正在打开摄像头…",
   "Waiting for the first frame…": "正在等待第一帧画面…",
   "Save the video before leaving.": "离开前请保存录像。",

@@ -285,15 +285,17 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         picture = camera.current().preview(connection, after)
         if picture is None:
             return Response(status_code=204)
-        serial, index, data, boxes = picture
-        return Response(data, media_type='image/jpeg', headers={
-            'Cache-Control': 'no-store', 'X-Timed-Cars': json.dumps(boxes),
-            'X-Connection': str(serial), 'X-Frame': str(index)})
+        serial, index, data, boxes, preview_id = picture
+        headers = {'Cache-Control': 'no-store', 'X-Timed-Cars': json.dumps(boxes),
+                   'X-Connection': str(serial), 'X-Frame': str(index)}
+        if preview_id:
+            headers['X-Preview-Id'] = preview_id
+        return Response(data, media_type='image/jpeg', headers=headers)
 
     @app.post('/api/live/track', status_code=202)
-    def detect_track(reuse_finish: bool = True, username=current_user):
+    def detect_track(reuse_finish: bool = True, preview_id: str | None = None, username=current_user):
         with camera.command() as session:
-            session.detect_track(reuse_finish=reuse_finish)
+            session.detect_track(reuse_finish=reuse_finish, preview_id=preview_id)
             return session.status()
 
     @app.get('/api/live/track/{key}')
@@ -336,19 +338,16 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             return session.status()
 
     @app.put('/api/live/marks')
-    def marks(body: LiveMarks, track_id: str | None = None, begin: bool = False, username=current_user):
+    def marks(body: LiveMarks, track_id: str | None = None, begin: bool = False,
+              preview_id: str | None = None, username=current_user):
         if any(not (0 <= x <= WIDTH and 0 <= y <= HEIGHT) for x, y in (*body.area, *body.finish)):
             raise HTTPException(422, 'Points must be inside the video.')
         if len(body.area) in (1, 2):
             raise HTTPException(422, 'The track area needs at least three points.')
         if len(body.finish) == 1 or (body.finish and math.dist(*body.finish) < 2):
             raise HTTPException(422, 'A finish line needs two endpoints.')
-        with camera.lock:
-            session = camera.current()
-            try:
-                saved = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin)
-            except ValueError as exc:
-                raise HTTPException(409, str(exc)) from exc
+        with camera.command() as session:
+            saved = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin, preview_id=preview_id)
             remember_finish(username, session, saved)
             store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
         if session.run and track_id and begin:
