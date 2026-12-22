@@ -10,12 +10,16 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 Live timing in Windows 0.4.18 is experimental. Use a powerful computer and test the setup with one car. Live detection runs on the CPU. A dedicated GPU with CUDA helps supported offline tracking. Slow input or processing can miss crossings.
 
-1. Open a Session and choose **Live run**. You can also use **New run** or **Live camera**. Select **All cars** for automatic admission or **Selected cars only** to time cars you click. Choose data only, driving clips or all video separately. Leave the name blank for the next numbered Run.
+1. Open a Session and choose **Live run**. You can also use **New run** or **Live camera**. Select **All cars** for automatic admission or **Selected cars only** to time cars you click. In the development build, **Automatic · timing and car photos** keeps one representative crop per Stint when available. Choose **data only** to save no pictures, or choose driving clips or all video to keep footage as well. Leave the name blank for the next numbered Run.
 2. Read the warning and confirm. **Open camera** creates the Run and previews the picture. Secure the camera above the entire circuit. Press **Start track detection** when the 50 cm seams are visible. For a preview without a Run, choose **Manual recording** instead.
 3. Check the metric reference beside the moving picture. Draw **Track area** if necessary. Click both ends of the **Finish line** across one lane if prompted. When the same Windows camera sees the same view, Studio can reuse a saved finish. With no grid, mark the area and finish manually. Unscaled timing has no physical speed.
 4. Watch **Overview** as cars arrive and leave. In selection mode, click a highlighted car in either view or use its numbered button. Timing starts at the first valid crossing after admission. Select again after a departure or identity loss. In **Lap Analysis**, choose up to six completed laps while timing continues. Compare speed by elapsed time. Overlay paths only from the same view.
 5. A sustained change to a detected view pauses timing. Detect the track again and check the finish. Previous laps remain in the Run. A manual setup without a detected map needs your supervision.
 6. Choose **End run**. Inspect the results or return to the Run list and choose **Run data** later. The same view opens from a tracked recording. Use **Practice history** for identity corrections. A Stint covers one car's attendance in the Run.
+
+In the development build, end timing and open **Vehicle library** in the Session. Use **New identity** or the pencil beside a numbered car. Named identities are available for manual assignment in other Sessions on this device. Photos and lap totals reflect the current Session. Drag a photo onto a car, or select multiple Stints and choose **Assign**. All completed laps in each selected Stint follow the car in Run data. This preserves the original times and does not reconstruct missed laps. Use **Undo assignment** before refreshing or leaving the page to reverse the most recent move.
+
+Two Stints that overlap in one Run cannot belong to the same car. If a batch conflicts, none of it moves. Older data-only Stints can still be assigned using their Run and Stint numbers.
 
 Check the numbers after close passes, long gaps or camera movement. Similar paint can cause duplicate numbers or incorrect matches. A missing observation can invalidate a lap. Use a supervised test before relying on this feature at the track.
 

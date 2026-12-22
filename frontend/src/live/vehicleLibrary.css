@@ -1,0 +1,232 @@
+.vl {
+  container-type: inline-size;
+}
+.vl > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  color: var(--text);
+}
+.vl > details > summary::after {
+  content: "+";
+  margin-left: auto;
+  font-size: 19px;
+  color: var(--muted);
+}
+.vl > details[open] > summary::after {
+  content: "−";
+}
+.vl > details > summary > svg {
+  color: var(--grid-mark);
+}
+.vl > details > summary > span,
+.vl small,
+.vlBar {
+  font-size: 13px;
+  color: var(--muted);
+}
+.vl .actHint {
+  padding: 0;
+  text-align: left;
+  border: 0;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.vlBar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.vlBar select {
+  max-width: 170px;
+}
+.vlBar button,
+.vlTarget button {
+  padding: 7px 9px;
+  font-size: 13px;
+  gap: 5px;
+}
+.vlBar .vlAdd {
+  margin-left: auto;
+  color: var(--grid-mark);
+}
+.vl .vlEdit {
+  margin-top: 10px;
+  padding: 10px;
+  background: var(--inset);
+}
+.vlEdit input {
+  min-width: 120px;
+  flex: 1;
+}
+.vlEdit small {
+  width: 100%;
+}
+.vlNotice:not(:empty) {
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--positive);
+}
+.vlError {
+  color: var(--negative);
+}
+.vlLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(210px, 34%, 320px);
+  gap: 14px;
+  margin-top: 14px;
+}
+.vlGrid,
+.vlTargets {
+  display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
+  gap: 9px;
+  max-height: min(56vh, 580px);
+  overflow: auto;
+  padding: 2px 4px 3px 2px;
+}
+.vlGrid {
+  grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
+}
+.vl .vlTile > * {
+  flex-shrink: 0;
+}
+.vl .vlTile {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  gap: 4px;
+  padding: 0 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  align-items: stretch;
+  text-align: left;
+  cursor: grab;
+  min-width: 0;
+}
+.vl .vlTile:hover {
+  border-color: var(--muted);
+}
+.vl .vlTile[aria-pressed="true"],
+.vl .vlOver {
+  border-color: var(--grid-mark);
+  box-shadow: 0 0 0 1px var(--grid-mark);
+}
+.vlTile strong,
+.vlTile > small,
+.vlTile em {
+  padding: 0 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.vlTile em {
+  color: var(--grid-mark);
+  font-size: 12px;
+  font-style: normal;
+}
+.vlGrip {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 3px;
+  border-radius: 4px;
+  background: #121212bd;
+  color: white;
+  display: grid;
+}
+.vlTile[aria-pressed="true"] .vlGrip svg {
+  color: #161616;
+}
+.vlTile[aria-pressed="true"] .vlGrip {
+  color: #161616;
+  background: var(--grid-mark);
+}
+.carPhoto {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: var(--inset);
+  color: var(--muted);
+  overflow: hidden;
+}
+.vlTile .carPhoto {
+  height: 100px;
+  margin-bottom: 6px;
+}
+.carPhoto img {
+  object-fit: contain;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.vlTarget {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  border: 1px dashed var(--border-strong);
+  padding: 9px;
+  background: var(--panel);
+  border-radius: var(--panel-radius);
+}
+.vlTarget .carPhoto {
+  height: 48px;
+  border-radius: 3px;
+}
+.vlTarget .carPhoto small {
+  display: none;
+}
+.vlTarget b,
+.vlTarget small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.vlTarget b {
+  font-size: 14px;
+}
+.vlTarget small {
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.vlTarget .vlBest {
+  color: var(--positive);
+}
+.vlTarget .vlAssign {
+  grid-column: 1/-1;
+  justify-content: center;
+}
+.vlHistory {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.vlHistory .actAssets {
+  margin-top: 10px;
+}
+@container (max-width: 510px) {
+  .vlLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vlGrid {
+    max-height: 38vh;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vlTargets {
+    max-height: 30vh;
+  }
+  .vlTarget .vlAssign {
+    grid-column: auto;
+  }
+  .vlTarget {
+    grid-template-columns: 42px minmax(0, 1fr) auto auto;
+  }
+  .vlBar .vlAdd {
+    margin-left: 0;
+  }
+}

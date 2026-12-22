@@ -30,7 +30,7 @@ export default function CameraPicker({ start, close, busy }: Props) {
   });
   const [choice, setPolicy] = useState<string>();
   const [inputs, setInputs] = useState<Inputs>();
-  const policy = choice ?? "data";
+  const policy = choice ?? "photos";
   const [selected, setSelected] = useState("");
   const [attempt, refresh] = useState(0);
   const [error, setError] = useState("");
@@ -83,6 +83,7 @@ export default function CameraPicker({ start, close, busy }: Props) {
           onChange={(e) => setPolicy(e.target.value)}
         >
           <option value="">Manual recording</option>
+          <option value="photos">Automatic · timing and car photos</option>
           <option value="data">Automatic · data only</option>
           <option value="activity">Automatic · driving clips</option>
           <option value="continuous">Automatic · all video</option>

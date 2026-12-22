@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from .activity_catalogue import NotFound
+from .vehicle_library import run_names
 
 
 class RunAnalysis:
@@ -29,13 +30,14 @@ class RunAnalysis:
     def summary(self, after=0):
         with self.catalogue.transaction() as db:
             name, reason = self._check(db)
+            names = run_names(db, self.session)
             entries = db.execute("""SELECT id, vehicle, reason FROM stints
                 WHERE run=? ORDER BY rowid""", (self.run,)).fetchall()
             laps = db.execute("""SELECT p.rowid AS cursor, p.stint, p.number, p.duration
                 FROM passages p JOIN stints s ON s.id=p.stint
                 WHERE s.run=? AND p.rowid>? ORDER BY p.rowid LIMIT 500""",
                               (self.run, after)).fetchall()
-        return dict(name=name, reason=reason, entries=[dict(s) for s in entries],
+        return dict(name=name, reason=reason, entries=[dict(s, name=names[s['vehicle']]) if s['vehicle'] in names else dict(s) for s in entries],
                     laps=[dict(lap) for lap in laps], more=len(laps) == 500)
 
     def trace(self, stint, number):

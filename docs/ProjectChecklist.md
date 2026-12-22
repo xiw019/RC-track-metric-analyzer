@@ -46,6 +46,11 @@ Coordinator owns [Windows 0.4.16](LiveRun.md) on `feature/live-run-workspace` fr
 
 ## Vehicle identity and streaming storage
 
+* [x] **Workspace · Identity library** Codex implemented photo-based manual assignment and lap grouping from `90809ef`.
+  * [Usage](Practice.md#automatic-practice-timing) and [regression tests](../tests/test_vehicle_library.py). The desktop library keeps one optional crop per Stint. Manual moves preserve lap measurements and reject overlapping, active or stale assignments atomically. Named cars can be selected across Sessions.
+  * Local verification on Windows included `python dev.py changed` (409 Python and 100 frontend tests), followed by 10 focused storage/library tests including legacy clips, 100 frontend tests and a production build. A Chrome desktop API check covered single and multi-photo drops, undo, click assignment, rename and reload. On 900 frames of `4wj4kQbuIjo`, the test grouped 11 Stints into nine identities and retained 16 laps. On 1,800 decoded frames of `bsX6aDoGSkA`, 30 Stints had photos and a two-Stint move persisted. No completed laps were detected there. These are workflow checks without identity ground truth.
+  * Limits include motion blur, missing images in data-only history and one-step in-page undo. The library covers automatic timing. It cannot split a mixed Stint or restore a missed crossing. To roll back, reverse unwanted assignments in Practice history and revert this feature commit. Existing timing and assignment records remain readable. Older builds ignore the additional tables.
+
 Coordinator owns the [continuous learning plan](IdentityStorage.md#continuous-learning-plan) from `7705bdd`.
 
 * [x] **Domain · P0.5e** Carry bounded trusted views across observation tracks within one Stint.

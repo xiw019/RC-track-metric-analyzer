@@ -915,11 +915,13 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           )}
           {status.automatic && (
             <b>
-              {status.storage === "data"
-                ? "Automatic · data only"
-                : status.storage === "activity"
-                  ? "Automatic · driving clips"
-                  : "Automatic · all video"}
+              {status.storage === "photos"
+                ? "Automatic · timing and car photos"
+                : status.storage === "data"
+                  ? "Automatic · data only"
+                  : status.storage === "activity"
+                    ? "Automatic · driving clips"
+                    : "Automatic · all video"}
             </b>
           )}
           {status.run_id ? null : mode === "cars" && picks.length > 0 ? (

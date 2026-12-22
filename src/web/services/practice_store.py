@@ -22,6 +22,7 @@ class PracticeStore:
         self.catalogue = workspace.catalogue
         self.session = session
         self.pending = []
+        self.photos = {}
         self.last_flush = None
         self.writer = None
         self.run = None
@@ -191,11 +192,12 @@ class PracticeStore:
             self.flush(wait=False)
 
     def flush(self, *, lap=None, leaving=(), reason=None, run=None, wait=True):
-        if not (self.pending or lap or leaving or run):
+        if not (self.pending or self.photos or lap or leaving or run):
             if self.writer and wait:
                 self.writer.check(wait=True)
             return
-        batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, None if self.run else run)
+        batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, None if self.run else run,
+                             tuple(self.photos.items()))
         if self.writer:
             self.writer.submit(batch, wait=wait or bool(lap or leaving or run))
         else:
@@ -204,6 +206,7 @@ class PracticeStore:
         if self.pending:
             self.last_flush = self.pending[-1][1]
             self.pending.clear()
+        self.photos.clear()
 
     def next_vehicle(self, db):
         return db.execute("""SELECT COALESCE(MAX(number),0)+1 FROM (
@@ -222,38 +225,47 @@ class PracticeStore:
 
     def assign(self, stint, previous, vehicle):
         with self.catalogue.transaction(write=True) as db:
-            activity = self._session(db)
-            if not self._has_timing(db):
-                raise NotFound('Stint not found.')
-            row = db.execute("""SELECT s.* FROM stints s JOIN practice_runs r ON r.id=s.run
-                WHERE s.id=? AND r.session=?""", (stint, self.session)).fetchone()
-            if not row or not any(r.id == row['run'] for r in activity.runs):
-                raise NotFound('Stint not found.')
-            if row['reason'] is None or row['vehicle'] != previous:
-                raise Conflict('Reopen the completed Stint before assigning a car.')
-            if vehicle is None:
-                vehicle = self.next_vehicle(db)
-                identity.add_entry(db, self.session, vehicle)
-            elif not db.execute("""SELECT 1 FROM stints s JOIN practice_runs r ON s.run=r.id
-                    WHERE r.session=? AND s.vehicle=?""", (self.session, vehicle)).fetchone():
-                raise NotFound('Car not found.')
-            if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=? AND id!=?
-                    AND started<=? AND seen>=?""",
-                    (row['run'], vehicle, stint, row['seen'], row['started'])).fetchone():
-                raise Conflict('This car was already on track at that time.')
-            db.execute('INSERT INTO assignments(stint,previous,vehicle) VALUES(?,?,?)', (stint, previous, vehicle))
-            db.execute('UPDATE stints SET vehicle=? WHERE id=?', (vehicle, stint))
+            self._assign(db, stint, previous, vehicle)
+
+    def _assign(self, db, stint, previous, vehicle, *, revision=None, known_entry=False):
+        activity = self._session(db)
+        if not self._has_timing(db):
+            raise NotFound('Stint not found.')
+        row = db.execute("""SELECT s.* FROM stints s JOIN practice_runs r ON r.id=s.run
+            WHERE s.id=? AND r.session=?""", (stint, self.session)).fetchone()
+        if not row or not any(r.id == row['run'] for r in activity.runs):
+            raise NotFound('Stint not found.')
+        if row['reason'] is None or row['vehicle'] != previous:
+            raise Conflict('Reopen the completed Stint before assigning a car.')
+        if revision is not None and db.execute(
+                'SELECT count(*) FROM assignments WHERE stint=?', (stint,)).fetchone()[0] != revision:
+            raise Conflict('Reopen the completed Stint before assigning a car.')
+        if vehicle is None:
+            vehicle = self.next_vehicle(db)
+            identity.add_entry(db, self.session, vehicle)
+        elif not known_entry and not db.execute("""SELECT 1 FROM stints s JOIN practice_runs r ON s.run=r.id
+                WHERE r.session=? AND s.vehicle=?""", (self.session, vehicle)).fetchone():
+            raise NotFound('Car not found.')
+        if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=? AND id!=?
+                AND started<=? AND seen>=?""",
+                (row['run'], vehicle, stint, row['seen'], row['started'])).fetchone():
+            raise Conflict('This car was already on track at that time.')
+        db.execute('INSERT INTO assignments(stint,previous,vehicle) VALUES(?,?,?)', (stint, previous, vehicle))
+        db.execute('UPDATE stints SET vehicle=? WHERE id=?', (vehicle, stint))
 
     def history(self):
         with self.catalogue.transaction() as db:
-            visible = {run.id for run in self._session(db).runs}
-            if not self._has_timing(db):
-                return []
-            rows = db.execute("""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
-                e.id AS entry_id, e.vehicle_id FROM stints s JOIN practice_runs r ON s.run=r.id
-                JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
-                WHERE r.session=? ORDER BY s.rowid""", (self.session,))
-            return identity.describe(db, (row for row in rows if row['run'] in visible))
+            return self._history(db)
+
+    def _history(self, db):
+        visible = {run.id for run in self._session(db).runs}
+        if not self._has_timing(db):
+            return []
+        rows = db.execute("""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
+            e.id AS entry_id, e.vehicle_id FROM stints s JOIN practice_runs r ON s.run=r.id
+            JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+            WHERE r.session=? ORDER BY s.rowid""", (self.session,))
+        return identity.describe(db, (row for row in rows if row['run'] in visible))
 
     def target(self, name) -> Path:
         if Path(name).name != name:

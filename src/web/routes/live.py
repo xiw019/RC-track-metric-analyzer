@@ -24,6 +24,7 @@ from ..schemas import Car
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.practice_store import PracticeStore
 from ..services.run_analysis import RunAnalysis
+from ..services.vehicle_library import VehicleLibrary
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
 from ..services.track_library import TrackLibrary
@@ -37,7 +38,7 @@ class LiveStart(BaseModel):
     model_config = ConfigDict(extra='forbid')
     preview: bool = Field(default=False, strict=True)
     activity_id: str = Field(pattern='^[a-f0-9]{24}$')
-    automatic: Literal['data', 'activity', 'continuous'] | None = None
+    automatic: Literal['data', 'photos', 'activity', 'continuous'] | None = None
     scope: Literal['all', 'selected'] | None = None
     name: str = Field('', max_length=120, pattern=r'^[^\x00-\x1f\x7f]*$')
     device_id: str | None = Field(default=None, pattern='^[a-f0-9]{64}$')
@@ -71,6 +72,26 @@ class Assignment(BaseModel):
     model_config = ConfigDict(extra='forbid')
     previous: int = Field(gt=0, strict=True, le=2147483647)
     vehicle: int | None = Field(gt=0, strict=True, le=2147483647)
+
+
+class VehicleName(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    vehicle: str | None = Field(default=None, pattern='^[a-f0-9]{24}$')
+    previous: str = Field('', max_length=60)
+    name: str = Field(min_length=1, max_length=60, pattern=r'^[^\x00-\x1f\x7f]+$')
+
+
+class StintMove(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    stint: str = Field(pattern='^[a-f0-9]{24}$')
+    previous: int = Field(gt=0, strict=True, le=2147483647)
+    revision: int = Field(ge=0, strict=True)
+    target: str | None = Field(pattern='^[a-f0-9]{24}$')
+
+
+class StintBatch(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    changes: list[StintMove] = Field(min_length=1, max_length=500)
 
 
 class LiveStop(BaseModel):
@@ -305,6 +326,33 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     @app.get('/api/practice/{key}/runs/{run}/laps/{stint}/{number}')
     def trace(key: str, run: str, stint: str, number: int, username=current_user):
         return RunAnalysis(ActivityWorkspace(store, username), key, run).trace(stint, number)
+
+    def library(key, username):
+        return VehicleLibrary(PracticeStore(ActivityWorkspace(store, username), key))
+
+    @app.get('/api/practice/{key}/identities')
+    def identities(key: str, username=current_user):
+        return library(key, username).read()
+
+    @app.get('/api/practice/{key}/photos/{stint}')
+    def photo(key: str, stint: str, username=current_user):
+        data = library(key, username).photo(stint)
+        return Response(data, media_type='image/jpeg', status_code=200 if data else 204,
+                        headers={'Cache-Control': 'private, no-store'})
+
+    @app.post('/api/practice/{key}/identities')
+    def name_vehicle(key: str, body: VehicleName, username=current_user):
+        with camera.lock:
+            if camera.session:
+                raise HTTPException(409, 'End automatic timing before assigning a car.')
+            return library(key, username).save_name(body.vehicle, body.name, body.previous)
+
+    @app.patch('/api/practice/{key}/identities')
+    def move_stints(key: str, body: StintBatch, username=current_user):
+        with camera.lock:
+            if camera.session:
+                raise HTTPException(409, 'End automatic timing before assigning a car.')
+            return library(key, username).move(body.changes)
 
     @app.get('/api/practice/{key}')
     def history(key: str, username=current_user):

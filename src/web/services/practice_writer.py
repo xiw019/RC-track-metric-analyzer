@@ -18,12 +18,15 @@ class Measurements:
     leaving: tuple[str, ...] = ()
     reason: str | None = None
     run: str | None = None
+    photos: tuple[tuple[str, bytes], ...] = ()
 
     def apply(self, db):
         if self.samples:
             db.executemany('INSERT INTO positions VALUES(?,?,?,?,?,?)', self.samples)
             latest = {row[0]: row[1] for row in self.samples}
             db.executemany('UPDATE stints SET seen=? WHERE id=?', [(t, k) for k, t in latest.items()])
+        if self.photos:
+            db.executemany('INSERT OR REPLACE INTO practice_photos VALUES(?,?)', self.photos)
         if self.lap:
             db.execute('INSERT INTO passages VALUES(?,?,?,?)', self.lap)
         db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',

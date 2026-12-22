@@ -42,7 +42,7 @@ type Passage = {
   cursor: number;
 };
 type Summary = {
-  entries: { id: string; vehicle: number }[];
+  entries: { id: string; vehicle: number; name?: string }[];
   laps: Passage[];
   more: boolean;
 };
@@ -69,7 +69,7 @@ function timingRows(base: string, data: Summary) {
   const stints = new Map<string, Row>();
   for (const entry of data.entries) {
     const id = entry.vehicle;
-    const row = rows.get(id) ?? { id, name: "Car " + id, laps: [] };
+    const row = rows.get(id) ?? { id, name: entry.name || "Car " + id, laps: [] };
     rows.set(id, row);
     stints.set(entry.id, row);
   }

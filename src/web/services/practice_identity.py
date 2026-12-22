@@ -16,6 +16,8 @@ def install(db):
         id TEXT PRIMARY KEY, stint TEXT NOT NULL REFERENCES stints(id),
         started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,
         UNIQUE(stint, started))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS practice_photos (
+        stint TEXT PRIMARY KEY REFERENCES stints(id), jpeg BLOB NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS assignment_stint ON assignments(stint)")
     db.execute("""CREATE INDEX IF NOT EXISTS stint_vehicle ON stints(run, vehicle, started)""")
     for session, number in db.execute("""SELECT DISTINCT r.session, s.vehicle FROM stints s
