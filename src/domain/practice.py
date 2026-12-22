@@ -54,6 +54,7 @@ class Track:
     confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
     partner: int | None = field(default=None, init=False, repr=False)
     body_confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
+    body_candidates: frozenset[int] = field(default_factory=frozenset, init=False, repr=False)
     initial: Observation = field(init=False)
     trail: deque = field(default_factory=lambda: deque(maxlen=360), repr=False)
     _motion: deque = field(default_factory=lambda: deque(maxlen=180), init=False, repr=False)
@@ -352,16 +353,33 @@ def _seen_apart(left: Track, right: Track) -> bool:
     return False
 
 
-def _short_loss(track: Track, at: float) -> bool:
-    return (CONFIRM < at - track.seen <= REJOIN and track.confirmed and not track.uncertain
-            and track.pigment[1] > .1 and _strong_history(track))
+def _short_loss(track: Track, at: float, reviewed: frozenset[int]) -> bool:
+    if not CONFIRM < at - track.seen <= REJOIN or not track.confirmed or track.uncertain:
+        return False
+    if track.pigment[1] <= .1:
+        return track.key not in reviewed and len(track.trail) >= 30 and track.observation.markings is not None
+    return _strong_history(track)
 
 
-def _shared_loss(car: Track, at: float, tracks: Iterable[Track]) -> bool:
+def _loss_hue(track: Track) -> int | None:
+    # A weak colour peak cannot distinguish two low-saturation shells.
+    hue, strength = track.pigment
+    return hue if strength > .1 else None
+
+
+def _shared_loss(car: Track, at: float, tracks: Iterable[Track], reviewed=frozenset()) -> bool:
     """A stale position cannot identify either of two cars lost together."""
-    return _short_loss(car, at) and any(
-        other is not car and abs(other.seen - car.seen) <= .15 and _short_loss(other, at)
-        and other.pigment[0] == car.pigment[0] and _seen_apart(car, other) for other in tracks)
+    return _short_loss(car, at, reviewed) and any(
+        other is not car and abs(other.seen - car.seen) <= .15 and _short_loss(other, at, reviewed)
+        and _loss_hue(other) == _loss_hue(car) and _seen_apart(car, other) for other in tracks)
+
+
+def _pale_candidates(car: Track, previous: dict[int, Track]) -> frozenset[int]:
+    """Remember joint losses even if one car resumes before the other confirms motion."""
+    if car.body_candidates or car.pigment[1] >= .25:
+        return car.body_candidates
+    return frozenset(k for k, p in previous.items() if _loss_hue(p) is None
+                     and _shared_loss(p, car.first, previous.values()))
 
 
 def _needs_livery_check(car: Track, at: float, rivals: tuple[Track, ...]) -> bool:
@@ -519,35 +537,54 @@ def _staggered_return(car: Track, previous: dict[int, Track], memories: dict[int
     return True, winner.key
 
 
+def _body_pair(pair, missing, claims):
+    """A common lighting shift needs two distinct cars on both sides of the gap."""
+    if (len(missing) != 2 or abs(missing[0].seen - missing[1].seen) > .15
+            or abs(pair[0].first - pair[1].first) > .15 or pair[0].seen != pair[1].seen
+            or not _seen_apart(*pair) or not _seen_apart(*missing)):
+        return {}
+    joint = paired_body_match(missing, pair)
+    return joint if all(claims[k] in (None, old) for k, old in joint.items()) else {}
+
+
 def _pale_returns(previous, candidates, memories, links, review, options, contenders):
     """Recover low-saturation shells only after repeated, uncontested evidence."""
     roster = [p for p in previous.values() if p.pigment[1] < .25]
-    if len(roster) < 2 or any(p.uncertain or p.key not in memories for p in roster):
+    if len(roster) < 2:
         return
-    claims = {}
+    trusted = all(not p.uncertain and p.key in memories for p in roster)
+    claims, eligible = {}, {}
     visible_match = False
     for key, car in candidates.items():
         if (key in links or car.uncertain or not car.confirmed or car.pigment[1] >= .25
-                or car.observation.markings is None or car.confidence is not None):
+                or car.confidence is not None):
             continue
-        missing = [p for p in roster if REJOIN < car.first - p.seen < ABSENCE
-                   and len(p.trail) >= 12 and p.observation.markings is not None]
+        if not trusted or car.observation.markings is None:
+            if car.body_confidence:
+                car.body_confidence.confirm(car.seen, None)
+            continue
+        missing = {p.key for p in roster if p.key in car.body_candidates or (
+            REJOIN < car.first - p.seen < ABSENCE and len(p.trail) >= 12 and p.observation.markings is not None)}
         if not missing:
             continue
+        eligible[key] = missing
         winner = body_match(car, roster)
-        if winner is not None and not any(p.key == winner for p in missing):
+        if winner is not None and winner not in missing:
             visible_match = True
             winner = None
         claims[key] = winner
-    if not visible_match and len(claims) == 2 and len(candidates) == 2:
-        pair = [candidates[k] for k in claims]
-        missing = [p for p in roster if all(REJOIN < car.first - p.seen < ABSENCE for car in pair)]
-        if (len(missing) == 2 and abs(missing[0].seen - missing[1].seen) <= .15
-                and abs(pair[0].first - pair[1].first) <= .15 and pair[0].seen == pair[1].seen
-                and _seen_apart(*pair) and _seen_apart(*missing)):
-            joint = paired_body_match(missing, pair)
-            if joint and all(claims[k] in (None, old) for k, old in joint.items()):
-                claims.update(joint)
+
+    joint = {}
+    if not visible_match and len(claims) == len(candidates) == 2:
+        pair = list(candidates.values())
+        shared = set.intersection(*eligible.values())
+        missing = [p for p in roster if p.key in shared]
+        joint = _body_pair(pair, missing, claims)
+        claims.update(joint)
+        if pair[0].seen != pair[1].seen:
+            claims = dict.fromkeys(claims)
+
+    ready = {}
     for key, winner in claims.items():
         car = candidates[key]
         if (winner is None or winner in links.values() or list(claims.values()).count(winner) > 1
@@ -557,10 +594,13 @@ def _pale_returns(previous, candidates, memories, links, review, options, conten
         if car.body_confidence is None:
             car.body_confidence = ReturnConfidence()
         if car.body_confidence.confirm(car.trail[-1][0], winner):
-            links[key] = winner
-            review.discard(key)
-        else:
-            review.add(key)
+            ready[key] = winner
+    # Do not remove a lighting reference before its partner earns a third vote.
+    if joint and len(ready) != 2:
+        ready.clear()
+    links.update(ready)
+    review.update(claims)
+    review.difference_update(ready)
 
 
 def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track], *,
@@ -574,6 +614,12 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
     memories = memories or {}
     disputed = tuple(t for k, t in open_tracks.items() if k not in memories or memories[k].resumed)
     for key, incoming in candidates.items():
+        incoming.body_candidates = _pale_candidates(incoming, open_tracks)
+        if incoming.body_candidates:
+            review.add(key)
+            if incoming.body_confidence is None:
+                incoming.body_confidence = ReturnConfidence()
+            continue
         for old, previous in open_tracks.items():
             if possible_return(previous, incoming, crowded=crowded, field_tracks=open_tracks):
                 options.setdefault(key, []).append(old)
@@ -743,7 +789,8 @@ class Attendance:
         self.serial = 0
         self.last = None
 
-    def update(self, at: float, candidates: list[Observation], *, rivals: tuple[Track, ...] = ()) -> list[Track]:
+    def update(self, at: float, candidates: list[Observation], *, rivals: tuple[Track, ...] = (),
+               reviewed: frozenset[int] = frozenset()) -> list[Track]:
         if self.last is not None and at <= self.last:
             raise ValueError('Capture time must advance.')
         self.last = at
@@ -764,7 +811,7 @@ class Attendance:
         for key, car in self.tracks.items():
             for i, candidate in enumerate(candidates):
                 score = car.score(at, candidate)
-                if score is not None and (_shared_loss(car, at, self.tracks.values())
+                if score is not None and (_shared_loss(car, at, self.tracks.values(), reviewed)
                                           or _needs_livery_check(car, at, rivals)):
                     break
                 if score is not None and i in protected:

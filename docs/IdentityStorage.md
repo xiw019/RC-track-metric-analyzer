@@ -381,6 +381,27 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Two pale cars near a stale prediction
+
+At `69b2f07` the two green-and-white cars in [recording A](https://www.youtube.com/watch?v=4wj4kQbuIjo&t=70s) have different dominant hue bins, each covering less than 10% of the sampled body. After a joint loss of 45 frames starting at 530, the trailing yellow-green car inherited 4 at 575. The leading mint-white car became 8 at 605. The same takeover occurred with only the trailing car returning. Source checks included frames 525, 529, 575, 582 and 621. At 621 the two cars were near (178,329) and (120,433). A separate check at 290, 335, 342, 371 and 378 confirmed their running order in an earlier window.
+
+[Attendance and reassociation](../src/domain/practice.py) now protect two separately seen, marked cars with weak paint and at least 30 samples each after simultaneous losses over one and up to two seconds. A car under manual review cannot trigger the new prediction guard for another car. Remember the missing identities before motion confirmation so the first recovery cannot let a late candidate inherit a stale position. Independent matches still require three distinct votes. With a common lighting shift, both cars must be ready together. Insufficient evidence produces a separate Stint for review. [Tests](../tests/test_practice.py) exercise both sides of the time boundary, asymmetric votes, lost markings, delayed arrivals and persistence.
+
+**Repeatable comparison.** Use A at 30000/1001 fps. Freeze the observed centres of 4 and 5 from ordinary playback, supplement the missing 5 at 608 with (317.5,573) from the source, then remove detections within 24 px of each target for 45 or 52 frames. Start at 170, 255, 290, 300, 310, 360, 420, 490, 530, 540 and 585. Restore both or keep one masked. Except at 290, 300, 310 and 540, also delay each return separately by four frames. Score through 730, excluding hidden or missing references and pairs closer than 35 px. Use the dominant observed ID within 12 px for recovery. Count every assignment to the opposite number separately. Reopen each history after 899 for paired returns or 730 for single returns.
+
+| Masked replay | Original numbers before | Original numbers after |
+| --- | ---: | ---: |
+| Both together | 0/22 | 18/22 |
+| Four frames apart | 0/28 | 25/28 |
+| Only one returns | 5/44 | 20/44 |
+
+* Across these overlapping trials, cross-assignments fell from 2,471 to zero car-frames. Frames with a reference but no observed number rose from 3,496 to 6,494. Correct simultaneous returns first appeared together 36–57 frames after the mask ended, median 36 (1.20 s). These are tracker-based measurements with selected visual checks. The counts do not establish accuracy on unseen recordings.
+* Both 530 masks restored 4 and 5 at 621. The two 290 masks restored both at 371 and 378. The 8.088 s and 7.757 s laps moved from 8 and 4 to 4 and 5 respectively. All 1,150 lap timestamps and durations across repeated trials matched.
+* Three previously correct solo returns of 4 now require review, at 255 + 52, 290 + 45 and 530 + 45. In the first two the 8.088 s lap is on provisional 8. Check these before changing the vote margin. With only one car masked from the outset at 530, three of four cases still split without a review flag.
+* Of the previous 53 controls only three changed, all in A. Both short 360 masks recovered the pair. With the 90-frame mask at 300, 4 and 5 resumed together at 429 instead of 426 and 450. Both original recordings matched across 451 board samples, boxes, laps, Stints, saved media checks and reopened histories. Selection still required explicit consent in the independent synthetic probes.
+
+Stop capture and revert this change to restore the earlier handling of short pale losses. No schema, model or label migration is needed.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.

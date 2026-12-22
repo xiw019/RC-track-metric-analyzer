@@ -123,7 +123,9 @@ class Practice:
 
     def step(self, at: float, observations: list[Observation]):
         rivals = tuple(s.track for s in self.stints.values() if s.review or s.memory.resumed)
-        active = {car.key: car for car in self.attendance.update(at, observations, rivals=rivals)}
+        reviewed = frozenset(k for k, s in self.stints.items() if s.review)
+        present = self.attendance.update(at, observations, rivals=rivals, reviewed=reviewed)
+        active = {car.key: car for car in present}
         if self.choices:
             return self._selected_step(at, active, observations)
         # A first crossing can occur during admission. Keep only a provisional

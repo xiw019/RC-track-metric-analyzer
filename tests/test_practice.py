@@ -803,6 +803,34 @@ class PracticeTests(unittest.TestCase):
                 self.assertEqual(saved['seen'], 8.9)
                 self.assertFalse(saved['review'])
 
+    def test_one_pale_recovery_keeps_the_other_disputed_car_in_review(self):
+        sample = LongLiveryTests.sample
+        for x, lose_marks, delay in product((360, 620), (False, True), (0, 3)):
+            with self.subTest(x=x, lose_marks=lose_marks, delay=delay):
+                engine = Practice(self.store, [], [(380, 0), (380, 100)])
+                for i in range(41):
+                    board = engine.step(i / 10, [sample(5 * i, .8, .7), sample(160 + 5 * i, .55, .5)])
+                first, second = [row['id'] for row in board]
+                # Once the clear car resumes at 6.7, the remaining car still needs its own evidence.
+                disputed = set()
+                for i in range(22 + delay):
+                    light = None if lose_marks and i >= 13 else .61
+                    cars = [sample(200 + 5 * i, .76, .67), sample(x + 5 * i, .70, light)]
+                    board = engine.step((55 + i) / 10, cars[:1] if i < delay else cars)
+                    visible = {row['position']['bbox']: row for row in board if row['position']['observed']}
+                    if i == 12:
+                        resumed = visible.get(cars[0].box)
+                    if cars[1].box in visible:
+                        row = visible[cars[1].box]
+                        disputed.add((row['id'], row['review']))
+                engine.close('stopped')
+                self.assertEqual(resumed and resumed['id'], first)
+                self.assertIn(cars[1].box, visible)
+                saved = self.store.history()[-1]
+                self.assertEqual(disputed, {(saved['vehicle'], True)})
+                self.assertNotIn(saved['vehicle'], (first, second))
+                self.assertTrue(saved['review'])
+
     def test_disputed_short_return_expires_into_review_without_learned_views(self):
         engine = Practice(self.store, [], [(380, 0), (380, 100)])
 
@@ -1225,12 +1253,13 @@ class LongLiveryTests(unittest.TestCase):
     @staticmethod
     def sample(x, white, light):
         palette = (0.,) * 9 + (white, 1. - white)
-        return Observation((x, 30, 22, 12), palette, (.02, .01), (light, light + .1))
+        marks = None if light is None else (light, light + .1)
+        return Observation((x, 30, 22, 12), palette, (.02, .01), marks)
 
-    def track(self, key, at, x, white, light):
+    def track(self, key, at, x, white, light, count=14):
         obs = self.sample(x, white, light)
         car = Track(key, at, at, obs, obs.center)
-        for i in range(1, 14):
+        for i in range(1, count):
             car.update(at + i / 10, self.sample(x + 5 * i, white, light))
         return car
 
@@ -1241,10 +1270,77 @@ class LongLiveryTests(unittest.TestCase):
     def advance(self, cars):
         for car in cars.values():
             obs = car.observation
-            car.update(car.seen + .1, self.sample(obs.box[0] + 5, obs.palette[9], obs.markings[0]))
+            light = obs.markings[0] if obs.markings else None
+            car.update(car.seen + .1, self.sample(obs.box[0] + 5, obs.palette[9], light))
 
     def resolve(self, cars):
         return resolve_returns(self.old, cars, memories=self.memory)[0]
+
+    def pale_field(self):
+        field = Attendance()
+        field.tracks = {1: self.track(1, 0, 0, .8, .7, 41),
+                        2: self.track(2, 0, 160, .55, .5, 41)}
+        field.serial = 2
+        self.old = field.tracks.copy()
+        return field
+
+    def test_nearby_pale_return_cannot_inherit_a_stale_prediction_or_position(self):
+        # Both cars were last seen at 4 s. This body is halfway between their profiles.
+        for gap, x, prior in ((1., 200, 1), (1.5, 200, 1), (2., 360, 2)):
+            with self.subTest(gap=gap, path='attendance'):
+                field = self.pale_field()
+                obs = self.sample(x, .675, .6)
+                field.update(4 + gap, [obs])
+                observed = [k for k, car in field.tracks.items() if car.observation is obs]
+                self.assertEqual(observed, [prior] if gap == 1 else [3])
+            with self.subTest(gap=gap, path='confirmation'):
+                self.pale_field()
+                cars = {3: self.track(3, 4 + gap, x, .675, .6)}
+                for _ in range(4):
+                    decision = resolve_returns(self.old, cars, memories=self.memory)
+                    self.assertEqual(decision, ({3: prior}, set()) if gap == 1 else ({}, {3}))
+                    self.advance(cars)
+
+    def test_short_pale_pair_waits_for_both_third_votes(self):
+        self.pale_field()
+        for shift in (0., .12):
+            with self.subTest(shift=shift):
+                cars = {3: self.track(3, 5.5, 600, .55 - shift, .5 - shift),
+                        4: self.track(4, 5.5, 820, .8 - shift, .7 - shift)}
+                # The first car may already have a vote when its partner appears.
+                self.assertFalse(self.resolve({3: cars[3]}))
+                for _ in range(2):
+                    self.advance(cars)
+                    for _ in range(2):
+                        self.assertFalse(self.resolve(cars))
+                self.advance(cars)
+                self.assertEqual(self.resolve(cars), {3: 2, 4: 1})
+
+    def test_short_pale_pair_cannot_finish_on_a_stale_partner(self):
+        self.pale_field()
+        cars = {3: self.track(3, 5.5, 600, .55, .5), 4: self.track(4, 5.5, 820, .8, .7)}
+        self.assertFalse(self.resolve(cars))
+        self.advance(cars)
+        self.assertFalse(self.resolve(cars))
+        self.advance({3: cars[3]})
+        self.assertEqual(resolve_returns(self.old, cars, memories=self.memory), ({}, {3, 4}))
+
+    def test_short_pale_pair_keeps_ties_and_missing_marks_in_review(self):
+        self.pale_field()
+        for light in (.6, None):
+            with self.subTest(light=light):
+                cars = {3: self.track(3, 5.5, 200, .675, light),
+                        4: self.track(4, 5.5, 360, .675, light)}
+                for _ in range(4):
+                    self.assertEqual(resolve_returns(self.old, cars, memories=self.memory), ({}, {3, 4}))
+                    self.advance(cars)
+
+    def test_just_over_two_seconds_still_allows_an_independent_pale_return(self):
+        self.pale_field()
+        cars = {3: self.track(3, 6.01, 600, .8, .7)}
+        for expected in ({}, {}, {3: 1}):
+            self.assertEqual(self.resolve(cars), expected)
+            self.advance(cars)
 
     def test_pair_recovers_after_shared_lighting_shift_and_distinct_votes(self):
         for reverse in (True, False):
