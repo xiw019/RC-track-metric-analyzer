@@ -294,6 +294,25 @@ Against `2e20d6a`, keeping the other observations from the last matched frame le
 
 A moving tool can still produce an independent track. Stop capture and revert the neighbour check commit to restore previous behaviour. Existing timing records and assignments are unchanged.
 
+### Motion before timing
+
+From `f8cc780`, new tracks must show travel beyond their initial and current size, with a measured point away from both endpoints. A wide turn needs two such samples if they both lie outside the direct travel range. The tracker retains up to 180 distinct consecutive centres until confirmation, then clears them. Using only the appearance samples missed cars that crossed and stopped within 75 ms. The rule does not affect already confirmed cars. An oversized first detection can still delay admission of a slow car beyond the three-second provisional window.
+
+A fresh decode of the [Hong Kong extract](#hong-kong-reconstruction) reproduced all 1614 frames and 12931 detections including appearance measurements. Replay the same observations and masks through a fresh Practice store per trial. The following counts use the dominant number in the five seconds after each mask. A delayed or provisional number counts as a miss if the original number never becomes dominant.
+
+| Condition | Before | After |
+| --- | ---: | ---: |
+| Both original numbers in full traffic | 0/6 | 1/6 |
+| Only one car returns with its original number | 3/12 | 7/12 |
+| Returning car takes the absent car's number as its dominant ID | 0/12 | 0/12 |
+| Both original numbers with other traffic removed | 2/6 | 2/6 |
+
+* The successful joint mask covers frames 960–1049. Both numbers first matched again at 1120, 1.167 seconds after reappearance. The orange car was near (529,241) and the red and white car near (656,203), beside green. Source checks at 1160–1161 and 1220 also show the two red cars on different parts of the course. The mask beginning at 480 still leaves the orange car under provisional number 12 for review.
+* Ordinary playback removed two false Stints. The old 11 followed the barrier tip and 14 followed motion at the spectator boundary. Match the 17 remaining Stints by their start times because later numbers shift. All eight recorded passages and durations agree. Four boxes at 814 and 816–818 now follow the white car passing the barrier. Three more positions on the dark car at 1143, 1144 and 1146 agree with its visible path under the red rail. Total observed positions fell from 10182 to 10038.
+* Direct A and B playback retained the same positions, board snapshots, Stints and laps. All four additional masked replays per recording retained their positions and histories. [Tests](../tests/test_practice.py) cover static jumps, shrinking boxes, outliers, slow travel, turns and stopping immediately after crossing. The synthetic and repeated camera tests do not establish accuracy at new venues.
+
+To roll back, stop capture and revert the initial motion check. Existing results require no migration.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.

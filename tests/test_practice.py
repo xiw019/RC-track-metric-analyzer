@@ -193,6 +193,50 @@ class PracticeTests(unittest.TestCase):
         for i in range(100):
             self.assertFalse(see(51 + i / 10, 25 + i % 3))
 
+    def test_jumping_noise_and_a_shrinking_box_do_not_start_timing_or_offer_selection(self):
+        jump = [(80 + 36 * (i >= 10) + i % 3, 40 + i % 2, 12, 8) for i in range(26)]
+        corner = [(80, 30, 62 - 5 * min(i, 10), 42 - 3 * min(i, 10)) for i in range(26)]
+        spike = [(80 + dx, 40, 12, 8) for dx in [0] * 6 + [40] + [0] * 3 + [20] * 16]
+        for selected in (False, True):
+            for name, boxes in (('jump', jump), ('corner', corner), ('spike', spike)):
+                with self.subTest(selected=selected, noise=name):
+                    before = self.store.history()
+                    engine = Practice(self.store, [], [(105, 0), (105, 100)], selected_only=selected)
+                    for i, box in enumerate(boxes):
+                        self.assertFalse(engine.step(i / 10, [Observation(box)]))
+                        if selected:
+                            self.assertFalse(engine.choices.visible)
+                    self.assertIsNone(engine.run)
+                    self.assertEqual(self.store.history(), before)
+
+    def test_real_motion_preserves_the_first_crossing_even_if_the_car_stops(self):
+        # The final point repeats. At 60 fps all the movement fits in 1/12 second.
+        paths = {
+            'slow': (5, [(0, 0), (4, 0), (8, 0), (12, 0), (16, 0), (19, 0)]),
+            'turn': (5, [(0, 0), (6, 0), (12, 0), (15, 4), (15, 9), (15, 14)]),
+            'park': (4, [(0, 0), (10, 0), (20, 0)]),
+            'brief': (60, [(4 * i, 0) for i in range(6)]),
+        }
+        for name, (fps, points) in paths.items():
+            with self.subTest(path=name):
+                engine = Practice(self.store, [], [(95, 0), (95, 100)])
+                confirmed = max(5, fps)  # Six observations and at least one second.
+                for i in range(confirmed + 1):
+                    x, y = points[min(i, len(points) - 1)]
+                    sample = Observation((80 + x, 40 + y, 12, 8))
+                    board = engine.step(i / fps, [sample])
+                    if i < confirmed:
+                        self.assertFalse(board)
+                self.assertEqual(len(board), 1)
+                first = board[0]
+                self.assertAlmostEqual(first['current'], (confirmed - 9 / points[1][0]) / fps)
+                for i in range(1, 17):
+                    row, = engine.step(confirmed / fps + i / 5, [sample])
+                    self.assertEqual(row['id'], first['id'])
+                    self.assertAlmostEqual(row['current'], first['current'] + i / 5)
+                engine.close('stopped')
+                self.assertFalse(self.store.history()[-1]['laps'])
+
     def test_mask_and_simultaneous_admission(self):
         detector = Discovery([(0, 0), (800, 0), (800, 500), (0, 500)])
         scene = Attendance()

@@ -56,6 +56,7 @@ class Track:
     body_confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
     initial: Observation = field(init=False)
     trail: deque = field(default_factory=lambda: deque(maxlen=360), repr=False)
+    _motion: deque = field(default_factory=lambda: deque(maxlen=180), init=False, repr=False)
     _visible: tuple[Observation, ...] = field(default=(), init=False, repr=False)
     _pigment: tuple[int | None, float] | None = field(default=None, init=False, repr=False)
     _tone: tuple[float, float] | None = field(default=None, init=False, repr=False)
@@ -159,9 +160,34 @@ class Track:
             self._tone = None
         self.seen, self.observation = at, candidate
         self.hits += 1
-        moved = dist(self.origin, candidate.center)
-        if at - self.first >= CONFIRM and self.hits >= 6 and moved > max(18, candidate.size):
-            self.confirmed = True
+        if not self.confirmed:
+            self._confirm_motion()
+
+    def _confirm_motion(self):
+        # A car can cross and stop between samples of the appearance trail.
+        point = self.observation.center
+        if not self._motion or self._motion[-1] != point:
+            self._motion.append(point)
+        if self.seen - self.first < CONFIRM or self.hits < 6:
+            return
+        # A shrinking obstruction can move its centre within its original box.
+        span = max(18., self.initial.size, self.observation.size)
+        moved = dist(self.origin, point)
+        if moved <= span:
+            return
+        # Ignore jumps between two stationary detections. A wide turn can
+        # leave both endpoints behind, but one distant outlier cannot prove it.
+        margin = min(span, moved / 3)
+        wide = False
+        for sample in self._motion:
+            a, b = dist(self.origin, sample), dist(point, sample)
+            if min(a, b) <= margin:
+                continue
+            if max(a, b) <= moved or wide:
+                self.confirmed = True
+                self._motion.clear()
+                return
+            wide = True
 
 
 def follows_route(previous: Track, incoming: Track, *, geometry_only=False) -> bool:
