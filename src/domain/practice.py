@@ -350,6 +350,14 @@ def _shared_loss(car: Track, at: float, tracks: Iterable[Track]) -> bool:
         and other.pigment[0] == car.pigment[0] and _seen_apart(car, other) for other in tracks)
 
 
+def _needs_livery_check(car: Track, at: float, rivals: tuple[Track, ...]) -> bool:
+    """A resumed or disputed rival appeared during the gap. Verify identity before linking."""
+    if not rivals or not CONFIRM < at - car.seen < ABSENCE or not car.confirmed or car.pigment[1] <= .1:
+        return False
+    return any(other.first > car.seen and at - other.seen <= CONFIRM
+               and other.pigment[1] > .1 and other.pigment[0] == car.pigment[0] for other in rivals)
+
+
 def _livery_match(incoming: Track, prior: list[Track], hue: int,
                   memories: dict[int, AppearanceMemory] | None = None, *,
                   trusted_only: bool = False) -> Track | None:
@@ -476,23 +484,27 @@ def _staggered_return(car: Track, previous: dict[int, Track], memories: dict[int
     if car.uncertain or hue is None or amount <= .1:
         return False, None
     pair = [p for p in previous.values() if p.pigment[0] == hue and p.pigment[1] > .1]
-    if len(pair) != 2 or any(p.uncertain or p.key not in memories for p in pair):
+    if len(pair) != 2:
         return False, None
+    trusted = all(not p.uncertain and p.key in memories for p in pair)
     missing = [p for p in pair if CONFIRM < car.first - p.seen < ABSENCE]
     if len(missing) == 2:
         # The motion window still covered the first sighting, although the
         # older predictions have expired by the time the car is confirmed.
-        if (not all(car.first - p.seen <= REJOIN and car.seen - p.seen > REJOIN for p in pair)
+        if (not trusted or not all(car.first - p.seen <= REJOIN and car.seen - p.seen > REJOIN for p in pair)
                 or not _seen_apart(*pair)):
             return False, None
     elif len(missing) == 1:
         visible = next(p for p in pair if p is not missing[0])
         # The rival can resume during confirmation. Check motion expiry at the
         # latest observation while keeping the first sighting for the gap bounds.
-        if (not memories[visible.key].resumed or visible.seen != car.seen
-                or visible.first <= missing[0].seen or car.seen - missing[0].seen <= REJOIN
-                or not _seen_apart(visible, car)):
+        if (visible.first <= missing[0].seen or car.seen - missing[0].seen <= REJOIN
+                or (visible.key in memories and not memories[visible.key].resumed)):
             return False, None
+        # A stale rival or missing gallery is a disputed return, even before
+        # the first vote. Do not admit it as a new trusted identity.
+        if not trusted or visible.seen != car.seen or not _seen_apart(visible, car):
+            return True, None
     else:
         return False, None
     if any(p is not car and p.pigment[0] == hue and p.pigment[1] > .1
@@ -559,6 +571,9 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
     options = {}
     contenders = {}
     crowded = len(open_tracks) > 1 or sum(car.confirmed for car in candidates.values()) > 1
+    # A missing gallery cannot clear a rival for a position-only match.
+    memories = memories or {}
+    disputed = tuple(t for k, t in open_tracks.items() if k not in memories or memories[k].resumed)
     for key, incoming in candidates.items():
         for old, previous in open_tracks.items():
             if possible_return(previous, incoming, crowded=crowded, field_tracks=open_tracks):
@@ -576,7 +591,8 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
             continue
         old = choices[0]
         prior = open_tracks[old]
-        if len(choices) != 1 or len(contenders[old]) != 1 or prior.uncertain:
+        if (len(choices) != 1 or len(contenders[old]) != 1 or prior.uncertain
+                or _needs_livery_check(prior, candidates[key].first, disputed)):
             review.add(key)
             continue
         # A visible rival cannot be a return, but can invalidate the paint evidence.
@@ -597,7 +613,7 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
                     review.add(key)
                     continue
         links[key] = old
-    if memories and len(memories) >= 2:
+    if len(open_tracks) >= 2:
         for key, car in candidates.items():
             if key in links or key in paired or not car.confirmed:
                 continue
@@ -728,7 +744,7 @@ class Attendance:
         self.serial = 0
         self.last = None
 
-    def update(self, at: float, candidates: list[Observation]) -> list[Track]:
+    def update(self, at: float, candidates: list[Observation], *, rivals: tuple[Track, ...] = ()) -> list[Track]:
         if self.last is not None and at <= self.last:
             raise ValueError('Capture time must advance.')
         self.last = at
@@ -749,7 +765,8 @@ class Attendance:
         for key, car in self.tracks.items():
             for i, candidate in enumerate(candidates):
                 score = car.score(at, candidate)
-                if score is not None and _shared_loss(car, at, self.tracks.values()):
+                if score is not None and (_shared_loss(car, at, self.tracks.values())
+                                          or _needs_livery_check(car, at, rivals)):
                     break
                 if score is not None and i in protected:
                     prior = car.tone or car.observation.chroma

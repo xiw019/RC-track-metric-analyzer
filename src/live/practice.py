@@ -91,7 +91,8 @@ class Practice:
         self.stints: dict[int, Stint] = {}
 
     def step(self, at: float, observations: list[Observation]):
-        active = {car.key: car for car in self.attendance.update(at, observations)}
+        rivals = tuple(s.track for s in self.stints.values() if s.review or s.memory.resumed)
+        active = {car.key: car for car in self.attendance.update(at, observations, rivals=rivals)}
         if self.choices:
             return self._selected_step(at, active, observations)
         # A first crossing can occur during admission. Keep only a provisional

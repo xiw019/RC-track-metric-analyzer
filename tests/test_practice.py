@@ -549,15 +549,21 @@ class PracticeTests(unittest.TestCase):
                 if mode != 'alone':
                     self.assertAlmostEqual(laps[-1]['duration'], 2., delta=.02)
 
-    def test_staggered_returns_wait_for_persistent_evidence_before_learning(self):
+    @staticmethod
+    def painted_car(x, red):
+        palette = (red,) + (0.,) * 8 + (1. - red, 0.)
+        tone = {.5: (.235, -.05), .68: (.23, -.12)}.get(red, (.24, .02))
+        return Observation((x, 30, 18, 10), palette, tone)
+
+    def staggered_field(self):
         engine = Practice(self.store, [], [(380, 0), (380, 100)])
-
-        def box(x, red):
-            palette = (red,) + (0.,) * 8 + (1. - red, 0.)
-            return Observation((x, 30, 18, 10), palette, (.24, .02))
-
         for i in range(50):
-            engine.step(i / 10, [box(i * 10, .4), box(100 + i * 10, .6)])
+            engine.step(i / 10, [self.painted_car(i * 10, .4), self.painted_car(100 + i * 10, .6)])
+        return engine
+
+    def test_staggered_returns_wait_for_persistent_evidence_before_learning(self):
+        engine = self.staggered_field()
+        box = self.painted_car
         before = {s.vehicle: s.id for s in engine.stints.values()}
         engine.step(6, [])
         for i in range(26):
@@ -578,12 +584,22 @@ class PracticeTests(unittest.TestCase):
             self.assertEqual([t['method'] for t in row['tracks']], ['new', 'resume'])
             self.assertFalse(row['laps'])
 
-    def test_staggered_cars_keep_both_clocks_when_the_second_was_seen_before_timeout(self):
-        def car(x, red):
-            palette = (red,) + (0.,) * 8 + (1. - red, 0.)
-            tone = (.24, .02) if red < .5 else (.23, -.12)
-            return Observation((x, 30, 18, 10), palette, tone)
+    def test_missing_rival_on_first_vote_delays_recovery_by_one_sample(self):
+        engine = self.staggered_field()
+        for i in range(60, 82):
+            boxes = [] if i == 78 else [self.painted_car(150 + 10 * (i - 60), .4)]
+            if i >= 68:
+                boxes.append(self.painted_car(150 + 10 * (i - 68), .6))
+            board = engine.step(i / 10, boxes)
+            if 78 <= i < 81:
+                self.assertFalse(any(r['id'] != 1 for r in board))
+        self.assertEqual({r['id'] for r in board if r['position']['observed']}, {1, 2})
+        engine.close('stopped')
+        self.assertEqual([[t['method'] for t in row['tracks']] for row in self.store.history()],
+                         [['new', 'resume'], ['new', 'resume']])
 
+    def test_staggered_cars_keep_both_clocks_when_the_second_was_seen_before_timeout(self):
+        car = self.painted_car
         for reverse in (False, True):
             with self.subTest(reverse=reverse):
                 engine = Practice(self.store, [], [(320, 0), (320, 100)])
@@ -609,6 +625,73 @@ class PracticeTests(unittest.TestCase):
                 for old, row in zip(before, self.store.history()[-2:]):
                     self.assertEqual((row['id'], row['laps']), (old['id'], old['laps']))
                     self.assertEqual([track['method'] for track in row['tracks']], ['new', 'resume'])
+
+    def nearby_return(self, red, confirm, *, first_frame=0, start=66):
+        engine = Practice(self.store, [], [(320, 0), (320, 100)])
+        car = self.painted_car
+        for i in range(50):
+            boxes = [car(10 * i, .32)] if i <= 30 else []
+            if i >= first_frame:
+                boxes.append(car(690 - 10 * abs(i - 39), .68))
+            engine.step(i / 10, boxes)
+        first, missing = self.store.history()[-2:]
+        # The first car resumes. The second reappears only 10 px from its old position.
+        for i in range(54, start + confirm + 1):
+            boxes = [car(100 + 10 * (i - 54), .32)]
+            if i >= start:
+                boxes.append(car(580 + 10 * (i - start), red))
+            board = engine.step(i / 10, boxes)
+            if start - 1 <= i < start + confirm:
+                self.assertEqual([r['id'] for r in board if r['position']['observed']], [first['vehicle']])
+        returned, = [r for r in board if r['id'] != first['vehicle']]
+        self.assertEqual(returned['position']['bbox'], boxes[1].box)
+        engine.close('stopped')
+        rows = PracticeStore(self.ws, self.key).history()
+        original, = [r for r in rows if r['id'] == missing['id']]
+        self.assertEqual(original['laps'], missing['laps'])
+        return original, returned, rows[-1]
+
+    def test_nearby_car_waits_for_three_votes_before_resuming(self):
+        for start in (66, 70):
+            with self.subTest(start=start):
+                original, returned, _ = self.nearby_return(.68, 12, start=start)
+                self.assertEqual(returned['id'], original['vehicle'])
+                self.assertFalse(returned['review'])
+                self.assertEqual([t['method'] for t in original['tracks']], ['new', 'resume'])
+
+    def test_nearby_tie_reopens_as_a_separate_review_even_with_short_history(self):
+        for first_frame, start in ((0, 66), (22, 66), (0, 70)):
+            with self.subTest(first_frame=first_frame, start=start):
+                old, returned, saved = self.nearby_return(.5, 20, first_frame=first_frame, start=start)
+                self.assertEqual(old['seen'], 4.9)
+                self.assertNotEqual(returned['id'], old['vehicle'])
+                self.assertTrue(returned['review'] and saved['review'])
+                self.assertEqual(saved['vehicle'], returned['id'])
+                self.assertNotIn(saved['vehicle'], [v for v, *_ in self.store.profiles()])
+
+    def test_a_new_faint_car_cannot_block_a_distinct_car_rejoining_nearby(self):
+        for tone in (None, (.1, .02)):
+            with self.subTest(tone=tone):
+                engine = Practice(self.store, [], [(350, 0), (350, 120)])
+                for i in range(90):
+                    cars = []
+                    if i < 50 or i >= 66:
+                        x = 100 + 10 * i if i < 50 else 580 + 10 * (i - 66)
+                        cars.append(Observation((x, 30, 18, 10), (.85,) + (0.,) * 8 + (.15, 0.), (.24, .02)))
+                    if i >= 51:
+                        # This new arrival has never resumed an earlier stint.
+                        cars.append(Observation((100 + 10 * (i - 51), 90, 18, 10),
+                                                (.16,) + (0.,) * 8 + (.84, 0.), tone))
+                    board = engine.step(i / 10, cars)
+                    if i == 49:
+                        original, = board
+                    if i >= 66:
+                        seen = {r['id']: r['position']['bbox'] for r in board if r['position']['observed']}
+                        self.assertEqual(seen.get(original['id']), cars[0].box)
+                engine.close('stopped')
+                saved, = [r for r in self.store.history() if r['vehicle'] == original['id']]
+                self.assertEqual(saved['seen'], 8.9)
+                self.assertFalse(saved['review'])
 
     def test_disputed_short_return_expires_into_review_without_learned_views(self):
         engine = Practice(self.store, [], [(380, 0), (380, 100)])
@@ -1146,26 +1229,33 @@ class LiveryTests(unittest.TestCase):
             if i >= 10:
                 yield resolve_returns(old, candidates, memories=memories)[0]
 
-    def test_last_arrival_needs_its_own_evidence_against_both_trusted_galleries(self):
-        def decisions(red, *, empty=None, resumed=True, rival=False, start=6.6):
-            old, memories = self.trusted_field()
-            del old[1]
-            memories[3] = memories.pop(1)
-            if empty is not None:
-                memories[empty] = AppearanceMemory()
-            if resumed:
-                memories[3].resume()
-            paths = [self.path(3, start, 110, .4, 16), self.path(4, start, 220, red, 16)]
-            if rival:
-                paths.append(self.path(5, start, 330, .6, 16))
-            tracks = {path.key: self.seed(path) for path in paths}
-            old[3] = tracks[3]
-            arrivals = {k: car for k, car in tracks.items() if k != 3}
-            for i in range(1, 16):
-                for path in paths:
+    def staggered_decisions(self, red=.6, *, x=220, empty=None, missing=None, resumed=True,
+                            rival=False, start=6.6, drop=16):
+        old, memories = self.trusted_field()
+        del old[1]
+        memories[3] = memories.pop(1)
+        if empty is not None:
+            memories[empty] = AppearanceMemory()
+        if resumed:
+            memories[3].resume()
+        if missing is not None:
+            del memories[missing]
+        paths = [self.path(3, start, 110, .4, 16), self.path(4, start, x, red, 16)]
+        if rival:
+            paths.append(self.path(5, start, 330, .6, 16))
+        tracks = {path.key: self.seed(path) for path in paths}
+        old[3] = tracks[3]
+        arrivals = {k: car for k, car in tracks.items() if k != 3}
+        for i in range(1, 16):
+            for path in paths:
+                if path.key != 3 or i < drop:
                     tracks[path.key].update(*path.trail[i])
-                if i > 10:
-                    yield resolve_returns(old, arrivals, memories=memories)[0]
+            if i > 10:
+                yield resolve_returns(old, arrivals, memories=memories)
+
+    def test_last_arrival_needs_its_own_evidence_against_both_trusted_galleries(self):
+        def decisions(red, **options):
+            return (links for links, _ in self.staggered_decisions(red, **options))
 
         valid = decisions(.6)
         self.assertEqual([next(valid) for _ in range(3)], [{}, {}, {4: 2}])
@@ -1176,6 +1266,36 @@ class LiveryTests(unittest.TestCase):
         for red in (.4, .5):
             with self.subTest(red=red):
                 self.assertFalse(any(decisions(red)))
+
+    def test_nearby_staggered_return_cannot_skip_review_or_the_three_votes(self):
+        # Car 2 travelled through x=580, turned at 690 and was last seen at 590.
+        self.old[2] = self.path(2, 0, 300, .6, 40)
+        for sample in self.path(2, 4., 680, .6, 10, step=-10).trail:
+            self.old[2].update(*sample)
+
+        pending = ({}, {4})
+        with self.subTest(case='strong'):
+            votes = self.staggered_decisions(x=580)
+            self.assertEqual([next(votes) for _ in range(3)], [pending, pending, ({4: 2}, set())])
+        for args in (dict(red=.5), dict(empty=2), dict(empty=3), dict(missing=2),
+                     dict(missing=3), dict(drop=11), dict(drop=12), dict(red=.5, start=7.0)):
+            with self.subTest(**args):
+                self.assertEqual(list(self.staggered_decisions(x=580, **args)), [pending] * 5)
+
+        # Adding a third same-colour car must keep the tie under review.
+        self.old[5] = self.path(5, 0, 800, .5, 77)
+        self.assertEqual(list(self.staggered_decisions(.5, x=580)), [pending] * 5)
+
+    def test_nearby_ordinary_rejoin_keeps_the_position_match(self):
+        # A continuously visible rival and a brief loss remain ordinary position matches.
+        for first, start in ((0., 6.6), (5.1, 5.8)):
+            with self.subTest(first=first):
+                old, memories = self.trusted_field()
+                old[1] = self.path(1, first, 0, .4, round((start - first) * 10) + 11)
+                if first:
+                    memories[1].resume()
+                arrival = self.path(4, start, 580, .6, 11)
+                self.assertEqual(resolve_returns(old, {4: arrival}, memories=memories), ({4: 2}, set()))
 
     def test_weak_colour_history_cannot_block_a_distinct_nearby_return(self):
         for tone in (None, (.12, .05)):

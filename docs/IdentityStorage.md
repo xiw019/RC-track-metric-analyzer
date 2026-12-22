@@ -334,6 +334,18 @@ In the 480–584 mask, the initial vote at 653 was interrupted. Observations at 
 * Extending this mask experiment through frame 1613 reduced 19 Stints to 18. All five passage times and durations stayed identical. The 10.120 s lap at 25 s now belongs to the original Stint starting at frame 65. Reopening, reassignment and undo preserved its tracks and laps. Full A and B video playback retained all 451 sampled board states.
 * This experiment tests association after a controlled detection loss. A similar third car can still be misleading. A separate nearby-position path can accept a candidate with weak appearance evidence. Stop capture and revert the staggered return change to restore the former decision. Existing assignments are not rewritten.
 
+#### Nearby returns beside a resumed rival
+
+Baseline `98ad3c7` allowed two shortcuts. A box at x=580 could update the old track ending at x=590 before a candidate existed. A separate candidate could also take the same number through a single position match. Both paths now check for a same-colour rival that appeared after the loss and has resumed an earlier Stint or is under review. An unrelated new arrival and a brief loss of at most one second retain the previous behavior.
+
+In the [regressions](../tests/test_practice.py), clear two-car evidence at 10 Hz restored the old number on the third fresh vote, 1.2 s after reappearance for both 1.7 s and 2.1 s gaps. Tied evidence and missing galleries could not inherit it. Missing the rival on the first vote delayed a successful return by one sample. A sustained loss led to review, excluded from automatic recall until confirmed. A third same-colour car can require manual review even with a strong two-car match. In the three-car control the short gap produced a separate provisional number at 1 s and the longer gap at 2 s.
+
+* Full A and B playback through LiveSession matched all 901 and 1,800 frames of observed positions, 451 sampled board states, saved Stints, laps and review flags. These checks cover unchanged behavior on those inputs.
+* Of 53 fixed-detection replays, 52 matched the baseline frame by frame, including recovery of 5 at frame 665. In the [Hong Kong reconstruction](#hong-kong-reconstruction), mask both targets at 360–539 and keep red and white masked through 839. Baseline 1 followed temporary track 54 for all 114 frames from 726 through 839. At 726 the source shows two distinct cars at (77,604) and (216,433), and at 810 at (512,327) and (242,327). The tracked centres stayed at least 82 px apart. These are two visual checks with tracker references between them.
+* The original Stint now ends its observations at frame 359. The separate candidate from 666 appears as provisional 13 at 786 with review enabled. Completed laps, times and owners did not change. This avoided a false match. The joint recovery count remains 2/6.
+
+Stop capture and revert the nearby-return change to roll back. No stored identity or historical assignment is migrated.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.
