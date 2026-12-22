@@ -1,5 +1,9 @@
 # Multi-car tracking experiments
 
+## Live storage
+
+Run `python -m experiments.live_storage` from the repository root. A temporary library receives eight simulated hours of three cars at fifteen samples per second. Each five minute interval starts three new Stints. The experiment verifies the reopened catalogue, reads every lap page and measures summary queries. It exercises storage only and needs no camera or private video.
+
 This directory keeps experimental tracking pipelines separate from Studio.  The shared association layer lives in `src/core/mot.py` and accepts
 observations from background subtraction, a learned detector, a keypoint model,
 ReID embeddings, or fiducial markers.

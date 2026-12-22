@@ -47,7 +47,11 @@ Coordinator starts L4.5 at `aaa5cde`. Keep preview private until timing begins. 
 
 L4.5 verifies playable parts on both sides of map loss and a correction after interruption in `test_practice.py`. Roll back the recording policy and labels together. Existing attached videos stay readable.
 
+Coordinator starts L4.6 at `c3c5704`. Use a temporary catalogue for a synthetic eight hour workload. Keep hardware verification separate.
+
 * [ ] Verify long sessions, device reconnects and resource limits on hardware.
+
+* [x] Run `python -m experiments.live_storage` with a disposable library. The eight hour simulation wrote 1,296,000 positions, 8,640 laps and 288 Stints. Reopening, ordered pagination, trace sampling and SQLite quick check passed. Summary reads took 3.55 ms at the median and 5.97 ms at p95. This is a storage workload only.
 
 ## Live finish on the overhead map
 
