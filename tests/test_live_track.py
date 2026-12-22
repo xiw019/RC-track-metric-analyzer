@@ -142,6 +142,29 @@ class LiveTrackTests(unittest.TestCase):
         self.assertFalse(session.status()['tracking'])
         self.assertFalse(session.status()['finish'])
 
+    def test_phase_separates_initial_setup_from_recovery(self):
+        session = self.session('all')
+        self.assertEqual(session.status()['phase'], 'preview')
+        track = metric(scene())
+        with patch('src.live.session.scan_track', return_value=track):
+            session.detect_track()
+            session._scan.join(2)
+        self.assertEqual(session.status()['phase'], 'finish')
+        self.assertFalse(session.status()['has_timed'])
+        session.set_marks(track.area, [[100, 100], [200, 100]], track_id=track.id, begin=True)
+        self.assertEqual(session.status()['phase'], 'warming')
+        for i in range(1, 12):
+            session._arrived(i, i/10, scene())
+        self.assertEqual(session.status()['phase'], 'waiting')
+        for i, phase in enumerate(('obscured', 'obscured', 'lost')):
+            session._arrived(12+i, 1.4+i*.6, np.zeros_like(scene()))
+            self.assertEqual(session.status()['phase'], phase)
+            self.assertTrue(session.status()['has_timed'])
+        session._frames.clear()
+        self.assertEqual(session.status()['phase'], 'reconnecting')
+        session.practice.failed = True
+        self.assertEqual(session.status()['phase'], 'interrupted')
+
     def test_shift_holds_admission_and_preserves_frame_alignment(self):
         session = self.session('all')
         track = metric(scene())

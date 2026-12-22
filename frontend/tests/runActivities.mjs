@@ -808,6 +808,8 @@ try {
   await button("Open camera").click();
   await expectMovingPreview();
   await home.getByText(/Secure the camera/).waitFor();
+  assert.equal((await read("live")).phase, "preview");
+  assert.equal(await button("Lap Analysis").count(), 0);
   assert.equal(await button("Start recording").count(), 0);
   await overlay.waitFor();
   await page.route("**/api/live", async (route) => {
@@ -854,6 +856,8 @@ try {
   const candidate = overlay.locator(".liveChoice rect").first();
   await candidate.waitFor();
   const waiting = await read("live");
+  assert.equal(waiting.phase, "waiting");
+  await home.getByText("Ready for cars", { exact: true }).waitFor();
   assert.equal(waiting.selected_only, true);
   assert.deepEqual(waiting.cars, []);
   assert.deepEqual(await read("practice/" + capture.activity_id), []);
@@ -866,6 +870,22 @@ try {
   );
   assert.equal(duplicate.status(), 409);
   console.log("Track fallback and explicit car admission passed.");
+  await page.route("**/api/live", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        phase: "obscured",
+        choices: [],
+        cars: [],
+      },
+    });
+  });
+  await home.getByText(/Clear the camera view/).waitFor();
+  assert.equal(await home.getByText("Off track", { exact: true }).count(), 0);
+  await button("Lap Analysis").waitFor();
+  await page.unroute("**/api/live");
   await page.reload();
   await button("End run").waitFor();
   await button("简体中文", page).click();

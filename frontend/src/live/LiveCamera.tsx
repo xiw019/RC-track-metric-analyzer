@@ -23,7 +23,26 @@ type LiveCar = {
   current: number | null;
   position: { bbox: Box; observed: boolean } | null;
 };
+const phases = {
+  connecting: "Connecting camera…",
+  preview: "Live preview",
+  scanning: "Calibrating track…",
+  missing: "Manual setup",
+  area: "Track area",
+  finish: "Finish setup",
+  warming: "Preparing car detection…",
+  waiting: "Ready for cars",
+  timing: "Timing",
+  obscured: "View obstructed",
+  lost: "Track lost",
+  reconnecting: "Reconnecting camera…",
+  interrupted: "Timing interrupted",
+  finalizing: "Saving Run…",
+};
+
 type Status = {
+  phase?: keyof typeof phases;
+  has_timed?: boolean;
   state: "waiting" | "live";
   activity_id: string;
   capture_id: string;
@@ -59,6 +78,20 @@ type Status = {
   error: string;
   recordings: number;
 };
+function captureLabel(status: Status, saving: boolean) {
+  if (saving) return phases.finalizing;
+  if (status.phase) return phases[status.phase];
+  if (status.state !== "live") {
+    if (!status.device) return "Waiting for the phone";
+    return status.error ? "Camera stopped" : "Opening camera…";
+  }
+  if (status.preview_id || (status.automatic && !status.tracking && !status.error))
+    return "Live preview";
+  if (!status.automatic) return "Recording video";
+  if (!status.selected_only) return "Live";
+  return status.cars.length ? "Timing" : "Finding cars";
+}
+
 type Mode = "area" | "finish" | "cars";
 type Pick = { name: string; bbox: Box };
 
@@ -109,6 +142,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   const [picks, setPicks] = useState<Pick[]>([]);
   const [drag, setDrag] = useState<[Point, Point]>();
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState("");
   const picture = useRef<HTMLCanvasElement>(null);
   const preview = useRef<AbortController | null>(null);
@@ -118,6 +152,8 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   const live = !ended && status?.state === "live";
   const captureId = status?.capture_id;
   const track = status?.track;
+  const obscured = status?.phase === "obscured";
+  const warming = status?.phase === "warming";
   const scanning = track?.state === "scanning";
   const metric = track?.state === "ready" ? track : undefined;
   const choices = status?.choices ?? [];
@@ -197,12 +233,16 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           await new Promise((r) => setTimeout(r, 100));
           continue;
         }
+        const request = new AbortController();
+        const cancel = () => request.abort();
+        controller.signal.addEventListener("abort", cancel);
+        const timeout = window.setTimeout(cancel, 4000);
         try {
           const { connection, frame } = shown.current;
           const reply = await fetch(
             `/api/live/frame?connection=${connection}&after=${frame}`,
             {
-              signal: controller.signal,
+              signal: request.signal,
               headers: { "X-Live-Capture": captureId },
             },
           );
@@ -231,6 +271,9 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         } catch {
           if (!controller.signal.aborted)
             await new Promise((r) => setTimeout(r, 300));
+        } finally {
+          window.clearTimeout(timeout);
+          controller.signal.removeEventListener("abort", cancel);
         }
       }
     })();
@@ -349,12 +392,17 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
     // The server can retire the frame source before the save response arrives.
     preview.current?.abort();
     void act(async () => {
-      const result = await command<{ session: Activity }>("/live/stop", {
-        method: "POST",
-        body: JSON.stringify({ save }),
-      });
-      if (status?.run_id) setEnded(result.session);
-      else done(result.session);
+      setSaving(save);
+      try {
+        const result = await command<{ session: Activity }>("/live/stop", {
+          method: "POST",
+          body: JSON.stringify({ save }),
+        });
+        if (status?.run_id) setEnded(result.session);
+        else done(result.session);
+      } finally {
+        setSaving(false);
+      }
     });
   }
 
@@ -484,23 +532,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           }
         >
           <Radio size={16} />
-          <b>
-            {live
-              ? previewOnly
-                ? "Live preview"
-                : status.automatic
-                  ? status.selected_only
-                    ? status.cars.length
-                      ? "Timing"
-                      : "Finding cars"
-                    : "Live"
-                  : "Recording video"
-              : status.device
-                ? status.error
-                  ? "Camera stopped"
-                  : "Opening camera…"
-                : "Waiting for the phone"}
-          </b>
+          <b>{captureLabel(status, saving)}</b>
         </span>
         {status.device && (
           <span translate="no" className="cameraName">
@@ -595,10 +627,13 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         live &&
         metric &&
         !metric.reviewed &&
+        !status.finish.length &&
+        !obscured &&
+        reuseFinish &&
         !status.tracking &&
         !mode && (
           <TrackMatch
-            key={metric.id + "/" + status.area.length}
+            key={metric.id + "/" + JSON.stringify(status.area)}
             url={"/live/matches/" + metric.id}
             captureId={status.capture_id}
             disabled={busy}
@@ -606,19 +641,29 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         )}
       {live && !mode && (
         <div className="liveGuide">
-          {status.run_id && !track && !status.tracking && (
+          {status.phase === "preview" && (
             <strong>
               Secure the camera and keep the whole track in view. Start
               detection when ready.
             </strong>
           )}
-          {status.run_id && status.tracking && status.scope === "all" && (
-            <strong>
-              {status.cars.length
-                ? "Automatic timing saves as you drive."
-                : "Waiting for moving cars…"}
+          {obscured && (
+            <strong role="status">
+              View obstructed. Clear the camera view to resume timing.
             </strong>
           )}
+          {warming && <strong role="status">Keep the camera still.</strong>}
+          {status.run_id &&
+            status.tracking &&
+            !obscured &&
+            !warming &&
+            status.scope === "all" && (
+              <strong>
+                {status.cars.length
+                  ? "Automatic timing saves as you drive."
+                  : "Waiting for moving cars…"}
+              </strong>
+            )}
           {!status.tracking && !scanning && (
             <button
               className={metric ? "" : "cta"}
@@ -655,7 +700,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
               manually.
             </span>
           )}
-          {metric && !status.tracking && (
+          {metric && !obscured && !status.tracking && (
             <span role="status">
               {!status.area.length
                 ? "Grid found. Mark the track area in the camera picture."
@@ -668,7 +713,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                       : "Select cars to start timing."}
             </span>
           )}
-          {status.selected_only && status.tracking && (
+          {status.selected_only && status.tracking && !obscured && !warming && (
             <>
               <strong role="status">
                 {choices.length
@@ -936,7 +981,10 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
               track={metric}
               busy={busy}
               setFinish={
-                !mode && !status.tracking
+                !mode &&
+                !obscured &&
+                !status.tracking &&
+                (!status.run_id || status.area.length >= 3)
                   ? (finish) => saveMarks({ area: status.area, finish }, true)
                   : undefined
               }
@@ -1045,7 +1093,8 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
       key={status.run_id}
       base={`/practice/${session.id}/runs/${status.run_id}`}
       title={status.run_name ?? session.name}
-      setup={!ended && !metric && !status.tracking && track?.state !== "lost"}
+      setup={!ended && !status.has_timed}
+      paused={obscured || !status.tracking || !live || warming}
       cars={ended ? undefined : status.cars}
       back={ended ? () => done(ended) : undefined}
     >

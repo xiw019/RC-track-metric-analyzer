@@ -186,6 +186,7 @@ type Props = {
   replay?: Replay;
   cars?: Car[];
   setup?: boolean;
+  paused?: boolean;
   children?: ReactNode;
   back?: () => void;
 };
@@ -197,6 +198,7 @@ export default function RunWorkbench({
   cars,
   children,
   setup,
+  paused,
   back,
 }: Props) {
   const { unit } = useReplayDisplay();
@@ -279,7 +281,7 @@ export default function RunWorkbench({
                       >
                         <span translate="no">{row.name}</span>
                       </button>
-                      {cars && !car && <small>Off track</small>}
+                      {cars && !car && !paused && <small>Off track</small>}
                       {car?.review && <small>Check identity</small>}
                     </td>
                     <td>{laps.length}</td>

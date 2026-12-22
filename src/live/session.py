@@ -85,6 +85,8 @@ class LiveSession:
         self._scan = None
         self._scan_cancel = threading.Event()
         self._track_state = None
+        self._has_timed = False
+        self._receiver_failed = False
         tasks = (self._receive,) if practice else (self._receive, self._track)
         self._threads = [threading.Thread(target=target, daemon=True) for target in tasks]
         for thread in self._threads:
@@ -104,6 +106,7 @@ class LiveSession:
                     receiver = Receiver(self.port, self.key, target, self._arrived, host=self.host)
             except OSError:
                 self.error = 'The video receiver could not start.'
+                self._receiver_failed = True
                 return
             with self._change:
                 self._receiver = receiver
@@ -386,6 +389,7 @@ class LiveSession:
                                   area=self.area, finish=self.finish)
             self.practice.arm(self.area, self.finish, selected_only=selected_only or bool(self._map),
                               projection=projection)
+            self._has_timed = True
             if remember and self.run and self._map and not self._map.check.misses:
                 marks = dict(scope=self.finish_scope, finish=self.finish, anchors=self._map.check.anchors(),
                              nearby=self._map.check.finish_edges(self.finish))
@@ -485,6 +489,27 @@ class LiveSession:
             index, data = self._frames[-1]
             return self._serial, index, data, self._boxes
 
+    def _phase(self, live):
+        """Describe the current action without changing the legacy tracking flag."""
+        if self._stopping:
+            return 'finalizing'
+        if self.practice.failed or self._receiver_failed:
+            return 'interrupted'
+        if not live:
+            return 'reconnecting' if self._serial or self.error else 'connecting'
+        if self._track_state in ('lost', 'scanning', 'missing'):
+            return self._track_state
+        if self._map and self._map.check.misses:
+            return 'obscured'
+        if not self.practice.marks:
+            if not self._map and not self.area and not self.finish:
+                return 'preview'
+            return 'area' if not self.area else 'finish'
+        detector = self.practice.detector
+        if not detector or detector.reference is None:
+            return 'warming'
+        return 'timing' if self.practice.board else 'waiting'
+
     def status(self) -> dict:
         with self._change:
             live = bool(self._frames) and not self._switching
@@ -521,7 +546,8 @@ class LiveSession:
                               tracking=bool(p.marks) and not p.failed, can_save=True,
                               error=self.error or p.warning, recordings=p.clips.saved)
             if self.run:
-                result.update(has_saved_finish=bool(self._prior.get('finish')),
+                result.update(phase=self._phase(live), has_timed=self._has_timed,
+                              has_saved_finish=bool(self._prior.get('finish')),
                               run_id=self.run.id, run_name=self.run.name, scope=p.store.scope,
                               engine='CPU', seconds=self._elapsed)
                 if len(self._clock) >= 5:

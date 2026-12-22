@@ -34,6 +34,8 @@ Coordinator starts L4.2 from `146beb6`. A redraw replaces the live default for i
 
 L4.2 checks a new rail, a shifted camera after redraw, a stale confirmation and unchanged view reuse. The 0174 browser replay completed placement, reuse and redraw. Keep the scoped snapshots if rolling back. Recheck the line manually on older builds.
 
+Coordinator starts L4.3 at `4f8c00b`. The receiver owns phase changes. Preserve prior results while a map is unavailable.
+
 * [ ] Explain obstruction, recovery, timing direction and selection expiry in the workbench.
 * [ ] Define recording coverage and retain uncertainty through reopening.
 * [ ] Verify long sessions, device reconnects and resource limits on hardware.

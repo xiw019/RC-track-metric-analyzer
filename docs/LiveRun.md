@@ -18,6 +18,10 @@ Each redraw on a detected map publishes a fresh live floor snapshot in metres an
 
 Scope keys include the pinned revision or private Session. Recordings continue to use the original reference. Live matching uses the scoped snapshot when present. Earlier defaults without a snapshot stay readable. Older defaults lack local edge evidence until a new line is saved. New defaults compare edges in both directions near the finish as well as verifying the full view. Empty or conflicting local evidence requires review. A grid match alone cannot establish a common lane.
 
+## Live phases
+
+For scoped Runs, `phase` is the driver's current step and `has_timed` records whether setup has ever armed this Run. Keep setup visible until the first valid marks. After that, retain the standings and lap selection through rescans and reconnects. An obscured view suspends new observations. Suppress departure labels until observations resume. The existing `tracking` flag continues to describe arming for older clients. A four second deadline bounds individual preview reads. A stalled read never repeats a command.
+
 ## Finish placement
 
 After detection the overhead map owns both endpoints of the timing line. The camera still owns the area polygon and provides a fallback when no map exists. The client inverts the SVG screen transform and sends map pixels with `finish_space=overhead` and the current `track_id`. The server checks the map, reverses its projection with lens correction, then validates both camera endpoints before arming. Reject a stale or obscured map. A rejected setup must leave previous marks intact.
