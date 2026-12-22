@@ -18,7 +18,11 @@ export type Identity = {
   name: string;
   number: number | null;
 };
-export type Library = { entries: Stint[]; identities: Identity[] };
+export type Library = {
+  entries: Stint[];
+  identities: Identity[];
+  pairs?: { same_car: number; co_visible: number } | null;
+};
 export type Change = {
   stint: string;
   previous: number;

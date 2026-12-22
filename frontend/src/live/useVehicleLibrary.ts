@@ -118,6 +118,7 @@ export function useVehicleLibrary(session: string) {
   return {
     entries,
     identities,
+    pairs: data.pairs,
     groups,
     label,
     counts,

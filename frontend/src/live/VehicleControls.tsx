@@ -54,16 +54,38 @@ export function VehicleControls({
   );
 }
 
+function PhotoPairs({ pairs }: Pick<VehicleLibrary, "pairs">) {
+  if (pairs === undefined) return null;
+  if (pairs === null)
+    return (
+      <small>
+        Photo pair counts timed out. You can still assign cars and confirm photos.
+      </small>
+    );
+  return (
+    <details className="vlPairs">
+      <summary>Photo pairs in this session</summary>
+      <div>
+        <span>Same car</span> <b>{pairs.same_car}</b>
+        <span>Different cars seen together</span> <b>{pairs.co_visible}</b>
+      </div>
+      Only confirmed training photos count. Different cars must appear at
+      the same time in one run. The photos can come from different frames.
+    </details>
+  );
+}
+
 export function TrainingControls({ library }: Props) {
-  const { identities, chosen, label, assign, feedback, busy } = library;
+  const { identities, pairs, chosen, label, assign, feedback, busy } = library;
   const suggestion = chosen.length === 1 ? chosen[0].suggestion : undefined;
   return (
     <div className="vlBar vlLearn">
       <span>Local ReID</span>
       <span>
         {identities.reduce((n, c) => n + (c.examples ?? 0), 0)}{" "}
-        <span>training photos</span>
+        <span>training photos in library</span>
       </span>
+      <PhotoPairs pairs={pairs} />
       {identities.filter((c) => c.examples).length < 2 && (
         <small>Confirm photos of two different cars to get suggestions.</small>
       )}

@@ -84,6 +84,14 @@ During return matching, a moving car may reach a section that it has never visit
 
 Cameras with poor colour separation, identical liveries and different vehicles entering after another leaves remain difficult cases. A shared route cannot identify a driver. Preserve the review action. Require separate evidence for recognition across Sessions.
 
+## Confirmed photo pairs
+
+[Feedback collection](../src/web/services/reid_feedback.py) reuses the classifier's bounded snapshot. A pair needs two visible, closed Stints in the current Session, two active human labels and two decodable training photos. The same car can contribute a pair across Runs. Distinct cars need a shared measured timestamp in one Run. The two saved crops can come from different frames. Each pair of Stint IDs counts once. The library rebuilds the pairs after each change and exposes only totals. A suggestion adds no label. The classifier still fits individual confirmed views. This change stores no new images or weights.
+
+[API checks](../tests/test_vehicle_library.py) cover clock offsets, undo, hidden evidence, invalid photos, reassignment and both training limits. [Recording controls](ReviewVerification.md#recording-checks) used temporary labels for every eligible Stint and compared pairs with independent timestamp intersections. Moving a non-overlapping Stint to a confirmed car added one same-car pair on each recording. Withdrawing that photo reduced the distinct-car count from 43 to 37 on A and 107 to 99 on B. Undo and reopening restored both counts and the positive pair. Positions, boxes and lap records matched the controls. These test labels do not establish recognition accuracy.
+
+The optional SQL query checks its half-second budget every 1,000 SQLite operations. On timeout the library returns null for the counts and continues fitting. A temporary database with 32 Stints of 18,000 positions each and fully staggered clocks previously blocked a concurrent writer past its three-second timeout. In two repeats the writer committed in about 0.55 seconds. Synchronized input produced all 496 pairs. This budget covers only the pair query. Reverting the feature needs no catalogue migration.
+
 ## Boundaries and recovery
 
 Keep the current journal mode for this branch. Verify the packaged SQLite runtime and local volume before enabling WAL. An upgrade must include safe backup of a live library and a checkpoint policy. Avoid extra database services and additional desktop dependencies. The video writer remains separate from position transactions.

@@ -1,5 +1,6 @@
 """Desktop identity library, transactions and capture policy."""
 from datetime import date
+from math import comb
 from pathlib import Path
 import tempfile
 import unittest
@@ -162,6 +163,90 @@ class VehicleLibraryTests(unittest.TestCase):
         store.flush()
         return run
 
+    def assert_pairs(self, data, same, visible):
+        self.assertEqual(data.get('pairs'), dict(same_car=same, co_visible=visible))
+
+    def test_pairs_require_shared_samples_and_follow_withdrawal_and_undo(self):
+        color = (40, 210, 80)
+        run = self.photo_stint(0, color)
+        self.photo_stint(0, color, run)  # Two shared samples, one pair.
+        self.photo_stint(0.0001, color, run)  # Overlap without a common timestamp.
+        self.photo_stint(0, color, run)  # Corrupt image.
+        self.photo_stint(0, color, run)  # Never confirmed.
+        rows = self.store.history()
+        self.store.photos[rows[3]['id']] = b'broken jpeg'
+        self.store.flush()
+        self.assert_pairs(self.client.get(self.url).json(), 0, 0)
+
+        def submit(changes, visible):
+            response = self.client.patch(self.url, json=dict(changes=changes))
+            response.raise_for_status()
+            data = response.json()
+            self.assert_pairs(data, 0, visible)
+            return data['entries'][0]
+
+        first = submit([self.change(r, r['vehicle_id']) for r in rows[:4]], 1)
+        first = submit([dict(self.change(first, first['vehicle_id']), learn=False)], 0)
+        submit([dict(self.change(first, first['vehicle_id']), undo=True)], 1)
+        # An interior sample alone makes a second pair, without changing either interval.
+        history = self.store.history()
+        with self.store.catalogue.transaction(write=True) as db:
+            db.executemany('INSERT INTO positions VALUES(?,1.5,120,120,20,15)',
+                           [(r['id'],) for r in rows[1:3]])
+        self.assert_pairs(self.client.get(self.url).json(), 0, 2)
+        self.assertEqual(self.store.history(), history)
+
+    def test_named_car_pairs_across_runs_but_not_across_sessions(self):
+        color = (40, 210, 80)
+        for _ in range(3):
+            self.photo_stint(0, color)
+        a, b, c = self.store.history()
+        car = a['vehicle_id']
+        self.client.post(self.url, json=dict(vehicle=car, name='Lime')).raise_for_status()
+        changes = [self.change(a, car), self.change(b, car), self.change(c, c['vehicle_id'])]
+        result = self.client.patch(self.url, json=dict(changes=changes)).json()
+        self.assert_pairs(result, 1, 0)
+
+        other = self.session('b')
+        self.photo_stint(0, color, store=other)
+        url = self.url.replace(self.store.session, other.session)
+        move = self.change(other.history()[0], car)
+        result = self.client.patch(url, json=dict(changes=[move])).json()
+        self.assertEqual(next(c['examples'] for c in result['identities'] if c['id'] == car), 3)
+        self.assert_pairs(result, 0, 0)
+        self.assert_pairs(self.client.get(self.url).json(), 1, 0)
+
+    def test_pair_timeout_keeps_training_and_undo_available(self):
+        run = None
+        for start in (0, 0, 0.0001, 0.0002):
+            run = self.photo_stint(start, (40, 210, 80), run)
+        rows = self.store.history()
+        with self.store.catalogue.transaction(write=True) as db:
+            db.executemany('INSERT INTO positions VALUES(?,?,120,120,20,15)',
+                           ((r['id'], r['started'] + i / 1000) for r in rows for i in range(1, 2001)))
+
+        def submit(changes, examples):
+            response = self.client.patch(self.url, json=dict(changes=changes))
+            response.raise_for_status()
+            data = response.json()
+            self.assertIsNone(data['pairs'])
+            self.assertEqual(sum(c['examples'] for c in data['identities']), examples)
+            return data['entries'][-1]
+
+        with patch('src.web.services.reid_feedback.PAIR_QUERY_SECONDS', 0):
+            last = submit([self.change(r, r['vehicle_id']) for r in rows], 4)
+            submit([dict(self.change(last, last['vehicle_id']), undo=True)], 3)
+        self.assert_pairs(self.client.get(self.url).json(), 0, 1)
+
+    def test_co_visible_pairs_respect_the_training_car_limit(self):
+        from src.web.services.reid_feedback import MAX_CARS
+        run = None
+        for _ in range(MAX_CARS + 1):
+            run = self.photo_stint(0, (40, 210, 80), run)
+        changes = [self.change(r, r['vehicle_id']) for r in self.store.history()]
+        data = self.client.patch(self.url, json=dict(changes=changes)).json()
+        self.assert_pairs(data, 0, comb(MAX_CARS, 2))
+
     def test_feedback_is_explicit_reversible_and_does_not_relabel_predictions(self):
         run = self.photo_stint(0, (40, 210, 80))
         self.photo_stint(5, (40, 40, 220), run)
@@ -181,10 +266,12 @@ class VehicleLibraryTests(unittest.TestCase):
         result = self.client.patch(self.url, json=dict(changes=[accepted])).json()
         self.assertEqual(sum(c['examples'] for c in result['identities']), 3)
         self.assertTrue(result['entries'][2]['confirmed'])
+        self.assert_pairs(result, 1, 0)
         undo = dict(self.change(result['entries'][2], before[2]['vehicle_id']), undo=True)
         result = self.client.patch(self.url, json=dict(changes=[undo])).json()
         self.assertEqual(sum(c['examples'] for c in result['identities']), 2)
         self.assertNotIn('confirmed', result['entries'][2])
+        self.assert_pairs(result, 0, 0)
         remove = dict(self.change(rows[0], rows[0]['vehicle_id']), learn=False)
         result = self.client.patch(self.url, json=dict(changes=[remove])).json()
         self.assertEqual(sum(c['examples'] for c in result['identities']), 1)
@@ -242,9 +329,11 @@ class VehicleLibraryTests(unittest.TestCase):
         changes = [self.change(row, first) for row in rows]
         result = self.client.patch(self.url, json=dict(changes=changes)).json()
         self.assertEqual(result['identities'][0]['examples'], MAX_VIEWS)
+        self.assert_pairs(result, comb(MAX_VIEWS, 2), 0)
         self.assertTrue(all(row['confirmed'] for row in result['entries']))
         changes = [self.change(row, second) for row in result['entries'][-3:]]
         result = self.client.patch(self.url, json=dict(changes=changes)).json()
         self.assertEqual({c['id']: c['examples'] for c in result['identities']},
                          {first: MAX_VIEWS - 1, second: 3})
+        self.assert_pairs(result, comb(MAX_VIEWS - 1, 2) + comb(3, 2), 0)
         self.assertEqual(sum(len(row['laps']) for row in result['entries']), len(rows))

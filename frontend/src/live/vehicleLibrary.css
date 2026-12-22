@@ -239,6 +239,22 @@
   color: var(--text);
   font-weight: 600;
 }
+.vlPairs summary {
+  cursor: pointer;
+  color: var(--grid-mark);
+}
+.vlPairs[open] {
+  flex-basis: 100%;
+  line-height: 1.5;
+}
+.vlPairs div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  max-width: 280px;
+  margin: 5px 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
 .vl .vlConfirmed {
   color: var(--positive);
   display: flex;

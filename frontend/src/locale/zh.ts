@@ -1104,6 +1104,14 @@ export const zh: Readonly<Record<string, string>> = {
   "Timing stopped. Check storage and restart automatic timing.": "计时已停止，请检查存储空间并重新开启自动计时。",
   "Local ReID": "本机 ReID",
   "training photos": "张训练图片",
+  "training photos in library": "张库内训练图片",
+  "Photo pairs in this session": "本场次照片对",
+  "Photo pair counts timed out. You can still assign cars and confirm photos.":
+    "照片配对统计超时，仍可归车和确认图片。",
+  "Same car": "同一辆车",
+  "Different cars seen together": "同时出现的不同车辆",
+  "Only confirmed training photos count. Different cars must appear at the same time in one run. The photos can come from different frames.":
+    "仅统计人工确认的训练图片。不同车辆须在同一次出车中同时出现，两张照片可以截自不同帧。",
   "Confirm photos of two different cars to get suggestions.":
     "确认至少两辆不同车辆的图片后，系统会给出归车建议。",
   "Confirm current identities": "确认当前归属并学习",

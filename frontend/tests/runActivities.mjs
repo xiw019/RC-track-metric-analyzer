@@ -1079,19 +1079,45 @@ try {
   assert.ok(
     (await patch(() => button("Confirm current identities").click())).confirmed,
   );
+  const pairs = home.locator(".vlPairs");
+  await pairs.getByText("Photo pairs in this session").press("Enter");
+  await pairs.getByText("Same car", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await button("简体中文", page).click();
+  await pairs.getByText("同时出现的不同车辆").waitFor();
+  assert.ok((await pairs.innerText()).includes("两张照片可以截自不同帧"));
+  assert.ok(await pairs.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await button("English", page).click();
+  await page.setViewportSize({ width: 1366, height: 768 });
   assert.ok(!(await patch(() => button("Undo assignment").click())).confirmed);
+  await pairs.getByText("Different cars seen together").waitFor();
+  assert.deepEqual(await pairs.locator("b").allTextContents(), ["0", "0"]);
   await button("New identity").click();
   await field("Car name").fill("Test Mint");
   await button("Save identity").click();
   const target = home.locator(".vlTarget").filter({ hasText: "Test Mint" });
   await target.waitFor();
   const mint = (await library()).identities.find((c) => c.name === "Test Mint");
+  // Simulate a slow pair query only. The server still commits the assignment.
+  await page.route(
+    "**/identities",
+    async (route) => {
+      const response = await route.fetch();
+      const json = { ...(await response.json()), pairs: null };
+      await route.fulfill({ response, json });
+    },
+    { times: 1 },
+  );
   const moved = await patch(() => tile.dragTo(target));
+  await home.getByText(/Photo pair counts timed out/).waitFor();
+  assert.equal(await pairs.count(), 0);
   assert.equal(moved.vehicle_id, mint.id);
   assert.deepEqual(moved.laps, sample.laps);
   assert.ok(moved.confirmed);
   const restored = await patch(() => button("Undo assignment").click());
   assert.equal(restored.vehicle_id, sample.vehicle_id);
+  await pairs.locator("summary").waitFor();
+  assert.equal(await home.getByText(/Photo pair counts timed out/).count(), 0);
   await page.reload();
   await home.getByText("Vehicle library", { exact: true }).waitFor();
   assert.deepEqual(

@@ -1,5 +1,8 @@
 """Fit an owner-local classifier from explicit labels, never from predictions."""
 from collections import defaultdict
+from itertools import combinations
+import sqlite3
+from time import monotonic
 
 import cv2
 import numpy as np
@@ -9,6 +12,7 @@ from .practice_identity import VISIBLE_STINTS
 
 MAX_VIEWS = 8
 MAX_CARS = 32
+PAIR_QUERY_SECONDS = 0.5
 
 
 def feature(jpeg):
@@ -21,11 +25,59 @@ def feature(jpeg):
     return describe_photo(image)
 
 
+def _co_visible(db, keys):
+    """Check only overlapping local labels. Both lookups use positions(stint, at)."""
+    if len(keys) < 2:
+        return []
+    slots = ','.join('?' for _ in keys)
+    sql = f"""
+        WITH selected AS (
+            SELECT id, run, vehicle, started, seen FROM stints WHERE id IN ({slots})
+        )
+        SELECT a.id, b.id FROM selected a JOIN selected b
+          ON a.run=b.run AND a.vehicle!=b.vehicle AND a.id<b.id
+         AND a.started<=b.seen AND b.started<=a.seen
+        WHERE EXISTS (
+            SELECT 1 FROM positions p JOIN positions q ON q.stint=b.id AND q.at=p.at
+            WHERE p.stint=a.id AND p.at BETWEEN max(a.started,b.started) AND min(a.seen,b.seen)
+        )"""
+    # Bound this optional read so a long search cannot hold up the practice writer.
+    deadline = monotonic() + PAIR_QUERY_SECONDS
+    expired = False
+
+    def over_budget():
+        nonlocal expired
+        expired = monotonic() >= deadline
+        return expired
+
+    db.set_progress_handler(over_budget, 1000)
+    try:
+        return [(a, b) for a, b in db.execute(sql, tuple(keys))]
+    except sqlite3.OperationalError as exc:
+        if expired and getattr(exc, 'sqlite_errorcode', None) == sqlite3.SQLITE_INTERRUPT:
+            return None
+        raise
+    finally:
+        db.set_progress_handler(None, 0)
+
+
+def sample_pairs(entries, decoded, co_visible):
+    """Canonical Stint IDs keep pairs reusable without exposing them in the API."""
+    local = defaultdict(list)
+    for row in entries:
+        if row['id'] in decoded:
+            local[row['vehicle_id']].append(row['id'])
+    return {
+        'same_car': [pair for ids in local.values() for pair in combinations(sorted(ids), 2)],
+        'co_visible': [(a, b) for a, b in co_visible if a in decoded and b in decoded],
+    }
+
+
 def collect(db, session, data):
     """Take one consistent snapshot. Do all image decoding and fitting after commit."""
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if 'practice_photos' not in tables or not data['entries']:
-        return [], {}
+        return [], {}, []
     entries = {r['id']: r for r in data['entries'] if r['reason']}
     pending = set()
     for key, in db.execute("""
@@ -35,7 +87,7 @@ def collect(db, session, data):
             entries[key]['can_learn'] = True
             pending.add(key)
     if 'practice_feedback' not in tables:
-        return [], {}
+        return [], {}, []
     # Only named identities are shared across Sessions. Exclude removed Runs.
     allowed = {c['id'] for c in data['identities']}
     labels = {}
@@ -66,16 +118,26 @@ def collect(db, session, data):
         batch = keys[pos:pos+500]
         slots = ','.join('?' for _ in batch)
         photos.update(db.execute(f'SELECT stint, jpeg FROM practice_photos WHERE stint IN ({slots})', batch))
-    samples = [(car, photos.pop(key)) for key, car in labels.items()]
-    return samples, photos
+    samples = [(key, car, photos.pop(key)) for key, car in labels.items()]
+    # The classifier can use named cars from other Sessions. Pair evidence cannot.
+    local = labels.keys() & entries.keys()
+    co_visible = _co_visible(db, local) if 'positions' in tables else []
+    return samples, photos, co_visible
 
 
-def recommend(data, samples, photos):
+def recommend(data, samples, photos, co_visible):
     groups = defaultdict(list)
-    for car, jpeg in samples:
+    decoded = set()
+    for key, car, jpeg in samples:
         vector = feature(jpeg)
         if vector is not None:
             groups[car].append(vector)
+            decoded.add(key)
+    if co_visible is None:
+        data['pairs'] = None
+    elif any(row.get('can_learn') for row in data['entries']):
+        pairs = sample_pairs(data['entries'], decoded, co_visible)
+        data['pairs'] = {kind: len(items) for kind, items in pairs.items()}
     for identity in data['identities']:
         identity['examples'] = len(groups.get(identity['id'], ()))
     if len(groups) < 2 or not photos:

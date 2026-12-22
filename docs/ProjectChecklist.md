@@ -4,6 +4,8 @@
 
 ## Review follow-up
 
+* [x] Coordinator, from `41cd638`, integrate [confirmed photo pairs](IdentityStorage.md#confirmed-photo-pairs). [API regressions](../tests/test_vehicle_library.py) and [Chrome](../frontend/tests/runActivities.mjs) verify consent, undo, a simulated timeout response and both languages at 360 px. A separate Chrome run used three crops from A to confirm, assign, withdraw, undo and reload. `dev.py changed` passed 26 Python tests, 138 Node tests, the build and both browser exercises. Another 76 practice, storage, export, analysis and lap tests passed. Both recording controls retained baseline boxes, Stints and laps. B had zero laps. This measures reversible examples only. Revert this commit to remove the counters and query.
+
 * [x] Coordinator, from `e2f1124`, share [report refresh](../frontend/src/calibration/useReportRefresh.ts) after calibration changes. [Manual limits](../frontend/tests/manualLimits.browser.mjs) reproduced a missing read after clearing an outline. [Chrome](../frontend/tests/limits.browser.mjs) now checks recovery after a failed read, no duplicate writes, the finish line, settings during retry and both languages at 360 px. An extra local Chrome run removed a simulated lens, preserved pending corners and retried twice without another upload or metadata read. No camera was calibrated. `dev.py changed` passed 138 Node tests, the production build and both Chrome exercises. Both [recording controls](ReviewVerification.md) matched baseline boxes, stints and laps and undid reassignment. B had no laps. Revert this frontend commit independently.
 
 * [x] Coordinator, from `bdafbdb`, share a pending limits check across opens of the same recording and calibration. [API tests](../tests/test_studio_api.py) cover a shared result or miss, superseding saves, exceptions and retry. [Chrome](../frontend/tests/runDesk.mjs) also covers a check completing between the initial read and POST. The new editor picks up the outline with one extra read after a skipped check. A separate local Chrome run paused the detector, reopened the Run and confirmed two POSTs shared one detection. `dev.py changed` passed 153 Python tests, 137 Node tests, the production build and both Chrome exercises. Sharing is limited to one server process. Revert this commit to restore the previous behavior.
@@ -90,7 +92,7 @@ Coordinator owns the [continuous learning plan](IdentityStorage.md#continuous-le
 * [x] **Domain · P0.5e** Carry bounded trusted views across observation tracks within one Stint.
 * [x] **Application · P0.5f** Delay disputed matches, require consistent evidence and prevent contamination after gaps.
 * [ ] **Storage · P0.9** Add verified shell profiles and optional recognition across Sessions.
-* [ ] **Identity · P1** Derive reversible examples from confirmed corrections.
+* [x] **Identity · P1** Derive [reversible examples](IdentityStorage.md#confirmed-photo-pairs) from confirmed corrections.
 * [ ] **Engine · P2** Codex recorded the [existing encoder baseline](#per-recording-reid-reuse) from `9962c34`. Benchmark a dedicated encoder with independent labels.
 * [ ] **Verification · P3** Gate model promotion and exercise rollback.
 
