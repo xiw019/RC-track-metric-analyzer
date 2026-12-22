@@ -20,7 +20,13 @@ export type Lap = {
   car: number;
   estimated?: boolean;
 };
-export type Row = { id: number; name: string; laps: Lap[] };
+export type Row = {
+  id: number;
+  name: string;
+  laps: Lap[];
+  review?: boolean;
+  interrupted?: boolean;
+};
 export type Point = [
   time: number,
   speed: number | null,
@@ -43,7 +49,13 @@ type Passage = {
   cursor: number;
 };
 type Summary = {
-  entries: { id: string; vehicle: number }[];
+  reason?: string | null;
+  entries: {
+    id: string;
+    vehicle: number;
+    review?: boolean;
+    reason?: string | null;
+  }[];
   laps: Passage[];
   more: boolean;
 };
@@ -70,7 +82,14 @@ function timingRows(base: string, data: Summary) {
   const stints = new Map<string, Row>();
   for (const entry of data.entries) {
     const id = entry.vehicle;
-    const row = rows.get(id) ?? { id, name: "Car " + id, laps: [] };
+    const row: Row = rows.get(id) ?? { id, name: "Car " + id, laps: [] };
+    if (entry.review) row.review = true;
+    if (
+      ["interrupted", "track_lost", "gap", "disconnected"].includes(
+        entry.reason ?? "",
+      )
+    )
+      row.interrupted = true;
     rows.set(id, row);
     stints.set(entry.id, row);
   }
@@ -91,6 +110,7 @@ function timingRows(base: string, data: Summary) {
 
 export function useRows(base: string, active: boolean, replay?: Replay) {
   const [rows, setRows] = useState<Row[]>([]);
+  const [interrupted, setInterrupted] = useState(false);
   const [error, setError] = useState(false);
   const saved = useMemo(
     () => (replay ? recordedRows(replay) : undefined),
@@ -111,6 +131,7 @@ export function useRows(base: string, active: boolean, replay?: Replay) {
         });
         if (c.signal.aborted) return;
         setError(false);
+        setInterrupted(next.reason === "interrupted");
         const signature = JSON.stringify(next.entries);
         if (next.laps.length || signature !== previous) {
           laps.push(...next.laps);
@@ -133,7 +154,7 @@ export function useRows(base: string, active: boolean, replay?: Replay) {
       window.clearTimeout(timer);
     };
   }, [active, base, replay]);
-  return { rows: saved ?? rows, error };
+  return { rows: saved ?? rows, error, interrupted: !replay && interrupted };
 }
 
 export async function loadTrace(

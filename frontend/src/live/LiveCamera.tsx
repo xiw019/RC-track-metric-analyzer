@@ -64,6 +64,7 @@ type Status = {
   choices?: Choice[];
   track?: Track;
   storage?: string;
+  recording_video?: boolean;
   addresses: string[];
   port: number;
   key: string;
@@ -557,6 +558,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         {status.run_id && (
           <>
             <b>{status.scope === "all" ? "All cars" : "Selected cars only"}</b>
+            {status.recording_video && <strong>Recording video</strong>}
             <small translate="no">
               {status.engine} · {status.processed_fps ?? "—"} fps
             </small>
@@ -1014,7 +1016,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                 ? "Automatic · data only"
                 : status.storage === "activity"
                   ? "Automatic · driving clips"
-                  : "Automatic · all video"}
+                  : "Automatic · continuous video"}
             </b>
           )}
           {status.run_id ? null : mode === "cars" && picks.length > 0 ? (

@@ -85,7 +85,7 @@ export default function CameraPicker({ start, close, busy }: Props) {
           <option value="">Manual recording</option>
           <option value="data">Automatic · data only</option>
           <option value="activity">Automatic · driving clips</option>
-          <option value="continuous">Automatic · all video</option>
+          <option value="continuous">Automatic · continuous video</option>
         </select>
         {policy && (
           <>
@@ -111,6 +111,12 @@ export default function CameraPicker({ start, close, busy }: Props) {
           </>
         )}
       </div>
+      {policy === "continuous" && (
+        <p role="status">
+          Video starts with timing and continues during track loss while the
+          camera stays connected.
+        </p>
+      )}
       {policy && !confirmed && (
         <section className="liveNotice">
           <strong>Experimental live timing</strong>
@@ -184,8 +190,9 @@ export default function CameraPicker({ start, close, busy }: Props) {
               </p>
             )}
             <p>
-              Preview the live picture first. Recording and timing stay off
-              until you start them.
+              {policy
+                ? "Preview first. Timing starts when the area and finish are ready."
+                : "Preview the live picture first. Recording and timing stay off until you start them."}
             </p>
             <button
               className="cta"

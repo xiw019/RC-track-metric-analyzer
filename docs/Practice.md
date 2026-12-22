@@ -19,6 +19,10 @@ Live timing in Windows 0.4.18 is experimental. Use a powerful computer and test 
 
 Check the numbers after close passes, long gaps or camera movement. Similar paint can cause duplicate numbers or incorrect matches. A missing observation can invalidate a lap. Use a supervised test before relying on this feature at the track.
 
+In the development build, **Automatic · continuous video** starts saving when timing begins. A blocked or lost view can interrupt timing while video continues. Watch the recording indicator. If the camera disconnects, the missing footage cannot be recovered. Reconnect and check the map before driving again. Earlier laps stay available for comparison.
+
+If a selection expires, click the car again. A reverse crossing warning means the car passed the line against the direction established by its first crossing. Check the driving direction before relying on the next lap. Review identity warnings in **Practice history**. A timing gap stays visible when you reopen a Run.
+
 ### Reuse a finish in Live Run
 
 After you draw a valid finish or confirm a projected one, Studio remembers it for that camera. Start detection on the next Run. Leave **Reuse saved finish if the view matches** checked to use the line after the camera view is verified. Clear the checkbox before detection to draw a replacement. The replacement becomes the default once timing starts. If the track area is missing, draw it before timing can begin.

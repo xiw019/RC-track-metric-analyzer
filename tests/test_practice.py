@@ -170,6 +170,48 @@ class PracticeTests(unittest.TestCase):
         self.assertGreater(number, vehicle)
         self.assertEqual([r.name for r in self.ws.catalogue.get(self.key)[0].runs], ['Run 1', 'Run 2'])
 
+    def test_continuous_video_starts_on_arm_and_keeps_frames_after_map_loss(self):
+        self.store.begin_run('all')
+        practice = Continuous(self.store, 'continuous')
+        image = np.zeros((720, 1280, 3), np.uint8)
+        jpeg = cv2.imencode('.jpg', image)[1].tobytes()
+        practice.frame(0, image, jpeg)
+        self.assertIsNone(practice.clips.writer)
+        practice.arm([(0, 0), (1200, 0), (800, 700)], [(50, 0), (50, 100)])
+        practice.frame(1, image, jpeg)
+        practice.frame(1.1, image, jpeg, obscured=True)
+        practice.marks = None
+        practice.disconnect('track_lost')
+        practice.frame(1.2, image, jpeg, obscured=True)
+        practice.frame(1.3, image, jpeg)
+        self.assertIsNone(practice.engine)
+        self.assertFalse(practice.board)
+        practice.disconnect('stopped')
+        self.store.end_run('stopped')
+        run, = self.ws.catalogue.get(self.key)[0].runs
+        self.assertEqual(len(run.sources), 2)
+        self.assertEqual(practice.clips.saved, 2)
+        self.assertFalse(self.store.history())
+        for path in self.ws.store.listing('local').values():
+            video = cv2.VideoCapture(str(path))
+            try:
+                self.assertTrue(video.read()[0])
+            finally:
+                video.release()
+
+    def test_reopened_summary_keeps_review_until_corrected(self):
+        self.store.begin_run('all')
+        run, stint, vehicle = self.store.admit(None, 1, {}, review=True)
+        self.store.flush(leaving=[stint], reason='track_lost')
+        self.store.end_run('interrupted')
+        report = RunAnalysis(self.ws, self.key, run)
+        entry, = report.summary()['entries']
+        self.assertTrue(entry['review'])
+        self.assertEqual(entry['reason'], 'track_lost')
+        self.assertEqual(report.summary()['reason'], 'interrupted')
+        self.store.assign(stint, vehicle, None)
+        self.assertFalse(report.summary()['entries'][0]['review'])
+
     def test_media_policy_rotation_and_recovery(self):
         run, _, _ = self.store.admit(None, 3, {})
         jpeg = cv2.imencode('.jpg', np.zeros((180, 320, 3), np.uint8))[1].tobytes()

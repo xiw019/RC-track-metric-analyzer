@@ -24,7 +24,8 @@ class Clips:
     def frame(self, at, jpeg, run):
         if self.policy == 'data':
             return
-        if self.writer and (self.run != run or at - self.start >= self.seconds):
+        if self.writer and (self.run != run or at - self.start >= self.seconds
+                            or at < self.latest_at or at - self.latest_at > 2):
             self.close()
         if not run and self.policy == 'activity':
             self.lead.append((at, jpeg))
@@ -59,6 +60,7 @@ class Clips:
                 return
 
     def _write(self, at, jpeg):
+        self.latest_at = at
         # Replay runs on a regular clock. Timing uses original capture timestamps.
         target = round((at - self.start) * self.fps)
         while self.frames <= target:

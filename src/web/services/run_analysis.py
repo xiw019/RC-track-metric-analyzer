@@ -29,13 +29,15 @@ class RunAnalysis:
     def summary(self, after=0):
         with self.catalogue.transaction() as db:
             name, reason = self._check(db)
-            entries = db.execute("""SELECT id, vehicle, reason FROM stints
-                WHERE run=? ORDER BY rowid""", (self.run,)).fetchall()
+            entries = db.execute("""SELECT s.id, s.vehicle, s.reason,
+                EXISTS(SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review')
+                AND NOT EXISTS(SELECT 1 FROM assignments WHERE stint=s.id) AS review
+                FROM stints s WHERE s.run=? ORDER BY s.rowid""", (self.run,)).fetchall()
             laps = db.execute("""SELECT p.rowid AS cursor, p.stint, p.number, p.duration
                 FROM passages p JOIN stints s ON s.id=p.stint
                 WHERE s.run=? AND p.rowid>? ORDER BY p.rowid LIMIT 500""",
                               (self.run, after)).fetchall()
-        return dict(name=name, reason=reason, entries=[dict(s) for s in entries],
+        return dict(name=name, reason=reason, entries=[dict(s, review=bool(s['review'])) for s in entries],
                     laps=[dict(lap) for lap in laps], more=len(laps) == 500)
 
     def trace(self, stint, number):

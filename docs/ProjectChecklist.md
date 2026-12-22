@@ -41,7 +41,12 @@ Coordinator starts L4.4 at `9b973cd`. Explain admission and passage outcomes wit
 * [x] Explain obstruction, recovery, timing direction and selection expiry in the workbench.
 
 Phase tests cover warmup, obstruction, loss and interruption. Selection tests verify that a missed choice expires without transferring permission. The reverse warning leaves the original passage equations unchanged. Roll back the status additions and UI together.
-* [ ] Define recording coverage and retain uncertainty through reopening.
+Coordinator starts L4.5 at `aaa5cde`. Keep preview private until timing begins. Preserve video through a map pause when continuous video is selected. Include interruption and review status in reopened results.
+
+* [x] Define recording coverage and retain uncertainty through reopening.
+
+L4.5 verifies playable parts on both sides of map loss and a correction after interruption in `test_practice.py`. Roll back the recording policy and labels together. Existing attached videos stay readable.
+
 * [ ] Verify long sessions, device reconnects and resource limits on hardware.
 
 ## Live finish on the overhead map

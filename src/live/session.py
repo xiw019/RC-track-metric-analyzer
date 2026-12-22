@@ -85,7 +85,6 @@ class LiveSession:
         self._scan = None
         self._scan_cancel = threading.Event()
         self._track_state = None
-        self._has_timed = False
         self._receiver_failed = False
         tasks = (self._receive,) if practice else (self._receive, self._track)
         self._threads = [threading.Thread(target=target, daemon=True) for target in tasks]
@@ -389,7 +388,6 @@ class LiveSession:
                                   area=self.area, finish=self.finish)
             self.practice.arm(self.area, self.finish, selected_only=selected_only or bool(self._map),
                               projection=projection)
-            self._has_timed = True
             if remember and self.run and self._map and not self._map.check.misses:
                 marks = dict(scope=self.finish_scope, finish=self.finish, anchors=self._map.check.anchors(),
                              nearby=self._map.check.finish_edges(self.finish))
@@ -548,7 +546,8 @@ class LiveSession:
                               tracking=bool(p.marks) and not p.failed, can_save=True,
                               error=self.error or p.warning, recordings=p.clips.saved)
             if self.run:
-                result.update(phase=self._phase(live), has_timed=self._has_timed,
+                result.update(phase=self._phase(live), has_timed=p.armed_once,
+                              recording_video=p.clips.writer is not None,
                               has_saved_finish=bool(self._prior.get('finish')),
                               run_id=self.run.id, run_name=self.run.name, scope=p.store.scope,
                               engine='CPU', seconds=self._elapsed)

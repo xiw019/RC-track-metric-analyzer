@@ -801,6 +801,9 @@ try {
   await camera.selectOption({ label: "2 · Track camera" });
   assert.equal(await select("Timing mode").inputValue(), "data");
   assert.equal(await select("Vehicles to time").inputValue(), "all");
+  await select("Timing mode").selectOption("continuous");
+  await home.getByText(/Video starts with timing/).waitFor();
+  await select("Timing mode").selectOption("data");
   await select("Vehicles to time").selectOption("selected");
   assert.ok(await button("Open camera").isDisabled());
   await field("Do not show again").check();
@@ -950,6 +953,7 @@ try {
   );
   assert.equal(timedRun.reason, "stopped");
   assert.ok(timedRun.laps.length >= 2);
+  assert.equal(timedRun.entries[0].review, false);
   assert.equal((await read("live")).state, "off");
   console.log("Live admission, comparison during timing and reopening passed.");
   assert.deepEqual(legacy, []);

@@ -202,7 +202,7 @@ export default function RunWorkbench({
   back,
 }: Props) {
   const { unit } = useReplayDisplay();
-  const { rows, error } = useRows(base, !!cars, replay);
+  const { rows, error, interrupted } = useRows(base, !!cars, replay);
   const [detail, setDetail] = useState(false);
   const [chosen, select] = useState<Lap[]>([]);
   function toggle(lap: Lap) {
@@ -238,6 +238,11 @@ export default function RunWorkbench({
         {cars && <small>Experimental</small>}
       </header>
       {children}
+      {interrupted && (
+        <p role="status">
+          This Run was interrupted. Only saved measurements are shown.
+        </p>
+      )}
       {error && <p role="alert">Cannot read lap data. Retrying…</p>}
       {setup ? null : !detail ? (
         <div className="runSummary">
@@ -282,7 +287,10 @@ export default function RunWorkbench({
                         <span translate="no">{row.name}</span>
                       </button>
                       {cars && !car && !paused && <small>Off track</small>}
-                      {car?.review && <small>Check identity</small>}
+                      {(car?.review || row.review) && (
+                        <small>Check identity</small>
+                      )}
+                      {row.interrupted && <small>Timing gap</small>}
                     </td>
                     <td>{laps.length}</td>
                     {cars && (
@@ -325,6 +333,8 @@ export default function RunWorkbench({
             {rows.map((row) => (
               <section key={row.id}>
                 <strong translate="no">{row.name}</strong>
+                {row.review && <small>Check identity</small>}
+                {row.interrupted && <small>Timing gap</small>}
                 {row.laps.map((lap, i) => {
                   const selected = chosen.findIndex((x) => x.id === lap.id);
                   return (

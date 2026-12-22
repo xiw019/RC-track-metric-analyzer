@@ -17,6 +17,7 @@ class Continuous:
         self.store = store
         self.clips = Clips(store, policy)
         self.marks = None
+        self.armed_once = False
         self.selected_only = False
         self.engine = None
         self.detector = None
@@ -38,13 +39,14 @@ class Continuous:
             self.store.projection = projection
         self.selected_only = selected_only
         self.marks = (area, finish)
+        self.armed_once = True
 
     def frame(self, at, image, jpeg, *, obscured=False):
-        if not self.marks or self.failed:
+        if self.failed:
             return
-        if obscured:
+        if not self.marks or obscured:
             self.board = []
-            if self.engine:
+            if self.engine or (self.armed_once and self.clips.policy == 'continuous' and self.store.run):
                 self._video(at, jpeg)
             return
         if self.last is not None:
@@ -62,7 +64,7 @@ class Continuous:
 
     def _video(self, at, jpeg):
         try:
-            run = self.engine.run
+            run = self.engine.run if self.engine else None
             if self.clips.policy == 'continuous' and self.store.run:
                 run = self.store.run.id
             self.clips.frame(at, jpeg, run)

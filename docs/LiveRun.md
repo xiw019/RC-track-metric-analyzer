@@ -22,6 +22,14 @@ Scope keys include the pinned revision or private Session. Recordings continue t
 
 For scoped Runs, `phase` is the driver's current step and `has_timed` records whether setup has ever armed this Run. Keep setup visible until the first valid marks. After that, retain the standings and lap selection through rescans and reconnects. An obscured view suspends new observations. Suppress departure labels until observations resume. The existing `tracking` flag continues to describe arming for older clients. A four second deadline bounds individual preview reads. A stalled read never repeats a command.
 
+## Admission, recording and results
+
+In selected mode an accepted request is pending until an observed candidate is admitted. A missed candidate expires. Never transfer the selection by appearance. The current lap field distinguishes waiting for a valid crossing from a rejected reverse passage. The direction rule still comes from the first crossing in that Stint.
+
+Continuous video begins when timing is armed. It stays active through a map pause as long as frames arrive. A gap or reconnect closes the current file. Resume in a separate playable part attached to the original Run. Initial setup remains a preview. Data only keeps no video. Driving clips remain tied to attendance.
+
+Summary reads show unresolved identity checks until assignment. A Stint closed by loss, disconnection, a gap or interruption marks that car's history. Keep this evidence visible when the Run is reopened.
+
 ## Finish placement
 
 After detection the overhead map owns both endpoints of the timing line. The camera still owns the area polygon and provides a fallback when no map exists. The client inverts the SVG screen transform and sends map pixels with `finish_space=overhead` and the current `track_id`. The server checks the map, reverses its projection with lens correction, then validates both camera endpoints before arming. Reject a stale or obscured map. A rejected setup must leave previous marks intact.
