@@ -46,6 +46,9 @@ Coordinator owns [Windows 0.4.16](LiveRun.md) on `feature/live-run-workspace` fr
 
 ## Vehicle identity and streaming storage
 
+* [x] **Workspace · ReID feedback** Codex implemented reversible supervised learning from `076c095`.
+  * [Evaluation and rollback](#vehicle-library-feedback) and [tests](../tests/test_vehicle_library.py). The final focused run passed 81 tests, 100 frontend tests and the production build. During `python dev.py changed`, 409 of 410 Python tests passed. Windows Application Control blocked the temporary upgrade test executable with WinError 4551, also on an isolated retry. Installer verification remains open.
+
 * [x] **Workspace · Identity library** Codex implemented photo-based manual assignment and lap grouping from `90809ef`.
   * [Usage](Practice.md#automatic-practice-timing) and [regression tests](../tests/test_vehicle_library.py). The desktop library keeps one optional crop per Stint. Manual moves preserve lap measurements and reject overlapping, active or stale assignments atomically. Named cars can be selected across Sessions.
   * Local verification on Windows included `python dev.py changed` (409 Python and 100 frontend tests), followed by 10 focused storage/library tests including legacy clips, 100 frontend tests and a production build. A Chrome desktop API check covered single and multi-photo drops, undo, click assignment, rename and reload. On 900 frames of `4wj4kQbuIjo`, the test grouped 11 Stints into nine identities and retained 16 laps. On 1,800 decoded frames of `bsX6aDoGSkA`, 30 Stints had photos and a two-Stint move persisted. No completed laps were detected there. These are workflow checks without identity ground truth.
@@ -154,6 +157,26 @@ To roll back, revert the environment fix and planner in that order and restore t
 * [ ] **Engine** Review tracker adapters separately from activity and map changes.
 
 ## Evidence
+
+### Vehicle library feedback
+
+The [library workflow](Practice.md#automatic-practice-timing) records a label only after an explicit assignment or confirmation. Each label refers to a Stint and follows its current identity. Refit the existing kernel classifier from bounded confirmed views outside the catalogue transaction and camera lock. Require agreement between the learned margin and nearest view. Reject overlaps and leave ambiguous photos unassigned. The model affects suggestions only. No weights or photos are uploaded.
+
+Replay the two 1280 by 720 extracts from [the return tests](#fast-returns-after-short-simultaneous-losses). Use the unmasked observed boxes as reference labels, add three pixels of padding and encode JPEG at quality 92. Train a separate gallery for each pair using the first one, two or five frames listed below. Evaluate each later crop as a separate unknown identity with no occupied targets. This measures agreement with a tracker on correlated crops, without independent human labels. The development previews informed foreground masking and are excluded from the counts.
+
+* A, cars 4 and 5. Train on frames 270, 330, 355, 450 and 475. Query every seventh frame from 513 through 729, skipping preview frames 510, 530, 550, 570 and 600 and missing observations.
+* B, cars 16 and 17. Train on frames 630, 650, 680, 700 and 720. Query every fifth frame from 901 through 1059, skipping preview frames 890, 915, 935, 965 and 995 and missing observations.
+
+| Clip | Photos per car | Agree | Disagree | No suggestion |
+| --- | ---: | ---: | ---: | ---: |
+| A | 1 | 30 | 6 | 22 |
+| A | 2 | 39 | 5 | 14 |
+| A | 5 | 35 | 5 | 18 |
+| B | 1 | 14 | 12 | 37 |
+| B | 2 | 14 | 11 | 38 |
+| B | 5 | 32 | 1 | 30 |
+
+More examples did not always improve coverage. Keep human approval and avoid interpreting these results as live recovery accuracy. A Chrome check with 14 temporary Stints from A confirmed that four labels led to eight suggestions. Accepting a suggestion increased the training count to five. Undo, removal, another undo and reload restored four labels and eight suggestions. Roll back by reverting the feedback commit. The previous build ignores the additive feedback table and keeps assignments.
 
 ### Long gaps with low-saturation liveries
 

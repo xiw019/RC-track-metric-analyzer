@@ -83,6 +83,14 @@ class IdentityGallery:
         self.views = [[seed] for seed in seeds]
         self._dirty = True
 
+    @classmethod
+    def from_labels(cls, groups):
+        """Use all human-confirmed views, including difficult angles rejected by learn()."""
+        model = cls([group[0] for group in groups])
+        model.views = [list(group) for group in groups]
+        model._fit()
+        return model
+
     def _fit(self):
         bank = np.vstack([v for group in self.views for v in group])
         labels = np.repeat(np.arange(len(self.views)), [len(group) for group in self.views])

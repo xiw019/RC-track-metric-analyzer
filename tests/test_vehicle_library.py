@@ -136,3 +136,79 @@ class VehicleLibraryTests(unittest.TestCase):
             reader.release.assert_called_once()
         path.unlink()
         self.assertEqual(self.client.get(url).status_code, 204)
+
+    def photo_stint(self, at, color, run=None, store=None):
+        store = store or self.store
+        run, key, _ = self.add(at, run, store)
+        image = np.full((24, 36, 3), 40, np.uint8)
+        image[4:-4, 4:-4] = color
+        store.photos[key] = cv2.imencode('.jpg', image)[1].tobytes()
+        store.flush()
+        return run
+
+    def test_feedback_is_explicit_reversible_and_does_not_relabel_predictions(self):
+        run = self.photo_stint(0, (40, 210, 80))
+        self.photo_stint(5, (40, 40, 220), run)
+        self.photo_stint(10, (40, 209, 80), run)
+        self.photo_stint(1, (40, 209, 80), run)
+        before = self.client.get(self.url).json()['entries']
+        self.assertFalse(any(r.get('suggestion') for r in before))
+        labels = [self.change(r, r['vehicle_id']) for r in before[:2]]
+        result = self.client.patch(self.url, json=dict(changes=labels)).json()
+        self.assertEqual(sum(c['examples'] for c in result['identities']), 2)
+        rows = self.client.get(self.url).json()['entries']
+        self.assertEqual(rows[2]['suggestion'], before[0]['vehicle_id'])
+        self.assertNotIn('suggestion', rows[3])  # Overlaps the suggested identity.
+        self.assertNotIn('confirmed', rows[2])
+        self.assertEqual(rows[2]['vehicle_id'], before[2]['vehicle_id'])
+        accepted = self.change(rows[2], rows[2]['suggestion'])
+        result = self.client.patch(self.url, json=dict(changes=[accepted])).json()
+        self.assertEqual(sum(c['examples'] for c in result['identities']), 3)
+        self.assertTrue(result['entries'][2]['confirmed'])
+        undo = dict(self.change(result['entries'][2], before[2]['vehicle_id']), learn=False)
+        result = self.client.patch(self.url, json=dict(changes=[undo])).json()
+        self.assertEqual(sum(c['examples'] for c in result['identities']), 2)
+        self.assertNotIn('confirmed', result['entries'][2])
+        remove = dict(self.change(rows[0], rows[0]['vehicle_id']), learn=False)
+        result = self.client.patch(self.url, json=dict(changes=[remove])).json()
+        self.assertEqual(sum(c['examples'] for c in result['identities']), 1)
+        self.assertFalse(any(r.get('suggestion') for r in result['entries']))
+        self.assertEqual([r['laps'] for r in result['entries']], [r['laps'] for r in before])
+        self.assertEqual(self.client.patch(self.url, json=dict(changes=labels)).status_code, 409)
+
+    def test_training_respects_named_scope_trash_and_ambiguous_photos(self):
+        self.photo_stint(0, (30, 220, 30))
+        self.photo_stint(5, (30, 220, 30))
+        other = self.session('b')
+        self.photo_stint(0, (30, 220, 30), store=other)
+        url = '/api/practice/' + other.session + '/identities'
+        rows = self.store.history()
+        labels = [self.change(r, r['vehicle_id']) for r in rows]
+        self.client.patch(self.url, json=dict(changes=labels)).raise_for_status()
+        self.assertEqual(sum(c['examples'] for c in self.client.get(url).json()['identities']), 0)
+        for i, row in enumerate(rows):
+            self.client.post(self.url, json=dict(vehicle=row['vehicle_id'], name='Green'+str(i))).raise_for_status()
+        result = self.client.get(url).json()
+        self.assertEqual(sum(c['examples'] for c in result['identities']), 2)
+        self.assertNotIn('suggestion', result['entries'][0])
+        from dataclasses import replace
+        activity, version = self.workspace.catalogue.get(self.store.session)
+        self.workspace.catalogue.save(replace(activity, runs=()), version)
+        self.assertEqual(sum(c['examples'] for c in self.client.get(url).json()['identities']), 0)
+
+    def test_reassignment_replaces_the_label_and_bounds_the_training_window(self):
+        from src.web.services.reid_feedback import MAX_VIEWS
+        run = None
+        for i in range(MAX_VIEWS + 2):
+            run = self.photo_stint(i*5, (40, 210, 80), run)
+        rows = self.store.history()
+        first, second = rows[0]['vehicle_id'], rows[1]['vehicle_id']
+        changes = [self.change(row, first) for row in rows]
+        result = self.client.patch(self.url, json=dict(changes=changes)).json()
+        self.assertEqual(result['identities'][0]['examples'], MAX_VIEWS)
+        self.assertTrue(all(row['confirmed'] for row in result['entries']))
+        changes = [self.change(row, second) for row in result['entries'][-3:]]
+        result = self.client.patch(self.url, json=dict(changes=changes)).json()
+        self.assertEqual({c['id']: c['examples'] for c in result['identities']},
+                         {first: MAX_VIEWS - 1, second: 3})
+        self.assertEqual(sum(len(row['laps']) for row in result['entries']), len(rows))

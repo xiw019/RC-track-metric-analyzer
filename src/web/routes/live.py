@@ -86,6 +86,7 @@ class StintMove(BaseModel):
     stint: str = Field(pattern='^[a-f0-9]{24}$')
     previous: int = Field(gt=0, strict=True, le=2147483647)
     revision: int = Field(ge=0, strict=True)
+    learn: bool = Field(default=True, strict=True)
     target: str | None = Field(pattern='^[a-f0-9]{24}$')
 
 
@@ -345,14 +346,18 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         with camera.lock:
             if camera.session:
                 raise HTTPException(409, 'End automatic timing before assigning a car.')
-            return library(key, username).save_name(body.vehicle, body.name, body.previous)
+            vehicles = library(key, username)
+            vehicles.save_name(body.vehicle, body.name, body.previous)
+        return vehicles.read()
 
     @app.patch('/api/practice/{key}/identities')
     def move_stints(key: str, body: StintBatch, username=current_user):
         with camera.lock:
             if camera.session:
                 raise HTTPException(409, 'End automatic timing before assigning a car.')
-            return library(key, username).move(body.changes)
+            vehicles = library(key, username)
+            vehicles.move(body.changes)
+        return vehicles.read()
 
     @app.get('/api/practice/{key}')
     def history(key: str, username=current_user):

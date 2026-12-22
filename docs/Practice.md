@@ -21,6 +21,10 @@ In the development build, end timing and open **Vehicle library** in the Session
 
 Two Stints that overlap in one Run cannot belong to the same car. If a batch conflicts, none of it moves. Older data-only Stints can still be assigned using their Run and Stint numbers.
 
+**Teach local ReID** by assigning photos or selecting correctly grouped Stints and choosing **Confirm current identities**. Include different angles of each car. After two different cars have training photos, select a suggested Stint and check the image before choosing **Accept suggestion**. A suggestion alone cannot move laps or become a label. Change a wrong assignment or choose **Remove from training** to exclude the photo while keeping its lap ownership.
+
+Labels stay on this device. The library refits its classifier from the latest eight confirmed photos per car for up to 32 recently confirmed vehicles. Counts show usable training photos in that window. Only named cars share examples between Sessions. Older assignments need explicit confirmation. Data-only Stints and legacy video previews have no stored crop for training. Suggestions apply to completed Stints in the library. Live tracking and timing continue independently.
+
 Check the numbers after close passes, long gaps or camera movement. Similar paint can cause duplicate numbers or incorrect matches. A missing observation can invalidate a lap. Use a supervised test before relying on this feature at the track.
 
 ### Reuse a finish in Live Run

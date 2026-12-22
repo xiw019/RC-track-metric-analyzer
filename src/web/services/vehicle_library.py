@@ -6,6 +6,7 @@ import cv2
 
 from .activity_catalogue import Conflict, NotFound
 from .practice_identity import add_entry
+from . import reid_feedback
 
 
 def _has(db, table):
@@ -31,7 +32,9 @@ class VehicleLibrary:
 
     def read(self):
         with self.store.catalogue.transaction() as db:
-            return self._snapshot(db)
+            data = self._snapshot(db)
+            training = reid_feedback.collect(db, self.store.session, data)
+        return reid_feedback.recommend(data, *training)
 
     def _snapshot(self, db):
         rows = self.store._history(db)
@@ -62,7 +65,6 @@ class VehicleLibrary:
             db.execute("""CREATE TABLE IF NOT EXISTS vehicle_names (
                 vehicle_id TEXT PRIMARY KEY REFERENCES practice_vehicles(id), name TEXT NOT NULL)""")
             db.execute('INSERT OR REPLACE INTO vehicle_names VALUES(?,?)', (vehicle, name))
-            return self._snapshot(db)
 
     def move(self, changes):
         with self.store.catalogue.transaction(write=True) as db:
@@ -88,8 +90,7 @@ class VehicleLibrary:
                         raise NotFound('Car not found.')
                     numbers[target] = number
                 self.store._assign(db, change.stint, change.previous, numbers[target],
-                                   revision=change.revision, known_entry=True)
-            return self._snapshot(db)
+                                   revision=change.revision, known_entry=True, learn=change.learn)
 
     def photo(self, stint):
         with self.store.catalogue.transaction() as db:

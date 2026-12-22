@@ -230,3 +230,18 @@
     margin-left: 0;
   }
 }
+.vlLearn {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: var(--inset);
+}
+.vlLearn > span:first-child {
+  color: var(--text);
+  font-weight: 600;
+}
+.vl .vlConfirmed {
+  color: var(--positive);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

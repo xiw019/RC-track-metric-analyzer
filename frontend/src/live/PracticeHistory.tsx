@@ -19,15 +19,24 @@ type Stint = {
   tracks: { id: string; method: string }[];
   corrections: { previous: number; vehicle: number }[];
   review: boolean;
+  can_learn?: boolean;
+  confirmed?: boolean;
+  suggestion?: string;
   reason: string | null;
   laps: { number: number; duration: number }[];
 };
-type Identity = { id: string; name: string; number: number | null };
+type Identity = {
+  examples?: number;
+  id: string;
+  name: string;
+  number: number | null;
+};
 type Library = { entries: Stint[]; identities: Identity[] };
 type Change = {
   stint: string;
   previous: number;
   revision: number;
+  learn?: boolean;
   target: string | null;
 };
 const dragType = "application/x-rc-stints";
@@ -131,20 +140,24 @@ export default function PracticeHistory({
     if (busy || !changes.length) return;
     const result = await write("PATCH", { changes });
     if (!result) return;
-    const previous = new Map(entries.map((e) => [e.id, e.vehicle_id]));
+    const previous = new Map(entries.map((e) => [e.id, e]));
     const moved = new Set(changes.map((c) => c.stint));
     setUndo(
       restore
         ? []
         : result.entries
             .filter(
-              (e) => moved.has(e.id) && previous.get(e.id) !== e.vehicle_id,
+              (e) =>
+                moved.has(e.id) &&
+                (previous.get(e.id)?.vehicle_id !== e.vehicle_id ||
+                  !!previous.get(e.id)?.confirmed !== !!e.confirmed),
             )
             .map((e) => ({
               stint: e.id,
               previous: e.vehicle,
               revision: e.corrections.length,
-              target: previous.get(e.id)!,
+              target: previous.get(e.id)!.vehicle_id,
+              learn: !!previous.get(e.id)!.confirmed,
             })),
     );
     setNotice(
@@ -163,6 +176,19 @@ export default function PracticeHistory({
           previous: e.vehicle,
           revision: e.corrections.length,
           target,
+        })),
+    );
+  }
+  function feedback(learn: boolean) {
+    void move(
+      chosen
+        .filter((e) => e.can_learn && !!e.confirmed !== learn)
+        .map((e) => ({
+          stint: e.id,
+          previous: e.vehicle,
+          revision: e.corrections.length,
+          target: e.vehicle_id,
+          learn,
         })),
     );
   }
@@ -202,7 +228,8 @@ export default function PracticeHistory({
         </summary>
         <p className="actHint">
           Drag a stint to a car, or select several and choose Assign. All their
-          laps move together.
+          laps move together. Assigned photos train local ReID. Suggestions need
+          your approval.
         </p>
         <div className="vlBar">
           <select
@@ -246,6 +273,37 @@ export default function PracticeHistory({
             <Plus size={15} />
             New identity
           </button>
+        </div>
+        <div className="vlBar vlLearn">
+          <span>Local ReID</span>
+          <span>
+            {identities.reduce((n, c) => n + (c.examples ?? 0), 0)}{" "}
+            <span>training photos</span>
+          </span>
+          {identities.filter((c) => c.examples).length < 2 && (
+            <small>
+              Confirm photos of two different cars to get suggestions.
+            </small>
+          )}
+          {chosen.some((e) => e.can_learn && !e.confirmed) && (
+            <button disabled={busy} onClick={() => feedback(true)}>
+              Confirm current identities
+            </button>
+          )}
+          {chosen.some((e) => e.confirmed) && (
+            <button disabled={busy} onClick={() => feedback(false)}>
+              Remove from training
+            </button>
+          )}
+          {chosen.length === 1 && chosen[0].suggestion && (
+            <button
+              disabled={busy}
+              onClick={() => assign(chosen, chosen[0].suggestion!)}
+            >
+              <span>Accept suggestion</span>{" "}
+              <b translate="no">{label(byId.get(chosen[0].suggestion)!)}</b>
+            </button>
+          )}
         </div>
         {edit !== undefined && (
           <div className="vlBar vlEdit">
@@ -321,6 +379,17 @@ export default function PracticeHistory({
                     <span>Stint</span> {ordinal.get(e.id)} · {e.laps.length}{" "}
                     <span>laps</span>
                   </small>
+                  {e.confirmed && (
+                    <small className="vlConfirmed">
+                      <Check size={13} /> <span>Confirmed</span>
+                    </small>
+                  )}
+                  {e.suggestion && (
+                    <em>
+                      <span>Suggested car</span>{" "}
+                      <b translate="no">{label(byId.get(e.suggestion)!)}</b>
+                    </em>
+                  )}
                   {e.review && <em>Check identity</em>}
                   {!e.reason && <em>On track</em>}
                 </button>
@@ -376,6 +445,11 @@ export default function PracticeHistory({
                       {c.name && c.number && "#" + c.number + " · "}
                       {times.length} <span>laps</span>
                     </small>
+                    {!!c.examples && (
+                      <small>
+                        {c.examples} <span>training photos</span>
+                      </small>
+                    )}
                     {isFinite(best) && (
                       <small className="vlBest">
                         <span>Best lap</span> {best.toFixed(3)} s

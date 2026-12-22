@@ -227,7 +227,7 @@ class PracticeStore:
         with self.catalogue.transaction(write=True) as db:
             self._assign(db, stint, previous, vehicle)
 
-    def _assign(self, db, stint, previous, vehicle, *, revision=None, known_entry=False):
+    def _assign(self, db, stint, previous, vehicle, *, revision=None, known_entry=False, learn=True):
         activity = self._session(db)
         if not self._has_timing(db):
             raise NotFound('Stint not found.')
@@ -252,6 +252,10 @@ class PracticeStore:
             raise Conflict('This car was already on track at that time.')
         db.execute('INSERT INTO assignments(stint,previous,vehicle) VALUES(?,?,?)', (stint, previous, vehicle))
         db.execute('UPDATE stints SET vehicle=? WHERE id=?', (vehicle, stint))
+        db.execute('CREATE TABLE IF NOT EXISTS practice_feedback (stint TEXT PRIMARY KEY REFERENCES stints(id))')
+        db.execute('DELETE FROM practice_feedback WHERE stint=?', (stint,))
+        if learn and db.execute("SELECT 1 FROM sqlite_master WHERE name='practice_photos'").fetchone():
+            db.execute('INSERT INTO practice_feedback SELECT stint FROM practice_photos WHERE stint=?', (stint,))
 
     def history(self):
         with self.catalogue.transaction() as db:
