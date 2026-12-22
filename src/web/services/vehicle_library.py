@@ -5,7 +5,7 @@ import secrets
 import cv2
 
 from .activity_catalogue import Conflict, NotFound
-from .practice_identity import add_entry
+from .practice_identity import VISIBLE_STINTS, add_entry, visible_stint
 from . import reid_feedback
 
 
@@ -29,6 +29,15 @@ def run_names(db, session):
 class VehicleLibrary:
     def __init__(self, store):
         self.store = store
+
+    def summary(self):
+        """The closed library needs no images, assignment log or model fit."""
+        with self.store.catalogue.transaction() as db:
+            self.store._session(db)
+            if not self.store._has_timing(db):
+                return dict(stints=0, cars=0)
+            return dict(db.execute(f"""SELECT count(*) AS stints, count(DISTINCT s.vehicle) AS cars
+                FROM {VISIBLE_STINTS} WHERE r.session=?""", (self.store.session,)).fetchone())
 
     def read(self):
         with self.store.catalogue.transaction() as db:
@@ -94,13 +103,9 @@ class VehicleLibrary:
 
     def photo(self, stint):
         with self.store.catalogue.transaction() as db:
-            activity = self.store._session(db)
             if not self.store._has_timing(db):
                 raise NotFound('Stint not found.')
-            row = db.execute("""SELECT s.run FROM stints s JOIN practice_runs r ON s.run=r.id
-                WHERE s.id=? AND r.session=?""", (stint, self.store.session)).fetchone()
-            if not row or not any(r.id == row['run'] for r in activity.runs):
-                raise NotFound('Stint not found.')
+            row = visible_stint(db, self.store.session, stint)
             if _has(db, 'practice_photos'):
                 photo = db.execute('SELECT jpeg FROM practice_photos WHERE stint=?', (stint,)).fetchone()
                 if photo:

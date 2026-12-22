@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from src.web.schemas import AnalysisOptions
 from src.web.services.recording_store import RecordingStore
 from src.web.services.tracking_jobs import TrackingJobs
-from src.web.services.tracking_samples import append_samples
+from src.core.tracking_samples import append_samples
 
 
 class ServiceTests(unittest.TestCase):
@@ -80,6 +80,33 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(queue.status('driver', jid)['status'], 'cancelled')
         self.assertEqual(queue.active('driver'), [])
         self.assertEqual(path.read_bytes(), before)
+
+    def test_capture_and_scans_share_admission_in_both_directions(self):
+        from concurrent.futures import ThreadPoolExecutor
+        queue = TrackingJobs(self.store)
+        self.addCleanup(queue.shutdown)
+        started, release = threading.Event(), threading.Event()
+        def scan():
+            started.set()
+            release.wait(5)
+            raise ValueError('no image')
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(queue.detect, scan)
+            try:
+                self.assertTrue(started.wait(3))
+                with self.assertRaises(HTTPException) as busy:
+                    queue.reserve_capture()
+                self.assertEqual(busy.exception.status_code, 409)
+            finally:
+                release.set()
+            with self.assertRaises(ValueError):
+                pending.result()
+        queue.reserve_capture()
+        with self.assertRaises(HTTPException) as busy:
+            queue.detect(lambda: {})
+        self.assertEqual(busy.exception.status_code, 409)
+        queue.release_capture()
+        self.assertEqual(queue.detect(lambda: 7), 7)
 
     def test_closed_queue_does_not_advertise_rejected_work(self):
         queue = TrackingJobs(self.store)

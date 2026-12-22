@@ -16,18 +16,15 @@ from fastapi import HTTPException
 from ...core.bird import TrackPlane
 from ...core.drivable import drive_guard
 from ...core.frame_reader import median_background, read_frames, tracking_frames
-from ...core.hybrid_tracker import HybridSingleObjectTracker
-from ...core.joint_tracker import JointTracker
-from ...core.motion_lock import MotionLock
 from ...core.refinement import review_gaps
 from ...core.rf_recovery import available
-from ...core.traffic import TrafficTracker
+from ...core.tracker_factory import create_tracker
 from ..measurements import matrix_for
 from ..schemas import AnalysisOptions, TrackRequest
 from . import media
 from .recording_store import RecordingStore
 from .track_publication import publish_tracks
-from .tracking_samples import append_samples, record_association, restore_prefix, sample
+from .tracking_samples import record_association, restore_prefix
 
 _HISTORY_LIMIT = 32
 _HISTORY_SECONDS = 15 * 60
@@ -62,6 +59,8 @@ class TrackingJobs:
         self._finished: dict[str, deque[tuple[float, dict]]] = {}
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='rc-track')
         self._closed = False
+        self._capturing = False
+        self._scans = 0
 
     def shutdown(self):
         with self.store.lock:
@@ -78,8 +77,22 @@ class TrackingJobs:
     def _check_admission_locked(self, detail: str):
         if self._closed:
             raise RuntimeError('Tracking queue is closed.')
+        if self._capturing:
+            raise HTTPException(409, 'End the live run before tracking a recording.')
         if self._job:
             raise HTTPException(409, detail)
+
+    def reserve_capture(self):
+        """Serialize admission only. Device startup and decoding run outside the lock."""
+        with self.store.lock:
+            self._check_admission_locked('Finish the current tracking run first.')
+            if self._scans:
+                raise HTTPException(409, 'Finish the current tracking run first.')
+            self._capturing = True
+
+    def release_capture(self):
+        with self.store.lock:
+            self._capturing = False
 
     def _finish_locked(self, job: _Job, status: str, message: str):
         """Release admission and retain only public fields for delayed polls."""
@@ -140,7 +153,12 @@ class TrackingJobs:
         with self.store.lock:
             self._check_admission_locked('Finish the current tracking run first.')
             future = self._executor.submit(locate)
-        return future.result()
+            self._scans += 1
+        try:
+            return future.result()
+        finally:
+            with self.store.lock:
+                self._scans -= 1
 
     def _finish(self, job: _Job, status: str, message: str):
         with self.store.lock:
@@ -231,44 +249,22 @@ class TrackingJobs:
                 raise ValueError(
                     'A selected car is outside the track limits. Edit the limits or the selection.'
                 )
-            joint = TrafficTracker.try_create(
-                first,
-                boxes,
-                background,
-                meta['fps'],
+            tracker = create_tracker(
+                first, boxes, background, meta['fps'],
                 (lambda p: allowed(p, first_index)) if allowed else None,
-                request.learn_appearance,
-                frame_count=count,
+                learn_appearance=request.learn_appearance, frame_count=count,
             )
-            if joint is None and len(boxes) > 1:
-                joint = JointTracker(first, boxes, background, meta['fps'])
-            motion = None if joint else MotionLock.try_create(first, boxes[0], background, meta['fps'])
-            tracker = None if joint else (motion or HybridSingleObjectTracker(first, boxes[0], background))
+            cars = tracker.initial_cars([car.model_dump() for car in request.cars], first_index)
+            for car, box in zip(cars, boxes):
+                car['bbox'] = list(box)
             result = {
                 'video': dict(id=video_id, **meta),
                 'start_frame': first_index,
                 'end_frame': last,
-                'engine': 'traffic'
-                if isinstance(joint, TrafficTracker)
-                else 'joint'
-                if joint
-                else 'motion-lock'
-                if motion
-                else 'hybrid',
+                'engine': tracker.engine,
                 'limits_applied': allowed is not None,
-                'cars': [],
+                'cars': cars,
             }
-
-            seeds = joint.initial_samples if joint else [tracker.initial_sample]
-            for car, seed in zip(request.cars, seeds):
-                result['cars'].append(
-                    {
-                        'id': car.id,
-                        'name': car.name,
-                        'bbox': list(car.bbox),
-                        'samples': [sample(seed, request.frame)],
-                    }
-                )
             if request.keep_prefix:
                 old = json.loads(
                     self.store.artifact(username, video_id, 'tracks.json').read_text(encoding='utf-8')
@@ -278,26 +274,20 @@ class TrackingJobs:
             # TrafficTracker keeps measurements, so the decoder can reuse its images.
             # Its foreground step needs no tracker state: prepare the next frame
             # in the decode threads while the tracker works.
-            traffic = isinstance(joint, TrafficTracker)
             with tracking_frames(
                 path,
                 first_index + 1,
                 last,
                 job.cancel,
-                prefetch=traffic,
-                prepare=joint.foreground.prepare if traffic else None,
+                prefetch=tracker.prepare is not None,
+                prepare=tracker.prepare,
             ) as frames:
                 for index, image, *prepared in frames:
                     kwargs = {'allowed': lambda p, i=index: allowed(p, i)} if allowed else {}
                     if prepared:
                         kwargs['prepared'] = prepared[0]
                     elapsed = index - request.frame
-                    rows = (
-                        joint.update(image, elapsed, **kwargs)
-                        if joint
-                        else [tracker.update(image, elapsed, **kwargs)]
-                    )
-                    append_samples(result, rows, index, request.frame, joint, motion)
+                    tracker.advance(result, index, first_index, image, **kwargs)
                     self._progress(
                         job, f'Tracking {elapsed + 1} / {count} frames · F{index}',
                         0.1 + (offset - 0.1) * elapsed / (count - 1),
@@ -305,8 +295,8 @@ class TrackingJobs:
             if job.cancel.is_set():
                 self._finish(job, 'cancelled', 'Tracking cancelled')
                 return
-            if joint:
-                record_association(result, joint, len(boxes), request.learn_appearance)
+            if tracker.joint:
+                record_association(result, tracker.joint, len(boxes), request.learn_appearance)
             self._publish(job, path, result, request, offset, allowed, request.frame)
         except Exception as exc:  # noqa: BLE001  Every worker failure must reach the polling client.
             self._finish(job, 'error', str(exc))

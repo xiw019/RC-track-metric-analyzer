@@ -602,19 +602,27 @@ try {
   await createSession("Camera practice");
   let statusAttempts = 0;
   let deviceAttempts = 0;
+  // Hold each successful retry until Chrome has observed its error message.
+  // Otherwise a slow browser can miss the entire 500 ms retry interval.
+  const statusReady = Promise.withResolvers();
+  const devicesReady = Promise.withResolvers();
   await page.route("**/api/live", async (route) => {
-    if (++statusAttempts === 1) await failProbe(route);
-    else await route.continue();
+    if (++statusAttempts === 1) return failProbe(route);
+    await statusReady.promise;
+    await route.continue();
   });
   await page.route("**/api/live/devices", async (route) => {
-    if (++deviceAttempts === 1) await failProbe(route);
-    else await route.continue();
+    if (++deviceAttempts === 1) return failProbe(route);
+    await devicesReady.promise;
+    await route.continue();
   });
   await button("Live camera").click();
   await retrying.waitFor();
+  statusReady.resolve();
   await home
     .getByText("Could not list cameras. Retrying…", { exact: true })
     .waitFor();
+  devicesReady.resolve();
   const camera = select("Windows camera");
   await camera.locator("option").nth(2).waitFor({ state: "attached" });
   assert.equal(statusAttempts, 2);
@@ -807,7 +815,10 @@ try {
   await button("简体中文", page).click();
   await button("结束出车").click();
   await button("返回出车记录").click();
-  await home.getByText("练习记录", { exact: true }).click();
+  const historyToggle = home.getByText("练习记录", { exact: true });
+  await historyToggle.waitFor();
+  assert.equal(await home.locator(".vlTile, .vlHistory option").count(), 0);
+  await historyToggle.click();
   await home
     .locator(".actAssets summary")
     .filter({ hasText: "驾驶段" })
@@ -873,7 +884,10 @@ try {
   assert.equal((await read("live")).state, "off");
   console.log("Live admission, comparison during timing and reopening passed.");
   await button("Back to runs").click();
-  await home.getByText("Vehicle library", { exact: true }).click();
+  const libraryToggle = home.getByText("Vehicle library", { exact: true });
+  await libraryToggle.waitFor();
+  assert.equal(await home.locator(".vlTile, .vlHistory option").count(), 0);
+  await libraryToggle.click();
   const library = () => read(practice + "/identities");
   const sample = (await library()).entries.find(
     (e) => e.run === all.run_id && e.can_learn,

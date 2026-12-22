@@ -856,7 +856,7 @@ class StudioTests(unittest.TestCase):
                 started.set()
                 release.wait(5)
                 return HybridTrackSample(index, (30,45), (20,40,20,15), 'tracked')
-        with patch('src.web.services.tracking_jobs.HybridSingleObjectTracker', PausedTracker):
+        with patch('src.core.tracker_factory.HybridSingleObjectTracker', PausedTracker):
             response = self.client.post(f'/api/videos/{self.id}/track', json={'frame':0,'cars':[{'id':1,'name':'Car','bbox':[20,40,20,15]}]})
             self.assertEqual(response.status_code,200,response.text)
             jid = response.json()['id']

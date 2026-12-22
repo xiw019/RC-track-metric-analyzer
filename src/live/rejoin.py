@@ -12,8 +12,8 @@ import math
 
 import numpy as np
 
-from ..core.reid import describe
-from ..core.traffic import _Foreground
+from ..core.foreground import Foreground
+from ..core.reid import describe_box
 
 CONFIRM_SECONDS = .15   # a body must move this long before it can be a car
 MISSING_SECONDS = .12   # the trackers handle shorter gaps themselves
@@ -52,7 +52,7 @@ class _Body:
 
 class Rejoin:
     def __init__(self, image, boxes, background, fps, allowed=None):
-        self.foreground = _Foreground(background)
+        self.foreground = Foreground(background)
         self.fps = fps
         self.allowed = allowed
         self.scale = background.shape[1] / 1280
@@ -63,9 +63,7 @@ class Rejoin:
         self.views = [[self._look(image, tuple(map(int, box)))] for box in boxes]
 
     def _look(self, image, box):
-        x, y, w, h = box
-        roi = np.s_[max(0, y):y + h, max(0, x):x + w]
-        return describe(image[roi], self.foreground.gain[roi] > 20)
+        return describe_box(image, self.foreground.gain, box)
 
     def _follow(self, image, index, regions):
         """Extend each body by its one plausible region. End it when unsure."""

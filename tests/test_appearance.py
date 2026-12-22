@@ -6,7 +6,8 @@ import cv2
 import numpy as np
 
 from src.core.appearance import AppearanceHead, Learner, _Chain, trustworthy
-from src.core.traffic import TrafficTracker, _Region
+from src.core.foreground import Foreground, Region
+from src.core.traffic import TrafficTracker
 
 
 def synthetic_tracklets(seed=0, cars=5, dim=40, per=10):
@@ -67,8 +68,7 @@ class AppearanceHeadTests(unittest.TestCase):
     def test_learner_needs_enough_tracklets(self):
         learner = Learner(400)
         road = np.full((200, 400, 3), 45, np.uint8)
-        from src.core.traffic import _Foreground
-        foreground = _Foreground(road)
+        foreground = Foreground(road)
         for t in range(1, 40):
             image = road.copy()
             cv2.rectangle(image, (20+5*t, 80), (37+5*t, 89), (220, 220, 220), -1)
@@ -103,7 +103,7 @@ class AppearanceReturnTests(unittest.TestCase):
             self.assertAlmostEqual(tracker._similarity(0, vector), 1.)
         self.assertEqual(tracker.appearance.call_count, 1)
         self.car.streak = 4
-        region = _Region((89, 85), self.boxes[0], self.car.area, 100., self.car.anchor,
+        region = Region((89, 85), self.boxes[0], self.car.area, 100., self.car.anchor,
                          vector=np.array([1., 0.]))
         tracker._remember([object(), object()], [(0, 0)], [region], self.image, None, 3)
         self.assertEqual(len(tracker.current[0]), 2)
@@ -131,7 +131,7 @@ class AppearanceReturnTests(unittest.TestCase):
         for car in tracker.cars:
             car.project(20)
         for i in (0, 1):
-            region = _Region((89, 85), self.boxes[0], 180, 100., self.car.anchor,
+            region = Region((89, 85), self.boxes[0], 180, 100., self.car.anchor,
                              vector=np.eye(2)[i])
             costs = np.zeros((2, 1))
             tracker._confirm_returns(costs, [region], self.image, None)
@@ -152,7 +152,7 @@ class AppearanceReturnTests(unittest.TestCase):
 
     def return_at(self, t, size=18, existed=False):
         point = (89 + 6*t, 85)
-        region = _Region(point, (point[0]-9, 80, size, 10), 180, 100., self.car.anchor,
+        region = Region(point, (point[0]-9, 80, size, 10), 180, 100., self.car.anchor,
                          vector=np.array([1., 0.]))
         if t == 2:
             self.body = _Chain(t, region)
@@ -215,7 +215,7 @@ class MergeTests(unittest.TestCase):
         car.last_t, car.streak = 4, 4
         tracker.t = 5
         tracker.trails[0].extend([(3, (93, 80)), (4, (100, 80))])
-        shared = _Region((116, 80), (100, 75, 32, 10), 320, car.contrast, car.paint)
+        shared = Region((116, 80), (100, 75, 32, 10), 320, car.contrast, car.paint)
         passing = _Chain(3, shared)
         passing.path = [(132, 80), (126, 80), shared.point]
         passing.end = 5
@@ -231,7 +231,7 @@ class MergeTests(unittest.TestCase):
         # Two visible regions remain separate even when the boxes overlap.
         car.velocity = (7., 0.)
         car.project(5)
-        apart = _Region((104, 80), (95, 75, 18, 10), 180, car.contrast, car.paint)
+        apart = Region((104, 80), (95, 75, 18, 10), 180, car.contrast, car.paint)
         tracker.body_of = [passing, _Chain(5, apart)]
         costs = np.array([[.7, .2]])
         tracker._refuse_continuations(costs, [shared, apart])

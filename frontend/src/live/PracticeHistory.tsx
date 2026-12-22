@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   CarFront,
   Check,
@@ -40,6 +40,36 @@ type Change = {
   undo?: boolean;
   target: string | null;
 };
+type Summary = { stints: number; cars: number };
+
+// Keep closed panels out of the DOM, including each Stint's car picker.
+function Disclosure({
+  className,
+  title,
+  children,
+  onOpen,
+}: {
+  className?: string;
+  title: ReactNode;
+  children: () => ReactNode;
+  onOpen?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className={className}
+      onToggle={(event) => {
+        if (event.target !== event.currentTarget) return;
+        setOpen(event.currentTarget.open);
+        if (event.currentTarget.open) onOpen?.();
+      }}
+    >
+      <summary>{title}</summary>
+      {open && children()}
+    </details>
+  );
+}
+
 const dragType = "application/x-rc-stints";
 
 function Photo({ src }: { src: string }) {
@@ -74,6 +104,8 @@ export default function PracticeHistory({
   const path = "/practice/" + session;
   const [data, setData] = useState<Library>({ entries: [], identities: [] });
   const { entries, identities } = data;
+  const [summary, setSummary] = useState<Summary>();
+  const [requested, requestDetails] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [selected, select] = useState<string[]>([]);
@@ -88,11 +120,19 @@ export default function PracticeHistory({
   useEffect(() => {
     const c = new AbortController();
     setBusy(true);
-    api<Library>(path + "/identities", { signal: c.signal })
+    const fetchData = requested
+      ? api<Library>(path + "/identities", { signal: c.signal })
+      : api<Summary>(path + "/identities/summary", { signal: c.signal });
+    fetchData
       .then((result) => {
         if (!c.signal.aborted) {
-          setData(result);
           setError("");
+          if ("stints" in result) {
+            setSummary(result);
+            return;
+          }
+          setSummary(undefined);
+          setData(result);
           select([]);
           setUndo([]);
           setNotice("");
@@ -106,7 +146,7 @@ export default function PracticeHistory({
         if (!c.signal.aborted) setBusy(false);
       });
     return () => c.abort();
-  }, [path, revision]);
+  }, [path, revision, requested]);
 
   const ordinal = new Map(entries.map((e, i) => [e.id, i + 1]));
   const byId = new Map(identities.map((c) => [c.id, c]));
@@ -216,332 +256,394 @@ export default function PracticeHistory({
       </button>
     </div>
   );
-  if (!entries.length) return warning || null;
+  const counts = summary ?? { cars: groups.size, stints: entries.length };
+  const load = () => requestDetails(true);
+  if (!counts.stints) return warning || null;
   return (
     <section className="practiceHistory vl">
-      <details>
-        <summary>
-          <CarFront size={18} />
-          <b>Vehicle library</b>
-          <span>
-            {groups.size} <span>cars</span> · {entries.length}{" "}
-            <span>Stints</span>
-          </span>
-        </summary>
-        <p className="actHint">
-          Drag a stint to a car, or select several and choose Assign. All their
-          laps move together. Assigned photos train local ReID. Suggestions need
-          your approval.
-        </p>
-        <div className="vlBar">
-          <select
-            aria-label="Filter by car"
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value);
-              select([]);
-            }}
-          >
-            <option value="">All cars</option>
-            {identities
-              .filter((c) => groups.has(c.id))
-              .map((c) => (
-                <option key={c.id} value={c.id} translate="no">
-                  {label(c)}
-                </option>
-              ))}
-          </select>
-          <span>
-            {chosen.length} <span>selected</span> ·{" "}
-            {chosen.reduce((n, e) => n + e.laps.length, 0)} <span>laps</span>
-          </span>
-          {!!chosen.length && (
-            <button onClick={() => select([])}>Clear selection</button>
-          )}
-          {!!undo.length && (
-            <button disabled={busy} onClick={() => void move(undo, true)}>
-              <Undo2 size={14} />
-              Undo assignment
-            </button>
-          )}
-          <button
-            className="vlAdd"
-            disabled={busy}
-            onClick={() => {
-              setEdit(null);
-              setName("");
-            }}
-          >
-            <Plus size={15} />
-            New identity
-          </button>
-        </div>
-        <div className="vlBar vlLearn">
-          <span>Local ReID</span>
-          <span>
-            {identities.reduce((n, c) => n + (c.examples ?? 0), 0)}{" "}
-            <span>training photos</span>
-          </span>
-          {identities.filter((c) => c.examples).length < 2 && (
-            <small>
-              Confirm photos of two different cars to get suggestions.
-            </small>
-          )}
-          {chosen.some((e) => e.can_learn && !e.confirmed) && (
-            <button disabled={busy} onClick={() => feedback(true)}>
-              Confirm current identities
-            </button>
-          )}
-          {chosen.some((e) => e.confirmed) && (
-            <button disabled={busy} onClick={() => feedback(false)}>
-              Remove from training
-            </button>
-          )}
-          {chosen.length === 1 && chosen[0].suggestion && (
-            <button
-              disabled={busy}
-              onClick={() => assign(chosen, chosen[0].suggestion!)}
-            >
-              <span>Accept suggestion</span>{" "}
-              <b translate="no">{label(byId.get(chosen[0].suggestion)!)}</b>
-            </button>
-          )}
-        </div>
-        {edit !== undefined && (
-          <div className="vlBar vlEdit">
-            <input
-              autoFocus
-              maxLength={60}
-              placeholder="Car name"
-              aria-label="Car name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  void save();
-                }
-                if (e.key === "Escape") setEdit(undefined);
-              }}
-            />
-            <button disabled={busy || !name.trim()} onClick={() => void save()}>
-              Save identity
-            </button>
-            <button disabled={busy} onClick={() => setEdit(undefined)}>
-              Cancel
-            </button>
-            <small>
-              Named cars are available in other sessions on this device.
-            </small>
-          </div>
-        )}
-        {warning}
-        <div role="status" className="vlNotice">
-          {notice}
-        </div>
-        <div className="vlLayout">
-          <div className="vlGrid">
-            {shown.map((e) => {
-              const active = selected.includes(e.id);
-              return (
-                <button
-                  type="button"
-                  key={e.id}
-                  className="vlTile"
-                  aria-pressed={active}
-                  disabled={busy || !e.reason}
-                  draggable={!busy && !!e.reason}
-                  onClick={() =>
-                    select(
-                      active
-                        ? selected.filter((id) => id !== e.id)
-                        : [...selected, e.id],
-                    )
-                  }
-                  onDragStart={(event) => {
-                    const ids = active ? selected : [e.id];
-                    dragging.current = ids;
-                    event.dataTransfer.effectAllowed = "move";
-                    event.dataTransfer.setData(dragType, JSON.stringify(ids));
-                  }}
-                  onDragEnd={() => {
-                    dragging.current = [];
-                    setOver("");
-                  }}
-                >
-                  <Photo src={photo(e.id)} />
-                  <span className="vlGrip">
-                    {active ? <Check size={16} /> : <GripVertical size={15} />}
-                  </span>
-                  <strong translate="no">
-                    {label(byId.get(e.vehicle_id)!)}
-                  </strong>
-                  <small translate="no">{runNames[e.run]}</small>
-                  <small>
-                    <span>Stint</span> {ordinal.get(e.id)} · {e.laps.length}{" "}
-                    <span>laps</span>
-                  </small>
-                  {e.confirmed && (
-                    <small className="vlConfirmed">
-                      <Check size={13} /> <span>Confirmed</span>
-                    </small>
-                  )}
-                  {e.suggestion && (
-                    <em>
-                      <span>Suggested car</span>{" "}
-                      <b translate="no">{label(byId.get(e.suggestion)!)}</b>
-                    </em>
-                  )}
-                  {e.review && <em>Check identity</em>}
-                  {!e.reason && <em>On track</em>}
-                </button>
-              );
-            })}
-          </div>
-          <div className="vlTargets">
-            {identities.map((c) => {
-              const group = groups.get(c.id) ?? [];
-              const times = group.flatMap((e) => e.laps.map((l) => l.duration));
-              const best = times.reduce((a, b) => Math.min(a, b), Infinity);
-              return (
-                <div
-                  key={c.id}
-                  className={"vlTarget" + (over === c.id ? " vlOver" : "")}
-                  onDragOver={(event) => {
-                    if (!busy && event.dataTransfer.types.includes(dragType)) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      event.dataTransfer.dropEffect = "move";
-                      setOver(c.id);
-                    }
-                  }}
-                  onDragLeave={(event) => {
-                    if (
-                      !event.currentTarget.contains(event.relatedTarget as Node)
-                    )
-                      setOver("");
-                  }}
-                  onDrop={(event) => {
-                    if (!event.dataTransfer.types.includes(dragType)) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setOver("");
-                    if (
-                      event.dataTransfer.getData(dragType) ===
-                      JSON.stringify(dragging.current)
-                    )
-                      assign(
-                        entries.filter((e) => dragging.current.includes(e.id)),
-                        c.id,
-                      );
-                  }}
-                >
-                  {group.length > 0 ? (
-                    <Photo key={group[0].id} src={photo(group[0].id)} />
-                  ) : (
-                    <CarFront size={22} />
-                  )}
-                  <div>
-                    <b translate="no">{label(c)}</b>
-                    <small>
-                      {c.name && c.number && "#" + c.number + " · "}
-                      {times.length} <span>laps</span>
-                    </small>
-                    {!!c.examples && (
-                      <small>
-                        {c.examples} <span>training photos</span>
-                      </small>
-                    )}
-                    {isFinite(best) && (
-                      <small className="vlBest">
-                        <span>Best lap</span> {best.toFixed(3)} s
-                      </small>
-                    )}
-                  </div>
-                  <button
-                    aria-label="Rename car"
-                    title="Rename car"
-                    disabled={busy}
-                    onClick={() => {
-                      setEdit(c);
-                      setName(c.name);
-                    }}
-                  >
-                    <Pencil size={14} />
-                  </button>
-                  {!!selected.length && (
-                    <button
-                      className="vlAssign"
-                      disabled={
-                        busy || !chosen.some((e) => e.vehicle_id !== c.id)
-                      }
-                      onClick={() => assign(chosen, c.id)}
-                    >
-                      Assign
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </details>
-      <details className="vlHistory">
-        <summary>
-          <b>Practice history</b> · {entries.length} <span>Stints</span>
-        </summary>
-        {warning}
-        {entries.map((e, i) => (
-          <details className="actAssets" key={e.id}>
-            <summary>
-              <span translate="no">{runNames[e.run]}</span> · <span>Stint</span>{" "}
-              {i + 1} ·{" "}
-              <span translate="no">{label(byId.get(e.vehicle_id)!)}</span> ·{" "}
-              {e.laps.length} <span>laps</span>
-              {["interrupted", "disconnected", "gap"].includes(
-                e.reason ?? "",
-              ) && <strong>Interrupted</strong>}
-              {e.review && <strong>Check identity</strong>}
-            </summary>
-            <div className="actBar">
-              <label>
-                <span>Assign car</span>{" "}
+      <Disclosure
+        onOpen={load}
+        title={
+          <>
+            <CarFront size={18} />
+            <b>Vehicle library</b>
+            <span>
+              {counts.cars} <span>cars</span> · {counts.stints}{" "}
+              <span>Stints</span>
+            </span>
+          </>
+        }
+      >
+        {() =>
+          entries.length ? (
+            <>
+              <p className="actHint">
+                Drag a stint to a car, or select several and choose Assign. All
+                their laps move together. Assigned photos train local ReID.
+                Suggestions need your approval.
+              </p>
+              <div className="vlBar">
                 <select
-                  aria-label="Assign car"
-                  disabled={busy || !e.reason}
-                  value={e.vehicle_id}
-                  onChange={(ev) => assign([e], ev.target.value || null)}
+                  aria-label="Filter by car"
+                  value={filter}
+                  onChange={(e) => {
+                    setFilter(e.target.value);
+                    select([]);
+                  }}
                 >
-                  {identities.map((c) => (
-                    <option key={c.id} value={c.id} translate="no">
-                      {label(c)}
-                    </option>
-                  ))}
-                  <option value="">New car identity</option>
+                  <option value="">All cars</option>
+                  {identities
+                    .filter((c) => groups.has(c.id))
+                    .map((c) => (
+                      <option key={c.id} value={c.id} translate="no">
+                        {label(c)}
+                      </option>
+                    ))}
                 </select>
-              </label>
-              {e.review && (
-                <button
-                  disabled={busy || !e.reason}
-                  onClick={() => assign([e], e.vehicle_id, true)}
-                >
-                  Confirm car
-                </button>
-              )}
-              {e.tracks.length > 1 && (
-                <small>
-                  <span>Joined tracks</span> · {e.tracks.length}
-                </small>
-              )}
-              {e.laps.map((l) => (
-                <span key={l.number}>
-                  <small>{l.number}</small> <b>{l.duration.toFixed(3)} s</b>
+                <span>
+                  {chosen.length} <span>selected</span> ·{" "}
+                  {chosen.reduce((n, e) => n + e.laps.length, 0)}{" "}
+                  <span>laps</span>
                 </span>
-              ))}
-            </div>
-          </details>
-        ))}
-      </details>
+                {!!chosen.length && (
+                  <button onClick={() => select([])}>Clear selection</button>
+                )}
+                {!!undo.length && (
+                  <button disabled={busy} onClick={() => void move(undo, true)}>
+                    <Undo2 size={14} />
+                    Undo assignment
+                  </button>
+                )}
+                <button
+                  className="vlAdd"
+                  disabled={busy}
+                  onClick={() => {
+                    setEdit(null);
+                    setName("");
+                  }}
+                >
+                  <Plus size={15} />
+                  New identity
+                </button>
+              </div>
+              <div className="vlBar vlLearn">
+                <span>Local ReID</span>
+                <span>
+                  {identities.reduce((n, c) => n + (c.examples ?? 0), 0)}{" "}
+                  <span>training photos</span>
+                </span>
+                {identities.filter((c) => c.examples).length < 2 && (
+                  <small>
+                    Confirm photos of two different cars to get suggestions.
+                  </small>
+                )}
+                {chosen.some((e) => e.can_learn && !e.confirmed) && (
+                  <button disabled={busy} onClick={() => feedback(true)}>
+                    Confirm current identities
+                  </button>
+                )}
+                {chosen.some((e) => e.confirmed) && (
+                  <button disabled={busy} onClick={() => feedback(false)}>
+                    Remove from training
+                  </button>
+                )}
+                {chosen.length === 1 && chosen[0].suggestion && (
+                  <button
+                    disabled={busy}
+                    onClick={() => assign(chosen, chosen[0].suggestion!)}
+                  >
+                    <span>Accept suggestion</span>{" "}
+                    <b translate="no">
+                      {label(byId.get(chosen[0].suggestion)!)}
+                    </b>
+                  </button>
+                )}
+              </div>
+              {edit !== undefined && (
+                <div className="vlBar vlEdit">
+                  <input
+                    autoFocus
+                    maxLength={60}
+                    placeholder="Car name"
+                    aria-label="Car name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        void save();
+                      }
+                      if (e.key === "Escape") setEdit(undefined);
+                    }}
+                  />
+                  <button
+                    disabled={busy || !name.trim()}
+                    onClick={() => void save()}
+                  >
+                    Save identity
+                  </button>
+                  <button disabled={busy} onClick={() => setEdit(undefined)}>
+                    Cancel
+                  </button>
+                  <small>
+                    Named cars are available in other sessions on this device.
+                  </small>
+                </div>
+              )}
+              {warning}
+              <div role="status" className="vlNotice">
+                {notice}
+              </div>
+              <div className="vlLayout">
+                <div className="vlGrid">
+                  {shown.map((e) => {
+                    const active = selected.includes(e.id);
+                    return (
+                      <button
+                        type="button"
+                        key={e.id}
+                        className="vlTile"
+                        aria-pressed={active}
+                        disabled={busy || !e.reason}
+                        draggable={!busy && !!e.reason}
+                        onClick={() =>
+                          select(
+                            active
+                              ? selected.filter((id) => id !== e.id)
+                              : [...selected, e.id],
+                          )
+                        }
+                        onDragStart={(event) => {
+                          const ids = active ? selected : [e.id];
+                          dragging.current = ids;
+                          event.dataTransfer.effectAllowed = "move";
+                          event.dataTransfer.setData(
+                            dragType,
+                            JSON.stringify(ids),
+                          );
+                        }}
+                        onDragEnd={() => {
+                          dragging.current = [];
+                          setOver("");
+                        }}
+                      >
+                        <Photo src={photo(e.id)} />
+                        <span className="vlGrip">
+                          {active ? (
+                            <Check size={16} />
+                          ) : (
+                            <GripVertical size={15} />
+                          )}
+                        </span>
+                        <strong translate="no">
+                          {label(byId.get(e.vehicle_id)!)}
+                        </strong>
+                        <small translate="no">{runNames[e.run]}</small>
+                        <small>
+                          <span>Stint</span> {ordinal.get(e.id)} ·{" "}
+                          {e.laps.length} <span>laps</span>
+                        </small>
+                        {e.confirmed && (
+                          <small className="vlConfirmed">
+                            <Check size={13} /> <span>Confirmed</span>
+                          </small>
+                        )}
+                        {e.suggestion && (
+                          <em>
+                            <span>Suggested car</span>{" "}
+                            <b translate="no">
+                              {label(byId.get(e.suggestion)!)}
+                            </b>
+                          </em>
+                        )}
+                        {e.review && <em>Check identity</em>}
+                        {!e.reason && <em>On track</em>}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="vlTargets">
+                  {identities.map((c) => {
+                    const group = groups.get(c.id) ?? [];
+                    const times = group.flatMap((e) =>
+                      e.laps.map((l) => l.duration),
+                    );
+                    const best = times.reduce(
+                      (a, b) => Math.min(a, b),
+                      Infinity,
+                    );
+                    return (
+                      <div
+                        key={c.id}
+                        className={
+                          "vlTarget" + (over === c.id ? " vlOver" : "")
+                        }
+                        onDragOver={(event) => {
+                          if (
+                            !busy &&
+                            event.dataTransfer.types.includes(dragType)
+                          ) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            event.dataTransfer.dropEffect = "move";
+                            setOver(c.id);
+                          }
+                        }}
+                        onDragLeave={(event) => {
+                          if (
+                            !event.currentTarget.contains(
+                              event.relatedTarget as Node,
+                            )
+                          )
+                            setOver("");
+                        }}
+                        onDrop={(event) => {
+                          if (!event.dataTransfer.types.includes(dragType))
+                            return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setOver("");
+                          if (
+                            event.dataTransfer.getData(dragType) ===
+                            JSON.stringify(dragging.current)
+                          )
+                            assign(
+                              entries.filter((e) =>
+                                dragging.current.includes(e.id),
+                              ),
+                              c.id,
+                            );
+                        }}
+                      >
+                        {group.length > 0 ? (
+                          <Photo key={group[0].id} src={photo(group[0].id)} />
+                        ) : (
+                          <CarFront size={22} />
+                        )}
+                        <div>
+                          <b translate="no">{label(c)}</b>
+                          <small>
+                            {c.name && c.number && "#" + c.number + " · "}
+                            {times.length} <span>laps</span>
+                          </small>
+                          {!!c.examples && (
+                            <small>
+                              {c.examples} <span>training photos</span>
+                            </small>
+                          )}
+                          {isFinite(best) && (
+                            <small className="vlBest">
+                              <span>Best lap</span> {best.toFixed(3)} s
+                            </small>
+                          )}
+                        </div>
+                        <button
+                          aria-label="Rename car"
+                          title="Rename car"
+                          disabled={busy}
+                          onClick={() => {
+                            setEdit(c);
+                            setName(c.name);
+                          }}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        {!!selected.length && (
+                          <button
+                            className="vlAssign"
+                            disabled={
+                              busy || !chosen.some((e) => e.vehicle_id !== c.id)
+                            }
+                            onClick={() => assign(chosen, c.id)}
+                          >
+                            Assign
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          ) : (
+            warning || <span>Loading vehicle library...</span>
+          )
+        }
+      </Disclosure>
+      <Disclosure
+        className="vlHistory"
+        onOpen={load}
+        title={
+          <>
+            <b>Practice history</b> · {counts.stints} <span>Stints</span>
+          </>
+        }
+      >
+        {() => (
+          <>
+            {warning}
+            {busy && !entries.length && <span>Loading vehicle library...</span>}
+            {entries.map((e, i) => (
+              <Disclosure
+                className="actAssets"
+                key={e.id}
+                title={
+                  <>
+                    <span translate="no">{runNames[e.run]}</span> ·{" "}
+                    <span>Stint</span> {i + 1} ·{" "}
+                    <span translate="no">{label(byId.get(e.vehicle_id)!)}</span>{" "}
+                    · {e.laps.length} <span>laps</span>
+                    {["interrupted", "disconnected", "gap"].includes(
+                      e.reason ?? "",
+                    ) && <strong>Interrupted</strong>}
+                    {e.review && <strong>Check identity</strong>}
+                  </>
+                }
+              >
+                {() => (
+                  <div className="actBar">
+                    <label>
+                      <span>Assign car</span>{" "}
+                      <select
+                        aria-label="Assign car"
+                        disabled={busy || !e.reason}
+                        value={e.vehicle_id}
+                        onChange={(ev) => assign([e], ev.target.value || null)}
+                      >
+                        {identities.map((c) => (
+                          <option key={c.id} value={c.id} translate="no">
+                            {label(c)}
+                          </option>
+                        ))}
+                        <option value="">New car identity</option>
+                      </select>
+                    </label>
+                    {e.review && (
+                      <button
+                        disabled={busy || !e.reason}
+                        onClick={() => assign([e], e.vehicle_id, true)}
+                      >
+                        Confirm car
+                      </button>
+                    )}
+                    {e.tracks.length > 1 && (
+                      <small>
+                        <span>Joined tracks</span> · {e.tracks.length}
+                      </small>
+                    )}
+                    {e.laps.map((l) => (
+                      <span key={l.number}>
+                        <small>{l.number}</small>{" "}
+                        <b>{l.duration.toFixed(3)} s</b>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </Disclosure>
+            ))}
+          </>
+        )}
+      </Disclosure>
     </section>
   );
 }

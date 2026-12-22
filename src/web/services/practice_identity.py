@@ -3,7 +3,37 @@
 import json
 import secrets
 
-from .activity_catalogue import Conflict
+from .activity_catalogue import Conflict, NotFound
+
+
+# These aliases are shared by history, car photos, labels and live recall.
+# Keep visibility inside the caller's transaction and ahead of any ranking limit.
+VISIBLE_STINTS = """stints s JOIN practice_runs r ON r.id=s.run
+    JOIN activities a ON a.id=r.session
+    AND EXISTS (SELECT 1 FROM json_each(a.body, '$.runs') j WHERE json_extract(j.value, '$.id')=r.id)"""
+
+
+def visible_stint(db, session, stint):
+    row = db.execute(f"""SELECT s.* FROM {VISIBLE_STINTS}
+        WHERE s.id=? AND r.session=?""", (stint, session)).fetchone()
+    if not row:
+        raise NotFound('Stint not found.')
+    return row
+
+
+def recall_profiles(db, session):
+    # A corrected number cannot inherit the previous car's visual evidence.
+    # Explicit confirmation may clear a review flag. Undo must restore it.
+    has_review = any(r[1] == 'after_review' for r in db.execute('PRAGMA table_info(assignments)'))
+    reviewed = ('(SELECT after_review FROM assignments WHERE stint=s.id ORDER BY rowid DESC LIMIT 1)'
+                if has_review else 'NULL')
+    return [(r['vehicle'], json.loads(r['profile'])) for r in db.execute(f"""
+        SELECT s.vehicle, s.profile FROM {VISIBLE_STINTS}
+        WHERE r.session=? AND s.reason IS NOT NULL AND s.profile!='null'
+        AND s.vehicle=COALESCE((SELECT previous FROM assignments WHERE stint=s.id ORDER BY rowid LIMIT 1),
+                               s.vehicle)
+        AND NOT COALESCE({reviewed}, EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review'))
+        ORDER BY s.rowid DESC LIMIT 100""", (session,))]
 
 
 def install(db):

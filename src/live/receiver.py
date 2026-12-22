@@ -16,7 +16,7 @@ import time
 
 import numpy as np
 
-from ..web.preview import encoder
+from ..core.encoding import encoder
 from .devices import CameraDevice
 
 WIDTH, HEIGHT = 1280, 720

@@ -1,8 +1,8 @@
 """Control a local camera or a live phone stream through the desktop API."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime
-import hashlib
 import json
 import logging
 import math
@@ -104,7 +104,8 @@ class LiveStop(BaseModel):
 class LiveCamera:
     """At most one live session exists at a time."""
 
-    def __init__(self, host: str = '0.0.0.0'):
+    def __init__(self, queue: TrackingJobs, host: str = '0.0.0.0'):
+        self.queue = queue
         self.host = host
         self.lock = threading.Lock()
         self.session: LiveSession | None = None
@@ -114,15 +115,38 @@ class LiveCamera:
             raise HTTPException(404, 'The live camera is off.')
         return self.session
 
+    @contextmanager
+    def opening(self):
+        with self.lock:
+            if self.session:
+                raise HTTPException(409, 'The live camera is already on.')
+            self.queue.reserve_capture()
+            try:
+                yield
+            except BaseException:
+                self._close_locked()
+                raise
+
+    def _close_locked(self):
+        try:
+            if self.session:
+                self.session.stop()
+        finally:
+            self.release()
+
+    def release(self):
+        self.session = None
+        self.queue.release_capture()
+
     def close(self):
-        session, self.session = self.session, None
-        if session:
-            session.stop()
+        with self.lock:
+            if self.session:
+                self._close_locked()
 
 
 def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs) -> LiveCamera:
     current_user = Depends(user)
-    camera = app.state.live = LiveCamera()
+    camera = app.state.live = LiveCamera(queue)
     tracks = TrackLibrary(store)
 
     try:
@@ -164,16 +188,12 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         if body.preview and (body.automatic or not body.device_id):
             raise HTTPException(422, 'Manual preview requires a local camera.')
         activity, _ = ActivityWorkspace(store, username).catalogue.get(body.activity_id)
-        if queue.active(username):
-            raise HTTPException(409, 'Finish the current tracking run first.')
         device = None
         if body.device_id is not None:
             device = next((item for item in devices() if item.id == body.device_id), None)
             if device is None:
                 raise HTTPException(404, 'Camera unavailable. Refresh the camera list.')
-        with camera.lock:
-            if camera.session:
-                raise HTTPException(409, 'The live camera is already on.')
+        with camera.opening():
             # A tripod often stays in place between outings, so keep its marks.
             practice = None
             if body.automatic:
@@ -332,6 +352,10 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     def library(key, username):
         return VehicleLibrary(PracticeStore(ActivityWorkspace(store, username), key))
 
+    @app.get('/api/practice/{key}/identities/summary')
+    def identity_summary(key: str, username=current_user):
+        return library(key, username).summary()
+
     @app.get('/api/practice/{key}/identities')
     def identities(key: str, username=current_user):
         return library(key, username).read()
@@ -413,7 +437,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
                     raise HTTPException(503, 'Timing stopped. Check storage and restart automatic timing.')
                 return finish(session, parts, body.save, username)
             finally:
-                camera.session = None
+                camera.release()
 
     def finish(session, parts, save, username):
         workspace = ActivityWorkspace(store, username)
@@ -424,7 +448,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
                 target = store.videos_dir(username) / name
                 try:
                     finish_recording(part, target, times)
-                    asset = hashlib.sha256(name.encode()).hexdigest()[:24]
+                    asset = store.asset_id(name)
                     _, version = workspace.catalogue.get(session.activity_id)
                     activity, _ = workspace.import_run(session.activity_id, asset, version)
                     saved.append(activity.runs[-1].sources[0].id)

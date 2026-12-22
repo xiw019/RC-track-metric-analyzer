@@ -2,6 +2,7 @@
 from datetime import date
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -29,6 +30,48 @@ class ReviewTests(unittest.TestCase):
         self.workspace.catalogue.save(ActivitySession(self.key, 'Test', date.today()))
         self.store = PracticeStore(self.workspace, self.key)
         self.store.prepare()
+
+    def test_camera_and_tracking_share_a_reservation_even_during_startup(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from fastapi.testclient import TestClient
+        from browser_fixture import seed, measured_run
+        from src.web.api import create_api
+        root = self.root / 'admission'
+        measured_run(root, *seed(root))
+        with patch.dict('os.environ', {'RC_STUDIO_DATA': str(root)}):
+            app = create_api(desktop=True, serve_frontend=False)
+        app.state.live.host = '127.0.0.1'
+        client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
+        session = client.get('/api/activities').json()[0]
+        url = '/api/videos/' + session['runs'][0]['sources'][0]['id'] + '/track'
+        job = dict(frame=0, end_frame=45, bidirectional=False, device='cpu',
+                   cars=[dict(id=7, name='Amber', bbox=[101, 36, 14, 14])])
+        start = dict(activity_id=session['id'], automatic='data', scope='all')
+        ready, release = threading.Event(), threading.Event()
+        def fail_open(*args, **kwargs):
+            ready.set()
+            release.wait(5)
+            raise OSError('camera lost')
+        with patch('src.web.routes.live.LiveSession.__init__', side_effect=fail_open), ThreadPoolExecutor(1) as pool:
+            opening = pool.submit(client.post, '/api/live/start', json=start)
+            try:
+                self.assertTrue(ready.wait(3))
+                self.assertEqual(client.post(url, json=job).status_code, 409)
+            finally:
+                release.set()
+            self.assertEqual(opening.result().status_code, 503)
+        with patch.object(LiveSession, '_receive', return_value=None):
+            self.assertEqual(client.post('/api/live/start', json=start).status_code, 201)
+            self.assertEqual(client.post(url, json=job).status_code, 409)
+            client.post('/api/live/stop', json={'save': True}).raise_for_status()
+        release.clear()
+        try:
+            with patch('src.web.services.tracking_jobs.read_frames', side_effect=lambda *a: (release.wait(5), [])[1]):
+                work = client.post(url, json=job)
+                self.assertEqual(work.status_code, 200)
+                self.assertEqual(client.post('/api/live/start', json=start).status_code, 409)
+        finally:
+            release.set()
 
     def test_touch_slide_and_real_crossing(self):
         line = [(100, 0), (100, 100)]
@@ -72,8 +115,27 @@ class ReviewTests(unittest.TestCase):
         self.workspace.catalogue.restore(trash)
         self.assertEqual(self.store.profiles(), [(number, profile)])
 
+    def test_hidden_stints_do_not_consume_the_recent_profile_limit(self):
+        profile = [[.55, .45], 16]
+        run, key, number = self.store.admit(None, 0, {}, profile=profile)
+        self.store.flush(leaving=[key], run=run, reason='stopped')
+        other, key, _ = self.store.admit(None, 1, {}, profile=profile)
+        self.store.flush(leaving=[key], run=other, reason='stopped')
+        with self.store.catalogue.transaction(write=True) as db:
+            db.executemany("INSERT INTO stints VALUES(?,?,?,0,1,'[1,2]','absent')",
+                           ((f'{i:024x}', other, i+3) for i in range(101)))
+        self.store.prepare()
+        session, version = self.workspace.catalogue.get(self.key)
+        trash, _ = self.workspace.catalogue.move_to_trash(session, version, 1)
+        self.assertEqual(self.store.profiles(), [(number, profile)])
+        self.assertEqual(VehicleLibrary(self.store).summary(), dict(stints=1, cars=1))
+        self.workspace.catalogue.restore(trash)
+        self.assertEqual(len(self.store.profiles()), 100)
+        self.assertEqual(VehicleLibrary(self.store).summary(), dict(stints=103, cars=103))
+
     def test_review_is_restored_by_server_only_for_latest_edit(self):
-        run, key, number = self.store.admit(None, 0, {}, review=True)
+        profile = [[.55, .45], 16]
+        run, key, number = self.store.admit(None, 0, {}, review=True, profile=profile)
         self.store.flush(leaving=[key], run=run, reason='absent')
         library = VehicleLibrary(self.store)
         target = self.store.history()[0]['vehicle_id']
@@ -82,6 +144,9 @@ class ReviewTests(unittest.TestCase):
         undo = StintMove(stint=key, previous=number+1, target=target, revision=1, undo=True)
         library.move([undo])
         self.assertTrue(self.store.history()[0]['review'])
+        self.assertFalse(self.store.profiles())
+        self.store.assign(key, number, number)
+        self.assertEqual(self.store.profiles(), [(number, profile)])
         with self.assertRaises(Conflict):
             library.move([undo])
 

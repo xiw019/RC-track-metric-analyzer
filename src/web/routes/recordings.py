@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import secrets
 from pathlib import Path
 
@@ -96,7 +95,7 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
             raise HTTPException(422, 'Cannot read recording. Try another video codec.') from exc
         finally:
             file.file.close()
-        return dict(id=hashlib.sha256(path.name.encode()).hexdigest()[:24], name=path.name, **meta)
+        return dict(id=store.asset_id(path.name), name=path.name, **meta)
 
     @app.get('/api/videos/{video_id}')
     def info(video_id: str, username=current_user):

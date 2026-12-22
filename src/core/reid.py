@@ -7,11 +7,34 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 
 
 def _unit(x):
     return x / max(1e-8, float(np.linalg.norm(x)))
+
+
+def describe_box(image, gain, box):
+    """Extract a view using the current frame's track background."""
+    x, y, w, h = box
+    roi = np.s_[max(0, y):y+h, max(0, x):x+w]
+    return describe(image[roi], gain[roi] > 20)
+
+
+def describe_photo(image):
+    """Use a padded photo when the original track background is unavailable."""
+    if image is None or min(image.shape[:2]) < 8:
+        return None
+    # The capture path pads the detection by three pixels on each side.
+    body = image[2:-2, 2:-2]
+    # Estimate track colour from the border. A loose detection often contains
+    # more asphalt than bodywork, especially at an oblique heading.
+    edge = np.concatenate((image[0], image[-1], image[:, 0], image[:, -1]))
+    delta = np.linalg.norm(body.astype(np.float32) - np.median(edge, axis=0), axis=2)
+    _, mask = cv2.threshold(np.minimum(255, delta).astype(np.uint8), 0, 1,
+                            cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+    return describe(body, mask > 0)
 
 
 def describe(patch: np.ndarray, foreground: np.ndarray) -> np.ndarray:

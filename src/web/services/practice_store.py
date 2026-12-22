@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import json
 import secrets
@@ -231,28 +230,17 @@ class PracticeStore:
 
     def profiles(self):
         with self.catalogue.transaction() as db:
-            return [(r['vehicle'], json.loads(r['profile'])) for r in db.execute("""
-                SELECT s.vehicle, s.profile FROM stints s JOIN practice_runs r ON s.run=r.id
-                WHERE r.session=? AND s.reason IS NOT NULL AND s.profile!='null'
-                AND EXISTS (SELECT 1 FROM activities a, json_each(a.body, '$.runs') j
-                            WHERE a.id=r.session AND json_extract(j.value, '$.id')=s.run)
-                AND s.vehicle=COALESCE((SELECT previous FROM assignments WHERE stint=s.id
-                                        ORDER BY rowid LIMIT 1), s.vehicle)
-                AND NOT EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review')
-                ORDER BY s.rowid DESC LIMIT 100""", (self.session,))]
+            return identity.recall_profiles(db, self.session)
 
     def assign(self, stint, previous, vehicle):
         with self.catalogue.transaction(write=True) as db:
             self._assign(db, stint, previous, vehicle)
 
     def _assign(self, db, stint, previous, vehicle, *, revision=None, known_entry=False, learn=True, undo=False):
-        activity = self._session(db)
+        self._session(db)
         if not self._has_timing(db):
             raise NotFound('Stint not found.')
-        row = db.execute("""SELECT s.* FROM stints s JOIN practice_runs r ON r.id=s.run
-            WHERE s.id=? AND r.session=?""", (stint, self.session)).fetchone()
-        if not row or not any(r.id == row['run'] for r in activity.runs):
-            raise NotFound('Stint not found.')
+        row = identity.visible_stint(db, self.session, stint)
         if row['reason'] is None or row['vehicle'] != previous:
             raise Conflict('Reopen the completed Stint before assigning a car.')
         if revision is not None and db.execute(
@@ -275,14 +263,14 @@ class PracticeStore:
             return self._history(db)
 
     def _history(self, db):
-        visible = {run.id for run in self._session(db).runs}
+        self._session(db)
         if not self._has_timing(db):
             return []
-        rows = db.execute("""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
-            e.id AS entry_id, e.vehicle_id FROM stints s JOIN practice_runs r ON s.run=r.id
+        rows = db.execute(f"""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
+            e.id AS entry_id, e.vehicle_id FROM {identity.VISIBLE_STINTS}
             JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
             WHERE r.session=? ORDER BY s.rowid""", (self.session,))
-        return identity.describe(db, (row for row in rows if row['run'] in visible))
+        return identity.describe(db, rows)
 
     def target(self, name) -> Path:
         if Path(name).name != name:
@@ -304,7 +292,7 @@ class PracticeStore:
     def publish(self, name, run):
         # A retry after a crash returns the same recording view.
         if run:
-            asset = hashlib.sha256(name.encode()).hexdigest()[:24]
+            asset = self.workspace.store.asset_id(name)
             _, version = self.catalogue.get(self.session)
             self.workspace.attach(self.session, run, asset, None, None, version)
         self.clip_state(name, 'saved')

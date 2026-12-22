@@ -4,7 +4,8 @@ from collections import defaultdict
 import cv2
 import numpy as np
 
-from ...core.reid import IdentityGallery, describe
+from ...core.reid import IdentityGallery, describe_photo
+from .practice_identity import VISIBLE_STINTS
 
 MAX_VIEWS = 8
 MAX_CARS = 32
@@ -17,17 +18,7 @@ def feature(jpeg):
         image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
     except cv2.error:
         return None
-    if image is None or min(image.shape[:2]) < 8:
-        return None
-    # The capture path pads the detection by three pixels on each side.
-    body = image[2:-2, 2:-2]
-    # Estimate track colour from the border. A loose detection often contains
-    # more asphalt than bodywork, especially at an oblique heading.
-    edge = np.concatenate((image[0], image[-1], image[:, 0], image[:, -1]))
-    delta = np.linalg.norm(body.astype(np.float32) - np.median(edge, axis=0), axis=2)
-    _, mask = cv2.threshold(np.minimum(255, delta).astype(np.uint8), 0, 1,
-                            cv2.THRESH_BINARY | cv2.THRESH_OTSU)
-    return describe(body, mask > 0)
+    return describe_photo(image)
 
 
 def collect(db, session, data):
@@ -49,13 +40,11 @@ def collect(db, session, data):
     allowed = {c['id'] for c in data['identities']}
     labels = {}
     counts = defaultdict(int)
-    for key, car in db.execute("""
-        SELECT s.id, e.vehicle_id FROM practice_feedback f
-        JOIN stints s ON s.id=f.stint JOIN practice_photos p ON p.stint=s.id
-        JOIN practice_runs r ON r.id=s.run JOIN activities a ON a.id=r.session
+    for key, car in db.execute(f"""
+        SELECT s.id, e.vehicle_id FROM {VISIBLE_STINTS}
+        JOIN practice_feedback f ON f.stint=s.id JOIN practice_photos p ON p.stint=s.id
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
-        WHERE s.reason IS NOT NULL AND EXISTS (
-          SELECT 1 FROM json_each(a.body, '$.runs') WHERE json_extract(value, '$.id')=s.run)
+        WHERE s.reason IS NOT NULL
         ORDER BY f.rowid DESC"""):
         if car not in allowed:
             continue

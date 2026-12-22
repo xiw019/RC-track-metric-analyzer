@@ -7,7 +7,7 @@ import subprocess
 import threading
 import time
 
-from ..web.preview import encoder
+from ..core.encoding import encoder
 
 
 class Clips:

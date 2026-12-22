@@ -32,9 +32,14 @@ class RecordingStore:
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    @staticmethod
+    def asset_id(name: str) -> str:
+        # This key also addresses media imported by earlier desktop builds.
+        return hashlib.sha256(name.encode()).hexdigest()[:24]
+
     def listing(self, username):
         return {
-            hashlib.sha256(p.name.encode()).hexdigest()[:24]: p
+            self.asset_id(p.name): p
             for p in self.videos_dir(username).iterdir()
             if p.is_file() and not p.is_symlink() and p.suffix.lower() in VIDEO_EXTENSIONS
         }
