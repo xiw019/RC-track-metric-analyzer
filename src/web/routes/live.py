@@ -243,7 +243,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             if body.automatic:
                 journal = PracticeStore(workspace, body.activity_id)
                 journal.prepare()
-                practice = Continuous(journal, body.automatic)
+                practice = Continuous(journal, body.automatic, camera=device.id if device else 'stream')
             finish_scope, marks = initial_marks(username, activity, device, body.scope)
             if body.scope:
                 journal.begin_run(body.scope, body.name)

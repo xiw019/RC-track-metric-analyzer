@@ -13,8 +13,9 @@ log = logging.getLogger(__name__)
 
 
 class Continuous:
-    def __init__(self, store, policy):
+    def __init__(self, store, policy, *, camera=None):
         self.store = store
+        self.camera = camera
         self.clips = Clips(store, policy)
         self.marks = None
         self.selected_only = False
@@ -91,7 +92,7 @@ class Continuous:
                     continue
                 ok, data = cv2.imencode('.jpg', crop, [cv2.IMWRITE_JPEG_QUALITY, 92])
                 if ok:
-                    self.store.photos[record.id] = data.tobytes()
+                    self.store.capture_photo(record.id, data.tobytes(), at, self.camera)
                     self._photo_scores[record.id] = score, at
 
     def _video(self, at, jpeg):

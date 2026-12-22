@@ -102,6 +102,18 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   await tile.click();
   const panel = home.locator(".vlPhoto");
   await panel.getByText("Currently used for training").first().waitFor();
+  const source = panel.locator(".vlSource");
+  const shot = confirmed.photo_source;
+  assert.match(shot.camera, /^[a-f0-9]{64}$/);
+  assert.ok(shot.at >= confirmed.started && shot.at <= confirmed.seen);
+  const segment = confirmed.tracks.findIndex((track) => track.id === shot.track) + 1;
+  assert.ok(segment > 0);
+  await panel.getByText("Captured at", { exact: true }).first().waitFor();
+  assert.ok((await panel.innerText()).includes(shot.at.toFixed(3) + " s"));
+  await source.locator("summary").press("Enter");
+  assert.deepEqual(await source.locator("dd").allTextContents(), [
+    String(segment), shot.camera, shot.descriptor_version, "Manually confirmed", confirmed.training_descriptor,
+  ]);
   const remove = button("Delete saved photo…");
   const dialog = home.getByRole("dialog");
   await remove.press("Enter");
@@ -116,6 +128,12 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   await tile.click();
   await page.setViewportSize({ width: 360, height: 800 });
   await button("简体中文", page).click();
+  assert.deepEqual(moved.photo_source, shot);
+  assert.equal(await source.getAttribute("open"), null);
+  await source.getByText("照片来源", { exact: true }).click();
+  await source.getByText("采集时的特征版本").waitFor();
+  assert.equal(await source.getByText("训练使用的特征版本").count(), 0);
+  assert.ok(await source.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await button("删除已保存的照片…").click();
   await dialog.getByText("旧车壳", { exact: true }).waitFor();
   await dialog.getByText("Test Mint", { exact: true }).waitFor();
@@ -134,6 +152,7 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   await home.getByText("Vehicle library", { exact: true }).click();
   await home.locator(".vlTile").getByText("Photo deleted").click();
   assert.equal(await remove.count(), 0);
+  assert.equal(await source.count(), 0);
   assert.equal(await home.locator('img[src$="/' + sample.id + '"]').count(), 0);
 }
 

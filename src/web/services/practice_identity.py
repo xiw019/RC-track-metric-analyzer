@@ -1,6 +1,7 @@
 """Durable car numbers, owner identities and observation track boundaries."""
 
 import json
+import re
 import secrets
 
 from .activity_catalogue import Conflict, NotFound
@@ -44,6 +45,27 @@ def _install_photos(db):
         stint TEXT PRIMARY KEY REFERENCES stints(id), jpeg BLOB NOT NULL)""")
 
 
+def photo_camera(value):
+    """Never put device names, addresses or paths in photo metadata."""
+    if isinstance(value, str) and re.fullmatch(r'stream|[a-f0-9]{64}', value):
+        return value
+    return None
+
+
+def _install_photo_sources(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS practice_photo_sources (
+        stint TEXT PRIMARY KEY REFERENCES practice_photos(stint) ON DELETE CASCADE,
+        at REAL NOT NULL, track TEXT NOT NULL REFERENCES practice_tracks(id),
+        camera TEXT, descriptor_version TEXT NOT NULL)""")
+    # Older writers replace the JPEG without metadata. SQLite REPLACE does not
+    # reliably fire DELETE triggers, so invalidate on INSERT as well.
+    for event, keys in (('INSERT', 'NEW.stint'), ('UPDATE', 'OLD.stint, NEW.stint'), ('DELETE', 'OLD.stint')):
+        db.execute(f"""CREATE TRIGGER IF NOT EXISTS clear_photo_source_{event}
+            AFTER {event} ON practice_photos BEGIN
+                DELETE FROM practice_photo_sources WHERE stint IN ({keys});
+            END""")
+
+
 def install(db):
     """Backfill existing Stints once without rewriting their measurements."""
     db.execute("""CREATE TABLE IF NOT EXISTS practice_vehicles (
@@ -57,6 +79,7 @@ def install(db):
         started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,
         UNIQUE(stint, started))""")
     _install_photos(db)
+    _install_photo_sources(db)
     db.execute("CREATE INDEX IF NOT EXISTS assignment_stint ON assignments(stint)")
     db.execute("""CREATE INDEX IF NOT EXISTS stint_vehicle ON stints(run, vehicle, started)""")
     for session, number in db.execute("""SELECT DISTINCT r.session, s.vehicle FROM stints s

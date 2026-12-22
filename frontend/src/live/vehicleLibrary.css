@@ -265,6 +265,24 @@
   display: block;
   margin-top: 4px;
 }
+.vlSource {
+  flex-basis: 100%;
+  min-width: 0;
+  line-height: 1.5;
+}
+.vlSource dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  max-width: 540px;
+  gap: 4px 12px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.vlSource dd {
+  margin: 0;
+  color: var(--text);
+}
+.vlSource summary,
 .vlPairs summary {
   cursor: pointer;
   color: var(--grid-mark);

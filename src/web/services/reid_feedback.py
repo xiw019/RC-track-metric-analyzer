@@ -7,8 +7,8 @@ from time import monotonic
 import cv2
 import numpy as np
 
-from ...core.reid import IdentityGallery, describe_photo
-from .practice_identity import VISIBLE_STINTS
+from ...core.reid import PHOTO_DESCRIPTOR_VERSION, IdentityGallery, describe_photo
+from .practice_identity import VISIBLE_STINTS, photo_camera
 from .vehicle_shells import current_filter
 
 MAX_VIEWS = 8
@@ -84,6 +84,29 @@ def _photo_flags(db, session, tables, entries):
             JOIN {table} p ON p.stint=s.id WHERE r.session=?""", (session,)):
             if key in entries:
                 entries[key][flag] = True
+    if 'practice_photo_sources' not in tables:
+        return
+    for key, at, track, camera, version in db.execute("""
+            SELECT p.stint, p.at, p.track, p.camera, p.descriptor_version
+            FROM practice_runs r JOIN stints s ON s.run=r.id
+            JOIN practice_photo_sources p ON p.stint=s.id WHERE r.session=?""", (session,)):
+        row = entries.get(key)
+        if row is None or not row.get('has_photo'):
+            continue
+        source = dict(at=at, track=track, descriptor_version=version)
+        if photo_camera(camera):
+            source['camera'] = camera
+        row['photo_source'] = source
+
+
+def _label_source(db):
+    # Early catalogues gave feedback an independent rowid. Even an accidental
+    # match after migration lacks the review snapshot of an audited change.
+    if not any(col[1] == 'before_review' for col in db.execute('PRAGMA table_info(assignments)')):
+        return 'NULL'
+    return """(SELECT CASE WHEN origin.previous=origin.vehicle THEN 'confirmation' ELSE 'assignment' END
+               FROM assignments origin WHERE origin.rowid=f.rowid AND origin.stint=s.id
+               AND origin.vehicle=s.vehicle AND origin.before_review IS NOT NULL)"""
 
 
 def collect(db, session, data):
@@ -104,14 +127,17 @@ def collect(db, session, data):
     shared = {c['id'] for c in data['identities'] if c['cross_session']}
     labels = {}
     counts = defaultdict(int)
-    for key, car in db.execute(f"""
-        SELECT s.id, e.vehicle_id FROM {VISIBLE_STINTS}
+    for key, car, source in db.execute(f"""
+        SELECT s.id, e.vehicle_id, CASE WHEN r.session=? THEN {_label_source(db)} END
+        FROM {VISIBLE_STINTS}
         JOIN practice_feedback f ON f.stint=s.id JOIN practice_photos p ON p.stint=s.id
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
         WHERE s.reason IS NOT NULL {current_filter(db)}
-        ORDER BY f.rowid DESC"""):
+        ORDER BY f.rowid DESC""", (session,)):
         if key in pending:
             entries[key]['confirmed'] = True
+            if source:
+                entries[key]['label_source'] = source
             pending.remove(key)
         elif car not in shared:
             continue
@@ -148,6 +174,7 @@ def recommend(data, samples, photos, co_visible, *, shells):
     for row in data['entries']:
         if row['id'] in decoded:
             row['in_training'] = True
+            row['training_descriptor'] = PHOTO_DESCRIPTOR_VERSION
     if co_visible is None:
         data['pairs'] = None
     elif any(row.get('can_learn') for row in data['entries']):

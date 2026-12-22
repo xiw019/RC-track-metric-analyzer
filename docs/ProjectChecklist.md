@@ -4,6 +4,8 @@
 
 ## Review follow-up
 
+* [x] P0.9d from `8175a1c` — [Record the winning crop and label source](IdentityStorage.md#photo-provenance). reuse_engineer paired capture metadata with queued images, test_verifier checked [track changes and undo](../tests/test_photo_sources.py), ui_reviewer checked terminology and keyboard interaction, Coordinator integrated provenance and [Chrome verification](../frontend/tests/vehicleLibrary.browser.mjs). Both recording controls kept all 41 JPEGs and original measurements. A four-process downgrade and return preserved history. `dev.py changed` passed 456 of 457 Python tests, 140 Node tests and the build. Windows Application Control blocked the temporary upgrade test executable with WinError 4551. Both Chrome exercises passed separately. P0.9 remains open for archive retention beyond the training window.
+
 * [x] P0.9c from `47d250d` — [Delete one saved crop](IdentityStorage.md#saved-photo-deletion) and show training status. reuse_engineer implemented storage and feedback guards, test_verifier verified [transactions](../tests/test_vehicle_photos.py) and concurrent edits, ui_reviewer checked confirmation and stale selection, Coordinator integrated the [browser workflow](../frontend/tests/vehicleLibrary.browser.mjs). Both recordings kept all measurements in temporary libraries. Older readers can regenerate a preview from retained video. `dev.py changed` passed 450 of 451 Python tests, 140 Node tests and the build. Windows Application Control blocked the temporary installer test with WinError 4551 on both runs. Both Chrome exercises passed separately. P0.9 remains open for capture and descriptor provenance.
 
 * [x] Coordinator, from `f980910`, isolate [body shell revisions](IdentityStorage.md#body-shell-revisions) by capture order. [API tests](../tests/test_vehicle_shells.py) cover old and new evidence, concurrent revisions, scope and reassignment. [Chrome](../frontend/tests/vehicleLibrary.browser.mjs) checks Enter, Escape, explicit confirmation, historical photos and undo in both languages. `dev.py changed` passed 446 Python tests, 139 Node tests, the build and both Chrome exercises. Also reran 13 plan and release tests. A separate Chrome run checked competing saves and another simulated an older API. Both recordings preserved all original positions and laps, with zero laps on B. Replaying the same inputs checks isolation only. Revert client and server together. Older programs can reuse old shell evidence. P0.9 remains open for provenance and crop deletion.
@@ -97,7 +99,7 @@ Coordinator owns the [continuous learning plan](IdentityStorage.md#continuous-le
 
 * [x] **Domain · P0.5e** Carry bounded trusted views across observation tracks within one Stint.
 * [x] **Application · P0.5f** Delay disputed matches, require consistent evidence and prevent contamination after gaps.
-* [ ] **Storage · P0.9** Add verified shell profiles and optional recognition across Sessions.
+* [ ] **Storage · P0.9** Add verified shell profiles and optional recognition across Sessions. Verify a bounded photo archive policy with explicit user control. Keep existing crops and timing history safe by default.
 * [x] **Identity · P1** Derive [reversible examples](IdentityStorage.md#confirmed-photo-pairs) from confirmed corrections.
 * [ ] **Engine · P2** Codex recorded the [existing encoder baseline](#per-recording-reid-reuse) from `9962c34`. Benchmark a dedicated encoder with independent labels.
 * [ ] **Verification · P3** Gate model promotion and exercise rollback.

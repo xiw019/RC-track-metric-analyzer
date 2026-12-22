@@ -84,10 +84,11 @@ RULES = (
      "session_laps review_boundaries practice live"),
     ("src/web/services/vehicle_library.py src/web/services/vehicle_shells.py src/web/services/reid_feedback.py "
      "src/web/services/practice_*.py src/web/routes/live.py",
-     "review_boundaries vehicle_library vehicle_shells vehicle_photos"),
+     "review_boundaries vehicle_library vehicle_shells vehicle_photos photo_sources"),
     ("src/web/services/vehicle_shells.py", "practice practice_storage"),
     ("src/web/services/tracking_jobs.py src/web/services/result_service.py", "review_boundaries vehicle_library"),
-    ("src/core/reid.py", "vehicle_library vehicle_shells live"),
+    ("src/core/reid.py", "vehicle_library vehicle_shells live photo_sources"),
+    ("src/live/continuous.py", "photo_sources"),
     ("src/domain/layout_match.py src/core/track_features.py src/web/services/track_recognition.py "
      "src/web/services/track_observation.py experiments/track_benchmark.py",
      "track_recognition activity_api windows_camera track_library"),

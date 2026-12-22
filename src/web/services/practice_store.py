@@ -27,6 +27,7 @@ class PracticeStore:
         self.session = session
         self.pending = []
         self.photos = {}
+        self._photo_sources = {}
         self.unlinked_clips = []
         self.last_flush = None
         self.writer = None
@@ -200,6 +201,10 @@ class PracticeStore:
         if len(self.pending) >= 600:
             self.flush(wait=False)
 
+    def capture_photo(self, stint, jpeg, at, camera=None):
+        self.photos[stint] = jpeg
+        self._photo_sources[stint] = (jpeg, at, identity.photo_camera(camera))
+
     def checkpoint(self, at):
         if self.writer:
             self.writer.check()
@@ -211,8 +216,11 @@ class PracticeStore:
             if self.writer and wait:
                 self.writer.check(wait=True)
             return
+        # A legacy caller can overwrite a winning crop with raw bytes before flush.
+        sources = tuple((key, at, camera) for key, (jpeg, at, camera) in self._photo_sources.items()
+                        if self.photos.get(key) is jpeg)
         batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, None if self.run else run,
-                             tuple(self.photos.items()))
+                             tuple(self.photos.items()), sources)
         if self.writer:
             self.writer.submit(batch, wait=wait or bool(lap or leaving or run))
         else:
@@ -222,6 +230,7 @@ class PracticeStore:
             self.last_flush = self.pending[-1][1]
             self.pending.clear()
         self.photos.clear()
+        self._photo_sources.clear()
 
     def next_vehicle(self, db):
         return db.execute("""SELECT COALESCE(MAX(number),0)+1 FROM (

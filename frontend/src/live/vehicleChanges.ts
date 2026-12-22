@@ -3,6 +3,14 @@ export type Stint = {
   run: string;
   started: number;
   has_photo?: boolean;
+  photo_source?: {
+    at: number;
+    track: string;
+    camera?: string;
+    descriptor_version: string;
+  };
+  label_source?: "assignment" | "confirmation";
+  training_descriptor?: string;
   photo_deleted?: boolean;
   in_training?: boolean;
   vehicle: number;

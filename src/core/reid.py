@@ -10,6 +10,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+PHOTO_DESCRIPTOR_VERSION = 'photo-v1'
+
 
 def _unit(x):
     return x / max(1e-8, float(np.linalg.norm(x)))

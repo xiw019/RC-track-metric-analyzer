@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import sqlite3
 
+from ...core.reid import PHOTO_DESCRIPTOR_VERSION
 from .activity_catalogue import CatalogueUnavailable
 
 
@@ -19,6 +20,7 @@ class Measurements:
     reason: str | None = None
     run: str | None = None
     photos: tuple[tuple[str, bytes], ...] = ()
+    photo_sources: tuple[tuple[str, float, str | None], ...] = ()
 
     def apply(self, db):
         if self.samples:
@@ -27,6 +29,13 @@ class Measurements:
             db.executemany('UPDATE stints SET seen=? WHERE id=?', [(t, k) for k, t in latest.items()])
         if self.photos:
             db.executemany('INSERT OR REPLACE INTO practice_photos VALUES(?,?)', self.photos)
+        if self.photo_sources:
+            # Resolve the track active at capture, not whichever track is latest at flush.
+            db.executemany("""INSERT INTO practice_photo_sources(stint, at, track, camera, descriptor_version)
+                SELECT stint, ?, id, ?, ? FROM practice_tracks
+                WHERE stint=? AND started<=? ORDER BY started DESC LIMIT 1""",
+                           ((at, camera, PHOTO_DESCRIPTOR_VERSION, stint, at)
+                            for stint, at, camera in self.photo_sources))
         if self.lap:
             db.execute('INSERT INTO passages VALUES(?,?,?,?)', self.lap)
         db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',

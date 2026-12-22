@@ -33,6 +33,52 @@ function trainingStatus(row: Stint) {
   return "Not in training";
 }
 
+function PhotoSource({ row }: { row: Stint }) {
+  const source = row.photo_source;
+  const segment = row.tracks.findIndex((t) => t.id === source?.track) + 1;
+  const camera = source?.camera;
+  return (
+    <details className="vlSource">
+      <summary>Photo source</summary>
+      {!source && <small>Capture details were not recorded.</small>}
+      <dl>
+        {segment > 0 && (
+          <>
+            <dt>Track segment</dt>
+            <dd>{segment}</dd>
+          </>
+        )}
+        {source && (
+          <>
+            <dt>Camera</dt>
+            <dd>
+              {camera === "stream" ? "Video stream" : camera || "Unknown"}
+            </dd>
+            <dt>Descriptor at capture</dt>
+            <dd translate="no">{source.descriptor_version}</dd>
+          </>
+        )}
+        {row.label_source && (
+          <>
+            <dt>Label source</dt>
+            <dd>
+              {row.label_source === "assignment"
+                ? "Manually assigned"
+                : "Manually confirmed"}
+            </dd>
+          </>
+        )}
+        {row.training_descriptor && (
+          <>
+            <dt>Training descriptor</dt>
+            <dd translate="no">{row.training_descriptor}</dd>
+          </>
+        )}
+      </dl>
+    </details>
+  );
+}
+
 export function SelectedPhoto({
   library,
   runNames,
@@ -48,20 +94,21 @@ export function SelectedPhoto({
 
   const details = (
     <div className="vlPhotoDetails">
-      <Photo saved key={row.id} src={photo(row.id)} />
+      <Photo saved src={photo(row.id)} />
       <div>
         <b translate="no">{label(row.vehicle_id)}</b> ·{" "}
         <span translate="no">{runNames[row.run]}</span> · <span>Stint</span>{" "}
         {entries.indexOf(row) + 1}
         <small>
-          <span>Stint start</span> {row.started.toFixed(2)} s ·{" "}
+          <span>{row.photo_source ? "Captured at" : "Stint start"}</span>{" "}
+          {(row.photo_source?.at ?? row.started).toFixed(3)} s ·{" "}
           <span>{trainingStatus(row)}</span>
         </small>
       </div>
     </div>
   );
   return (
-    <div className="vlBar vlPhoto">
+    <div key={row.id} className="vlBar vlPhoto">
       {details}
       <button
         disabled={busy || !!error}
@@ -69,8 +116,8 @@ export function SelectedPhoto({
       >
         <Trash2 size={14} /> Delete saved photo…
       </button>
+      <PhotoSource row={row} />
       <dialog
-        key={row.id}
         ref={dialog}
         className="guide actTrash"
         aria-labelledby="deletePhotoTitle"
