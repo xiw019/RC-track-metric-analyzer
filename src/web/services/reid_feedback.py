@@ -9,6 +9,7 @@ import numpy as np
 
 from ...core.reid import IdentityGallery, describe_photo
 from .practice_identity import VISIBLE_STINTS
+from .vehicle_shells import current_filter
 
 MAX_VIEWS = 8
 MAX_CARS = 32
@@ -78,7 +79,7 @@ def collect(db, session, data):
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if 'practice_photos' not in tables or not data['entries']:
         return [], {}, []
-    entries = {r['id']: r for r in data['entries'] if r['reason']}
+    entries = {r['id']: r for r in data['entries'] if r['reason'] and not r.get('previous_shell')}
     pending = set()
     for key, in db.execute("""
         SELECT s.id FROM practice_runs r JOIN stints s ON s.run=r.id
@@ -96,7 +97,7 @@ def collect(db, session, data):
         SELECT s.id, e.vehicle_id FROM {VISIBLE_STINTS}
         JOIN practice_feedback f ON f.stint=s.id JOIN practice_photos p ON p.stint=s.id
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
-        WHERE s.reason IS NOT NULL
+        WHERE s.reason IS NOT NULL {current_filter(db)}
         ORDER BY f.rowid DESC"""):
         if key in entries:
             entries[key]['confirmed'] = True
@@ -125,7 +126,7 @@ def collect(db, session, data):
     return samples, photos, co_visible
 
 
-def recommend(data, samples, photos, co_visible):
+def recommend(data, samples, photos, co_visible, *, shells):
     groups = defaultdict(list)
     decoded = set()
     for key, car, jpeg in samples:
@@ -156,7 +157,9 @@ def recommend(data, samples, photos, co_visible):
         if not match.distinct(best) or best != int(match.similarity.argmax()):
             continue
         car = cars[best]
-        if car == row['vehicle_id'] or any(
+        if car == row['vehicle_id'] or not shells.current(row['id'], car):
+            continue
+        if any(
                 other['started'] <= row['seen'] and other['seen'] >= row['started']
                 for other in occupied[row['run'], car]):
             continue

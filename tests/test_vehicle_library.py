@@ -18,7 +18,7 @@ from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
 
 
-class VehicleLibraryTests(unittest.TestCase):
+class VehicleLibraryCase(unittest.TestCase):
     def setUp(self):
         root = self.enterContext(tempfile.TemporaryDirectory())
         with patch.dict('os.environ', {'RC_STUDIO_DATA': root}):
@@ -36,9 +36,9 @@ class VehicleLibraryTests(unittest.TestCase):
         store.prepare()
         return store
 
-    def add(self, start, run=None, store=None):
+    def add(self, start, run=None, store=None, **admission):
         store = store or self.store
-        run, key, number = store.admit(run, start, {})
+        run, key, number = store.admit(run, start, {}, **admission)
         store.sample(key, start, (100, 120, 20, 15))
         store.sample(key, start+3, (130, 120, 20, 15))
         store.flush(lap=(key, 1, start+3, 3), leaving=[key], reason='absent')
@@ -49,6 +49,25 @@ class VehicleLibraryTests(unittest.TestCase):
         return dict(stint=row['id'], previous=row['vehicle'], target=target,
                     revision=len(row['corrections']))
 
+    def photo_stint(self, at, color, run=None, store=None, **admission):
+        store = store or self.store
+        run, key, _ = self.add(at, run, store, **admission)
+        image = np.full((24, 36, 3), 40, np.uint8)
+        image[4:-4, 4:-4] = color
+        store.photos[key] = cv2.imencode('.jpg', image)[1].tobytes()
+        store.flush()
+        return run
+
+    def assert_pairs(self, data, same, visible):
+        self.assertEqual(data.get('pairs'), dict(same_car=same, co_visible=visible))
+
+    def save_identity(self, url, **payload):
+        response = self.client.post(url, json=payload)
+        response.raise_for_status()
+        return response.json()['identities']
+
+
+class VehicleLibraryTests(VehicleLibraryCase):
     def test_batch_moves_every_lap_and_undo_can_restore_empty_entries(self):
         run, _, _ = self.add(0)
         self.add(5, run)
@@ -154,18 +173,6 @@ class VehicleLibraryTests(unittest.TestCase):
         path.unlink()
         self.assertEqual(self.client.get(url).status_code, 204)
 
-    def photo_stint(self, at, color, run=None, store=None):
-        store = store or self.store
-        run, key, _ = self.add(at, run, store)
-        image = np.full((24, 36, 3), 40, np.uint8)
-        image[4:-4, 4:-4] = color
-        store.photos[key] = cv2.imencode('.jpg', image)[1].tobytes()
-        store.flush()
-        return run
-
-    def assert_pairs(self, data, same, visible):
-        self.assertEqual(data.get('pairs'), dict(same_car=same, co_visible=visible))
-
     def test_pairs_require_shared_samples_and_follow_withdrawal_and_undo(self):
         color = (40, 210, 80)
         run = self.photo_stint(0, color)
@@ -215,11 +222,6 @@ class VehicleLibraryTests(unittest.TestCase):
         self.assertEqual(next(c['examples'] for c in result['identities'] if c['id'] == car), 3)
         self.assert_pairs(result, 0, 0)
         self.assert_pairs(self.client.get(self.url).json(), 1, 0)
-
-    def save_identity(self, url, **payload):
-        response = self.client.post(url, json=payload)
-        response.raise_for_status()
-        return response.json()['identities']
 
     def test_scope_requires_strict_booleans_and_current_values(self):
         self.add(0)

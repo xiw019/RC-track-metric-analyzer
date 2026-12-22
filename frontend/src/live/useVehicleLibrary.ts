@@ -17,6 +17,7 @@ type IdentityDraft = {
   car: Identity | null;
   name: string;
   crossSession: boolean;
+  newShell: boolean;
 };
 
 export type VehicleLibrary = ReturnType<typeof useVehicleLibrary>;
@@ -120,6 +121,7 @@ export function useVehicleLibrary(session: string) {
       car,
       name: car?.name ?? "",
       crossSession: car?.cross_session ?? false,
+      newShell: false,
     });
   }
 
@@ -130,6 +132,8 @@ export function useVehicleLibrary(session: string) {
       vehicle: car?.id ?? null,
       previous: car?.name ?? "",
       previous_cross_session: car?.cross_session,
+      previous_shell_revision: car?.shell_revision,
+      new_shell: draft.newShell || undefined,
       name: name.trim(),
       cross_session: crossSession,
     });

@@ -6,7 +6,7 @@ import cv2
 
 from .activity_catalogue import Conflict, NotFound
 from .practice_identity import VISIBLE_STINTS, add_entry, visible_stint
-from . import reid_feedback
+from . import reid_feedback, vehicle_shells
 
 
 def _has(db, table):
@@ -69,23 +69,30 @@ class VehicleLibrary:
 
     def read(self):
         with self.store.catalogue.transaction() as db:
-            data = self._snapshot(db)
+            shells = vehicle_shells.Shells(db, self.store.session)
+            data = self._snapshot(db, shells)
             training = reid_feedback.collect(db, self.store.session, data)
-        return reid_feedback.recommend(data, *training)
+        return reid_feedback.recommend(data, *training, shells=shells)
 
-    def _snapshot(self, db):
+    def _snapshot(self, db, shells):
         rows = self.store._history(db)
         if not rows:
             return dict(entries=[], identities=[])
         names = _names(db)
         shared = _shared(db, names)
         numbers = _numbers(db, self.store.session)
-        visible = {row['vehicle_id'] for row in rows}
-        identities = [dict(id=k, name=names.get(k, ''), number=numbers.get(k), cross_session=k in shared)
+        visible = set()
+        for row in rows:
+            visible.add(row['vehicle_id'])
+            if not shells.current(row['id'], row['vehicle_id']):
+                row['previous_shell'] = True
+        identities = [dict(id=k, name=names.get(k, ''), number=numbers.get(k), cross_session=k in shared,
+                           shell_revision=shells.revision(k))
                       for k in dict.fromkeys([*names, *numbers]) if k in visible or k in names]
         return dict(entries=rows, identities=identities)
 
-    def save_name(self, vehicle, name, previous, *, cross_session=None, previous_cross_session=None):
+    def save_name(self, vehicle, name, previous, *, cross_session=None, previous_cross_session=None,
+                  new_shell=False, previous_shell_revision=None):
         if previous_cross_session is not None and cross_session is None:
             raise Conflict('Refresh the vehicle library and try again.')
         with self.store.catalogue.transaction(write=True) as db:
@@ -97,14 +104,15 @@ class VehicleLibrary:
             name = name.strip()
             if not name or any(k != vehicle and n.casefold() == name.casefold() for k, n in names.items()):
                 raise Conflict('Choose a unique car name.')
-            if vehicle is None:
-                vehicle = secrets.token_hex(12)
-                db.execute('INSERT INTO practice_vehicles(id) VALUES(?)', (vehicle,))
-            else:
+            if vehicle is not None:
                 known = vehicle in names or _has_visible_car(db, session, vehicle)
                 if (not known or names.get(vehicle, '') != previous or
                         cross_session is not None and previous_cross_session != (vehicle in _shared(db, names))):
                     raise Conflict('Refresh the vehicle library and try again.')
+            vehicle_shells.apply_shell_change(db, vehicle, previous_shell_revision, new_shell)
+            if vehicle is None:
+                vehicle = secrets.token_hex(12)
+                db.execute('INSERT INTO practice_vehicles(id) VALUES(?)', (vehicle,))
             db.execute("""CREATE TABLE IF NOT EXISTS vehicle_names (
                 vehicle_id TEXT PRIMARY KEY REFERENCES practice_vehicles(id), name TEXT NOT NULL)""")
             db.execute('INSERT OR REPLACE INTO vehicle_names VALUES(?,?)', (vehicle, name))

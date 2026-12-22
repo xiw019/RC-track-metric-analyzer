@@ -82,3 +82,15 @@ test("lap summary uses the first photo and best lap across every stint for a car
   assert.deepEqual(groups.get("blue"), { photo: "a", laps: 3, best: 3 });
   assert.equal(groups.get("red").laps, 0);
 });
+
+test("previous shells keep lap totals without supplying a cover or training photo", () => {
+  const old = stint("old", { previous_shell: true, laps: [{ duration: 3 }] });
+  const current = stint("new", { can_learn: true, laps: [{ duration: 6 }] });
+  const group = (...entries) =>
+    indexLibrary({ entries, identities: [] }).groups.get("blue");
+  assert.equal(group(old).photo, undefined);
+  assert.deepEqual(group(old, current), { photo: "new", laps: 2, best: 3 });
+  assert.deepEqual(group(current, old), group(old, current));
+  assert.deepEqual(feedbackChanges([old, current], true), feedbackChanges([current], true));
+  assert.equal(assignments([old], "red").length, 1);
+});

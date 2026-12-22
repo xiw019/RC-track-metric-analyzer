@@ -6,6 +6,7 @@ export type Stint = {
   tracks: { id: string; method: string }[];
   corrections: { previous: number; vehicle: number }[];
   review: boolean;
+  previous_shell?: boolean;
   can_learn?: boolean;
   confirmed?: boolean;
   suggestion?: string;
@@ -13,6 +14,7 @@ export type Stint = {
   laps: { number: number; duration: number }[];
 };
 export type Identity = {
+  shell_revision?: number;
   cross_session: boolean;
   examples?: number;
   id: string;
@@ -86,14 +88,11 @@ export function indexLibrary({ entries, identities }: Library) {
   const byId = new Map(identities.map((car) => [car.id, car]));
   const groups = new Map<
     string,
-    { photo: string; laps: number; best: number }
+    { photo?: string; laps: number; best: number }
   >();
   entries.forEach((row) => {
-    const stats = groups.get(row.vehicle_id) ?? {
-      photo: row.id,
-      laps: 0,
-      best: Infinity,
-    };
+    const stats = groups.get(row.vehicle_id) ?? { laps: 0, best: Infinity };
+    if (!row.previous_shell) stats.photo ??= row.id;
     stats.laps += row.laps.length;
     for (const lap of row.laps) stats.best = Math.min(stats.best, lap.duration);
     groups.set(row.vehicle_id, stats);

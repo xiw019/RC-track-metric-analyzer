@@ -99,6 +99,7 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
         <small>
           <span>Stint</span> {ordinal} · {e.laps.length} <span>laps</span>
         </small>
+        {e.previous_shell && <small>Previous shell</small>}
         {e.confirmed && (
           <small className="vlConfirmed">
             <Check size={13} /> <span>Confirmed</span>
@@ -136,7 +137,7 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
         }}
         onDrop={(event) => drop(event, c.id)}
       >
-        {group ? (
+        {group?.photo ? (
           <Photo key={group.photo} src={photo(group.photo)} />
         ) : (
           <CarFront size={22} />
@@ -147,6 +148,11 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
             {c.name && c.number && "#" + c.number + " · "}
             {group?.laps ?? 0} <span>laps</span>
           </small>
+          {(c.shell_revision ?? 1) > 1 && (
+            <small>
+              <span>Body shell</span> {c.shell_revision}
+            </small>
+          )}
           {c.cross_session && <small>Cross-session ReID</small>}
           {!!c.examples && (
             <small>

@@ -29,7 +29,9 @@ Labels stay on this device. The library refits its classifier from the latest ei
 
 **Choose where photos apply.** Open the pencil beside a car in **Vehicle library**. Turn on **Use this car’s confirmed photos across sessions for local ReID** to include its confirmed examples from other Sessions on this device. The editor starts with this option off for new names. Previously named cars keep their old behavior until you turn it off. With it off, each Session uses its own photos for this car. You can still assign the car by name in any Session. Saving the setting leaves photos, assignments and laps intact.
 
-If you change body shells during a Session, use **Remove from training** on the old photos in that Session. The cross-session option cannot separate two shells within a Session.
+**Change a body shell before recording the next outing.** End timing, open **Vehicle library** and click the pencil on the existing car. Give it a name if needed. Select **This car has a new body shell**, check the name and version, then choose **Confirm shell change**. This change applies across all Sessions on this device and cannot be undone. Cancel if you only meant to correct a photo.
+
+The new shell starts with the next newly recorded Stint. All Stints already recorded for that car show **Previous shell**. Their photos, assignments and laps remain available. They no longer train this car, appear on its cover or identify it when it returns. Confirm fresh photos to teach the new appearance. **Undo assignment** still restores lap ownership and leaves the shell version unchanged.
 
 Check the numbers after close passes, long gaps or camera movement. Similar paint can cause duplicate numbers or incorrect matches. A missing observation can invalidate a lap. Use a supervised test before relying on this feature at the track.
 

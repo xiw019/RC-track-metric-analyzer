@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 async function checkIdentityEditor({ page, home, button, field, library, url }) {
   const name = field("Car name");
   const form = home.locator(".vlEdit");
-  const scope = form.getByRole("checkbox");
+  const scope = form.locator('input[name="cross_session"]');
   const target = home.locator(".vlTarget").filter({ hasText: "Test Mint" });
   const edit = button("Edit identity", target);
 
   await button("New identity").click();
   assert.equal(await scope.isChecked(), false);
+  assert.equal(await form.locator('input[name="new_shell"]').count(), 0);
   await name.fill("Test Mint");
   await name.press("Enter");
   await target.waitFor();
@@ -62,6 +63,36 @@ async function checkIdentityEditor({ page, home, button, field, library, url }) 
   const saved = (await library()).identities.find((c) => c.id === mint.id);
   assert.deepEqual(saved, mint);
   return { target, mint };
+}
+
+async function checkShellChange({ page, home, button, field, target, tile, library, mint }) {
+  const edit = button("Edit identity", target);
+  const form = home.locator(".vlEdit");
+  const change = form.locator('input[name="new_shell"]');
+  await edit.click();
+  await change.check();
+  await field("Car name").press("Enter");
+  await button("Confirm shell change").waitFor();
+  assert.equal((await library()).identities.find((c) => c.id === mint.id).shell_revision, 1);
+  await change.press("Escape");
+  await edit.click();
+  assert.equal(await change.isChecked(), false);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await button("简体中文", page).click();
+  await form.getByText("这辆车已换壳").click();
+  await form.getByText(/换壳后无法撤销/).waitFor();
+  assert.ok(await form.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await button("确认换壳").click();
+  await tile.getByText("旧车壳").waitFor();
+  assert.equal(await target.locator("img").count(), 0);
+  assert.equal(await tile.locator("img").count(), 1);
+  await button("English", page).click();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await target.getByText("Body shell 2").waitFor();
+  await tile.click();
+  assert.equal(await button("Confirm current identities").count(), 0);
+  assert.equal(await button("Remove from training").count(), 0);
+  await tile.click();
 }
 
 export async function checkVehicleLibrary({
@@ -127,8 +158,11 @@ export async function checkVehicleLibrary({
   assert.equal(moved.vehicle_id, mint.id);
   assert.deepEqual(moved.laps, sample.laps);
   assert.ok(moved.confirmed);
+  await checkShellChange({ page, home, button, field, target, tile, library, mint });
   const restored = await patch(() => button("Undo assignment").click());
   assert.equal(restored.vehicle_id, sample.vehicle_id);
+  assert.ok(restored.can_learn && !restored.previous_shell);
+  await target.getByText("Body shell 2").waitFor();
   await pairs.locator("summary").waitFor();
   assert.equal(await home.getByText(/Photo pair counts timed out/).count(), 0);
   await page.reload();
@@ -137,5 +171,6 @@ export async function checkVehicleLibrary({
     (await library()).entries.find((e) => e.id === sample.id),
     restored,
   );
-  console.log("Photo scope, stale edits, confirmation, drag, undo and reload passed.");
+  assert.equal((await library()).identities.find((c) => c.id === mint.id).shell_revision, 2);
+  console.log("Photo scope, conflicting edits, shell change, drag, undo and reload passed.");
 }

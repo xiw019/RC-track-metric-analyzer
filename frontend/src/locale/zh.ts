@@ -1121,10 +1121,17 @@ export const zh: Readonly<Record<string, string>> = {
   Confirmed: "已确认",
   "Vehicle library": "车辆身份库",
   "Automatic · timing and car photos": "自动计时 · 保存计时和车辆照片",
-  "Drag a stint to a car, or select several and choose Assign. All their laps move together. Assigned photos train local ReID. Suggestions need your approval.": "将驾驶段图片拖到对应车辆，或多选后点击“归车”。全部圈次随之转移。归车图片用于本机 ReID 训练，建议需你确认才生效。",
+  "Drag a stint to a car, or select several and choose Assign. All their laps move together. Eligible photos train local ReID. Suggestions need your approval.": "将驾驶段图片拖到对应车辆，或多选后点击“归车”。全部圈次随之转移。符合条件的图片用于本机 ReID 训练，建议需你确认才生效。",
   "New identity": "新建车辆身份",
   "Save identity": "保存身份",
   "Edit identity": "编辑车辆身份",
+  "This car has a new body shell": "这辆车已换壳",
+  "Name this car first.": "请先为这辆车命名。",
+  "Body shell": "车壳",
+  "Previous shell": "旧车壳",
+  "Confirm shell change": "确认换壳",
+  "Starting with the next stint in any session, only new observations can identify this car. Earlier photos, laps and assignments stay. You cannot undo a shell change.":
+    "所有场次从下一个新采集的驾驶段起，只用新记录识别这辆车。旧照片、圈次和归属都会保留。换壳后无法撤销。",
   "Cross-session ReID": "跨场次 ReID",
   "Use this car’s confirmed photos across sessions for local ReID":
     "允许本机 ReID 跨场次使用这辆车已确认的照片",

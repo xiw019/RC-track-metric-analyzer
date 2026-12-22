@@ -86,11 +86,19 @@ Cameras with poor colour separation, identical liveries and different vehicles e
 
 ## Photo scope for named vehicles
 
-[Vehicle metadata](../src/web/services/vehicle_library.py) and [training selection](../src/web/services/reid_feedback.py) share one snapshot. A Session always retains access to its own visible labels. Only a named Vehicle with cross-session use enabled can supply a label from another Session. Check scope before ranking, decoding and fitting. Current Session numbers, manual assignment, live recall and exports stay independent. Photo pairs remain local to one Session.
+[Vehicle metadata](../src/web/services/vehicle_library.py) and [training selection](../src/web/services/reid_feedback.py) share one snapshot. A Session retains access to its own visible labels for the current shell. Only a named Vehicle with cross-session use enabled can supply a label from another Session. Check scope before ranking, decoding and fitting. Current Session numbers, manual assignment, live recall and exports stay independent. Photo pairs remain local to one Session.
 
 The editor sends an explicit choice and checks both the old name and scope before saving an existing car. Legacy clients omitting both fields retain the previous behavior on first naming and preserve later choices on rename. Reading an old catalogue makes no changes. The optional vehicle_local_photos table stores the IDs of named cars limited to their own Session data. Each owner has a separate catalogue. Reverting the code preserves names, settings and measurements, but older readers ignore the scope table and pool confirmed photos for all named cars. Keep this reader when that restriction matters.
 
-This is one part of P0.9. A setting applies to the entire Vehicle. Shell revisions, camera and descriptor provenance, and deletion of retained crops remain open.
+## Body shell revisions
+
+[Shell changes](../src/web/services/vehicle_shells.py) take effect in capture order. Each car starts at revision 1. The first confirmed change creates two owner-local tables and an admission trigger. Each change appends one event for that Vehicle. Each new Stint records the latest event number across the catalogue. Earlier Stints implicitly use zero. A photo or profile is current for a given car only when its Stint was admitted at or after that car’s latest change. Clocks restarting at zero, moving a Stint, restoring a Session or undoing an assignment cannot change the capture event.
+
+The library applies this rule before choosing training photos, forming pairs or reading live profiles. It also checks the suggested target against the original capture event. The [editor](../frontend/src/live/IdentityForm.tsx) sends the displayed revision with edits. A competing change rejects the stale write. Retired Stints keep their original measurements and audit records. A manual correction can still place the Stint with a different car, whose own shell history decides eligibility.
+
+[Regression tests](../tests/test_vehicle_shells.py) cover successive revisions, fresh evidence, exact ownership after restore, stale requests and reopening. In temporary databases, two concurrent processes submitting revision 1 returned one success and one conflict. Alternating changes on two cars kept each car independent after restart. The two [recording controls](ReviewVerification.md#recording-checks) each retired two confirmed test photos and one live profile. Replaying the first nine seconds again yielded seven eligible Stints on A and fourteen on B. Confirming one new Stint restored one example locally and in a second Session with photo use enabled. The same footage simulated both shells. This does not measure field accuracy.
+
+Revert the client and server together to remove the editor and recognition filters. Older readers ignore the shell tables and can reuse old evidence. Keep a current reader if isolation matters. The extra tables and trigger can stay in place through a downgrade. P0.9 still needs source and descriptor provenance, camera context and deletion of retained crops.
 
 ## Confirmed photo pairs
 

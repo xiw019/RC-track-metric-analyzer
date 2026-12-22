@@ -3,11 +3,8 @@ import { CarFront } from "lucide-react";
 import type { Stint } from "./vehicleChanges";
 import { useVehicleLibrary, type VehicleLibrary } from "./useVehicleLibrary";
 import VehicleBoard from "./VehicleBoard";
-import {
-  VehicleControls,
-  TrainingControls,
-  IdentityForm,
-} from "./VehicleControls";
+import { VehicleControls, TrainingControls } from "./VehicleControls";
+import IdentityForm from "./IdentityForm";
 import "./vehicleLibrary.css";
 
 // Keep closed panels out of the DOM, including each Stint's car picker.
@@ -106,6 +103,7 @@ function StintList({
           {["interrupted", "disconnected", "gap"].includes(e.reason ?? "") && (
             <strong>Interrupted</strong>
           )}
+          {e.previous_shell && <strong>Previous shell</strong>}
           {e.review && <strong>Check identity</strong>}
         </>
       }
@@ -156,7 +154,7 @@ export default function PracticeHistory({
           <>
             <p className="actHint">
               Drag a stint to a car, or select several and choose Assign. All
-              their laps move together. Assigned photos train local ReID.
+              their laps move together. Eligible photos train local ReID.
               Suggestions need your approval.
             </p>
             <VehicleControls library={library} />

@@ -4,6 +4,7 @@ import json
 import secrets
 
 from .activity_catalogue import Conflict, NotFound
+from .vehicle_shells import current_filter
 
 
 # These aliases are shared by history, car photos, labels and live recall.
@@ -29,7 +30,9 @@ def recall_profiles(db, session):
                 if has_review else 'NULL')
     return [(r['vehicle'], json.loads(r['profile'])) for r in db.execute(f"""
         SELECT s.vehicle, s.profile FROM {VISIBLE_STINTS}
+        JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
         WHERE r.session=? AND s.reason IS NOT NULL AND s.profile!='null'
+        {current_filter(db)}
         AND s.vehicle=COALESCE((SELECT previous FROM assignments WHERE stint=s.id ORDER BY rowid LIMIT 1),
                                s.vehicle)
         AND NOT COALESCE({reviewed}, EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review'))
