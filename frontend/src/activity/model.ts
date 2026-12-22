@@ -1,4 +1,4 @@
-import type { Video } from "../types";
+import type { Result, Video } from "../types";
 
 export const sessionKinds = {
   practice: "Practice",
@@ -95,10 +95,11 @@ export function rangeInput(first: string, last: string) {
 
 export function clipRange(
   video: Pick<Video, "source_start" | "source_end" | "frames">,
+  result?: Pick<Result, "start_frame" | "end_frame"> | null,
 ) {
   return {
-    first: video.source_start ?? 0,
-    last: video.source_end ?? video.frames - 1,
+    first: result?.start_frame ?? video.source_start ?? 0,
+    last: result?.end_frame ?? video.source_end ?? video.frames - 1,
   };
 }
 

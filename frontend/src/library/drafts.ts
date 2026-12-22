@@ -1,3 +1,4 @@
+import { clipRange } from "../activity/model.ts";
 import type { Cal, Car, Result, Video } from "../types";
 
 export const savedBoxes = (result: Result) =>
@@ -17,6 +18,27 @@ type Setup = {
 
 export type Draft = Setup & { basis: string };
 
+export function selectionChanged(
+  video: Video,
+  result: Result | null,
+  setup: Pick<Setup, "start" | "end" | "cars" | "correcting">,
+) {
+  if (setup.correcting) return true;
+  const { start, end, cars } = setup;
+  const { first, last } = clipRange(video, result);
+  const previous = result?.cars ?? [];
+  if (start !== first || end !== last || cars.length !== previous.length)
+    return true;
+  return cars.some(({ id, name, bbox }, i) => {
+    const car = previous[i];
+    return (
+      id !== car.id ||
+      name !== car.name ||
+      bbox.some((value, j) => value !== car.bbox[j])
+    );
+  });
+}
+
 // Only retain the editable inputs. Never keep a recording or its samples alive.
 function basis(video: Video, result: Result | null, saved: Cal) {
   return JSON.stringify([
@@ -24,6 +46,8 @@ function basis(video: Video, result: Result | null, saved: Cal) {
     video.width,
     video.height,
     video.frames,
+    video.source_start,
+    video.source_end,
     video.lens,
     saved,
     result && [result.start_frame, result.end_frame, savedBoxes(result)],
@@ -36,14 +60,8 @@ export function captureDraft(
   saved: Cal,
   setup: Setup,
 ) {
-  const selectionChanged =
-    setup.correcting ||
-    setup.start !== (result?.start_frame ?? 0) ||
-    setup.end !== (result?.end_frame ?? video.frames - 1) ||
-    JSON.stringify(setup.cars) !==
-      JSON.stringify(result ? savedBoxes(result) : []);
-  const scaleChanged = JSON.stringify(setup.cal) !== JSON.stringify(saved);
-  if (!selectionChanged && !scaleChanged) return;
+  const edited = selectionChanged(video, result, setup);
+  if (!edited && JSON.stringify(setup.cal) === JSON.stringify(saved)) return;
   return { ...setup, basis: basis(video, result, saved) };
 }
 

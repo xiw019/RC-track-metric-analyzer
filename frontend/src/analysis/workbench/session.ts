@@ -4,6 +4,7 @@ import {
   speedFraction,
   trendFor,
 } from "../../replay/speedColors.ts";
+import { clipRange } from "../../activity/model.ts";
 import type { Result, Video } from "../../types";
 
 type FrameSample = [
@@ -112,8 +113,7 @@ export function recordingSession(v: Video, r: Result | null) {
     title: v.name.replace(/^[a-f0-9]{8}_/i, ""),
     fps: v.fps,
     frames: v.frames,
-    first: r?.start_frame ?? v.source_start ?? 0,
-    last: r?.end_frame ?? v.source_end ?? v.frames - 1,
+    ...clipRange(v, r),
     duration: v.duration,
     width: v.width,
     height: v.height,

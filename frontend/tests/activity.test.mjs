@@ -51,10 +51,14 @@ test("inclusive clip bounds and unknown ends retain source frame numbers", () =>
     assert.equal(rangeInput(first, last), null);
   }
   assert.deepEqual(clipRange({ frames: 900 }), { first: 0, last: 899 });
-  assert.deepEqual(
-    clipRange({ frames: 900, source_start: 400, source_end: 720 }),
-    { first: 400, last: 720 },
-  );
+  const clip = { frames: 900, source_start: 400, source_end: 720 };
+  assert.deepEqual(clipRange(clip), { first: 400, last: 720 });
+  assert.deepEqual(clipRange(clip, { start_frame: 420 }), {
+    first: 420, last: 720,
+  });
+  assert.deepEqual(clipRange(clip, { start_frame: 430, end_frame: 560 }), {
+    first: 430, last: 560,
+  });
 });
 
 test("select the exact link even when sessions share a recording and name", () => {

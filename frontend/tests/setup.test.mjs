@@ -97,6 +97,50 @@ test("An untouched setup and a completed analysis need no draft", () => {
   );
 });
 
+const clip = { ...video, source_start: 40, source_end: 190 };
+const clipSetup = { ...initial, start: 40, end: 190 };
+
+test("Opening a Run at its linked clip bounds leaves no draft", () => {
+  assert.equal(captureDraft(clip, null, cal, clipSetup), undefined);
+});
+
+test("An explicit whole recording range differs from the clip defaults", () => {
+  const draft = captureDraft(clip, null, cal, initial);
+  assert.ok(draft);
+  assert.deepEqual([draft.start, draft.end], [0, 299]);
+});
+
+test("Legacy results use the clip end and retain cleared or correcting selections", () => {
+  const result = { start_frame: 65, cars: [green] };
+  const setup = { ...clipSetup, start: 65, cars: [green] };
+  const capture = (changes) =>
+    captureDraft(clip, result, cal, { ...setup, ...changes });
+  assert.deepEqual(capture({ cars: [] })?.cars, []);
+  assert.equal(capture({ correcting: true })?.correcting, true);
+  assert.equal(capture({}), undefined);
+});
+
+test("Changing either clip boundary invalidates an unfinished selection", () => {
+  const draft = captureDraft(clip, null, cal, { ...clipSetup, cars: [green] });
+  assert.deepEqual(restoreDraft(draft, clip, null, cal).cars, [green]);
+  for (const change of [{ source_start: 41 }, { source_end: 189 }]) {
+    assert.equal(restoreDraft(draft, { ...clip, ...change }, null, cal), undefined);
+  }
+});
+
+test("Only edits to car values require a draft when the range is unchanged", () => {
+  const result = { start_frame: 0, end_frame: 299, cars: [green] };
+  const capture = (car) =>
+    captureDraft(video, result, cal, { ...initial, cars: [car] });
+  const renamed = { ...green, name: "Mint" };
+  const moved = { ...green, bbox: [21, 20, 20, 10] };
+  for (const car of [renamed, moved]) {
+    assert.deepEqual(restoreDraft(capture(car), video, result, cal).cars, [car]);
+  }
+  const same = { bbox: [...green.bbox], name: green.name, id: green.id };
+  assert.equal(capture(same), undefined);
+});
+
 test("Unfinished timing and car inputs belong to one recording and scale", () => {
   const pending = { ...cal, finish: [[50, 30]], finish_reference: 0 };
   const setup = {

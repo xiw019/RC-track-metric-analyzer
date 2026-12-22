@@ -4,6 +4,8 @@
 
 ## Review follow-up
 
+* [x] Coordinator, integrate the three-agent trial from `debb023`. Five new [draft tests](../frontend/tests/setup.test.mjs) failed on `26a3cfb` and passed with shared range and selection rules. [Chrome](../frontend/tests/runDesk.mjs) verified cancel and confirm after removing the last car using a single simulated missing observation. Server data stayed intact. `dev.py changed` passed 426 Python tests during the trial, then 126 frontend tests, the build and both Chrome exercises on the final frontend. This checks editing behavior only. Revert this change independently of the agent definitions.
+
 * [x] Coordinator, from `26a3cfb`, define [three project roles](../AGENTS.md#three-agent-review). Validated all three TOML files and checked the project instructions with `codex debug prompt-input`. Three named agents in separate worktrees reviewed, reproduced and fixed a draft regression. Native role selection varies by client. The handoff uses explicit task names when necessary. Revert the role definitions and instructions together to roll back.
 
 * [x] Codex, from `6b72e4b`, remove the unused engine panel, its CSS and an unused lap formatter. Both app entry points were checked and the bundled offline JS and CSS were byte-identical. [Engine tests](../frontend/tests/engine.test.mjs) cover missing hardware and the return of the preferred device. `dev.py changed` passed 121 Node tests and the stricter TypeScript and production build. No physical GPU swap was tested. Revert this commit to restore the previous checks and panel.

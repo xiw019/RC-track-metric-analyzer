@@ -139,6 +139,55 @@ try {
   console.log(
     "Browser checks passed for two laps, four viewports and 2412 telemetry values.",
   );
+
+  // Introduce a gap in a single browser response after checking the original telemetry.
+  const button = (name, scope = page) =>
+    scope.getByRole("button", { name, exact: true });
+  await button("English", frame).click();
+  await button("Back to runs", frame).click();
+  const gap = result.cars[0].samples[atFrame];
+  assert.equal(gap.observed, true);
+  await page.route(
+    "**/api/videos/*/results",
+    async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.cars[0].samples[atFrame].observed = false;
+      await route.fulfill({ response, json });
+    },
+    { times: 1 },
+  );
+  await openRun();
+  await button("Tracking", frame).click();
+  await button("Stop following " + result.cars[0].name).click();
+  const empty = button("Pick a car to follow");
+  await empty.waitFor();
+  await button("Analysis report").click();
+  await button("All tools", frame).click();
+  await button("Frame data").click();
+  await page.getByText("Gap at F" + gap.frame, { exact: true }).waitFor();
+  const reselect = button("Reselect car");
+  async function answerReselect(accept) {
+    const answer = page.waitForEvent("dialog", { timeout: 5000 }).then(async (dialog) => {
+      if (accept) await dialog.accept();
+      else await dialog.dismiss();
+      assert.equal(dialog.type(), "confirm");
+      assert.match(dialog.message(), /^Discard pending selections/);
+    });
+    await Promise.all([answer, reselect.click()]);
+  }
+  await answerReselect(false);
+  assert.ok(await reselect.isVisible());
+  assert.ok(await button("Back to telemetry").isVisible());
+  assert.ok(await empty.isHidden());
+  await answerReselect(true);
+  await empty.waitFor();
+  assert.ok(await reselect.isHidden());
+  const original = await page.request.get((await results).url());
+  assert.deepEqual((await original.json()).cars[0].samples[atFrame], gap);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(errors, []);
+  console.log("Reselecting after removing the last car requires confirmation.");
 } finally {
   await browser.close();
 }

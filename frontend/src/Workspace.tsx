@@ -45,7 +45,12 @@ import {
   Map as TrackMap,
 } from "lucide-react";
 import { api } from "./api";
-import { captureDraft, savedBoxes, type Draft } from "./library/drafts";
+import { clipRange } from "./activity/model";
+import {
+  captureDraft,
+  selectionChanged,
+  type Draft,
+} from "./library/drafts";
 import type {
   Video,
   Cal,
@@ -375,7 +380,8 @@ export default function Workspace({
       openAnalysis();
       setMode("review");
       restoreCars(res);
-      resetRange(res.start_frame, res.end_frame ?? v.frames - 1);
+      const { first, last } = clipRange(v, res);
+      resetRange(first, last);
       setSearch(null);
       setLap(undefined);
       setNotice(trackingNotice(res));
@@ -539,13 +545,8 @@ export default function Workspace({
   }
   function reselect() {
     if (!result || locked || frame >= savedEnd) return;
-    const edited =
-      cars.length &&
-      (start !== result.start_frame ||
-        end !== savedEnd ||
-        JSON.stringify(cars) !== JSON.stringify(savedBoxes(result)));
     if (
-      edited &&
+      selectionChanged(v, result, { start, end, cars, correcting }) &&
       !confirmAction(
         "Discard pending selections and reselect the car on this frame? Saved tracks will stay intact.",
       )

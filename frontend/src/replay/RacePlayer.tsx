@@ -1,3 +1,4 @@
+import { clipRange } from "../activity/model";
 import {clamp} from "./clamp";
 import {usePlaybackClock} from "./usePlaybackClock";
 import TrackingBox from "./TrackingBox";
@@ -156,8 +157,9 @@ export default function RacePlayer({
       lap.end_frame > lap.start_frame
         ? lap
         : undefined,
-    first = clip?.start_frame ?? (review ? result?.start_frame ?? 0 : 0),
-    last = clip?.end_frame ?? (review ? result?.end_frame ?? v.frames - 1 : v.frames - 1),
+    { first, last } = review
+      ? clipRange(v, clip ?? result)
+      : { first: 0, last: v.frames - 1 },
     bounded = !!clip || first > 0 || last < v.frames - 1,
     frameCount = last - first + 1;
   // Limit playback only. The full timeline stays available for trimming.
