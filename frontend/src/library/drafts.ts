@@ -1,3 +1,4 @@
+import { calibrationInputs } from "./recording.ts";
 import { clipRange } from "../activity/model.ts";
 import type { Cal, Car, Result, Video } from "../types";
 
@@ -41,17 +42,10 @@ export function selectionChanged(
 
 // Only retain the editable inputs. Never keep a recording or its samples alive.
 function basis(video: Video, result: Result | null, saved: Cal) {
-  const { drive_mask, limits_checked, ...cal } = saved;
+  const { drive_mask, limits_checked } = saved;
   return {
     recording: JSON.stringify([
-      video.id,
-      video.width,
-      video.height,
-      video.frames,
-      video.source_start,
-      video.source_end,
-      video.lens,
-      cal,
+      ...calibrationInputs(video, saved),
       result && [result.start_frame, result.end_frame, savedBoxes(result)],
     ]),
     limits:

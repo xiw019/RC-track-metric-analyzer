@@ -379,33 +379,88 @@ class StudioTests(unittest.TestCase):
                     if field == 'lens':
                         self.assertEqual(json.loads(lens_path.read_text()), lens)
 
-    def test_overlapping_backfills_detect_limits_once(self):
-        url, path, saved, found = self.limits_fixture()
-        path.write_text(json.dumps(saved))
+    def overlapping_backfills(self, url, saved, outcome, during=None):
+        from src.web.services.recording_store import RecordingStore
         endpoint = url + '/backfill-limits'
-        entered, release = threading.Event(), threading.Event()
+        entered, reopened, release = threading.Event(), threading.Event(), threading.Event()
+        read = RecordingStore.calibration
 
-        def pause_first(*args):
-            if not entered.is_set():
-                entered.set()
-                self.assertTrue(release.wait(10))
-            return found
+        def mark_read(*args, **kwargs):
+            current = read(*args, **kwargs)
+            reopened.set()
+            return current
 
-        with patch('src.web.routes.calibration.detect_limits', side_effect=pause_first) as detect, \
-                ThreadPoolExecutor(2) as pool:
+        def pause(*args):
+            entered.set()
+            self.assertTrue(release.wait(10))
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        with patch('src.web.routes.calibration.detect_limits', side_effect=pause) as detect, \
+                ThreadPoolExecutor(3) as pool:
             first = pool.submit(self.client.post, endpoint, json=saved)
             try:
                 self.assertTrue(entered.wait(5))
-                duplicate = pool.submit(self.client.post, endpoint, json=saved).result(timeout=5)
+                # The second request reads the snapshot under the same lock used for publication.
+                with patch.object(RecordingStore, 'calibration', mark_read):
+                    second = pool.submit(self.client.post, endpoint, json=saved)
+                    self.assertTrue(reopened.wait(5))
+                if during:
+                    pool.submit(during).result(timeout=5)
             finally:
                 release.set()
-            result = first.result(timeout=5)
-            detect.assert_called_once()
-        self.assertEqual(duplicate.status_code, 200)
-        self.assertIsNone(duplicate.json())
-        self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.json()['drive_mask'], found.model_dump(mode='json'))
-        self.assertEqual(json.loads(path.read_text()), result.json())
+        self.assertEqual(detect.call_count, 1)
+        return first, second
+
+    def test_overlapping_backfills_detect_limits_once(self):
+        url, path, saved, found = self.limits_fixture()
+
+        def stale():
+            response = self.client.post(url + '/backfill-limits', json=dict(saved, width=1.2))
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNone(response.json())
+
+        for mask in (found, None):
+            with self.subTest(found=bool(mask)):
+                path.write_text(json.dumps(saved))
+                expected = dict(saved, limits_checked=True, drive_mask=mask and mask.model_dump(mode='json'))
+                for request in self.overlapping_backfills(url, saved, mask, stale):
+                    response = request.result(timeout=5)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json(), expected)
+                self.assertEqual(json.loads(path.read_text()), expected)
+
+    def test_explicit_clear_supersedes_both_backfills(self):
+        url, path, saved, found = self.limits_fixture()
+        path.write_text(json.dumps(saved))
+
+        def clear():
+            self.client.put(url, json=dict(saved, drive_mask=None)).raise_for_status()
+
+        for request in self.overlapping_backfills(url, saved, found, clear):
+            response = request.result(timeout=5)
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNone(response.json())
+        self.assertEqual(json.loads(path.read_text()), dict(saved, limits_checked=True))
+
+    def test_failed_backfill_releases_waiters_and_allows_retry(self):
+        url, path, saved, found = self.limits_fixture()
+        path.write_text(json.dumps(saved))
+        first, second = self.overlapping_backfills(url, saved, RuntimeError('detector failed'))
+        with self.assertRaisesRegex(RuntimeError, 'detector failed'):
+            first.result(timeout=5)
+        error = second.exception(timeout=5)
+        if error is None:
+            self.assertIsNone(second.result().json())
+        else:
+            self.assertIsInstance(error, RuntimeError)
+            self.assertIn('detector failed', str(error))
+        self.assertEqual(json.loads(path.read_text()), saved)
+        with patch('src.web.routes.calibration.detect_limits', return_value=found) as retry:
+            result = self.client.post(url + '/backfill-limits', json=saved).raise_for_status()
+            self.assertEqual(result.json()['drive_mask'], found.model_dump(mode='json'))
+            retry.assert_called_once()
 
     def test_backfill_yields_to_explicit_projection_save_even_if_it_finishes_first(self):
         url, path, saved, found = self.limits_fixture()

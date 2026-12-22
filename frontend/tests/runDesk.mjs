@@ -281,6 +281,46 @@ try {
   ]);
   assert.deepEqual(errors, []);
   console.log("Renaming a car during a limits refresh keeps the new name.");
+
+  // Leave mid-check. The server finishes after the next open reads the old
+  // calibration, but before that editor's POST. Only the metadata is stale.
+  await page.reload();
+  const departed = Promise.withResolvers();
+  await page.route(check, async (route) => {
+    await departed.promise;
+    await route.fulfill({ json: null });
+  }, { times: 1 });
+  let opens = 0;
+  await page.route(recording, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    if (++opens <= 2) {
+      if (opens === 2) {
+        const saved = await page.request.put(recording + "/calibration", {
+          data: { ...json.calibration, drive_mask: outline },
+        });
+        assert.ok(saved.ok());
+        departed.resolve();
+      }
+      json.calibration.limits_checked = false;
+      json.calibration.drive_mask = null;
+    }
+    await route.fulfill({ response, json });
+  });
+  const startCheck = page.waitForRequest(check, { timeout: 5000 });
+  await openRun();
+  await startCheck;
+  await button("Back to runs", frame).click();
+  const skipped = page.waitForResponse(check, { timeout: 5000 });
+  await openRun();
+  assert.equal(await (await skipped).json(), null);
+  await button("All tools", frame).click();
+  await button("Track limits · On").waitFor({ timeout: 5000 });
+  assert.equal(opens, 3, "Read the current calibration once after a skipped check");
+  assert.equal(await car.locator("option:checked").innerText(), "Copper");
+  assert.deepEqual(writes.slice(3), Array(2).fill(["POST", new URL(check).pathname]));
+  assert.deepEqual(errors, []);
+  console.log("Reopening a Run picks up limits committed between metadata and backfill.");
 } finally {
   await browser.close();
 }

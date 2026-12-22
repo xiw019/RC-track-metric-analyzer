@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cropForCar, placeCar, selectionTarget } from "../src/analysis/selection.ts";
+import { completedLimits } from "../src/library/recording.ts";
 import { captureDraft, restoreDraft } from "../src/library/drafts.ts";
 
 const green = { id: 1, name: "Green", bbox: [20, 20, 20, 10] };
@@ -183,6 +184,23 @@ const mapped = {
 const outline = { outer: [[0, 0], [80, 0], [80, 60]], holes: [] };
 const checked = { ...mapped, limits_checked: true, drive_mask: outline };
 const cleared = { ...checked, drive_mask: null };
+
+test("A skipped check can recover only the first outline on identical inputs", () => {
+  const fresh = { ...video, calibration: checked };
+  assert.equal(completedLimits(video, mapped, fresh), checked);
+  assert.equal(completedLimits(video, mapped, { ...fresh, calibration: cleared }), cleared);
+  assert.equal(completedLimits(video, cleared, fresh), null);
+  assert.equal(completedLimits(video, checked, fresh), null);
+  for (const change of [
+    { id: "other" }, { lens: { rms: 1 } }, { frames: 290 }, { fps: 60 },
+    { source_start: 1 }, { source_end: 50 }, { calibration: null },
+    { calibration: mapped }, { calibration: { ...checked, width: 10 } },
+    { calibration: { ...checked, finish: [[0, 0], [1, 1]] } },
+  ]) assert.equal(completedLimits(video, mapped, { ...fresh, ...change }), null);
+  assert.equal(completedLimits(video, { ...mapped, use_grid: true }, {
+    ...fresh, grid: [4, 6], calibration: { ...checked, use_grid: true },
+  }), null);
+});
 
 test("A completed limits check keeps car selections and pending finish marks", () => {
   const carsOnly = captureDraft(video, null, mapped, {

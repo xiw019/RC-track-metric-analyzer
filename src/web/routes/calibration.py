@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from concurrent.futures import Future
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
@@ -21,6 +23,28 @@ from ..schemas import (
 from ..services import media
 from ..services.overhead import overhead
 from ..services.recording_store import RecordingStore
+
+
+@dataclass
+class _Detection:
+    snapshot: Calibration
+    inputs: list
+    # Only background checks can be joined. An explicit save owns its response.
+    followers: Future[Calibration | None] | None
+
+
+def _limits_for_save(old: Calibration | None, body: Calibration, auto_limits: bool):
+    """Return the outline and checked flag, or None when detection is needed."""
+    fields = ('points', 'width', 'height', 'reference', 'tile_points', 'use_grid')
+    same = old is not None and all(getattr(old, field) == getattr(body, field) for field in fields)
+    if not auto_limits or body.drive_mask:
+        if old and not same and old.drive_mask and body.drive_mask == old.drive_mask:
+            # An outline from another projection no longer fits.
+            return None, False
+        return body.drive_mask, body.limits_checked if auto_limits else True
+    if same and (old.limits_checked or old.drive_mask):
+        return old.drive_mask, True
+    return None
 
 
 def register_calibration(app: FastAPI, user, store: RecordingStore):
@@ -178,11 +202,22 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
         return persist_calibration(username, video_id, body, auto_limits=auto_limits)
 
     @app.post('/api/videos/{video_id}/calibration/backfill-limits')
-    def backfill_limits(video_id: str, body: Calibration, username=current_user):
-        return persist_calibration(username, video_id, body, auto_limits=True, backfill=True)
+    async def backfill_limits(video_id: str, body: Calibration, username=current_user):
+        outcome = await asyncio.to_thread(
+            persist_calibration, username, video_id, body, auto_limits=True, backfill=True
+        )
+        if not isinstance(outcome, Future):
+            return outcome
+        # Each request may run on a different loop. A disconnect must leave
+        # the shared worker and the other requests alive, even on failure.
+        local = asyncio.wrap_future(outcome)
+        try:
+            return await asyncio.shield(local)
+        except asyncio.CancelledError:
+            local.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+            raise
 
-    # One optional check per recording. A driver's save supersedes background work.
-    detecting = {}
+    detecting: dict[tuple[str, str], _Detection] = {}
 
     def persist_calibration(username, video_id, body, *, auto_limits, backfill=False):
         key = (username, video_id)
@@ -204,38 +239,46 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
         with store.lock:
             old = store.calibration(username, video_id)
             if backfill:
-                # The client only identifies the snapshot it opened. Never save its edits here.
-                if key in detecting or old is None or old != body or old.limits_checked or old.drive_mask:
+                # The client identifies a saved snapshot. Never apply its edits.
+                if old is None or old != body or old.limits_checked or old.drive_mask:
                     return None
                 body = old
+                pending = detecting.get(key)
+                if pending is not None:
+                    if pending.snapshot != old or pending.inputs != inputs():
+                        return None
+                    return pending.followers
+            else:
+                limits = _limits_for_save(old, body, auto_limits)
+                if limits is not None:
+                    updated = write(*limits)
+                    detecting.pop(key, None)
+                    return updated
 
-            projection = ('points', 'width', 'height', 'reference', 'tile_points', 'use_grid')
-            same = old and all(getattr(old, k) == getattr(body, k) for k in projection)
-            if not auto_limits or body.drive_mask:
-                if old and not same and old.drive_mask and body.drive_mask == old.drive_mask:
-                    # An outline from another projection no longer fits.
-                    return write(None, False)
-                return write(body.drive_mask, body.limits_checked if auto_limits else True)
-            if same and (old.limits_checked or old.drive_mask):
-                return write(old.drive_mask, True)
-            before = inputs()
-            token = detecting[key] = object()
+            check = detecting[key] = _Detection(body, inputs(), Future() if backfill else None)
 
-        # Reading and rectifying a frame can take seconds. Allow concurrent edits.
+        # The detector runs outside the lock. Only its worker publishes the
+        # outcome and removes the entry, regardless of the first client's lifetime.
         try:
             suggestion = project_limits(video, folder, body)
             with store.lock:
-                current = (detecting.get(key) is token
+                current = (detecting.get(key) is check
                            and store.calibration(username, video_id) == old
-                           and inputs() == before)
-                if current:
-                    return write(suggestion, True)
-                if backfill:
-                    return None
-                raise HTTPException(409, 'The recording changed. Reopen it before saving.')
+                           and inputs() == check.inputs)
+                if not current and not backfill:
+                    raise HTTPException(409, 'The recording changed. Reopen it before saving.')
+                result = write(suggestion, True) if current else None
+        except BaseException as exc:
+            if check.followers is not None:
+                check.followers.set_exception(exc)
+            raise
+        else:
+            if check.followers is not None:
+                check.followers.set_result(result)
+            return result
         finally:
             with store.lock:
-                if detecting.get(key) is token:
+                if detecting.get(key) is check:
                     del detecting[key]
 
     def project_limits(video, folder, body):

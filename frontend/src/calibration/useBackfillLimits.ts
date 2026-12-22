@@ -1,12 +1,25 @@
 import { useLayoutEffect, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { api } from "../api";
-import type { Cal, Result } from "../types";
+import type { Cal, Result, Video } from "../types";
+import { completedLimits } from "../library/recording";
 import type { useCalibration } from "./useCalibration";
+
+async function checkLimits(video: Video, saved: Cal, signal: AbortSignal) {
+  const base = "/videos/" + video.id;
+  const value = await api<Cal | null>(base + "/calibration/backfill-limits", {
+    method: "POST",
+    body: JSON.stringify(saved),
+    signal,
+  });
+  if (value || signal.aborted) return value;
+  // Another open may have finished after we read the recording. Reconcile once.
+  return completedLimits(video, saved, await api<Video>(base, { signal }));
+}
 
 // Older recordings get one automatic check. A manually cleared outline is final.
 export function useBackfillLimits(
-  base: string,
+  video: Video,
   calibration: ReturnType<typeof useCalibration>,
   result: Result | null,
   setResult: Dispatch<SetStateAction<Result | null>>,
@@ -24,7 +37,7 @@ export function useBackfillLimits(
       check.current?.controller.abort();
       check.current = null;
     };
-  }, [base, saved]);
+  }, [video, saved]);
 
   useLayoutEffect(() => {
     if (
@@ -46,11 +59,7 @@ export function useBackfillLimits(
         const request = new AbortController();
         check.current = {
           controller: request,
-          promise: api<Cal | null>(base + "/calibration/backfill-limits", {
-            method: "POST",
-            body: JSON.stringify(saved),
-            signal: request.signal,
-          }),
+          promise: checkLimits(video, saved, request.signal),
         };
       }
       const value = await check.current.promise;
@@ -59,7 +68,7 @@ export function useBackfillLimits(
       // Finish the optional read before updating saved, which disposes this effect.
       const refreshed =
         result && value.drive_mask?.outer.length
-          ? await api<Result>(base + "/results", { signal }).catch(() => null)
+          ? await api<Result>("/videos/" + video.id + "/results", { signal }).catch(() => null)
           : null;
       if (signal.aborted) return;
       setSaved((prior) => (prior === saved ? value : prior));
@@ -70,5 +79,5 @@ export function useBackfillLimits(
     // This is optional. A failed check must not lock or reset the editor.
     void backfill().catch(() => {});
     return () => controller.abort();
-  }, [base, blocked, saved, cal, updated, result, setSaved, setCal, setResult]);
+  }, [video, blocked, saved, cal, updated, result, setSaved, setCal, setResult]);
 }
