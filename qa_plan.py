@@ -65,7 +65,7 @@ RELEASE = Plan(all_python=True, web=True, build=True, browser=True)
 
 GROUPS = {
     "tracking": "acceleration appearance bidirectional car_search hybrid_tracker joint_tracker mot "
-                "motion_lock ort_detector reacquire rf_recovery tracking_engine traffic",
+                "motion_lock ort_detector reacquire rf_recovery tracker_adapters tracking_engine traffic",
     "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment track_limits",
     "metrics": "bird chrono frame_reader g_meter session_laps",
     "api": "studio_api activity activity_api track_library registration analysis_contract race_domain "
@@ -78,7 +78,10 @@ ACTIVITY = "activity activity_api track_library"
 RESULTS = GROUPS["metrics"] + " analysis_contract race_domain export_session"
 RULES = (
     ("src/core/tracker_factory.py src/core/tracking_samples.py src/core/foreground.py",
-     "live web_services studio_api " + GROUPS["tracking"]),
+     "live frame_reader web_services studio_api " + GROUPS["tracking"]),
+    ("src/web/services/tracking_jobs.py", "frame_reader"),
+    ("src/live/timing.py src/live/rejoin.py", "tracker_adapters"),
+    ("src/live/session.py src/live/continuous.py src/live/track.py", "live_track"),
     ("src/core/encoding.py", "live windows_camera studio_api"),
     ("src/domain/crossing.py src/core/lap_detector.py src/domain/practice.py",
      "session_laps review_boundaries practice live"),

@@ -17,6 +17,21 @@ Separate manual live and offline comparisons used the same two selection boxes b
 
 For the library suggestion check, five earlier views per car were used for training. Later crops gave 35 agreements, 5 disagreements and 18 abstentions on A, and 32 agreements, 1 disagreement and 30 abstentions on B. The reference IDs came from earlier tracking. These figures cannot establish real identity accuracy or an improvement after occlusion. A suggestion still requires user approval.
 
+## Tracker adapters
+
+The comparison against `3254dd0` used Windows CPU tracking with two OpenCV threads. Both the recorded worker and the manual live tracker used the original selection boxes listed above. For live tracking, sample the preceding frames every 25 frames for the background and use the finish above. For the worker, enable appearance learning and disable RF-DETR and bidirectional refinement. Run the original 151-frame windows, then repeat through the last decoded frame. OpenCV reported 919 and 2,044 frames, while sequential decoding yielded 901 and 1,800. The end frames below are inclusive. As a negative control, requesting each reported range made the worker stop during background sampling at frame 901 on A and frame 1,800 on B. The adapter runs below use the verified endpoints. Handling inaccurate frame counts remains a separate media task.
+
+| Recording | Engine | Source frames | Live observed samples by car | Offline observed samples by car | Offline ReID events by car | Manual laps by car |
+| --- | --- | --- | --- | --- | --- | --- |
+| A, cars 4 and 5 | Traffic | 330–900 | 561, 567 | 547, 499 | 2, 2 | 2, 2 |
+| B, cars 16 and 17 | Joint | 650–1799 | 955, 1,099 | 992, 938 | 3, 3 | 1, 2 |
+
+All eight before/after pairs matched. Checks covered complete tracks and association statistics, manual overlay positions, lap records computed at the end of each window, CSV and JSON export hashes and both OpenAPI schemas. On the extended runs the live recovery helper held a body on 177 frames of A and 63 of B, with identical frame and car assignments. The manual lap counts apply to the chosen cars and windows. The automatic timing comparison above uses a different pipeline. No independent labels establish that any recovered identity was correct.
+
+The [adapter tests](../tests/test_tracker_adapters.py) exercise all four engines. A separate microbenchmark using stub engines measured 1.09–1.99 microseconds per update across the candidate cases and 1.23–2.14 on the baseline over five runs of 10,000 updates. These overlapping timings measure adapter overhead only. A synthetic moving car reproduced an indexing error when the live tracker tried to restore motion with only three positions at 15 or 20 fps. It now waits for four, and the 30 fps control still waits for five. Invalid backend responses with the wrong row count fail explicitly. A delayed motion confirmation cannot overwrite a measured point. Coverage uses simulated input and recordings. Physical cameras remain unverified.
+
+Revert the adapter change as a unit to restore the previous worker and live interfaces. No stored results require migration. The previous version can fail during low frame rate recovery.
+
 ## Regression and scale checks
 
 * `python dev.py changed` passed 424 Python tests, 100 frontend tests, the production build and both Chrome exercises. This included the disposable Windows upgrade test. Camera exercises used simulated input with real FFmpeg. No hardware endurance or macOS test was performed.

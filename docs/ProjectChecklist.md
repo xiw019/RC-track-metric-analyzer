@@ -203,7 +203,8 @@ To roll back, revert the environment fix and planner in that order and restore t
 * [ ] **Mapping** Evaluate reference photos and surveyed control points.
 * [ ] **Registration** Establish independent measurements and an ambiguity benchmark before automatic acceptance.
 * [ ] **Analysis** Compare compatible Runs on a common path. Preserve the distinction between travel distance and reference distance.
-* [ ] **Engine** Review tracker adapters separately from activity and map changes.
+* [ ] **Media** Handle overstated frame counts without hiding decode failures. [Both recordings](ReviewVerification.md#tracker-adapters) fail during background sampling when the worker requests the reported last frame. Preserve explicit ranges, cancellation, real corruption errors and saved results.
+* [x] **Engine** Review tracker adapters separately from activity and map changes. From `3254dd0`, reuse_engineer unified [selection and recovery](../src/core/tracker_factory.py), ui_reviewer identified the short path crash and test_verifier reproduced the failure and covered all four engines in [adapter tests](../tests/test_tracker_adapters.py). Coordinator integrated the low frame rate replay, [change selection](../qa_plan.py) and [two-recording comparison](ReviewVerification.md#tracker-adapters). The focused run passed 310 tests. The final `python dev.py changed` ran the full plan and passed 485 Python tests, 141 frontend tests and the production build. Both Chrome exercises passed separately. Physical inputs and independent identity labels were unavailable. Revert this stage together to restore the old worker and live contract.
 
 ## Evidence
 

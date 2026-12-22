@@ -128,15 +128,15 @@ The priority groups describe impact. Use each numbered item as a review boundary
 
 ### P0.2 · Give trackers a common contract
 
-The task runner currently selects concrete classes, examines their types and knows how to handle each result. Introduce a small Python `Protocol`, a factory and adapters around existing trackers. Keep numerical routines as functions where state adds no value. Use composition for differences in capabilities. A tracker that cannot prepare frames ahead of time should not need to implement a fake preparation method.
+The [shared factory](src/core/tracker_factory.py) returns an initialized adapter to [the worker](src/web/services/tracking_jobs.py) and [live timing](src/live/timing.py). The Tracker protocol exposes ordered initial samples, frame updates and final association statistics. Optional preparation and rejoin callbacks bind once during selection. The worker may prefetch only when preparation is available. The live caller fills gaps while the adapter owns the engine's motion reset.
 
-Preserve the selection order in [the worker](src/web/services/tracking_jobs.py).
+Preserve the selection order.
 
 1. Try [TrafficTracker](src/core/traffic.py) first, including for a single selection.
 2. If that fails with multiple selections, use [JointTracker](src/core/joint_tracker.py).
 3. For a single selection without a traffic tracker, try [MotionLock](src/core/motion_lock.py), then [HybridSingleObjectTracker](src/core/hybrid_tracker.py).
 
-Have the factory return an initialized adapter. Define how it exposes initial samples, frame updates, optional preparation, earlier frame corrections and final statistics. Normalize one car and multiple cars to ordered samples without losing IDs. Keep source frame numbers distinct from elapsed tracker indices.
+Keep source frame numbers distinct from elapsed tracker indices. [Late corrections](src/core/tracking_samples.py) preserve measured observations and the prefix of a resumed track. Both motion resets require four path points. [Live rejoin](src/live/rejoin.py) checks this minimum alongside the existing time requirement. See [the two-recording comparison](docs/ReviewVerification.md#tracker-adapters).
 
 **Acceptance.** Exercise each engine, including fallback paths. Compare engine labels, boxes, states, observed flags, ReID hits, merge counts and recovered samples. Verify a resumed track keeps its prefix and that delayed revisions never overwrite measured observations. Preserve decode prefetch and cancellation. Benchmark before adding allocations in the frame loop.
 

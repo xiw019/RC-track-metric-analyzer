@@ -14,6 +14,7 @@ import numpy as np
 
 from ..core.foreground import Foreground
 from ..core.reid import describe_box
+from ..core.tracker_factory import REJOIN_POINTS
 
 CONFIRM_SECONDS = .15   # a body must move this long before it can be a car
 MISSING_SECONDS = .12   # the trackers handle shorter gaps themselves
@@ -136,8 +137,9 @@ class Rejoin:
         if not missing:
             return found
         scores = {}
+        minimum = max(REJOIN_POINTS, CONFIRM_SECONDS * self.fps)
         for body in bodies:
-            if body in owned or len(body.path) < CONFIRM_SECONDS * self.fps or not body.looks:
+            if body in owned or len(body.path) < minimum or not body.looks:
                 continue
             start, first, box = body.path[0]
             size = max(b[2] if b[2] > b[3] else b[3] for _, _, b in body.path)

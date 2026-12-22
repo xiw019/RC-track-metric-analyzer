@@ -24,7 +24,7 @@ from ..schemas import AnalysisOptions, TrackRequest
 from . import media
 from .recording_store import RecordingStore
 from .track_publication import publish_tracks
-from .tracking_samples import record_association, restore_prefix
+from .tracking_samples import restore_prefix
 
 _HISTORY_LIMIT = 32
 _HISTORY_SECONDS = 15 * 60
@@ -271,9 +271,7 @@ class TrackingJobs:
                 )
                 restore_prefix(old, result, request.frame)
             offset = 0.66 if request.rf_detr else 0.85 if request.bidirectional else 1.0
-            # TrafficTracker keeps measurements, so the decoder can reuse its images.
-            # Its foreground step needs no tracker state: prepare the next frame
-            # in the decode threads while the tracker works.
+            # Only engines with independent preparation can borrow prefetched frames.
             with tracking_frames(
                 path,
                 first_index + 1,
@@ -295,8 +293,9 @@ class TrackingJobs:
             if job.cancel.is_set():
                 self._finish(job, 'cancelled', 'Tracking cancelled')
                 return
-            if tracker.joint:
-                record_association(result, tracker.joint, len(boxes), request.learn_appearance)
+            association = tracker.association()
+            if association is not None:
+                result['association'] = association
             self._publish(job, path, result, request, offset, allowed, request.frame)
         except Exception as exc:  # noqa: BLE001  Every worker failure must reach the polling client.
             self._finish(job, 'error', str(exc))

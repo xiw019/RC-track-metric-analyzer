@@ -106,6 +106,14 @@ class PlanTests(unittest.TestCase):
     def test_focused_rules_and_module_inventory(self):
         for path, name in [
             ("src/core/rf_recovery/search.py", "car_search"),
+            ("src/core/tracker_factory.py", "tracker_adapters"),
+            ("src/core/tracking_samples.py", "tracker_adapters"),
+            ("src/web/services/tracking_jobs.py", "frame_reader"),
+            ("src/live/timing.py", "tracker_adapters"),
+            ("src/live/rejoin.py", "tracker_adapters"),
+            ("src/live/session.py", "live_track"),
+            ("src/live/track.py", "live_track"),
+            ("src/live/continuous.py", "live_track"),
             ("src/core/grid_detection.py", "grid_detection"),
             ("src/web/services/tracking_jobs.py", "web_services"),
             ("src/web/services/practice_store.py", "practice_storage"),

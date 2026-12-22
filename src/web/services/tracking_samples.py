@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from ...core.traffic import TrafficTracker
 from . import media
 
 
@@ -26,17 +25,3 @@ def restore_prefix(old, result, frame):
     )
     result['start_frame'] = old['start_frame']
     result['corrected_frame'] = frame
-
-
-def record_association(result, joint, car_count, learn_appearance):
-    traffic = isinstance(joint, TrafficTracker)
-    result['association'] = {'high': joint.high_matches, 'low': joint.low_matches}
-    if joint.reid_stats:
-        result['association']['reid'] = joint.reid_stats
-    if car_count > 1:
-        status = joint.appearance_status if traffic else ('unavailable' if learn_appearance else 'off')
-        result['association']['appearance_status'] = status
-        if status == 'active':
-            result['association']['appearance_returns'] = joint.returns
-    if isinstance(joint, TrafficTracker):
-        result['association']['merges'] = [joint.merges, joint.releases]
