@@ -120,7 +120,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     def remember_finish(username, session, marks):
         if marks and session.finish_scope:
             try:
-                tracks.save_live_finish(username, session.finish_scope, session.device.id, marks)
+                device = session.device.id if session.device else None
+                tracks.save_live_finish(username, session.finish_scope, device, marks)
             except (HTTPException, OSError, ValueError):
                 session.setup_warning = PREFERENCE_WARNING
                 log.warning('Could not save the confirmed finish for future Runs', exc_info=True)
@@ -168,9 +169,10 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             finish_scope = None
             marks = None
             setup_warning = ''
-            if body.scope and device:
+            if body.scope:
                 revision = activity.track_revision_id
                 finish_scope = f'revision:{revision}' if revision else f'session:{activity.id}'
+            if finish_scope and device:
                 try:
                     marks = tracks.live_finish(username, finish_scope, device.id)
                 except (HTTPException, ValueError):
@@ -241,7 +243,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             track, query = session.floor(key)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-        service = TrackRecognition(store, username, session.activity_id, key)
+        service = TrackRecognition(store, username, session.activity_id, key, live_scope=session.finish_scope)
         result = service.search(query, (key, query['outer'], query['finish']))
         result.update(bird=dict(image='/api/live/track/' + key, ppm=track.ppm,
                                 width=track.width, height=track.height, maskOrigin=[0, 0]))
@@ -300,13 +302,6 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             except (OSError, ValueError):
                 session.setup_warning = PREFERENCE_WARNING
                 log.warning('Could not persist camera marks', exc_info=True)
-        if session.run and track_id and begin:
-            try:
-                _, query = session.floor(track_id, active=True)
-                TrackRecognition(store, username, session.activity_id, track_id).remember(query)
-            except (HTTPException, OSError, ValueError):
-                session.setup_warning = PREFERENCE_WARNING
-                log.warning('Could not retain a Session reference for matching')
         return session.status()
 
     @app.post('/api/live/arm')

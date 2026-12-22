@@ -19,9 +19,9 @@ def changed():
     return HTTPException(409, 'The camera or map changed. Check the match again.')
 
 
-def _stamp(db, session, source):
+def _stamp(db, session, source, live_scope):
     if not db:
-        return (0, 0, 0, 0)
+        return (0, 0, 0, 0, 0)
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
     def last(table, where='', args=()):
@@ -31,7 +31,8 @@ def _stamp(db, session, source):
 
     return (last('revisions'), last('floor_references', ' WHERE id=?', (session,)),
             last('registrations', ' WHERE video=?', (source,)),
-            last('match_decisions', ' WHERE session=? AND source=?', (session, source)))
+            last('match_decisions', ' WHERE session=? AND source=?', (session, source)),
+            last('floor_references', ' WHERE id=?', (live_scope,)))
 
 
 def _inverse(fit, points):
@@ -41,7 +42,8 @@ def _inverse(fit, points):
 
 
 class TrackRecognition:
-    def __init__(self, store, owner, session, source):
+    def __init__(self, store, owner, session, source, *, live_scope=None):
+        self.live_scope = live_scope
         self.library = TrackLibrary(store)
         self.owner, self.session, self.source = owner, session, source
         self.catalogue = ActivityCatalogue(store.data_root / 'users' / owner)
@@ -84,26 +86,30 @@ class TrackRecognition:
 
     def _references(self):
         with self.library._open(self.owner) as db:
-            self.stamp = _stamp(db, self.session, self.source)
+            self.stamp = _stamp(db, self.session, self.source, self.live_scope)
             if not db:
                 return
             if self.stamp[3]:
                 self.saved = json.loads(db.execute('SELECT body FROM match_decisions WHERE rowid=?',
                                                    (self.stamp[3],)).fetchone()[0])
             has_floors = db.execute("SELECT 1 FROM sqlite_master WHERE name='floor_references'").fetchone()
-            if self.stamp[1]:
-                row = db.execute('SELECT body FROM floor_references WHERE id=?', (self.session,)).fetchone()
+            if self.stamp[4] or self.stamp[1]:
+                key = self.live_scope if self.stamp[4] else self.session
+                row = db.execute('SELECT body FROM floor_references WHERE id=?', (key,)).fetchone()
                 ref = json.loads(row[0])
                 self.outdated = not self._reference_valid(ref)
                 if not self.outdated and ref.get('source') != self.source:
                     self.references[self.session] = ref
-                    self.reference_key = ref.get('source_key', ref['source'])
+                    self.reference_key = ref.get('source_key') or ref['source']
             for track in self.library._tracks(db):
                 for layout in track.layouts:
                     for revision in layout.revisions:
                         row = has_floors and db.execute('SELECT body FROM floor_references WHERE id=?',
                                                         (revision.id,)).fetchone()
                         ref = json.loads(row[0]) if row else {}
+                        if self.stamp[4]:
+                            # Other layouts can help identify the floor but cannot replace a newer gate.
+                            ref.pop('finish', None)
                         label = f'{track.name} / {layout.name} / v{revision.number}'
                         self.references[revision.id] = dict(ref, outer=revision.outer, holes=revision.holes,
                                                             label=label)
@@ -155,7 +161,7 @@ class TrackRecognition:
                 raise changed()
 
     def _check(self, db, token):
-        if token != self.token or self.stamp != _stamp(db, self.session, self.source):
+        if token != self.token or self.stamp != _stamp(db, self.session, self.source, self.live_scope):
             raise changed()
 
     def decide(self, token, accepted):

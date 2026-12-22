@@ -12,6 +12,12 @@ The desktop requests `guarded=true` on start. Status returns a new `capture_id` 
 
 An optional preference failure leaves the actual timing status visible and sets `setup_warning`. A failed measurement transaction still interrupts timing. Never retry a mutation against a different capture.
 
+## Current finish across cameras
+
+Each redraw on a detected map publishes a fresh live floor snapshot in metres and a camera default in pixels within one track catalogue transaction. The source map ID identifies the snapshot. Other cameras must review a projection from this snapshot before their defaults can be used again. A confirmed projection does not replace the snapshot. A phone can contribute a reference but does not acquire a persistent camera identity.
+
+Scope keys include the pinned revision or private Session. Recordings continue to use the original reference. Live matching uses the scoped snapshot when present. Earlier defaults without a snapshot stay readable. Older defaults lack local edge evidence until a new line is saved. New defaults compare edges in both directions near the finish as well as verifying the full view. Empty or conflicting local evidence requires review. A grid match alone cannot establish a common lane.
+
 ## Finish placement
 
 After detection the overhead map owns both endpoints of the timing line. The camera still owns the area polygon and provides a fallback when no map exists. The client inverts the SVG screen transform and sends map pixels with `finish_space=overhead` and the current `track_id`. The server checks the map, reverses its projection with lens correction, then validates both camera endpoints before arming. Reject a stale or obscured map. A rejected setup must leave previous marks intact.

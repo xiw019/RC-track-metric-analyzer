@@ -122,6 +122,26 @@ class LiveTrackTests(unittest.TestCase):
         session.set_marks(first.area, line, track_id=next_view.id, begin=True)
         self.assertTrue(session.status()['tracking'])
 
+    def test_new_barrier_near_saved_line_prevents_automatic_reuse(self):
+        session = self.session('all')
+        first = metric(scene())
+        with patch('src.live.session.scan_track', return_value=first):
+            session.detect_track()
+            session._scan.join(2)
+        line = [[300, 300], [400, 300]]
+        session.set_marks(first.area, line, track_id=first.id, begin=True)
+        with session._change:
+            session._invalidate_map()
+        frame = scene()
+        cv2.line(frame, (270, 300), (430, 300), (200, 200, 200), 14)
+        session._arrived(1, .5, frame)
+        with patch('src.live.session.scan_track', return_value=metric(frame)):
+            session.detect_track()
+            session._scan.join(2)
+        self.assertEqual(session.status()['track']['state'], 'ready')
+        self.assertFalse(session.status()['tracking'])
+        self.assertFalse(session.status()['finish'])
+
     def test_shift_holds_admission_and_preserves_frame_alignment(self):
         session = self.session('all')
         track = metric(scene())

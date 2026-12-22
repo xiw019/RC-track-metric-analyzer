@@ -128,12 +128,32 @@ class TrackLibrary:
                 return None
             row = db.execute('SELECT body FROM live_finishes WHERE scope=? AND device=?',
                              (scope, device)).fetchone()
-            return json.loads(row[0]) if row else None
+            if not row:
+                return None
+            marks = json.loads(row[0])
+            if marks.get('source') != self._finish_source(db, scope):
+                return None
+            return marks
 
-    def save_live_finish(self, owner: str, scope: str, device: str, marks: dict):
+    @staticmethod
+    def _finish_source(db, scope):
+        row = db.execute('SELECT body FROM floor_references WHERE id=?', (scope,)).fetchone()
+        return json.loads(row[0])['source'] if row else None
+
+    def save_live_finish(self, owner: str, scope: str, device: str | None, marks: dict):
+        """Commit the live reference and its camera projection in one transaction."""
+        values = dict(marks)
+        reference = values.pop('reference', None)
         with self._open(owner, write=True) as db:
-            db.execute('INSERT OR REPLACE INTO live_finishes VALUES (?, ?, ?)',
-                       (scope, device, json.dumps(marks, allow_nan=False)))
+            if reference:
+                body = json.dumps(reference, allow_nan=False)
+                # Scoped keys are distinct from immutable revision and Session snapshots.
+                db.execute('INSERT OR REPLACE INTO floor_references VALUES (?, ?)', (scope, body))
+                db.execute('INSERT OR IGNORE INTO floor_references VALUES (?, ?)', (reference['session'], body))
+            if device:
+                values['source'] = self._finish_source(db, scope)
+                db.execute('INSERT OR REPLACE INTO live_finishes VALUES (?, ?, ?)',
+                           (scope, device, json.dumps(values, allow_nan=False)))
 
     def revision(self, owner: str, revision_id: str) -> TrackRevision | None:
         with self._open(owner) as db:

@@ -46,14 +46,33 @@ class ViewCheck:
         y, x = self.reference
         return np.column_stack((y, x))[::max(1, len(y) // 512)].tolist()
 
-    def same_view(self, anchors):
+    def finish_edges(self, finish):
+        """Keep nearby edge locations so a new rail can invalidate a saved gate."""
+        band = np.zeros((180, 320), np.uint8)
+        a, b = np.rint(np.float64(finish) / 4).astype(np.int32)
+        cv2.line(band, tuple(a), tuple(b), 1, thickness=24)
+        y, x = self.reference
+        return np.column_stack((y, x))[band[y, x] != 0].tolist()
+
+    def same_view(self, anchors, finish=None, nearby=None):
         # Reuse requires much closer agreement than the obstruction alarm.
         if not anchors:
             return False
         edges = np.zeros((180, 320), np.uint8)
         edges[self.reference] = 1
         y, x = np.int32(anchors).T
-        return len(y) >= 100 and np.mean(cv2.dilate(edges, np.ones((3, 3), np.uint8))[y, x]) >= .92
+        kernel = np.ones((3, 3), np.uint8)
+        if len(y) < 100 or np.mean(cv2.dilate(edges, kernel)[y, x]) < .92:
+            return False
+        if nearby is None:
+            return True
+        current = self.finish_edges(finish)
+        if not current or not nearby:
+            return False
+        previous = np.zeros_like(edges)
+        previous[tuple(np.int32(nearby).T)] = 1
+        return (np.mean(cv2.dilate(previous, kernel)[tuple(np.int32(current).T)]) >= .92
+                and np.mean(cv2.dilate(edges, kernel)[tuple(np.int32(nearby).T)]) >= .92)
 
     def lost(self, seconds, frame, *, guided=False):
         if self.next is not None and self.next - .5 <= seconds < self.next:

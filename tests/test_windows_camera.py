@@ -149,7 +149,7 @@ class CameraTests(unittest.TestCase):
         frame = cv2.resize(texture(), (1280, 720))
         boundary = np.float64([[0, 0], [12, 0], [12, 7], [0, 7]])
         plane = Plane(np.diag([.01, .01, 1.]), None, boundary)
-        def start(device, image):
+        def start(device, image, *, reuse=True):
             self.devices.return_value = [device]
             body = dict(self.request, automatic='data', scope='all', device_id=device.id)
             self.client.post('/api/live/start', json=body).raise_for_status()
@@ -157,7 +157,7 @@ class CameraTests(unittest.TestCase):
             session._arrived(0, 0., image)
             track = TrackMap(image, plane, SimpleNamespace(outer=boundary))
             with patch('src.live.session.scan_track', return_value=track):
-                session.detect_track()
+                session.detect_track(reuse_finish=reuse)
                 session._scan.join(5)
             return track
         with patch.object(LiveSession, '_receive'):
@@ -187,6 +187,21 @@ class CameraTests(unittest.TestCase):
             reused = self.client.get('/api/live').json()
             self.assertTrue(reused['tracking'])
             self.assertEqual(reused['finish'], response.json()['finish'])
+            self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
+
+            # A redraw supersedes all earlier camera projections in this scope.
+            redrawn = start(self.camera, frame, reuse=False)
+            self.client.put('/api/live/marks?begin=true&track_id='+redrawn.id, json=dict(
+                area=redrawn.area, finish=[[300, 350], [400, 350]])).raise_for_status()
+            self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
+            again = start(other_camera, shifted)
+            self.assertFalse(self.client.get('/api/live').json()['tracking'])
+            updated = self.client.get(base+again.id).json()
+            self.assertEqual(updated['status'], 'review')
+            self.assertEqual(self.client.post(base+again.id, json=body).status_code, 409)
+            result = self.client.post(base+again.id, json=dict(token=updated['token'], action='confirm'))
+            self.assertTrue(result.json()['tracking'], result.text)
+            np.testing.assert_allclose(result.json()['finish'], [[340, 370], [440, 370]], atol=3)
             self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
 
     def test_finish_defaults_follow_the_pinned_revision_or_the_private_session(self):

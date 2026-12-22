@@ -47,6 +47,7 @@ class LiveSession:
         self.run = practice.store.run if practice and practice.store.scope in ('all', 'selected') else None
         self.finish_scope = finish_scope
         self._prior = {}
+        self._suggested_line = None
         if self.run and device:
             if finish_scope and setup.get('scope') == finish_scope:
                 self._prior = setup
@@ -317,11 +318,13 @@ class LiveSession:
             self._track_state = 'ready' if track else 'missing'
             # A new view cannot inherit the finish line of another layout.
             self.area, self.finish = (track.area if track else []), []
+            self._suggested_line = None
             if reuse_finish and track and self.run and self._prior.get('finish'):
                 try:
-                    if track.check.same_view(self._prior.get('anchors')):
+                    if track.check.same_view(self._prior.get('anchors'), self._prior['finish'],
+                                             self._prior.get('nearby')):
                         self._apply_finish(self._prior['finish'], remember=False)
-                except (ValueError, TypeError, IndexError, OverflowError):
+                except (ValueError, TypeError, IndexError, OverflowError, cv2.error):
                     self.finish = []
 
     def _apply_finish(self, line, *, remember):
@@ -330,6 +333,7 @@ class LiveSession:
                 or math.dist(*line) < 2):
             return
         self.finish = line
+        self._suggested_line = [tuple(point) for point in line]
         if self.area:
             try:
                 return self.arm(remember=remember)
@@ -382,10 +386,17 @@ class LiveSession:
                                   area=self.area, finish=self.finish)
             self.practice.arm(self.area, self.finish, selected_only=selected_only or bool(self._map),
                               projection=projection)
-            if remember and self.run and self.device and self._map and not self._map.check.misses:
-                self._prior = dict(scope=self.finish_scope, finish=self.finish,
-                                   anchors=self._map.check.anchors())
-                return self._prior
+            if remember and self.run and self._map and not self._map.check.misses:
+                marks = dict(scope=self.finish_scope, finish=self.finish, anchors=self._map.check.anchors(),
+                             nearby=self._map.check.finish_edges(self.finish))
+                if self.device:
+                    self._prior = marks
+                # A projected line belongs to the original reference. Only a redraw replaces it.
+                if self._suggested_line != [tuple(point) for point in self.finish]:
+                    reference = self._map.observation(self.area, self.finish)
+                    reference.update(source=self._map.id, session=self.activity_id)
+                    return dict(marks, reference=reference)
+                return marks
 
     def choose(self, token):
         with self._change:

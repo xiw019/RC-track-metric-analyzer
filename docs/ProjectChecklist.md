@@ -28,7 +28,12 @@ Coordinator starts L4.1 from `bec41df`. Keep older API clients compatible. Prote
 
 L4.1 covers stale discard, stop, frame, scan and mark requests and preference faults in `test_windows_camera.py`. The browser submits a delayed discard from preview during a new recording and checks ownership again. Roll back the desktop client and optional header contract together.
 
-* [ ] Invalidate superseded finish proposals and challenge local layout conflicts.
+Coordinator starts L4.2 from `146beb6`. A redraw replaces the live default for its scope. Published layouts and recorded reference snapshots remain immutable.
+
+* [x] Invalidate superseded finish proposals and challenge local layout conflicts.
+
+L4.2 checks a new rail, a shifted camera after redraw, a stale confirmation and unchanged view reuse. The 0174 browser replay completed placement, reuse and redraw. Keep the scoped snapshots if rolling back. Recheck the line manually on older builds.
+
 * [ ] Explain obstruction, recovery, timing direction and selection expiry in the workbench.
 * [ ] Define recording coverage and retain uncertainty through reopening.
 * [ ] Verify long sessions, device reconnects and resource limits on hardware.
