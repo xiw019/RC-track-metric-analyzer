@@ -324,6 +324,16 @@ Keep the detector input fixed. Mask both cars at frames 480–584 and trace the 
 
 The optimizer varied only the time used to test prediction expiry. The control retained the original first-sighting bounds, rival check, independent appearance votes and evidence of travel on a previously observed lane. In a second experiment, requiring the identical car to have traversed that lane prevented recovery. This distinction matters on an early lap. Compare wrong assignments and absent-car controls before accepting a higher recovery count.
 
+#### Measured outcome
+
+The [return rule](../src/domain/practice.py) keeps the original gap bounds at first sighting. Once one rival has resumed and both cars are observed apart, it checks prediction expiry at the latest measurement. Two trusted histories, consistent appearance, lane support, no conflicting rival and three fresh samples are still required. [Tests](../tests/test_practice.py) include reversed input order, a missing gallery, a tie, an additional rival and a one-second initial gap. Selection remains manual in selected-only timing.
+
+In the 480–584 mask, the initial vote at 653 was interrupted. Observations at 655, 660 and 665 restored 5 at 665, 1.333 seconds after the first return. The new observation track starts at 585. The board does not backfill observed positions during confirmation. At 665 the source shows orange near (714,226). At 666 the red and white car is near the chequered line beside green. At 1500 orange crosses the configured gate near (757,530). These spot checks supplement the tracker proxies.
+
+* In five seconds the orange reference went from 159 matches to provisional 12 and 119 misses to 199 matches to 5 and 79 misses. Across six simultaneous masks in traffic, joint recoveries rose from 1 to 2. The other 34 ordinary and masked cases across Hong Kong, A and B retained their observed positions and histories. All 18 additional Hong Kong controls using three- and four-second masks also matched.
+* Extending this mask experiment through frame 1613 reduced 19 Stints to 18. All five passage times and durations stayed identical. The 10.120 s lap at 25 s now belongs to the original Stint starting at frame 65. Reopening, reassignment and undo preserved its tracks and laps. Full A and B video playback retained all 451 sampled board states.
+* This experiment tests association after a controlled detection loss. A similar third car can still be misleading. A separate nearby-position path can accept a candidate with weak appearance evidence. Stop capture and revert the staggered return change to restore the former decision. Existing assignments are not rewritten.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.

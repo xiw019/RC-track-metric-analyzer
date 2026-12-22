@@ -487,9 +487,11 @@ def _staggered_return(car: Track, previous: dict[int, Track], memories: dict[int
             return False, None
     elif len(missing) == 1:
         visible = next(p for p in pair if p is not missing[0])
+        # The rival can resume during confirmation. Check motion expiry at the
+        # latest observation while keeping the first sighting for the gap bounds.
         if (not memories[visible.key].resumed or visible.seen != car.seen
-                or visible.first <= missing[0].seen
-                or not _seen_apart(visible, car) or car.first - missing[0].seen <= REJOIN):
+                or visible.first <= missing[0].seen or car.seen - missing[0].seen <= REJOIN
+                or not _seen_apart(visible, car)):
             return False, None
     else:
         return False, None
