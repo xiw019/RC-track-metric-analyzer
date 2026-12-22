@@ -15,6 +15,13 @@ const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
 export const recordingCal = (video: Video): Cal =>
   video.calibration ?? { ...emptyCal, ...video.timing };
 
+// A new lens invalidates the outline on disk and in any unfinished setup.
+export function withoutLimits(cal: Cal): Cal {
+  return cal.drive_mask || cal.limits_checked
+    ? { ...cal, drive_mask: null, limits_checked: false }
+    : cal;
+}
+
 // A limits check can change the outline without changing these inputs.
 export function calibrationInputs(video: Video, saved: Cal) {
   const { drive_mask, limits_checked, ...cal } = saved;

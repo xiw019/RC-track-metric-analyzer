@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Aperture,
   Check,
@@ -15,15 +15,12 @@ import "./lens.css";
 type Props = {
   video: Video;
   task: (fn: () => Promise<void>) => Promise<void>;
-  reload: () => Promise<void>;
+  onSaved: (lens: Video["lens"]) => Promise<void>;
 };
 
-export default function LensPanel({ video, task, reload }: Props) {
-  const [lens, setLens] = useState(video.lens);
+export default function LensPanel({ video, task, onSaved }: Props) {
+  const { lens } = video;
   const [pending, setPending] = useState("");
-  useEffect(() => {
-    setLens(video.lens);
-  }, [video.id, video.lens]);
 
   async function update(file: File | null) {
     if (pending) return;
@@ -40,18 +37,16 @@ export default function LensPanel({ video, task, reload }: Props) {
     try {
       await task(async () => {
         const path = "/videos/" + video.id + "/lens";
+        let next = null;
         if (file) {
           const data = new FormData();
           data.append("file", file);
-          setLens(
-            await api<Video["lens"]>(path, { method: "POST", body: data }),
-          );
+          next = await api<Video["lens"]>(path, { method: "POST", body: data });
         } else {
           await api<null>(path, { method: "DELETE" });
-          setLens(null);
         }
         setPending("Updating…");
-        await reload();
+        await onSaved(next);
       });
     } finally {
       setPending("");

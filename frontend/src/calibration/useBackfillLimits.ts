@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import type { Dispatch, SetStateAction } from "react";
+import { readReport } from "./useReportRefresh";
 import { api } from "../api";
 import type { Cal, Result, Video } from "../types";
 import { completedLimits } from "../library/recording";
@@ -22,7 +22,7 @@ export function useBackfillLimits(
   video: Video,
   calibration: ReturnType<typeof useCalibration>,
   result: Result | null,
-  setResult: Dispatch<SetStateAction<Result | null>>,
+  acceptReport: (next: Result | null) => void,
   blocked: boolean,
 ) {
   const { saved, cal, updated, setSaved, setCal } = calibration;
@@ -68,16 +68,15 @@ export function useBackfillLimits(
       // Finish the optional read before updating saved, which disposes this effect.
       const refreshed =
         result && value.drive_mask?.outer.length
-          ? await api<Result>("/videos/" + video.id + "/results", { signal }).catch(() => null)
-          : null;
+          ? await readReport("/videos/" + video.id, signal)
+          : undefined;
       if (signal.aborted) return;
       setSaved((prior) => (prior === saved ? value : prior));
       setCal((prior) => (prior === cal ? value : prior));
-      if (refreshed)
-        setResult((prior) => (prior === result ? refreshed : prior));
+      if (refreshed !== undefined) acceptReport(refreshed);
     }
     // This is optional. A failed check must not lock or reset the editor.
     void backfill().catch(() => {});
     return () => controller.abort();
-  }, [video, blocked, saved, cal, updated, result, setSaved, setCal, setResult]);
+  }, [video, blocked, saved, cal, updated, result, setSaved, setCal, acceptReport]);
 }

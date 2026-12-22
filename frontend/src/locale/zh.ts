@@ -320,8 +320,8 @@ export const zh: Readonly<Record<string, string>> = {
     "请先保存或重置当前草稿，再打开俯视图。",
   "Overhead view unavailable. Mark the line on the camera image.":
     "暂无俯视图，请在原画面中标出终点线。",
-  "Finish line saved. Reopen this recording to refresh lap times.":
-    "已保存终点线，重新打开录像可刷新圈速。",
+  "Changes saved. The report could not be refreshed.": "更改已保存，报告暂时无法刷新。",
+  "Refresh report": "刷新报告",
   "Finish line saved. Lap times updated for all cars.":
     "已保存终点线，所有车辆的圈速已更新。",
   "Measured from four marked corners": "通过四个标记点测量",

@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { checkManualLimits } from "./manualLimits.browser.mjs";
+
+async function uncheckedRecording(route) {
+  const response = await route.fetch();
+  const json = await response.json();
+  json.calibration.limits_checked = false;
+  json.calibration.drive_mask = null;
+  await route.fulfill({ response, json });
+}
+
+export async function checkLimits({ page, results, result, frame, openRun, button, writes, errors }) {
+  // Delay the optional check until the driver has started changing the grid.
+  await page.reload();
+  const recording = (await results).url().replace(/\/results$/, "");
+  await page.route(recording, uncheckedRecording, { times: 2 });
+  const delayed = Promise.withResolvers();
+  const delivered = Promise.withResolvers();
+  const check = recording + "/calibration/backfill-limits";
+  const outline = { outer: [[0, 0], [6, 0], [6, 3], [0, 3]], holes: [] };
+  await page.route(check, async (route) => {
+    const cal = route.request().postDataJSON();
+    await delayed.promise;
+    await route.fulfill({
+      json: { ...cal, limits_checked: true, drive_mask: outline },
+    });
+    delivered.resolve();
+  }, { times: 2 });
+  const attempt = page.waitForRequest(check, { timeout: 8000 });
+  await openRun();
+  await attempt;
+  await button("Track setup", frame).click();
+  await button("Adjust the grid").click();
+  const tools = page.locator("fieldset.tools");
+  await button("Clear corners", tools).click();
+  const unsaved = tools.getByText("Unsaved", { exact: true });
+  await unsaved.waitFor({ timeout: 3000 });
+  delayed.resolve();
+  await delivered.promise;
+  await page.evaluate(() => new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  ));
+  assert.ok(await unsaved.isVisible(), "A late limits check discarded the edit");
+  assert.match(await tools.innerText(), /Corners 0\/4 · Line 2\/2/);
+  // Reset resumes delivery. Edit again while the derived telemetry is in flight.
+  const reset = button("Reset", tools);
+  const telemetry = recording + "/results";
+  const release = Promise.withResolvers();
+  await page.route(telemetry, async (route) => {
+    await release.promise;
+    await route.fulfill({ json: result });
+  }, { times: 1 });
+  const refresh = page.waitForRequest(telemetry, { timeout: 5000 });
+  await reset.click();
+  await refresh;
+  assert.match(await tools.innerText(), /Corners 4\/4 · Line 2\/2/);
+  assert.ok(await reset.isDisabled());
+  await button("Clear corners", tools).click();
+  await unsaved.waitFor({ timeout: 3000 });
+  release.resolve();
+  const retry = page.waitForResponse(telemetry, { timeout: 5000 });
+  await reset.click();
+  await retry;
+  await button("Track limits · On").waitFor({ timeout: 3000 });
+  assert.ok(await reset.isDisabled());
+  assert.deepEqual(writes, [["POST", new URL(check).pathname]]);
+  assert.deepEqual(errors, []);
+  console.log("A delayed track limits check preserves unsaved corners and Reset.");
+
+  // The initial results request comes first. Hold only the limits refresh.
+  await page.reload();
+  const stale = Promise.withResolvers();
+  const refreshing = Promise.withResolvers();
+  let reads = 0;
+  await page.route(telemetry, async (route) => {
+    if (++reads === 1) return route.continue();
+    refreshing.resolve();
+    await stale.promise;
+    await route.fulfill({ json: result });
+  }, { times: 2 });
+  await openRun();
+  await button("All tools", frame).click();
+  await refreshing.promise;
+  await button("Rename car").click();
+  await page.getByLabel("Car name", { exact: true }).fill("Copper");
+  stale.resolve();
+  const updated = page.waitForResponse(telemetry, { timeout: 5000 });
+  await button("Save name").click();
+  assert.equal((await (await updated).json()).cars[0].name, "Copper");
+  await button("Track limits · On").waitFor({ timeout: 3000 });
+  const car = page.getByLabel("Select car for telemetry");
+  assert.equal(await car.locator("option:checked").innerText(), "Copper");
+  assert.deepEqual(writes.slice(1), [
+    ["POST", new URL(check).pathname],
+    ["PATCH", new URL(recording).pathname + "/cars/" + result.cars[0].id],
+  ]);
+  assert.deepEqual(errors, []);
+  console.log("Renaming a car during a limits refresh keeps the new name.");
+
+  // Leave mid-check. The server finishes after the next open reads the old
+  // calibration, but before that editor's POST. Only the metadata is stale.
+  await page.reload();
+  const departed = Promise.withResolvers();
+  await page.route(check, async (route) => {
+    await departed.promise;
+    await route.fulfill({ json: null });
+  }, { times: 1 });
+  let opens = 0;
+  await page.route(recording, async (route) => {
+    opens++;
+    if (opens > 2) return route.continue();
+    if (opens === 2) {
+      const saved = await page.request.put(recording + "/calibration", {
+        data: { ...result.calibration, drive_mask: outline },
+      });
+      assert.ok(saved.ok());
+      departed.resolve();
+    }
+    await uncheckedRecording(route);
+  }, { times: 3 });
+  const startCheck = page.waitForRequest(check, { timeout: 5000 });
+  await openRun();
+  await startCheck;
+  await button("Back to runs", frame).click();
+  const skipped = page.waitForResponse(check, { timeout: 5000 });
+  await openRun();
+  assert.equal(await (await skipped).json(), null);
+  await button("All tools", frame).click();
+  await button("Track limits · On").waitFor({ timeout: 5000 });
+  assert.equal(opens, 3, "Read the current calibration once after a skipped check");
+  assert.equal(await car.locator("option:checked").innerText(), "Copper");
+  assert.deepEqual(writes.slice(3), Array(2).fill(["POST", new URL(check).pathname]));
+  assert.deepEqual(errors, []);
+  console.log("Reopening a Run picks up limits committed between metadata and backfill.");
+
+  await checkReportRetry({ page, recording, telemetry, openRun, button, frame, writes });
+  await checkManualLimits({ page, button, recording, writes, car });
+  await checkFinishRetry({ page, button, recording, telemetry, writes, frame });
+  assert.deepEqual(errors, []);
+}
+
+async function checkReportRetry({ page, recording, telemetry, openRun, button, frame, writes }) {
+  // The outline was saved, but the first refresh returns an unreadable report.
+  await page.reload();
+  await page.route(recording, uncheckedRecording, { times: 1 });
+  const release = Promise.withResolvers();
+  let reads = 0;
+  await page.route(telemetry, async (route) => {
+    if (++reads === 2) return route.fulfill({ contentType: "application/json", body: "{" });
+    if (reads === 3) await release.promise;
+    await route.continue();
+  }, { times: 3 });
+  const before = writes.length;
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openRun();
+  const alert = page.getByRole("alert").filter({ has: button("Refresh report") });
+  await alert.waitFor({ timeout: 5000 });
+  assert.equal(await page.locator("iframe").count(), 0);
+  assert.match(await alert.innerText(), /Changes saved\. The report could not be refreshed\./);
+  await button("Back to runs", alert).waitFor();
+  await button("Quick guide").click();
+  await button("Close guide").click();
+  await page.locator(".mast .tour-link").last().click();
+  await button("Done", page.getByRole("dialog")).click();
+  await button("简体中文").click();
+  const retry = button("刷新报告");
+  await retry.waitFor({ timeout: 3000 });
+  await button("返回出车记录").waitFor({ timeout: 3000 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await retry.click();
+  await page.locator(".mast .tour-link").last().click();
+  const settings = page.getByRole("dialog");
+  await settings.waitFor();
+  release.resolve();
+  await retry.waitFor({ state: "hidden", timeout: 5000 });
+  assert.ok(await settings.isVisible());
+  await page.keyboard.press("Escape");
+  await page.setViewportSize(viewport);
+  await button("English", frame).click();
+  await button("All tools", frame).click();
+  await button("Track limits · On").waitFor({ timeout: 3000 });
+  assert.equal(reads, 3);
+  assert.deepEqual(writes.slice(before), [["POST", new URL(recording).pathname + "/calibration/backfill-limits"]]);
+  console.log("A failed automatic refresh can retry without replaying a save.");
+}
+
+async function checkFinishRetry({ page, button, recording, telemetry, writes, frame }) {
+  const before = writes.length;
+  await page.locator(".track-menu .pop-btn").click();
+  await page.getByRole("button", { name: /Move the finish line/ }).click();
+  await button("Clear line", page.getByRole("dialog")).click();
+  await page.route(telemetry, (route) => route.fulfill({
+    contentType: "application/json", body: "{",
+  }), { times: 1 });
+  await button("Remove finish line").click();
+  const refresh = button("Refresh report");
+  await refresh.waitFor({ timeout: 5000 });
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  const recovered = page.waitForResponse(telemetry, { timeout: 5000 });
+  await refresh.click();
+  const report = await (await recovered).json();
+  assert.deepEqual(report.calibration.finish, []);
+  assert.equal(report.cars[0].laps.length, 0);
+  assert.deepEqual(writes.slice(before), [["PUT", new URL(recording).pathname + "/calibration/finish"]]);
+  await button("Back to runs", frame).waitFor({ timeout: 5000 });
+  console.log("Finish-line retry opens the refreshed report without a second save.");
+}

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cropForCar, placeCar, selectionTarget } from "../src/analysis/selection.ts";
-import { completedLimits } from "../src/library/recording.ts";
+import { completedLimits, withoutLimits } from "../src/library/recording.ts";
 import { captureDraft, restoreDraft } from "../src/library/drafts.ts";
 
 const green = { id: 1, name: "Green", bbox: [20, 20, 20, 10] };
@@ -184,6 +184,14 @@ const mapped = {
 const outline = { outer: [[0, 0], [80, 0], [80, 60]], holes: [] };
 const checked = { ...mapped, limits_checked: true, drive_mask: outline };
 const cleared = { ...checked, drive_mask: null };
+
+test("A lens change drops saved and draft limits without changing marks", () => {
+  const draft = { ...checked, points: checked.points.slice(0, 2), finish: [[1, 9]] };
+  assert.deepEqual(withoutLimits(draft), { ...draft, drive_mask: null, limits_checked: false });
+  assert.deepEqual(withoutLimits(cleared), mapped);
+  assert.equal(withoutLimits(cal), cal);
+  assert.equal(draft.drive_mask, outline);
+});
 
 test("A skipped check can recover only the first outline on identical inputs", () => {
   const fresh = { ...video, calibration: checked };

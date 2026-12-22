@@ -55,7 +55,6 @@ import {
 import type {
   Video,
   Cal,
-  Result,
   Job,
   Car,
   Point,
@@ -63,7 +62,8 @@ import type {
 } from "./types";
 import RacePlayer, { type Mode } from "./replay/RacePlayer";
 import { placeCar, type Suggestion } from "./analysis/selection";
-import DriveMask from "./calibration/DriveMask";
+import DriveMask, { type DriveMaskData } from "./calibration/DriveMask";
+import { useReportRefresh } from "./calibration/useReportRefresh";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
 import { useCalibration } from "./calibration/useCalibration";
 import { useBackfillLimits } from "./calibration/useBackfillLimits";
@@ -78,7 +78,7 @@ const CarNameDialog = lazy(() => import("./analysis/CarNameDialog"));
 import CarRecords from "./replay/CarRecords";
 import type { Lap } from "./types";
 
-import { SessionGuide, useGuide } from "./guide/QuickGuide";
+import { QuickGuide, SessionGuide, useGuide } from "./guide/QuickGuide";
 import Settings, {
   type StudioSettings,
   type TrackSettings,
@@ -89,7 +89,7 @@ import { TimingActions } from "./replay/TimingActions";
 import { traceFrame } from "./replay/chrono";
 
 import {
-  recordingCal,
+  withoutLimits,
   type EditorState,
   type AnalysisChoice,
 } from "./library/recording";
@@ -127,8 +127,10 @@ export default function Workspace({
   const [v, setVideo] = useState(initial.video);
   const { draft } = initial;
   const base = "/videos/" + v.id;
-  const [job, setJob] = useState(initial.job),
-    [result, setResult] = useState(initial.result);
+  const [job, setJob] = useState(initial.job);
+  const {
+    result, stale: reportStale, acceptReport, refreshReport, renameResult, completeReport,
+  } = useReportRefresh(base, initial.result);
   const { mode, calibrationReturn, setMode, editing, setSurface } =
     useWorkspaceNavigation(initial);
   function openAnalysis() {
@@ -170,7 +172,7 @@ export default function Workspace({
     resume,
     details: rangeDetails,
   } = useAnalysisRange(initial, v, result, frame, cars.length);
-  const mapping = editing && mode === "scale" && !job && !external;
+  const mapping = editing && mode === "scale" && !job && !external && !reportStale;
   const calibration = useCalibration(initial, v, result, start, mode, mapping);
   const {
     saved,
@@ -302,7 +304,7 @@ export default function Workspace({
       base,
       mode,
       result,
-      setResult,
+      setResult: renameResult,
       cars,
       active,
       focus,
@@ -336,7 +338,7 @@ export default function Workspace({
     failed: setError,
     cancelled: () => setNotice("Canceled. Previous results were kept."),
     complete(res) {
-      setResult(res);
+      completeReport(res);
       openAnalysis();
       setMode("review");
       restoreCars(res);
@@ -541,16 +543,14 @@ export default function Workspace({
     commitCalibration(value);
     trackGrid.manual();
     setSearch(null);
-    if (result) {
-      const refreshed = await api<Result>(base + "/results");
-      setResult(refreshed);
-      if (
-        !refreshed.cars
-          .find((c) => c.id === active)
-          ?.samples.some((s) => s.frame === frame && s.g_total != null)
-      )
-        seek(reviewFrame(refreshed, v.fps));
-    }
+    const refreshed = await refreshReport();
+    if (
+      refreshed &&
+      !refreshed.cars
+        .find((c) => c.id === active)
+        ?.samples.some((s) => s.frame === frame && s.g_total != null)
+    )
+      seek(reviewFrame(refreshed, v.fps));
     setAdjusting(false);
     if (!stay) switchMode(calibrationReturn.current);
     setNotice(
@@ -569,7 +569,7 @@ export default function Workspace({
       });
       const value = { ...saved, ...timing };
       commitCalibration(value);
-      if (result) setResult(await api<Result>(base + "/results"));
+      await refreshReport();
       switchMode(calibrationReturn.current);
       setNotice(finish.length ? "Finish line saved." : "Finish line cleared.");
     });
@@ -610,15 +610,34 @@ export default function Workspace({
       : fit?.method === "board"
         ? "Grid + checkerboard"
         : "Tile grid";
-  const reloadLens = async () => {
-    const fresh = await api<Video>(base);
-    setVideo(fresh);
+  async function applyLens(lens: Video["lens"]) {
+    const current = withoutLimits(saved);
+    setVideo({ ...v, lens, calibration: calibrated ? current : null });
+    setSaved(current);
+    setCal(withoutLimits);
     trackGrid.manual();
     setSearch(null);
-    setSaved(recordingCal(fresh));
-    setCal((old) => ({ ...old, drive_mask: null }));
-    if (result) setResult(await api<Result>(base + "/results"));
-  };
+    await refreshReport();
+  }
+  async function saveLimits(mask: DriveMaskData | null) {
+    setBusy(true);
+    try {
+      const value = await api<Cal>(base + "/calibration", {
+        method: "PUT",
+        body: JSON.stringify({ ...saved, drive_mask: mask }),
+      });
+      commitCalibration(value);
+      setSearch(null);
+      if (result && !(await refreshReport())) return;
+      setNotice(
+        mask
+          ? "Track limits saved. Start tracking to use them."
+          : "Track limits cleared.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   const openLimits = () =>
     task(async () => {
       setLimitsView(await api<BirdProjection>(base + "/limits?detect=true"));
@@ -634,23 +653,22 @@ export default function Workspace({
       task,
       switchMode,
       setNotice,
-      setError,
       setBusy,
       setLap,
-      setResult,
+      refreshReport,
       openAnalysis,
     });
   useBackfillLimits(
     v,
     calibration,
     result,
-    setResult,
-    !!job || external || busy || renaming || !!limitsView || !!finishView,
+    acceptReport,
+    !!job || external || busy || renaming || !!limitsView || !!finishView || reportStale,
   );
   const sessionData = useMemo(() => {
-    if (editing || finishView) return null;
-    return recordingSession(v, result);
-  }, [editing, finishView, v, result]);
+    if (editing || finishView || reportStale) return null;
+    return recordingSession({ ...v, calibration: calibrated ? saved : null }, result);
+  }, [editing, finishView, reportStale, v, result, calibrated, saved]);
   // Map the track as soon as the floor tiles are found, so the driver sees it happen.
   const proposal =
     trackGrid.state.kind === "ready" ? trackGrid.edits?.cal : undefined;
@@ -670,7 +688,7 @@ export default function Workspace({
       commitCalibration(value);
       setTiles(true);
       trackGrid.manual();
-      if (result) setResult(await api<Result>(base + "/results"));
+      await refreshReport();
       if (mode === "scale") seek(value.reference ?? 0);
       setNotice(mappingNotice(value));
     });
@@ -739,6 +757,38 @@ export default function Workspace({
       : undefined;
   const overhead =
     calibrated && !searching ? (result?.bird ?? trackBird) : null;
+  const backToRuns = (
+    <button className="backToRuns" disabled={locked} onClick={showActivities}>
+      <ArrowLeft size={18} strokeWidth={2.4} aria-hidden="true" />
+      Back to runs
+    </button>
+  );
+  // Keep dialogs opened during retry mounted until the driver closes them.
+  const reportDialog = !editing && (settingsOpen || guide.open);
+  if ((reportStale || reportDialog) && !job && !finishView && !limitsView && !inspection) {
+    return (
+      <>
+        {reportStale && (
+          <section className="banner warn report-refresh" role="alert">
+            <span>Changes saved. The report could not be refreshed.</span>
+            <button
+              type="button"
+              className="cta"
+              disabled={locked}
+              onClick={() => task(async () => { await refreshReport(); })}
+            >
+              Refresh report
+            </button>
+            {backToRuns}
+          </section>
+        )}
+        {settingsOpen && <Settings {...settings} locked={locked} />}
+        {guide.open && (
+          <QuickGuide guide={guide} initial="Run analysis" choose={showActivities} />
+        )}
+      </>
+    );
+  }
   if (sessionData) {
     return (
       <Suspense fallback={<p>Opening report…</p>}>
@@ -929,7 +979,7 @@ export default function Workspace({
           applyTiles,
           openFinish,
           task,
-          reloadLens,
+          applyLens,
           save,
         }}
       />
@@ -1024,19 +1074,7 @@ export default function Workspace({
             view={limitsView}
             value={saved.drive_mask}
             onClose={() => setLimitsView(null)}
-            onSave={async (mask) => {
-              const value = await api<Cal>(base + "/calibration", {
-                method: "PUT",
-                body: JSON.stringify({ ...saved, drive_mask: mask }),
-              });
-              commitCalibration(value);
-              setSearch(null);
-              setNotice(
-                mask
-                  ? "Track limits saved. Start tracking to use them."
-                  : "Track limits cleared.",
-              );
-            }}
+            onSave={saveLimits}
           />
         )}
         {inspection && (
@@ -1081,14 +1119,7 @@ export default function Workspace({
           })}
         </nav>
         <div className="push" />
-        <button
-          className="backToRuns"
-          disabled={!!job || busy || external || finding}
-          onClick={showActivities}
-        >
-          <ArrowLeft size={18} strokeWidth={2.4} aria-hidden="true" />
-          Back to runs
-        </button>
+        {backToRuns}
         {result && mode === "review" && (
           <TimingActions
             cars={result.cars}

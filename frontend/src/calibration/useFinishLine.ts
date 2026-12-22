@@ -14,10 +14,9 @@ type Input = {
   task: (fn: () => Promise<void>) => Promise<void>;
   switchMode: (mode: "finish") => void;
   setNotice: (message: string) => void;
-  setError: (message: string) => void;
   setBusy: (value: boolean) => void;
   setLap: (value: undefined) => void;
-  setResult: (r: Result) => void;
+  refreshReport: () => Promise<Result | null>;
   openAnalysis: () => void;
 };
 export function useFinishLine({
@@ -30,10 +29,9 @@ export function useFinishLine({
   task,
   switchMode,
   setNotice,
-  setError,
   setBusy,
   setLap,
-  setResult,
+  refreshReport,
   openAnalysis,
 }: Input) {
   const { calibrated, updated, commitCalibration } = calibration;
@@ -72,16 +70,10 @@ export function useFinishLine({
       commitCalibration(value);
       setLap(undefined);
       if (result) {
-        try {
-          setResult(await api<Result>(base + "/results"));
-        } catch {
-          setError(
-            "Finish line saved. Reopen this recording to refresh lap times.",
-          );
-          return;
-        }
+        const refreshed = await refreshReport();
+        if (!job) openAnalysis();
+        if (!refreshed) return;
       }
-      if (result && !job) openAnalysis();
       setNotice(
         points.length
           ? result
