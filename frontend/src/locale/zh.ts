@@ -384,10 +384,20 @@ export const zh: Readonly<Record<string, string>> = {
   "Wait for the hardware check to finish.": "请等待硬件检测完成。",
   "How much of the video": "视频分析区间",
   "First 30 s": "前 30 秒",
-  "Drag the ends of the bar under the video, or press I and O to mark the first and last frames.":
-    "拖动视频下方滑条的两端，或按 I 和 O 设置起止帧。",
+  "Move the playhead and use Set start (I) and Set end (O) to mark the range.":
+    "移动播放头，点击「设为起点」和「设为终点」，或按 I 和 O 设置分析区间。",
   "Choose part": "选择片段",
   "Whole video": "完整视频",
+  "Whole clip": "完整片段",
+  "Full clip": "重置为完整片段",
+  "Keep full clip": "使用完整片段",
+  "Analysis start time": "分析起始时间",
+  "Analysis end time": "分析结束时间",
+  "Include the current frame and stop here (O)": "在当前帧结束，包含此帧 (O)",
+  "Enter a time such as 01:15.500 or a frame such as F120. The end must follow the start and stay within the clip.":
+    "输入时间（如 01:15.500）或帧号（如 F120）。起止点须在片段内，终点须晚于起点。",
+  "Enter a time such as 01:15.500 or a frame such as F120. The end must follow the start and stay within the video.":
+    "输入时间（如 01:15.500）或帧号（如 F120）。起止点须在视频内，终点须晚于起点。",
   from: "起点",
   "Use the cars from last time": "使用上次选车",
   "Without the floor grid you get lap times but no speed.":

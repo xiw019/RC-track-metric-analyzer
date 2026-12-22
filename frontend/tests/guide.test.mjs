@@ -107,6 +107,8 @@ test("Lessons follow the recording workflow, including finish placement during t
 test("A short range is optional and the start is set before car selection", () => {
   const long = { ...scale, longVideo: true };
   assert.equal(hint(long).action, "range");
+  assert.equal(hint(long).label, "Keep full video");
+  assert.equal(hint({ ...long, clipped: true }).label, "Keep full clip");
   assert.equal(hint(long, true).action, undefined);
   assert.equal(hint({ ...long, ranged: true }).action, undefined);
   assert.equal(hint({ ...long, cars: 1 }).action, undefined);

@@ -294,10 +294,9 @@ export default function RacePlayer({
       )
         return;
       if (range && !disabled && !e.repeat) {
-        if (e.key.toLowerCase() === "i" && frame < range.end)
-          range.change(frame, range.end, frame);
-        if (e.key.toLowerCase() === "o" && frame > range.start)
-          range.change(range.start, frame, frame);
+        const key = e.key.toLowerCase();
+        if (key === "i") range.change(frame, range.end, frame);
+        if (key === "o") range.change(range.start, frame, frame);
       }
       if ((e.target as HTMLElement)?.closest("input[type=range]")) return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -917,8 +916,8 @@ export default function RacePlayer({
             </button>
           </div>
         </div>
-        {range && <AnalysisRange range={range} frame={frame} frames={v.frames}
-          fps={v.fps} disabled={disabled} previewing={!!interval}
+        {range && <AnalysisRange range={range} frame={frame} video={v}
+          disabled={disabled} previewing={!!interval}
           onPreview={!canPlay ? undefined : () => {
             if (interval) setPlaying(false);
             else {

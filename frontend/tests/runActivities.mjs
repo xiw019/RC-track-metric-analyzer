@@ -415,8 +415,89 @@ try {
     .locator(".actPick")
     .filter({ hasText: "Thursday Practice" })
     .click();
+  async function checkLinkedRange() {
+    await button("Cars", page.locator("nav.stepper")).click();
+    const controls = page.locator(".analysis-range");
+    const start = page.getByLabel("Analysis start time", { exact: true });
+    const end = page.getByLabel("Analysis end time", { exact: true });
+    const slider = page.getByRole("slider", { name: "Playback position" });
+    const reset = button("Full clip", controls);
+    const whole = button("Whole clip", page);
+    await start.waitFor();
+    assert.equal(await start.inputValue(), "00:05.000");
+    assert.equal(await end.inputValue(), "00:10.000");
+    await slider.fill("99");
+    assert.ok(await button("Set start", controls).isDisabled());
+    assert.ok(await button("10 s", controls).isDisabled());
+    await slider.press("i");
+    assert.equal(await slider.inputValue(), "99");
+    await slider.fill("201");
+    assert.ok(await button("Set end", controls).isDisabled());
+    await slider.press("o");
+    assert.equal(await slider.inputValue(), "201");
+    assert.equal(await whole.getAttribute("aria-pressed"), "true");
+    assert.ok(await reset.isDisabled());
+    assert.equal(await button("First 30 s", page).count(), 0);
+
+    // Observe every reported frame, even if Chrome paints the first one briefly.
+    const loop = button("Loop", page);
+    if (await loop.getAttribute("aria-pressed") === "true") await loop.click();
+    const playback = await slider.evaluateHandle((input) => {
+      const frames = [];
+      const observer = new MutationObserver(() => frames.push(input.valueAsNumber));
+      observer.observe(input, { attributes: true, attributeFilter: ["aria-valuetext"] });
+      return { frames, observer };
+    });
+    const preview = button("Preview range", controls);
+    await preview.click();
+    await button("Pause preview", controls).waitFor();
+    await preview.waitFor();
+    const frames = await playback.evaluate(({ frames, observer }) => {
+      observer.disconnect();
+      return frames;
+    });
+    await playback.dispose();
+    assert.equal(frames[0], 100);
+    assert.equal(frames.at(-1), 200);
+    assert.ok(frames.some((n) => n > 100 && n < 200));
+    assert.ok(frames.every((n) => n >= 100 && n <= 200));
+    assert.equal(await slider.inputValue(), "200");
+    await start.fill("F99");
+    assert.equal(await start.getAttribute("aria-invalid"), "true");
+    await start.press("Escape");
+    await end.fill("F201");
+    assert.equal(await end.getAttribute("aria-invalid"), "true");
+    await end.press("Escape");
+    await slider.fill("125");
+    await slider.press("i");
+    assert.equal(await start.inputValue(), "00:06.250");
+    await slider.fill("180");
+    await slider.press("o");
+    assert.equal(await end.inputValue(), "00:09.000");
+    assert.equal(await button("Choose part", page).getAttribute("aria-pressed"), "true");
+    await reset.click();
+    assert.equal(await slider.inputValue(), "100");
+    assert.equal(await end.inputValue(), "00:10.000");
+    await slider.fill("195");
+    await button("10 s", controls).click();
+    assert.equal(await start.inputValue(), "00:09.750");
+    assert.equal(await end.inputValue(), "00:10.000");
+    await whole.click();
+    assert.equal(await start.inputValue(), "00:05.000");
+    assert.equal(await slider.inputValue(), "100");
+    assert.equal(await whole.getAttribute("aria-pressed"), "true");
+    await button("简体中文", page).click();
+    await button("完整片段", page).waitFor();
+    assert.ok(await button("重置为完整片段", controls).isDisabled());
+    await button("选择片段", page).click();
+    await page.getByText(/移动播放头.*设为起点.*设为终点/).waitFor();
+    await button("English", page).click();
+    await whole.waitFor();
+    console.log("Linked Run range controls respected F100 through F200 in both languages.");
+  }
   await button("Open run", run("Test tires")).click();
   await home.waitFor({ state: "hidden" });
+  await checkLinkedRange();
   await button("Back to runs", page).click();
   await heading("Thursday Practice").waitFor();
   assert.deepEqual(calibrationWrites, []);

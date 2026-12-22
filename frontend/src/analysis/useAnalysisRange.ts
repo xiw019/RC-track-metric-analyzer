@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { clipRange } from "../activity/model";
+import { rangeDetails } from "./range";
 import type { EditorState } from "../library/recording";
 import type { Result, Video } from "../types";
 export function useAnalysisRange(
@@ -20,12 +21,6 @@ export function useAnalysisRange(
     carCount === 1 &&
     end === savedEnd &&
     start > first;
-  const firstEnd = Math.min(v.frames, Math.max(2, Math.round(30 * v.fps))) - 1;
-  const rangeKind = !ranged
-    ? "whole"
-    : start === 0 && v.duration > 40 && end === firstEnd
-      ? "first"
-      : "part";
   function resetRange(first: number, last: number, correct = false) {
     setStart(first);
     setEnd(last);
@@ -42,7 +37,6 @@ export function useAnalysisRange(
     ranged,
     awayFromStart,
     resume,
-    firstEnd,
-    rangeKind,
+    details: rangeDetails(v, { start, end }),
   };
 }

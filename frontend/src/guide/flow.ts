@@ -7,6 +7,7 @@ export type Step = (typeof steps)[number];
 export type Progress = {
   mode: Mode;
   longVideo: boolean;
+  clipped: boolean;
   trackGuided: boolean;
   hasReplay: boolean;
   ranged: boolean;
@@ -115,7 +116,7 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
       step: "Cars",
       text: "Choose First 30 s for a quick test or press I and O to mark a section before picking cars.",
       action: "range",
-      label: "Keep full video",
+      label: p.clipped ? "Keep full clip" : "Keep full video",
     };
   return {
     step: "Cars",

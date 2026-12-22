@@ -3,6 +3,7 @@ import { effectiveEngine } from "./analysis/engine";
 import { useCarName } from "./analysis/useCarName";
 import TechnicalFooter from "./flow/TechnicalFooter";
 import RangePresets from "./analysis/RangePresets";
+import { validRange } from "./analysis/range";
 import { useCarDetection } from "./analysis/useCarDetection";
 import { useCarSelection } from "./analysis/useCarSelection";
 import { useAnalysisRange } from "./analysis/useAnalysisRange";
@@ -166,8 +167,7 @@ export default function Workspace({
     ranged,
     awayFromStart,
     resume,
-    firstEnd,
-    rangeKind,
+    details: rangeDetails,
   } = useAnalysisRange(initial, v, result, frame, cars.length);
   const mapping = editing && mode === "scale" && !job && !external;
   const calibration = useCalibration(initial, v, result, start, mode, mapping);
@@ -427,12 +427,7 @@ export default function Workspace({
     else if (trackGrid.state.kind === "searching") trackGrid.manual();
   }
   function changeRange(first: number, last: number, seekTo: number) {
-    if (v.source_start != null && v.source_end != null) {
-      first = Math.max(first, v.source_start);
-      last = Math.min(last, v.source_end);
-      seekTo = Math.max(first, Math.min(last, seekTo));
-    }
-    if (locked || first < 0 || first >= last || last >= v.frames) return;
+    if (locked || !validRange(v, first, last)) return;
     if (first !== start && cars.length) {
       if (
         !confirmAction(
@@ -500,7 +495,7 @@ export default function Workspace({
     if (mode !== "select" || locked || playing) return;
     setError("");
     setNotice("");
-    if (frame < (v.source_start ?? 0)) {
+    if (frame < rangeDetails.first || frame > rangeDetails.last) {
       setError("Choose a frame within this run.");
       return;
     }
@@ -806,6 +801,7 @@ export default function Workspace({
       </Suspense>
     );
   }
+  const analysisRange = { start, end, details: rangeDetails, change: changeRange };
   const player = (
     <RacePlayer
       playbackRate={rate}
@@ -819,9 +815,7 @@ export default function Workspace({
       suggestions={
         boxTool ? [] : suggestions.map((s, i) => (matches[i] ? null : s.bbox))
       }
-      range={
-        mode === "select" ? { start, end, change: changeRange } : undefined
-      }
+      range={mode === "select" ? analysisRange : undefined}
       lap={selectedLap}
       onCar={focusCar}
       onExitLap={() => selectLap()}
@@ -912,15 +906,9 @@ export default function Workspace({
           }}
           range={
             <RangePresets
-              {...{
-                rangeKind,
-                firstEnd,
-                start,
-                end,
-                v,
-                changeRange,
-                setNotice,
-              }}
+              range={analysisRange}
+              fps={v.fps}
+              setNotice={setNotice}
             />
           }
           footer={
@@ -1201,10 +1189,11 @@ export default function Workspace({
           locked={locked}
           progress={{
             mode,
-            ranged,
+            ranged: rangeDetails.kind !== "whole",
+            clipped: rangeDetails.clipped,
             calibrated,
             changed: updated,
-            longVideo: v.duration > 40,
+            longVideo: rangeDetails.firstEnd !== undefined,
             trackGuided,
             hasReplay: !!result,
             grid: trackGrid.state.kind,

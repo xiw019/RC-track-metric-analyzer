@@ -32,6 +32,10 @@ export function LanguageSwitch() {
   );
 }
 const patterns: [RegExp, string][] = [
+  [/^Select (\d+) seconds from the playhead, up to the end of the clip$/, "从播放头起选择 $1 秒，最多到片段末尾"],
+  [/^Select (\d+) seconds from the playhead, up to the end of the video$/, "从播放头起选择 $1 秒，最多到视频末尾"],
+  [/^F(\d+) · Enter minutes and seconds, seconds alone, or a frame such as F120$/, "F$1 · 输入分秒、秒数或帧号（如 F120）"],
+  [/^Play F(\d+) to F(\d+)$/, "播放第 $1 帧至第 $2 帧"],
   [
     /^(\d+) tile corners matched\. Check the grid near the camera and at the far end of the track\.$/,
     "匹配了 $1 个地垫角点，请检查赛道近端和远端的网格。",
