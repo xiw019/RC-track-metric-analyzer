@@ -229,7 +229,7 @@ class TrackingJobs:
         try:
             username, video_id = job.owner, job.video_id
             path = self.store.video(username, video_id)
-            meta = media.video_metadata(path)
+            meta = media.video_metadata(path, cancel=job.cancel)
             first_index, last = request.frame, request.end_frame
             count = last - first_index + 1
             self._progress(job, 'Learning the background of the selected range', 0.01)
@@ -269,7 +269,7 @@ class TrackingJobs:
                 old = json.loads(
                     self.store.artifact(username, video_id, 'tracks.json').read_text(encoding='utf-8')
                 )
-                restore_prefix(old, result, request.frame)
+                restore_prefix(old, result, request.frame, path=path)
             offset = 0.66 if request.rf_detr else 0.85 if request.bidirectional else 1.0
             # Only engines with independent preparation can borrow prefetched frames.
             with tracking_frames(

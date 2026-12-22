@@ -112,6 +112,10 @@ RULES = (
      "studio_api.StudioTests.test_worker_failure_reaches_the_owner"),
     ("src/core/bird.py src/core/homography.py", "bird drivable track_alignment track_limits session_laps"),
     ("src/core/frame_reader.py src/web/services/media.py", "frame_reader bird web_services activity_api"),
+    ("src/core/video_frames.py src/web/services/media.py src/web/preview.py src/web/routes/recordings.py "
+     "src/web/services/tracking_samples.py src/web/routes/tracking.py src/core/bidirectional.py "
+     "src/core/rf_recovery/__init__.py", "video_frames"),
+    ("src/core/video_frames.py", "frame_reader activity_api studio_api bidirectional rf_recovery live windows_camera"),
     ("src/core/grid_detection.py src/core/seam_detection.py src/web/routes/calibration.py", GROUPS["grid"]),
     ("src/core/drivable.py src/core/track_limits.py src/core/tile_fit.py src/core/track_alignment.py "
      "src/core/lens_calibration.py", "drivable track_limits tile_fit track_alignment lens_calibration bird"),

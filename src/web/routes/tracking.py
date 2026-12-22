@@ -55,8 +55,9 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
 
     @app.post('/api/videos/{video_id}/track')
     def track(video_id: str, body: TrackRequest, username=current_user):
-        path, view = store.recording(username, video_id)
-        meta = media.video_metadata(path)
+        path, view, meta = store.analysis_source(
+            username, video_id, default_end=body.end_frame is None and not body.keep_prefix,
+        )
         if body.frame >= meta['frames'] - 1:
             raise HTTPException(
                 422,

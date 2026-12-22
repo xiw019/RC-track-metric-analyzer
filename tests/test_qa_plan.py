@@ -107,6 +107,9 @@ class PlanTests(unittest.TestCase):
         for path, name in [
             ("src/core/rf_recovery/search.py", "car_search"),
             ("src/core/tracker_factory.py", "tracker_adapters"),
+            ("src/core/video_frames.py", "video_frames"),
+            ("src/web/services/media.py", "video_frames"),
+            ("src/core/rf_recovery/__init__.py", "video_frames"),
             ("src/core/tracking_samples.py", "tracker_adapters"),
             ("src/web/services/tracking_jobs.py", "frame_reader"),
             ("src/live/timing.py", "tracker_adapters"),

@@ -15,6 +15,8 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from .video_frames import validate_recording
+
 
 def _point(row):
     return np.array([row["x"], row["y"]], dtype=np.float64)
@@ -211,13 +213,10 @@ def refine(video_path: Path, result: dict, cancel: Event,
         try:
             if not cap.isOpened():
                 raise ValueError("Cannot open video for bidirectional tracking.")
-            width = round(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-            height = round(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-            for key, value in (("width", width), ("height", height),
-                               ("frames", round(cap.get(cv2.CAP_PROP_FRAME_COUNT)))):
-                expected = result["video"].get(key)
-                if value and expected and value != expected:
-                    raise ValueError(f"Recording and tracking {key} do not match.")
+            dimensions = validate_recording(video_path, cap, result["video"], cancel)
+            if dimensions is None:
+                return result
+            width, height = dimensions
             starts = defaultdict(list)
             ends = defaultdict(list)
             for k, span in enumerate(spans):

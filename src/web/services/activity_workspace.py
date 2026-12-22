@@ -79,7 +79,8 @@ class ActivityWorkspace:
                 bound = self.catalogue.view(existing.id)
                 if bound is None:
                     raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-                if current is not None and (bound.first, bound.last) == (first, last) and bound.available(path):
+                bound_last = bound.last if existing.end_frame is not None else min(bound.last, frames - 1)
+                if current is not None and (bound.first, bound_last) == (first, last) and bound.available(path):
                     return session, current
         if current != version:
             raise Conflict('This session changed. Reopen it before attaching a recording.')

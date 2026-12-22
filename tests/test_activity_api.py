@@ -1,6 +1,7 @@
 """Verify activity lifecycle, recording identity and per view publication."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -292,10 +293,10 @@ class ActivityApiTests(unittest.TestCase):
         original.unlink()
         self.assertFalse(self.client.get(self.url).json()['runs'][0]['sources'][0]['available'])
 
-    def track(self, key, frame):
+    def track(self, key, frame, **options):
         url = '/api/videos/' + key
         car = dict(id=1, name='Amber', bbox=[20 + frame, 40, 20, 15])
-        reply = self.client.post(url + '/track', json=dict(frame=frame, cars=[car], bidirectional=False))
+        reply = self.client.post(url + '/track', json=dict(frame=frame, cars=[car], bidirectional=False, **options))
         self.assertEqual(reply.status_code, 200, reply.text)
         for _ in range(200):
             job = self.client.get('/api/jobs/' + reply.json()['id']).json()
@@ -304,6 +305,33 @@ class ActivityApiTests(unittest.TestCase):
             time.sleep(.025)
         self.assertEqual(job['status'], 'done', job)
         return self.client.get(url + '/results').json()
+
+    def test_old_default_end_uses_visible_frames_without_rewriting_the_link(self):
+        self.recording()
+        self.setup_runs(2)
+        with patch('src.web.services.media.video_metadata', return_value=dict(frames=31)):
+            linked = self.post(self.links[0], version=3, asset_id=self.asset, start_frame=4)
+            linked = self.post(self.links[1], version=4, asset_id=self.asset, start_frame=4, end_frame=30)
+        implicit, explicit = [run['sources'][0]['id'] for run in linked['runs']]
+        url = '/api/videos/' + implicit
+        info = self.client.get(url).json()
+        self.assertEqual((info['frames'], info['source_start'], info['source_end']), (24, 4, 23))
+        self.assertEqual(self.post(self.links[0], version=3, asset_id=self.asset, start_frame=4), linked)
+        self.assertEqual(self.track(implicit, 4)['end_frame'], 23)
+        saved = self.home / 'studio' / implicit / 'tracks.json'
+        previous = saved.read_bytes()
+        car = dict(id=1, name='Amber', bbox=[24, 40, 20, 15])
+        for start, end in ((3, 23), (4, 24), (23, 30)):
+            reply = self.client.post(url + '/track', json=dict(frame=start, end_frame=end, cars=[car]))
+            self.assertEqual(reply.status_code, 422)
+        pinned = '/api/videos/' + explicit
+        self.assertEqual(self.track(explicit, 4, end_frame=17)['end_frame'], 17)
+        self.assertEqual(self.client.get(pinned).json()['source_end'], 23)
+        self.assertEqual(self.client.post(pinned + '/track', json=dict(frame=4, cars=[car])).status_code, 422)
+        self.assertEqual(self.client.get(pinned + '/results').json()['end_frame'], 17)
+        self.assertEqual(saved.read_bytes(), previous)
+        with closing(sqlite3.connect(self.home / 'activities.sqlite3')) as db:
+            self.assertEqual(dict(db.execute('SELECT id, last FROM recording_views')), {implicit: 30, explicit: 30})
 
     def test_damaged_catalogue_preserves_recording_and_archive_access(self):
         self.recording()

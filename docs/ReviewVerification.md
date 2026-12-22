@@ -19,7 +19,7 @@ For the library suggestion check, five earlier views per car were used for train
 
 ## Tracker adapters
 
-The comparison against `3254dd0` used Windows CPU tracking with two OpenCV threads. Both the recorded worker and the manual live tracker used the original selection boxes listed above. For live tracking, sample the preceding frames every 25 frames for the background and use the finish above. For the worker, enable appearance learning and disable RF-DETR and bidirectional refinement. Run the original 151-frame windows, then repeat through the last decoded frame. OpenCV reported 919 and 2,044 frames, while sequential decoding yielded 901 and 1,800. The end frames below are inclusive. As a negative control, requesting each reported range made the worker stop during background sampling at frame 901 on A and frame 1,800 on B. The adapter runs below use the verified endpoints. Handling inaccurate frame counts remains a separate media task.
+The comparison against `3254dd0` used Windows CPU tracking with two OpenCV threads. Both the recorded worker and the manual live tracker used the original selection boxes listed above. For live tracking, sample the preceding frames every 25 frames for the background and use the finish above. For the worker, enable appearance learning and disable RF-DETR and bidirectional refinement. Run the original 151-frame windows, then repeat through the last decoded frame. OpenCV reported 919 and 2,044 frames, while sequential decoding yielded 901 and 1,800. The end frames below are inclusive. As a negative control, requesting each reported range made the worker stop during background sampling at frame 901 on A and frame 1,800 on B. The adapter runs below use the verified endpoints. The [visible frame check](#visible-recording-frames) below addresses that failure.
 
 | Recording | Engine | Source frames | Live observed samples by car | Offline observed samples by car | Offline ReID events by car | Manual laps by car |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -31,6 +31,23 @@ All eight before/after pairs matched. Checks covered complete tracks and associa
 The [adapter tests](../tests/test_tracker_adapters.py) exercise all four engines. A separate microbenchmark using stub engines measured 1.09–1.99 microseconds per update across the candidate cases and 1.23–2.14 on the baseline over five runs of 10,000 updates. These overlapping timings measure adapter overhead only. A synthetic moving car reproduced an indexing error when the live tracker tried to restore motion with only three positions at 15 or 20 fps. It now waits for four, and the 30 fps control still waits for five. Invalid backend responses with the wrong row count fail explicitly. A delayed motion confirmation cannot overwrite a measured point. Coverage uses simulated input and recordings. Physical cameras remain unverified.
 
 Revert the adapter change as a unit to restore the previous worker and live interfaces. No stored results require migration. The previous version can fail during low frame rate recovery.
+
+## Visible recording frames
+
+On Windows CPU, the default tracking request at `f5cc38d` stopped at 1% while sampling the background. OpenCV included samples hidden by MP4 edits. The [shared probe](../src/core/video_frames.py) now checks the reported endpoint of MP4 and MOV recordings. When it fails, a shorter range requires a clean FFmpeg decode, a matching original packet count when ignoring edits, and OpenCV confirmation of the last visible frame and the following end of stream. Ordinary clips skip both FFmpeg passes. Only verified probes enter the bounded cache, keyed by file version.
+
+| Original | Reported frames | Visible frames | Default analysis from the saved selection | Reimported Run from frame zero |
+| --- | ---: | ---: | --- | --- |
+| A | 919 | 901 | F330–900, cars 4 and 5 | F0–900, 901 samples per selection |
+| B | 2,044 | 1,800 | F650–1799, cars 16 and 17 | F0–1799, 1,800 samples per selection |
+
+The earlier worker with a manually verified endpoint served as the control for each existing recording. The new default run matched all sample data, association statistics, CSV bytes and the legacy OpenAPI schema. Raw tracks and JSON exports matched after excluding only the corrected video frame count and duration. Source bytes were unchanged. Both old default views and new Run links exposed the visible endpoint. A second pass through each new link with bidirectional recovery enabled finished successfully. Both preview counts matched.
+
+Separate fresh uploads used two moving regions in the first frame to test indexing. The first box origins were (779, 271) and (419, 158) on A and (612, 305) and (256, 298) on B. Each Run returned consecutive frame numbers through the last visible picture. Cancelling a subsequent job preserved the previous result byte for byte. These checks make no claim about vehicle identity. A synthetic clip with a timestamp gap also exposed an extra duplicated picture. Conversion and preview now both output the original 59 pictures.
+
+[Media regressions](../tests/test_video_frames.py) cover truncated data, missing tools, interrupted probes, recovery with a mock detector, cache invalidation and resuming an older result. [Run tests](../tests/test_activity_api.py) cover saved bounds, explicit cuts and retries. Opening a Run preserves the linked range in the catalogue. The editor limits new work to available frames. If an explicit saved end is unavailable, a new request must supply a valid end. Previously saved shorter results remain readable.
+
+A missing or failing FFmpeg probe leaves the reported count in place. Full analysis may still fail in that case. Each FFmpeg pass has a 90-second limit. Job cancellation reaps a running probe, but an in-progress native OpenCV call must return first. Revert the media change as a unit to restore the previous behaviour. The original catalogue needs no migration. Older builds may reject recovery on results using corrected counts.
 
 ## Regression and scale checks
 

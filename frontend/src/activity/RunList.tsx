@@ -115,10 +115,13 @@ export default function RunList({
                         {link.start_frame == null && link.end_frame == null ? (
                           <span>Full video</span>
                         ) : (
-                          <span translate="no">
-                            F{link.start_frame ?? 0} …{" "}
-                            {link.end_frame == null ? "" : "F" + link.end_frame}
-                          </span>
+                          <>
+                            <span>Linked range</span>{" "}
+                            <span translate="no">
+                              F{link.start_frame ?? 0} …{" "}
+                              {link.end_frame == null ? "" : "F" + link.end_frame}
+                            </span>
+                          </>
                         )}
                         {!single && (
                           <>

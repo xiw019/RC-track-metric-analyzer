@@ -7,6 +7,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from ..video_frames import validate_recording
 from .detector import available, load_detector
 from .gating import forecast
 from .reacquire import lost_runs, reacquire
@@ -93,7 +94,11 @@ def _long_gaps(video_path, result, cancel, progress, device, allowed, start_at):
     try:
         if not cap.isOpened():
             raise ValueError("Cannot open the recording for RF-DETR.")
+        if validate_recording(video_path, cap, result["video"], cancel) is None:
+            return found
         progress(0, "Loading RF-DETR Small to look for lost cars")
+        if cancel.is_set():
+            return found
         found.predict = load_detector(device)
         first = min(car["samples"][0]["frame"] for car in result["cars"] if car["samples"])
         last = max(car["samples"][-1]["frame"] for car in result["cars"] if car["samples"])
@@ -134,13 +139,8 @@ def _short_gaps(video_path, result, cancel, progress, device, allowed, confirm, 
         try:
             if not cap.isOpened():
                 raise ValueError("Cannot open the recording for RF-DETR.")
-            for key, prop in (("width", cv2.CAP_PROP_FRAME_WIDTH),
-                              ("height", cv2.CAP_PROP_FRAME_HEIGHT),
-                              ("frames", cv2.CAP_PROP_FRAME_COUNT)):
-                actual = round(cap.get(prop))
-                expected = result["video"].get(key)
-                if actual and expected and actual != expected:
-                    raise ValueError(f"Recording and tracking {key} do not match.")
+            if validate_recording(video_path, cap, result["video"], cancel) is None:
+                return result
             progress(0, "Loading RF-DETR Small for gap recovery")
             if cancel.is_set():
                 return result

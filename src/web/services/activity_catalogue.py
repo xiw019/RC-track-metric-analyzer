@@ -235,6 +235,11 @@ class ActivityCatalogue:
             row = db.execute('SELECT * FROM recording_views WHERE id=?', (key,)).fetchone()
             return RecordingView(**row) if row else None
 
+    def open_ended(self, view: RecordingView) -> bool:
+        """Look up the saved endpoint only for a view that exceeds the visible timeline."""
+        return any(link.id == view.id and link.asset_id == view.asset_id and link.end_frame is None
+                   for activity, _ in self.activities() for run in activity.runs for link in run.sources)
+
     def views(self) -> dict[str, RecordingView]:
         with self.transaction() as db:
             if db is None:

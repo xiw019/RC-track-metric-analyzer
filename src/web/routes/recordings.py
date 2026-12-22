@@ -82,12 +82,11 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
                     if total > 512 * 1024**2:
                         raise HTTPException(413, 'Recording limit is 512 MB.')
                     dest.write(chunk)
-            meta = media.video_metadata(path)
             if not frames_match(path):
                 # Trimmed phone clips count hidden frames. Keep one frame
                 # number per shown picture so seeking and timing agree.
-                path = normalise_video(path)
-                meta = media.video_metadata(path)
+                path = normalise_video(path, media.video_metadata(path)['fps'])
+            meta = media.video_metadata(path)
         except Exception as exc:
             path.unlink(missing_ok=True)
             if isinstance(exc, HTTPException):
@@ -99,11 +98,7 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
 
     @app.get('/api/videos/{video_id}')
     def info(video_id: str, username=current_user):
-        path, view = store.recording(username, video_id)
-        try:
-            meta = media.video_metadata(path)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc))
+        path, view, meta = store.analysis_source(username, video_id)
         cal = store.calibration(username, video_id)
         folder = store.artifact(username, video_id, 'tracks.json').parent
         timing = None if cal else store.timing_line(username, video_id)

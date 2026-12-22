@@ -185,6 +185,7 @@ try {
   const assets = run("Test tires").locator("details");
   assert.ok(!(await assets.locator(".actSource").isVisible()));
   await assets.locator("summary").click();
+  await assets.getByText("Linked range", { exact: true }).waitFor();
   await assets.getByText("F100 … F200").waitFor();
   await button("Move run up", run("Test tires")).click();
   await button("Move run up", run("Warmup")).waitFor();

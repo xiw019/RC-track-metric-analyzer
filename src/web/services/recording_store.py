@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -11,6 +12,7 @@ from ..schemas import (
     Calibration,
     TimingLine,
 )
+from . import media
 from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, RecordingView
 from .track_publication import recover_publications
 
@@ -67,6 +69,23 @@ class RecordingStore:
         if path is None or (self.require_run and view is None):
             raise HTTPException(404, 'Recording not found.')
         return path, view
+
+    def analysis_source(self, username, video_id, *, default_end=False):
+        """Intersect a saved view with visible frames without changing the original link."""
+        path, view = self.recording(username, video_id)
+        try:
+            meta = media.video_metadata(path)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if view and view.last >= meta['frames']:
+            # A saved short result can still be reviewed. A new job must not silently
+            # shorten an explicitly pinned end when the caller omits its own range.
+            if view.first >= meta['frames'] - 1:
+                raise HTTPException(422, 'Choose at least two frames inside this recording.')
+            if default_end and not ActivityCatalogue(self.data_root / 'users' / username).open_ended(view):
+                raise HTTPException(422, 'Choose an end frame inside the recording.')
+            view = replace(view, last=meta['frames'] - 1)
+        return path, view, meta
 
     def video(self, username, video_id):
         return self.recording(username, video_id)[0]
