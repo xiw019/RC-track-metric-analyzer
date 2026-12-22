@@ -346,6 +346,14 @@ In the [regressions](../tests/test_practice.py), clear two-car evidence at 10 Hz
 
 Stop capture and revert the nearby-return change to roll back. No stored identity or historical assignment is migrated.
 
+#### Last return among three similar liveries
+
+At `2321eb3` the last car always needed manual review with two same-colour rivals present. The new path requires one missing identity, at least one rival that resumed during the loss, both rivals observed now and repeated separate sightings of each pair. All three trusted galleries need seven comparable views each. The gap bounds, route support, competing-claim checks and three fresh votes still apply. More than three same-colour histories are outside this rule.
+
+[Body and paint comparisons](../src/domain/livery.py) now share a median ranking and per-view vote. Each supporting view must beat **all** opponents at once. For example, with paint proportions 0.2, 0.5 and 0.8, a mixture of two low, five middle and two high observations separately gives the middle car seven votes against each rival. Only five of nine win both comparisons. The track stays in review.
+
+[Practice regressions](../tests/test_practice.py) restored the original Stint after 1.2 s of observations in both the 1.7 s and 2.1 s synthetic gaps. A tie, a similar third car, missing colour history or disappearance of a rival led to review at 2 s. Prior laps stayed on the original Stint. All 53 fixed-detection controls on A, B and Hong Kong matched the baseline. None of the four remaining Hong Kong joint misses had this three-car configuration. The positive evidence is synthetic. Stop capture and revert this change to restore mandatory review for this case.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.

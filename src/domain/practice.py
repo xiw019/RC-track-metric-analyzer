@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from itertools import chain
+from itertools import chain, combinations
 from math import dist, hypot
-from statistics import median
 from typing import Iterable
 
 from .crossing import FinishLine, passage
-from .livery import (AppearanceMemory, ReturnConfidence, body_match, comparable,
-                     paired_body_match, profile)
+from .livery import (AppearanceMemory, ReturnConfidence, body_match, livery_match,
+                     paired_body_match)
 
 PREDICTION_HORIZON = .12
 MAX_PASSAGE_STEP = 380.
@@ -358,41 +357,6 @@ def _needs_livery_check(car: Track, at: float, rivals: tuple[Track, ...]) -> boo
                and other.pigment[1] > .1 and other.pigment[0] == car.pigment[0] for other in rivals)
 
 
-def _livery_match(incoming: Track, prior: list[Track], hue: int,
-                  memories: dict[int, AppearanceMemory] | None = None, *,
-                  trusted_only: bool = False) -> Track | None:
-    """Compare paint and white coverage at similar apparent sizes."""
-    scale = median(o.size for _, o in incoming.trail)
-
-    def views(track):
-        return [(*o.chroma, o.palette[hue], o.palette[9]) for _, o in track.trail
-                if o.chroma and len(o.palette) == 11 and comparable(o.size, scale)]
-
-    samples = views(incoming)
-    if len(samples) < 7:
-        return None
-    histories = [] if trusted_only else [views(car) for car in prior]
-    if trusted_only or any(len(history) < 7 for history in histories):
-        # Compare both cars on equal terms when a recent track lacks this scale.
-        if not memories or any(car.key not in memories for car in prior):
-            return None
-        histories = [memories[car.key].samples(scale, hue) for car in prior]
-    if any(len(history) < 7 for history in histories):
-        return None
-    current = profile(samples)
-    a, b = map(profile, histories)
-    winner = prior[0]
-    if dist(current, b) < dist(current, a):
-        a, b = b, a
-        winner = prior[1]
-    # A median alone can hide a mixture of two cars after a crossing.
-    error = dist(current, a)
-    if error > .2 or dist(current, b) - error < .15:
-        return None
-    votes = sum(dist(view, a) + .05 < dist(view, b) for view in samples)
-    return winner if votes * 3 >= len(samples) * 2 else None
-
-
 def _pair_matches(prior, arrivals, open_tracks, candidates, memories, *, short=False):
     """Neither car can win by elimination, even when the other is a clear match."""
     hue = prior[0].pigment[0]
@@ -410,7 +374,7 @@ def _pair_matches(prior, arrivals, open_tracks, candidates, memories, *, short=F
         return {}
     matches = {}
     for car in arrivals:
-        old = _livery_match(car, prior, hue, memories)
+        old = livery_match(car, prior, hue, memories)
         if (old is None or conflicting_tone(old, car, rivals)
                 or not supports_return(old, car, open_tracks)
                 or (short and not follows_route(old, car))):
@@ -479,41 +443,41 @@ def _short_pairs(previous, candidates, memories, options, contenders):
 
 def _staggered_return(car: Track, previous: dict[int, Track], memories: dict[int, AppearanceMemory],
                      arrivals: dict[int, Track]) -> tuple[bool, int | None]:
-    """Consider a short first gap and the subsequent return beside a known rival."""
+    """Recover a single arrival against all plausible liveries in a small group."""
     hue, amount = car.pigment
     if car.uncertain or hue is None or amount <= .1:
         return False, None
-    pair = [p for p in previous.values() if p.pigment[0] == hue and p.pigment[1] > .1]
-    if len(pair) != 2:
+    roster = [p for p in previous.values() if p.pigment[0] == hue and p.pigment[1] > .1]
+    if len(roster) not in (2, 3):
         return False, None
-    trusted = all(not p.uncertain and p.key in memories for p in pair)
-    missing = [p for p in pair if CONFIRM < car.first - p.seen < ABSENCE]
-    if len(missing) == 2:
-        # The motion window still covered the first sighting, although the
-        # older predictions have expired by the time the car is confirmed.
-        if (not trusted or not all(car.first - p.seen <= REJOIN and car.seen - p.seen > REJOIN for p in pair)
-                or not _seen_apart(*pair)):
+    trusted = all(not p.uncertain and p.key in memories for p in roster)
+    missing = [p for p in roster if CONFIRM < car.first - p.seen < ABSENCE]
+    if len(missing) == len(roster) == 2:
+        if (not trusted or not all(car.first - p.seen <= REJOIN < car.seen - p.seen for p in roster)
+                or not _seen_apart(*roster)):
             return False, None
     elif len(missing) == 1:
-        visible = next(p for p in pair if p is not missing[0])
-        # The rival can resume during confirmation. Check motion expiry at the
-        # latest observation while keeping the first sighting for the gap bounds.
-        if (visible.first <= missing[0].seen or car.seen - missing[0].seen <= REJOIN
-                or (visible.key in memories and not memories[visible.key].resumed)):
+        prior = missing[0]
+        visible = [p for p in roster if p is not prior]
+        # A rival can resume during confirmation. Keep the initial gap bounds
+        # but check prediction expiry at the latest sighting.
+        if car.seen - prior.seen <= REJOIN or not any(
+                p.first > prior.seen and (p.key not in memories or memories[p.key].resumed) for p in visible):
             return False, None
-        # A stale rival or missing gallery is a disputed return, even before
-        # the first vote. Do not admit it as a new trusted identity.
-        if not trusted or visible.seen != car.seen or not _seen_apart(visible, car):
+        # A missing gallery or an interrupted sighting keeps the claim in review.
+        if (not trusted or any(p.seen != car.seen for p in visible)
+                or not all(_seen_apart(a, b) for a, b in combinations([car, *visible], 2))):
             return True, None
     else:
         return False, None
     if any(p is not car and p.pigment[0] == hue and p.pigment[1] > .1
            and (p.confirmed or dist(p.origin, p.observation.center) > 18) for p in arrivals.values()):
         return True, None
-    winner = _livery_match(car, pair, hue, memories, trusted_only=len(missing) == 1)
+    winner = livery_match(car, roster, hue, memories, trusted_only=len(missing) == 1)
     if winner is None or not any(winner is p for p in missing):
         return True, None
-    others = (p for p in previous.values() if p.key not in (pair[0].key, pair[1].key))
+    group = {p.key for p in roster}
+    others = (p for p in previous.values() if p.key not in group)
     if (conflicting_tone(winner, car, others) or not supports_return(winner, car, previous)
             or (len(missing) == 2 and not follows_route(winner, car))):
         return True, None
@@ -609,7 +573,7 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
                           and car.pigment[0] == hue and car.pigment[1] > .1)
                 if any(abs(car.pigment[1] - strength) < .15 or (
                         REJOIN < incoming.first - car.seen < ABSENCE
-                        and _livery_match(incoming, [prior, car], hue, memories) is not prior) for car in rivals):
+                        and livery_match(incoming, [prior, car], hue, memories) is not prior) for car in rivals):
                     review.add(key)
                     continue
         links[key] = old

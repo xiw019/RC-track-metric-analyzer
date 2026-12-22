@@ -18,6 +18,51 @@ def profile(samples):
     return tuple(map(median, zip(*samples)))
 
 
+def _profile_match(samples, models, *, max_error, margin, vote_margin) -> int | None:
+    """Return the winning model index only if individual views also agree."""
+    if len(models) < 2:
+        return None
+    query = profile(samples)
+    ranking = sorted((dist(query, model), i) for i, model in enumerate(models))
+    error, index = ranking[0]
+    if error > max_error or ranking[1][0] - error < margin:
+        return None
+    # The same views must beat every rival, even after a crossing.
+    winner = models[index]
+    rivals = models[:index] + models[index + 1:]
+    votes = sum(dist(view, winner) + vote_margin < min(dist(view, rival) for rival in rivals)
+                for view in samples)
+    return index if votes * 3 >= 2 * len(samples) else None
+
+
+def livery_match(incoming: Track, prior: list[Track], hue: int,
+                 memories: dict[int, AppearanceMemory] | None = None, *,
+                 trusted_only: bool = False) -> Track | None:
+    """Compare paint and white coverage at similar apparent sizes."""
+    if len(prior) not in (2, 3):
+        return None
+    scale = median(o.size for _, o in incoming.trail)
+
+    def views(track):
+        return [(*o.chroma, o.palette[hue], o.palette[9]) for _, o in track.trail
+                if o.chroma and len(o.palette) == 11 and comparable(o.size, scale)]
+
+    samples = views(incoming)
+    if len(samples) < 7:
+        return None
+    histories = [] if trusted_only else [views(car) for car in prior]
+    if trusted_only or any(len(history) < 7 for history in histories):
+        # Compare all cars on equal terms when a recent track lacks this scale.
+        if not memories or any(car.key not in memories for car in prior):
+            return None
+        histories = [memories[car.key].samples(scale, hue) for car in prior]
+        if any(len(history) < 7 for history in histories):
+            return None
+    models = [profile(history) for history in histories]
+    index = _profile_match(samples, models, max_error=.2, margin=.15, vote_margin=.05)
+    return prior[index] if index is not None else None
+
+
 def _body_views(track: Track):
     for _, obs in track.trail:
         if obs.markings is not None and obs.chroma is not None and len(obs.palette) == 11:
@@ -31,24 +76,14 @@ def body_match(incoming: Track, roster: list[Track]) -> int | None:
     views = list(_body_views(incoming))[-15:]
     if len(views) < 9:
         return None
-    query = profile(views)
     models = []
     for prior in roster:
         history = list(_body_views(prior))
         if len(history) < 12:
             return None
-        model = profile(history)
-        models.append((dist(query, model), prior.key, model))
-    models.sort()
-    if len(models) < 2:
-        return None
-    error, key, winner = models[0]
-    if error > .17 or models[1][0] - error < .08:
-        return None
-    # Averages can hide a mixture of two bodies. Require individual support.
-    votes = sum(dist(view, winner) + .025 < min(dist(view, other) for _, _, other in models[1:])
-                for view in views)
-    return key if votes * 3 >= 2 * len(views) else None
+        models.append(profile(history))
+    index = _profile_match(views, models, max_error=.17, margin=.08, vote_margin=.025)
+    return roster[index].key if index is not None else None
 
 
 def paired_body_match(prior: list[Track], arrivals: list[Track]) -> dict[int, int]:

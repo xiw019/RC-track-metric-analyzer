@@ -1,6 +1,7 @@
 """Continuous timing with private temporary libraries and synthetic frames."""
 
 from datetime import date
+from itertools import product
 from pathlib import Path
 import tempfile
 import threading
@@ -626,23 +627,32 @@ class PracticeTests(unittest.TestCase):
                     self.assertEqual((row['id'], row['laps']), (old['id'], old['laps']))
                     self.assertEqual([track['method'] for track in row['tracks']], ['new', 'resume'])
 
-    def nearby_return(self, red, confirm, *, first_frame=0, start=66):
+    def nearby_return(self, red, confirm, *, first_frame=0, start=66, third=None):
         engine = Practice(self.store, [], [(320, 0), (320, 100)])
         car = self.painted_car
         for i in range(50):
             boxes = [car(10 * i, .32)] if i <= 30 else []
             if i >= first_frame:
                 boxes.append(car(690 - 10 * abs(i - 39), .68))
+            if third:
+                boxes.append(third(i))
             engine.step(i / 10, boxes)
-        first, missing = self.store.history()[-2:]
+        first, missing, *rivals = self.store.history()[-3 if third else -2:]
         # The first car resumes. The second reappears only 10 px from its old position.
         for i in range(54, start + confirm + 1):
             boxes = [car(100 + 10 * (i - 54), .32)]
             if i >= start:
                 boxes.append(car(580 + 10 * (i - start), red))
+            if third and (other := third(i)) is not None:
+                boxes.append(other)
             board = engine.step(i / 10, boxes)
+            if third:
+                rival, = [r for r in board if r['id'] == rivals[0]['vehicle']]
+                self.assertEqual(rival['position']['observed'], other is not None)
+                board.remove(rival)
             if start - 1 <= i < start + confirm:
                 self.assertEqual([r['id'] for r in board if r['position']['observed']], [first['vehicle']])
+        self.assertEqual(len(board), 2)
         returned, = [r for r in board if r['id'] != first['vehicle']]
         self.assertEqual(returned['position']['bbox'], boxes[1].box)
         engine.close('stopped')
@@ -651,18 +661,33 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(original['laps'], missing['laps'])
         return original, returned, rows[-1]
 
+    @staticmethod
+    def third_car(case, start):
+        def sample(i):
+            if case == 'lost rival' and i >= start + 11:
+                return None
+            red, tone = (.62, (.23, -.12)) if case == 'twin' else (.5, (.31, .08))
+            palette = (red,) + (0.,) * 8 + (1. - red, 0.)
+            return Observation((60 + 4 * i, 140, 18, 10), palette,
+                               None if case == 'no gallery' else tone)
+        return sample if case else None
+
     def test_nearby_car_waits_for_three_votes_before_resuming(self):
-        for start in (66, 70):
-            with self.subTest(start=start):
-                original, returned, _ = self.nearby_return(.68, 12, start=start)
+        for start, case in product((66, 70), (None, 'clear')):
+            with self.subTest(start=start, third=case):
+                original, returned, _ = self.nearby_return(.68, 12, start=start, third=self.third_car(case, start))
                 self.assertEqual(returned['id'], original['vehicle'])
                 self.assertFalse(returned['review'])
                 self.assertEqual([t['method'] for t in original['tracks']], ['new', 'resume'])
 
-    def test_nearby_tie_reopens_as_a_separate_review_even_with_short_history(self):
-        for first_frame, start in ((0, 66), (22, 66), (0, 70)):
-            with self.subTest(first_frame=first_frame, start=start):
-                old, returned, saved = self.nearby_return(.5, 20, first_frame=first_frame, start=start)
+    def test_nearby_dispute_reopens_as_a_separate_review(self):
+        cases = [(0, 66, None), (22, 66, None), (0, 70, None)]
+        cases.extend(product((0,), (66, 70), ('tie', 'twin', 'no gallery', 'lost rival')))
+        for first_frame, start, case in cases:
+            with self.subTest(first_frame=first_frame, start=start, third=case):
+                red = .5 if case in (None, 'tie') else .68
+                old, returned, saved = self.nearby_return(
+                    red, 20, first_frame=first_frame, start=start, third=self.third_car(case, start))
                 self.assertEqual(old['seen'], 4.9)
                 self.assertNotEqual(returned['id'], old['vehicle'])
                 self.assertTrue(returned['review'] and saved['review'])
@@ -1333,6 +1358,20 @@ class LiveryTests(unittest.TestCase):
         for drop in (3, 4):
             with self.subTest(drop=drop):
                 self.assertFalse(any(self.short_decisions(pair, drop=drop)))
+
+    def test_livery_votes_must_beat_all_rivals_in_the_same_views(self):
+        from src.domain.livery import livery_match
+
+        self.old = {k: self.path(k, 0, 0, red, 24) for k, red in enumerate((.2, .5, .8), 1)}
+        old, memories = self.trusted_field()
+        low, middle, high = old.values()
+        views = [.2] * 2 + [.5] * 5 + [.8] * 2
+        mixed = self.path(4, 4, 150, views.__getitem__, len(views))
+
+        # The middle livery wins 7/9 against each rival, but only 5/9 against both.
+        for rival in (low, high):
+            self.assertIs(livery_match(mixed, [middle, rival], 0, memories, trusted_only=True), middle)
+        self.assertIsNone(livery_match(mixed, [low, middle, high], 0, memories, trusted_only=True))
 
     def test_earlier_views_resolve_another_gap_at_a_forgotten_scale(self):
         memories = {}
