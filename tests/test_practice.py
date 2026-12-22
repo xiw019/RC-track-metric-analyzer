@@ -71,6 +71,33 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(report.summary()['name'], 'Morning')
         self.assertEqual(len(report.summary()['entries']), 2)
 
+    def test_choice_expires_without_transferring_to_a_later_observation(self):
+        engine = Practice(self.store, [], [(145, 0), (145, 300)], selected_only=True)
+        def drive(i):
+            return engine.step(i/10, [Observation((60 + 6*i, 50, 20, 10), (.9, .1))])
+        for i in range(16):
+            drive(i)
+        engine.choices.choose(engine.choices.visible[0]['token'])
+        self.assertEqual(engine.choices.outcome, 'pending')
+        engine.step(1.6, [])
+        self.assertEqual(engine.choices.outcome, 'expired')
+        self.assertEqual(drive(17), [])
+        self.assertEqual(self.store.history(), [])
+        engine.choices.choose(engine.choices.visible[0]['token'])
+        self.assertEqual(len(drive(18)), 1)
+        self.assertEqual(engine.choices.outcome, 'accepted')
+        engine.close('stopped')
+
+    def test_reverse_warning_preserves_the_original_direction_and_lap_rule(self):
+        gate = Gate([(0, 0), (0, 100)])
+        for i, x in enumerate([-5, 5, 60, 5, -5]):
+            self.assertIsNone(gate.observe(i * .2, (x, 50)))
+        self.assertTrue(gate.reverse)
+        self.assertIsNone(gate.start)
+        self.assertIsNone(gate.observe(1., (5, 50)))
+        self.assertFalse(gate.reverse)
+        self.assertIsNotNone(gate.start)
+
     def test_only_clicks_start_clocks_and_write_samples(self):
         engine = Practice(self.store, [], [(145, 0), (145, 300)], selected_only=True)
 

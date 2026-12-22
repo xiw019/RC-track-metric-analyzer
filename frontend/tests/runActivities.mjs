@@ -624,8 +624,8 @@ try {
   console.log("Desktop camera action and automatic recovery passed.");
   assert.equal((await read("live")).state, "off");
   const picture = home.locator(".livePicture canvas");
-  async function expectMovingPreview() {
-    await home.getByText("Live preview", { exact: true }).waitFor();
+  async function expectMovingPreview(label = "Live preview") {
+    await home.getByText(label, { exact: true }).waitFor();
     await picture.waitFor();
     // Compare a small downsample of the rendered picture with a later one.
     await picture.evaluate(async (canvas) => {
@@ -829,7 +829,7 @@ try {
   await page.unroute("**/api/live");
   await home.getByText(/No reliable tile grid found/).waitFor();
   await button("Detect track again").waitFor();
-  await expectMovingPreview();
+  await expectMovingPreview("Manual setup");
   async function markOval() {
     await button("Track area").click();
     const area = await overlay.boundingBox();
@@ -864,6 +864,7 @@ try {
   const token = waiting.choices[0].token;
   await candidate.dispatchEvent("pointerdown", { button: 0 });
   await home.locator(".runSummary tbody tr").first().waitFor();
+  assert.equal((await read("live")).selection, "accepted");
   const duplicate = await page.request.post(
     origin + "/api/live/choose/" + token,
     { headers: { "X-Live-Capture": waiting.capture_id } },

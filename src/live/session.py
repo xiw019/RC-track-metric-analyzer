@@ -405,7 +405,7 @@ class LiveSession:
     def choose(self, token):
         with self._change:
             engine = self.practice.engine if self.practice else None
-            if not engine or not engine.choices or self._stopping:
+            if not engine or not engine.choices or self._stopping or (self._map and self._map.check.misses):
                 raise ValueError('Car no longer available. Click a visible car.')
             engine.choices.choose(token)
 
@@ -542,6 +542,8 @@ class LiveSession:
                 if p.selected_only:
                     hidden = self.run and self._map and self._map.check.misses
                     result.update(selected_only=True, choices=engine.choices.visible if engine and not hidden else [])
+                    if engine and not hidden:
+                        result['selection'] = engine.choices.outcome
                 result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in p.board],
                               tracking=bool(p.marks) and not p.failed, can_save=True,
                               error=self.error or p.warning, recordings=p.clips.saved)

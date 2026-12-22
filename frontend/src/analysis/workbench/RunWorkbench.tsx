@@ -287,7 +287,17 @@ export default function RunWorkbench({
                     <td>{laps.length}</td>
                     {cars && (
                       <>
-                        <td>{time(car?.current)}</td>
+                        <td>
+                          {car?.reverse ? (
+                            <small>
+                              Reverse crossing. Check driving direction.
+                            </small>
+                          ) : car && car.current == null && !paused ? (
+                            <small>Awaiting a valid crossing</small>
+                          ) : (
+                            time(car?.current)
+                          )}
+                        </td>
                         <td>{speed(car?.speed, unit)}</td>
                       </>
                     )}

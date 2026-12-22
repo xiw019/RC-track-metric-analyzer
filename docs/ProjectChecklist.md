@@ -36,7 +36,11 @@ L4.2 checks a new rail, a shifted camera after redraw, a stale confirmation and 
 
 Coordinator starts L4.3 at `4f8c00b`. The receiver owns phase changes. Preserve prior results while a map is unavailable.
 
-* [ ] Explain obstruction, recovery, timing direction and selection expiry in the workbench.
+Coordinator starts L4.4 at `9b973cd`. Explain admission and passage outcomes without relaxing selection or timing rules.
+
+* [x] Explain obstruction, recovery, timing direction and selection expiry in the workbench.
+
+Phase tests cover warmup, obstruction, loss and interruption. Selection tests verify that a missed choice expires without transferring permission. The reverse warning leaves the original passage equations unchanged. Roll back the status additions and UI together.
 * [ ] Define recording coverage and retain uncertainty through reopening.
 * [ ] Verify long sessions, device reconnects and resource limits on hardware.
 

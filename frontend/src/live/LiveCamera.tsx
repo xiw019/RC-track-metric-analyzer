@@ -19,6 +19,7 @@ type LiveCar = {
   laps: Lap[];
   count?: number;
   review?: boolean;
+  reverse?: boolean;
   best: number | null;
   current: number | null;
   position: { bbox: Box; observed: boolean } | null;
@@ -59,6 +60,7 @@ type Status = {
   processed_fps?: number;
   delay?: number;
   selected_only?: boolean;
+  selection?: "pending" | "accepted" | "expired";
   choices?: Choice[];
   track?: Track;
   storage?: string;
@@ -85,7 +87,10 @@ function captureLabel(status: Status, saving: boolean) {
     if (!status.device) return "Waiting for the phone";
     return status.error ? "Camera stopped" : "Opening camera…";
   }
-  if (status.preview_id || (status.automatic && !status.tracking && !status.error))
+  if (
+    status.preview_id ||
+    (status.automatic && !status.tracking && !status.error)
+  )
     return "Live preview";
   if (!status.automatic) return "Recording video";
   if (!status.selected_only) return "Live";
@@ -715,17 +720,24 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           )}
           {status.selected_only && status.tracking && !obscured && !warming && (
             <>
+              {status.selection === "expired" && (
+                <span role="alert" className="liveWarn">
+                  Selection expired. Click the car again when it is visible.
+                </span>
+              )}
               <strong role="status">
-                {choices.length
-                  ? "Click a car to start timing it."
-                  : status.cars.length
-                    ? "Timing selected cars only."
-                    : "Waiting for moving cars…"}
+                {status.selection === "pending"
+                  ? "Confirming car…"
+                  : choices.length
+                    ? "Click a car to start timing it."
+                    : status.cars.length
+                      ? "Timing selected cars only."
+                      : "Waiting for moving cars…"}
               </strong>
               {choices.map(({ token }, i) => (
                 <button
                   key={token}
-                  disabled={busy}
+                  disabled={busy || status.selection === "pending"}
                   onClick={() => chooseCar(token)}
                 >
                   <span>Time car</span>

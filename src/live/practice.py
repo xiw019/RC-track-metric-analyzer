@@ -60,6 +60,7 @@ class CarChoices:
         self._lock = threading.Lock()
         self._tokens = {}
         self._pending = set()
+        self.outcome = None
         self.visible = []
 
     def choose(self, token):
@@ -67,10 +68,13 @@ class CarChoices:
             if token not in self._tokens.values() or token in self._pending:
                 raise ValueError('Car no longer available. Click a visible car.')
             self._pending.add(token)
+            self.outcome = 'pending'
 
     def update(self, visible):
         with self._lock:
             selected = {k for k in visible if self._tokens.get(k) in self._pending}
+            if self._pending:
+                self.outcome = 'accepted' if len(selected) == len(self._pending) else 'expired'
             self._pending.clear()
             self._tokens = {k: self._tokens.get(k) or secrets.token_hex(12)
                             for k in visible if k not in selected}
@@ -135,6 +139,7 @@ class Practice:
             start = record.gate.start
             board.append(dict(id=record.vehicle, name=f'Car {record.vehicle}', best=record.best,
                               laps=list(record.recent), count=record.count, review=record.review,
+                              reverse=record.gate.reverse,
                               current=at - start if start is not None and observed else None,
                               position=dict(bbox=car.observation.box, observed=observed)))
             if self.store.projection and observed:

@@ -526,6 +526,7 @@ class Gate:
         self.previous = None
         self.start = None
         self.direction = None
+        self.reverse = False
         self.away = False
 
     def observe(self, at, point):
@@ -552,6 +553,7 @@ class Gate:
         if self.direction is not None and direction != self.direction:
             if self.away:
                 self.start = None
+                self.reverse = True
             return
         passed = t + fraction * (at - t)
         if self.start is not None and (not self.away or passed - self.start < 1):
@@ -559,5 +561,6 @@ class Gate:
         start, self.start = self.start, passed
         self.away = False
         self.direction = direction
+        self.reverse = False
         if start is not None:
             return passed, passed - start

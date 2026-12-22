@@ -8,6 +8,7 @@ export type Car = {
   current: number | null;
   speed?: number;
   review?: boolean;
+  reverse?: boolean;
 };
 export type Lap = {
   id: string;
