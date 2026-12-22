@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   appearanceSummary,
+  effectiveEngine,
   enginePreferences,
   saveEnginePreferences,
 } from "../src/analysis/engine.ts";
@@ -41,4 +42,24 @@ test("Replay distinguishes a trained model from returns and older results", () =
     const label = appearanceSummary({ appearance_status: status });
     assert.ok(label && !label.includes("Active"));
   }
+});
+
+test("the displayed engine and analysis request fall back without overwriting preferences", () => {
+  const options = Object.freeze({
+    device: "cuda",
+    rf_detr: true,
+    bidirectional: true,
+    learn_appearance: true,
+  });
+  const unavailable = { device: "auto", rf_detr: false, bidirectional: true };
+  assert.deepEqual(effectiveEngine(options, null), unavailable);
+  assert.deepEqual(effectiveEngine(options, { cuda_available: false, rf_detr: false }), unavailable);
+  const ready = { cuda_available: true, rf_detr: true };
+  assert.deepEqual(effectiveEngine(options, ready), {
+    device: "cuda", rf_detr: true, bidirectional: true,
+  });
+  assert.deepEqual(
+    effectiveEngine({ ...options, device: "cpu", rf_detr: false }, ready),
+    { device: "cpu", rf_detr: false, bidirectional: true },
+  );
 });

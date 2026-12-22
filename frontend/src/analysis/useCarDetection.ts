@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { api } from "../api";
 import { selectionTarget, type Suggestion } from "./selection";
 import type { Car, Result } from "../types";
-import type { DeviceInfo } from "./EnginePanel";
+import type { DeviceInfo } from "./engine";
 import type { Mode } from "../replay/RacePlayer";
 type SearchResult = {
   candidates: Suggestion[];

@@ -12,8 +12,11 @@ import {
 import { api } from "./api";
 import { restoreDraft, type Draft } from "./library/drafts";
 import type { Video, Result, Job } from "./types";
-import type { DeviceInfo } from "./analysis/EnginePanel";
-import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
+import {
+  type DeviceInfo,
+  enginePreferences,
+  saveEnginePreferences,
+} from "./analysis/engine";
 import "./pit.css";
 import { recordingCal, type EditorState } from "./library/recording";
 

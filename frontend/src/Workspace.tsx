@@ -1,4 +1,5 @@
 import { reviewFrame, trackingNotice } from "./analysis/outcome";
+import { effectiveEngine } from "./analysis/engine";
 import { useCarName } from "./analysis/useCarName";
 import TechnicalFooter from "./flow/TechnicalFooter";
 import RangePresets from "./analysis/RangePresets";
@@ -258,14 +259,7 @@ export default function Workspace({
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
   const { options, info: device, error: probeError } = settings;
   const checking = !device && !probeError;
-  const analysis = {
-    bidirectional: options.bidirectional,
-    device:
-      options.device === "cuda" && !device?.cuda_available
-        ? "auto"
-        : options.device,
-    rf_detr: options.rf_detr && !!device?.rf_detr,
-  };
+  const analysis = effectiveEngine(options, device);
   const canScan = !checking && (analysis.rf_detr || analysis.bidirectional);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);

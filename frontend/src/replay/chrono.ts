@@ -96,10 +96,6 @@ export function cleanLaps(times: number[]) {
   return times.map((t) => t < median * 1.07);
 }
 
-export function lapLabel(car: ResultCar, lap: Lap) {
-  return `${car.name}, lap ${lap.lap_number} · ${seconds(lap.lap_time)}`;
-}
-
 export const GAIN = "#7aaaff";
 export const LOSS = "#f1bb72";
 

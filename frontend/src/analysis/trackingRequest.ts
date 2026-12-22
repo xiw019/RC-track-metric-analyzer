@@ -1,11 +1,11 @@
 import { savedBoxes } from "../library/drafts.ts";
 import type { Car, Result } from "../types";
-import type { EngineOptions } from "./engine";
+import type { effectiveEngine } from "./engine";
 
 export type TrackingAction = "track" | "retry" | "recover";
 
 type Setup = {
-  analysis: Omit<EngineOptions, "learn_appearance">;
+  analysis: ReturnType<typeof effectiveEngine>;
   learnAppearance: boolean;
   result: Result | null;
   cars: Car[];
