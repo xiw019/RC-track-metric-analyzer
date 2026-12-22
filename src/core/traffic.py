@@ -16,12 +16,13 @@ import numpy as np
 
 from .hybrid_tracker import BBox, HybridTrackSample, Point
 from .joint_tracker import _assign
-from .appearance import FIT_SECONDS, Learner, _Chain, link_unique
+from .appearance import FIT_SECONDS, Learner, _Chain, link_unique, mean_unit
 from .reid import IdentityGallery, describe
 
 
 _CLEAR_AREA_FRACTION = .44
 _MATCH_LIMIT = 1.08
+_MAX_RUNS = 10
 
 
 @dataclass
@@ -371,6 +372,7 @@ class TrafficTracker:
         self.current = [[] for _ in seeds]
         self.runs = [[] for _ in seeds]
         self.memory = None
+        self._recent = [None for _ in seeds]
         # Short, unambiguous chains of all bodies, one per region of this frame.
         self.bodies, self.body_of = [], []
         # Body chains of the last few frames, also those that ended in a
@@ -562,12 +564,15 @@ class TrafficTracker:
         distant cars of similar colour."""
         if self.appearance is None or self.memory is None:
             return
+        scores = {}
         for i, car in enumerate(self.cars):
             if car.gap <= 1 or not (car.occluded or car.returning):
                 continue
             for j in np.flatnonzero(np.isfinite(costs[i])):
-                e = self.appearance(regions[j].embedding(image, gain))
-                score = [self._similarity(k, e) for k in range(len(self.cars))]
+                if j not in scores:
+                    e = self.appearance(regions[j].embedding(image, gain))
+                    scores[j] = [self._similarity(k, e) for k in range(len(self.cars))]
+                score = scores[j]
                 if score[i] < .6 or int(np.argmax(score)) != i:
                     costs[i, j] = math.inf
 
@@ -767,11 +772,11 @@ class TrafficTracker:
             # A refit changes the space. Embed the stored views again.
             self.appearance = head
             self.appearance_status = 'active'
+            self._recent = [None for _ in self.cars]
             self.memory = [self._embed_runs(i) for i in range(len(self.cars))]
 
     def _unit_mean(self, vectors):
-        e = np.mean(self.appearance(np.asarray(vectors)), axis=0)
-        return e / max(1e-8, float(np.linalg.norm(e)))
+        return mean_unit(self.appearance(np.asarray(vectors)))
 
     def _embed_runs(self, i):
         return [self.appearance(self.seed_vectors[i])] + [self._unit_mean(r) for r in self.runs[i]]
@@ -793,20 +798,28 @@ class TrafficTracker:
                     continue
             run = self.current[i]
             run.append(vector)
+            self._recent[i] = None
             if len(run) > 128:
                 # Thin older views but retain recent views at full resolution.
                 del run[:96:2]
         for i, row in enumerate(output):
             if row is None and self.current[i]:
-                self.runs[i] = (self.runs[i] + [self.current[i]])[-10:]
-                self.current[i] = []
+                self.runs[i] = (self.runs[i] + [self.current[i]])[-_MAX_RUNS:]
                 if self.appearance is not None:
-                    self.memory[i] = self._embed_runs(i)
+                    # The seed and completed runs stay in the same embedding space until refit.
+                    memory = self.memory[i]
+                    memory.append(self._unit_mean(self.current[i]))
+                    if len(memory) > _MAX_RUNS + 1:
+                        del memory[1]
+                self.current[i] = []
+                self._recent[i] = None
 
     def _similarity(self, i, e):
         views = list(self.memory[i])
         if self.current[i]:
-            views.append(self._unit_mean(self.current[i][-12:]))
+            if self._recent[i] is None:
+                self._recent[i] = self._unit_mean(self.current[i][-12:])
+            views.append(self._recent[i])
         return max(float(v @ e) for v in views)
 
     @classmethod

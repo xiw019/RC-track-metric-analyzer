@@ -145,6 +145,7 @@ class Rejoin:
             size = max(b[2] if b[2] > b[3] else b[3] for _, _, b in body.path)
             if math.dist(first, body.last[1]) < max(size, 8 * self.scale):
                 continue
+            looks = None
             for i, seen in missing.items():
                 before = [p for t, p, _ in body.path if t <= seen['frame']]
                 # A body that was apart from the car while the car was seen is another body.
@@ -154,7 +155,8 @@ class Rejoin:
                 gap = later[0] - seen['frame']
                 if math.dist(later[1], (seen['x'], seen['y'])) > 3 * size + gap * self.stride:
                     continue
-                looks = [self._similarity(k, body) for k in range(len(cars))]
+                if looks is None:
+                    looks = [self._similarity(k, body) for k in range(len(cars))]
                 if looks[i] >= SIMILAR and looks[i] > max(looks) - FOREIGN:
                     scores[i, body] = looks[i]
         for (i, body), score in scores.items():

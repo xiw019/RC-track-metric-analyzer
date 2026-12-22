@@ -52,7 +52,7 @@ Coordinator owns the [continuous learning plan](IdentityStorage.md#continuous-le
 * [x] **Application · P0.5f** Delay disputed matches, require consistent evidence and prevent contamination after gaps.
 * [ ] **Storage · P0.9** Add verified shell profiles and optional recognition across Sessions.
 * [ ] **Identity · P1** Derive reversible examples from confirmed corrections.
-* [ ] **Engine · P2** Benchmark a dedicated encoder with independent labels.
+* [ ] **Engine · P2** Codex recorded the [existing encoder baseline](#per-recording-reid-reuse) from `9962c34`. Benchmark a dedicated encoder with independent labels.
 * [ ] **Verification · P3** Gate model promotion and exercise rollback.
 
 Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c uses `565a766` as its baseline. See the [identity and storage plan](IdentityStorage.md). Finish this before the dedicated board.
@@ -149,6 +149,19 @@ To roll back, revert the environment fix and planner in that order and restore t
 * [ ] **Engine** Review tracker adapters separately from activity and map changes.
 
 ## Evidence
+
+### Per-recording ReID reuse
+
+Codex compared the existing appearance model with `9962c34` using [recordings A and B](#fast-returns-after-short-simultaneous-losses). Use the same local extracts, resize to 1280 by 720, and take the median of 15 frames at indices floor(0.55 × fps × k), k from 0 to 14. Use TrafficTracker.try_create with appearance learning enabled. After the seed, time 12 seconds of tracker updates excluding decoding. Set OpenCV and OpenBLAS to one thread. Count calls and input rows to AppearanceHead.__call__, including model checks. Training steps use separate matrix operations.
+
+| Clip | Seed frame and boxes (x, y, width, height) | Calls before / after | Encoded views before / after | Median update total before / after |
+| --- | --- | --- | --- | --- |
+| A | 0 · (782,273,35,26), (232,266,17,10), (737,186,12,18) | 311 / 194 | 1,972 / 906 | 2.494 / 2.466 s |
+| B | 11 · (800,378,32,16), (218,360,38,21), (1148,358,13,13), (335,247,18,22) | 680 / 473 | 3,749 / 1,846 | 3.343 / 3.312 s |
+
+Three trials per version used the order baseline, candidate, candidate, baseline, baseline, candidate. Both heads became active. The serialized per-frame return values matched byte for byte across all trials, with two appearance returns on A and eight on B. Timing ranges overlapped. These results establish reduced encoder work and output consistency on these windows. They cannot establish an accuracy gain or a general speedup. Independent labels and the dedicated encoder comparison remain open.
+
+`python dev.py changed` passed 182 tests. The additional live comparison reuse test passed separately. Recompute stored runs after a successful refit. Invalidate recent features on admission of a view, closure or refit. Candidate comparisons are local to a single frame. Revert this change to restore full recomputation. No weights or schema changes persist.
 
 ### Fast returns after short simultaneous losses
 

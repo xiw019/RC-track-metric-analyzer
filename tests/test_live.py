@@ -200,6 +200,26 @@ class LapClockTests(unittest.TestCase):
 
 
 class RejoinTests(unittest.TestCase):
+    def test_missing_cars_share_one_comparison_per_body_and_frame(self):
+        from src.live.rejoin import Rejoin, _Body
+
+        image = np.full((120, 200, 3), 45, np.uint8)
+        tracker = Rejoin(image, [(20, 20, 12, 8), (35, 20, 12, 8)], image, 30)
+        body = _Body(path=[(k, (20 + 5*k, 20), (20 + 5*k, 20, 12, 8)) for k in range(1, 7)],
+                     looks=[(12, tracker.views[0][0])])
+        tracker._follow = unittest.mock.Mock(return_value=[body])
+        tracker._similarity = unittest.mock.Mock(side_effect=[.95, .94, .95, .7])
+        cars = [[dict(frame=0, observed=True, x=x, y=20), dict(frame=6, observed=False)]
+                for x in (20, 35)]
+        self.assertEqual(tracker.update(image, 6, cars), {})
+        self.assertEqual(tracker._similarity.call_count, 2)
+        body.path.append((7, (55, 20), (55, 20, 12, 8)))
+        for samples in cars:
+            samples.append(dict(frame=7, observed=False))
+        self.assertEqual(tracker.update(image, 7, cars), {0: body})
+        self.assertEqual(tracker._similarity.call_count, 4)
+
+
     def follow(self, rejoin):
         """Two equal white cars pass behind a screen, one after the other."""
         fps, lap = 60, 4.
