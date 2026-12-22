@@ -369,6 +369,18 @@ Measurements during the extra wait go through the final owner's clock once, in o
 
 Stop capture and revert this change to restore the two-second cutoff. No storage migration or weight change is required.
 
+#### A short return on an unseen segment
+
+From `622f261`, suppress the two [Hong Kong](#hong-kong-reconstruction) targets at frames 600–689. The prior orange track never reached its return lane. At the three deciding samples the nearest distance between its latest twelve views and its old path was at least 113 px. A separate detection moved up to 25.35 px within its initial 32.25 px diagonal. The source at frames 723, 774 and 793 shows a spectator beside the track there. Changing only the lane check or only the competing detection did not restore either car.
+
+For a simultaneous short return, at least one car must follow its own route. The other may use a segment entirely outside its history only if two trusted, separately observed cars traversed it in the same direction. Its recent track and its isolated gallery must each win the livery comparison. Nearby conflicting evidence still vetoes the match. Only an unconfirmed, certain patch with a full second of weak colour and complete movement history inside the initial diagonal can be excluded from short-pair competition. A third moving car still blocks the pair.
+
+* [Regression tests](../tests/test_practice.py) cover two recoveries and nine negative controls. Across 53 fixed-detection replays, only the full-traffic 600 mask changed. Both original numbers returned together at 793. The source shows red and white near (485,407) and orange near (971,191). The two single-return controls and selected-only playback stayed unchanged.
+* At 1613 the reopened history had 18 Stints instead of 20. All four lap timestamps and durations matched. The 10.120 s lap at 1500 moved from provisional 13 to 5. Four frames near the reference for 1 at 1278–1281 still have another number, as in the baseline. These checks use tracking references and selected source frames.
+* Joint recovery reached 5/6. The mask at 300 still needs review. Red and white had only five trusted views, all at least 46 px across. The query median was about 22 px. Nearby cars blocked isolated sampling on the far side. A different query scale cannot supply seven trusted views. The single-return result remains 7/12.
+
+Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.

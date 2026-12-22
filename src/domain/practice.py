@@ -18,6 +18,7 @@ CONFIRM = 1.
 REJOIN = 2.
 ABSENCE = 20.
 MAX_CARS = 12
+ROUTE_SAMPLES = 12
 
 
 @dataclass(frozen=True)
@@ -162,6 +163,16 @@ class Track:
         if not self.confirmed:
             self._confirm_motion()
 
+    def stationary_patch(self) -> bool:
+        """Require a full second of weak colour confined to the initial box diagonal."""
+        if self.confirmed or self.uncertain or self.seen - self.first < CONFIRM:
+            return False
+        if not self._motion or self.hits > self._motion.maxlen + 1:
+            return False
+        # The motion buffer includes measurements between appearance samples.
+        return (self.tone is not None and hypot(*self.tone) < .10
+                and all(dist(self.origin, point) <= self.initial.size for point in self._motion))
+
     def _confirm_motion(self):
         # A car can cross and stop between samples of the appearance trail.
         point = self.observation.center
@@ -189,11 +200,15 @@ class Track:
             wide = True
 
 
+def _near_route(old: Observation, observation: Observation) -> bool:
+    return dist(observation.center, old.center) <= max(40, old.size * 1.6)
+
+
 def follows_route(previous: Track, incoming: Track, *, geometry_only=False) -> bool:
     """Compare a moving sequence against prior travel in the same direction."""
     if not incoming.confirmed or len(incoming.trail) < 7 or len(previous.trail) < 30:
         return False
-    samples = list(incoming.trail)[-12:]
+    samples = list(incoming.trail)[-ROUTE_SAMPLES:]
     if max(dist(samples[0][1].center, obs.center) for _, obs in samples) < 60:
         return False
     prior = list(previous.trail)
@@ -212,7 +227,7 @@ def follows_route(previous: Track, incoming: Track, *, geometry_only=False) -> b
                 delta = old_at - start - elapsed
                 if delta > .24:
                     break
-                if delta < -.24 or dist(observation.center, old.center) > max(40, old.size * 1.6):
+                if delta < -.24 or not _near_route(old, observation):
                     continue
                 if not .55 <= observation.size / old.size <= 1.8:
                     continue
@@ -264,7 +279,7 @@ def supports_return(previous: Track, incoming: Track, others: dict[int, Track]) 
     if tone_distance(prior, current) > .065:
         return False
     # An average can resemble the missing car after two rivals cross.
-    samples = list(incoming.trail)[-12:]
+    samples = list(incoming.trail)[-ROUTE_SAMPLES:]
     matches = sum(o.chroma is not None and hypot(*o.chroma) >= .06
                   and tone_distance(prior, o.chroma) < .09 for _, o in samples)
     if matches < .6 * len(samples):
@@ -357,6 +372,22 @@ def _needs_livery_check(car: Track, at: float, rivals: tuple[Track, ...]) -> boo
                and other.pigment[1] > .1 and other.pigment[0] == car.pigment[0] for other in rivals)
 
 
+def _unseen_lane(old, car, prior, rivals, memories):
+    """Other cars can establish a missing stretch, never contradict a recorded pass."""
+    # The regular matcher can fall back to the gallery. Require both sources here.
+    hue = old.pigment[0]
+    if livery_match(car, prior, hue) is not old:
+        return False
+    if livery_match(car, prior, hue, memories, trusted_only=True) is not old:
+        return False
+    samples = list(car.trail)[-ROUTE_SAMPLES:]
+    if any(_near_route(point, obs) for _, obs in samples for _, point in old.trail):
+        return False
+    witnesses = [track for track in rivals if track.key in memories and track.confirmed
+                 and not track.uncertain and follows_route(track, car, geometry_only=True)]
+    return any(_seen_apart(a, b) for a, b in combinations(witnesses, 2))
+
+
 def _pair_matches(prior, arrivals, open_tracks, candidates, memories, *, short=False):
     """Neither car can win by elimination, even when the other is a clear match."""
     hue = prior[0].pigment[0]
@@ -369,16 +400,20 @@ def _pair_matches(prior, arrivals, open_tracks, candidates, memories, *, short=F
         return {}
     group = {car.key for car in prior + arrivals}
     rivals = [car for k, car in chain(open_tracks.items(), candidates.items())
-              if k not in group and (car.confirmed or any(dist(car.origin, o.center) > 18 for _, o in car.trail))]
+              if k not in group and (car.confirmed or any(dist(car.origin, o.center) > 18 for _, o in car.trail))
+              and not (short and car.stationary_patch())]
     if any(car.pigment[0] == hue and car.pigment[1] > .1 for car in rivals):
         return {}
     matches = {}
+    missing_route = False
     for car in arrivals:
         old = livery_match(car, prior, hue, memories)
-        if (old is None or conflicting_tone(old, car, rivals)
-                or not supports_return(old, car, open_tracks)
-                or (short and not follows_route(old, car))):
+        if old is None or conflicting_tone(old, car, rivals) or not supports_return(old, car, open_tracks):
             return {}
+        if short and not follows_route(old, car):
+            if missing_route or not _unseen_lane(old, car, prior, rivals, memories):
+                return {}
+            missing_route = True
         matches[car.key] = old.key
     return matches if len(set(matches.values())) == 2 else {}
 

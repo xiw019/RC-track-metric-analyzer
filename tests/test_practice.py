@@ -1326,10 +1326,12 @@ class LiveryTests(unittest.TestCase):
                 memory.observe(car, [obs])
         return old, memories
 
-    def short_decisions(self, paths, *, drop=None):
+    def short_decisions(self, paths, *, drop=None, field=None, extra=None):
         """Replay actual observations, sampling confidence only with freshly measured positions."""
-        old, memories = self.trusted_field()
+        old, memories = field or self.trusted_field()
         candidates = {path.key: self.seed(path) for path in paths}
+        if extra is not None:
+            candidates[extra.key] = extra
         for i in range(1, 16):
             if i == 11 and drop is not None:
                 del candidates[drop]
@@ -1437,6 +1439,48 @@ class LiveryTests(unittest.TestCase):
                 self.assertFalse(any(self.short_decisions([left, rival])))
         third = self.path(5, 6.4, 350, .6, 16)
         self.assertFalse(any(self.short_decisions([left, right, third])))
+
+    def witnessed_pair(self, case):
+        old, memories = self.trusted_field()
+        # Only car 2 has seen its own return lane. Two other cars covered x=800..950.
+        for key, x in ((5, 620), (6, 620 if case == 'duplicate' else 720)):
+            old[key] = self.path(key, 0., x, 0., 50, tone=(-.24, .02))
+            memories[key] = AppearanceMemory()
+        if case == 'one witness':
+            del old[6]
+        if case == 'uncertain':
+            old[6].uncertain = True
+        if case == 'untrusted':
+            del memories[6]
+        if case == 'reverse':
+            old[1] = self.path(1, 0., 960, .4, 50, step=-10)
+        if case == 'gallery disagrees':
+            memories[1], memories[2] = memories[2], memories[1]
+        paths = [self.path(3, 6.4, 950 if case == 'both unseen' else 150, .6, 16),
+                 self.path(4, 6.4, 800, .4, 16)]
+        extra = None
+        if case == 'third car':
+            paths.append(self.path(7, 6.4, 350, .6, 16))
+        if case in ('wobble', 'strong patch'):
+            # Seven samples in 1.2 s, moving 20 px inside a 20.6 px diagonal.
+            tone = (.09, 0.) if case == 'wobble' else (.11, 0.)
+            extra = self.path(7, 6.2, 1200, .4, 1, tone=tone)
+            for i, offset in enumerate((5, 12, 20, 13, 9, 1), 1):
+                extra.update(6.2 + i / 5, Observation((1200 + offset, 30, 18, 10),
+                                                       extra.initial.palette, tone))
+        return self.short_decisions(paths, field=(old, memories), extra=extra)
+
+    def test_short_pair_can_verify_one_unseen_lane_after_three_votes(self):
+        for case in ('clear', 'wobble'):
+            with self.subTest(case=case):
+                decisions = self.witnessed_pair(case)
+                self.assertEqual([next(decisions) for _ in range(3)], [{}, {}, {3: 2, 4: 1}])
+
+    def test_geometry_witnesses_cannot_override_disputed_returns(self):
+        for case in ('one witness', 'uncertain', 'duplicate', 'untrusted', 'gallery disagrees',
+                     'reverse', 'both unseen', 'third car', 'strong patch'):
+            with self.subTest(case=case):
+                self.assertFalse(any(self.witnessed_pair(case)))
 
     def test_losing_a_partner_does_not_turn_a_dispute_into_a_solo_return(self):
         pair = [self.path(3, 6.4, 150, .6, 16), self.path(4, 6.4, 250, .4, 16)]
