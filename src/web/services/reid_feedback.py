@@ -74,20 +74,31 @@ def sample_pairs(entries, decoded, co_visible):
     }
 
 
+def _photo_flags(db, session, tables, entries):
+    """Include previous shells and deleted crops without fetching image bytes."""
+    for table, flag in (('practice_photos', 'has_photo'), ('practice_deleted_photos', 'photo_deleted')):
+        if table not in tables:
+            continue
+        for key, in db.execute(f"""
+            SELECT s.id FROM practice_runs r JOIN stints s ON s.run=r.id
+            JOIN {table} p ON p.stint=s.id WHERE r.session=?""", (session,)):
+            if key in entries:
+                entries[key][flag] = True
+
+
 def collect(db, session, data):
     """Take one consistent snapshot. Do all image decoding and fitting after commit."""
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    if 'practice_photos' not in tables or not data['entries']:
+    if not data['entries']:
         return [], {}, []
-    entries = {r['id']: r for r in data['entries'] if r['reason'] and not r.get('previous_shell')}
+    entries = {r['id']: r for r in data['entries']}
+    _photo_flags(db, session, tables, entries)
     pending = set()
-    for key, in db.execute("""
-        SELECT s.id FROM practice_runs r JOIN stints s ON s.run=r.id
-        JOIN practice_photos p ON p.stint=s.id WHERE r.session=?""", (session,)):
-        if key in entries:
-            entries[key]['can_learn'] = True
+    for key, row in entries.items():
+        if row.get('has_photo') and row['reason'] and not row.get('previous_shell'):
+            row['can_learn'] = True
             pending.add(key)
-    if 'practice_feedback' not in tables:
+    if 'practice_feedback' not in tables or 'practice_photos' not in tables:
         return [], {}, []
     # Filter remote labels before they take a training slot or load a JPEG.
     shared = {c['id'] for c in data['identities'] if c['cross_session']}
@@ -99,9 +110,9 @@ def collect(db, session, data):
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
         WHERE s.reason IS NOT NULL {current_filter(db)}
         ORDER BY f.rowid DESC"""):
-        if key in entries:
+        if key in pending:
             entries[key]['confirmed'] = True
-            pending.discard(key)
+            pending.remove(key)
         elif car not in shared:
             continue
         if car not in counts and len(counts) >= MAX_CARS:
@@ -134,6 +145,9 @@ def recommend(data, samples, photos, co_visible, *, shells):
         if vector is not None:
             groups[car].append(vector)
             decoded.add(key)
+    for row in data['entries']:
+        if row['id'] in decoded:
+            row['in_training'] = True
     if co_visible is None:
         data['pairs'] = None
     elif any(row.get('can_learn') for row in data['entries']):

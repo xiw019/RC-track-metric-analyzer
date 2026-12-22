@@ -54,9 +54,11 @@ test("feedback changes only eligible photos and undo follows the saved revision"
     { ...a, confirmed: true, review: false, corrections: [{}] },
   ];
   assert.deepEqual(undoChanges(before, after, changes), [
-    { stint: "a", previous: 2, revision: 1, target: "blue", undo: true },
+    { change: { stint: "a", previous: 2, revision: 1, target: "blue", undo: true }, photoOnly: false },
   ]);
   assert.deepEqual(undoChanges(before, before, changes), []);
+  const label = undoChanges([a], [{ ...a, confirmed: true }], changes);
+  assert.equal(label[0].photoOnly, true);
 });
 
 test("an identity move can be undone by ID even when rows change order", () => {
@@ -68,7 +70,7 @@ test("an identity move can be undone by ID even when rows change order", () => {
     });
   assert.deepEqual(
     undoChanges(before, [before[1], moved], assignments(before, "mint")),
-    [{ stint: "a", previous: 9, revision: 2, target: "blue", undo: true }],
+    [{ change: { stint: "a", previous: 9, revision: 2, target: "blue", undo: true }, photoOnly: false }],
   );
 });
 
@@ -93,4 +95,16 @@ test("previous shells keep lap totals without supplying a cover or training phot
   assert.deepEqual(group(current, old), group(old, current));
   assert.deepEqual(feedbackChanges([old, current], true), feedbackChanges([current], true));
   assert.equal(assignments([old], "red").length, 1);
+});
+
+test("a deleted photo cannot become the cover or erase laps", () => {
+  const deleted = stint("deleted", { photo_deleted: true, laps: [{ duration: 5 }] });
+  const preview = stint("preview");
+  const first = stint("first", { has_photo: true });
+  const last = stint("last", { has_photo: true });
+  const group = (...entries) => indexLibrary({ entries, identities: [] }).groups.get("blue");
+  assert.deepEqual(group(deleted), { laps: 1, best: 5 });
+  assert.equal(group(deleted, preview).photo, "preview");
+  assert.equal(group(preview, deleted, first, last).photo, "first");
+  assert.equal(assignments([deleted], "red").length, 1);
 });

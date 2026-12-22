@@ -110,13 +110,10 @@ def record_change(db, stint, previous, vehicle, *, learn, undo):
                         (stint, previous, vehicle, review, after, rank))
     db.execute('UPDATE stints SET vehicle=? WHERE id=?', (vehicle, stint))
     db.execute('DELETE FROM practice_feedback WHERE stint=?', (stint,))
-    if restore is not None:
-        db.execute('INSERT INTO practice_feedback(rowid,stint) VALUES(?,?)', (restore, stint))
-    elif not undo and learn:
-        # One assignment per label, including removed labels. Its monotonically
-        # increasing key keeps a withdrawn view's slot free for a subsequent undo.
+    if restore is not None or (not undo and learn):
+        # Preserve the old rank on undo, but never revive feedback for a deleted photo.
         db.execute('INSERT INTO practice_feedback(rowid,stint) SELECT ?,stint FROM practice_photos WHERE stint=?',
-                   (change.lastrowid, stint))
+                   (restore if undo else change.lastrowid, stint))
 
 
 def describe(db, rows):

@@ -12,7 +12,7 @@ import threading
 from typing import Literal
 
 import cv2
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...core.bird import read_optional
@@ -449,6 +449,14 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore, camera:
         data = library(key, username).photo(stint)
         return Response(data, media_type='image/jpeg', status_code=200 if data else 204,
                         headers={'Cache-Control': 'private, no-store'})
+
+    @app.delete('/api/practice/{key}/photos/{stint}')
+    def delete_photo(key: str, stint: str, revision: int = Query(ge=0),
+                     shell_revision: int = Query(ge=1), username=current_user):
+        with camera.editing_identities():
+            vehicles = library(key, username)
+            vehicles.delete_photo(stint, revision, shell_revision)
+        return vehicles.read()
 
     @app.post('/api/practice/{key}/identities')
     def name_vehicle(key: str, body: VehicleName, username=current_user):

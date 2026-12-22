@@ -113,6 +113,8 @@ class PlanTests(unittest.TestCase):
             ("src/web/services/vehicle_shells.py", "vehicle_shells"),
             ("src/web/services/practice_identity.py", "vehicle_shells"),
             ("src/web/services/reid_feedback.py", "vehicle_shells"),
+            ("src/web/services/practice_identity.py", "vehicle_photos"),
+            ("src/web/services/reid_feedback.py", "vehicle_photos"),
             ("src/domain/livery.py", "practice"),
             ("src/domain/registration.py", "registration"),
             ("src/web/services/registrations.py", "activity_api"),

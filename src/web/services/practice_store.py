@@ -246,12 +246,16 @@ class PracticeStore:
         with self.assignment_batch() as db:
             self.assign_stint(db, stint, previous, vehicle)
 
-    def assign_stint(self, db, stint, previous, vehicle, *, revision=None, known_entry=False, learn=True, undo=False):
+    def editable_stint(self, db, stint, revision):
         row = identity.visible_stint(db, self.session, stint)
-        if row['reason'] is None or row['vehicle'] != previous:
-            raise Conflict('Reopen the completed Stint before assigning a car.')
-        if revision is not None and db.execute(
-                'SELECT count(*) FROM assignments WHERE stint=?', (stint,)).fetchone()[0] != revision:
+        if row['reason'] is None or (revision is not None and db.execute(
+                'SELECT count(*) FROM assignments WHERE stint=?', (stint,)).fetchone()[0] != revision):
+            raise Conflict('Refresh the vehicle library and try again.')
+        return row
+
+    def assign_stint(self, db, stint, previous, vehicle, *, revision=None, known_entry=False, learn=True, undo=False):
+        row = self.editable_stint(db, stint, revision)
+        if row['vehicle'] != previous:
             raise Conflict('Reopen the completed Stint before assigning a car.')
         if vehicle is None:
             vehicle = self.next_vehicle(db)

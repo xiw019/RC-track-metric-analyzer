@@ -98,7 +98,17 @@ The library applies this rule before choosing training photos, forming pairs or 
 
 [Regression tests](../tests/test_vehicle_shells.py) cover successive revisions, fresh evidence, exact ownership after restore, stale requests and reopening. In temporary databases, two concurrent processes submitting revision 1 returned one success and one conflict. Alternating changes on two cars kept each car independent after restart. The two [recording controls](ReviewVerification.md#recording-checks) each retired two confirmed test photos and one live profile. Replaying the first nine seconds again yielded seven eligible Stints on A and fourteen on B. Confirming one new Stint restored one example locally and in a second Session with photo use enabled. The same footage simulated both shells. This does not measure field accuracy.
 
-Revert the client and server together to remove the editor and recognition filters. Older readers ignore the shell tables and can reuse old evidence. Keep a current reader if isolation matters. The extra tables and trigger can stay in place through a downgrade. P0.9 still needs source and descriptor provenance, camera context and deletion of retained crops.
+Revert the client and server together to remove the editor and recognition filters. Older readers ignore the shell tables and can reuse old evidence. Keep a current reader if isolation matters. The extra tables and trigger can stay in place through a downgrade. P0.9 still needs source and descriptor provenance and camera context.
+
+## Saved photo deletion
+
+The [photo panel](../frontend/src/live/VehiclePhoto.tsx) distinguishes a saved crop from a legacy video preview. A confirmed label may be outside the training window or have an unreadable image. Only local Stints whose selected image produced a feature vector appear as currently used. The training status is for the open Session. The Stint start time does not locate the winning frame.
+
+The client sends the selected Stint's assignment count and the current car's shell revision. [Deletion](../src/web/services/vehicle_library.py) shares the identity editing lock and write transaction with assignments. The server verifies owner, Session, visibility, completion and both revisions before deleting one stored JPEG and its feedback. The same transaction adds a Stint key to practice_deleted_photos. A deleted preview returns HTTP 204 before clip access. The library omits the image from covers, training and suggestions. Previous shells remain individually deletable. Label undo requires the original JPEG to exist. Removing a photo does not alter measured positions, live tracking profiles, assignment records, laps, original video or existing backups.
+
+[API regressions](../tests/test_vehicle_photos.py) cover transaction failure, legacy read compatibility, scope, stale edits, deletion with a saved clip, training window refill and undo. The [Chrome exercise](../frontend/tests/vehicleLibrary.browser.mjs) checks the confirmation target, Escape, narrow-screen Chinese labels, undo and reload. Both recording controls removed a previous shell photo and a newly confirmed one after nine seconds of additional playback in temporary libraries. The latter removal reduced that car's example count from one to zero in both Sessions. All original boxes, Stints and laps matched the controls. These tests do not measure recognition accuracy.
+
+Revert client and server together. The deletion table can remain. An older reader at `47d250d` regenerated a preview from a retained video in a downgrade test. Keep a current reader to suppress previews. A code rollback cannot recover a deleted JPEG or its training label.
 
 ## Confirmed photo pairs
 

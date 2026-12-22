@@ -95,6 +95,48 @@ async function checkShellChange({ page, home, button, field, target, tile, libra
   await tile.click();
 }
 
+async function checkPhotoRemoval({ page, home, button, tile, target, patch, sample, photoResponse }) {
+  await tile.click();
+  const confirmed = await patch(() => button("Confirm current identities").click());
+  assert.ok(confirmed.in_training);
+  await tile.click();
+  const panel = home.locator(".vlPhoto");
+  await panel.getByText("Currently used for training").first().waitFor();
+  const remove = button("Delete saved photo…");
+  const dialog = home.getByRole("dialog");
+  await remove.press("Enter");
+  await dialog.waitFor();
+  assert.ok(await button("Cancel", dialog).evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal((await photoResponse(sample.id)).status(), 200);
+
+  const moved = await patch(() => tile.dragTo(target));
+  assert.ok(moved.previous_shell && moved.has_photo);
+  await tile.click();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await button("简体中文", page).click();
+  await button("删除已保存的照片…").click();
+  await dialog.getByText("旧车壳", { exact: true }).waitFor();
+  await dialog.getByText("Test Mint", { exact: true }).waitFor();
+  await dialog.getByText(/归车记录、圈次和原录像均保留/).waitFor();
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await button("永久删除", dialog).click();
+  await home.locator(".vlTile").getByText("照片已删除").waitFor();
+  assert.equal((await photoResponse(sample.id)).status(), 204);
+  await button("English", page).click();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const undone = await patch(() => button("Undo assignment").click());
+  assert.equal(undone.vehicle_id, sample.vehicle_id);
+  assert.deepEqual(undone.laps, sample.laps);
+  assert.ok(undone.photo_deleted && !undone.confirmed && !undone.has_photo);
+  await page.reload();
+  await home.getByText("Vehicle library", { exact: true }).click();
+  await home.locator(".vlTile").getByText("Photo deleted").click();
+  assert.equal(await remove.count(), 0);
+  assert.equal(await home.locator('img[src$="/' + sample.id + '"]').count(), 0);
+}
+
 export async function checkVehicleLibrary({
   page, home, button, field, read, practice, photoResponse, runId,
 }) {
@@ -172,5 +214,7 @@ export async function checkVehicleLibrary({
     restored,
   );
   assert.equal((await library()).identities.find((c) => c.id === mint.id).shell_revision, 2);
-  console.log("Photo scope, conflicting edits, shell change, drag, undo and reload passed.");
+  await libraryToggle.click();
+  await checkPhotoRemoval({ page, home, button, tile, target, patch, sample, photoResponse });
+  console.log("Photo scope, conflicting edits, shell change, deletion, drag, undo and reload passed.");
 }

@@ -145,11 +145,28 @@ class VehicleLibrary:
                                         revision=change.revision, known_entry=True,
                                         learn=change.learn, undo=change.undo)
 
+    def delete_photo(self, stint, revision, shell_revision):
+        with self.store.assignment_batch() as db:
+            row = self.store.editable_stint(db, stint, revision)
+            vehicle = db.execute('SELECT vehicle_id FROM practice_entries WHERE session=? AND number=?',
+                                 (self.store.session, row['vehicle'])).fetchone()
+            vehicle_shells.apply_shell_change(db, vehicle[0] if vehicle else None, shell_revision, new_shell=False)
+            if not db.execute('DELETE FROM practice_photos WHERE stint=?', (stint,)).rowcount:
+                raise NotFound('Saved photo not found.')
+            db.execute('DELETE FROM practice_feedback WHERE stint=?', (stint,))
+            # A saved clip must not regenerate the preview after its crop is removed.
+            db.execute("""CREATE TABLE IF NOT EXISTS practice_deleted_photos (
+                stint TEXT PRIMARY KEY REFERENCES stints(id))""")
+            db.execute('INSERT INTO practice_deleted_photos VALUES(?)', (stint,))
+
     def photo(self, stint):
         with self.store.catalogue.transaction() as db:
             if not self.store._has_timing(db):
                 raise NotFound('Stint not found.')
             row = visible_stint(db, self.store.session, stint)
+            if _has(db, 'practice_deleted_photos') and db.execute(
+                    'SELECT 1 FROM practice_deleted_photos WHERE stint=?', (stint,)).fetchone():
+                return None
             if _has(db, 'practice_photos'):
                 photo = db.execute('SELECT jpeg FROM practice_photos WHERE stint=?', (stint,)).fetchone()
                 if photo:

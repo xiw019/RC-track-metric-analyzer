@@ -30,13 +30,14 @@ export function useVehicleLibrary(session: string) {
   const [error, setError] = useState<{ message: string; editing?: boolean }>();
   const [busy, setBusy] = useState(false);
   const [selected, select] = useState(new Set<string>());
-  const [undo, setUndo] = useState<Change[]>([]);
+  const [undo, setUndo] = useState<ReturnType<typeof undoChanges>>([]);
   const [filter, setFilter] = useState("");
   const [revision, reload] = useState(0);
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<IdentityDraft>();
 
   function filterBy(id: string) {
+    setNotice("");
     setFilter(id);
     select(new Set());
   }
@@ -78,6 +79,7 @@ export function useVehicleLibrary(session: string) {
     return car?.name || tr("Car") + " " + (car?.number ?? "?");
   };
   function toggle(id: string) {
+    setNotice("");
     select((current) => {
       const next = new Set(current);
       if (!next.delete(id)) next.add(id);
@@ -85,12 +87,18 @@ export function useVehicleLibrary(session: string) {
     });
   }
 
-  async function write(method: string, body: unknown) {
+  const photoPath = (id: string) => path + "/photos/" + id;
+
+  async function write(
+    method: string,
+    body?: unknown,
+    url = path + "/identities",
+  ) {
     setBusy(true);
     setError(undefined);
     setNotice("");
     try {
-      const result = await api<Library>(path + "/identities", {
+      const result = await api<Library>(url, {
         method,
         body: JSON.stringify(body),
       });
@@ -102,15 +110,41 @@ export function useVehicleLibrary(session: string) {
       setBusy(false);
     }
   }
+  async function deletePhoto(row: Stint) {
+    if (
+      busy ||
+      error ||
+      chosen.length !== 1 ||
+      chosen[0] !== row ||
+      !row.has_photo
+    )
+      return;
+    const shell = byId.get(row.vehicle_id)?.shell_revision;
+    if (!shell) return;
+    const url =
+      photoPath(row.id) +
+      "?revision=" +
+      row.corrections.length +
+      "&shell_revision=" +
+      shell;
+    if (await write("DELETE", undefined, url)) {
+      setUndo((batch) =>
+        batch.filter((item) => !item.photoOnly || item.change.stint !== row.id),
+      );
+      setNotice("Saved photo deleted. Assignments and laps are unchanged.");
+      select(new Set());
+    }
+  }
+
   async function move(changes: Change[], restore = false) {
     if (busy || !changes.length) return;
     const result = await write("PATCH", { changes });
     if (!result) return;
     setUndo(restore ? [] : undoChanges(entries, result.entries, changes));
+    filterBy("");
     setNotice(
       restore ? "Previous assignments restored." : "Car assignments saved.",
     );
-    filterBy("");
   }
 
   function edit(car?: Identity | null) {
@@ -163,11 +197,18 @@ export function useVehicleLibrary(session: string) {
     saveIdentity,
     load: () => requestDetails(true),
     refresh: () => reload((n) => n + 1),
-    photo: (id: string) => "/api" + path + "/photos/" + id,
+    photo: (id: string) => "/api" + photoPath(id),
+    deletePhoto,
     clear: () => select(new Set()),
     assign: (items: Stint[], target: string | null, confirm = false) =>
       move(assignments(items, target, confirm)),
     feedback: (learn: boolean) => move(feedbackChanges(chosen, learn)),
-    undo: undo.length ? () => move(undo, true) : undefined,
+    undo: undo.length
+      ? () =>
+          move(
+            undo.map((item) => item.change),
+            true,
+          )
+      : undefined,
   };
 }

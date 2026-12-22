@@ -84,7 +84,7 @@ RULES = (
      "session_laps review_boundaries practice live"),
     ("src/web/services/vehicle_library.py src/web/services/vehicle_shells.py src/web/services/reid_feedback.py "
      "src/web/services/practice_*.py src/web/routes/live.py",
-     "review_boundaries vehicle_library vehicle_shells"),
+     "review_boundaries vehicle_library vehicle_shells vehicle_photos"),
     ("src/web/services/vehicle_shells.py", "practice practice_storage"),
     ("src/web/services/tracking_jobs.py src/web/services/result_service.py", "review_boundaries vehicle_library"),
     ("src/core/reid.py", "vehicle_library vehicle_shells live"),

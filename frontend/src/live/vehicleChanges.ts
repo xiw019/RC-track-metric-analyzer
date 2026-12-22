@@ -1,6 +1,10 @@
 export type Stint = {
   id: string;
   run: string;
+  started: number;
+  has_photo?: boolean;
+  photo_deleted?: boolean;
+  in_training?: boolean;
   vehicle: number;
   vehicle_id: string;
   tracks: { id: string; method: string }[];
@@ -69,17 +73,17 @@ export function undoChanges(
 ) {
   const previous = new Map(before.map((row) => [row.id, row]));
   const moved = new Set(changes.map((c) => c.stint));
-  const undo: Change[] = [];
+  const undo: { change: Change; photoOnly: boolean }[] = [];
   for (const row of after) {
     const old = previous.get(row.id);
     if (!old || !moved.has(row.id)) continue;
-    if (
-      old.vehicle_id === row.vehicle_id &&
-      old.review === row.review &&
-      !!old.confirmed === !!row.confirmed
-    )
-      continue;
-    undo.push({ ...change(row, old.vehicle_id), undo: true });
+    const photoOnly =
+      old.vehicle_id === row.vehicle_id && old.review === row.review;
+    if (photoOnly && !!old.confirmed === !!row.confirmed) continue;
+    undo.push({
+      change: { ...change(row, old.vehicle_id), undo: true },
+      photoOnly,
+    });
   }
   return undo;
 }
@@ -90,9 +94,18 @@ export function indexLibrary({ entries, identities }: Library) {
     string,
     { photo?: string; laps: number; best: number }
   >();
+  const saved = new Set<string>();
   entries.forEach((row) => {
     const stats = groups.get(row.vehicle_id) ?? { laps: 0, best: Infinity };
-    if (!row.previous_shell) stats.photo ??= row.id;
+    // Keep the first legacy preview until a saved photo is available.
+    if (
+      !row.previous_shell &&
+      !row.photo_deleted &&
+      !saved.has(row.vehicle_id)
+    ) {
+      if (row.has_photo) saved.add(row.vehicle_id);
+      if (row.has_photo || !stats.photo) stats.photo = row.id;
+    }
     stats.laps += row.laps.length;
     for (const lap of row.laps) stats.best = Math.min(stats.best, lap.duration);
     groups.set(row.vehicle_id, stats);

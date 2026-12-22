@@ -240,6 +240,31 @@
   color: var(--text);
   font-weight: 600;
 }
+.vlPhoto,
+.vlPhotoDetails {
+  margin-top: 10px;
+}
+.vlPhotoDetails {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.vlPhoto > .vlPhotoDetails {
+  margin-top: 0;
+  flex: 1 1 240px;
+}
+.vlPhotoDetails .carPhoto {
+  height: 54px;
+}
+.vlPhotoDetails b {
+  color: var(--text);
+}
+.vlPhotoDetails small {
+  display: block;
+  margin-top: 4px;
+}
 .vlPairs summary {
   cursor: pointer;
   color: var(--grid-mark);

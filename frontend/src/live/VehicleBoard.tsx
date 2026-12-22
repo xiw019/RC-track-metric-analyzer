@@ -1,31 +1,10 @@
 import { useState, useRef, type DragEvent } from "react";
 import { CarFront, Check, GripVertical, Pencil } from "lucide-react";
+import { Photo } from "./VehiclePhoto";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 import type { Stint, Identity } from "./vehicleChanges";
 
 const dragType = "application/x-rc-stints";
-
-function Photo({ src }: { src: string }) {
-  const [failed, fail] = useState(false);
-  return (
-    <span className="carPhoto">
-      {failed ? (
-        <>
-          <CarFront size={23} />
-          <small>No photo</small>
-        </>
-      ) : (
-        <img
-          alt=""
-          draggable={false}
-          loading="lazy"
-          src={src}
-          onError={() => fail(true)}
-        />
-      )}
-    </span>
-  );
-}
 
 type BoardProps = {
   library: VehicleLibrary;
@@ -90,7 +69,10 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
         onDragStart={(event) => startDrag(event, e)}
         onDragEnd={endDrag}
       >
-        <Photo src={photo(e.id)} />
+        <Photo
+          saved={e.has_photo}
+          src={e.photo_deleted ? undefined : photo(e.id)}
+        />
         <span className="vlGrip">
           {active ? <Check size={16} /> : <GripVertical size={15} />}
         </span>
