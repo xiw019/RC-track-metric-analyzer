@@ -434,6 +434,77 @@ class PracticeTests(unittest.TestCase):
                     self.assertEqual(len(engine.choices.visible), 2)
                 engine.close('stopped')
 
+    @staticmethod
+    def orange(x, y, *, small=False):
+        w, h, red, markings = (16, 4, .71, (.32, .4)) if small else (28, 9, .78, (.47, .7))
+        return Observation((x - w / 2, y - h / 2, w, h), (red,) + (0.,) * 8 + (1. - red, 0.),
+                           (.31, -.02), markings)
+
+    def orange_field(self, *, together=True, selected=False):
+        import math
+
+        engine = Practice(self.store, [], [(335, 220), (335, 330)], selected_only=selected)
+        for i in range(-310, 1):
+            angle = i * math.pi / 60
+            body = self.orange(304 + 160 * math.sin(angle), 428 - 160 * math.cos(angle))
+            samples = [body]
+            if i == 0 and together:
+                samples.append(self.orange(328, 277, small=True))
+            board = engine.step((310 + i) / 60, samples)
+            if i == -245 and selected:
+                engine.choices.choose(engine.choices.visible[0]['token'])
+        row, = board
+        self.assertEqual(row['position']['bbox'], body.box)
+        self.assertIsNotNone(row['current'])
+        self.assertEqual(row['count'], 1)
+        return engine, row
+
+    def test_smaller_covisible_tip_cannot_finish_a_missing_cars_lap(self):
+        from itertools import product
+
+        motions = [(8, 0, 0), (8, 1, 0), (4, 0, 0), (4, 1, 0), (0, 0, 0), (8, 0, 4)]
+        for selected, (step, delay, pause) in product((False, True), motions):
+            with self.subTest(selected=selected, step=step, delay=delay, pause=pause):
+                engine, prior = self.orange_field(selected=selected)
+                before = self.store.history()[-1]
+                stolen = []
+                # Keep going past admission so a new track cannot relink to the missing car.
+                for i in range(1, 75):
+                    moving = max(0, i - pause) if step else 0
+                    tip = self.orange(328 + step * moving, 277 + moving, small=True)
+                    missed = i <= delay or (not pause and step and 3 <= i < 8)
+                    samples = [] if missed else [tip]
+                    board = engine.step((310 + i) / 60, samples)
+                    row, = [r for r in board if r['id'] == prior['id']]
+                    if row['position']['observed'] or row['current'] is not None:
+                        stolen.append(i)
+                engine.close('stopped')
+                after, = [r for r in self.store.history() if r['id'] == before['id']]
+                self.assertEqual(after['laps'], before['laps'])
+                self.assertEqual(row['count'], 1)
+                self.assertEqual(stolen, [])
+
+    def test_shrinking_or_returning_car_stays_on_its_original_clock(self):
+        for mode in ('alone', 'shrink', 'return', 'both'):
+            with self.subTest(mode=mode):
+                engine, prior = self.orange_field(together=mode != 'alone')
+                for i in range(1, 7):
+                    tip = self.orange(328 + 8 * i, 277 + i, small=True)
+                    body = tip if mode == 'alone' else self.orange(304 + 8 * i, 268, small=mode == 'shrink')
+                    samples = [] if mode == 'return' and i < 4 else [body]
+                    if mode == 'both':
+                        samples.insert(0, tip)
+                    row, = engine.step((310 + i) / 60, samples)
+                    self.assertEqual(row['id'], prior['id'])
+                    self.assertEqual(row['position']['observed'], bool(samples))
+                    if samples:
+                        self.assertEqual(row['position']['bbox'], body.box)
+                engine.close('stopped')
+                laps = self.store.history()[-1]['laps']
+                self.assertEqual(len(laps), 2)
+                if mode != 'alone':
+                    self.assertAlmostEqual(laps[-1]['duration'], 2., delta=.02)
+
     def test_staggered_returns_wait_for_persistent_evidence_before_learning(self):
         engine = Practice(self.store, [], [(380, 0), (380, 100)])
 

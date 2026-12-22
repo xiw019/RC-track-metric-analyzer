@@ -56,6 +56,7 @@ class Track:
     body_confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
     initial: Observation = field(init=False)
     trail: deque = field(default_factory=lambda: deque(maxlen=360), repr=False)
+    _visible: tuple[Observation, ...] = field(default=(), init=False, repr=False)
     _pigment: tuple[int | None, float] | None = field(default=None, init=False, repr=False)
     _tone: tuple[float, float] | None = field(default=None, init=False, repr=False)
 
@@ -81,6 +82,26 @@ class Track:
             amounts = [sum(values) / len(patches) for values in zip(*patches)]
             self._pigment = (amounts.index(max(amounts)), max(amounts))
         return self._pigment
+
+    def follows_neighbor(self, candidate, expected=None):
+        """A smaller dark object can be visible even when split-box suppression hid its track."""
+        body = self.observation
+        if not self.confirmed or len(self._visible) < 2 or not body.markings or not candidate.markings:
+            return False
+        size = body.size
+        if candidate.size >= .7 * size or body.markings[1] - candidate.markings[1] < .15:
+            return False
+        # A partially hidden car may still lie inside its predicted body. A
+        # circular gate would also admit a neighbor just beyond its narrow side.
+        if expected is not None:
+            x, y = candidate.center
+            if abs(x - expected[0]) <= body.box[2] / 2 and abs(y - expected[1]) <= body.box[3] / 2:
+                return False
+        travel = dist(body.center, candidate.center)
+        return any(other.markings and other.size < .7 * size
+                   and body.markings[1] - other.markings[1] >= .15
+                   and .7 * size < dist(body.center, other.center) < 2 * size
+                   and dist(other.center, candidate.center) < travel for other in self._visible)
 
     def score(self, at, candidate):
         age = at - self.seen
@@ -110,6 +131,8 @@ class Track:
             return None
         if error > limit and not (distinct and error < min(200, 30 + 1300 * age)):
             return None
+        if self.follows_neighbor(candidate, expected):
+            return None
         color = sum(abs(a - b) for a, b in zip(old.palette, candidate.palette)) / 2
         if not distinct and (color > .95 or (age > .25 and color > .55)):
             return None
@@ -119,7 +142,8 @@ class Track:
             base = base * .55 - .25
         return base + (.6 if not self.confirmed else 0)
 
-    def update(self, at, candidate):
+    def update(self, at, candidate, visible=()):
+        self._visible = visible
         dt = at - self.seen
         self.velocity = tuple(.7 * (b - a) / dt + .3 * v for a, b, v in zip(
             self.observation.center, candidate.center, self.velocity))
@@ -245,6 +269,8 @@ def possible_return(previous: Track, incoming: Track, *, crowded: bool,
     # A car can be well away from the point of reappearance by confirmation.
     radius = (2.5 if crowded else 5) * max(before.size, after.size)
     if dist(before.center, after.center) > min(160., max(25., radius)):
+        return False
+    if gap <= REJOIN and previous.follows_neighbor(after):
         return False
     left = previous.signature or before.palette
     right = incoming.signature or after.palette
@@ -704,9 +730,11 @@ class Attendance:
                 if score is not None:
                     choices.append((score, key, i))
         choices = _split_choices(self.tracks, at, candidates, choices)
+        # Share one bounded snapshot of the detections, never the frame image.
+        visible = tuple(candidates)
         used, matched = set(), set()
         for key, i in _fast_links(self.tracks, at, candidates, choices, protected):
-            self.tracks[key].update(at, candidates[i])
+            self.tracks[key].update(at, candidates[i], visible)
             matched.add(key)
             used.add(i)
         for score, key, i in sorted(choices):
@@ -729,7 +757,7 @@ class Attendance:
                 continue
             car = self.tracks[key]
             if not car.uncertain:
-                car.update(at, candidates[i])
+                car.update(at, candidates[i], visible)
                 used.add(i)
             matched.add(key)
 

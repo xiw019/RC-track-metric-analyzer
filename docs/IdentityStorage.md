@@ -282,6 +282,18 @@ Replaying the [two local excerpts](ProjectChecklist.md#fast-returns-after-short-
 
 To roll back, stop capture and revert the short return and close pass commit. No migration or rewrite of saved assignments is needed.
 
+### A marshal's pole beside car 5
+
+The [reconstructed Hong Kong clip](#hong-kong-reconstruction) shows a marshal reaching across the track to turn over a stopped dark car. At local frame 469 the orange car is at (222,286) and the smaller red tip of the pole at (242,270). Both are visible again at 479 near (304,269) and (328,277). At 493 the shaft crosses the rail. At 511 the tip approaches the dark car and at 557 it touches that car. These are manual checks against the source image. The tracker proxy for 5 itself follows the pole at 470–475, so agreement with that proxy alone would reward the mistake.
+
+Against `2e20d6a`, keeping the other observations from the last matched frame lets the tracker reject a smaller, darker neighbour outside the predicted body. This applies before both automatic and manually selected timing. No images are retained by this check.
+
+* Ordinary Hong Kong playback changed only six observed positions. The pole no longer reports as 5 on frames 470–475. The car returns at 478. All 19 Stints and eight provisional laps match.
+* With the two 24 px masks from 480 through 584, incorrect observations of 5 fell from 37 to zero during the gap. In the next 300 frames, 229 observations under the displaced number disappeared. The red and white car resumes 1. The orange car remains a separate Stint marked for review, displayed as 12 in this run. Do not treat abstention as an identity recovery.
+* [Regression tests](../tests/test_practice.py) reproduce an extra lap in automatic and selected timing, including a stationary tip that starts moving later, slower motion and missing detections. The checks preserve real returns, simultaneous sightings and a shrinking car on its predicted path. Both A and B retained all 2701 input frames' observed positions, 451 sampled board states, Stints and laps during full replay.
+
+A moving tool can still produce an independent track. Stop capture and revert the neighbour check commit to restore previous behaviour. Existing timing records and assignments are unchanged.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.
