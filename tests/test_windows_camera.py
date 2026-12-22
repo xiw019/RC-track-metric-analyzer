@@ -40,6 +40,64 @@ class CameraTests(unittest.TestCase):
             time.sleep(.06)
         self.fail(str(status))
 
+    def test_guarded_capture_rejects_late_commands_and_frame_cursors(self):
+        from src.live.session import LiveSession
+
+        with patch.object(LiveSession, '_receive'):
+            def start(**options):
+                response = self.client.post('/api/live/start', json=dict(self.request, guarded=True, **options))
+                self.assertEqual(response.status_code, 201, response.text)
+                return {'X-Live-Capture': response.json()['capture_id']}
+
+            old = start(preview=True)
+            self.client.post('/api/live/stop', headers=old, json=dict(save=False)).raise_for_status()
+            current = start(automatic='data', scope='all')
+            self.assertNotEqual(old, current)
+            for headers in (old, {}):
+                for method, path, body in [
+                        ('POST', 'stop', dict(save=True)), ('POST', 'track', None),
+                        ('PUT', 'marks', dict(finish=[[2, 3], [5, 6]])),
+                        ('POST', 'arm', None), ('GET', 'frame', None)]:
+                    response = self.client.request(method, '/api/live/' + path, headers=headers, json=body)
+                    self.assertEqual(response.status_code, 409, (path, response.text))
+                    self.assertIn('capture', response.json()['detail'])
+            status = self.client.get('/api/live').json()
+            self.assertEqual(status['capture_id'], current['X-Live-Capture'])
+            self.assertEqual(status['finish'], [])
+            self.client.post('/api/live/stop', headers=current, json=dict(save=True)).raise_for_status()
+            preview = start(preview=True)
+            self.assertEqual(self.client.post('/api/live/stop', headers=old, json=dict(save=False)).status_code, 409)
+            self.client.post('/api/live/stop', headers=preview, json=dict(save=False)).raise_for_status()
+
+    def test_optional_marks_failure_reports_active_timing(self):
+        from src.live.session import LiveSession
+        from test_live_track import scene
+
+        with patch.object(LiveSession, '_receive'):
+            self.client.post('/api/live/start', json=dict(self.request, automatic='data', scope='all')).raise_for_status()
+            session = self.app.state.live.session
+            session._arrived(0, 0., scene())
+            marks = dict(area=[[0, 0], [600, 0], [600, 400]], finish=[[300, 100], [400, 100]])
+            with self.assertLogs('src.web.routes.live', level='WARNING'), patch(
+                    'src.web.routes.live.RecordingStore.atomic_json', side_effect=OSError('disk full')):
+                reply = self.client.put('/api/live/marks?begin=true', json=marks)
+            self.assertEqual(reply.status_code, 200, reply.text)
+            self.assertTrue(reply.json()['tracking'])
+            self.assertTrue(reply.json()['setup_warning'])
+            self.assertEqual(self.client.get('/api/live').json()['setup_warning'], reply.json()['setup_warning'])
+            self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
+
+    def test_optional_marks_read_error_does_not_reserve_an_unusable_run(self):
+        from src.live.session import LiveSession
+
+        with patch.object(LiveSession, '_receive'), patch('src.web.routes.live.read_optional', side_effect=OSError):
+            response = self.client.post('/api/live/start', json=dict(self.request, automatic='data', scope='all'))
+            self.assertEqual(response.status_code, 201)
+            self.assertTrue(response.json()['setup_warning'])
+            self.assertEqual(response.json()['finish'], [])
+            self.assertFalse(response.json()['tracking'])
+            self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
+
     def test_overhead_finish_is_validated_and_saved_in_camera_pixels(self):
         from src.live.session import LiveSession
         from test_live_track import metric, scene

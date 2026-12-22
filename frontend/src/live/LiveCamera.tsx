@@ -26,6 +26,8 @@ type LiveCar = {
 type Status = {
   state: "waiting" | "live";
   activity_id: string;
+  capture_id: string;
+  setup_warning?: string;
   device: string | null;
   preview_id?: string;
   has_saved_finish?: boolean;
@@ -114,6 +116,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   const frozen = useRef(false);
   frozen.current = mode === "cars";
   const live = !ended && status?.state === "live";
+  const captureId = status?.capture_id;
   const track = status?.track;
   const scanning = track?.state === "scanning";
   const metric = track?.state === "ready" ? track : undefined;
@@ -122,6 +125,11 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   useEffect(() => {
     if (track?.state === "lost") enter();
   }, [track?.state]);
+
+  function command<T>(path: string, init?: RequestInit) {
+    if (!captureId) throw new Error("The live camera is off.");
+    return api<T>(path, { ...init, headers: { "X-Live-Capture": captureId } });
+  }
 
   // Rejoin only the active Session. Opening the picker never starts capture.
   const active = !!status;
@@ -139,12 +147,17 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           rejoin(next.activity_id);
           return;
         }
+        if (captureId && next.capture_id !== captureId) {
+          shown.current = { connection: 0, frame: -1 };
+          setReuseFinish(true);
+          enter();
+        }
         setStatus(next);
         return active;
       },
       () => setRetrying(true),
     );
-  }, [session.id, active, busy, rejoin, ended]);
+  }, [session.id, active, captureId, busy, rejoin, ended]);
 
   function open(
     device?: string,
@@ -160,6 +173,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           method: "POST",
           body: JSON.stringify({
             activity_id: session.id,
+            guarded: true,
             device_id: device,
             preview: !!device && !automatic,
             automatic,
@@ -174,7 +188,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   // Ask for the next picture only after showing the last one. A slow window
   // then skips frames and never falls behind the camera.
   useEffect(() => {
-    if (!live || busy) return;
+    if (!live || busy || !captureId) return;
     const controller = new AbortController();
     preview.current = controller;
     (async () => {
@@ -187,7 +201,10 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           const { connection, frame } = shown.current;
           const reply = await fetch(
             `/api/live/frame?connection=${connection}&after=${frame}`,
-            { signal: controller.signal },
+            {
+              signal: controller.signal,
+              headers: { "X-Live-Capture": captureId },
+            },
           );
           if (reply.status !== 200) {
             await new Promise((r) => setTimeout(r, 200));
@@ -221,7 +238,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
       controller.abort();
       preview.current = null;
     };
-  }, [live, busy]);
+  }, [live, busy, captureId]);
 
   async function act(job: () => Promise<void>) {
     setBusy(true);
@@ -248,7 +265,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
       const { connection, frame } = shown.current;
       void act(async () =>
         setFound(
-          await api<Box[]>(
+          await command<Box[]>(
             `/live/find?connection=${connection}&frame=${frame}`,
           ),
         ),
@@ -267,7 +284,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
       query.set("begin", "true");
     void act(async () => {
       setStatus(
-        await api<Status>("/live/marks" + (query.size ? "?" + query : ""), {
+        await command<Status>("/live/marks" + (query.size ? "?" + query : ""), {
           method: "PUT",
           body: JSON.stringify(marks),
         }),
@@ -280,7 +297,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
     void act(async () => {
       const { connection, frame } = shown.current;
       setStatus(
-        await api<Status>("/live/cars", {
+        await command<Status>("/live/cars", {
           method: "POST",
           body: JSON.stringify({
             connection,
@@ -297,14 +314,16 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
     void act(async () => {
       enter();
       const query = reuseFinish ? "" : "?reuse_finish=false";
-      setStatus(await api<Status>("/live/track" + query, { method: "POST" }));
+      setStatus(
+        await command<Status>("/live/track" + query, { method: "POST" }),
+      );
     });
   }
 
   function chooseCar(token: string) {
     if (busy || mode) return;
     void act(async () => {
-      await api(`/live/choose/${token}`, { method: "POST" });
+      await command(`/live/choose/${token}`, { method: "POST" });
     });
   }
 
@@ -312,7 +331,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
     preview.current?.abort();
     void act(async () => {
       setStatus(
-        await api<Status>("/live/record", {
+        await command<Status>("/live/record", {
           method: "POST",
           body: JSON.stringify({ preview_id: previewId }),
         }),
@@ -330,7 +349,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
     // The server can retire the frame source before the save response arrives.
     preview.current?.abort();
     void act(async () => {
-      const result = await api<{ session: Activity }>("/live/stop", {
+      const result = await command<{ session: Activity }>("/live/stop", {
         method: "POST",
         body: JSON.stringify({ save }),
       });
@@ -562,6 +581,11 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         )}
       </div>
       {retrying && <p role="status">Camera service unavailable. Retrying…</p>}
+      {status.setup_warning && (
+        <p className="banner warn" role="status">
+          {status.setup_warning}
+        </p>
+      )}
       {(error || status.error) && (
         <p className="banner warn" role="alert">
           {error || status.error}
@@ -576,7 +600,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           <TrackMatch
             key={metric.id + "/" + status.area.length}
             url={"/live/matches/" + metric.id}
-            live
+            captureId={status.capture_id}
             disabled={busy}
           />
         )}
@@ -813,9 +837,12 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                       onClick={() =>
                         void act(async () =>
                           setStatus(
-                            await api<Status>("/live/arm?selected_only=true", {
-                              method: "POST",
-                            }),
+                            await command<Status>(
+                              "/live/arm?selected_only=true",
+                              {
+                                method: "POST",
+                              },
+                            ),
                           ),
                         )
                       }
@@ -1015,6 +1042,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   if (!status.run_id) return capture;
   return (
     <RunWorkbench
+      key={status.run_id}
       base={`/practice/${session.id}/runs/${status.run_id}`}
       title={status.run_name ?? session.name}
       setup={!ended && !metric && !status.tracking && track?.state !== "lost"}

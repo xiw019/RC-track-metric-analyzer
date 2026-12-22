@@ -22,7 +22,12 @@ Coordinator reviews the full driver workflow in `aefd826` and the overhead edito
 
 The [review](LiveModeReview.md) records the probes, evidence limits, acceptance checks and rollback sequence. Remaining work is proposed.
 
-* [ ] Bind commands to a capture and distinguish arming from preference persistence.
+Coordinator starts L4.1 from `bec41df`. Keep older API clients compatible. Protect the desktop capture and return its actual state when a preference write fails.
+
+* [x] Bind commands to a capture and distinguish arming from preference persistence.
+
+L4.1 covers stale discard, stop, frame, scan and mark requests and preference faults in `test_windows_camera.py`. The browser submits a delayed discard from preview during a new recording and checks ownership again. Roll back the desktop client and optional header contract together.
+
 * [ ] Invalidate superseded finish proposals and challenge local layout conflicts.
 * [ ] Explain obstruction, recovery, timing direction and selection expiry in the workbench.
 * [ ] Define recording coverage and retain uncertainty through reopening.

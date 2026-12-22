@@ -34,12 +34,15 @@ class LiveSession:
 
     def __init__(self, folder: Path, activity_id: str, setup: dict, *, host: str = '0.0.0.0',
                  device: CameraDevice | None = None, practice: Continuous | None = None,
-                 preview: bool = False, finish_scope: str | None = None):
+                 preview: bool = False, finish_scope: str | None = None, guarded: bool = False):
         if preview and (not device or practice):
             raise ValueError('Manual preview requires a local camera.')
         folder.mkdir(parents=True, exist_ok=True)
         self.folder = folder
         self.activity_id = activity_id
+        self.capture_id = secrets.token_hex(12)
+        self.guarded = guarded
+        self.setup_warning = ''
         self.practice = practice
         self.run = practice.store.run if practice and practice.store.scope in ('all', 'selected') else None
         self.finish_scope = finish_scope
@@ -485,6 +488,7 @@ class LiveSession:
             behind = self._frames[-1][0] + 1 - self._next if live and self._tracker else 0
             rate = frame_rate(self._times) if live else None
             result = dict(
+                capture_id=self.capture_id, setup_warning=self.setup_warning,
                 state='live' if live else 'waiting', activity_id=self.activity_id,
                 device=self.device.name if self.device else None,
                 addresses=[] if self.device else lan_addresses(), port=self.port, key=self.key, refused=self.refused,

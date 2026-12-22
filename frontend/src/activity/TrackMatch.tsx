@@ -39,7 +39,7 @@ type Result = {
 type Action = "confirm" | "decline" | "remember";
 type Props = {
   url: string;
-  live?: boolean;
+  captureId?: string;
   disabled?: boolean;
 };
 
@@ -77,7 +77,8 @@ export function RecordingMatch({ session }: { session: Activity }) {
   );
 }
 
-export function TrackMatch({ url, live, disabled }: Props) {
+export function TrackMatch({ url, captureId, disabled }: Props) {
+  const live = !!captureId;
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState("");
   const [written, setWritten] = useState<Action>();
@@ -95,7 +96,11 @@ export function TrackMatch({ url, live, disabled }: Props) {
     ready(false);
     setSaving(false);
     setWritten(undefined);
-    api<Result>(url, { signal: c.signal, cache: "no-store" })
+    api<Result>(url, {
+      signal: c.signal,
+      cache: "no-store",
+      headers: captureId ? { "X-Live-Capture": captureId } : undefined,
+    })
       .then((data) => {
         if (!c.signal.aborted) setResult(data);
       })
@@ -103,7 +108,7 @@ export function TrackMatch({ url, live, disabled }: Props) {
         if (!c.signal.aborted) setError(e.message);
       });
     return () => c.abort();
-  }, [url, attempt]);
+  }, [url, captureId, attempt]);
   async function decide(action: Action) {
     const signal = controller.current?.signal;
     if (!result || !signal || signal.aborted || saving) return;
@@ -111,6 +116,7 @@ export function TrackMatch({ url, live, disabled }: Props) {
     try {
       await api(url, {
         method: "POST",
+        headers: captureId ? { "X-Live-Capture": captureId } : undefined,
         body: JSON.stringify({ action, token: result.token }),
         signal,
       });

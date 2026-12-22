@@ -6,6 +6,12 @@ Choose a Session and start a Live Run from the Run list or Live camera. Keep vid
 
 Stabilize the camera and frame the whole track. Confirm to calibrate. Show camera and metric reference together in the Run workspace. Check the saved finish against the current camera view. Group defaults by device and pinned revision, falling back to the Session for an unpinned track. A driver can bypass reuse before detection. Save manual lines and confirmed projections only when timing starts. Automatic reuse never refreshes the reference edges. Start discovery when valid marks are supplied. Manual marking remains available. A sustained change invalidates the map and closes active Stints. Resume only after a fresh setup.
 
+## Capture ownership
+
+The desktop requests `guarded=true` on start. Status returns a new `capture_id` for each opening, including manual preview. Frame cursors, matching and commands carry `X-Live-Capture`. The service rejects missing or mismatched IDs on guarded captures. Reload reads the current status. Reconnection within the same capture keeps the ID. Read a map by its unique image key. Clients that omit the flag retain the original contract for their own captures.
+
+An optional preference failure leaves the actual timing status visible and sets `setup_warning`. A failed measurement transaction still interrupts timing. Never retry a mutation against a different capture.
+
 ## Finish placement
 
 After detection the overhead map owns both endpoints of the timing line. The camera still owns the area polygon and provides a fallback when no map exists. The client inverts the SVG screen transform and sends map pixels with `finish_space=overhead` and the current `track_id`. The server checks the map, reverses its projection with lens correction, then validates both camera endpoints before arming. Reject a stale or obscured map. A rejected setup must leave previous marks intact.

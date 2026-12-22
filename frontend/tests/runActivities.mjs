@@ -669,8 +669,12 @@ try {
     finish: [],
     positions: {},
   };
+  const previewCapture = (await read("live")).capture_id;
+  assert.ok(previewCapture);
   await page.route("**/api/live/track/fixture", async (route) => {
-    const response = await page.request.get(origin + "/api/live/frame");
+    const response = await page.request.get(origin + "/api/live/frame", {
+      headers: { "X-Live-Capture": previewCapture },
+    });
     await route.fulfill({ response });
   });
   await page.route("**/api/live", async (route) => {
@@ -686,6 +690,7 @@ try {
   const marks = [];
   await page.route("**/api/live/marks?*", async (route) => {
     const request = route.request();
+    assert.equal(request.headers()["x-live-capture"], previewCapture);
     marks.push([new URL(request.url()).searchParams, request.postDataJSON()]);
     const response = await page.request.get(origin + "/api/live");
     await route.fulfill({
@@ -755,6 +760,13 @@ try {
   await button("Start recording").click();
   await home.getByText("Recording video", { exact: true }).waitFor();
   const capture = await read("live");
+  assert.notEqual(previewCapture, capture.capture_id);
+  const lateClose = await page.request.post(origin + "/api/live/stop", {
+    headers: { "X-Live-Capture": previewCapture },
+    data: { save: false },
+  });
+  assert.equal(lateClose.status(), 409);
+  assert.equal((await read("live")).capture_id, capture.capture_id);
   assert.equal(capture.device, "Track camera");
   assert.equal(capture.port, 0);
   await button("Finish line").click();
@@ -850,6 +862,7 @@ try {
   await home.locator(".runSummary tbody tr").first().waitFor();
   const duplicate = await page.request.post(
     origin + "/api/live/choose/" + token,
+    { headers: { "X-Live-Capture": waiting.capture_id } },
   );
   assert.equal(duplicate.status(), 409);
   console.log("Track fallback and explicit car admission passed.");
