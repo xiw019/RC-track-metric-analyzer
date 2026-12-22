@@ -13,6 +13,7 @@ export type Stint = {
   laps: { number: number; duration: number }[];
 };
 export type Identity = {
+  cross_session: boolean;
   examples?: number;
   id: string;
   name: string;

@@ -84,6 +84,14 @@ During return matching, a moving car may reach a section that it has never visit
 
 Cameras with poor colour separation, identical liveries and different vehicles entering after another leaves remain difficult cases. A shared route cannot identify a driver. Preserve the review action. Require separate evidence for recognition across Sessions.
 
+## Photo scope for named vehicles
+
+[Vehicle metadata](../src/web/services/vehicle_library.py) and [training selection](../src/web/services/reid_feedback.py) share one snapshot. A Session always retains access to its own visible labels. Only a named Vehicle with cross-session use enabled can supply a label from another Session. Check scope before ranking, decoding and fitting. Current Session numbers, manual assignment, live recall and exports stay independent. Photo pairs remain local to one Session.
+
+The editor sends an explicit choice and checks both the old name and scope before saving an existing car. Legacy clients omitting both fields retain the previous behavior on first naming and preserve later choices on rename. Reading an old catalogue makes no changes. The optional vehicle_local_photos table stores the IDs of named cars limited to their own Session data. Each owner has a separate catalogue. Reverting the code preserves names, settings and measurements, but older readers ignore the scope table and pool confirmed photos for all named cars. Keep this reader when that restriction matters.
+
+This is one part of P0.9. A setting applies to the entire Vehicle. Shell revisions, camera and descriptor provenance, and deletion of retained crops remain open.
+
 ## Confirmed photo pairs
 
 [Feedback collection](../src/web/services/reid_feedback.py) reuses the classifier's bounded snapshot. A pair needs two visible, closed Stints in the current Session, two active human labels and two decodable training photos. The same car can contribute a pair across Runs. Distinct cars need a shared measured timestamp in one Run. The two saved crops can come from different frames. Each pair of Stint IDs counts once. The library rebuilds the pairs after each change and exposes only totals. A suggestion adds no label. The classifier still fits individual confirmed views. This change stores no new images or weights.

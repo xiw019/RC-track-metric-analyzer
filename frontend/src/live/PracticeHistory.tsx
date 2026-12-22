@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { CarFront } from "lucide-react";
-import type { Identity, Stint } from "./vehicleChanges";
+import type { Stint } from "./vehicleChanges";
 import { useVehicleLibrary, type VehicleLibrary } from "./useVehicleLibrary";
 import VehicleBoard from "./VehicleBoard";
 import {
@@ -124,12 +124,6 @@ export default function PracticeHistory({
 }) {
   const library = useVehicleLibrary(session);
   const { load, counts, entries, error, busy, refresh, notice } = library;
-  const [editing, setEditing] = useState<Identity | null>();
-  const [name, setName] = useState("");
-  function edit(car: Identity | null) {
-    setEditing(car);
-    setName(car?.name ?? "");
-  }
   const warning = error && (
     <div className="vlBar" role="alert">
       <span className="vlError">{error}</span>
@@ -165,17 +159,9 @@ export default function PracticeHistory({
               their laps move together. Assigned photos train local ReID.
               Suggestions need your approval.
             </p>
-            <VehicleControls library={library} edit={edit} />
+            <VehicleControls library={library} />
             <TrainingControls library={library} />
-            {editing !== undefined && (
-              <IdentityForm
-                library={library}
-                car={editing}
-                name={name}
-                setName={setName}
-                close={() => setEditing(undefined)}
-              />
-            )}
+            <IdentityForm library={library} />
           </>
         )}
         {warning}
@@ -183,7 +169,7 @@ export default function PracticeHistory({
           {notice}
         </div>
         {!!entries.length && (
-          <VehicleBoard library={library} edit={edit} runNames={runNames} />
+          <VehicleBoard library={library} runNames={runNames} />
         )}
       </Disclosure>
       <Disclosure

@@ -25,7 +25,11 @@ Two Stints that overlap in one Run cannot belong to the same car. If a batch con
 
 Open **Photo pairs in this session** to check your examples. Confirm two Stints of the same car to make one same-car pair. To compare different cars, confirm Stints recorded together in one Run. They must share at least one measured timestamp, even if the saved photos come from different frames. Each pair counts once. Removing a photo from training or undoing a correction updates the counts. The counts measure sample availability. If counting times out, the library still uses the photos and you can continue editing assignments.
 
-Labels stay on this device. The library refits its classifier from the latest eight confirmed photos per car for up to 32 recently confirmed vehicles. Counts show usable training photos in that window. Only named cars share examples between Sessions. Older assignments need explicit confirmation. Data-only Stints and legacy video previews have no stored crop for training. Suggestions apply to completed Stints in the library. Live tracking and timing continue independently.
+Labels stay on this device. The library refits its classifier from the latest eight confirmed photos per car for up to 32 recently confirmed vehicles. Counts show usable training photos in that window. Older assignments need explicit confirmation. Data-only Stints and legacy video previews have no stored crop for training. Suggestions apply to completed Stints in the library. Live tracking and timing continue independently.
+
+**Choose where photos apply.** Open the pencil beside a car in **Vehicle library**. Turn on **Use this car’s confirmed photos across sessions for local ReID** to include its confirmed examples from other Sessions on this device. The editor starts with this option off for new names. Previously named cars keep their old behavior until you turn it off. With it off, each Session uses its own photos for this car. You can still assign the car by name in any Session. Saving the setting leaves photos, assignments and laps intact.
+
+If you change body shells during a Session, use **Remove from training** on the old photos in that Session. The cross-session option cannot separate two shells within a Session.
 
 Check the numbers after close passes, long gaps or camera movement. Similar paint can cause duplicate numbers or incorrect matches. A missing observation can invalidate a lap. Use a supervised test before relying on this feature at the track.
 

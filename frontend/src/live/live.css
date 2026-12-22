@@ -196,17 +196,6 @@
   gap: 10px;
   margin-bottom: 12px;
 }
-.activities .liveGuide label {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  cursor: pointer;
-}
-.activities .liveGuide input[type="checkbox"] {
-  width: auto;
-  margin: 0;
-  accent-color: var(--amber);
-}
 .liveGuide strong {
   color: var(--amber);
 }

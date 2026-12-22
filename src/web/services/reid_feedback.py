@@ -88,8 +88,8 @@ def collect(db, session, data):
             pending.add(key)
     if 'practice_feedback' not in tables:
         return [], {}, []
-    # Only named identities are shared across Sessions. Exclude removed Runs.
-    allowed = {c['id'] for c in data['identities']}
+    # Filter remote labels before they take a training slot or load a JPEG.
+    shared = {c['id'] for c in data['identities'] if c['cross_session']}
     labels = {}
     counts = defaultdict(int)
     for key, car in db.execute(f"""
@@ -98,11 +98,11 @@ def collect(db, session, data):
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
         WHERE s.reason IS NOT NULL
         ORDER BY f.rowid DESC"""):
-        if car not in allowed:
-            continue
         if key in entries:
             entries[key]['confirmed'] = True
             pending.discard(key)
+        elif car not in shared:
+            continue
         if car not in counts and len(counts) >= MAX_CARS:
             continue
         if counts[car] < MAX_VIEWS:

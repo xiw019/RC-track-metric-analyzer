@@ -13,6 +13,12 @@ import {
   type Identity,
 } from "./vehicleChanges";
 
+type IdentityDraft = {
+  car: Identity | null;
+  name: string;
+  crossSession: boolean;
+};
+
 export type VehicleLibrary = ReturnType<typeof useVehicleLibrary>;
 export function useVehicleLibrary(session: string) {
   const path = "/practice/" + session;
@@ -20,13 +26,14 @@ export function useVehicleLibrary(session: string) {
   const { entries, identities } = data;
   const [summary, setSummary] = useState<Summary>();
   const [requested, requestDetails] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string; editing?: boolean }>();
   const [busy, setBusy] = useState(false);
   const [selected, select] = useState(new Set<string>());
   const [undo, setUndo] = useState<Change[]>([]);
   const [filter, setFilter] = useState("");
   const [revision, reload] = useState(0);
   const [notice, setNotice] = useState("");
+  const [draft, setDraft] = useState<IdentityDraft>();
 
   function filterBy(id: string) {
     setFilter(id);
@@ -41,15 +48,16 @@ export function useVehicleLibrary(session: string) {
         const url = path + "/identities" + (requested ? "" : "/summary");
         const result = await api<Library | Summary>(url, { signal: c.signal });
         if (c.signal.aborted) return;
-        setError("");
+        setError(undefined);
         if ("stints" in result) return setSummary(result);
         setSummary(undefined);
         setData(result);
         filterBy("");
         setUndo([]);
+        setDraft(undefined);
         setNotice("");
       } catch (e) {
-        if (!c.signal.aborted) setError((e as Error).message);
+        if (!c.signal.aborted) setError({ message: (e as Error).message });
       } finally {
         if (!c.signal.aborted) setBusy(false);
       }
@@ -78,7 +86,7 @@ export function useVehicleLibrary(session: string) {
 
   async function write(method: string, body: unknown) {
     setBusy(true);
-    setError("");
+    setError(undefined);
     setNotice("");
     try {
       const result = await api<Library>(path + "/identities", {
@@ -88,7 +96,7 @@ export function useVehicleLibrary(session: string) {
       setData(result);
       return result;
     } catch (e) {
-      setError((e as Error).message);
+      setError({ message: (e as Error).message, editing: method === "POST" });
     } finally {
       setBusy(false);
     }
@@ -104,15 +112,30 @@ export function useVehicleLibrary(session: string) {
     filterBy("");
   }
 
-  async function saveName(car: Identity | null, name: string) {
-    if (busy || !name.trim()) return false;
+  function edit(car?: Identity | null) {
+    if (error?.editing) setError(undefined);
+    setNotice("");
+    if (car === undefined) return setDraft(undefined);
+    setDraft({
+      car,
+      name: car?.name ?? "",
+      crossSession: car?.cross_session ?? false,
+    });
+  }
+
+  async function saveIdentity() {
+    if (busy || !draft?.name.trim()) return;
+    const { car, name, crossSession } = draft;
     const saved = await write("POST", {
       vehicle: car?.id ?? null,
       previous: car?.name ?? "",
+      previous_cross_session: car?.cross_session,
       name: name.trim(),
+      cross_session: crossSession,
     });
-    if (saved) setNotice("Identity saved.");
-    return !!saved;
+    if (!saved) return;
+    setDraft(undefined);
+    setNotice("Identity saved.");
   }
 
   return {
@@ -123,14 +146,17 @@ export function useVehicleLibrary(session: string) {
     label,
     counts,
     notice,
-    error,
+    error: error?.message,
     busy,
     selected,
     chosen,
     filter,
     filterBy,
     toggle,
-    saveName,
+    draft,
+    edit,
+    setDraft,
+    saveIdentity,
     load: () => requestDetails(true),
     refresh: () => reload((n) => n + 1),
     photo: (id: string) => "/api" + path + "/photos/" + id,

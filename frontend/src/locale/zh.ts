@@ -1124,7 +1124,12 @@ export const zh: Readonly<Record<string, string>> = {
   "Drag a stint to a car, or select several and choose Assign. All their laps move together. Assigned photos train local ReID. Suggestions need your approval.": "将驾驶段图片拖到对应车辆，或多选后点击“归车”。全部圈次随之转移。归车图片用于本机 ReID 训练，建议需你确认才生效。",
   "New identity": "新建车辆身份",
   "Save identity": "保存身份",
-  "Named cars are available in other sessions on this device.": "命名后的车辆可在本机其他场次中手动选用。",
+  "Edit identity": "编辑车辆身份",
+  "Cross-session ReID": "跨场次 ReID",
+  "Use this car’s confirmed photos across sessions for local ReID":
+    "允许本机 ReID 跨场次使用这辆车已确认的照片",
+  "When off, each session uses its own photos. You can still assign this car manually in other sessions on this device.":
+    "关闭后，每个场次只使用本场次的照片。在本机其他场次中仍可手动归车。",
   "Filter by car": "按车辆筛选",
   "No photo": "暂无照片",
   "cars": "辆车",

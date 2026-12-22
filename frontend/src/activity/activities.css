@@ -336,6 +336,17 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--control-radius);
 }
+.activities label.actCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.activities .actCheck input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--amber);
+}
 .activities textarea {
   resize: vertical;
   min-height: 64px;

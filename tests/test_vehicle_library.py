@@ -216,6 +216,126 @@ class VehicleLibraryTests(unittest.TestCase):
         self.assert_pairs(result, 0, 0)
         self.assert_pairs(self.client.get(self.url).json(), 1, 0)
 
+    def save_identity(self, url, **payload):
+        response = self.client.post(url, json=payload)
+        response.raise_for_status()
+        return response.json()['identities']
+
+    def test_scope_requires_strict_booleans_and_current_values(self):
+        self.add(0)
+        car = self.store.history()[0]['vehicle_id']
+        payload = dict(vehicle=car, name='Lime', cross_session=False)
+        for extra, status in [({}, 409), (dict(previous_cross_session=True), 409),
+                              (dict(previous_cross_session=0), 422),
+                              (dict(previous_cross_session=False, cross_session='false'), 422)]:
+            with self.subTest(extra=extra):
+                self.assertEqual(self.client.post(self.url, json={**payload, **extra}).status_code, status)
+        [unnamed] = self.client.get(self.url).json()['identities']
+        self.assertEqual(unnamed['name'], '')
+        self.assertIs(unnamed['cross_session'], False)
+        [named] = self.save_identity(self.url, **payload, previous_cross_session=False)
+        self.assertIs(named['cross_session'], False)
+        created = self.save_identity(self.url, vehicle=None, name='Silver', cross_session=False)
+        self.assertIs(next(c for c in created if c['name'] == 'Silver')['cross_session'], False)
+
+    def test_scope_rejects_a_previous_value_without_a_new_value(self):
+        self.add(0)
+        car = self.store.history()[0]['vehicle_id']
+        for vehicle, name in ((car, 'Lime'), (None, 'Silver')):
+            with self.subTest(name=name):
+                before = self.client.get(self.url).json()
+                payload = dict(vehicle=vehicle, name=name, previous_cross_session=False)
+                self.assertEqual(self.client.post(self.url, json=payload).status_code, 409)
+                self.assertEqual(self.client.get(self.url).json(), before)
+
+    def test_scope_migrates_on_write_and_survives_a_legacy_rename(self):
+        self.add(0)
+        self.add(5)
+        a, b = [r['vehicle_id'] for r in self.store.history()]
+        with self.store.catalogue.transaction(write=True) as db:
+            db.execute('''CREATE TABLE vehicle_names (vehicle_id TEXT PRIMARY KEY
+                          REFERENCES practice_vehicles(id), name TEXT NOT NULL)''')
+            db.executemany('INSERT INTO vehicle_names VALUES(?,?)', [(a, 'Lime'), (b, 'Blue')])
+        before = self.store.catalogue.path.read_bytes()
+        cars = self.client.get(self.url).json()['identities']
+        self.assertEqual(self.store.catalogue.path.read_bytes(), before)
+        self.assertTrue(all(c['cross_session'] is True for c in cars))
+        self.save_identity(self.url, vehicle=a, previous='Lime', name='Lime',
+                           previous_cross_session=True, cross_session=False)
+        stale = dict(vehicle=a, previous='Lime', name='Lost', cross_session=True)
+        for extra in ({}, dict(previous_cross_session=True)):
+            self.assertEqual(self.client.post(self.url, json={**stale, **extra}).status_code, 409)
+        self.save_identity(self.url, vehicle=a, previous='Lime', name='Fern')
+        cars = self.client.get(self.url).json()['identities']
+        self.assertEqual({c['name']: c['cross_session'] for c in cars}, {'Fern': False, 'Blue': True})
+
+    def test_cross_session_switch_controls_suggestions_but_not_manual_assignment(self):
+        green = (40, 210, 80)
+        self.photo_stint(0, green)
+        [row] = self.store.history()
+        car = row['vehicle_id']
+        [named] = self.save_identity(self.url, vehicle=car, name='Lime')
+        self.assertIs(named['cross_session'], True)
+        self.client.patch(self.url, json=dict(changes=[self.change(row, car)])).raise_for_status()
+        other = self.session('b')
+        url = self.url.replace(self.store.session, other.session)
+        run = self.photo_stint(0, (40, 40, 220), store=other)
+        self.photo_stint(5, green, run, other)
+        red, pending = other.history()
+        change = self.change(red, red['vehicle_id'])
+        shared = self.client.patch(url, json=dict(changes=[change])).json()
+        self.assertEqual(shared['entries'][1]['suggestion'], car)
+
+        def toggle(enabled):
+            return self.save_identity(self.url, vehicle=car, previous='Lime', name='Lime',
+                                      previous_cross_session=not enabled, cross_session=enabled)[0]
+
+        self.assertEqual(toggle(False)['examples'], 1)
+        private = self.client.get(url).json()
+        self.assertNotIn('suggestion', private['entries'][1])
+        self.assertEqual(next(c['examples'] for c in private['identities'] if c['id'] == car), 0)
+        move = self.change(pending, car)
+        moved = self.client.patch(url, json=dict(changes=[move])).json()
+        self.assertEqual(moved['entries'][1]['vehicle_id'], car)
+        self.assertTrue(moved['entries'][1]['confirmed'])
+        self.assertEqual(moved['entries'][1]['laps'], pending['laps'])
+        self.assertEqual(next(c['examples'] for c in moved['identities'] if c['id'] == car), 1)
+        self.assertEqual(toggle(True)['examples'], 2)
+        self.assert_pairs(self.client.get(url).json(), 0, 0)
+        self.assertEqual(toggle(False)['examples'], 1)
+        self.assertEqual(self.client.get(url).json()['entries'], moved['entries'])
+
+    def test_private_foreign_photos_never_consume_local_car_or_view_slots(self):
+        from src.web.services.reid_feedback import MAX_CARS, MAX_VIEWS
+        color = (40, 210, 80)
+        run = self.photo_stint(0, color)
+        self.photo_stint(5, color, run)
+        self.photo_stint(10, color, run)
+        a, b, rival = self.store.history()
+        car = a['vehicle_id']
+        self.save_identity(self.url, vehicle=car, name='Lime', previous_cross_session=False, cross_session=False)
+        changes = [self.change(a, car), self.change(b, car), self.change(rival, rival['vehicle_id'])]
+        self.client.patch(self.url, json=dict(changes=changes)).raise_for_status()
+
+        # Newer private labels fill both limits if filtered after ranking.
+        other = self.session('b')
+        url = self.url.replace(self.store.session, other.session)
+        run = None
+        for i in range(MAX_VIEWS + MAX_CARS - 1):
+            run = self.photo_stint(i * 5, color, run, other)
+        rows = other.history()
+        changes = [self.change(r, car) for r in rows[:MAX_VIEWS]]
+        for i, row in enumerate(rows[MAX_VIEWS:]):
+            self.save_identity(url, vehicle=row['vehicle_id'], name=f'Private {i}',
+                               previous_cross_session=False, cross_session=False)
+            changes.append(self.change(row, row['vehicle_id']))
+        self.client.patch(url, json=dict(changes=changes)).raise_for_status()
+        result = self.client.get(self.url).json()
+        self.assertEqual({c['id']: c['examples'] for c in result['identities'] if c['examples']},
+                         {car: 2, rival['vehicle_id']: 1})
+        self.assertTrue(all(r['confirmed'] for r in result['entries']))
+        self.assert_pairs(result, 1, 0)
+
     def test_pair_timeout_keeps_training_and_undo_available(self):
         run = None
         for start in (0, 0, 0.0001, 0.0002):

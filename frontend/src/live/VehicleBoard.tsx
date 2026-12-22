@@ -30,10 +30,9 @@ function Photo({ src }: { src: string }) {
 type BoardProps = {
   library: VehicleLibrary;
   runNames: Record<string, string>;
-  edit: (car: Identity) => void;
 };
 
-export default function VehicleBoard({ library, runNames, edit }: BoardProps) {
+export default function VehicleBoard({ library, runNames }: BoardProps) {
   const {
     entries,
     identities,
@@ -44,6 +43,7 @@ export default function VehicleBoard({ library, runNames, edit }: BoardProps) {
     filter,
     toggle,
     assign,
+    edit,
     label,
     photo,
   } = library;
@@ -147,6 +147,7 @@ export default function VehicleBoard({ library, runNames, edit }: BoardProps) {
             {c.name && c.number && "#" + c.number + " · "}
             {group?.laps ?? 0} <span>laps</span>
           </small>
+          {c.cross_session && <small>Cross-session ReID</small>}
           {!!c.examples && (
             <small>
               {c.examples} <span>training photos</span>
@@ -159,8 +160,8 @@ export default function VehicleBoard({ library, runNames, edit }: BoardProps) {
           )}
         </div>
         <button
-          aria-label="Rename car"
-          title="Rename car"
+          aria-label="Edit identity"
+          title="Edit identity"
           disabled={busy}
           onClick={() => edit(c)}
         >

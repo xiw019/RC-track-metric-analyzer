@@ -79,6 +79,8 @@ class VehicleName(BaseModel):
     vehicle: str | None = Field(default=None, pattern='^[a-f0-9]{24}$')
     previous: str = Field('', max_length=60)
     name: str = Field(min_length=1, max_length=60, pattern=r'^[^\x00-\x1f\x7f]+$')
+    cross_session: bool = Field(default=False, strict=True)
+    previous_cross_session: bool = Field(default=False, strict=True)
 
 
 class StintMove(BaseModel):
@@ -450,7 +452,8 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore, camera:
     def name_vehicle(key: str, body: VehicleName, username=current_user):
         with camera.editing_identities():
             vehicles = library(key, username)
-            vehicles.save_name(body.vehicle, body.name, body.previous)
+            scope = body.model_dump(include={'cross_session', 'previous_cross_session'}, exclude_unset=True)
+            vehicles.save_name(body.vehicle, body.name, body.previous, **scope)
         return vehicles.read()
 
     @app.patch('/api/practice/{key}/identities')

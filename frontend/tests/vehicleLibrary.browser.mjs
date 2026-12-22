@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+
+async function checkIdentityEditor({ page, home, button, field, library, url }) {
+  const name = field("Car name");
+  const form = home.locator(".vlEdit");
+  const scope = form.getByRole("checkbox");
+  const target = home.locator(".vlTarget").filter({ hasText: "Test Mint" });
+  const edit = button("Edit identity", target);
+
+  await button("New identity").click();
+  assert.equal(await scope.isChecked(), false);
+  await name.fill("Test Mint");
+  await name.press("Enter");
+  await target.waitFor();
+  const mint = (await library()).identities.find((c) => c.name === "Test Mint");
+  assert.equal(mint.cross_session, false);
+
+  await edit.click();
+  assert.equal(await home.getByText("Identity saved.").count(), 0);
+  await scope.check();
+  await name.fill("Uncommitted");
+  await button("New identity").click();
+  assert.equal(await name.inputValue(), "");
+  assert.equal(await scope.isChecked(), false);
+  await name.fill(mint.name);
+  await button("Save identity").click();
+  await button("Refresh library").waitFor();
+  await scope.press("Escape");
+  await form.waitFor({ state: "hidden" });
+  assert.equal(await button("Refresh library").count(), 0);
+
+  // A second editor changes just the scope. The first must not undo it on rename.
+  await edit.click();
+  const concurrent = await page.request.post(url, {
+    data: {
+      vehicle: mint.id,
+      previous: mint.name,
+      name: mint.name,
+      previous_cross_session: false,
+      cross_session: true,
+    },
+  });
+  assert.equal(concurrent.status(), 200);
+  await name.fill("Stale name");
+  await button("Save identity").click();
+  await button("Refresh library").waitFor();
+  assert.equal(await name.inputValue(), "Stale name");
+  await button("Refresh library").click();
+  await target.getByText("Cross-session ReID").waitFor();
+  await form.waitFor({ state: "hidden" });
+  await edit.click();
+  assert.ok(await scope.isChecked());
+  await page.setViewportSize({ width: 360, height: 800 });
+  await button("简体中文", page).click();
+  await form.getByText(/允许本机 ReID 跨场次/).waitFor();
+  assert.ok(await form.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await scope.press("Space");
+  await button("保存身份").click();
+  await form.waitFor({ state: "hidden" });
+  await button("English", page).click();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const saved = (await library()).identities.find((c) => c.id === mint.id);
+  assert.deepEqual(saved, mint);
+  return { target, mint };
+}
+
+export async function checkVehicleLibrary({
+  page, home, button, field, read, practice, photoResponse, runId,
+}) {
+  const libraryToggle = home.getByText("Vehicle library", { exact: true });
+  await libraryToggle.waitFor();
+  assert.equal(await home.locator(".vlTile, .vlHistory option").count(), 0);
+  await libraryToggle.click();
+  const library = () => read(practice + "/identities");
+  const sample = (await library()).entries.find(
+    (e) => e.run === runId && e.can_learn,
+  );
+  assert.ok(sample);
+  assert.equal((await photoResponse(sample.id)).status(), 200);
+  const tile = home
+    .locator(".vlTile")
+    .filter({ has: page.locator('img[src$="/' + sample.id + '"]') });
+  const patch = async (action) => {
+    const saved = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/identities") && r.request().method() === "PATCH",
+    );
+    await action();
+    const result = await saved;
+    assert.equal(result.status(), 200);
+    return (await result.json()).entries.find((e) => e.id === sample.id);
+  };
+  await tile.click();
+  assert.ok(
+    (await patch(() => button("Confirm current identities").click())).confirmed,
+  );
+  const pairs = home.locator(".vlPairs");
+  await pairs.getByText("Photo pairs in this session").press("Enter");
+  await pairs.getByText("Same car", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await button("简体中文", page).click();
+  await pairs.getByText("同时出现的不同车辆").waitFor();
+  assert.ok((await pairs.innerText()).includes("两张照片可以截自不同帧"));
+  assert.ok(await pairs.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await button("English", page).click();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  assert.ok(!(await patch(() => button("Undo assignment").click())).confirmed);
+  await pairs.getByText("Different cars seen together").waitFor();
+  assert.deepEqual(await pairs.locator("b").allTextContents(), ["0", "0"]);
+  const { target, mint } = await checkIdentityEditor({
+    page, home, button, field, library,
+    url: new URL("/api/" + practice + "/identities", page.url()).href,
+  });
+  // Simulate a slow pair query only. The server still commits the assignment.
+  await page.route(
+    "**/identities",
+    async (route) => {
+      const response = await route.fetch();
+      const json = { ...(await response.json()), pairs: null };
+      await route.fulfill({ response, json });
+    },
+    { times: 1 },
+  );
+  const moved = await patch(() => tile.dragTo(target));
+  await home.getByText(/Photo pair counts timed out/).waitFor();
+  assert.equal(await pairs.count(), 0);
+  assert.equal(moved.vehicle_id, mint.id);
+  assert.deepEqual(moved.laps, sample.laps);
+  assert.ok(moved.confirmed);
+  const restored = await patch(() => button("Undo assignment").click());
+  assert.equal(restored.vehicle_id, sample.vehicle_id);
+  await pairs.locator("summary").waitFor();
+  assert.equal(await home.getByText(/Photo pair counts timed out/).count(), 0);
+  await page.reload();
+  await home.getByText("Vehicle library", { exact: true }).waitFor();
+  assert.deepEqual(
+    (await library()).entries.find((e) => e.id === sample.id),
+    restored,
+  );
+  console.log("Photo scope, stale edits, confirmation, drag, undo and reload passed.");
+}

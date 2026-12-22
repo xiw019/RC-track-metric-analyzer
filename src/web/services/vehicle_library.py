@@ -19,6 +19,29 @@ def _names(db):
     return dict(db.execute('SELECT vehicle_id, name FROM vehicle_names ORDER BY name COLLATE NOCASE'))
 
 
+def _shared(db, names):
+    # Legacy named cars shared confirmed photos. Keep the two-column names table compatible.
+    if not _has(db, 'vehicle_local_photos'):
+        return names.keys()
+    return names.keys() - {row[0] for row in db.execute('SELECT vehicle_id FROM vehicle_local_photos')}
+
+
+def _save_scope(db, vehicle, cross_session):
+    db.execute("""CREATE TABLE IF NOT EXISTS vehicle_local_photos (
+        vehicle_id TEXT PRIMARY KEY REFERENCES practice_vehicles(id))""")
+    if cross_session:
+        db.execute('DELETE FROM vehicle_local_photos WHERE vehicle_id=?', (vehicle,))
+    else:
+        db.execute('INSERT OR IGNORE INTO vehicle_local_photos VALUES(?)', (vehicle,))
+
+
+def _has_visible_car(db, session, vehicle=None):
+    return db.execute(f"""SELECT 1 FROM {VISIBLE_STINTS}
+        JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+        WHERE r.session=? AND (? IS NULL OR e.vehicle_id=?) LIMIT 1""",
+                      (session, vehicle, vehicle)).fetchone() is not None
+
+
 def _numbers(db, session):
     return dict(db.execute('SELECT vehicle_id, number FROM practice_entries WHERE session=? ORDER BY number',
                            (session,)))
@@ -52,32 +75,41 @@ class VehicleLibrary:
 
     def _snapshot(self, db):
         rows = self.store._history(db)
-        names = _names(db)
         if not rows:
             return dict(entries=[], identities=[])
+        names = _names(db)
+        shared = _shared(db, names)
         numbers = _numbers(db, self.store.session)
         visible = {row['vehicle_id'] for row in rows}
-        identities = [dict(id=k, name=names.get(k, ''), number=numbers.get(k))
+        identities = [dict(id=k, name=names.get(k, ''), number=numbers.get(k), cross_session=k in shared)
                       for k in dict.fromkeys([*names, *numbers]) if k in visible or k in names]
         return dict(entries=rows, identities=identities)
 
-    def save_name(self, vehicle, name, previous):
+    def save_name(self, vehicle, name, previous, *, cross_session=None, previous_cross_session=None):
+        if previous_cross_session is not None and cross_session is None:
+            raise Conflict('Refresh the vehicle library and try again.')
         with self.store.catalogue.transaction(write=True) as db:
-            data = self._snapshot(db)
-            if not data['entries']:
+            self.store._session(db)
+            session = self.store.session
+            if not self.store._has_timing(db) or not _has_visible_car(db, session):
                 raise NotFound('Car not found.')
+            names = _names(db)
             name = name.strip()
-            if not name or any(c['id'] != vehicle and c['name'].casefold() == name.casefold()
-                               for c in data['identities']):
+            if not name or any(k != vehicle and n.casefold() == name.casefold() for k, n in names.items()):
                 raise Conflict('Choose a unique car name.')
             if vehicle is None:
                 vehicle = secrets.token_hex(12)
                 db.execute('INSERT INTO practice_vehicles(id) VALUES(?)', (vehicle,))
-            elif not any(c['id'] == vehicle and c['name'] == previous for c in data['identities']):
-                raise Conflict('Refresh the vehicle library and try again.')
+            else:
+                known = vehicle in names or _has_visible_car(db, session, vehicle)
+                if (not known or names.get(vehicle, '') != previous or
+                        cross_session is not None and previous_cross_session != (vehicle in _shared(db, names))):
+                    raise Conflict('Refresh the vehicle library and try again.')
             db.execute("""CREATE TABLE IF NOT EXISTS vehicle_names (
                 vehicle_id TEXT PRIMARY KEY REFERENCES practice_vehicles(id), name TEXT NOT NULL)""")
             db.execute('INSERT OR REPLACE INTO vehicle_names VALUES(?,?)', (vehicle, name))
+            if cross_session is not None:
+                _save_scope(db, vehicle, cross_session)
 
     def _new_number(self, db, target, names):
         number = self.store.next_vehicle(db)

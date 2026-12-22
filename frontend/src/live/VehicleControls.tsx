@@ -1,14 +1,11 @@
 import { Plus, Undo2 } from "lucide-react";
 import type { VehicleLibrary } from "./useVehicleLibrary";
-import type { Identity } from "./vehicleChanges";
 
 type Props = { library: VehicleLibrary };
 
-export function VehicleControls({
-  library,
-  edit,
-}: Props & { edit: (car: Identity | null) => void }) {
+export function VehicleControls({ library }: Props) {
   const {
+    edit,
     identities,
     groups,
     chosen,
@@ -109,46 +106,52 @@ export function TrainingControls({ library }: Props) {
   );
 }
 
-export function IdentityForm({
-  library,
-  car,
-  name,
-  setName,
-  close,
-}: Props & {
-  car: Identity | null;
-  name: string;
-  setName: (name: string) => void;
-  close: () => void;
-}) {
-  const { busy, saveName } = library;
-  async function save() {
-    if (await saveName(car, name)) close();
-  }
+export function IdentityForm({ library }: Props) {
+  const { busy, draft, edit, setDraft, saveIdentity } = library;
+  if (!draft) return null;
+  const close = () => edit();
   return (
-    <div className="vlBar vlEdit">
+    <form
+      key={draft.car?.id ?? "new"}
+      className="vlBar vlEdit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void saveIdentity();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !busy && !e.nativeEvent.isComposing) close();
+      }}
+    >
       <input
         autoFocus
+        disabled={busy}
         maxLength={60}
         placeholder="Car name"
         aria-label="Car name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void save();
-          }
-          if (e.key === "Escape") close();
-        }}
+        value={draft.name}
+        onChange={(e) => setDraft({ ...draft, name: e.target.value })}
       />
-      <button disabled={busy || !name.trim()} onClick={save}>
+      <label className="actCheck">
+        <input
+          type="checkbox"
+          disabled={busy}
+          checked={draft.crossSession}
+          onChange={(e) =>
+            setDraft({ ...draft, crossSession: e.target.checked })
+          }
+        />
+        Use this car’s confirmed photos across sessions for local ReID
+      </label>
+      <small>
+        When off, each session uses its own photos. You can still assign this
+        car manually in other sessions on this device.
+      </small>
+      <button type="submit" disabled={busy || !draft.name.trim()}>
         Save identity
       </button>
-      <button disabled={busy} onClick={close}>
+      <button type="button" disabled={busy} onClick={close}>
         Cancel
       </button>
-      <small>Named cars are available in other sessions on this device.</small>
-    </div>
+    </form>
   );
 }

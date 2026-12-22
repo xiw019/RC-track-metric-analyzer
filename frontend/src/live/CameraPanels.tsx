@@ -174,7 +174,7 @@ export function CameraGuide({
         </button>
       )}
       {status.has_saved_finish && canDetect && (
-        <label>
+        <label className="actCheck">
           <input
             type="checkbox"
             checked={reuseFinish}

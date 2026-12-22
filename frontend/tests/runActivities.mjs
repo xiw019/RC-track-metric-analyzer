@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { checkVehicleLibrary } from "./vehicleLibrary.browser.mjs";
 
 const origin = process.argv[2];
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -1052,79 +1053,9 @@ try {
   assert.equal((await read("live")).state, "off");
   console.log("Live admission, comparison during timing and reopening passed.");
   await button("Back to runs").click();
-  const libraryToggle = home.getByText("Vehicle library", { exact: true });
-  await libraryToggle.waitFor();
-  assert.equal(await home.locator(".vlTile, .vlHistory option").count(), 0);
-  await libraryToggle.click();
-  const library = () => read(practice + "/identities");
-  const sample = (await library()).entries.find(
-    (e) => e.run === all.run_id && e.can_learn,
-  );
-  assert.ok(sample);
-  assert.equal((await photoResponse(sample.id)).status(), 200);
-  const tile = home
-    .locator(".vlTile")
-    .filter({ has: page.locator('img[src$="/' + sample.id + '"]') });
-  const patch = async (action) => {
-    const saved = page.waitForResponse(
-      (r) =>
-        r.url().endsWith("/identities") && r.request().method() === "PATCH",
-    );
-    await action();
-    const result = await saved;
-    assert.equal(result.status(), 200);
-    return (await result.json()).entries.find((e) => e.id === sample.id);
-  };
-  await tile.click();
-  assert.ok(
-    (await patch(() => button("Confirm current identities").click())).confirmed,
-  );
-  const pairs = home.locator(".vlPairs");
-  await pairs.getByText("Photo pairs in this session").press("Enter");
-  await pairs.getByText("Same car", { exact: true }).waitFor();
-  await page.setViewportSize({ width: 360, height: 800 });
-  await button("简体中文", page).click();
-  await pairs.getByText("同时出现的不同车辆").waitFor();
-  assert.ok((await pairs.innerText()).includes("两张照片可以截自不同帧"));
-  assert.ok(await pairs.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await button("English", page).click();
-  await page.setViewportSize({ width: 1366, height: 768 });
-  assert.ok(!(await patch(() => button("Undo assignment").click())).confirmed);
-  await pairs.getByText("Different cars seen together").waitFor();
-  assert.deepEqual(await pairs.locator("b").allTextContents(), ["0", "0"]);
-  await button("New identity").click();
-  await field("Car name").fill("Test Mint");
-  await button("Save identity").click();
-  const target = home.locator(".vlTarget").filter({ hasText: "Test Mint" });
-  await target.waitFor();
-  const mint = (await library()).identities.find((c) => c.name === "Test Mint");
-  // Simulate a slow pair query only. The server still commits the assignment.
-  await page.route(
-    "**/identities",
-    async (route) => {
-      const response = await route.fetch();
-      const json = { ...(await response.json()), pairs: null };
-      await route.fulfill({ response, json });
-    },
-    { times: 1 },
-  );
-  const moved = await patch(() => tile.dragTo(target));
-  await home.getByText(/Photo pair counts timed out/).waitFor();
-  assert.equal(await pairs.count(), 0);
-  assert.equal(moved.vehicle_id, mint.id);
-  assert.deepEqual(moved.laps, sample.laps);
-  assert.ok(moved.confirmed);
-  const restored = await patch(() => button("Undo assignment").click());
-  assert.equal(restored.vehicle_id, sample.vehicle_id);
-  await pairs.locator("summary").waitFor();
-  assert.equal(await home.getByText(/Photo pair counts timed out/).count(), 0);
-  await page.reload();
-  await home.getByText("Vehicle library", { exact: true }).waitFor();
-  assert.deepEqual(
-    (await library()).entries.find((e) => e.id === sample.id),
-    restored,
-  );
-  console.log("Photos, confirmation, drag, undo and reload passed.");
+  await checkVehicleLibrary({
+    page, home, button, field, read, practice, photoResponse, runId: all.run_id,
+  });
   assert.deepEqual(legacy, []);
   assert.deepEqual(
     errors.filter(

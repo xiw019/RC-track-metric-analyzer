@@ -57,12 +57,13 @@
   padding: 10px;
   background: var(--inset);
 }
-.vlEdit input {
-  min-width: 120px;
-  flex: 1;
-}
+.vlEdit > input,
+.vlEdit .actCheck,
 .vlEdit small {
-  width: 100%;
+  flex-basis: 100%;
+}
+.vlEdit .actCheck input {
+  flex-shrink: 0;
 }
 .vlNotice:not(:empty) {
   margin: 10px 0;
