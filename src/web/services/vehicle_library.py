@@ -4,24 +4,20 @@ import secrets
 
 import cv2
 
-from .activity_catalogue import Conflict, NotFound
+from .activity_catalogue import Conflict, NotFound, has_table
 from .practice_identity import VISIBLE_STINTS, add_entry, visible_stint
 from . import reid_feedback, vehicle_shells
 
 
-def _has(db, table):
-    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
-
-
 def _names(db):
-    if not _has(db, 'vehicle_names'):
+    if not has_table(db, 'vehicle_names'):
         return {}
     return dict(db.execute('SELECT vehicle_id, name FROM vehicle_names ORDER BY name COLLATE NOCASE'))
 
 
 def _shared(db, names):
     # Legacy named cars shared confirmed photos. Keep the two-column names table compatible.
-    if not _has(db, 'vehicle_local_photos'):
+    if not has_table(db, 'vehicle_local_photos'):
         return names.keys()
     return names.keys() - {row[0] for row in db.execute('SELECT vehicle_id FROM vehicle_local_photos')}
 
@@ -48,7 +44,7 @@ def _numbers(db, session):
 
 
 def run_names(db, session):
-    if not _has(db, 'vehicle_names'):
+    if not has_table(db, 'vehicle_names'):
         return {}
     return dict(db.execute("""SELECT number, name FROM practice_entries JOIN vehicle_names USING(vehicle_id)
         WHERE session=?""", (session,)))
@@ -164,10 +160,10 @@ class VehicleLibrary:
             if not self.store._has_timing(db):
                 raise NotFound('Stint not found.')
             row = visible_stint(db, self.store.session, stint)
-            if _has(db, 'practice_deleted_photos') and db.execute(
+            if has_table(db, 'practice_deleted_photos') and db.execute(
                     'SELECT 1 FROM practice_deleted_photos WHERE stint=?', (stint,)).fetchone():
                 return None
-            if _has(db, 'practice_photos'):
+            if has_table(db, 'practice_photos'):
                 photo = db.execute('SELECT jpeg FROM practice_photos WHERE stint=?', (stint,)).fetchone()
                 if photo:
                     return photo[0]

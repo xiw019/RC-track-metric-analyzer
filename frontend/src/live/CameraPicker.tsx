@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Camera, RefreshCw, Smartphone, X } from "lucide-react";
+import PhotoArchive from "./PhotoArchive";
 import { policies } from "./cameraState";
 import { cameraRead } from "./cameraRead";
 
@@ -114,6 +115,7 @@ export default function CameraPicker({ start, close, busy }: Props) {
           </>
         )}
       </div>
+      {policy && policy !== "data" && <PhotoArchive disabled={busy} />}
       {policy && !confirmed && (
         <section className="liveNotice">
           <strong>Experimental live timing</strong>

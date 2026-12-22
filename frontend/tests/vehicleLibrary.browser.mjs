@@ -1,5 +1,62 @@
 import assert from "node:assert/strict";
 
+export async function checkPhotoLimit({ page, home, button, select, field, read }) {
+  const path = "live/photo-archive";
+  const setting = button("Car photo limit");
+  assert.equal(await setting.count(), 0);
+  for (const policy of ["activity", "continuous", "photos"]) {
+    await select("Timing mode").selectOption(policy);
+    await setting.waitFor();
+  }
+  const dialog = home.getByRole("dialog", { name: "Car photo limit" });
+  const limit = field("Maximum saved photos");
+  await setting.click();
+  await select("Archive setting").selectOption("limited");
+  for (const invalid of ["", "-1", "1.5", "1e3", "1000001"]) {
+    await limit.fill(invalid);
+    assert.ok(await button("Save limit").isDisabled());
+  }
+  await limit.fill("0");
+  await select("Archive setting").selectOption("unlimited");
+  await select("Archive setting").selectOption("limited");
+  assert.equal(await limit.inputValue(), "0");
+  await limit.press("Escape");
+  assert.deepEqual(await read(path), { count: 0, limit: null, revision: 0 });
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  await button("简体中文", page).click();
+  await button("车辆照片上限").click();
+  await select("保存方式").selectOption("limited");
+  const amount = field("最多保存照片数");
+  await amount.fill("0");
+  const modal = home.getByRole("dialog", { name: "车辆照片上限" });
+  await modal.getByText(/含回收站/).waitFor();
+  await modal.getByText("将暂停保存新的车辆照片。").waitFor();
+  assert.ok(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await amount.press("Enter");
+  await modal.waitFor({ state: "hidden" });
+  assert.equal((await read(path)).limit, 0);
+  await button("English", page).click();
+  await page.setViewportSize({ width: 1366, height: 768 });
+
+  // Another picker saves first. Never replay a stale change on refresh.
+  await setting.click();
+  await limit.fill("2");
+  const other = await page.request.put(new URL("/api/" + path, page.url()).href, {
+    data: { limit: 4, revision: 1 },
+  });
+  assert.equal(other.status(), 200);
+  await button("Save limit").click();
+  await button("Reload photo limit", dialog).click();
+  await home.locator(".photoArchive > [role=status]").filter({ hasText: /Limit 4/ }).waitFor();
+  await setting.click();
+  assert.equal(await limit.inputValue(), "4");
+  await limit.fill("1");
+  await button("Save limit").click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(await read(path), { count: 0, limit: 1, revision: 3 });
+}
+
 async function checkIdentityEditor({ page, home, button, field, library, url }) {
   const name = field("Car name");
   const form = home.locator(".vlEdit");
@@ -141,6 +198,7 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await button("永久删除", dialog).click();
   await home.locator(".vlTile").getByText("照片已删除").waitFor();
+  await home.locator(".photoArchive > [role=status]").filter({ hasText: /已保存照片 0/ }).waitFor();
   assert.equal((await photoResponse(sample.id)).status(), 204);
   await button("English", page).click();
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -153,6 +211,10 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   await home.locator(".vlTile").getByText("Photo deleted").click();
   assert.equal(await remove.count(), 0);
   assert.equal(await source.count(), 0);
+  await button("Car photo limit").click();
+  await home.getByRole("combobox", { name: "Archive setting" }).selectOption("unlimited");
+  await button("Save limit").click();
+  await home.locator(".photoArchive > [role=status]").getByText("Unlimited").waitFor();
   assert.equal(await home.locator('img[src$="/' + sample.id + '"]').count(), 0);
 }
 

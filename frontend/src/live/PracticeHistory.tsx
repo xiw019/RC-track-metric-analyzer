@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { CarFront } from "lucide-react";
 import type { Stint } from "./vehicleChanges";
 import { useVehicleLibrary, type VehicleLibrary } from "./useVehicleLibrary";
+import PhotoArchive from "./PhotoArchive";
 import { SelectedPhoto } from "./VehiclePhoto";
 import VehicleBoard from "./VehicleBoard";
 import { VehicleControls, TrainingControls } from "./VehicleControls";
@@ -159,6 +160,10 @@ export default function PracticeHistory({
               Suggestions need your approval.
             </p>
             <VehicleControls library={library} />
+            <PhotoArchive
+              key={entries.filter((row) => row.has_photo).length}
+              disabled={busy}
+            />
             <TrainingControls library={library} />
             <SelectedPhoto library={library} runNames={runNames} />
             <IdentityForm library={library} />

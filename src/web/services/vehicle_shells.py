@@ -1,11 +1,6 @@
 """Owner-local shell changes and the generation at which each Stint was admitted."""
 
-from .activity_catalogue import Conflict
-
-
-def _installed(db):
-    return db is not None and db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='vehicle_shells'").fetchone() is not None
+from .activity_catalogue import Conflict, has_table
 
 
 def _install(db):
@@ -24,7 +19,7 @@ def _install(db):
 def apply_shell_change(db, vehicle, previous, new_shell):
     if previous is None and not new_shell:
         return
-    installed = _installed(db)
+    installed = has_table(db, 'vehicle_shells')
     revision = 1
     if installed:
         revision = db.execute('SELECT COALESCE(MAX(revision), 1) FROM vehicle_shells WHERE vehicle_id=?',
@@ -39,7 +34,7 @@ def apply_shell_change(db, vehicle, previous, new_shell):
 
 def current_filter(db):
     """Apply before ranking either confirmed training photos or live recall profiles."""
-    if not _installed(db):
+    if not has_table(db, 'vehicle_shells'):
         return ''
     return """AND COALESCE((SELECT event FROM stint_shells WHERE stint=s.id), 0) >=
         COALESCE((SELECT event FROM vehicle_shells WHERE vehicle_id=e.vehicle_id
@@ -52,7 +47,7 @@ class Shells:
     def __init__(self, db, session):
         self.changes = {}
         self.captured = {}
-        if not _installed(db):
+        if not has_table(db, 'vehicle_shells'):
             return
         self.changes = {car: (revision, event) for car, revision, event in db.execute(
             'SELECT vehicle_id, MAX(revision), MAX(event) FROM vehicle_shells GROUP BY vehicle_id')}

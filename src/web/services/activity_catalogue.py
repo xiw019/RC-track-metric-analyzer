@@ -45,6 +45,12 @@ class RecordingView:
         return (stat.st_size, stat.st_mtime_ns) == (self.size, self.modified)
 
 
+def has_table(db, name: str) -> bool:
+    """Read optional features without migrating a new or older catalogue."""
+    return db is not None and db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
 def _activity(document: str) -> ActivitySession:
     data = json.loads(document)
     data['date'] = date.fromisoformat(data['date'])
@@ -84,7 +90,7 @@ class ActivityCatalogue:
             with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
                 db.row_factory = sqlite3.Row
                 db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
-                if not write and not db.execute("SELECT 1 FROM sqlite_master WHERE name='activities'").fetchone():
+                if not write and not has_table(db, 'activities'):
                     # A first write may still be creating the catalogue.
                     yield None
                     return

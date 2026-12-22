@@ -21,6 +21,7 @@ from ...live.devices import cameras
 from ...live.receiver import HEIGHT, WIDTH, finish_recording
 from ...live.session import LiveSession
 from ..schemas import Car
+from ..services import practice_archive
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.practice_store import PracticeStore
 from ..services.run_analysis import RunAnalysis
@@ -42,6 +43,12 @@ class LiveStart(BaseModel):
     scope: Literal['all', 'selected'] | None = None
     name: str = Field('', max_length=120, pattern=r'^[^\x00-\x1f\x7f]*$')
     device_id: str | None = Field(default=None, pattern='^[a-f0-9]{64}$')
+
+
+class PhotoArchive(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    limit: int | None = Field(ge=0, le=1_000_000)
+    revision: int = Field(ge=0)
 
 
 class RecordPreview(BaseModel):
@@ -126,10 +133,10 @@ class LiveCamera:
         return session
 
     @contextmanager
-    def editing_identities(self):
+    def editing_identities(self, conflict='End automatic timing before assigning a car.'):
         with self.lock:
             if self.session:
-                raise HTTPException(409, 'End automatic timing before assigning a car.')
+                raise HTTPException(409, conflict)
             yield
 
     @contextmanager
@@ -210,6 +217,15 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     def status(username=current_user):
         session = camera.session
         return session.status() if session else {'state': 'off'}
+
+    @app.get('/api/live/photo-archive')
+    def photo_archive(username=current_user):
+        return practice_archive.read(ActivityWorkspace(store, username).catalogue)
+
+    @app.put('/api/live/photo-archive')
+    def save_photo_archive(body: PhotoArchive, username=current_user):
+        with camera.editing_identities('Close the live camera before changing the photo limit.'):
+            return practice_archive.save(ActivityWorkspace(store, username).catalogue, body.limit, body.revision)
 
     def initial_marks(username, activity, device, scope):
         # Pinned revisions share a camera setup. Other Sessions keep their own.

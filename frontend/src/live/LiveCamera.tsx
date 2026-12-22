@@ -250,6 +250,11 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         stop={stop}
       />
       {retrying && <p role="status">Camera service unavailable. Retrying…</p>}
+      {status.photo_limit_reached && (
+        <p role="status" className="liveWarn">
+          Photo limit reached. New car photos are not being saved.
+        </p>
+      )}
       {!!status.unlinked_clips?.length && (
         <details className="banner warn">
           <summary>

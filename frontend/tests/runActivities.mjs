@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { checkVehicleLibrary } from "./vehicleLibrary.browser.mjs";
+import { checkPhotoLimit, checkVehicleLibrary } from "./vehicleLibrary.browser.mjs";
 
 const origin = process.argv[2];
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -1020,7 +1020,7 @@ try {
   await button("Back to runs").click();
   await button("Live run").click();
   await camera.selectOption({ label: "2 · Track camera" });
-  await select("Timing mode").selectOption("photos");
+  await checkPhotoLimit({ page, home, button, select, field, read });
   await field("Run name").fill("Afternoon");
   assert.equal(await button("I understand, continue").count(), 0);
   await button("Open camera").click();
@@ -1038,6 +1038,9 @@ try {
   await laps.nth(1).click({ timeout: 40000 });
   await home.locator(".runPath path").nth(1).waitFor();
   assert.equal((await read("live")).run_id, all.run_id);
+  await home.getByText(/Photo limit reached/).waitFor();
+  assert.equal((await read("live")).photo_limit_reached, true);
+  assert.equal((await read("live/photo-archive")).count, 1);
   await button("End run").click();
   await button("Back to runs").waitFor();
   assert.equal(await home.locator(".runLegend b").count(), 2);

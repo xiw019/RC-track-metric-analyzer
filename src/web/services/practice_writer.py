@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 
 from ...core.reid import PHOTO_DESCRIPTOR_VERSION
+from . import practice_archive
 from .activity_catalogue import CatalogueUnavailable
 
 
@@ -27,15 +28,17 @@ class Measurements:
             db.executemany('INSERT INTO positions VALUES(?,?,?,?,?,?)', self.samples)
             latest = {row[0]: row[1] for row in self.samples}
             db.executemany('UPDATE stints SET seen=? WHERE id=?', [(t, k) for k, t in latest.items()])
+        rejected = practice_archive.rejected(db, self.photos) if self.photos else set()
         if self.photos:
-            db.executemany('INSERT OR REPLACE INTO practice_photos VALUES(?,?)', self.photos)
+            db.executemany('INSERT OR REPLACE INTO practice_photos VALUES(?,?)',
+                           (photo for photo in self.photos if photo[0] not in rejected))
         if self.photo_sources:
             # Resolve the track active at capture, not whichever track is latest at flush.
             db.executemany("""INSERT INTO practice_photo_sources(stint, at, track, camera, descriptor_version)
                 SELECT stint, ?, id, ?, ? FROM practice_tracks
                 WHERE stint=? AND started<=? ORDER BY started DESC LIMIT 1""",
                            ((at, camera, PHOTO_DESCRIPTOR_VERSION, stint, at)
-                            for stint, at, camera in self.photo_sources))
+                            for stint, at, camera in self.photo_sources if stint not in rejected))
         if self.lap:
             db.execute('INSERT INTO passages VALUES(?,?,?,?)', self.lap)
         db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',
@@ -43,6 +46,7 @@ class Measurements:
         if self.run:
             db.execute('UPDATE practice_runs SET reason=? WHERE id=? AND reason IS NULL',
                        (self.reason, self.run))
+        return bool(rejected)
 
 
 class PracticeWriter:
@@ -50,8 +54,9 @@ class PracticeWriter:
 
     capacity = 2
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, photo_limit_reached=None):
         self.path = path
+        self._photo_limit_reached = photo_limit_reached
         self._db = None
         self._failed = False
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='practice')
@@ -68,7 +73,9 @@ class PracticeWriter:
                 self._db.execute('PRAGMA synchronous=FULL')
             with self._db:
                 self._db.execute('BEGIN IMMEDIATE')
-                batch.apply(self._db)
+                limited = batch.apply(self._db)
+            if limited and self._photo_limit_reached is not None:
+                self._photo_limit_reached.set()
         except Exception as exc:
             # No later batch may publish a lap across missing evidence.
             self._failed = True

@@ -7,10 +7,11 @@ import logging
 import secrets
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Event
 
 from ...domain.activity import Run
 from . import practice_identity as identity
-from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound, _activity, _document
+from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound, _activity, _document, has_table
 from .activity_workspace import ActivityWorkspace
 from .practice_writer import Measurements, PracticeWriter
 
@@ -28,6 +29,7 @@ class PracticeStore:
         self.pending = []
         self.photos = {}
         self._photo_sources = {}
+        self._photo_limit_reached = Event()
         self.unlinked_clips = []
         self.last_flush = None
         self.writer = None
@@ -35,10 +37,14 @@ class PracticeStore:
         self.scope = None
         self.projection = None
 
+    @property
+    def photo_limit_reached(self):
+        return self._photo_limit_reached.is_set()
+
     def start_stream(self):
         if self.writer is not None:
             raise RuntimeError('Practice writer already started.')
-        self.writer = PracticeWriter(self.catalogue.path)
+        self.writer = PracticeWriter(self.catalogue.path, photo_limit_reached=self._photo_limit_reached)
         self.last_flush = None
 
     def stop_stream(self):
@@ -116,8 +122,7 @@ class PracticeStore:
 
     @staticmethod
     def _has_timing(db):
-        return db is not None and db.execute(
-            "SELECT 1 FROM sqlite_master WHERE name='practice_runs'").fetchone() is not None
+        return has_table(db, 'practice_runs')
 
     def _session(self, db):
         row = db.execute('SELECT body FROM activities WHERE id=?', (self.session,)).fetchone() if db else None
@@ -225,7 +230,9 @@ class PracticeStore:
             self.writer.submit(batch, wait=wait or bool(lap or leaving or run))
         else:
             with self.catalogue.transaction(write=True) as db:
-                batch.apply(db)
+                limited = batch.apply(db)
+            if limited:
+                self._photo_limit_reached.set()
         if self.pending:
             self.last_flush = self.pending[-1][1]
             self.pending.clear()

@@ -498,6 +498,8 @@ class LiveSession:
                 result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in p.board],
                               tracking=bool(p.marks) and not p.failed, can_save=True,
                               error=self.error or p.warning, recordings=p.clips.saved)
+                if getattr(p.store, 'photo_limit_reached', False):
+                    result['photo_limit_reached'] = True
                 if getattr(p.store, 'unlinked_clips', None):
                     result['unlinked_clips'] = p.store.unlinked_clips
             if self.run:
