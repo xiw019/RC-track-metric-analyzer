@@ -313,6 +313,31 @@ class PracticeStore:
         with self.catalogue.transaction() as db:
             return self._history(db)
 
+    def laps(self, before=None, limit=25):
+        """Page committed passages, including open Stints, in one read snapshot."""
+        with self.catalogue.transaction() as db:
+            activity = self._session(db)
+            if not activity.runs or not self._has_timing(db):
+                return dict(laps=[], more=False)
+            timed = {row[0] for row in db.execute('SELECT id FROM practice_runs WHERE session=?', (self.session,))}
+            runs = {run.id: run.name for run in activity.runs if run.id in timed}
+            if not runs:
+                return dict(laps=[], more=False)
+            name = 'NULL'
+            if has_table(db, 'vehicle_names') and has_table(db, 'practice_entries'):
+                name = """(SELECT n.name FROM practice_entries e JOIN vehicle_names n USING(vehicle_id)
+                    WHERE e.session=:session AND e.number=s.vehicle)"""
+            # Keep the reverse rowid seek outermost. Starting at Stints would
+            # collect and sort the entire session before returning the first page.
+            rows = db.execute(f"""SELECT p.rowid AS cursor, s.run, p.stint, s.started,
+                    s.vehicle, {name} AS name, p.number, p.duration
+                FROM passages p CROSS JOIN stints s ON s.id=p.stint
+                WHERE p.rowid<=:last AND s.run IN (SELECT value FROM json_each(:runs))
+                ORDER BY p.rowid DESC LIMIT :size""",
+                dict(last=before-1 if before is not None else 2**63-1,
+                     runs=json.dumps(list(runs)), session=self.session, size=limit+1)).fetchall()
+        return dict(laps=[dict(row, run_name=runs[row['run']]) for row in rows[:limit]], more=len(rows) > limit)
+
     def _history(self, db):
         self._session(db)
         if not self._has_timing(db):

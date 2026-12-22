@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from "react";
 import { CarTimes, timingNote } from "./CameraBoard";
 import {
   colors,
@@ -15,50 +14,6 @@ function lastSave(health: Status["timing_health"]) {
   if (!health) return "Unknown";
   if (health.saved_at == null) return "Not yet saved";
   return localClock.format(health.saved_at * 1000);
-}
-
-export function useTimingBoard(
-  status: Status | null | undefined,
-  stopped: boolean,
-  busy: boolean,
-) {
-  const canFocus = !!(status?.automatic && status.tracking && !stopped);
-  const boardToggle = useRef<HTMLButtonElement>(null);
-  const [focused, setFocused] = useState(false);
-  const board = canFocus && focused;
-  useEffect(() => {
-    setFocused(false);
-  }, [canFocus, status?.activity_id, status?.run_id]);
-  useEffect(() => {
-    if (!board) return;
-    function escape(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented)
-        return;
-      if (
-        document.querySelector(
-          'dialog[open], [role="dialog"][aria-modal="true"]',
-        )
-      )
-        return;
-      event.stopPropagation();
-      setFocused(false);
-      boardToggle.current?.focus();
-    }
-    window.addEventListener("keydown", escape, true);
-    return () => window.removeEventListener("keydown", escape, true);
-  }, [board]);
-
-  const toggle = canFocus && (
-    <button
-      ref={boardToggle}
-      aria-pressed={board}
-      disabled={busy}
-      onClick={() => setFocused(!board)}
-    >
-      {board ? "Back to camera" : "Timing board"}
-    </button>
-  );
-  return { board, toggle };
 }
 
 export default function TimingBoard({

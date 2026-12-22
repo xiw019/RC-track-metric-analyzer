@@ -4,7 +4,7 @@ import { lapStats, lapTime } from "../lapStats";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 import { compareStints, interrupted, type Stint } from "./vehicleChanges";
 import Disclosure from "./Disclosure";
-import LapVideo from "./LapVideo";
+import LapVideo, { lapVideoPath } from "./LapVideo";
 import "./sessionDashboard.css";
 
 export function StintFlags({ row }: { row: Stint }) {
@@ -60,7 +60,7 @@ function StintLaps({
       </div>
       {lap && (
         <LapVideo
-          path={`/practice/${session}/runs/${row.run}/laps/${row.id}/${lap.number}/video`}
+          path={lapVideoPath(session, row.run, row.id, lap.number)}
           close={() => select(undefined)}
         >
           <span translate="no">

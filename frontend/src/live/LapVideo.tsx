@@ -28,6 +28,19 @@ function Player({
   const el = useRef<HTMLVideoElement>(null);
   const [index, setIndex] = useState(0);
   const part = parts[index];
+  const attach = useCallback(
+    (video: HTMLVideoElement) => {
+      el.current = video;
+      video.src = "/api" + path + "/" + part.source;
+      return () => {
+        // Release even an unfinished range request before selecting another lap.
+        el.current = null;
+        video.removeAttribute("src");
+        video.load();
+      };
+    },
+    [path, part.source],
+  );
   const playFrom = firstFrame(part);
   const playUntil = Math.max(playFrom, Math.ceil(part.end * fps - 1e-6) - 1);
   const [frame, setFrame] = useState(playFrom);
@@ -92,10 +105,10 @@ function Player({
           ))}
         </div>
       )}
+      {!ready && <p role="status">Loading lap video…</p>}
       <video
         key={part.source}
-        ref={el}
-        src={"/api" + path + "/" + part.source}
+        ref={attach}
         muted
         playsInline
         aria-label="Lap video"
@@ -154,6 +167,26 @@ function LapPlayback({ path, retry }: { path: string; retry: () => void }) {
   return <Player path={path} data={data} retry={retry} />;
 }
 
+export function lapVideoPath(
+  session: string,
+  run: string,
+  stint: string,
+  number: number,
+) {
+  return `/practice/${session}/runs/${run}/laps/${stint}/${number}/video`;
+}
+
+export function SavedLap({ path }: { path: string }) {
+  const [attempt, reload] = useState(0);
+  return (
+    <LapPlayback
+      key={path + "/" + attempt}
+      path={path}
+      retry={() => reload((n) => n + 1)}
+    />
+  );
+}
+
 export default function LapVideo({
   path,
   close,
@@ -164,7 +197,6 @@ export default function LapVideo({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [attempt, reload] = useState(0);
   useEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
@@ -183,11 +215,7 @@ export default function LapVideo({
         <h2 id="lapVideoTitle">{children}</h2>
         <button onClick={() => dialog.current?.close()}>Close</button>
       </header>
-      <LapPlayback
-        key={attempt}
-        path={path}
-        retry={() => reload((n) => n + 1)}
-      />
+      <SavedLap path={path} />
     </dialog>
   );
 }

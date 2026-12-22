@@ -102,6 +102,9 @@ RULES = (
      "src/web/services/recording_store.py src/web/services/run_analysis.py src/core/video_frames.py",
      "practice_video"),
     ("src/web/services/run_analysis.py", "practice live_track review_boundaries"),
+    ("src/live/session.py src/live/continuous.py src/web/routes/live.py src/web/routes/activities.py "
+     "src/web/services/practice_*.py src/web/services/activity_catalogue.py src/web/services/vehicle_library.py",
+     "live_review"),
     ("src/live/session.py src/web/routes/live.py src/web/services/practice_*.py "
      "src/web/services/activity_catalogue.py src/web/services/vehicle_library.py", "photo_archive"),
     ("src/domain/layout_match.py src/core/track_features.py src/web/services/track_recognition.py "
@@ -153,7 +156,7 @@ def incremental(paths: set[str], root: Path) -> Plan:
     web = build = browser = full = False
     for path in paths:
         if path == "tests/practice_clips.py":
-            modules.add("practice_video")
+            modules.update(("practice_video", "live_review"))
             web = build = browser = True
         elif path in BROWSER_FIXTURES or (
             path.startswith("frontend/tests/") and not path.endswith(".test.mjs")

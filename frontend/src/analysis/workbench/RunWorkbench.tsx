@@ -238,7 +238,7 @@ export default function RunWorkbench({
         {cars && <small>Experimental</small>}
       </header>
       {children}
-      {error && <p role="alert">Cannot read lap data. Retrying…</p>}
+      {error && showData && <p role="alert">Cannot read lap data. Retrying…</p>}
       {!showData ? null : !detail ? (
         <div className="runSummary">
           <table>

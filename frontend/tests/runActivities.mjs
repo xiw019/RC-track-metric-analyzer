@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { checkPreviewReconnect } from "./previewReconnect.browser.mjs";
+import { stopDuringReview } from "./liveReview.browser.mjs";
 import { checkTimingBoard } from "./timingBoard.browser.mjs";
 import { checkTimingFailure } from "./timingFailure.browser.mjs";
 import { readFile } from "node:fs/promises";
@@ -1048,8 +1049,7 @@ try {
   await button("Timing board").click();
   await home.locator(".timingBoard").waitFor();
   await home.getByText(/Photo limit reached/).waitFor();
-  await button("End run").click();
-  await button("Back to runs").waitFor();
+  await stopDuringReview({ page, home, button, all });
   assert.equal(await home.locator(".runLegend b").count(), 2);
   await button("Back to runs").click();
   await button("Run data", run("Afternoon")).click();

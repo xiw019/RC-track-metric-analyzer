@@ -116,6 +116,8 @@ class PlanTests(unittest.TestCase):
             ("src/live/rejoin.py", "tracker_adapters"),
             ("src/live/session.py", "live_track"),
             ("src/live/session.py", "timing_health"),
+            ("src/web/services/practice_store.py", "live_review"),
+            ("src/web/routes/activities.py", "live_review"),
             ("src/live/clips.py", "practice_video"),
             ("src/web/services/run_analysis.py", "practice_video"),
             ("src/live/track.py", "live_track"),

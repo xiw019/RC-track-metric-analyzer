@@ -475,6 +475,11 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore, camera:
     def library(key, username):
         return VehicleLibrary(journal_for(key, username))
 
+    @app.get('/api/practice/{key}/laps')
+    def laps(key: str, before: int | None = Query(None, gt=0, le=2**63 - 1),
+             limit: int = Query(25, ge=1, le=100), username=current_user):
+        return journal_for(key, username).laps(before, limit)
+
     @app.get('/api/practice/{key}/identities/summary')
     def identity_summary(key: str, username=current_user):
         return library(key, username).summary()

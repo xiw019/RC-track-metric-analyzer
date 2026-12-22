@@ -83,7 +83,7 @@ For a database size limit, add \`--full\` to the same replay command. It uses tw
 | Command | What it runs |
 | --- | --- |
 | `python dev.py web` | Frontend tests, TypeScript and a production build |
-| `python dev.py browser` | Production build and two Chrome exercises in isolated libraries |
+| `python dev.py browser` | Production build and three Chrome exercises in isolated libraries |
 | `python dev.py tracking` | Car search, identity, tracking and recovery |
 | `python dev.py grid` | Tile detection, lens and calibration |
 | `python dev.py metrics` | Projection, lap timing and telemetry |

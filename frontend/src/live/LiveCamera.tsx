@@ -26,7 +26,7 @@ import {
   UnlinkedClips,
 } from "./CameraPanels";
 import CameraBoard from "./CameraBoard";
-import TimingBoard, { useTimingBoard } from "./TimingBoard";
+import { useCaptureView } from "./useCaptureView";
 import { useCameraPreview } from "./useCameraPreview";
 
 /** Live video, marks and provisional lap times for one open session. */
@@ -51,14 +51,15 @@ export default function LiveCamera(props: CameraProps) {
   const [points, setPoints] = useState<Point[]>([]);
   const [found, setFound] = useState<Box[]>([]);
   const [picks, setPicks] = useState<CarPick[]>([]);
-  const { board, toggle } = useTimingBoard(
+  const { panel, controls } = useCaptureView(
     status,
+    retrying,
     !!issue || !!ended,
     busy || !!mode,
   );
   const previewId = status?.preview_id;
   const { picture, shown, pause, ready } = useCameraPreview(
-    live && !board && !busy && mode !== "cars",
+    live && !panel && !busy && mode !== "cars",
     previewId,
   );
   const visible = live && ready && !status?.retrying_camera;
@@ -240,7 +241,7 @@ export default function LiveCamera(props: CameraProps) {
         record={startRecording}
         stop={stop}
       >
-        {toggle}
+        {controls}
       </CameraBar>
       {retrying && <p role="status">Camera service unavailable. Retrying…</p>}
       {status.photo_limit_reached && (
@@ -254,7 +255,8 @@ export default function LiveCamera(props: CameraProps) {
           {warning}
         </p>
       )}
-      {status.run_id &&
+      {!panel &&
+        status.run_id &&
         live &&
         metric &&
         !metric.reviewed &&
@@ -267,7 +269,7 @@ export default function LiveCamera(props: CameraProps) {
             disabled={busy}
           />
         )}
-      {!board && visible && !mode && (
+      {!panel && visible && !mode && (
         <CameraGuide
           status={status}
           busy={busy}
@@ -277,9 +279,7 @@ export default function LiveCamera(props: CameraProps) {
           chooseCar={chooseCar}
         />
       )}
-      {board ? (
-        <TimingBoard status={status} stale={retrying} />
-      ) : (
+      {panel ?? (
         <div className={metric ? "liveGrid mapped" : "liveGrid"}>
           <div className="liveStage">
             {live && (
@@ -354,7 +354,7 @@ export default function LiveCamera(props: CameraProps) {
       key={status.run_id}
       base={`/practice/${session.id}/runs/${status.run_id}`}
       title={status.run_name ?? session.name}
-      focusCapture={board}
+      focusCapture={!!panel}
       setup={
         !ended &&
         !issue &&

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkLiveReview } from "./liveReview.browser.mjs";
 import { chromium } from "playwright-core";
 
 const origin = process.argv[2];
@@ -122,6 +123,7 @@ try {
   await heading.press("Enter");
   await summaries.nth(2).waitFor();
   await expectTotals(0, ["2", "3", "2.000", "4.000"]);
+  await checkLiveReview({ page, home, button });
   assert.deepEqual(errors, []);
   console.log(
     "Session dashboard totals, corrections, filters, bilingual keyboard and rotated lap playback passed.",
