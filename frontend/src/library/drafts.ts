@@ -16,7 +16,7 @@ type Setup = {
   returnTo: "select" | "review";
 };
 
-export type Draft = Setup & { basis: string };
+export type Draft = Setup & { basis: ReturnType<typeof basis> };
 
 export function selectionChanged(
   video: Video,
@@ -41,17 +41,30 @@ export function selectionChanged(
 
 // Only retain the editable inputs. Never keep a recording or its samples alive.
 function basis(video: Video, result: Result | null, saved: Cal) {
-  return JSON.stringify([
-    video.id,
-    video.width,
-    video.height,
-    video.frames,
-    video.source_start,
-    video.source_end,
-    video.lens,
-    saved,
-    result && [result.start_frame, result.end_frame, savedBoxes(result)],
-  ]);
+  const { drive_mask, limits_checked, ...cal } = saved;
+  return {
+    recording: JSON.stringify([
+      video.id,
+      video.width,
+      video.height,
+      video.frames,
+      video.source_start,
+      video.source_end,
+      video.lens,
+      cal,
+      result && [result.start_frame, result.end_frame, savedBoxes(result)],
+    ]),
+    limits:
+      drive_mask || limits_checked
+        ? JSON.stringify([limits_checked, drive_mask])
+        : undefined,
+  };
+}
+
+// Match the projection that owns the outline. Finish edits keep the same floor.
+function projection(cal: Cal) {
+  const { points, width, height, reference, tile_points, use_grid } = cal;
+  return JSON.stringify([points, width, height, reference, tile_points, use_grid]);
 }
 
 export function captureDraft(
@@ -71,13 +84,30 @@ export function restoreDraft(
   result: Result | null,
   saved: Cal,
 ) {
-  if (!draft || draft.basis !== basis(video, result, saved)) return;
+  if (!draft) return;
+  const current = basis(video, result, saved);
+  if (current.recording !== draft.basis.recording) return;
+  let { cal } = draft;
+  if (current.limits !== draft.basis.limits) {
+    // A first check may finish after the driver leaves the recording.
+    if (draft.basis.limits || !saved.limits_checked || !saved.points.length)
+      return;
+    if (
+      !cal.drive_mask &&
+      !cal.limits_checked &&
+      projection(cal) === projection(saved)
+    ) {
+      const { finish, finish_reference } = cal;
+      cal = { ...saved, finish };
+      if (finish_reference !== saved.finish_reference) cal.finish_reference = finish_reference;
+    }
+  }
   const mode = draft.mode === "review" ? "select" : draft.mode;
   const frame =
     mode === "scale"
-      ? draft.cal.reference
+      ? cal.reference
       : mode === "finish"
-        ? draft.cal.finish_reference
+        ? cal.finish_reference
         : draft.start;
-  return { ...draft, mode, frame: frame ?? draft.start };
+  return { ...draft, basis: current, cal, mode, frame: frame ?? draft.start };
 }

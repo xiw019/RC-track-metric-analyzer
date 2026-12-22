@@ -171,3 +171,67 @@ test("Unfinished timing and car inputs belong to one recording and scale", () =>
     undefined,
   );
 });
+
+const mapped = {
+  ...cal,
+  points: [[0, 0], [90, 0], [90, 70], [0, 70]],
+  reference: 0,
+  use_grid: false,
+  drive_mask: null,
+  limits_checked: false,
+};
+const outline = { outer: [[0, 0], [80, 0], [80, 60]], holes: [] };
+const checked = { ...mapped, limits_checked: true, drive_mask: outline };
+const cleared = { ...checked, drive_mask: null };
+
+test("A completed limits check keeps car selections and pending finish marks", () => {
+  const carsOnly = captureDraft(video, null, mapped, {
+    ...initial, cars: [green], cal: mapped,
+  });
+  assert.deepEqual(restoreDraft(carsOnly, video, null, checked).cal, checked);
+  const pending = { ...mapped, finish: [[10, 20]], finish_reference: 12 };
+  const draft = captureDraft(video, null, mapped, {
+    ...initial, cars: [green], cal: pending, mode: "finish",
+  });
+  for (const saved of [checked, cleared]) {
+    const restored = restoreDraft(draft, video, null, saved);
+    assert.deepEqual(restored.cars, [green]);
+    assert.equal(restored.frame, 12);
+    assert.deepEqual(restored.cal, { ...saved, finish: pending.finish, finish_reference: 12 });
+  }
+  assert.deepEqual(draft.cal, pending);
+});
+
+test("New automatic limits stay off a changed projection, drawn outline or explicit clear", () => {
+  const drawn = { ...mapped, drive_mask: { ...outline, outer: [...outline.outer, [0, 30]] } };
+  for (const pending of [
+    { ...mapped, width: 4 },
+    { ...mapped, reference: 50 },
+    { ...mapped, use_grid: true },
+    { ...mapped, tile_points: [[0, 0, 0, 0]] },
+    { ...mapped, points: mapped.points.slice(0, 3) },
+    drawn,
+    cleared,
+  ]) {
+    const draft = captureDraft(video, null, mapped, { ...initial, cal: pending });
+    assert.deepEqual(restoreDraft(draft, video, null, checked).cal, pending);
+  }
+});
+
+test("Only the first limits check can change a draft's saved calibration", () => {
+  const capture = (saved) => captureDraft(video, null, saved, {
+    ...initial, cal: saved, cars: [green],
+  });
+  const draft = capture(mapped);
+  for (const saved of [
+    { ...checked, width: 4 },
+    { ...checked, finish: [[0, 0], [6, 8]] },
+    { ...checked, finish_reference: 40 },
+    { ...checked, limits_checked: false },
+  ]) assert.equal(restoreDraft(draft, video, null, saved), undefined);
+  assert.equal(restoreDraft(draft, { ...video, lens: { rms: 1 } }, null, checked), undefined);
+  assert.equal(restoreDraft(capture(cleared), video, null, checked), undefined);
+  assert.equal(restoreDraft(capture(checked), video, null, cleared), undefined);
+  const drawn = { ...checked, limits_checked: false };
+  assert.equal(restoreDraft(capture(drawn), video, null, checked), undefined);
+});

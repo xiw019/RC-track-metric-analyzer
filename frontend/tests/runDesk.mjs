@@ -188,6 +188,99 @@ try {
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
   console.log("Reselecting after removing the last car requires confirmation.");
+
+  // Delay the optional check until the driver has started changing the grid.
+  await page.reload();
+  const recording = (await results).url().replace(/\/results$/, "");
+  await page.route(recording, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.calibration.limits_checked = false;
+    json.calibration.drive_mask = null;
+    await route.fulfill({ response, json });
+  }, { times: 2 });
+  const delayed = Promise.withResolvers();
+  const delivered = Promise.withResolvers();
+  const check = recording + "/calibration/backfill-limits";
+  const outline = { outer: [[0, 0], [6, 0], [6, 3], [0, 3]], holes: [] };
+  await page.route(check, async (route) => {
+    const cal = route.request().postDataJSON();
+    await delayed.promise;
+    await route.fulfill({
+      json: { ...cal, limits_checked: true, drive_mask: outline },
+    });
+    delivered.resolve();
+  }, { times: 2 });
+  const attempt = page.waitForRequest(check, { timeout: 8000 });
+  await openRun();
+  await attempt;
+  await button("Track setup", frame).click();
+  await button("Adjust the grid").click();
+  const tools = page.locator("fieldset.tools");
+  await button("Clear corners", tools).click();
+  const unsaved = tools.getByText("Unsaved", { exact: true });
+  await unsaved.waitFor({ timeout: 3000 });
+  delayed.resolve();
+  await delivered.promise;
+  await page.evaluate(() => new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  ));
+  assert.ok(await unsaved.isVisible(), "A late limits check discarded the edit");
+  assert.match(await tools.innerText(), /Corners 0\/4 · Line 2\/2/);
+  // Reset resumes delivery. Edit again while the derived telemetry is in flight.
+  const reset = button("Reset", tools);
+  const telemetry = recording + "/results";
+  const release = Promise.withResolvers();
+  await page.route(telemetry, async (route) => {
+    await release.promise;
+    await route.fulfill({ json: result });
+  }, { times: 1 });
+  const refresh = page.waitForRequest(telemetry, { timeout: 5000 });
+  await reset.click();
+  await refresh;
+  assert.match(await tools.innerText(), /Corners 4\/4 · Line 2\/2/);
+  assert.ok(await reset.isDisabled());
+  await button("Clear corners", tools).click();
+  await unsaved.waitFor({ timeout: 3000 });
+  release.resolve();
+  const retry = page.waitForResponse(telemetry, { timeout: 5000 });
+  await reset.click();
+  await retry;
+  await button("Track limits · On").waitFor({ timeout: 3000 });
+  assert.ok(await reset.isDisabled());
+  assert.deepEqual(writes, [["POST", new URL(check).pathname]]);
+  assert.deepEqual(errors, []);
+  console.log("A delayed track limits check preserves unsaved corners and Reset.");
+
+  // The initial results request comes first. Hold only the limits refresh.
+  await page.reload();
+  const stale = Promise.withResolvers();
+  const refreshing = Promise.withResolvers();
+  let reads = 0;
+  await page.route(telemetry, async (route) => {
+    if (++reads === 1) return route.continue();
+    refreshing.resolve();
+    await stale.promise;
+    await route.fulfill({ json: result });
+  }, { times: 2 });
+  await openRun();
+  await button("All tools", frame).click();
+  await refreshing.promise;
+  await button("Rename car").click();
+  await page.getByLabel("Car name", { exact: true }).fill("Copper");
+  stale.resolve();
+  const updated = page.waitForResponse(telemetry, { timeout: 5000 });
+  await button("Save name").click();
+  assert.equal((await (await updated).json()).cars[0].name, "Copper");
+  await button("Track limits · On").waitFor({ timeout: 3000 });
+  const car = page.getByLabel("Select car for telemetry");
+  assert.equal(await car.locator("option:checked").innerText(), "Copper");
+  assert.deepEqual(writes.slice(1), [
+    ["POST", new URL(check).pathname],
+    ["PATCH", new URL(recording).pathname + "/cars/" + result.cars[0].id],
+  ]);
+  assert.deepEqual(errors, []);
+  console.log("Renaming a car during a limits refresh keeps the new name.");
 } finally {
   await browser.close();
 }

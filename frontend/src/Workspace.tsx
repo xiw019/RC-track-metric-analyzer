@@ -66,6 +66,7 @@ import { placeCar, type Suggestion } from "./analysis/selection";
 import DriveMask from "./calibration/DriveMask";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
 import { useCalibration } from "./calibration/useCalibration";
+import { useBackfillLimits } from "./calibration/useBackfillLimits";
 import { addMark } from "./calibration/marks";
 import { useFinishLine } from "./calibration/useFinishLine";
 import type { BirdProjection } from "./types";
@@ -220,47 +221,6 @@ export default function Workspace({
     cal,
     mode,
   ]);
-  // Recordings calibrated before automatic track limits existed get one
-  // detection when opened. The engine marks the calibration as checked, so
-  // limits drawn or cleared by the driver are never replaced.
-  const backfilled = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (
-      !calibrated ||
-      updated ||
-      saved.limits_checked ||
-      saved.drive_mask ||
-      job ||
-      external
-    )
-      return;
-    if (backfilled.current === v.id) return;
-    const id = (backfilled.current = v.id);
-    storeCalibration(saved)
-      .then(async (value) => {
-        if (current.current !== id) return;
-        commitCalibration(value);
-        if (!value.drive_mask?.outer.length || !result) return;
-        const refreshed = await api<Result>(base + "/results");
-        if (current.current === id) setResult(refreshed);
-      })
-      .catch(() => {});
-  }, [
-    v.id,
-    calibrated,
-    saved.limits_checked,
-    saved.drive_mask,
-    !!job,
-    external,
-  ]);
-  // The recording on screen, for requests that finish after a switch.
-  const current = useRef<string | undefined>(v.id);
-  useEffect(() => {
-    current.current = v.id;
-    return () => {
-      current.current = undefined;
-    };
-  }, [v.id]);
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
   const { options, info: device, error: probeError } = settings;
   const checking = !device && !probeError;
@@ -680,6 +640,13 @@ export default function Workspace({
       setResult,
       openAnalysis,
     });
+  useBackfillLimits(
+    base,
+    calibration,
+    result,
+    setResult,
+    !!job || external || busy || renaming || !!limitsView || !!finishView,
+  );
   const sessionData = useMemo(() => {
     if (editing || finishView) return null;
     return recordingSession(v, result);

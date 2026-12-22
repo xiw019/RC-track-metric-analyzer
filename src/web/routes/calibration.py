@@ -175,39 +175,74 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
             raise HTTPException(422, 'Could not fit these seams. Check the marked points.') from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc))
-        folder = store.artifact(username, video_id, 'calibration.json').parent
-        projection = ('points', 'width', 'height', 'reference', 'tile_points', 'use_grid')
+        return persist_calibration(username, video_id, body, auto_limits=auto_limits)
 
-        def settled(old):
-            """Limits already detected, drawn or cleared for this projection."""
-            return bool(old and (old.limits_checked or old.drive_mask)
-                        and all(getattr(old, k) == getattr(body, k) for k in projection))
+    @app.post('/api/videos/{video_id}/calibration/backfill-limits')
+    def backfill_limits(video_id: str, body: Calibration, username=current_user):
+        return persist_calibration(username, video_id, body, auto_limits=True, backfill=True)
 
-        if not auto_limits:
-            # The track limits editor: an explicit outline, or an explicit clear.
-            body.limits_checked = True
-        suggestion = None
-        detect = auto_limits and not body.drive_mask and not settled(store.calibration(username, video_id))
-        if detect:
-            try:
-                plane = FloorProjection(store.video(username, video_id), folder, body, matrix_for(body))
-                suggestion = suggest_limits(plane)
-            except (ValueError, OSError, cv2.error, np.linalg.LinAlgError):
-                pass  # Optional limits must never prevent a valid calibration.
+    # One optional check per recording. A driver's save supersedes background work.
+    detecting = {}
+
+    def persist_calibration(username, video_id, body, *, auto_limits, backfill=False):
+        key = (username, video_id)
+        video = store.video(username, video_id)
+        path = store.artifact(username, video_id, 'calibration.json')
+        folder = path.parent
+
+        def inputs():
+            files = [video, folder / 'lens.json']
+            if body.use_grid:
+                files.append(folder / 'floor.json')
+            return [file_key(p) if p.is_file() else None for p in files]
+
+        def write(mask, checked):
+            updated = body.model_copy(update={'drive_mask': mask, 'limits_checked': checked})
+            store.atomic_json(path, updated.model_dump())
+            return updated
+
         with store.lock:
             old = store.calibration(username, video_id)
-            if auto_limits and not body.drive_mask:
-                if settled(old):
-                    body.drive_mask, body.limits_checked = old.drive_mask, True
-                elif detect:
-                    # Detected once, also for calibrations saved before detection existed.
-                    body.drive_mask, body.limits_checked = suggestion, True
-            if old and old.drive_mask and body.drive_mask == old.drive_mask:
-                if any(getattr(old, k) != getattr(body, k) for k in projection):
-                    # Limits drawn on another projection no longer fit. Detect again.
-                    body.drive_mask, body.limits_checked = None, False
-            store.atomic_json(store.artifact(username, video_id, 'calibration.json'), body.model_dump())
-        return body
+            if backfill:
+                # The client only identifies the snapshot it opened. Never save its edits here.
+                if key in detecting or old is None or old != body or old.limits_checked or old.drive_mask:
+                    return None
+                body = old
+
+            projection = ('points', 'width', 'height', 'reference', 'tile_points', 'use_grid')
+            same = old and all(getattr(old, k) == getattr(body, k) for k in projection)
+            if not auto_limits or body.drive_mask:
+                if old and not same and old.drive_mask and body.drive_mask == old.drive_mask:
+                    # An outline from another projection no longer fits.
+                    return write(None, False)
+                return write(body.drive_mask, body.limits_checked if auto_limits else True)
+            if same and (old.limits_checked or old.drive_mask):
+                return write(old.drive_mask, True)
+            before = inputs()
+            token = detecting[key] = object()
+
+        # Reading and rectifying a frame can take seconds. Allow concurrent edits.
+        try:
+            suggestion = project_limits(video, folder, body)
+            with store.lock:
+                current = (detecting.get(key) is token
+                           and store.calibration(username, video_id) == old
+                           and inputs() == before)
+                if current:
+                    return write(suggestion, True)
+                if backfill:
+                    return None
+                raise HTTPException(409, 'The recording changed. Reopen it before saving.')
+        finally:
+            with store.lock:
+                if detecting.get(key) is token:
+                    del detecting[key]
+
+    def project_limits(video, folder, body):
+        try:
+            return suggest_limits(FloorProjection(video, folder, body, matrix_for(body)))
+        except (ValueError, OSError, cv2.error, np.linalg.LinAlgError):
+            return None
 
     @app.put('/api/videos/{video_id}/calibration/finish')
     def overhead_finish(video_id: str, body: OverheadLine, username=current_user):
