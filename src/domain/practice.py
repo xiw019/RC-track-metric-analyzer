@@ -411,7 +411,7 @@ def _short_pairs(previous, candidates, memories, options, contenders):
         if eligible and car.confirmed and car.pigment[1] > .1:
             groups.setdefault(car.pigment[0], []).append(car)
     for hue, pair in groups.items():
-        if len(pair) != 2 or abs(pair[0].first - pair[1].first) > .15:
+        if len(pair) != 2 or max(t.first for t in pair) > min(t.first for t in pair) + .15:
             continue
         prior = [p for p in previous.values() if p.pigment[0] == hue and p.pigment[1] > .1]
         if (len(prior) != 2 or abs(prior[0].seen - prior[1].seen) > .15

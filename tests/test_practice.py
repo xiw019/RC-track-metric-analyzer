@@ -402,13 +402,13 @@ class PracticeTests(unittest.TestCase):
             self.assertEqual([track['method'] for track in row['tracks']], ['new', 'resume'])
             self.assertFalse(row['laps'])
 
-    def short_field(self, lead, *, second=.6, selected=False):
+    def short_field(self, lead, *, second=.6, selected=False, period=4):
         import math
 
         def pair(at):
             cars = []
             for phase, red in ((0, .4), (lead, second)):
-                angle = (at + phase) * math.pi / 2
+                angle = (at + phase) * 2 * math.pi / period
                 box = (630 + 180 * math.sin(angle), 340 - 180 * math.cos(angle), 18, 10)
                 palette = (red,) + (0.,) * 8 + (1. - red, 0.)
                 cars.append(Observation(box, palette, (.24, .02)))
@@ -422,6 +422,91 @@ class PracticeTests(unittest.TestCase):
                     engine.choices.choose(option['token'])
         engine.step(10.5, [])
         return engine, pair
+
+    def late_pair(self, *, stagger=False, miss_first_vote=False):
+        engine, pair = self.short_field(.55)
+        engine.step(11.4, pair(11.4)[:1] if stagger else pair(11.4))
+        if stagger:
+            engine.step(11.45, pair(11.45))
+        # Intermittent detections delay the first uninterrupted vote until +1.9s.
+        for i in range(1, 20):
+            at = 11.4 + i / 10
+            missed = i in (10, 12, 14, 16, 18) or (i == 19 and miss_first_vote)
+            board = engine.step(at, pair(at)[:1] if missed else pair(at))
+        self.assertFalse(board)
+        return engine, pair
+
+    def test_third_vote_can_complete_both_returns_at_the_first_deadline_plus_120ms(self):
+        for stagger, at in ((False, 13.5), (True, 13.52)):
+            with self.subTest(stagger=stagger, at=at):
+                engine, pair = self.late_pair(stagger=stagger)
+                before = engine.store.history()[-2:]
+                self.assertFalse(engine.step(13.4, pair(13.4)))
+                cars = pair(at)
+                board = engine.step(at, cars[::-1])
+                self.assertEqual({r['id']: r['position']['bbox'] for r in board},
+                                 {r['vehicle']: car.box for r, car in zip(before, cars)})
+                after = engine.store.history()[-2:]
+                self.assertEqual([(r['id'], r['laps']) for r in after],
+                                 [(r['id'], r['laps']) for r in before])
+                for row in after:
+                    self.assertEqual([t['method'] for t in row['tracks']], ['new', 'resume'])
+                engine.close('stopped')
+
+    def test_no_late_claim_after_timeout_missing_partner_or_lost_vote(self):
+        for case in ('expired', 'skipped deadline', 'one vote', 'missing', 'interrupted', 'both missing'):
+            with self.subTest(case=case):
+                expired = case in ('expired', 'skipped deadline')
+                engine, pair = self.late_pair(stagger=expired, miss_first_vote=case == 'one vote')
+                before = engine.store.history()[-2:]
+                second = 13.39 if case == 'skipped deadline' else 13.4
+                cars = pair(second)
+                board = engine.step(second, cars[:1] if case == 'missing' else cars)
+                if case in ('one vote', 'missing'):
+                    self.assertTrue(board and all(r['review'] for r in board))
+                if case == 'interrupted':
+                    engine.step(13.44, pair(13.44)[:1])
+                if case == 'both missing':
+                    engine.step(13.44, [])
+                # At +2.13s the later arrival is only 2.08s old. Neither may link.
+                at = 13.53 if expired else 13.5
+                for _ in range(3):
+                    board = engine.step(at, pair(at))
+                    at += .1
+                self.assertEqual(len(board), 2)
+                self.assertTrue(all(r['review'] for r in board))
+                self.assertEqual(engine.store.history()[-4:-2], before)
+                engine.close('stopped')
+
+    def test_completed_lap_during_last_vote_survives_resume_dispute_and_stop(self):
+        for outcome in ('resume', 'dispute', 'stop'):
+            with self.subTest(outcome=outcome):
+                engine, pair = self.short_field(.55, period=2)
+                before = self.store.history()[-2:]
+                # A two-second lap crosses the line at +.03 and +2.03 s.
+                def step(i):
+                    boxes = pair(1.97 + i / 60)
+                    return engine.step(11.5 + i / 60, boxes if i else boxes[:1])
+
+                with patch('src.domain.practice._pair_matches', return_value={}):
+                    for i in range(115):
+                        step(i)
+                for i in range(115, 123):
+                    self.assertFalse(step(i))
+                if outcome == 'dispute':
+                    with patch('src.domain.practice._pair_matches', return_value={}):
+                        step(123)
+                if outcome == 'resume':
+                    for i in range(123, 126):
+                        board = step(i)
+                    self.assertEqual({r['id'] for r in board}, {r['vehicle'] for r in before})
+                engine.close('stopped')
+                rows = PracticeStore(self.ws, self.key).history()
+                saved = rows[-2:] if outcome == 'resume' else rows[-4:]
+                self.assertEqual(sum(len(r['laps']) for r in saved), sum(len(r['laps']) for r in before) + 1)
+                lap, = [lap for r in saved for lap in r['laps'] if lap['at'] > 11.5]
+                self.assertAlmostEqual(lap['duration'], 2., places=4)
+                self.assertTrue(all(r['review'] == (outcome != 'resume') for r in saved[-2:]))
 
     def test_short_paired_returns_keep_their_stints_and_restart_lap_clocks(self):
         # With lead = gap - .12, car 1 reappears 8 px from car 2's stale prediction.

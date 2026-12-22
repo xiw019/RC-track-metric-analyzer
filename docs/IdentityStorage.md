@@ -354,6 +354,21 @@ At `2321eb3` the last car always needed manual review with two same-colour rival
 
 [Practice regressions](../tests/test_practice.py) restored the original Stint after 1.2 s of observations in both the 1.7 s and 2.1 s synthetic gaps. A tie, a similar third car, missing colour history or disappearance of a rival led to review at 2 s. Prior laps stayed on the original Stint. All 53 fixed-detection controls on A, B and Hong Kong matched the baseline. None of the four remaining Hong Kong joint misses had this three-car configuration. The positive evidence is synthetic. Stop capture and revert this change to restore mandatory review for this case.
 
+#### A final paired vote
+
+At `1c6b9ae` two pairs in the [Hong Kong reconstruction](#hong-kong-reconstruction) reached the two-second admission deadline with two votes per car. Both cars received provisional numbers just before the next appearance sample.
+
+[Live practice](../src/live/practice.py) now waits up to 120 ms from the **earlier** deadline for a reciprocal pair. Both cars must still be visible, with two distinct samples each by the deadline supporting different identities. The third vote remains mandatory for each car. A missing partner, disputed evidence or a late sample invalidates the claim before either Stint can resume. The existing 150 ms first-sighting tolerance includes nine frames at 60 Hz. Selected-only timing bypasses this path.
+
+Measurements during the extra wait go through the final owner's clock once, in order. Stopping before a decision saves them under review. [Practice tests](../tests/test_practice.py) cover an actual crossing during the wait, a lost vote, a missing pair and a frame jump past the deadline. Independent synthetic checks recovered both cars at all ten arrival offsets from zero to nine frames. Interrupted pairs stayed in review and all eight measured laps survived.
+
+* With the same 53 cached inputs, only the two full-traffic masks below and the isolated second mask changed. Both original numbers dominated after 4 of 6 joint masks, up from 2. Single-return controls stayed at 7 of 12. The count uses tracker proxies. Manual checks covered 11 source frames across the four earlier misses, both recovery frames and the finish at frame 1500. There are no continuous independent labels.
+* Mask frames 720–809 or 840–944 inclusive. The board withheld both numbers for five additional frames (83 ms), then restored 1 and 5 at frames 935 and 1070 respectively. At frame 1613 both runs had 17 Stints instead of 19. All six and five lap timestamps and durations respectively matched after reopening. In the first run a 10.120 s lap moved from provisional 14 to 5.
+* Drop the orange detection at 932 or 1067, or skip seven frames immediately after the deadline. None of these four controls resumed either number. All kept 19 Stints and the original passage times. Unmasked source replays A and B matched across 451 board samples, saved boxes, laps, Stints and reopened results.
+* The masks starting at 300 and 600 still fail. The first lacks comparable red-and-white views at the returning scale. In the second, route support is weak and another track competes. Test these separately with independent labels before changing admission rules.
+
+Stop capture and revert this change to restore the two-second cutoff. No storage migration or weight change is required.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.

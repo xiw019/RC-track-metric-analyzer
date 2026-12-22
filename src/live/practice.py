@@ -79,6 +79,36 @@ class CarChoices:
             return selected
 
 
+# One final appearance sample, measured from the earlier car's admission deadline.
+FINAL_VOTE_WINDOW = .12
+
+
+def _final_votes(at, arrivals, links, review):
+    """Keep a pair together only if both earned two independent votes on time."""
+    waiting = set()
+    for key, car in arrivals.items():
+        other = arrivals.get(car.partner)
+        if other is None or other.partner != key or key > other.key:
+            continue
+        deadline = min(car.first, other.first) + REJOIN
+        if at < deadline:
+            continue
+        a, b = car.confidence, other.confidence
+        if (car.seen == other.seen == at and at <= deadline + FINAL_VOTE_WINDOW
+                and a.second_at is not None and a.second_at <= deadline
+                and b.second_at is not None and b.second_at <= deadline and a.winner != b.winner):
+            if key in review and other.key in review:
+                waiting.update((key, other.key))
+            continue
+        # A skipped frame can deliver a third vote after the deadline. Reject
+        # both links before either Stint is resumed, even if both boxes vanished.
+        for track in (car, other):
+            links.pop(track.key, None)
+            review.add(track.key)
+            track.confidence.confirm(at, None)
+    return waiting
+
+
 class Practice:
     def __init__(self, store, area, finish, *, selected_only=False, on_depart=None):
         self.choices = CarChoices() if selected_only else None
@@ -88,6 +118,7 @@ class Practice:
         self.attendance = Attendance()
         self.run = None
         self.candidates = {}
+        self._held: dict[int, tuple[Track, list[tuple[float, Observation]]]] = {}
         self.stints: dict[int, Stint] = {}
 
     def step(self, at: float, observations: list[Observation]):
@@ -98,7 +129,7 @@ class Practice:
         # A first crossing can occur during admission. Keep only a provisional
         # clock until motion confirms the car. Noise never creates a Run.
         tracks = self.attendance.tracks
-        for key in self.candidates.keys() - tracks.keys():
+        for key in self.candidates.keys() - tracks.keys() - self._held.keys():
             del self.candidates[key]
         for key, car in tracks.items():
             if not car.confirmed and car.seen == at:
@@ -152,6 +183,31 @@ class Practice:
             self.run, car.first if started is None else started, self.marks, vehicle, profile, review=review)
         self.stints[car.key] = Stint(stint, vehicle, self.candidates.pop(car.key), car, review)
 
+    def _pending_returns(self, at, active, arrivals, previous, links, review):
+        """Advance each provisional clock once while waiting for visual evidence."""
+        awaiting = set()
+        for key, car in arrivals.items():
+            if key in links or key in self._held:
+                continue
+            pending = key in review and (car.confidence is not None or car.body_confidence is not None)
+            for old, prior in previous.items():
+                if (prior.uncertain or len(prior.trail) < 30
+                        or not REJOIN < car.first - prior.seen < ABSENCE):
+                    continue
+                if len(previous) > 1 and (prior.pigment[1] < .1 or (
+                        car.pigment[1] > .1 and prior.pigment[0] != car.pigment[0])):
+                    continue
+                # A fast car may have emerged on another part of the circuit.
+                if at < car.first + REJOIN:
+                    awaiting.add(old)
+                    pending = True
+                else:
+                    review.add(key)
+            if pending and key in active and at < car.first + REJOIN:
+                self.candidates[key].observe(at, car.observation.center)
+                del active[key]
+        return awaiting
+
     def _reassociate(self, at, active, tracks):
         """Retain completed laps, but never time across a period without observations."""
         arrivals = {key: car for key, car in tracks.items() if key not in self.stints}
@@ -161,34 +217,18 @@ class Practice:
         arrivals = {k: v for k, v in arrivals.items() if at - v.seen <= .25}
         review = set()
         awaiting = set()
+        finishing = set()
         if arrivals and self.stints:
             previous = {key: record.track for key, record in self.stints.items()}
             memories = {key: s.memory for key, s in self.stints.items() if not s.review}
             links, review = resolve_returns(previous, arrivals, memories=memories)
-            # Pending evidence uses the same admission budget as a long loss.
-            for key in review:
-                car = arrivals[key]
-                if (key in active and (car.confidence is not None or car.body_confidence is not None)
-                        and at < car.first + REJOIN):
-                    self.candidates[key].observe(at, car.observation.center)
-                    del active[key]
-            # A fast car may have emerged on another part of the circuit.
-            # Gather more evidence before issuing a provisional number.
-            for old, prior in previous.items():
-                for key, car in arrivals.items():
-                    if (key in links or prior.uncertain or len(prior.trail) < 30
-                            or not REJOIN < car.first - prior.seen < ABSENCE):
-                        continue
-                    if len(previous) > 1 and (prior.pigment[1] < .1 or (
-                            car.pigment[1] > .1 and prior.pigment[0] != car.pigment[0])):
-                        continue
-                    if at - car.first < 2:
-                        awaiting.add(old)
-                        if key in active:
-                            self.candidates[key].observe(at, car.observation.center)
-                            del active[key]
-                    else:
-                        review.add(key)
+            finishing = _final_votes(at, arrivals, links, review)
+            # Keep measured positions until ownership is settled. A full lap
+            # can finish during this last sample, even before admission.
+            for key in finishing:
+                car = active.pop(key)
+                self._held.setdefault(key, (car, []))[1].append((at, car.observation))
+            awaiting = self._pending_returns(at, active, arrivals, previous, links, review)
             for key, old in links.items():
                 if key not in active:
                     awaiting.add(old)
@@ -204,8 +244,19 @@ class Practice:
                 tracks.pop(old, None)
                 active.pop(old, None)
 
+        for key in self._held.keys() - finishing:
+            self._release(key)
+            if key in tracks:
+                awaiting.add(key)
         self._depart(self.stints.keys() - active.keys() - awaiting)
         return review
+
+    def _release(self, key):
+        car, samples = self._held.pop(key)
+        if key not in self.stints:
+            self._admit(car, True)
+        for at, observation in samples:
+            self.stints[key].observe(self.store, at, observation)
 
     def _depart(self, left):
         if left:
@@ -221,6 +272,8 @@ class Practice:
                 self._on_depart(records)
 
     def close(self, reason):
+        for key in list(self._held):
+            self._release(key)
         self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason, run=self.run)
         self.run = None
         self.stints.clear()

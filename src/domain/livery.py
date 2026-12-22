@@ -121,12 +121,16 @@ class ReturnConfidence:
         self.winner = None
         self.last = None
         self.votes = 0
+        self.second_at = None
 
     def confirm(self, at: float, winner: int | None) -> bool:
         if winner is None or self.winner != winner or self.last is None or at - self.last > .25:
             self.votes = 0
+            self.second_at = None
         if winner is not None and (self.last != at or self.winner != winner):
             self.votes += 1
+            if self.votes == 2:
+                self.second_at = at
         self.last, self.winner = at, winner
         return self.votes >= 3
 
