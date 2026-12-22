@@ -61,6 +61,34 @@ function Form({
 
 type Props = { close: () => void; save: (data: object) => void; act: Action };
 
+export function EventForm({
+  event,
+  close,
+  save,
+}: {
+  event: RaceEvent;
+  close: () => void;
+  save: (name: string) => void;
+}) {
+  return (
+    <Form
+      title="Rename event"
+      submit="Save changes"
+      close={close}
+      save={(form) => {
+        const name = input(form, "name");
+        if (name) save(name);
+      }}
+    >
+      <p>This name applies to every session in the event.</p>
+      <label>
+        Event name
+        <input name="name" required maxLength={120} defaultValue={event.name} />
+      </label>
+    </Form>
+  );
+}
+
 export function SessionForm({
   current,
   close,

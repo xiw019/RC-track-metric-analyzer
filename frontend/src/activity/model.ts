@@ -55,6 +55,21 @@ export function nextSessionName(items: Pick<Activity, "name">[]) {
   return "Session " + number;
 }
 
+export function matchingSessions(
+  items: Activity[],
+  events: Map<string, RaceEvent>,
+  query: string,
+) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return items;
+  return items.filter(({ name, track_name, date, event_id }) => {
+    const eventName = event_id ? events.get(event_id)?.name : undefined;
+    return [name, track_name, date, eventName].some((value) =>
+      value?.toLowerCase().includes(needle),
+    );
+  });
+}
+
 export function initialActivity(items: Activity[], recording?: string) {
   return (
     items.find((item) =>

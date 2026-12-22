@@ -6,6 +6,7 @@ import {
   nextSessionName,
   localDate,
   mapSources,
+  matchingSessions,
   rangeInput,
   runChoices,
   revisions,
@@ -124,5 +125,29 @@ test("run choices keep link identity, filter missing assets and distinguish repe
 
 test("direct imports pick a free Session name without relabeling older visits", () => {
   assert.equal(nextSessionName([]), "Session 1");
-  assert.equal(nextSessionName([{name: " session 2 "}]), "Session 3");
+  assert.equal(nextSessionName([{ name: " session 2 " }]), "Session 3");
+});
+
+test("session search keeps the catalogue order and resolves only linked events", () => {
+  const items = [
+    { name: "Sprint", track_name: "Oval", date: "2026-12-02", event_id: "a" },
+    { name: "Club run", track_name: "", date: "2026-12-03", event_id: null },
+    {
+      name: "Practice",
+      track_name: "",
+      date: "2026-12-03",
+      event_id: "missing",
+    },
+  ];
+  const events = new Map([["a", { name: "Club night" }]]);
+  assert.equal(matchingSessions(items, events, "  "), items);
+  assert.deepEqual(
+    matchingSessions(items, events, " CLub "),
+    items.slice(0, 2),
+  );
+  assert.deepEqual(matchingSessions(items, events, "oval"), [items[0]]);
+  assert.deepEqual(matchingSessions(items, events, "12-03"), items.slice(1));
+  events.set("a", { name: "New name" });
+  assert.deepEqual(matchingSessions(items, events, "club"), [items[1]]);
+  assert.deepEqual(matchingSessions(items, events, "missing"), []);
 });

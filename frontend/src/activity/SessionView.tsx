@@ -1,0 +1,235 @@
+import { useMemo } from "react";
+import { Flag, MapPin, Plus, Radio, Trash2, Trophy } from "lucide-react";
+import VideoPicker from "../library/VideoPicker";
+import {
+  revisions,
+  sessionKinds,
+  type Activity,
+  type RaceEvent,
+  type Run,
+  type Track,
+} from "./model";
+import { LinkForm, RunForm } from "./ActivityForms";
+import { TrackMap } from "./MetricMap";
+import { RecordingMatch } from "./TrackMatch";
+import CameraAlignment from "./CameraAlignment";
+import PracticeHistory from "../live/PracticeHistory";
+import RunList from "./RunList";
+
+type RunPanel = { kind: "run"; run?: Run } | { kind: "link"; run: Run };
+export type Panel =
+  | RunPanel
+  | { kind: "edit" }
+  | { kind: "event"; event: RaceEvent }
+  | { kind: "new"; camera?: boolean };
+
+type Props = {
+  session: Activity;
+  event?: RaceEvent;
+  tracks: Track[];
+  panel?: RunPanel;
+  edit: (panel?: Panel) => void;
+  act: (job: () => Promise<void>) => Promise<void>;
+  save: (path: string, body: object, method?: "POST" | "PUT") => void;
+  remove: (run?: Run) => void;
+  open: (id: string) => void;
+  importRun: (file: File) => void;
+  camera?: () => void;
+  review?: (run: Run) => void;
+};
+
+function Overview({
+  session,
+  event,
+  tracks,
+  edit,
+  panel,
+  remove,
+  act,
+}: Pick<
+  Props,
+  "session" | "event" | "tracks" | "edit" | "panel" | "remove" | "act"
+>) {
+  const revisionId = session.track_revision_id;
+  const map = useMemo(
+    () =>
+      revisionId
+        ? revisions(tracks).find((r) => r.id === revisionId)
+        : undefined,
+    [tracks, revisionId],
+  );
+  const editing = !!panel;
+  return (
+    <>
+      <div className="actBar actOverview">
+        <div>
+          <small>
+            <time>{session.date}</time> ·{" "}
+            <span>{sessionKinds[session.kind]}</span>
+          </small>
+          <h2 translate="no">{session.name}</h2>
+          <div className="actMeta">
+            {(map || session.track_name) && (
+              <span translate="no">
+                <MapPin size={15} />
+                {map?.label || session.track_name}
+              </span>
+            )}
+            {event && (
+              <span translate="no">
+                <Trophy size={15} />
+                {event.name}
+              </span>
+            )}
+          </div>
+        </div>
+        {map && <TrackMap revision={map.revision} />}
+        {event && !editing && (
+          <button onClick={() => edit({ kind: "event", event })}>
+            Rename event
+          </button>
+        )}
+        {!editing && (
+          <>
+            <button onClick={() => edit({ kind: "edit" })}>Edit session</button>
+            <button
+              className="trashDelete"
+              title="Delete session"
+              aria-label="Delete session"
+              onClick={() => remove()}
+            >
+              <Trash2 size={16} />
+            </button>
+          </>
+        )}
+      </div>
+      {!editing && (
+        <RecordingMatch key={"identify/" + session.version} session={session} />
+      )}
+      {map && !editing && (
+        <CameraAlignment
+          key={session.version}
+          session={session}
+          revision={map.revision}
+          act={act}
+        />
+      )}
+      {session.notes && (
+        <p className="actNotes" translate="no">
+          {session.notes}
+        </p>
+      )}
+    </>
+  );
+}
+
+function RunActions({
+  camera,
+  importRun,
+  panel,
+}: Pick<Props, "camera" | "importRun" | "panel">) {
+  return (
+    <>
+      {camera && (
+        <button className={panel ? undefined : "cameraEntry"} onClick={camera}>
+          <Radio size={16} /> Live run
+        </button>
+      )}
+      <VideoPicker
+        onPick={importRun}
+        title={
+          panel ? undefined : "Drop a video on this session to add a new run."
+        }
+      >
+        Add run from video
+      </VideoPicker>
+    </>
+  );
+}
+
+function Runs(props: Props) {
+  const { session, panel, edit, save, act, open, remove, review, camera } =
+    props;
+  const { runs } = session;
+  const close = () => edit();
+  const path = "/" + session.id + "/runs";
+  if (panel?.kind === "link")
+    return (
+      <>
+        <h3 translate="no">{panel.run.name}</h3>
+        <LinkForm
+          act={act}
+          close={close}
+          save={(body) => save(path + "/" + panel.run.id + "/sources", body)}
+        />
+      </>
+    );
+  if (panel?.kind === "run") {
+    const { run } = panel;
+    return (
+      <>
+        {camera && !run && (
+          <div className="actBar">
+            <RunActions {...props} />
+          </div>
+        )}
+        <RunForm
+          run={run}
+          close={close}
+          save={(body) =>
+            run ? save(path + "/" + run.id, body, "PUT") : save(path, body)
+          }
+        />
+      </>
+    );
+  }
+  function move(index: number) {
+    const ids = runs.map((run) => run.id);
+    [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
+    save("/" + session.id + "/order", { ids }, "PUT");
+  }
+  return (
+    <>
+      <div className="actBar">
+        <h2>
+          <Flag size={16} />
+          <span>Runs</span> <small>{runs.length}</small>
+        </h2>
+        <RunActions {...props} />
+        <button className="cta" onClick={() => edit({ kind: "run" })}>
+          <Plus size={16} /> New run
+        </button>
+      </div>
+      {!runs.length && (
+        <p className="actHint">
+          Add one run for each outing. Link clips or cameras to the same run.
+        </p>
+      )}
+      {review && runs.length > 0 && (
+        <PracticeHistory
+          key={session.version}
+          session={session.id}
+          runNames={Object.fromEntries(runs.map((run) => [run.id, run.name]))}
+        />
+      )}
+      <RunList
+        runs={runs}
+        timing={review}
+        move={move}
+        edit={(run) => edit({ kind: "run", run })}
+        trash={remove}
+        linkVideo={(run) => edit({ kind: "link", run })}
+        open={open}
+      />
+    </>
+  );
+}
+
+export default function SessionView(props: Props) {
+  return (
+    <>
+      <Overview {...props} />
+      <Runs {...props} />
+    </>
+  );
+}

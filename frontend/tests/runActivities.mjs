@@ -353,9 +353,13 @@ try {
   await page.reload();
   await expectHome();
   assert.deepEqual(opened, []);
-  await field("Find a session or track").fill("Thursday Club");
+  const search = field("Find a session or track");
+  await search.fill("old event name");
+  await home.getByText("No matching sessions", { exact: true }).waitFor();
+  await heading("Race").waitFor();
+  await search.fill("  thURSday CLUB  ");
   assert.equal(await home.locator(".actPick").count(), 1);
-  await field("Find a session or track").fill("");
+  await search.fill("");
   await home
     .locator(".actPick")
     .filter({ hasText: "Thursday Practice" })

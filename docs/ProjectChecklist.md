@@ -4,6 +4,8 @@
 
 ## Review follow-up
 
+* [x] Codex, from `1fc764b`, separate Session navigation, overview and Run actions. Search now indexes events once per event list and skips revision lookup on unpinned Sessions. [Search tests](../frontend/tests/activity.test.mjs) and [Chrome](../frontend/tests/runActivities.mjs) cover missing events, name changes, no matches, Session selection, imports, Trash and simulated capture. `dev.py changed` passed 111 Node tests, the build and both Chrome exercises. Revert this frontend commit independently. Large catalogues still render all matching Sessions.
+
 * [x] Codex, from `8ee76bc`, share video selection and upload validation. [Chrome](../frontend/tests/runActivities.mjs) reproduced a background drop starting an import during Run editing. After the fix, the draft stays intact and the explicit pickers and link uploads work. `dev.py changed` passed 110 Node tests, the build and both browser exercises. Lens file selection shares the picker but requires a separate physical calibration check. Revert this change alone to roll back the frontend.
 
 * [x] Codex, simplify the vehicle library and live capture from `1d6e1f8`. Split vehicle edits and rendering in `f488d55`, separate capture and preview in `891eadb`, and share camera guards and batch preparation. See [verification, scope and rollback](ReviewVerification.md#live-workflow-refactor).
