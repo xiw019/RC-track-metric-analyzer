@@ -9,6 +9,34 @@ export type Suggestion = {
 
 export const maxCars = 6;
 
+export type SelectionState = {
+  count: number;
+  finding: boolean;
+  redraw?: string;
+  drawing: boolean;
+  awayFromStart: boolean;
+};
+
+export function selectionHint(state: SelectionState) {
+  if (state.redraw !== undefined)
+    return `Draw a new box around ${state.redraw}. Press Esc to cancel.`;
+  if (state.drawing)
+    return "Draw a tight box around the new car or click its centre. Press Esc to cancel.";
+  if (state.count >= maxCars)
+    return "All six cars are selected. Remove one to add another.";
+  if (state.finding)
+    return "Looking for cars. You can switch to manual selection now.";
+  if (state.awayFromStart && state.count)
+    return "Choose Add manually to return to the starting frame and keep your cars.";
+  return "Click a car or draw a box around it. Repeat for each car you want to follow.";
+}
+
+export function followLabel(count: number, start: number, resume: boolean) {
+  if (resume) return "Resume from F" + start;
+  if (!count) return "Pick a car to follow";
+  return `Follow ${count} ${count === 1 ? "car" : "cars"}`;
+}
+
 // A hand drawn box and a detection rarely have identical centres. Require
 // each centre to fall inside the other box, so adjacent cars stay separate.
 function sameCar(

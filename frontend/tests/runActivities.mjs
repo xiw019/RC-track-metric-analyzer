@@ -455,6 +455,37 @@ try {
   assert.notEqual(changed.runs[1].sources[1].asset_id, clip.asset_id);
   assert.equal(changed.runs[1].sources[1].tracked, false);
 
+  async function checkSelectionLimit() {
+    await button("Skip, laps only", tools).click();
+    const manual = button("Add manually", page);
+    const camera = page.locator(".rp-overlay");
+    await manual.click();
+    await page.waitForFunction(() => {
+      const still = document.querySelector(".rp-scene img");
+      if (still) return still.complete && still.naturalWidth > 0;
+      const video = document.querySelector(".rp-scene video");
+      return video && video.readyState >= 2 && !video.seeking;
+    });
+    const view = await camera.boundingBox();
+    for (let i = 0; i < 6; i++) {
+      if (i) await manual.click();
+      await camera.click({
+        position: {
+          x: view.width * (0.2 + (i % 3) * 0.3),
+          y: view.height * (i < 3 ? 0.3 : 0.7),
+        },
+      });
+      await button(i ? `Follow ${i + 1} cars` : "Follow 1 car", page).waitFor();
+    }
+    await button("Next frame", page).click();
+    assert.match(await page.getByRole("slider", { name: "Playback position" })
+      .getAttribute("aria-valuetext"), /^Frame 1,/);
+    assert.ok(await manual.isDisabled());
+    await page.getByText("All six cars are selected. Remove one to add another.", {
+      exact: true,
+    }).waitFor();
+  }
+
   // Every newly imported oval lacks a grid. Exercise the real fallback
   // before leaving the editor instead of racing its automatic scan.
   async function importOval(action) {
@@ -485,6 +516,7 @@ try {
   await page.getByRole("heading", {
     name: "We need a little help with this track",
   }).waitFor();
+  await checkSelectionLimit();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   const learn = settings.getByRole("switch", { name: "Tell similar cars apart" });
   await button("Settings", page).click();
