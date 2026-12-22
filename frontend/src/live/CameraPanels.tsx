@@ -1,0 +1,290 @@
+import { useState } from "react";
+import { Copy, Radio, ScanSearch, Square } from "lucide-react";
+import {
+  cameraLabel,
+  isPreview,
+  seconds,
+  setupHint,
+  type Status,
+} from "./cameraState";
+
+type BarProps = {
+  status: Status;
+  live: boolean;
+  busy: boolean;
+  marking: boolean;
+  record: (id: string) => void;
+  stop: (save: boolean) => void;
+};
+
+function CaptureActions({
+  status,
+  live,
+  busy,
+  marking,
+  record,
+  stop,
+}: BarProps) {
+  const previewId = status.preview_id;
+  const scanning = status.track?.state === "scanning";
+  let endLabel = status.tracking ? "End automatic timing" : "Close";
+  if (status.run_id) endLabel = "End run";
+  if (previewId)
+    return (
+      <>
+        <button disabled={busy} onClick={() => stop(false)}>
+          Close
+        </button>
+        <button
+          className="cta"
+          disabled={busy || !live || marking || scanning}
+          onClick={() => record(previewId)}
+        >
+          Start recording
+        </button>
+      </>
+    );
+  if (status.automatic)
+    return (
+      <button className="cta" disabled={busy} onClick={() => stop(true)}>
+        <Square size={14} /> {endLabel}
+      </button>
+    );
+  return (
+    <>
+      <button disabled={busy} onClick={() => stop(false)}>
+        {status.can_save || live ? "Discard" : "Close"}
+      </button>
+      <button
+        className="cta"
+        disabled={busy || !status.can_save}
+        onClick={() => stop(true)}
+      >
+        <Square size={14} /> Stop and save run
+      </button>
+    </>
+  );
+}
+
+export function CameraBar(props: BarProps) {
+  const { status, live } = props;
+  const previewOnly = isPreview(status);
+  return (
+    <div className="liveBar">
+      <span
+        className={
+          "liveState " + (previewOnly && live ? "preview" : status.state)
+        }
+      >
+        <Radio size={16} />
+        <b>{cameraLabel(status)}</b>
+      </span>
+      {status.device && (
+        <span translate="no" className="cameraName">
+          {status.device}
+        </span>
+      )}
+      {live && (
+        <small>
+          {!status.run_id && (
+            <>
+              <span>{Math.round(status.fps ?? 0)}</span> fps ·{" "}
+            </>
+          )}
+          <time>{seconds(status.seconds, 0)}</time> s
+        </small>
+      )}
+      {status.run_id && (
+        <>
+          <b>{status.scope === "all" ? "All cars" : "Selected cars only"}</b>
+          <small translate="no">
+            {status.engine} · {status.processed_fps ?? "—"} fps
+          </small>
+          {(status.delay ?? 0) > 1 ? (
+            <small className="liveWarn" role="status">
+              Camera frames delayed
+            </small>
+          ) : (
+            status.processed_fps != null &&
+            status.processed_fps < 10 && (
+              <small className="liveWarn" role="status">
+                Low frame rate. Timing may be inaccurate.
+              </small>
+            )
+          )}
+        </>
+      )}
+      {status.behind > 1 && (
+        <small className="liveWarn">
+          <span>Catching up</span> <b>{seconds(status.behind, 1)}</b> s
+        </small>
+      )}
+      <div className="push" />
+      <CaptureActions {...props} />
+    </div>
+  );
+}
+
+export function CameraGuide({
+  status,
+  busy,
+  reuseFinish,
+  setReuseFinish,
+  detectTrack,
+  chooseCar,
+}: {
+  status: Status;
+  busy: boolean;
+  reuseFinish: boolean;
+  setReuseFinish: (reuse: boolean) => void;
+  detectTrack: () => void;
+  chooseCar: (token: string) => void;
+}) {
+  const { track, choices = [] } = status;
+  const scanning = track?.state === "scanning";
+  const metric = track?.state === "ready";
+  const canDetect = !status.tracking && !scanning;
+  let selectionHint = status.cars.length
+    ? "Timing selected cars only."
+    : "Waiting for moving cars…";
+  if (choices.length) selectionHint = "Click a car to start timing it.";
+  return (
+    <div className="liveGuide">
+      {status.run_id && !track && !status.tracking && (
+        <strong>
+          Secure the camera and keep the whole track in view. Start detection
+          when ready.
+        </strong>
+      )}
+      {status.run_id && status.tracking && status.scope === "all" && (
+        <strong>
+          {status.cars.length
+            ? "Automatic timing saves as you drive."
+            : "Waiting for moving cars…"}
+        </strong>
+      )}
+      {canDetect && (
+        <button
+          className={metric ? "" : "cta"}
+          disabled={busy}
+          onClick={detectTrack}
+        >
+          <ScanSearch size={17} />
+          {track ? "Detect track again" : "Start track detection"}
+        </button>
+      )}
+      {status.has_saved_finish && canDetect && (
+        <label>
+          <input
+            type="checkbox"
+            checked={reuseFinish}
+            disabled={busy}
+            onChange={(event) => setReuseFinish(event.target.checked)}
+          />{" "}
+          Reuse saved finish if the view matches
+        </label>
+      )}
+      {scanning && (
+        <span role="status">Detecting track… Keep the camera still.</span>
+      )}
+      {track?.state === "lost" && (
+        <span className="liveWarn" role="alert">
+          Track lost or changed. Timing stopped. Detect again or mark the track
+          manually.
+        </span>
+      )}
+      {track?.state === "missing" && (
+        <span className="liveWarn" role="status">
+          No reliable tile grid found. Adjust the camera or mark the track
+          manually.
+        </span>
+      )}
+      {metric && !status.tracking && (
+        <span role="status">{setupHint(status)}</span>
+      )}
+      {status.selected_only && status.tracking && (
+        <>
+          <strong role="status">{selectionHint}</strong>
+          {choices.map(({ token }, i) => (
+            <button
+              key={token}
+              disabled={busy}
+              onClick={() => chooseCar(token)}
+            >
+              <span>Time car</span>
+              <span translate="no">{i + 1}</span>
+            </button>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function CameraConnection({ status }: { status: Status }) {
+  const [copied, setCopied] = useState("");
+  if (status.device) {
+    let hint = "Waiting for the first frame…";
+    if (!status.automatic && status.error)
+      hint = status.can_save
+        ? "Save the video before leaving."
+        : "Close and choose a camera again.";
+    return (
+      <div className="liveConnect" role="status">
+        {hint}
+      </div>
+    );
+  }
+  const address = (host: string) => `rtmp://${host}:${status.port}/live`;
+  const copy = (text: string) =>
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => setCopied(text))
+      .catch(() => undefined);
+  const hosts = status.addresses.length ? status.addresses : ["—"];
+  const copyRow = (text: string) => (
+    <dd key={text}>
+      <code translate="no">{text}</code>
+      <button onClick={() => copy(text)}>
+        <Copy size={14} />
+        {copied === text ? "Copied" : "Copy"}
+      </button>
+    </dd>
+  );
+  return (
+    <div className="liveConnect">
+      <h2>Connect a phone</h2>
+      <ol>
+        <li>Connect the phone and this computer to the same Wi-Fi.</li>
+        <li>
+          Open an RTMP camera app on the iPhone or Android phone and enter this
+          address and key.
+        </li>
+        <li>
+          Choose 1080p at 60 fps. Lock focus and exposure. Mount the phone
+          sideways and start streaming.
+        </li>
+      </ol>
+      <dl>
+        <dt>Full address, for apps with one URL field</dt>
+        {hosts.map((host) => copyRow(address(host) + "/" + status.key))}
+        <dt>Server address</dt>
+        {hosts.map((host) => copyRow(address(host)))}
+        <dt>Stream key</dt>
+        {copyRow(status.key)}
+      </dl>
+      {status.refused > 0 && (
+        <p className="liveWarn" role="status">
+          A connection used the wrong stream key. Check the key in the camera
+          app.
+        </p>
+      )}
+      {!status.automatic && status.recordings > 0 && (
+        <p role="status">
+          The phone disconnected. Its video so far is kept. Stream again to
+          continue, or stop to save it.
+        </p>
+      )}
+    </div>
+  );
+}

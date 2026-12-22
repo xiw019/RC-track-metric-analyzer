@@ -1,0 +1,74 @@
+import { useEffect, useRef } from "react";
+import { colors, type Box } from "./cameraState";
+
+type FrameBox = [id: number, observed: boolean, ...bounds: Box];
+function drawBoxes(ctx: CanvasRenderingContext2D, boxes: FrameBox[]) {
+  if (!boxes.length) return;
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.font = "bold 17px sans-serif";
+  boxes.forEach(([id, observed, x, y, w, h], i) => {
+    ctx.strokeStyle = ctx.fillStyle = colors[i % colors.length];
+    ctx.setLineDash(observed ? [] : [4, 4]);
+    ctx.strokeRect(x - 4, y - 4, w + 8, h + 8);
+    ctx.fillText("Car " + id, x, Math.max(18, y - 10));
+  });
+  ctx.restore();
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function useCameraPreview(enabled: boolean) {
+  const picture = useRef<HTMLCanvasElement>(null);
+  const preview = useRef<AbortController | null>(null);
+  const shown = useRef({ connection: 0, frame: -1 });
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    preview.current = controller;
+
+    async function draw(reply: Response) {
+      // Drawing on canvas keeps the last frame visible while WebKit decodes the next.
+      const bitmap = await createImageBitmap(await reply.blob());
+      try {
+        const canvas = picture.current;
+        if (signal.aborted || !canvas) return;
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const boxes = reply.headers.get("X-Timed-Cars");
+        if (boxes) drawBoxes(ctx, JSON.parse(boxes));
+        shown.current = {
+          connection: Number(reply.headers.get("X-Connection")),
+          frame: Number(reply.headers.get("X-Frame")),
+        };
+      } finally {
+        bitmap.close();
+      }
+    }
+
+    async function stream() {
+      // One outstanding frame at a time. A slow window skips frames without building a queue.
+      while (!signal.aborted) {
+        const { connection, frame } = shown.current;
+        try {
+          const reply = await fetch(
+            `/api/live/frame?connection=${connection}&after=${frame}`,
+            { signal },
+          );
+          if (reply.status === 200) await draw(reply);
+          else await wait(200);
+        } catch {
+          if (!signal.aborted) await wait(300);
+        }
+      }
+    }
+    void stream();
+    return () => {
+      controller.abort();
+      preview.current = null;
+    };
+  }, [enabled]);
+  return { picture, shown, pause: () => preview.current?.abort() };
+}

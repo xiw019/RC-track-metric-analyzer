@@ -1,0 +1,86 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  cameraHint,
+  cameraLabel,
+  isPreview,
+  emptyBoard,
+  pickCar,
+  selectedBox,
+  setupHint,
+} from "../src/live/cameraState.ts";
+
+const live = { state: "live", cars: [], area: [], finish: [] };
+
+test("explicit modes take precedence over automatic guidance and a saved map", () => {
+  const preview = { ...live, preview_id: "x", track: { state: "ready" } };
+  assert.equal(cameraHint(preview), "");
+  assert.equal(
+    cameraHint(preview, "finish"),
+    "Click both ends of the finish line.",
+  );
+  assert.equal(emptyBoard(preview), "");
+  assert.equal(
+    setupHint(preview),
+    "Grid found. Mark the track area in the camera picture.",
+  );
+  assert.equal(
+    setupHint({ ...preview, area: [[1, 2]], finish: [[2, 3]] }),
+    "Start recording when ready.",
+  );
+});
+
+test("camera labels distinguish setup, recording, selected timing and disconnection", () => {
+  assert.equal(cameraLabel(live), "Recording video");
+  assert.equal(
+    cameraLabel({ ...live, state: "waiting" }),
+    "Waiting for the phone",
+  );
+  assert.equal(
+    cameraLabel({ ...live, state: "waiting", device: "USB", error: "lost" }),
+    "Camera stopped",
+  );
+  const selected = { ...live, automatic: true, selected_only: true };
+  assert.equal(isPreview(selected), true);
+  assert.equal(cameraLabel(selected), "Live preview");
+  assert.equal(cameraLabel({ ...selected, tracking: true }), "Finding cars");
+  assert.equal(
+    cameraLabel({ ...selected, tracking: true, cars: [{}] }),
+    "Timing",
+  );
+});
+
+test("manual selection resumes a number only on request and never reuses a name as a key", () => {
+  const cars = [
+    { id: 1, name: "White" },
+    { id: 2, name: "White" },
+  ];
+  const box = [3, 5, 30, 20];
+  const fresh = pickCar(box, cars, []);
+  assert.equal(fresh.id, 3);
+  assert.equal(pickCar(box, cars, [fresh]).id, 4);
+  assert.deepEqual(pickCar(box, cars, [fresh], 2), {
+    id: 2,
+    name: "White",
+    bbox: box,
+  });
+  assert.equal(
+    pickCar(
+      box,
+      Array.from({ length: 99 }, (_, i) => ({ id: i + 1 })),
+      [],
+    ).id,
+    0,
+  );
+});
+
+test("manual drag normalizes endpoints and clicks choose the nearest visible body", () => {
+  const boxes = [
+    [0, 0, 10, 10],
+    [10, 0, 10, 10],
+  ];
+  assert.deepEqual(selectedBox([20, 40], [2, 5], boxes), [2, 5, 18, 35]);
+  assert.equal(selectedBox([14, 4], [14, 4], boxes), boxes[1]);
+  assert.equal(selectedBox([10, 5], [10, 5], boxes), boxes[0]);
+  assert.equal(selectedBox([250, 40], [250, 40], boxes), undefined);
+});
