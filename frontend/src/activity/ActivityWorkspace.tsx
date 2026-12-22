@@ -513,7 +513,9 @@ export default function ActivityWorkspace({
             rejoin={select}
             done={(next) => {
               setLive(false);
-              if (next) {
+              if (next === "refresh") {
+                reload((n) => n + 1);
+              } else if (next) {
                 setItems((prev) => updated(prev, next));
                 select(next.id);
               }

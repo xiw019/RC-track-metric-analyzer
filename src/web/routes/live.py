@@ -19,9 +19,10 @@ from ...core.bird import read_optional
 from ...live.continuous import Continuous
 from ...live.devices import cameras
 from ...live.receiver import HEIGHT, WIDTH, finish_recording
-from ...live.session import LiveSession
+from ...live.session import TIMING_STOPPED, LiveSession
 from ..schemas import Car
 from ..services import practice_archive
+from ..services.activity_catalogue import CatalogueUnavailable
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.practice_store import PracticeStore
 from ..services.run_analysis import RunAnalysis
@@ -395,6 +396,17 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             raise HTTPException(422, detail) from exc
         return session.status()
 
+    def stop_capture(session):
+        try:
+            parts = session.stop()
+        except (CatalogueUnavailable, OSError):
+            if not session.practice or not session.practice.failed:
+                raise
+            parts = []
+        if session.practice and session.practice.failed:
+            raise HTTPException(503, TIMING_STOPPED, headers={'X-Timing-Failed': '1'})
+        return parts
+
     @app.post('/api/live/stop')
     def stop(body: LiveStop, username=current_user):
         with camera.lock:
@@ -402,9 +414,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             if session.practice and not body.save:
                 raise HTTPException(409, 'Automatic timing saves as you drive.')
             try:
-                parts = session.stop()
-                if session.practice and session.practice.failed:
-                    raise HTTPException(503, 'Timing stopped. Check storage and restart automatic timing.')
+                parts = stop_capture(session)
                 return finish(session, parts, body.save, username)
             finally:
                 camera.release()

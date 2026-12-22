@@ -321,11 +321,115 @@ class CameraTests(unittest.TestCase):
         self.assertEqual(updated['laps'], saved['laps'])
         self.assertEqual(self.client.put(path, json=edit).status_code, 409)
 
+    def simulated_practice(self, windows, policy='data'):
+        from threading import Event
+
+        send = Event()
+        stopped = Event()
+        source = 'WindowsReceiver' if windows else 'Receiver'
+        receiver = self.enterContext(patch('src.live.session.' + source))
+        self.enterContext(patch('src.live.session.free_port', return_value=1935))
+        self.enterContext(patch('src.live.session.lan_addresses', return_value=[]))
+
+        def receive():
+            if not send.wait(5) or stopped.is_set():
+                return
+            callback = receiver.call_args.args[-1]
+            for index in range(2):
+                callback(index, float(index), np.zeros((32, 32, 3), np.uint8))
+
+        def stop():
+            stopped.set()
+            send.set()
+
+        receiver.return_value.run.side_effect = receive
+        receiver.return_value.stop.side_effect = stop
+        body = dict(activity_id=self.session['id'], automatic=policy, scope='all')
+        if windows:
+            body['device_id'] = self.camera.id
+        self.client.post('/api/live/start', json=body).raise_for_status()
+        return self.app.state.live.session, send, receiver
+
+    def assert_timing_stopped(self, response):
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()['detail'], 'Timing stopped. Check storage and restart automatic timing.')
+        self.assertEqual(response.headers.get('X-Timing-Failed'), '1')
+        self.assertEqual(self.client.get('/api/live').json(), {'state': 'off'})
+
+    def test_writer_failure_is_terminal_for_camera_and_phone(self):
+        for windows in (True, False):
+            with self.subTest(windows=windows):
+                session, send, receiver = self.simulated_practice(windows)
+                store = session.practice.store
+                _, key, _ = store.admit(None, 0, {})
+                store.start_stream()
+
+                def duplicate_lap(at, *args, **kwargs):
+                    store.sample(key, at, (10, 10, 20, 20))
+                    store.flush(lap=(key, 1, at, 1.0))
+
+                # Inspect the failure while the last good frame is still buffered.
+                statuses = []
+                disconnect = session.practice.disconnect
+
+                def closing(reason):
+                    statuses.append(session.status())
+                    disconnect(reason)
+
+                with patch.object(session.practice, 'frame', duplicate_lap), \
+                        patch.object(session.practice, 'disconnect', closing), self.assertLogs('src.live'):
+                    send.set()
+                    session._threads[0].join(5)
+                    statuses.append(self.client.get('/api/live').json())
+                    reply = self.client.post('/api/live/stop', json={'save': True})
+                self.assertFalse(session._threads[0].is_alive())
+                receiver.assert_called_once()
+                self.assertEqual(len(statuses), 2)
+                for status in statuses:
+                    self.assertEqual(status['state'], 'waiting')
+                    self.assertFalse(status['tracking'])
+                    self.assertEqual(status['error'], 'Timing stopped. Check storage and restart automatic timing.')
+                    self.assertIs(status.get('timing_failed'), True)
+                self.assert_timing_stopped(reply)
+                saved = next(r for r in store.history() if r['id'] == key)
+                self.assertEqual(saved['reason'], 'interrupted')
+                self.assertEqual([lap['at'] for lap in saved['laps']], [0])
+                self.assertEqual(saved['seen'], 0)
+                self.simulated_practice(windows)
+                self.assertNotIn('timing_failed', self.client.get('/api/live').json())
+                self.client.post('/api/live/stop', json={'save': True}).raise_for_status()
+
+    def test_end_run_failure_releases_camera_but_unrelated_503_is_not_terminal(self):
+        from src.web.services.activity_catalogue import CatalogueUnavailable
+
+        with patch('src.web.routes.live.cameras', side_effect=OSError('unavailable')):
+            failed = self.client.get('/api/live/devices')
+        self.assertEqual(failed.status_code, 503)
+        self.assertNotIn('X-Timing-Failed', failed.headers)
+        session, _, _ = self.simulated_practice(True)
+        with patch.object(session.practice.store, 'end_run', side_effect=CatalogueUnavailable('full')), \
+                self.assertLogs('src.live'):
+            self.assert_timing_stopped(self.client.post('/api/live/stop', json={'save': True}))
+
+    def test_video_only_failure_keeps_timing_enabled(self):
+        session, _, _ = self.simulated_practice(True, 'activity')
+        practice = session.practice
+        practice.arm([(0, 0), (1200, 0), (800, 700)], [(50, 0), (50, 100)])
+        with patch.object(practice.clips, 'frame', side_effect=OSError('full')), self.assertLogs('src.live'):
+            practice.frame(0, np.zeros((720, 1280, 3), np.uint8), b'')
+        status = self.client.get('/api/live').json()
+        self.assertNotIn('timing_failed', status)
+        self.assertTrue(status['tracking'])
+        self.assertEqual(status['storage'], 'data')
+        self.assertIn('Timing continues', status['error'])
+        self.client.post('/api/live/stop', json={'save': True}).raise_for_status()
+
     def test_automatic_reconnect_does_not_invent_a_run(self):
         source = ['-f', 'lavfi', '-i', 'color=s=320x240:r=20:d=1']
         with patch.object(WindowsReceiver, 'source', return_value=source) as camera:
             self.client.post('/api/live/start', json=dict(self.request, automatic='data')).raise_for_status()
-            self.wait_for(lambda s: s['error'] and camera.call_count >= 2)
+            status = self.wait_for(lambda s: s['error'] and camera.call_count >= 2)
+            self.assertNotIn('timing_failed', status)
             reply = self.client.post('/api/live/stop', json={})
             self.assertEqual(reply.json()['session']['runs'], [])
             self.assertFalse(list((self.root / 'users/local/live').iterdir()))

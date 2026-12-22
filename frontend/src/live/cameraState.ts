@@ -20,6 +20,7 @@ export type Status = {
   has_saved_finish?: boolean;
   can_save: boolean;
   automatic?: boolean;
+  timing_failed?: boolean;
   photo_limit_reached?: boolean;
   run_id?: string;
   run_name?: string;

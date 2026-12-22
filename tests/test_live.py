@@ -53,6 +53,41 @@ def wait(condition, seconds=15):
     raise AssertionError('Timed out.')
 
 
+class ReceiverWatchdogTests(unittest.TestCase):
+    def test_watchdog_ignores_long_callback_then_detects_a_real_stall(self):
+        from unittest.mock import patch
+        from src.live.receiver import HEIGHT, WIDTH, STALL_SECONDS, Receiver
+
+        def tick(at):
+            clock.monotonic.return_value = at
+            with patch.object(receiver._closed, 'wait', side_effect=[False, True]):
+                receiver._watch()
+
+        def on_frame(index, at, image):
+            tick(STALL_SECONDS + 1)
+            process.kill.assert_not_called()
+
+        def read(size):
+            if not receiver.connected:
+                return bytes(WIDTH * HEIGHT * 3)
+            tick(STALL_SECONDS + 2)
+            process.kill.assert_not_called()
+            tick(2 * STALL_SECONDS + 2)
+            process.kill.assert_called_once()
+            return b''
+
+        with patch('src.live.receiver.time') as clock, patch('src.live.receiver.encoder'), \
+                patch('src.live.receiver.subprocess.Popen') as open_process:
+            clock.monotonic.return_value = 0
+            process = open_process.return_value
+            process.poll.return_value = process.stdin = None
+            process.stdout.read.side_effect = read
+            with patch('src.live.receiver.threading.Thread'):
+                receiver = Receiver(0, 'test', None, on_frame)
+            receiver.times.append(0)
+            receiver.run()
+
+
 class LiveCameraTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

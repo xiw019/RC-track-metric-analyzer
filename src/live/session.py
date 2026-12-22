@@ -20,6 +20,7 @@ from .track import TrackMap, scan_track
 
 BUFFER_SECONDS = 30
 MINIMUM_SECONDS = 2
+TIMING_STOPPED = 'Timing stopped. Check storage and restart automatic timing.'
 log = logging.getLogger(__name__)
 
 
@@ -148,7 +149,7 @@ class LiveSession:
                     self._switching = False
                     continue
             if self.practice and self.practice.failed:
-                self.error = 'Timing stopped. Check storage and restart automatic timing.'
+                self.error = TIMING_STOPPED
                 return
             if self.device:
                 if self._stopping:
@@ -180,17 +181,14 @@ class LiveSession:
             raise ValueError('Cannot encode a live frame.')
         jpeg = data.tobytes()
         track = self._map
-        if track and track.check.lost(seconds, image, guided=bool(self.run)):
+        lost = track and track.check.lost(seconds, image, guided=bool(self.run))
+        if lost:
             with self._change:
                 self._invalidate_map()
-            if self.practice:
-                try:
-                    self.practice.disconnect('track_lost')
-                except Exception:
-                    self.practice.failed = True
-                    raise
         if self.practice:
             try:
+                if lost:
+                    self.practice.disconnect('track_lost')
                 obscured = bool(self.run and track and track.check.misses)
                 self.practice.frame(seconds, image, jpeg, obscured=obscured)
             except Exception:
@@ -463,7 +461,8 @@ class LiveSession:
 
     def status(self) -> dict:
         with self._change:
-            live = bool(self._frames) and not self._switching
+            failed = bool(self.practice and self.practice.failed)
+            live = bool(self._frames) and not self._switching and not failed
             now = self._times[-1] if live else None
             cars = []
             for car in self._cars:
@@ -496,8 +495,10 @@ class LiveSession:
                     hidden = self.run and self._map and self._map.check.misses
                     result.update(selected_only=True, choices=engine.choices.visible if engine and not hidden else [])
                 result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in p.board],
-                              tracking=bool(p.marks) and not p.failed, can_save=True,
-                              error=self.error or p.warning, recordings=p.clips.saved)
+                              tracking=bool(p.marks) and not failed, can_save=True,
+                              error=TIMING_STOPPED if failed else self.error or p.warning, recordings=p.clips.saved)
+                if failed:
+                    result['timing_failed'] = True
                 if getattr(p.store, 'photo_limit_reached', False):
                     result['photo_limit_reached'] = True
                 if getattr(p.store, 'unlinked_clips', None):
@@ -530,5 +531,10 @@ class LiveSession:
         if self._scan:
             self._scan.join(3)
         if self.run:
-            self.practice.store.end_run('interrupted' if self.practice.failed else 'stopped')
+            try:
+                self.practice.store.end_run('interrupted' if self.practice.failed else 'stopped')
+            except Exception:
+                self.practice.failed = True
+                log.exception('Could not close the live Run')
+                raise
         return self.parts

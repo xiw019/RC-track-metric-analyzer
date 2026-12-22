@@ -1,3 +1,12 @@
+export class ApiError extends Error {
+  readonly response: Response;
+
+  constructor(message: string, response: Response) {
+    super(message);
+    this.response = response;
+  }
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch("/api" + path, {
     ...init,
@@ -12,10 +21,11 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const data = await response
       .json()
       .catch(() => ({ detail: response.statusText }));
-    throw new Error(
+    throw new ApiError(
       typeof data.detail === "string"
         ? data.detail
         : "Check the entered values.",
+      response,
     );
   }
   return response.json();

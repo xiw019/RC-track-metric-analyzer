@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkTimingFailure } from "./timingFailure.browser.mjs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -1058,6 +1059,10 @@ try {
   await button("Back to runs").click();
   await checkVehicleLibrary({
     page, home, button, field, read, practice, photoResponse, runId: all.run_id,
+  });
+  await checkTimingFailure({
+    page, home, button, field, run, camera, read, all, expectedFailures,
+    expectMovingPreview, markOval,
   });
   assert.deepEqual(legacy, []);
   assert.deepEqual(

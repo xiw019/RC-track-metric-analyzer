@@ -17,6 +17,65 @@ type BarProps = {
   stop: (save: boolean) => void;
 };
 
+type TimingProps = Pick<BarProps, "status" | "busy" | "stop">;
+
+function EndTiming({ status, busy, stop }: TimingProps) {
+  let label =
+    !status.timing_failed && status.tracking ? "End automatic timing" : "Close";
+  if (status.run_id) label = "End run";
+  return (
+    <button className="cta" disabled={busy} onClick={() => stop(true)}>
+      <Square size={14} /> {label}
+    </button>
+  );
+}
+
+export function UnlinkedClips({ names }: { names?: string[] }) {
+  if (!names?.length) return null;
+  return (
+    <details className="banner warn">
+      <summary>
+        Some earlier clips could not be linked. Check the video folder.
+      </summary>
+      <ul>
+        {names.map((name) => (
+          <li key={name} translate="no">
+            {name}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+export function TimingFailure({
+  released,
+  unconfirmed,
+  back,
+  ...props
+}: TimingProps & {
+  released: boolean;
+  unconfirmed: boolean;
+  back: () => void;
+}) {
+  return (
+    <section className="liveCamera" aria-label="Live camera">
+      <div className="liveBar">
+        <p className="liveWarn" role="alert">
+          {unconfirmed
+            ? "Camera closed. Check the run data to see what was saved."
+            : "Timing stopped. Recent laps may be missing. Check storage before restarting."}
+        </p>
+        {!released && <EndTiming {...props} />}
+        {released && !props.status.run_id && (
+          <button onClick={back}>Back to runs</button>
+        )}
+      </div>
+      <UnlinkedClips names={props.status.unlinked_clips} />
+    </section>
+  );
+}
+
 function CaptureActions({
   status,
   live,
@@ -27,8 +86,6 @@ function CaptureActions({
 }: BarProps) {
   const previewId = status.preview_id;
   const scanning = status.track?.state === "scanning";
-  let endLabel = status.tracking ? "End automatic timing" : "Close";
-  if (status.run_id) endLabel = "End run";
   if (previewId)
     return (
       <>
@@ -45,11 +102,7 @@ function CaptureActions({
       </>
     );
   if (status.automatic)
-    return (
-      <button className="cta" disabled={busy} onClick={() => stop(true)}>
-        <Square size={14} /> {endLabel}
-      </button>
-    );
+    return <EndTiming status={status} busy={busy} stop={stop} />;
   return (
     <>
       <button disabled={busy} onClick={() => stop(false)}>

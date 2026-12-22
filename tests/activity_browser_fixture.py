@@ -8,6 +8,8 @@ from unittest.mock import patch
 from browser_fixture import main
 from src.live.devices import CameraDevice
 from src.live.receiver import WindowsReceiver
+from src.web.services.activity_catalogue import CatalogueUnavailable
+from src.web.services.practice_store import PracticeStore
 
 
 def check_activities():
@@ -34,9 +36,17 @@ def check_activities():
             if sha256(path.read_bytes()).digest() != digest:
                 raise AssertionError(f'Activity edited the original {path.relative_to(root)}')
 
-    # Replace only the physical input. FFmpeg, recording and Run import are real.
+    end_run = PracticeStore.end_run
+
+    def close_run(store, reason):
+        if store.run and store.run.name == 'Interrupted close' and reason == 'stopped':
+            raise CatalogueUnavailable('Simulated final write failure.')
+        return end_run(store, reason)
+
+    # Use real FFmpeg, Run import and catalogue reads even for the simulated failed close.
     inputs = [CameraDevice('Desk camera', '@desk'), CameraDevice('Track camera', '@track')]
     with patch('src.web.routes.live.cameras', return_value=inputs), \
+            patch.object(PracticeStore, 'end_run', close_run), \
             patch.object(WindowsReceiver, 'source', return_value=source):
         main(runner='frontend/tests/runActivities.mjs', setup=prepare, verify=verify)
 

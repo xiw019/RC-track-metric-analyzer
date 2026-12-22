@@ -16,4 +16,14 @@ Stabilize the camera and frame the whole track. Confirm to calibrate. Show camer
 
 The camera lease owns one writer. SQLite owns the Session, Run, Stints, passages and samples. The browser owns view selection only. Raw recording and driving clips remain separate assets. Do not rewrite completed positions when a map changes. Do not compare positions across unrelated projections. Reject reads from other Sessions or trashed Runs.
 
+### Interrupted timing
+
+The receiver watchdog measures time waiting for input. A synchronous frame callback can block on the writer. Restart the eight-second input timer when the callback returns. This avoids blaming the camera for processing delays. It does not bound a callback that never returns or prevent a physical source from dropping frames under pressure.
+
+Only failed automatic timing sets `timing_failed: true` on the status response. Keep the existing waiting state and disable tracking, even if a pre-failure picture is buffered. The [camera session hook](../frontend/src/live/useCameraSession.ts) retains the Run and the read-only workbench. A disconnected camera can reconnect. Video-only failure continues timing. Both omit this flag.
+
+An interrupted stop, including a failed final catalogue write, returns HTTP 503 with the existing detail and `X-Timing-Failed: 1`. The camera lease is released. The user can review committed results and refresh the Session on return. For a missing or unmarked stop response, query status before offering another command. An idle input alone cannot confirm which measurements reached storage. Never replay the stop automatically. Reopening the library reconciles open records after an unsuccessful final write.
+
+See [camera tests](../tests/test_windows_camera.py), [watchdog tests](../tests/test_live.py) and [browser recovery](../frontend/tests/timingFailure.browser.mjs). The new fields are optional. Reverting this stage restores the earlier status, timeout and navigation behavior without changing saved data.
+
 Roll back the UI before reverting the optional live contract. Preserve additional tables and the existing library. Earlier builds can still read Sessions and practice history. Keep copies of recordings and installer checks outside Git. Long duration hardware trials remain separate from replay evidence.

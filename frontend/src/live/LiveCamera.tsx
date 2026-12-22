@@ -2,12 +2,11 @@ import { useEffect, useState } from "react";
 import { Flag, Radio, ScanSearch, Spline } from "lucide-react";
 import { tr } from "../locale/Language";
 import { api } from "../api";
-import type { Activity } from "../activity/model";
 import RunWorkbench from "../analysis/workbench/RunWorkbench";
 import { TrackMatch } from "../activity/TrackMatch";
 import CameraPicker from "./CameraPicker";
 import LiveMetric from "./LiveMetric";
-import { cameraRead } from "./cameraRead";
+import { useCameraSession, type CameraProps } from "./useCameraSession";
 import CameraOverlay from "./CameraOverlay";
 import "./live.css";
 import {
@@ -20,30 +19,38 @@ import {
   type Status,
   type Mode,
 } from "./cameraState";
-import { CameraBar, CameraConnection, CameraGuide } from "./CameraPanels";
+import {
+  CameraBar,
+  CameraConnection,
+  CameraGuide,
+  TimingFailure,
+  UnlinkedClips,
+} from "./CameraPanels";
 import CameraBoard from "./CameraBoard";
 import { useCameraPreview } from "./useCameraPreview";
 
-type Props = {
-  session: Activity;
-  rejoin: (id: string) => void;
-  /** Called with the changed session once its recordings are saved. */
-  done: (session?: Activity) => void;
-};
-
 /** Live video, marks and provisional lap times for one open session. */
-export default function LiveCamera({ session, rejoin, done }: Props) {
-  const [ended, setEnded] = useState<Activity>();
-  const [status, setStatus] = useState<Status | null>();
+export default function LiveCamera(props: CameraProps) {
+  const { session, done } = props;
+  const [busy, setBusy] = useState(false);
+  const {
+    status,
+    setStatus,
+    retrying,
+    checkingStop,
+    ended,
+    finishCapture,
+    needsReview,
+    unconfirmed,
+    live,
+    back,
+  } = useCameraSession(props, busy);
   const [reuseFinish, setReuseFinish] = useState(true);
-  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<Mode>();
   const [points, setPoints] = useState<Point[]>([]);
   const [found, setFound] = useState<Box[]>([]);
   const [picks, setPicks] = useState<CarPick[]>([]);
-  const [busy, setBusy] = useState(false);
-  const live = !ended && status?.state === "live";
   const { picture, shown, pause } = useCameraPreview(
     live && !busy && mode !== "cars",
   );
@@ -56,28 +63,9 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
     if (track?.state === "lost") enter();
   }, [track?.state]);
 
-  // Rejoin only the active Session. Opening the picker never starts capture.
-  const active = !!status;
   useEffect(() => {
-    if (busy || ended) return;
-    return cameraRead<Status | { state: "off" }>(
-      "/live",
-      (next) => {
-        setRetrying(false);
-        if (next.state === "off") {
-          setStatus(null);
-          return;
-        }
-        if (next.activity_id !== session.id) {
-          rejoin(next.activity_id);
-          return;
-        }
-        setStatus(next);
-        return active;
-      },
-      () => setRetrying(true),
-    );
-  }, [session.id, active, busy, rejoin, ended]);
+    if (status) enter();
+  }, [status?.activity_id, status?.run_id]);
 
   function open(
     device?: string,
@@ -188,14 +176,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
       return;
     // The server can retire the frame source before the save response arrives.
     pause();
-    void act(async () => {
-      const result = await api<{ session: Activity }>("/live/stop", {
-        method: "POST",
-        body: JSON.stringify({ save }),
-      });
-      if (status?.run_id) setEnded(result.session);
-      else done(result.session);
-    });
+    void act(() => finishCapture(save));
   }
 
   function choose(bbox: Box) {
@@ -219,13 +200,13 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
       </section>
     );
 
-  if (!status)
+  if (!status || checkingStop)
     return (
       <section className="liveCamera" aria-label="Live camera">
         <p role="status">
           {retrying ? "Camera service unavailable. Retrying…" : "Working…"}
         </p>
-        <button onClick={() => done()}>Close</button>
+        {!checkingStop && <button onClick={() => done()}>Close</button>}
       </section>
     );
 
@@ -239,7 +220,16 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
     !status.run_id &&
     !status.tracking &&
     !mode;
-  const capture = (
+  const capture = needsReview ? (
+    <TimingFailure
+      status={status}
+      busy={busy}
+      stop={stop}
+      released={!!ended}
+      unconfirmed={unconfirmed}
+      back={back}
+    />
+  ) : (
     <section className="liveCamera" aria-label="Live camera">
       <CameraBar
         status={status}
@@ -255,20 +245,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           Photo limit reached. New car photos are not being saved.
         </p>
       )}
-      {!!status.unlinked_clips?.length && (
-        <details className="banner warn">
-          <summary>
-            Some earlier clips could not be linked. Check the video folder.
-          </summary>
-          <ul>
-            {status.unlinked_clips.map((name) => (
-              <li key={name} translate="no">
-                {name}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <UnlinkedClips names={status.unlinked_clips} />
       {(error || status.error) && (
         <p className="banner warn" role="alert">
           {error || status.error}
@@ -420,13 +397,20 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   if (!status.run_id) return capture;
   return (
     <RunWorkbench
+      key={status.run_id}
       base={`/practice/${session.id}/runs/${status.run_id}`}
       title={status.run_name ?? session.name}
-      setup={!ended && !metric && !status.tracking && track?.state !== "lost"}
-      cars={ended ? undefined : status.cars}
-      back={ended ? () => done(ended) : undefined}
+      setup={
+        !ended &&
+        !needsReview &&
+        !metric &&
+        !status.tracking &&
+        track?.state !== "lost"
+      }
+      cars={ended || needsReview ? undefined : status.cars}
+      back={ended ? back : undefined}
     >
-      {!ended && capture}
+      {(!ended || needsReview) && capture}
     </RunWorkbench>
   );
 }
