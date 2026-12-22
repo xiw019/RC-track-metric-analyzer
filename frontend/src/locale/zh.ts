@@ -498,6 +498,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Set end": "设为终点",
   "Duration from the playhead": "从播放位置开始的时长",
   "Rename car": "修改车名",
+  "Resume car": "恢复已有车辆",
+  "Some earlier clips could not be linked. Check the video folder.": "部分早前的录像未能关联，请检查视频文件夹。",
   "Car name": "车名",
   "Save name": "保存车名",
   Auto: "自动",

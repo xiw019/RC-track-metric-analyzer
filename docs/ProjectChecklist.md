@@ -2,6 +2,11 @@
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.
 
+## Review follow-up
+
+* [x] Codex, stage 1 from `12492e7`. Resolve timing, manual car continuity, review and training undo, projection isolation, clip recovery and the Chrome storage contract. See [boundary regressions](../tests/test_review_boundaries.py), [identity tests](../tests/test_vehicle_library.py) and [Chrome](../frontend/tests/runActivities.mjs). The targeted suite passed 105 tests, followed by 18 checks including the new retry and CSV cases. Chrome passed playback, data-only, photo, drag, undo and reload checks with a simulated camera input.
+* [ ] Codex owns shared tracking, media, identity visibility, admission and library rendering, then two-recording verification. For rollback stop capture, copy the library while closed and revert these stages in reverse order. Keep the database and original clips. Older clients cannot restore review and training snapshots.
+
 ## Assisted track recognition
 
 Coordinator owns [D3 and D4](DigitalTrack.md) from `2df2d8c`. Keep tuning and evaluation data separate.

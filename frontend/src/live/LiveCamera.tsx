@@ -52,13 +52,20 @@ type Status = {
   area: Point[];
   finish: Point[];
   cars: LiveCar[];
+  roster?: { id: number; name: string; count: number }[];
+  unlinked_clips?: string[];
   tracking: boolean;
   behind: number;
   error: string;
   recordings: number;
 };
 type Mode = "area" | "finish" | "cars";
-type Pick = { name: string; bbox: Box };
+type Pick = { id: number; name: string; bbox: Box };
+function freeId(roster: Status["roster"], picks: Pick[]) {
+  const used = new Set([...(roster ?? []), ...picks].map((c) => c.id));
+  for (let i = 1; i <= 99; i++) if (!used.has(i)) return i;
+  return 0;
+}
 
 const colors = [
   "#62dfa2",
@@ -281,7 +288,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           body: JSON.stringify({
             connection,
             frame,
-            cars: picks.map((pick, i) => ({ id: i + 1, ...pick })),
+            cars: picks,
           }),
         }),
       );
@@ -340,8 +347,8 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
       const same = prev.filter((pick) => pick.bbox.join() !== bbox.join());
       if (same.length < prev.length) return same;
       if (prev.length >= 6) return prev;
-      const old = status?.cars[prev.length]?.name;
-      return [...prev, { name: old ?? "Car " + (prev.length + 1), bbox }];
+      const id = freeId(status?.roster, prev);
+      return [...prev, { id, name: id ? "Car " + id : "", bbox }];
     });
   }
 
@@ -558,6 +565,20 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         )}
       </div>
       {retrying && <p role="status">Camera service unavailable. Retrying…</p>}
+      {!!status.unlinked_clips?.length && (
+        <details className="banner warn">
+          <summary>
+            Some earlier clips could not be linked. Check the video folder.
+          </summary>
+          <ul>
+            {status.unlinked_clips.map((name) => (
+              <li key={name} translate="no">
+                {name}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {(error || status.error) && (
         <p className="banner warn" role="alert">
           {error || status.error}
@@ -845,7 +866,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                 {mode === "cars" && (
                   <button
                     className="cta"
-                    disabled={busy || !picks.length}
+                    disabled={busy || !picks.length || picks.some((p) => !p.id)}
                     onClick={startTiming}
                   >
                     Start timing
@@ -928,6 +949,46 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
             picks.map((pick, i) => (
               <label key={i}>
                 <i style={{ background: colors[i % colors.length] }} />
+                {!!status.roster?.length && (
+                  <select
+                    aria-label="Resume car"
+                    value={
+                      status.roster.some((c) => c.id === pick.id) ? pick.id : ""
+                    }
+                    onChange={(event) => {
+                      const saved = status.roster?.find(
+                        (c) => c.id === Number(event.target.value),
+                      );
+                      const id = saved?.id ?? freeId(status.roster, picks);
+                      setPicks(
+                        picks.map((p, j) =>
+                          j === i
+                            ? {
+                                ...p,
+                                id,
+                                name: saved?.name ?? (id ? "Car " + id : ""),
+                              }
+                            : p,
+                        ),
+                      );
+                    }}
+                  >
+                    <option value="" disabled={!pick.id}>
+                      New car identity
+                    </option>
+                    {status.roster.map((c) => (
+                      <option
+                        key={c.id}
+                        value={c.id}
+                        disabled={picks.some(
+                          (p, j) => j !== i && p.id === c.id,
+                        )}
+                      >
+                        #{c.id} {c.name} ({c.count})
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <input
                   aria-label="Car name"
                   maxLength={40}

@@ -814,10 +814,10 @@ try {
     .first()
     .click();
   const assigned = page.waitForResponse(
-    (r) => r.url().includes("/api/practice/") && r.request().method() === "PUT",
+    (r) => r.url().endsWith("/identities") && r.request().method() === "PATCH",
   );
-  await select("归属车辆").first().selectOption("0");
-  const updatedStints = await (await assigned).json();
+  await select("归属车辆").first().selectOption({ value: "" });
+  const { entries: updatedStints } = await (await assigned).json();
   assert.ok(updatedStints[0].vehicle > 1);
   const [assignedStint] = updatedStints;
   assert.ok(assignedStint.entry_id && assignedStint.vehicle_id);
@@ -825,6 +825,10 @@ try {
   assert.equal(assignedStint.corrections[0].previous, 1);
   const reopened = await read("practice/" + capture.activity_id);
   assert.deepEqual(reopened[0], assignedStint);
+  const practice = "practice/" + capture.activity_id;
+  const photoResponse = (id) =>
+    page.request.get(origin + "/api/" + practice + "/photos/" + id);
+  assert.equal((await photoResponse(assignedStint.id)).status(), 204);
   await button("English", page).click();
   await run("Run 2").waitFor();
   assert.equal((await read("live")).state, "off");
@@ -836,6 +840,7 @@ try {
   await button("Back to runs").click();
   await button("Live run").click();
   await camera.selectOption({ label: "2 · Track camera" });
+  await select("Timing mode").selectOption("photos");
   await field("Run name").fill("Afternoon");
   assert.equal(await button("I understand, continue").count(), 0);
   await button("Open camera").click();
@@ -867,6 +872,51 @@ try {
   assert.ok(timedRun.laps.length >= 2);
   assert.equal((await read("live")).state, "off");
   console.log("Live admission, comparison during timing and reopening passed.");
+  await button("Back to runs").click();
+  await home.getByText("Vehicle library", { exact: true }).click();
+  const library = () => read(practice + "/identities");
+  const sample = (await library()).entries.find(
+    (e) => e.run === all.run_id && e.can_learn,
+  );
+  assert.ok(sample);
+  assert.equal((await photoResponse(sample.id)).status(), 200);
+  const tile = home
+    .locator(".vlTile")
+    .filter({ has: page.locator('img[src$="/' + sample.id + '"]') });
+  const patch = async (action) => {
+    const saved = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/identities") && r.request().method() === "PATCH",
+    );
+    await action();
+    const result = await saved;
+    assert.equal(result.status(), 200);
+    return (await result.json()).entries.find((e) => e.id === sample.id);
+  };
+  await tile.click();
+  assert.ok(
+    (await patch(() => button("Confirm current identities").click())).confirmed,
+  );
+  assert.ok(!(await patch(() => button("Undo assignment").click())).confirmed);
+  await button("New identity").click();
+  await field("Car name").fill("Test Mint");
+  await button("Save identity").click();
+  const target = home.locator(".vlTarget").filter({ hasText: "Test Mint" });
+  await target.waitFor();
+  const mint = (await library()).identities.find((c) => c.name === "Test Mint");
+  const moved = await patch(() => tile.dragTo(target));
+  assert.equal(moved.vehicle_id, mint.id);
+  assert.deepEqual(moved.laps, sample.laps);
+  assert.ok(moved.confirmed);
+  const restored = await patch(() => button("Undo assignment").click());
+  assert.equal(restored.vehicle_id, sample.vehicle_id);
+  await page.reload();
+  await home.getByText("Vehicle library", { exact: true }).waitFor();
+  assert.deepEqual(
+    (await library()).entries.find((e) => e.id === sample.id),
+    restored,
+  );
+  console.log("Photos, confirmation, drag, undo and reload passed.");
   assert.deepEqual(legacy, []);
   assert.deepEqual(
     errors.filter(

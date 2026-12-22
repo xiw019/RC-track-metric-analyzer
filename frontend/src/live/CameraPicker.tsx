@@ -30,7 +30,7 @@ export default function CameraPicker({ start, close, busy }: Props) {
   });
   const [choice, setPolicy] = useState<string>();
   const [inputs, setInputs] = useState<Inputs>();
-  const policy = choice ?? "photos";
+  const policy = choice ?? "data";
   const [selected, setSelected] = useState("");
   const [attempt, refresh] = useState(0);
   const [error, setError] = useState("");

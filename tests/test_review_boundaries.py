@@ -1,0 +1,148 @@
+"""Regression cases for the boundaries between live input, identity and analysis."""
+from datetime import date
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from src.analysis.recorded import RecordedAnalysis
+from src.analysis.trajectory_csv import trajectory_csv
+from src.core.lap_detector import LapDetector
+from src.domain.activity import ActivitySession
+from src.domain.practice import Gate
+from src.live.session import LiveSession
+from src.web.routes.live import StintMove
+from src.web.services.activity_catalogue import Conflict
+from src.web.services.activity_workspace import ActivityWorkspace
+from src.web.services.practice_store import PracticeStore
+from src.web.services.recording_store import RecordingStore
+from src.web.services.result_service import ResultService
+from src.web.services.vehicle_library import VehicleLibrary
+
+
+class ReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.media = RecordingStore(self.root)
+        self.workspace = ActivityWorkspace(self.media, 'local')
+        self.key = 'a' * 24
+        self.workspace.catalogue.save(ActivitySession(self.key, 'Test', date.today()))
+        self.store = PracticeStore(self.workspace, self.key)
+        self.store.prepare()
+
+    def test_touch_slide_and_real_crossing(self):
+        line = [(100, 0), (100, 100)]
+        for middle, expected in [([100, 85], 0), ([100, 100, 110], 0), ([100, 110], 1), ([105, 110], 1)]:
+            points = [(88, 50), *((x, 50) for x in middle), (middle[-1], 130), (155, 130),
+                      (95, 130), (45, 130), (45, 80), (45, 50), (45, 50),
+                      (65, 50), (75, 50), (85, 50), (100, 50), (110, 50)]
+            gate = Gate(line)
+            live = [lap[1] for i, p in enumerate(points) if (lap := gate.observe(i/10, p))]
+            rows = [dict(frame=i, x=x, y=y, observed=True) for i, (x, y) in enumerate(points)]
+            replay = LapDetector(*line).detect_session_laps(rows, 10, world=False)
+            self.assertEqual(len(live), expected)
+            self.assertEqual(len(replay), expected)
+            for duration, lap in zip(live, replay):
+                self.assertAlmostEqual(duration, lap.lap_time)
+
+    def test_manual_cars_reorder_and_rename_without_sharing_laps(self):
+        with patch('src.live.session.threading.Thread.start'), patch('src.live.session.LiveTracker'), \
+                patch.object(LiveSession, '_still', return_value=(None, None)):
+            live = LiveSession(self.root, self.key, {'finish': [[0, 0], [1, 1]]}, host='127.0.0.1')
+            live._frames.append((0, b''))
+            live._cars = [dict(id=i, name='White', laps=[dict(time=i*4)]) for i in (1, 2)]
+            live.select_cars(0, 0, [dict(id=i, name='White') for i in (2, 1)])
+            self.assertEqual([c['laps'][0]['time'] for c in live._cars], [8, 4])
+            live._cars[0]['laps'].append(dict(time=7))
+            self.assertEqual(len(live._cars[1]['laps']), 1)
+            live.select_cars(0, 0, [dict(id=1, name='Mint'), dict(id=3, name='White')])
+            self.assertEqual([c['laps'] for c in live._cars], [[dict(time=4)], []])
+            live.select_cars(0, 0, [dict(id=2, name='Return')])
+            self.assertEqual([lap['time'] for lap in live._cars[0]['laps']], [8, 7])
+
+    def test_confirmation_undo_and_trashed_profiles(self):
+        profile = [[.55, .45], 16]
+        run, key, number = self.store.admit(None, 0, {}, profile=profile)
+        self.store.flush(leaving=[key], run=run, reason='absent')
+        self.store.assign(key, number, number)
+        self.assertEqual(self.store.profiles(), [(number, profile)])
+        session, version = self.workspace.catalogue.get(self.key)
+        trash, _ = self.workspace.catalogue.move_to_trash(session, version, 0)
+        self.assertFalse(self.store.profiles())
+        self.workspace.catalogue.restore(trash)
+        self.assertEqual(self.store.profiles(), [(number, profile)])
+
+    def test_review_is_restored_by_server_only_for_latest_edit(self):
+        run, key, number = self.store.admit(None, 0, {}, review=True)
+        self.store.flush(leaving=[key], run=run, reason='absent')
+        library = VehicleLibrary(self.store)
+        target = self.store.history()[0]['vehicle_id']
+        library.move([StintMove(stint=key, previous=number, target=None, revision=0)])
+        self.assertFalse(self.store.history()[0]['review'])
+        undo = StintMove(stint=key, previous=number+1, target=target, revision=1, undo=True)
+        library.move([undo])
+        self.assertTrue(self.store.history()[0]['review'])
+        with self.assertRaises(Conflict):
+            library.move([undo])
+
+    def test_bad_clip_does_not_block_next_clip_or_capture(self):
+        run, key, _ = self.store.admit(None, 0, {})
+        self.store.flush(leaving=[key], run=run, reason='stopped')
+        bad = self.store.reserve(run, 0)
+        bad.write_bytes(b'broken')
+        good = self.store.reserve(run, 1)
+        good.write_bytes(b'valid')
+        def metadata(path):
+            if path == bad:
+                raise ValueError('Cannot decode this recording.')
+            return dict(frames=3)
+        with patch('src.web.services.media.video_metadata', side_effect=metadata):
+            with self.assertLogs('src.web.services.practice_store', level='WARNING'):
+                self.store.prepare()
+            self.store.prepare()
+            self.store.begin_run('all')
+        with self.store.catalogue.transaction() as db:
+            states = dict(db.execute('SELECT name, state FROM practice_clips'))
+        self.assertEqual(states, {bad.name: 'unreadable', good.name: 'saved'})
+        self.assertEqual(bad.read_bytes(), b'broken')
+        self.assertEqual(self.store.unlinked_clips, [bad.name])
+
+    def test_transient_clip_conflict_is_retried(self):
+        run, key, _ = self.store.admit(None, 0, {})
+        self.store.flush(leaving=[key], run=run, reason='stopped')
+        clip = self.store.reserve(run, 0)
+        clip.write_bytes(b'valid')
+        with self.assertLogs('src.web.services.practice_store', level='WARNING'), \
+                patch.object(self.workspace, 'attach', side_effect=Conflict('changed')):
+            self.store.prepare()
+        self.assertEqual(self.store.unlinked_clips, [clip.name])
+        with patch('src.web.services.media.video_metadata', return_value=dict(frames=3)):
+            self.store.prepare()
+        self.assertEqual(self.store.unlinked_clips, [])
+        with self.store.catalogue.transaction() as db:
+            self.assertEqual(db.execute('SELECT state FROM practice_clips').fetchone()[0], 'saved')
+
+    def test_render_failure_preserves_ground_measurements(self):
+        (self.media.videos_dir('local') / 'race.mp4').touch()
+        key, = self.media.listing('local')
+        samples = [dict(frame=i, x=10+i, y=10, observed=True, state='tracked') for i in range(11)]
+        raw = dict(video=dict(id=key, fps=10, frames=11), cars=[dict(id=1, name='red', samples=samples)])
+        self.media.atomic_json(self.media.artifact('local', key, 'tracks.json'), raw)
+        cal = dict(points=[[0,0],[100,0],[100,100],[0,100]], width=10, height=10)
+        self.media.atomic_json(self.media.artifact('local', key, 'calibration.json'), cal)
+        with patch('src.web.services.result_service.TrackPlane') as plane, \
+                patch('src.web.services.result_service.mask_origin', return_value=None):
+            plane.return_value.world.return_value = [1., 1.]
+            plane.return_value.finish = []
+            plane.return_value.render.side_effect = lambda r, *a, **k: r.update(bird={})
+            service = ResultService(self.media)
+            ok = service._measure('local', key)
+            def fail_partial(result, *args, **kwargs):
+                result['cars'][0]['samples'][0]['bev'] = [5, 5]
+                raise OSError('Failed to write JPEG')
+            plane.return_value.render.side_effect = fail_partial
+            failed = service._measure('local', key)
+        self.assertIn('bird_error', failed)
+        self.assertNotIn('bird', failed)
+        self.assertEqual(failed['cars'], ok['cars'])
+        self.assertEqual(trajectory_csv(RecordedAnalysis(ok)), trajectory_csv(RecordedAnalysis(failed)))

@@ -38,15 +38,26 @@ class ResultService:
                     matrix_for(cal),
                     frame_range=media.tracked_range(raw),
                 )
-                result = analyse(raw, cal, plane)
-                plane.render(result, video_id, boundary=cal.drive_mask.outer if cal.drive_mask else [])
-                result['bird']['maskOrigin'] = mask_origin(plane, result['bird'])
-                return result
             except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
                 result = analyse(raw, cal)
-                result['bird_error'] = (
-                    str(exc)
-                    if isinstance(exc, ValueError)
-                    else 'Could not generate the overhead view. Check the video and calibration.'
-                )
+                result['bird_error'] = _preview_error(exc)
                 return result
+
+            result = analyse(raw, cal, plane)
+            try:
+                plane.render(result, video_id, boundary=cal.drive_mask.outer if cal.drive_mask else [])
+                result['bird']['maskOrigin'] = mask_origin(plane, result['bird'])
+            except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
+                # Remove incomplete display coordinates without changing measured values.
+                result.pop('bird', None)
+                for car in result['cars']:
+                    for sample in car['samples']:
+                        sample.pop('bev', None)
+                result['bird_error'] = _preview_error(exc)
+            return result
+
+
+def _preview_error(exc):
+    if isinstance(exc, ValueError):
+        return str(exc)
+    return 'Could not generate the overhead view. Check the video and calibration.'

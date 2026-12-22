@@ -9,6 +9,7 @@ from math import dist, hypot
 from statistics import median
 from typing import Iterable
 
+from .crossing import FinishLine, passage
 from .livery import (AppearanceMemory, ReturnConfidence, body_match, comparable,
                      paired_body_match, profile)
 
@@ -645,34 +646,35 @@ class Gate:
     """Accept observed passages through a finite line, once per circuit."""
 
     def __init__(self, finish):
-        self.a, b = finish
-        self.dx, self.dy = b[0] - self.a[0], b[1] - self.a[1]
+        self.line = FinishLine(*finish)
         self.previous = None
+        self.prior_side = 0.
         self.start = None
         self.direction = None
         self.away = False
 
     def observe(self, at, point):
-        x, y = point[0] - self.a[0], point[1] - self.a[1]
-        side = x * self.dy - y * self.dx
+        current = self.line.coordinates(point)
         previous = self.previous
-        self.previous = (at, point, side)
-        if not previous:
+        self.previous = (at, point, current) if current else None
+        if not current or not previous:
+            self.start = None
+            self.prior_side = 0.
             return
         t, old, before = previous
-        if at - t > .4 or dist(old, point) > min(MAX_PASSAGE_STEP, 25 + 2600 * (at - t)):
+        if not 0 < at - t <= .4 or dist(old, point) > min(MAX_PASSAGE_STEP, 25 + 2600 * (at - t)):
             self.start = None
+            self.prior_side = 0.
             return
-        if abs(side) > 45 * hypot(self.dx, self.dy):
+        if abs(current[1]) * self.line.length > 45:
             self.away = True
-        if not (before < 0 <= side or before > 0 >= side):
+        fraction, slide = passage(self.prior_side, before, current)
+        self.prior_side = before[1]
+        if slide:
+            self.start = None
+        if fraction is None:
             return
-        fraction = before / (before - side)
-        px = old[0] + fraction * (point[0] - old[0]) - self.a[0]
-        py = old[1] + fraction * (point[1] - old[1]) - self.a[1]
-        if not 0 <= px * self.dx + py * self.dy <= self.dx ** 2 + self.dy ** 2:
-            return
-        direction = before < 0
+        direction = current[1] < 0
         if self.direction is not None and direction != self.direction:
             if self.away:
                 self.start = None

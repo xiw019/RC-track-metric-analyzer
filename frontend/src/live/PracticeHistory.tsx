@@ -37,6 +37,7 @@ type Change = {
   previous: number;
   revision: number;
   learn?: boolean;
+  undo?: boolean;
   target: string | null;
 };
 const dragType = "application/x-rc-stints";
@@ -150,14 +151,15 @@ export default function PracticeHistory({
               (e) =>
                 moved.has(e.id) &&
                 (previous.get(e.id)?.vehicle_id !== e.vehicle_id ||
-                  !!previous.get(e.id)?.confirmed !== !!e.confirmed),
+                  !!previous.get(e.id)?.confirmed !== !!e.confirmed ||
+                  previous.get(e.id)?.review !== e.review),
             )
             .map((e) => ({
               stint: e.id,
               previous: e.vehicle,
               revision: e.corrections.length,
               target: previous.get(e.id)!.vehicle_id,
-              learn: !!previous.get(e.id)!.confirmed,
+              undo: true,
             })),
     );
     setNotice(

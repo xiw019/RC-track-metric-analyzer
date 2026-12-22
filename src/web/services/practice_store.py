@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 import secrets
 from pathlib import Path
@@ -14,6 +15,9 @@ from .activity_workspace import ActivityWorkspace
 from .practice_writer import Measurements, PracticeWriter
 
 
+log = logging.getLogger(__name__)
+
+
 class PracticeStore:
     """One capture writer per desktop library. All times use the input clock."""
 
@@ -23,6 +27,7 @@ class PracticeStore:
         self.session = session
         self.pending = []
         self.photos = {}
+        self.unlinked_clips = []
         self.last_flush = None
         self.writer = None
         self.run = None
@@ -93,10 +98,20 @@ class PracticeStore:
             clips = db.execute("""SELECT name, run FROM practice_clips
                 WHERE session=? AND state='writing'""", (self.session,)).fetchall()
         for name, run in clips:
-            if self.target(name).is_file():
-                self.publish(name, run)
-            else:
-                self.clip_state(name, 'interrupted')
+            try:
+                if self.target(name).is_file():
+                    self.publish(name, run)
+                else:
+                    self.clip_state(name, 'interrupted')
+            except ValueError:
+                log.warning('Keeping unreadable practice clip %s for inspection', name, exc_info=True)
+                self.clip_state(name, 'unreadable')
+            except (Conflict, NotFound, OSError, CatalogueUnavailable):
+                # Leave transient failures pending for the next recovery attempt.
+                log.warning('Deferred practice clip %s', name, exc_info=True)
+        with self.catalogue.transaction() as db:
+            self.unlinked_clips = [row[0] for row in db.execute("""SELECT name FROM practice_clips
+                WHERE session=? AND state IN ('unreadable','writing') ORDER BY name""", (self.session,))]
 
     @staticmethod
     def _has_timing(db):
@@ -219,7 +234,10 @@ class PracticeStore:
             return [(r['vehicle'], json.loads(r['profile'])) for r in db.execute("""
                 SELECT s.vehicle, s.profile FROM stints s JOIN practice_runs r ON s.run=r.id
                 WHERE r.session=? AND s.reason IS NOT NULL AND s.profile!='null'
-                AND NOT EXISTS (SELECT 1 FROM assignments WHERE stint=s.id)
+                AND EXISTS (SELECT 1 FROM activities a, json_each(a.body, '$.runs') j
+                            WHERE a.id=r.session AND json_extract(j.value, '$.id')=s.run)
+                AND s.vehicle=COALESCE((SELECT previous FROM assignments WHERE stint=s.id
+                                        ORDER BY rowid LIMIT 1), s.vehicle)
                 AND NOT EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review')
                 ORDER BY s.rowid DESC LIMIT 100""", (self.session,))]
 
@@ -227,7 +245,7 @@ class PracticeStore:
         with self.catalogue.transaction(write=True) as db:
             self._assign(db, stint, previous, vehicle)
 
-    def _assign(self, db, stint, previous, vehicle, *, revision=None, known_entry=False, learn=True):
+    def _assign(self, db, stint, previous, vehicle, *, revision=None, known_entry=False, learn=True, undo=False):
         activity = self._session(db)
         if not self._has_timing(db):
             raise NotFound('Stint not found.')
@@ -250,12 +268,7 @@ class PracticeStore:
                 AND started<=? AND seen>=?""",
                 (row['run'], vehicle, stint, row['seen'], row['started'])).fetchone():
             raise Conflict('This car was already on track at that time.')
-        db.execute('INSERT INTO assignments(stint,previous,vehicle) VALUES(?,?,?)', (stint, previous, vehicle))
-        db.execute('UPDATE stints SET vehicle=? WHERE id=?', (vehicle, stint))
-        db.execute('CREATE TABLE IF NOT EXISTS practice_feedback (stint TEXT PRIMARY KEY REFERENCES stints(id))')
-        db.execute('DELETE FROM practice_feedback WHERE stint=?', (stint,))
-        if learn and db.execute("SELECT 1 FROM sqlite_master WHERE name='practice_photos'").fetchone():
-            db.execute('INSERT INTO practice_feedback SELECT stint FROM practice_photos WHERE stint=?', (stint,))
+        identity.record_change(db, stint, previous, vehicle, learn=learn, undo=undo)
 
     def history(self):
         with self.catalogue.transaction() as db:

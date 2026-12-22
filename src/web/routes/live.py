@@ -87,6 +87,7 @@ class StintMove(BaseModel):
     previous: int = Field(gt=0, strict=True, le=2147483647)
     revision: int = Field(ge=0, strict=True)
     learn: bool = Field(default=True, strict=True)
+    undo: bool = Field(default=False, strict=True)
     target: str | None = Field(pattern='^[a-f0-9]{24}$')
 
 

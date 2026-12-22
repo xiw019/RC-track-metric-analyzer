@@ -90,7 +90,7 @@ class VehicleLibrary:
                         raise NotFound('Car not found.')
                     numbers[target] = number
                 self.store._assign(db, change.stint, change.previous, numbers[target],
-                                   revision=change.revision, known_entry=True, learn=change.learn)
+                                   revision=change.revision, known_entry=True, learn=change.learn, undo=change.undo)
 
     def photo(self, stint):
         with self.store.catalogue.transaction() as db:

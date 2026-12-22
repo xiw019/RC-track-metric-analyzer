@@ -3,6 +3,8 @@
 import json
 import secrets
 
+from .activity_catalogue import Conflict
+
 
 def install(db):
     """Backfill existing Stints once without rewriting their measurements."""
@@ -40,6 +42,42 @@ def add_track(db, stint, at, method, profile):
                (secrets.token_hex(12), stint, at, method, json.dumps(profile, allow_nan=False)))
 
 
+def record_change(db, stint, previous, vehicle, *, learn, undo):
+    """Append an audit record and restore prior review and feedback on explicit undo."""
+    # Optional columns keep old catalogues readable before the first edit.
+    columns = {row[1] for row in db.execute('PRAGMA table_info(assignments)')}
+    for column in ('before_review', 'after_review', 'before_example'):
+        if column not in columns:
+            db.execute(f'ALTER TABLE assignments ADD COLUMN {column} INTEGER')
+    db.execute('CREATE TABLE IF NOT EXISTS practice_feedback (stint TEXT PRIMARY KEY REFERENCES stints(id))')
+    last = db.execute("""SELECT previous, before_review, after_review, before_example
+                         FROM assignments WHERE stint=? ORDER BY rowid DESC LIMIT 1""", (stint,)).fetchone()
+    review = bool(last['after_review']) if last else bool(db.execute(
+        "SELECT 1 FROM practice_tracks WHERE stint=? AND method='review'", (stint,)).fetchone())
+    example = db.execute('SELECT rowid FROM practice_feedback WHERE stint=?', (stint,)).fetchone()
+    rank = example[0] if example else None
+    if undo:
+        if not last or last['previous'] != vehicle or last['before_review'] is None:
+            raise Conflict('Reopen the completed Stint before assigning a car.')
+        after = last['before_review']
+        restore = last['before_example']
+    else:
+        after = review if not learn and vehicle == previous else False
+        restore = None
+    change = db.execute("""INSERT INTO assignments
+        (stint,previous,vehicle,before_review,after_review,before_example) VALUES(?,?,?,?,?,?)""",
+                        (stint, previous, vehicle, review, after, rank))
+    db.execute('UPDATE stints SET vehicle=? WHERE id=?', (vehicle, stint))
+    db.execute('DELETE FROM practice_feedback WHERE stint=?', (stint,))
+    if restore is not None:
+        db.execute('INSERT INTO practice_feedback(rowid,stint) VALUES(?,?)', (restore, stint))
+    elif not undo and learn and db.execute("SELECT 1 FROM sqlite_master WHERE name='practice_photos'").fetchone():
+        # One assignment per label, including removed labels. Its monotonically
+        # increasing key keeps a withdrawn view's slot free for a subsequent undo.
+        db.execute('INSERT INTO practice_feedback(rowid,stint) SELECT ?,stint FROM practice_photos WHERE stint=?',
+                   (change.lastrowid, stint))
+
+
 def describe(db, rows):
     """Load the visible Stints in admission order within the caller's snapshot."""
     records = {row['id']: dict(row, tracks=[], corrections=[], review=False, laps=[]) for row in rows}
@@ -57,12 +95,11 @@ def describe(db, rows):
             record['tracks'].append(dict(id=key, started=started, method=method))
             if method == 'review':
                 record['review'] = True
-        for stint, previous, vehicle, changed in cursor.execute(f"""
-                SELECT stint, previous, vehicle, changed FROM assignments
-                WHERE stint IN ({slots}) ORDER BY stint, rowid""", batch):
-            record = records[stint]
-            record['corrections'].append(dict(previous=previous, vehicle=vehicle, changed=changed))
-            record['review'] = False
+        for change in db.execute(f"""
+                SELECT * FROM assignments WHERE stint IN ({slots}) ORDER BY stint, rowid""", batch):
+            record = records[change['stint']]
+            record['corrections'].append({k: change[k] for k in ('previous', 'vehicle', 'changed')})
+            record['review'] = bool(change['after_review']) if 'after_review' in change.keys() else False
         for stint, number, at, duration in cursor.execute(f"""
                 SELECT stint, number, at, duration FROM passages
                 WHERE stint IN ({slots}) ORDER BY stint, number""", batch):

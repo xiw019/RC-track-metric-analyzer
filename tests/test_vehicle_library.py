@@ -64,7 +64,7 @@ class VehicleLibraryTests(unittest.TestCase):
         report = self.client.get(self.url.replace('identities', 'runs/'+run)).json()
         self.assertEqual([e['name'] for e in report['entries']], ['Lime']*3)
         self.assertEqual(len(report['laps']), 3)
-        undo = [self.change(a, b['vehicle_id']) for a, b in zip(after[1:], before[1:])]
+        undo = [dict(self.change(a, b['vehicle_id']), undo=True) for a, b in zip(after[1:], before[1:])]
         self.assertEqual(self.client.patch(self.url, json=dict(changes=undo)).status_code, 200)
         self.assertEqual([e['vehicle_id'] for e in self.store.history()], [e['vehicle_id'] for e in before])
         self.assertEqual(self.client.patch(self.url, json=dict(changes=moves)).status_code, 409)
@@ -165,7 +165,7 @@ class VehicleLibraryTests(unittest.TestCase):
         result = self.client.patch(self.url, json=dict(changes=[accepted])).json()
         self.assertEqual(sum(c['examples'] for c in result['identities']), 3)
         self.assertTrue(result['entries'][2]['confirmed'])
-        undo = dict(self.change(result['entries'][2], before[2]['vehicle_id']), learn=False)
+        undo = dict(self.change(result['entries'][2], before[2]['vehicle_id']), undo=True)
         result = self.client.patch(self.url, json=dict(changes=[undo])).json()
         self.assertEqual(sum(c['examples'] for c in result['identities']), 2)
         self.assertNotIn('confirmed', result['entries'][2])
@@ -175,6 +175,26 @@ class VehicleLibraryTests(unittest.TestCase):
         self.assertFalse(any(r.get('suggestion') for r in result['entries']))
         self.assertEqual([r['laps'] for r in result['entries']], [r['laps'] for r in before])
         self.assertEqual(self.client.patch(self.url, json=dict(changes=labels)).status_code, 409)
+
+    def test_undo_restores_the_original_training_order_after_a_later_edit(self):
+        for i in range(3):
+            self.photo_stint(i * 5, (40, 210, 80))
+        def submit(row, **options):
+            change = dict(self.change(row, row['vehicle_id']), **options)
+            response = self.client.patch(self.url, json=dict(changes=[change]))
+            response.raise_for_status()
+            return response.json()['entries']
+        rows = self.store.history()
+        rows = submit(rows[0])
+        rows = submit(rows[1])
+        rows = submit(rows[1], learn=False)
+        self.assertFalse(rows[1].get('confirmed'))
+        rows = submit(rows[2])
+        rows = submit(rows[1], undo=True)
+        self.assertTrue(all(r['confirmed'] for r in rows))
+        with self.store.catalogue.transaction() as db:
+            ranked = [r[0] for r in db.execute('SELECT stint FROM practice_feedback ORDER BY rowid')]
+        self.assertEqual(ranked, [r['id'] for r in rows])
 
     def test_training_respects_named_scope_trash_and_ambiguous_photos(self):
         self.photo_stint(0, (30, 220, 30))

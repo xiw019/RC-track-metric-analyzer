@@ -75,6 +75,7 @@ class LiveSession:
         self._tracker: LiveTracker | None = None
         self._next = 0
         self._cars: list[dict] = []
+        self._roster: dict[int, dict] = {}
         self._receiver: Receiver | None = None
         self._stopping = False
         self._map: TrackMap | None = None
@@ -406,6 +407,7 @@ class LiveSession:
             self.area, self.finish = area, finish
             self._tracker = None
             self._cars = []
+            self._roster.clear()
             if self.run and begin:
                 return self.arm()
 
@@ -437,11 +439,12 @@ class LiveSession:
             if (serial != self._serial or not self._frames or self._track_state == 'scanning'
                     or self.finish != finish or self.area != area):
                 raise ValueError('The camera disconnected. Select the cars again.')
-            previous = {car['name']: car['laps'] for car in self._cars}
+            self._roster.update((c['id'], c) for c in self._cars)
             self._tracker, self._next, self.error = tracker, index + 1, ''
             # Keep earlier laps when a car is selected again after a lost connection.
-            self._cars = [dict(id=car['id'], name=car['name'], laps=previous.get(car['name'], []),
+            self._cars = [dict(id=car['id'], name=car['name'], laps=list(self._roster.get(car['id'], {}).get('laps', ())),
                                position=None, lap_start=None) for car in cars]
+            self._roster.update((c['id'], c) for c in self._cars)
             self._change.notify_all()
 
     def picture(self, serial: int, after: int, timeout: float = 1.) -> tuple[int, int, bytes] | None:
@@ -481,6 +484,9 @@ class LiveSession:
                 engine=self._tracker.engine if self._tracker else None,
                 behind=behind / rate if rate else 0, error=self.error, recordings=len(self.parts))
 
+            if self._roster:
+                result['roster'] = [dict(id=c['id'], name=c['name'], count=len(c['laps']))
+                                    for c in self._roster.values()]
             if self._preview_id:
                 result.update(preview_id=self._preview_id, can_save=False)
             if self.practice:
@@ -492,6 +498,8 @@ class LiveSession:
                 result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in p.board],
                               tracking=bool(p.marks) and not p.failed, can_save=True,
                               error=self.error or p.warning, recordings=p.clips.saved)
+                if getattr(p.store, 'unlinked_clips', None):
+                    result['unlinked_clips'] = p.store.unlinked_clips
             if self.run:
                 result.update(has_saved_finish=bool(self._prior.get('finish')),
                               run_id=self.run.id, run_name=self.run.name, scope=p.store.scope,
