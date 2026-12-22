@@ -6,6 +6,13 @@ import numpy as np
 from ..domain.practice import MAX_CARS, Observation
 
 
+def body_light(patch):
+    """Retain overall and central brightness, including dark windows between stripes."""
+    h, w = patch.shape[:2]
+    center = patch[h//4:h-h//4, w//4:w-w//4]
+    return tuple(sum(cv2.mean(region)[:3]) / 765 for region in (patch, center))
+
+
 class Discovery:
     def __init__(self, area):
         self.mask = np.zeros((720, 1280), np.uint8)
@@ -54,7 +61,7 @@ class Discovery:
             b, g, r, _ = cv2.mean(patch, mask=body.astype(np.uint8))
             peak = max(1., b, g, r)
             chroma = ((r - g) / peak, (b - g) / peak)
-            found.append(Observation((x, y, w, h), palette, chroma))
+            found.append(Observation((x, y, w, h), palette, chroma, body_light(patch)))
             if len(found) == MAX_CARS:
                 break
         return found

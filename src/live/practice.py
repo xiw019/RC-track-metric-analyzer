@@ -166,7 +166,8 @@ class Practice:
             # Pending evidence uses the same admission budget as a long loss.
             for key in review:
                 car = arrivals[key]
-                if key in active and car.confidence is not None and at < car.first + REJOIN:
+                if (key in active and (car.confidence is not None or car.body_confidence is not None)
+                        and at < car.first + REJOIN):
                     self.candidates[key].observe(at, car.observation.center)
                     del active[key]
             # A fast car may have emerged on another part of the circuit.

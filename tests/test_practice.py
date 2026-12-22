@@ -763,6 +763,73 @@ class TrafficIdentityTests(unittest.TestCase):
         self.assertIsNotNone(car.score(at, faded))
 
 
+class LongLiveryTests(unittest.TestCase):
+    @staticmethod
+    def sample(x, white, light):
+        palette = (0.,) * 9 + (white, 1. - white)
+        return Observation((x, 30, 22, 12), palette, (.02, .01), (light, light + .1))
+
+    def track(self, key, at, x, white, light):
+        obs = self.sample(x, white, light)
+        car = Track(key, at, at, obs, obs.center)
+        for i in range(1, 14):
+            car.update(at + i / 10, self.sample(x + 5 * i, white, light))
+        return car
+
+    def setUp(self):
+        self.old = {1: self.track(1, 0, 0, .8, .7), 2: self.track(2, 0, 160, .55, .5)}
+        self.memory = {k: AppearanceMemory() for k in self.old}
+
+    def advance(self, cars):
+        for car in cars.values():
+            obs = car.observation
+            car.update(car.seen + .1, self.sample(obs.box[0] + 5, obs.palette[9], obs.markings[0]))
+
+    def resolve(self, cars):
+        return resolve_returns(self.old, cars, memories=self.memory)[0]
+
+    def test_pair_recovers_after_shared_lighting_shift_and_distinct_votes(self):
+        for reverse in (True, False):
+            cars = {3: self.track(3, 6, 600, .43, .38), 4: self.track(4, 6, 820, .68, .58)}
+            if reverse:
+                cars = dict(reversed(cars.items()))
+            for _ in range(4):
+                self.assertEqual(self.resolve(cars), {})
+            self.advance(cars)
+            self.assertEqual(self.resolve(cars), {})
+            self.advance(cars)
+            self.assertEqual(self.resolve(cars), {3: 2, 4: 1})
+
+    def test_one_return_does_not_claim_absent_rival(self):
+        cars = {3: self.track(3, 6, 600, .8, .7)}
+        for _ in range(2):
+            self.assertFalse(self.resolve(cars))
+            self.advance(cars)
+        self.assertEqual(self.resolve(cars), {3: 1})
+
+    def test_competing_claims_unknowns_and_untrusted_history_abstain(self):
+        for white, light in ((.8, .7), (.15, .2)):
+            cars = {k: self.track(k, 6, k * 200, white, light) for k in (3, 4)}
+            for _ in range(4):
+                self.assertFalse(self.resolve(cars))
+                self.advance(cars)
+        del self.memory[1]
+        cars = {3: self.track(3, 6, 600, .8, .7)}
+        for _ in range(4):
+            self.assertFalse(self.resolve(cars))
+            self.advance(cars)
+
+    def test_markings_include_dark_centers_even_when_paint_matches(self):
+        from src.live.discovery import body_light
+        solid = np.full((12, 20, 3), 220, np.uint8)
+        stripe = solid.copy()
+        stripe[3:9, 5:15] = 40
+        whole, center = body_light(stripe)
+        self.assertLess(center, whole)
+        self.assertLess(whole, body_light(solid)[0])
+
+
+
 class LiveryTests(unittest.TestCase):
     @staticmethod
     def path(key, start, x, red, count=12, width=18, step=10, tone=(.24, .02)):

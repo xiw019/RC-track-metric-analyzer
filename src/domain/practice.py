@@ -9,7 +9,8 @@ from math import dist, hypot
 from statistics import median
 from typing import Iterable
 
-from .livery import AppearanceMemory, ReturnConfidence, comparable, profile
+from .livery import (AppearanceMemory, ReturnConfidence, body_match, comparable,
+                     paired_body_match, profile)
 
 PREDICTION_HORIZON = .12
 MAX_PASSAGE_STEP = 380.
@@ -24,6 +25,7 @@ class Observation:
     box: tuple[float, float, float, float]
     palette: tuple[float, ...] = ()
     chroma: tuple[float, float] | None = None
+    markings: tuple[float, float] | None = None
 
     @property
     def center(self):
@@ -49,6 +51,7 @@ class Track:
     signature: tuple[float, ...] = ()
     paint: int | None = None
     confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
+    body_confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
     initial: Observation = field(init=False)
     trail: deque = field(default_factory=lambda: deque(maxlen=360), repr=False)
     _pigment: tuple[int | None, float] | None = field(default=None, init=False, repr=False)
@@ -385,6 +388,50 @@ def _staggered_return(car: Track, previous: dict[int, Track], memories: dict[int
     return True, winner.key
 
 
+def _pale_returns(previous, candidates, memories, links, review, options, contenders):
+    """Recover low-saturation shells only after repeated, uncontested evidence."""
+    roster = [p for p in previous.values() if p.pigment[1] < .25]
+    if len(roster) < 2 or any(p.uncertain or p.key not in memories for p in roster):
+        return
+    claims = {}
+    visible_match = False
+    for key, car in candidates.items():
+        if (key in links or car.uncertain or not car.confirmed or car.pigment[1] >= .25
+                or car.observation.markings is None or car.confidence is not None):
+            continue
+        missing = [p for p in roster if REJOIN < car.first - p.seen < ABSENCE
+                   and len(p.trail) >= 12 and p.observation.markings is not None]
+        if not missing:
+            continue
+        winner = body_match(car, roster)
+        if winner is not None and not any(p.key == winner for p in missing):
+            visible_match = True
+            winner = None
+        claims[key] = winner
+    if not visible_match and len(claims) == 2 and len(candidates) == 2:
+        pair = [candidates[k] for k in claims]
+        missing = [p for p in roster if all(REJOIN < car.first - p.seen < ABSENCE for car in pair)]
+        if (len(missing) == 2 and abs(missing[0].seen - missing[1].seen) <= .15
+                and abs(pair[0].first - pair[1].first) <= .15 and pair[0].seen == pair[1].seen
+                and _seen_apart(*pair) and _seen_apart(*missing)):
+            joint = paired_body_match(missing, pair)
+            if joint and all(claims[k] in (None, old) for k, old in joint.items()):
+                claims.update(joint)
+    for key, winner in claims.items():
+        car = candidates[key]
+        if (winner is None or winner in links.values() or list(claims.values()).count(winner) > 1
+                or any(k != key for k in contenders.get(winner, ()))
+                or (key in options and options[key] != [winner])):
+            winner = None
+        if car.body_confidence is None:
+            car.body_confidence = ReturnConfidence()
+        if car.body_confidence.confirm(car.trail[-1][0], winner):
+            links[key] = winner
+            review.discard(key)
+        else:
+            review.add(key)
+
+
 def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track], *,
                     memories: dict[int, AppearanceMemory] | None = None):
     """Link only reciprocal unique matches, including rivals still being confirmed."""
@@ -443,6 +490,8 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
                 review.discard(key)
             else:
                 review.add(key)
+    if memories:
+        _pale_returns(open_tracks, candidates, memories, links, review, options, contenders)
     return links, review
 
 

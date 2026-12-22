@@ -18,6 +18,67 @@ def profile(samples):
     return tuple(map(median, zip(*samples)))
 
 
+def _body_views(track: Track):
+    for _, obs in track.trail:
+        if obs.markings is not None and obs.chroma is not None and len(obs.palette) == 11:
+            whole, center = obs.markings
+            yield (2 * obs.chroma[0], 2 * obs.chroma[1], obs.palette[9],
+                   (whole + center) / 2, center - whole)
+
+
+def body_match(incoming: Track, roster: list[Track]) -> int | None:
+    """Compare a sequence with per-car prototypes, including visible competitors."""
+    views = list(_body_views(incoming))[-15:]
+    if len(views) < 9:
+        return None
+    query = profile(views)
+    models = []
+    for prior in roster:
+        history = list(_body_views(prior))
+        if len(history) < 12:
+            return None
+        model = profile(history)
+        models.append((dist(query, model), prior.key, model))
+    models.sort()
+    if len(models) < 2:
+        return None
+    error, key, winner = models[0]
+    if error > .17 or models[1][0] - error < .08:
+        return None
+    # Averages can hide a mixture of two bodies. Require individual support.
+    votes = sum(dist(view, winner) + .025 < min(dist(view, other) for _, _, other in models[1:])
+                for view in views)
+    return key if votes * 3 >= 2 * len(views) else None
+
+
+def paired_body_match(prior: list[Track], arrivals: list[Track]) -> dict[int, int]:
+    """Cancel a shared lighting shift only for two independently separated bodies."""
+    histories = [list(_body_views(t)) for t in prior]
+    samples = [list(_body_views(t))[-15:] for t in arrivals]
+    if min(map(len, histories)) < 12 or min(map(len, samples)) < 9:
+        return {}
+    left, right = map(profile, histories)
+    a, b = map(profile, samples)
+    if dist(left, right) < .16 or dist(a, b) < .12:
+        return {}
+    if dist(a, left) + dist(b, right) > dist(a, right) + dist(b, left):
+        left, right = right, left
+        prior = prior[::-1]
+    if max(dist(a, left), dist(b, right)) > .32:
+        return {}
+    # Both views must drift together. Check the projected order independently
+    # in alternating samples so a close pass cannot win on the overall average alone.
+    axis = [x - y for x, y in zip(left, right)]
+    if dist(axis, [x - y for x, y in zip(a, b)]) > .2:
+        return {}
+    for half in (slice(None, None, 2), slice(1, None, 2)):
+        first, second = (profile(group[half]) for group in samples)
+        projection = sum((x - y) * v for x, y, v in zip(first, second, axis))
+        if projection < .07 * dist(left, right):
+            return {}
+    return {car.key: old.key for car, old in zip(arrivals, prior)}
+
+
 class ReturnConfidence:
     """Count distinct sampled views supporting the same provisional match."""
 

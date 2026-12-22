@@ -63,7 +63,7 @@ Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c u
 * [x] **Verification** Compare ordinary and interrupted footage, old exports, simulated failures and the automated suite.
 * [x] **Domain · P0.5c** Resolve the four Hong Kong return failures. Inspect nearby competitors, separate possible takeovers from splits and verify additional close passes.
 * [x] **Domain · P0.5d** Starting from `62efe0c`, distinguish concurrent returns with similar paint. Preserve review for weak evidence.
-* [ ] **Verification · Dense traffic** Codex recorded [two short-gap replays](#fast-returns-after-short-simultaneous-losses) from `aefd826`. Review the six short simultaneous losses and confirmation delays. Label surrounding cars and verify similar liveries on a separate recording.
+* [ ] **Verification · Dense traffic** Codex recorded [long-gap ReID](#long-gaps-with-low-saturation-liveries) from `d2affa4` and [two short-gap replays](#fast-returns-after-short-simultaneous-losses) from `aefd826`. Review the six short simultaneous losses and confirmation delays. Label surrounding cars and verify similar liveries on a separate recording.
 * [x] **Storage · P0.7** Benchmark migration, concurrent reads, online copies and recovery with synthetic histories from `f2e3f7f`.
 * [ ] **Verification · P0.8** Test hardware exhaustion and recovery with sustained camera input. Correlate commit delays with frame gaps and writer backlog.
 
@@ -149,6 +149,23 @@ To roll back, revert the environment fix and planner in that order and restore t
 * [ ] **Engine** Review tracker adapters separately from activity and map changes.
 
 ## Evidence
+
+### Long gaps with low-saturation liveries
+
+Codex started from `d2affa4` and tested the live Practice matcher on [the same two extracts](#fast-returns-after-short-simultaneous-losses). This experiment uses a per-track median of chroma, white coverage, light level and center contrast. Two cars disappearing and returning together can share a lighting shift. Require independent separation before and after the gap, consistent ordering on alternating samples and three distinct votes before resuming. Existing review and lap barriers remain in effect. No cross-Session identity or trained weights are saved.
+
+Use zero-based frames at 1280 by 720. Run Discovery continuously. Freeze the unmasked observed boxes as the reference. Mask the boxes with the specified IDs before Practice.step, using a fresh temporary catalogue per trial. The pair control retains only reference boxes of the two cars throughout. Use the modal numbers from the 30 frames before masking in that control. In the field trial retain all other observations. Inspect three seconds after the gap and count a return only when the original number is observed on the exact reference box. This measures agreement with the tracker on sampled video, with visual spot checks. It cannot measure absolute accuracy. No independent test set was used.
+
+| Clip and reference IDs | Hidden frames inclusive | Pair IDs recovered before / after | Full field before / after | First correct pair outputs after gap |
+| --- | --- | --- | --- | --- |
+| A · 4 and 5 | 360–449 | 0 / 2 | 0 / 2 | 36 and 36 frames |
+| A · 4 and 5 | 360–509 | 0 / 2 | 0 / 2 | 36 and 36 frames |
+| B · 16 and 17 | 720–899 | 0 / 2 | 0 / 0 | 70 and 70 frames |
+| B · 16 and 17 | 720–959 | 0 / 2 | 0 / 0 | 75 and 75 frames |
+
+In the pair control, individually masking each car restored five of eight hidden identities. When only one car returned after both disappeared, five of eight regained the correct number and none took the absent number. Repeat with A frames 300–419 and B frames 710–919. Both pairs recovered in isolation, while only 5 recovered in the full field on A and neither recovered on B. B had prior identities under review and all 24 temporary slots in use. Other tracks claimed returning observations in the shorter trial. Do not promote uncertain histories to resolve contention.
+
+Unmasked observed boxes, IDs and lap lists matched the baseline over 900 frames on A and 1,799 on B. The seven-frame double mask on A also matched the previous fix. `python dev.py changed` passed 70 tests in 66.2 seconds. Keep full-field B and single returns open. Revert the long-return change to restore the previous descriptors and matching policy. There is no database migration.
 
 ### Per-recording ReID reuse
 
