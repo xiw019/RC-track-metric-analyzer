@@ -117,6 +117,9 @@ Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c u
 * [ ] **Verification · Dense traffic** Codex recorded [long-gap ReID](#long-gaps-with-low-saturation-liveries) from `d2affa4` and [two short-gap replays](#fast-returns-after-short-simultaneous-losses) from `aefd826`. Review the six short simultaneous losses and confirmation delays. Label surrounding cars and verify similar liveries on a separate recording.
 * [x] **Storage · P0.7** Benchmark migration, concurrent reads, online copies and recovery with synthetic histories from `f2e3f7f`.
 * [ ] **Verification · P0.8** Test hardware exhaustion and recovery with sustained camera input. Correlate commit delays with frame gaps and writer backlog.
+  * [x] **P0.8a** From `7ad6fe0`, reuse_engineer instrumented the [writer](../tests/pressure_trace.py), test_verifier checked [backpressure and rollback](../tests/test_pressure_trace.py), ui_reviewer reviewed measurement limits and Coordinator integrated the [two recording controls](IdentityStorage.md#capture-under-storage-pressure). Both timed out at the long lock and recovered exactly the committed prefix. `dev.py changed` passed 467 of 468 Python tests, 140 Node tests and the build. Windows Application Control blocked the upgrade test with WinError 4551. The final focused run passed 71 Python tests.
+  * [ ] **P0.8b** Distinguish a terminal timing failure from waiting for a camera or reconnecting. Verify the stop and reopen paths with both phone and Windows inputs. Check how callback stalls interact with the receiver watchdog.
+  * [ ] **P0.8c** Repeat under sustained physical input, loss and reconnection with constrained storage. The Windows test host exposed no DirectShow camera. Keep the hardware gate open.
 
 ## Continuous timing
 

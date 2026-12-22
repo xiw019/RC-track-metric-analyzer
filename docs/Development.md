@@ -68,6 +68,14 @@ For a change to live storage, use `python dev.py changed`. The storage tests cov
 
 Run `python tests/practice_benchmark.py` from the project root using the Python environment with the engine dependencies installed. The [benchmark](../tests/practice_benchmark.py) creates temporary catalogues for two and six cars, each with ten hours of synthetic timestamps. Allow several GB of free space in the temporary directory. It copies only test databases and verifies historical samples, identities, corrections and laps after two recovery passes. Read the [measurement notes](IdentityStorage.md#historical-storage-verification) before interpreting timings. The benchmark never opens the installed library.
 
+### Capture under storage pressure
+
+Run `python tests/practice_pressure.py path/to/video.mp4 path/to/marks.json --at 15` on a local recording with visible traffic. Supply a JSON object with `area` (a polygon of pixel pairs) and `finish` (two pixel pairs) in the 1280 × 720 receiver image. Choose a time after the first committed positions and before the last batch. Keep recordings, marks and reports outside Git.
+
+The [probe](../tests/practice_pressure.py) creates three temporary libraries. Each pass runs FFmpeg at source pace through the normal receiver, automatic timing and continuous MP4 writer. Just before the first batch at or beyond the chosen time it drains prior writes and hashes the checkpoint. The second and third passes hold a competing SQLite write lock for 1.5 and 4.5 seconds respectively. Allow temporary disk space for a full recording. No camera, network listener or installed library is needed.
+
+Each successful pass prints one JSON line. Require all three and a zero exit status. Compare the input clock digest, measurement digest and decoded frame counts across the first two passes. The last pass must fail a write, reopen as interrupted and match the first pass at the checkpoint. A partial clip is expected there. Read the [limits of these measurements](IdentityStorage.md#capture-under-storage-pressure) before interpreting the results. Run `python -m unittest discover -s tests -p "test_*pressure*.py"` for the synthetic controls.
+
 ### Focused commands
 
 | Command | What it runs |

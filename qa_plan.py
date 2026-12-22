@@ -124,6 +124,8 @@ RULES = (
     ("src/live/*.py src/web/routes/live.py src/web/services/practice_*.py src/domain/practice.py src/domain/livery.py",
      "live windows_camera practice"),
     ("src/web/services/practice_*.py src/web/routes/live.py tests/practice_benchmark.py", "practice_storage"),
+    ("tests/practice_pressure.py tests/pressure_trace.py src/web/services/practice_writer.py "
+     "src/web/services/practice_store.py src/live/receiver.py src/live/continuous.py", "pressure_trace practice_pressure"),
     ("export_session.py", "export_session analysis_contract"),
     ("apps/windows/* apps/macos/* apps/common.py apps/set_version.py VERSION tests/*.cs", GROUPS["windows"]),
 )

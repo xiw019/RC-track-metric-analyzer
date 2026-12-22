@@ -332,3 +332,32 @@ At `c6640a3` the local `python dev.py release` run passed in 194.7 seconds with 
 All three recordings reproduced the ordinary playback digests, observed Stint counts and displayed laps. The private CPU comparisons covered raw tracks, results, CSV, JSON, bird images, Trash and restart. The controlled loss logs matched P0.5c, including 39 of 40 single car trials, 28 of 28 individual masks in traffic and seven of eight simultaneous returns. The unresolved red return still needs review. None of these exercises establishes physical endurance.
 
 This exercise uses SQLite online backup only in disposable test libraries. It does not add automatic backups to Studio. The catalogue excludes video bytes, separate analysis directories and camera files. For actual rollback, stop Studio and preserve the complete library according to [the recovery procedure](ActivityWorkspace.md#storage-and-recovery). Revert `c6640a3` and `3e6624a` in reverse implementation order to restore the earlier reader and QA selection. No conversion of existing data is needed.
+
+## Capture under storage pressure
+
+P0.8a uses the [disposable replay](Development.md#capture-under-storage-pressure) against the receiver and writer at `7ad6fe0`. Supply a single continuous camera clock. To compare recordings, hold the decoder, area, finish, frame order and timestamps fixed. The input digest covers callback index and timestamp. The evidence digest covers each saved box and passage, grouped by admission order and vehicle number. Counts of entries and Stints are checked separately. All probes are confined to tests.
+
+The [trace](../tests/pressure_trace.py) counts positive presentation and callback intervals exceeding 1.6 nominal frame periods separately. The eight longest intervals retain in-flight depth, active or completed writes and producer waits. Callback intervals include image processing, encoding and scheduling. A long interval alone cannot establish missing source frames. The final failed call may have no following frame. Inspect failed writes and producer waits even if no gap was reported. Write duration includes opening SQLite and waiting for its lock. Pending depth counts unfinished batches including the one executing. Disconnect duration covers the timing and clip shutdown after receiver cleanup.
+
+### Paced recording controls
+
+Two local [recording excerpts](ProjectChecklist.md#fast-returns-after-short-simultaneous-losses) used FFmpeg with input pacing, a 1280 × 720 receiver, continuous recording, a finish from (490, 495) to (490, 715) and the first batch reaching 15 s. A used the track polygon. B used the full image. Measurements below are individual Windows trials with other processes running.
+
+| Input and lock | Frames in / decoded MP4 | Peak pending | Max write ms | Max producer wait ms | Max callback interval ms | Positions / laps | Stints |
+| --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
+| A control | 901 / 903 | 1 | 9.6 | 9.7 | 80.4 | 5,614 / 16 | 11 |
+| A 1.5 s | 901 / 903 | 2 | 1,567.0 | 1,567.2 | 1,592.8 | 5,614 / 16 | 11 |
+| A 4.5 s | 460 / 459 | 1 | 3,375.2 | 3,375.3 | 82.3 | 2,682 / 5 | 7 |
+| B control | 1,800 / 901 | 2 | 19.4 | 12.8 | 95.9 | 6,017 / 0 | 24 |
+| B 1.5 s | 1,800 / 901 | 1 | 1,536.2 | 1,536.4 | 1,572.3 | 6,017 / 0 | 24 |
+| B 4.5 s | 902 / 451 | 1 | 3,352.3 | 3,352.6 | 82.6 | 3,750 / 0 | 15 |
+
+Both 1.5 s trials reproduced the full control clock and evidence digests. At the largest callback intervals, source frames were 33.37 ms and 16.68 ms apart. A already had one 66.73 ms source interval in the control. B had no intervals above threshold. MP4 output uses a regular 30 Hz clock. The two 4.5 s trials each failed one write, closed playable partial clips and reopened as interrupted. The committed data matched the control checkpoints through 14.748 s and 14.798 s respectively. Disconnect took another 1,234 and 1,171 ms. SQLite quick and foreign key checks passed.
+
+### Decoder sensitivity
+
+B differed from the earlier OpenCV replay. In a separate data-only check all 1,800 FFmpeg BGR frames differed from the corresponding OpenCV images. Keeping the FFmpeg images and deriving time by frame index still produced 24 Stints and 6,017 samples. Feeding OpenCV images with the receiver timestamps produced 30 Stints and 5,560 samples. The largest timestamp difference was below 4 × 10⁻¹⁵ seconds. Compare like decoders for storage and tracking regressions. Neither count proves better recognition.
+
+### Limits and rollback
+
+The [synthetic regression](../tests/test_practice_pressure.py) reuses the oval video and runs without pacing. [Writer tests](../tests/test_pressure_trace.py) separately fill the two-batch queue, block the third submission and verify that rollback cannot advance the committed watermark. The probe bypasses LiveSession reconnection and the HTTP stop path. It cannot validate physical camera endurance, exhausted media, a power loss or identity accuracy. Revert the QA commit to remove these checks. There is no application or catalogue migration.
