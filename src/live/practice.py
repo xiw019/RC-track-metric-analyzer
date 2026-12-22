@@ -210,6 +210,19 @@ class Practice:
                 del active[key]
         return awaiting
 
+    def _hold_returns(self, at, active, arrivals, links, review):
+        """Buffer confirmed observations until we can save them under one owner."""
+        waiting = _final_votes(at, arrivals, links, review)
+        for key in review:
+            car = arrivals[key]
+            if car.body_candidates and car.confirmed and at < car.first + REJOIN:
+                waiting.add(key)
+        for key in waiting:
+            car = active.pop(key, None)
+            if car is not None:
+                self._held.setdefault(key, (car, []))[1].append((at, car.observation))
+        return waiting
+
     def _reassociate(self, at, active, tracks):
         """Retain completed laps, but never time across a period without observations."""
         arrivals = {key: car for key, car in tracks.items() if key not in self.stints}
@@ -224,12 +237,7 @@ class Practice:
             previous = {key: record.track for key, record in self.stints.items()}
             memories = {key: s.memory for key, s in self.stints.items() if not s.review}
             links, review = resolve_returns(previous, arrivals, memories=memories)
-            finishing = _final_votes(at, arrivals, links, review)
-            # Keep measured positions until ownership is settled. A full lap
-            # can finish during this last sample, even before admission.
-            for key in finishing:
-                car = active.pop(key)
-                self._held.setdefault(key, (car, []))[1].append((at, car.observation))
+            finishing = self._hold_returns(at, active, arrivals, links, review)
             awaiting = self._pending_returns(at, active, arrivals, previous, links, review)
             for key, old in links.items():
                 if key not in active:

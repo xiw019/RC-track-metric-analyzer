@@ -10,7 +10,7 @@ from typing import Iterable
 
 from .crossing import FinishLine, passage
 from .livery import (AppearanceMemory, ReturnConfidence, body_match, livery_match,
-                     paired_body_match)
+                     local_body_match, near_route, paired_body_match)
 
 PREDICTION_HORIZON = .12
 MAX_PASSAGE_STEP = 380.
@@ -123,6 +123,9 @@ class Track:
         # enter the search radius while travelling in the opposite direction.
         if age > PREDICTION_HORIZON and self.confirmed and candidate.chroma:
             prior = self.tone
+            # A small, differently tinted fragment cannot restart a stale track.
+            if age > CONFIRM and candidate.size < .65 * old.size and prior and dist(prior, candidate.chroma) > .14:
+                return None
             faded_nearby = error <= 2 * old.size and hypot(*candidate.chroma) < .075
             if (prior and hypot(*prior) >= .14 and not faded_nearby
                     and dist(prior, candidate.chroma) > .18 and tone_distance(prior, candidate.chroma) > .12):
@@ -201,10 +204,6 @@ class Track:
             wide = True
 
 
-def _near_route(old: Observation, observation: Observation) -> bool:
-    return dist(observation.center, old.center) <= max(40, old.size * 1.6)
-
-
 def follows_route(previous: Track, incoming: Track, *, geometry_only=False) -> bool:
     """Compare a moving sequence against prior travel in the same direction."""
     if not incoming.confirmed or len(incoming.trail) < 7 or len(previous.trail) < 30:
@@ -228,7 +227,7 @@ def follows_route(previous: Track, incoming: Track, *, geometry_only=False) -> b
                 delta = old_at - start - elapsed
                 if delta > .24:
                     break
-                if delta < -.24 or not _near_route(old, observation):
+                if delta < -.24 or not near_route(old, observation):
                     continue
                 if not .55 <= observation.size / old.size <= 1.8:
                     continue
@@ -399,7 +398,7 @@ def _unseen_lane(old, car, prior, rivals, memories):
     if livery_match(car, prior, hue, memories, trusted_only=True) is not old:
         return False
     samples = list(car.trail)[-ROUTE_SAMPLES:]
-    if any(_near_route(point, obs) for _, obs in samples for _, point in old.trail):
+    if any(near_route(point, obs) for _, obs in samples for _, point in old.trail):
         return False
     witnesses = [track for track in rivals if track.key in memories and track.confirmed
                  and not track.uncertain and follows_route(track, car, geometry_only=True)]
@@ -547,6 +546,62 @@ def _body_pair(pair, missing, claims):
     return joint if all(claims[k] in (None, old) for k, old in joint.items()) else {}
 
 
+def _solo_loss(car, roster):
+    """A continuously observed rival must be separate both before and after the gap."""
+    lost = [p for p in roster if _loss_hue(p) is None and _short_loss(p, car.first, frozenset())]
+    if len(lost) != 1:
+        return None
+    old = lost[0]
+    if any(p.confirmed and p.seen == car.seen and p.first <= old.seen and _loss_hue(p) is None
+           and p.observation.markings is not None and _seen_apart(old, p) and _seen_apart(car, p)
+           for p in roster):
+        return old
+    return None
+
+
+def _local_return(car, roster, candidates, missing):
+    """Only an uncontested arrival can use the local gallery."""
+    if any(other is not car and (other.confirmed or other.hits > 1 or other.seen == car.seen)
+           for other in candidates.values()):
+        return None
+    # Do not rescore an old view against a moving rival on intervening frames.
+    confidence = car.body_confidence
+    if confidence and confidence.last == car.trail[-1][0]:
+        return confidence.winner if confidence.winner in missing else None
+    if car.seen != car.trail[-1][0]:
+        return None
+    winner = local_body_match(car, roster)
+    if winner in missing and any(p.key == winner and follows_route(p, car, geometry_only=True) for p in roster):
+        return winner
+    return None
+
+
+def _body_claim(car, roster, candidates, review):
+    """Keep a solo loss separate from a shared loss or a longer absence."""
+    missing = {p.key for p in roster if REJOIN < car.first - p.seen < ABSENCE
+               and len(p.trail) >= 12 and p.observation.markings is not None}
+    if len(car.body_candidates) > 1 or (missing and not car.body_candidates):
+        missing.update(p.key for p in roster if p.key in car.body_candidates and p.seen < car.first)
+        winner = body_match(car, roster)
+        if winner is None and car.body_candidates:
+            winner = _local_return(car, roster, candidates, missing)
+        return missing, winner
+
+    if not car.body_candidates and car.key in review:
+        return set(), None
+    old = _solo_loss(car, roster)
+    if old is None or (car.body_candidates and old.key not in car.body_candidates):
+        return set(), None
+    review.add(car.key)
+    # A plausible split without a recorded route needs review but no extra wait.
+    if not car.body_candidates and not follows_route(old, car, geometry_only=True):
+        return set(), None
+    car.body_candidates = frozenset({old.key})
+    if any(len(p.trail) < 30 for p in roster) or body_match(car, roster) not in (None, old.key):
+        return {old.key}, None
+    return {old.key}, _local_return(car, roster, candidates, {old.key})
+
+
 def _pale_returns(previous, candidates, memories, links, review, options, contenders):
     """Recover low-saturation shells only after repeated, uncontested evidence."""
     roster = [p for p in previous.values() if p.pigment[1] < .25]
@@ -563,12 +618,12 @@ def _pale_returns(previous, candidates, memories, links, review, options, conten
             if car.body_confidence:
                 car.body_confidence.confirm(car.seen, None)
             continue
-        missing = {p.key for p in roster if p.key in car.body_candidates or (
-            REJOIN < car.first - p.seen < ABSENCE and len(p.trail) >= 12 and p.observation.markings is not None)}
+        missing, winner = _body_claim(car, roster, candidates, review)
         if not missing:
+            if car.body_confidence:
+                car.body_confidence.confirm(car.seen, None)
             continue
         eligible[key] = missing
-        winner = body_match(car, roster)
         if winner is not None and winner not in missing:
             visible_match = True
             winner = None

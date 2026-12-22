@@ -402,6 +402,29 @@ At `69b2f07` the two green-and-white cars in [recording A](https://www.youtube.c
 
 Stop capture and revert this change to restore the earlier handling of short pale losses. No schema, model or label migration is needed.
 
+#### One pale car returns
+
+At `af7580a` a whole-track appearance average could hide the differences between cars 4 and 5. A single arrival after a shared loss can now fall back to comparisons at the same part of the track when the average is inconclusive. If just one car disappeared, a separate rival must be visible with the car before and after the gap. A global match to that rival vetoes recovery. A small box with conflicting tint can no longer seize a stale track after a second.
+
+* Pick the nearest comparable box by location for each car, including visible rivals. Compare only samples covered by every history. Require nine of the last fifteen samples, a clear median winner, two-thirds agreement, six distinct supporting historical observations and a winning latest sample. The recorded direction and three distinct votes still have to agree. A missing route can trigger review without delaying admission.
+* Keep confirmed positions in the existing final-vote buffer. Save them once under the resolved owner, or as a separate Stint for review on interruption. In five early stops, including 530 + 52 with 4 hidden until 582 and capture stopped at 640, the returning segment survived reopening. Manual assignment and undo preserved lap times. Explicit selection still required a new choice.
+
+Repeat the [previous masks](#two-pale-cars-near-a-stale-prediction) and add 44 trials hiding just one car for the same intervals. For a separate check, repeat both single-return scenarios at 108, 124, 149, 278, 296, 313, 326, 517, 541 and 561 through frame 715. Freeze the masks before comparison. These are overlapping windows in recording A with tracker-based references and visual checks at 30 anchor frames.
+
+| Recovery scenario | Baseline | Local comparison |
+| --- | ---: | ---: |
+| Both together | 18/22 | 19/22 |
+| Four frames apart | 25/28 | 25/28 |
+| Both lost, one returns | 20/44 | 32/44 |
+| Only one hidden | 5/44 | 31/44 |
+| Additional windows, both lost and one returns | 17/40 | 30/40 |
+| Additional windows, only one hidden | 0/40 | 24/40 |
+
+* Car 4 returned at 343, 395 and 614 for the three regressions. In the first two, the 8.088 s lap moved back from provisional 8. All four single masks at 530 recovered. In the 44 single masks the median extra wait for a number was 10.5 frames (0.35 s), maximum 30 frames. All 13 unresolved cases were flagged.
+* No scored 4/5 swaps occurred. All 1,806 lap times in the first 138 trials and 882 in the additional 80 matched. In the latter group, 11 laps moved from 8 back to 4 or 5. All 53 previous controls and both raw recordings matched, including 451 board snapshots and reopened results. These checks do not measure general accuracy on new footage.
+
+Stop capture and revert the local matching and buffering change to restore the previous behavior. No data migration or weight changes are required.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.

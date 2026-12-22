@@ -803,6 +803,24 @@ class PracticeTests(unittest.TestCase):
                 self.assertEqual(saved['seen'], 8.9)
                 self.assertFalse(saved['review'])
 
+    def test_stop_during_a_solo_return_saves_confirmed_motion_for_review(self):
+        sample = LongLiveryTests.sample
+        engine = Practice(self.store, [], [(380, 0), (380, 100)])
+        for i in range(77):
+            cars = [sample(100 + 10 * i, .55, .5)]
+            if i <= 50:
+                cars.append(sample(10 * i, .8, .7))
+            elif i >= 65:
+                cars.append(sample(200 + 10 * (i - 65), .8, .7))
+            board = engine.step(i / 10, cars)
+        self.assertEqual(len(board), 1)
+        engine.close('stopped')
+        rows = PracticeStore(self.ws, self.key).history()
+        self.assertEqual(len(rows), 3)
+        pending, = [row for row in rows if row['review']]
+        self.assertEqual((pending['started'], pending['seen'], pending['laps']), (6.5, 7.6, []))
+        self.assertNotIn(pending['vehicle'], {row['vehicle'] for row in rows if not row['review']})
+
     def test_one_pale_recovery_keeps_the_other_disputed_car_in_review(self):
         sample = LongLiveryTests.sample
         for x, lose_marks, delay in product((360, 620), (False, True), (0, 3)):
@@ -1256,11 +1274,11 @@ class LongLiveryTests(unittest.TestCase):
         marks = None if light is None else (light, light + .1)
         return Observation((x, 30, 22, 12), palette, (.02, .01), marks)
 
-    def track(self, key, at, x, white, light, count=14):
+    def track(self, key, at, x, white, light, count=14, step=5):
         obs = self.sample(x, white, light)
         car = Track(key, at, at, obs, obs.center)
         for i in range(1, count):
-            car.update(at + i / 10, self.sample(x + 5 * i, white, light))
+            car.update(at + i / 10, self.sample(x + step * i, white, light))
         return car
 
     def setUp(self):
@@ -1283,6 +1301,106 @@ class LongLiveryTests(unittest.TestCase):
         field.serial = 2
         self.old = field.tracks.copy()
         return field
+
+    def local_field(self, conflict=False):
+        # Both old cars passed through the same light at different times.
+        # Their overall colours tie unless car 2 resembles the arrival elsewhere.
+        for key, count, local, other in ((1, 51, (.8, .7), (.55, .5)), (2, 78, (.55, .5), (.8, .7))):
+            away = other if conflict else (.65, .6)
+            start = (key - 1) * 100
+            car = self.old[key] = self.track(key, 0, start, *away, count=1)
+            for i in range(1, count):
+                x = start + i * 10
+                car.update(i / 10, self.sample(x, *(local if 200 <= x <= 350 else away)))
+        return self.track(3, 6.5, 200, .8, .7, 13, step=10)
+
+    def test_local_body_match_needs_a_complete_winning_latest_view_of_every_rival(self):
+        from src.domain.livery import body_match, local_body_match
+
+        for last in (self.sample(330, .55, .5), self.sample(330, .8, None), self.sample(990, .8, .7)):
+            incoming = self.local_field()
+            roster = list(self.old.values())
+            self.assertIsNone(body_match(incoming, roster))
+            self.assertEqual(local_body_match(incoming, roster[::-1]), 1)
+            incoming.update(7.8, last)
+            self.assertIsNone(local_body_match(incoming, roster))
+        incoming = self.local_field()
+        off_lane = self.track(7, 0, 700, .2, .3)
+        self.assertIsNone(local_body_match(incoming, [*self.old.values(), off_lane]))
+        obs = self.sample(330, .8, .7)
+        incoming.update(7.8, Observation((305, 30, 72, 12), obs.palette, obs.chroma, obs.markings))
+        self.assertIsNone(local_body_match(incoming, list(self.old.values())))
+
+    def test_local_body_match_counts_distinct_history_and_only_recent_complete_rows(self):
+        from src.domain.livery import local_body_match
+
+        rival = self.track(2, 0, 0, .55, .5, 40, step=10)
+        for unique in (1, 5, 6):
+            incoming = self.track(3, 6.5, 200, .8, .7, 9, step=5 if unique == 1 else 10)
+            old = self.track(1, 0, 0, .8, .7, 20 + unique, step=10)
+            # Even the last view is within 40 px, but a single old box cannot cast nine votes.
+            self.assertEqual(local_body_match(incoming, [old, rival]), 1 if unique == 6 else None)
+        for missing in (6, 7):
+            incoming = self.local_field()
+            for i in range(15):
+                incoming.update(7.8 + i / 10, self.sample(200 + i * 10, .8, None if i < missing else .7))
+            self.assertEqual(local_body_match(incoming, list(self.old.values())), 1 if missing == 6 else None)
+
+    def test_single_pale_return_needs_three_new_local_votes_and_respects_a_visible_winner(self):
+        from src.domain.livery import body_match, local_body_match
+
+        for conflict in (False, True):
+            with self.subTest(conflict=conflict):
+                incoming = self.local_field(conflict)
+                roster = list(self.old.values())
+                self.assertEqual(body_match(incoming, roster), 2 if conflict else None)
+                self.assertEqual(local_body_match(incoming, roster), 1)
+                for i in range(3):
+                    if i:
+                        incoming.update((77 + i) / 10, self.sample(320 + 10 * i, .8, .7))
+                        self.old[2].update(incoming.seen, self.sample(870 + 10 * i, .65, .6))
+                    expected = ({3: 1}, set()) if i == 2 and not conflict else ({}, {3})
+                    for _ in range(2):
+                        self.assertEqual(resolve_returns(self.old, {3: incoming}, memories=self.memory), expected)
+
+    def test_local_votes_require_the_recorded_direction_and_a_current_rival(self):
+        for reverse in (False, True):
+            incoming = self.local_field()
+            if reverse:
+                incoming = self.track(3, 6.5, 350, .8, .7, 13, step=-10)
+            for i in range(4):
+                if i:
+                    x = 230 - 10 * i if reverse else 320 + 10 * i
+                    incoming.update((77 + i) / 10, self.sample(x, .8, .7))
+                    if reverse:
+                        self.old[2].update(incoming.seen, self.sample(870 + 10 * i, .65, .6))
+                self.assertEqual(resolve_returns(self.old, {3: incoming}, memories=self.memory), ({}, {3}))
+                if reverse:
+                    self.assertIsNone(incoming.body_confidence)
+
+    def test_global_colour_alone_cannot_replace_a_missing_local_comparison(self):
+        from src.domain.livery import body_match
+
+        self.old = {1: self.track(1, 0, 0, .8, .7, 51, step=10),
+                    2: self.track(2, 0, 400, .55, .5, 78, step=10)}
+        incoming = self.track(3, 6.5, 200, .8, .7, 13, step=10)
+        self.assertEqual(body_match(incoming, list(self.old.values())), 1)
+        for _ in range(4):
+            self.assertEqual(resolve_returns(self.old, {3: incoming}, memories=self.memory), ({}, {3}))
+            self.advance({2: self.old[2], 3: incoming})
+
+    def test_tiny_contrasting_fragment_cannot_steal_a_stale_pale_track(self):
+        old = self.track(1, 0, 0, .8, .7, 41)
+        fragment = Observation((210, 33, 10, 6), old.initial.palette, (.20, .01))
+        self.assertIsNotNone(old.score(5., fragment))
+        self.assertIsNone(old.score(5.5, fragment))
+        self.assertIsNotNone(old.score(5.5, Observation(fragment.box, fragment.palette, old.tone)))
+        self.assertIsNotNone(old.score(5.5, Observation((204, 30, 22, 12), fragment.palette, fragment.chroma)))
+        field = Attendance()
+        field.tracks, field.serial = {1: old}, 1
+        field.update(5.5, [fragment])
+        self.assertEqual(old.seen, 4.)
+        self.assertIs(field.tracks[2].observation, fragment)
 
     def test_nearby_pale_return_cannot_inherit_a_stale_prediction_or_position(self):
         # Both cars were last seen at 4 s. This body is halfway between their profiles.
