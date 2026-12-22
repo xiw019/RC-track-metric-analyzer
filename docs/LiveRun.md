@@ -6,6 +6,12 @@ Choose a Session and start a Live Run from the Run list or Live camera. Keep vid
 
 Stabilize the camera and frame the whole track. Confirm to calibrate. Show camera and metric reference together in the Run workspace. Check the saved finish against the current camera view. Group defaults by device and pinned revision, falling back to the Session for an unpinned track. A driver can bypass reuse before detection. Save manual lines and confirmed projections only when timing starts. Automatic reuse never refreshes the reference edges. Start discovery when valid marks are supplied. Manual marking remains available. A sustained change invalidates the map and closes active Stints. Resume only after a fresh setup.
 
+## Finish placement
+
+After detection the overhead map owns both endpoints of the timing line. The camera still owns the area polygon and provides a fallback when no map exists. The client inverts the SVG screen transform and sends map pixels with `finish_space=overhead` and the current `track_id`. The server checks the map, reverses its projection with lens correction, then validates both camera endpoints before arming. Reject a stale or obscured map. A rejected setup must leave previous marks intact.
+
+The default request still uses camera pixels. Keep that coordinate system for the crossing detector, saved defaults and legacy clients. Layout matching uses metres. Never use the display grid spacing as a conversion factor.
+
 ## Stages
 
 1. L1 creates a single durable Run per explicit capture. A receiver restart, empty track or new view ends observation continuity without changing Run identity. Save the projection associated with each Stint. End Run and crash recovery close open records. Keep the previous API behavior when scope is omitted.

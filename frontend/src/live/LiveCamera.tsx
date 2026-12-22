@@ -256,9 +256,13 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
     }
   }
 
-  function saveMarks(marks: { area: Point[]; finish: Point[] }) {
+  function saveMarks(
+    marks: { area: Point[]; finish: Point[] },
+    overhead = false,
+  ) {
     const query = new URLSearchParams();
     if (metric) query.set("track_id", metric.id);
+    if (overhead) query.set("finish_space", "overhead");
     if (status?.run_id && marks.area.length >= 3 && marks.finish.length === 2)
       query.set("begin", "true");
     void act(async () => {
@@ -355,7 +359,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   }
 
   function down(e: PointerEvent<SVGSVGElement>) {
-    if (!mode || busy || !status) return;
+    if (!mode || busy || !status || (mode === "finish" && metric)) return;
     const point = at(e);
     if (mode === "cars") {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -632,7 +636,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
               {!status.area.length
                 ? "Grid found. Mark the track area in the camera picture."
                 : !status.finish.length
-                  ? "Check the outline and mark the finish line in the camera picture."
+                  ? "Check the outline and mark the finish line on the overhead map."
                   : previewId
                     ? "Start recording when ready."
                     : status.automatic
@@ -781,22 +785,19 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
                 >
                   <Spline size={16} /> Track area
                 </button>
-                <button
-                  disabled={
-                    busy || scanning || (status.automatic && status.tracking)
-                  }
-                  className={
-                    metric && status.area.length && !status.finish.length
-                      ? "cta"
-                      : ""
-                  }
-                  aria-pressed={mode === "finish"}
-                  onClick={() =>
-                    enter(mode === "finish" ? undefined : "finish")
-                  }
-                >
-                  <Flag size={16} /> Finish line
-                </button>
+                {!metric && (
+                  <button
+                    disabled={
+                      busy || scanning || (status.automatic && status.tracking)
+                    }
+                    aria-pressed={mode === "finish"}
+                    onClick={() =>
+                      enter(mode === "finish" ? undefined : "finish")
+                    }
+                  >
+                    <Flag size={16} /> Finish line
+                  </button>
+                )}
                 {previewId ? null : status.automatic ? (
                   !status.run_id &&
                   !status.tracking &&
@@ -904,7 +905,14 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
         <div className="liveBoard">
           {metric && live && (
             <LiveMetric
+              key={metric.id + "/" + (mode ?? "") + "/" + status.tracking}
               track={metric}
+              busy={busy}
+              setFinish={
+                !mode && !status.tracking
+                  ? (finish) => saveMarks({ area: status.area, finish }, true)
+                  : undefined
+              }
               choices={choices}
               choose={chooseCar}
               cars={status.cars.map(({ id }, i) => ({

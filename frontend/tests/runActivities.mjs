@@ -682,6 +682,57 @@ try {
   });
   await home.locator(".liveMetric image").waitFor();
   await expectMovingPreview();
+  const map = home.locator(".liveMetric > svg");
+  const marks = [];
+  await page.route("**/api/live/marks?*", async (route) => {
+    const request = route.request();
+    marks.push([new URL(request.url()).searchParams, request.postDataJSON()]);
+    const response = await page.request.get(origin + "/api/live");
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), track },
+    });
+  });
+  await button("Finish line").click();
+  await home.locator(".livePicture svg").click();
+  await map.evaluate((el) => {
+    el.style.width = "240px";
+    el.style.height = "240px";
+  });
+  await map.click({ position: { x: 120, y: 10 } });
+  const anchor = map.locator("circle.livePoint");
+  assert.equal(await anchor.count(), 0);
+  const pick = async (x, y) => {
+    const point = await map.evaluate(
+      (el, [x, y]) => {
+        const p = new DOMPoint(x, y).matrixTransform(el.getScreenCTM());
+        return [p.x, p.y];
+      },
+      [x, y],
+    );
+    await page.mouse.click(...point);
+  };
+  await pick(160, 90);
+  await anchor.waitFor();
+  await home.locator(".liveMetric button").click();
+  await anchor.waitFor({ state: "detached" });
+  assert.equal(marks.length, 0);
+  await pick(160, 90);
+  await anchor.waitFor();
+  const finishSaved = page.waitForResponse((r) =>
+    r.url().includes("/api/live/marks?"),
+  );
+  await pick(320, 180);
+  await finishSaved;
+  assert.equal(marks.length, 1);
+  const [[params, body]] = marks;
+  assert.equal(params.get("track_id"), "fixture");
+  assert.equal(params.get("finish_space"), "overhead");
+  assert.equal(body.finish.length, 2);
+  body.finish.flat().forEach((v, i) => {
+    assert.ok(Math.abs(v - [160, 90, 320, 180][i]) < 3);
+  });
+  await page.unroute("**/api/live/marks?*");
   track = { state: "lost" };
   await home.getByText(/Track lost or changed/).waitFor();
   assert.equal(await home.locator(".liveMetric").count(), 0);

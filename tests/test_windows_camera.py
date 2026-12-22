@@ -1,4 +1,5 @@
 """Exercise the desktop video pipeline without opening any real camera."""
+import json
 from pathlib import Path
 import math
 import tempfile
@@ -38,6 +39,48 @@ class CameraTests(unittest.TestCase):
                 return status
             time.sleep(.06)
         self.fail(str(status))
+
+    def test_overhead_finish_is_validated_and_saved_in_camera_pixels(self):
+        from src.live.session import LiveSession
+        from test_live_track import metric, scene
+
+        with patch.object(LiveSession, '_receive'):
+            self.client.post('/api/live/start', json=dict(self.request, automatic='data', scope='all')).raise_for_status()
+            session = self.app.state.live.session
+            session._arrived(0, 0., scene())
+            track = metric(scene())
+            with patch('src.live.session.scan_track', return_value=track):
+                session.detect_track()
+                session._scan.join(3)
+            line = [[300, 200], [400, 200]]
+            points = track.project(line)
+            base = '/api/live/marks?begin=true&finish_space=overhead'
+            url = base + '&track_id=' + track.id
+            def submit(path, finish):
+                return self.client.put(path, json=dict(area=track.area, finish=finish))
+
+            self.assertEqual(submit(base, points).status_code, 409)
+            self.assertEqual(submit(base + '&track_id=old', points).status_code, 409)
+            track.check.misses = 1
+            self.assertEqual(submit(url, points).status_code, 409)
+            track.check.misses = 0
+            outside = dict(area=[[0, 0], [100, 0], [100, 100]], finish=points)
+            self.assertEqual(self.client.put(url, json=outside).status_code, 409)
+            self.assertEqual(session.area, track.area)
+            for invalid in ([], points[:1], [points[0]] * 2, [[0, 0], points[1]],
+                            [[track.width + 1, 10], points[1]]):
+                self.assertEqual(submit(url, invalid).status_code, 422)
+            self.assertFalse(session.status()['tracking'])
+            self.assertFalse(session.status()['finish'])
+            marks = self.root / 'users/local' / session.marks_name(self.camera)
+            self.assertFalse(marks.exists())
+            reply = submit(url, points)
+            self.assertEqual(reply.status_code, 200, reply.text)
+            self.assertTrue(reply.json()['tracking'])
+            np.testing.assert_allclose(reply.json()['finish'], line, atol=.02)
+            np.testing.assert_allclose(reply.json()['track']['finish'], points, atol=.02)
+            np.testing.assert_allclose(json.loads(marks.read_bytes())['finish'], line, atol=.02)
+            self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
 
     def test_new_camera_requires_review_before_using_projected_finish(self):
         from types import SimpleNamespace

@@ -255,21 +255,27 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             return session.status()
 
     @app.put('/api/live/marks')
-    def marks(body: LiveMarks, track_id: str | None = None, begin: bool = False, username=current_user):
-        if any(not (0 <= x <= WIDTH and 0 <= y <= HEIGHT) for x, y in (*body.area, *body.finish)):
-            raise HTTPException(422, 'Points must be inside the video.')
+    def marks(body: LiveMarks, track_id: str | None = None, begin: bool = False,
+              finish_space: Literal['camera', 'overhead'] = 'camera', username=current_user):
         if len(body.area) in (1, 2):
             raise HTTPException(422, 'The track area needs at least three points.')
-        if len(body.finish) == 1 or (body.finish and math.dist(*body.finish) < 2):
-            raise HTTPException(422, 'A finish line needs two endpoints.')
         with camera.lock:
             session = camera.current()
             try:
-                saved = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin)
+                finish = body.finish
+                if finish_space == 'overhead':
+                    finish = session.finish_from_map(track_id, finish)
+                    if not finish:
+                        raise HTTPException(422, 'Choose two visible points on the overhead map.')
+                if any(not (0 <= x <= WIDTH and 0 <= y <= HEIGHT) for x, y in (*body.area, *finish)):
+                    raise HTTPException(422, 'Points must be inside the video.')
+                if len(finish) == 1 or (finish and math.dist(*finish) < 2):
+                    raise HTTPException(422, 'A finish line needs two endpoints.')
+                saved = session.set_marks(body.area, finish, track_id=track_id, begin=begin)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
             remember_finish(username, session, saved)
-            store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
+            store.atomic_json(home(username) / session.marks_name(session.device), dict(area=body.area, finish=finish))
         if session.run and track_id and begin:
             try:
                 _, query = session.floor(track_id, active=True)

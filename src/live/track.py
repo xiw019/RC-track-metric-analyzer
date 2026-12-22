@@ -115,8 +115,19 @@ class TrackMap:
     def camera_line(self, points):
         if len(points) != 2:
             return []
-        pixels = camera_pixels(np.float64(points) * self.ppm, np.linalg.inv(self.matrix), self.lens)
-        return pixels.tolist()
+        return self._to_camera(np.float64(points) * self.ppm)
+
+    def _to_camera(self, pixels):
+        return camera_pixels(pixels, np.linalg.inv(self.matrix), self.lens).tolist()
+
+    def finish_pixels(self, points):
+        """Convert two overhead image pixels to the original camera frame."""
+        if len(points) != 2 or not all(0 <= x < self.width and 0 <= y < self.height for x, y in points):
+            return []
+        try:
+            return self._to_camera(np.float64(points))
+        except (ValueError, cv2.error, np.linalg.LinAlgError):
+            return []
 
     def geometry(self, area, finish):
         return dict(id=self.id, ppm=self.ppm, registration=self.registration, matrix=self.matrix.tolist(), lens=self.lens,

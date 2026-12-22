@@ -14,6 +14,14 @@ Evidence from `3005e73`, `941ba12` and `2cac68e` includes the geometry controls,
 
 * [ ] Expand D3 with surveyed views at other venues before enabling automatic decisions.
 
+## Live finish on the overhead map
+
+Coordinator starts from `aefd826`. Mark the timing line on the detected map. Keep timing and saved finishes in camera coordinates.
+
+* [x] Verify the inverse transform, stale view handling, bilingual editor, camera fallback and saved line reuse.
+
+Evidence includes the lens round trip in `test_live_track.py`, the guarded marks request in `test_windows_camera.py`, the English browser exercise and three Chinese 0174 Runs. The first completed lap took 5.335 s. Reuse and explicit redraw recovered both endpoints within 0.02 camera pixels on this replay. Hardware accuracy remains unverified. Revert the editor and its optional route parameters together. Existing coordinates need no migration.
+
 ## Saved finish defaults
 
 Coordinator started from `971deea`. Implementation `d066488` ships in [Windows 0.4.18](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.18). A reused finish needs the same camera and a verified view. Keep cross Session reuse scoped to one pinned revision.

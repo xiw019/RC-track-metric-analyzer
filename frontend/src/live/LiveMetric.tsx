@@ -1,3 +1,5 @@
+import { useState, type PointerEvent } from "react";
+import { Flag } from "lucide-react";
 import { tr } from "../locale/Language";
 
 type Point = [number, number];
@@ -49,19 +51,73 @@ export default function LiveMetric({
   choices,
   cars,
   choose,
+  setFinish,
+  busy,
 }: Action & {
   track: Extract<Track, { state: "ready" }>;
   choices: Choice[];
   cars: { id: number; color: string }[];
+  setFinish?: (line: Point[]) => void;
+  busy: boolean;
 }) {
   const { width, height, ppm, finish, positions } = track;
+  const [editing, edit] = useState(false);
+  const [start, anchor] = useState<Point>();
+  const [cursor, hover] = useState<Point>();
+  const picking = !!setFinish && (editing || !finish.length);
+
+  function reset() {
+    anchor(undefined);
+    hover(undefined);
+    edit(false);
+  }
+
+  function position(e: PointerEvent<SVGSVGElement>): Point | undefined {
+    const matrix = e.currentTarget.getScreenCTM();
+    if (!matrix) return;
+    const { x, y } = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+      matrix.inverse(),
+    );
+    if (x >= 0 && x < width && y >= 0 && y < height) return [x, y];
+  }
+
+  function mark(e: PointerEvent<SVGSVGElement>) {
+    if (!picking || busy || !e.isPrimary || e.button !== 0) return;
+    const point = position(e);
+    if (!point) return;
+    if (!start) {
+      edit(true);
+      anchor(point);
+    } else {
+      setFinish?.([start, point]);
+      reset();
+    }
+  }
+
   return (
     <section className="liveMetric">
       <header>
         <b>Live Track Metric</b>
         <small>0.5 m grid</small>
+        {setFinish && (
+          <button
+            className={!finish.length && !editing ? "cta" : ""}
+            disabled={busy}
+            aria-pressed={editing}
+            onClick={() => (editing ? reset() : edit(true))}
+          >
+            <Flag size={16} /> {editing ? "Cancel" : "Finish line"}
+          </button>
+        )}
       </header>
-      <svg viewBox={`0 0 ${width} ${height}`} aria-label={tr("Track map")}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        aria-label={tr("Track map")}
+        className={picking ? "marking" : ""}
+        onPointerDown={mark}
+        onPointerMove={start ? (e) => hover(position(e)) : undefined}
+        onPointerLeave={() => hover(undefined)}
+      >
         <image
           width={width}
           height={height}
@@ -82,7 +138,22 @@ export default function LiveMetric({
           </pattern>
         </defs>
         <rect width={width} height={height} fill="url(#liveTiles)" />
-        {finish.length === 2 && (
+        {picking && start && (
+          <g pointerEvents="none">
+            {cursor && (
+              <line
+                x1={start[0]}
+                y1={start[1]}
+                x2={cursor[0]}
+                y2={cursor[1]}
+                className="liveFinish"
+                strokeDasharray="6 4"
+              />
+            )}
+            <circle className="livePoint" cx={start[0]} cy={start[1]} r={6} />
+          </g>
+        )}
+        {!picking && finish.length === 2 && (
           <line
             x1={finish[0][0]}
             y1={finish[0][1]}
@@ -144,7 +215,13 @@ export default function LiveMetric({
           );
         })}
       </svg>
-      <small>Reference image with live positions</small>
+      <small role="status">
+        {picking
+          ? start
+            ? "Click the opposite edge of the same lane."
+            : "Click both ends of the finish line on this overhead map."
+          : "Reference image with live positions"}
+      </small>
     </section>
   );
 }

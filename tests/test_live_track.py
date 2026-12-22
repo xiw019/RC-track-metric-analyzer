@@ -31,6 +31,14 @@ def metric(frame):
 
 
 class LiveTrackTests(unittest.TestCase):
+    def test_overhead_finish_round_trip_with_perspective_and_lens(self):
+        track = metric(scene())
+        track.matrix = np.array([[.55, .02, 2], [-.05, .61, 4], [.0001, .00003, 1]])
+        track.lens = dict(K=[[860, 0, 640], [0, 860, 360], [0, 0, 1]],
+                          D=[-.12, .02, .001, 0, 0])
+        points = [[300, 200], [810, 580]]
+        np.testing.assert_allclose(track.finish_pixels(track.project(points)), points, atol=.04)
+
     def test_real_grid_does_not_imply_a_drivable_area(self):
         frame, _ = camera(floor())
         track = scan_track(frame, Event())

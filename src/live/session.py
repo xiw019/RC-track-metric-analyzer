@@ -391,11 +391,19 @@ class LiveSession:
                 raise ValueError('Car no longer available. Click a visible car.')
             engine.choices.choose(token)
 
+    def finish_from_map(self, track_id, points):
+        """Resolve the displayed map only. set_marks rechecks its ID before applying."""
+        with self._change:
+            track = self._map
+            if not track or track.id != track_id or track.check.misses or self._stopping:
+                raise ValueError('Track lost or changed. Detect the track again.')
+            return track.finish_pixels(points)
+
     def set_marks(self, area, finish, *, track_id=None, begin=False):
         with self._change:
             if self.run and self._map and track_id != self._map.id:
                 raise ValueError('Track lost or changed. Detect the track again.')
-            if track_id and (not self._map or self._map.id != track_id):
+            if track_id and (not self._map or self._map.id != track_id or self._map.check.misses):
                 raise ValueError('Track lost or changed. Detect the track again.')
             if self._track_state == 'scanning':
                 raise ValueError('Wait for track detection to finish.')
@@ -403,11 +411,16 @@ class LiveSession:
                 self._track_state = None
             if self.practice and self.practice.marks:
                 raise ValueError('End automatic timing before changing the track.')
+            previous = self.area, self.finish
             self.area, self.finish = area, finish
+            if self.run and begin:
+                try:
+                    return self.arm()
+                except ValueError:
+                    self.area, self.finish = previous
+                    raise
             self._tracker = None
             self._cars = []
-            if self.run and begin:
-                return self.arm()
 
     def _still(self, serial: int, index: int):
         """One chosen picture with a spread of others that show the empty track."""
