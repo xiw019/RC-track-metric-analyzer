@@ -263,6 +263,25 @@ The Windows receiver with FFmpeg file input reproduced the three original detect
 
 To roll back, stop capture and revert `9337c49` followed by `c78c696`. No storage migration is required. Existing recorded assignments remain intact.
 
+### Short returns and close passes
+
+On 22 December 2026 the coordinator compared `39c9fa6` with the [short return rules](../src/domain/practice.py). [Synthetic tests](../tests/test_practice.py) reproduced an immediate takeover just eight pixels from a rival's stale prediction. They also cover a merged box followed by one or both colours, a distant lane, weak colour history, opposite detection order, a missing partner and manual selection. After a joint loss longer than one second and at most two seconds, two similar cars need independent livery and route matches on three fresh samples. A single strong match cannot identify the other car. Confirmation preserves the original Stints and completed laps. A new passage starts the clock again.
+
+#### Hong Kong reconstruction
+
+Decode source frames 1571 through 3184 of the [Hong Kong race](https://www.youtube.com/watch?v=twyn-rsIvxg&t=26s) at 60 Hz, scaled to 1280 × 720. Number those 1614 frames from zero. Run Discovery with polygon `(0,440) (45,400) (49,366) (110,287) (167,267) (540,202) (785,171) (909,157) (1279,261) (1279,372) (1000,541) (715,719) (0,719)` and time crossings from (680,453) to (850,623). The earlier local extract and exact polygon were unavailable. This reconstruction uses a fresh decode and different temporary keys.
+
+* **Visible close pass.** Frame 576 shows green above red and white. At 582 a single 24 × 9 box covers both. At 583 the baseline gives the first red box to green. By 585 both numbers have exchanged places. After the fix, at 690 red and white is still 1 near (820,510), green is 3 near (674,525) and orange-red is 5 near (648,205). Ordinary playback changed from 20 Stints and 7 provisional laps to 19 and 8. The extra lap has no independent timing reference.
+* **Masked replay.** Freeze observed centres from two baseline Attendance passes. Use temporary track 8 from the polygon above for orange-red and track 1 from a second pass for red and white. For that pass replace the three vertices after (1279,261) with (1279,381), (1085,535), (712,719). Use the six short windows above, a fresh Practice store per run, 24 px masks and the same 12 px scoring radius and 35 px separation. Compare the dominant observed ID over the preceding three seconds with the following five. The centres are tracker proxies. Only the cited visual checks are manual.
+* **Full traffic.** Both versions recovered both numbers in 0 of 6 windows. At second 5, number 5 now waits 1.65 s instead of returning immediately. In the twelve trials keeping one target masked, the remaining car had its original dominant ID twice. At frame 480, masking the orange-red car still lets a smaller reddish patch near (336,278) take 5. At 600 the displaced box is on a dark car near (449,286). This remains unresolved.
+* **Isolated control.** Keeping only detections within 12 px of either reference raised joint recoveries from 0 to 2 of 6. The windows starting at 12 and 16 seconds took 1.683 and 1.167 seconds respectively after the mask ended. At second 5 the isolated orange-red car now splits. The full scene includes a red barrier tip near (204,313) at frames 805 and 952 and a spectator near (1160,437) at 806. Both produced competing tracks. Do not infer a general success rate from filtered replays.
+
+#### Other recordings
+
+Replaying the [two local excerpts](ProjectChecklist.md#fast-returns-after-short-simultaneous-losses) through LiveSession preserved every observed box, 451 sampled board states, Stints, laps and saved photos. A had 901 inputs, 11 Stints and 16 laps. B had 1800 inputs, 30 Stints and no laps. Moving an entry, undoing and reopening preserved lap ownership. The short masks still returned A's 4 and 5 at frame 604 and B's 14 and 17 at 722. A's green pair split after longer masks of 45 and 52 frames starting at 360. B's 14 lacked a reference after the longer masks. Neither recording establishes general accuracy for similar paint.
+
+To roll back, stop capture and revert the short return and close pass commit. No migration or rewrite of saved assignments is needed.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.

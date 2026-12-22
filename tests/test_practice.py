@@ -357,6 +357,83 @@ class PracticeTests(unittest.TestCase):
             self.assertEqual([track['method'] for track in row['tracks']], ['new', 'resume'])
             self.assertFalse(row['laps'])
 
+    def short_field(self, lead, *, second=.6, selected=False):
+        import math
+
+        def pair(at):
+            cars = []
+            for phase, red in ((0, .4), (lead, second)):
+                angle = (at + phase) * math.pi / 2
+                box = (630 + 180 * math.sin(angle), 340 - 180 * math.cos(angle), 18, 10)
+                palette = (red,) + (0.,) * 8 + (1. - red, 0.)
+                cars.append(Observation(box, palette, (.24, .02)))
+            return cars
+
+        engine = Practice(self.store, [], [(640, 0), (640, 300)], selected_only=selected)
+        for i in range(100):
+            engine.step(i / 10, pair(i / 10))
+            if selected and i == 15:
+                for option in engine.choices.visible:
+                    engine.choices.choose(option['token'])
+        engine.step(10.5, [])
+        return engine, pair
+
+    def test_short_paired_returns_keep_their_stints_and_restart_lap_clocks(self):
+        # With lead = gap - .12, car 1 reappears 8 px from car 2's stale prediction.
+        for gap, lead in ((1.5, .55), (1.75, .55), (1.5, 1.38), (1.75, 1.63)):
+            with self.subTest(gap=gap, lead=lead):
+                engine, pair = self.short_field(lead)
+                before = self.store.history()[-2:]
+                self.assertEqual([len(r['laps']) for r in before], [2, 1])
+                for i in range(13):
+                    at = 9.9 + gap + i / 10
+                    cars = pair(at)
+                    board = engine.step(at, cars[::-1] if i % 2 == 0 else cars)
+                    if i == 0:
+                        self.assertFalse(any(r['position']['observed'] for r in board))
+                        self.assertTrue(all(r['current'] is None for r in board))
+                    if i in (10, 11):
+                        self.assertFalse(board)
+                self.assertEqual({r['id']: r['position']['bbox'] for r in board},
+                                 {r['vehicle']: car.box for r, car in zip(before, cars)})
+                resumed = self.store.history()[-2:]
+                for original, current in zip(before, resumed):
+                    self.assertEqual((current['id'], current['laps']), (original['id'], original['laps']))
+                    self.assertEqual([t['method'] for t in current['tracks']], ['new', 'resume'])
+                    self.assertFalse(current['review'])
+                for i in range(13, 53):
+                    at = 9.9 + gap + i / 10
+                    engine.step(at, pair(at))
+                engine.close('stopped')
+                finished = self.store.history()[-2:]
+                self.assertGreater(len(finished[0]['laps']), len(before[0]['laps']))
+                for row in finished:
+                    for lap in row['laps']:
+                        self.assertAlmostEqual(lap['duration'], 4., delta=.02)
+
+
+    def test_near_rival_return_cannot_claim_a_stale_prediction(self):
+        for mode in ('solo', 'identical', 'selected'):
+            with self.subTest(mode=mode):
+                engine, pair = self.short_field(1.38, second=.4 if mode == 'identical' else .6,
+                                                selected=mode == 'selected')
+                previous = [r['vehicle'] for r in self.store.history()[-2:]]
+                self.assertEqual(len(previous), 2)
+                for i in range(13):
+                    at = 11.4 + i / 10
+                    cars = pair(at)
+                    board = engine.step(at, cars[:1] if mode == 'solo' else cars)
+                    observed = {r['id']: r['position']['bbox'] for r in board if r['position']['observed']}
+                    if mode == 'selected':
+                        self.assertFalse(observed)
+                    elif mode == 'solo' and i == 12:
+                        self.assertEqual(observed, {previous[0]: cars[0].box})
+                    else:
+                        self.assertTrue(observed.keys().isdisjoint(previous))
+                if mode == 'selected':
+                    self.assertEqual(len(engine.choices.visible), 2)
+                engine.close('stopped')
+
     def test_staggered_returns_wait_for_persistent_evidence_before_learning(self):
         engine = Practice(self.store, [], [(380, 0), (380, 100)])
 
@@ -702,6 +779,47 @@ class TrafficIdentityTests(unittest.TestCase):
             track.update(start + i / 10, sample(i))
         return track
 
+    def merged_field(self, rival):
+        field = Attendance()
+        field.tracks = {1: self.path(1, 0, 0, rival), 2: self.path(2, 0, 10, (-.21, -.11))}
+        field.serial = 2
+        field.update(3.92, [Observation((390, 26, 40, 17), self.white, (0., -.03))])
+        self.assertEqual(field.tracks[2].seen, 3.92)
+        return field
+
+    def test_first_box_after_a_merge_does_not_steal_the_other_colour(self):
+        for rival, expected in (((.2, .01), 1), (None, 2), ((-.21, -.11), 2)):
+            with self.subTest(rival=rival):
+                field = self.merged_field(rival)
+                first = Observation((403, 30, 18, 10), self.white, (.14, .02))
+                field.update(3.94, [first])
+                self.assertIs(field.tracks[expected].observation, first)
+                if expected == 1:
+                    second = Observation((417, 30, 18, 10), self.white, (-.1, -.05))
+                    field.update(3.96, [second, first])
+                    self.assertIs(field.tracks[2].observation, second)
+                    self.assertIs(field.tracks[1].observation, first)
+
+    def test_distant_lane_prediction_does_not_hide_a_local_split(self):
+        field = self.merged_field((.2, .01))
+        distant = self.path(3, 0, -36, None)
+        distant.velocity = (650., 0.)
+        field.tracks[3] = distant
+        field.serial = 3
+        first = Observation((403, 30, 18, 10), self.white, (.14, .02))
+        self.assertIsNotNone(distant.score(3.94, first))
+        field.update(3.94, [first])
+        self.assertIs(field.tracks[1].observation, first)
+
+    def test_both_boxes_can_split_on_opposite_sides_of_the_prediction(self):
+        for reverse in (False, True):
+            field = self.merged_field((.2, .01))
+            red = Observation((404, 30, 18, 10), self.white, (.14, .02))
+            green = Observation((386, 30, 18, 10), self.white, (-.1, -.05))
+            field.update(3.94, [green, red] if reverse else [red, green])
+            self.assertIs(field.tracks[1].observation, red)
+            self.assertIs(field.tracks[2].observation, green)
+
     def test_discovery_preserves_colour_below_the_saturation_threshold(self):
         detector = Discovery([])
         image = np.zeros((720, 1280, 3), np.uint8)
@@ -853,6 +971,65 @@ class LiveryTests(unittest.TestCase):
         for old in (self.old, dict(reversed(self.old.items()))):
             for new in (self.new, dict(reversed(self.new.items()))):
                 self.assertEqual(resolve_returns(old, new), ({3: 2, 4: 1}, set()))
+
+    def short_decisions(self, paths, *, drop=None):
+        """Replay actual observations, sampling confidence only with freshly measured positions."""
+        def seed(path):
+            return Track(path.key, path.first, path.first, path.initial, path.origin)
+
+        old, memories = {}, {}
+        for key, path in self.old.items():
+            car = old[key] = seed(path)
+            memory = memories[key] = AppearanceMemory()
+            for at, obs in list(path.trail)[1:]:
+                car.update(at, obs)
+                memory.observe(car, [obs])
+        candidates = {path.key: seed(path) for path in paths}
+        for i in range(1, 16):
+            if i == 11 and drop is not None:
+                del candidates[drop]
+            for path in paths:
+                if path.key in candidates:
+                    candidates[path.key].update(*path.trail[i])
+            if i >= 10:
+                yield resolve_returns(old, candidates, memories=memories)[0]
+
+    def test_weak_colour_history_cannot_block_a_distinct_nearby_return(self):
+        for tone in (None, (.12, .05)):
+            with self.subTest(tone=tone):
+                field = Attendance()
+                field.tracks = {1: self.path(1, 0, 0, .9, 50),
+                                2: self.path(2, 0, 100, .15, 50, tone=tone)}
+                field.serial = 2
+                sample = self.path(3, 6.4, 502, .9, 1).initial
+                field.update(6.4, [sample])
+                self.assertIs(field.tracks[1].observation, sample)
+                self.assertEqual(len(field.tracks), 2)
+
+    def test_short_pair_needs_two_unique_routes_and_consistent_liveries(self):
+        # The old tracks end at 4.9. Both candidates return after a 1.5 second gap.
+        left = self.path(3, 6.4, 150, .6, 16)
+        right = self.path(4, 6.4, 250, .4, 16)
+        for paths in ([left, right], [right, left]):
+            with self.subTest(order=[p.key for p in paths]):
+                decisions = self.short_decisions(paths)
+                self.assertEqual([next(decisions) for _ in range(3)], [{}, {}, {3: 2, 4: 1}])
+        for reason, rival in (
+                ('tie', self.path(4, 6.4, 250, .5, 16)),
+                ('same winner', self.path(4, 6.4, 250, .6, 16)),
+                ('reverse', self.path(4, 6.4, 350, .4, 16, step=-10)),
+                ('unseen', self.path(4, 6.4, 800, .4, 16)),
+                ('no chroma', self.path(4, 6.4, 250, .4, 16, tone=None))):
+            with self.subTest(reason=reason):
+                self.assertFalse(any(self.short_decisions([left, rival])))
+        third = self.path(5, 6.4, 350, .6, 16)
+        self.assertFalse(any(self.short_decisions([left, right, third])))
+
+    def test_losing_a_partner_does_not_turn_a_dispute_into_a_solo_return(self):
+        pair = [self.path(3, 6.4, 150, .6, 16), self.path(4, 6.4, 250, .4, 16)]
+        for drop in (3, 4):
+            with self.subTest(drop=drop):
+                self.assertFalse(any(self.short_decisions(pair, drop=drop)))
 
     def test_earlier_views_resolve_another_gap_at_a_forgotten_scale(self):
         memories = {}

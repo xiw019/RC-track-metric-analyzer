@@ -52,6 +52,7 @@ class Track:
     signature: tuple[float, ...] = ()
     paint: int | None = None
     confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
+    partner: int | None = field(default=None, init=False, repr=False)
     body_confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
     initial: Observation = field(init=False)
     trail: deque = field(default_factory=lambda: deque(maxlen=360), repr=False)
@@ -200,12 +201,16 @@ def tone_distance(prior: tuple[float, float], sample: tuple[float, float]) -> fl
     return dist((prior[0] * ratio, prior[1] * ratio), sample)
 
 
+def _strong_history(track: Track) -> bool:
+    return len(track.trail) >= 30 and track.tone is not None and hypot(*track.tone) >= .14
+
+
 def supports_return(previous: Track, incoming: Track, others: dict[int, Track]) -> bool:
     """Check sustained body colour against motion on a previously observed lane."""
-    if len(previous.trail) < 30:
+    if not _strong_history(previous):
         return False
     prior, current = previous.tone, incoming.tone
-    if not prior or not current or hypot(*prior) < .14 or hypot(*current) < .075:
+    if not current or hypot(*current) < .075:
         return False
     if tone_distance(prior, current) > .065:
         return False
@@ -245,6 +250,8 @@ def possible_return(previous: Track, incoming: Track, *, crowded: bool,
     right = incoming.signature or after.palette
     if not left or len(left) != len(right):
         return False
+    if crowded and _shared_loss(previous, incoming.first, field_tracks.values()):
+        return False
     return sum(abs(a - b) for a, b in zip(left, right)) / 2 <= (.2 if crowded else .32)
 
 
@@ -277,6 +284,18 @@ def _seen_apart(left: Track, right: Track) -> bool:
                 return True
             sample = next(other, None)
     return False
+
+
+def _short_loss(track: Track, at: float) -> bool:
+    return (CONFIRM < at - track.seen <= REJOIN and track.confirmed and not track.uncertain
+            and track.pigment[1] > .1 and _strong_history(track))
+
+
+def _shared_loss(car: Track, at: float, tracks: Iterable[Track]) -> bool:
+    """A stale position cannot identify either of two cars lost together."""
+    return _short_loss(car, at) and any(
+        other is not car and abs(other.seen - car.seen) <= .15 and _short_loss(other, at)
+        and other.pigment[0] == car.pigment[0] and _seen_apart(car, other) for other in tracks)
 
 
 def _livery_match(incoming: Track, prior: list[Track], hue: int,
@@ -314,8 +333,33 @@ def _livery_match(incoming: Track, prior: list[Track], hue: int,
     return winner if votes * 3 >= len(samples) * 2 else None
 
 
+def _pair_matches(prior, arrivals, open_tracks, candidates, memories, *, short=False):
+    """Neither car can win by elimination, even when the other is a clear match."""
+    hue = prior[0].pigment[0]
+    if arrivals[0].seen != arrivals[1].seen or hue is None:
+        return {}
+    if any(car.uncertain or not car.confirmed or car.pigment[0] != hue
+           or car.pigment[1] <= .1 for car in prior + arrivals):
+        return {}
+    if not _seen_apart(*prior) or not _seen_apart(*arrivals):
+        return {}
+    group = {car.key for car in prior + arrivals}
+    rivals = [car for k, car in chain(open_tracks.items(), candidates.items())
+              if k not in group and (car.confirmed or any(dist(car.origin, o.center) > 18 for _, o in car.trail))]
+    if any(car.pigment[0] == hue and car.pigment[1] > .1 for car in rivals):
+        return {}
+    matches = {}
+    for car in arrivals:
+        old = _livery_match(car, prior, hue, memories)
+        if (old is None or conflicting_tone(old, car, rivals)
+                or not supports_return(old, car, open_tracks)
+                or (short and not follows_route(old, car))):
+            return {}
+        matches[car.key] = old.key
+    return matches if len(set(matches.values())) == 2 else {}
+
+
 def _paired_returns(options, contenders, open_tracks, candidates, memories):
-    """Resolve an isolated pair only when both cars independently agree."""
     links = {}
     for key, choices in options.items():
         if len(choices) != 2:
@@ -326,30 +370,51 @@ def _paired_returns(options, contenders, open_tracks, candidates, memories):
             continue
         prior = [open_tracks[k] for k in choices]
         arrivals = [candidates[k] for k in pair]
-        if (arrivals[0].seen != arrivals[1].seen
-                or min(car.first for car in arrivals) - max(car.seen for car in prior) <= REJOIN):
+        if min(car.first for car in arrivals) - max(car.seen for car in prior) <= REJOIN:
             continue
-        hue = prior[0].pigment[0]
-        if hue is None or any(car.uncertain or not car.confirmed or car.pigment[0] != hue
-                              or car.pigment[1] <= .1 for car in prior + arrivals):
-            continue
-        if not _seen_apart(*prior) or not _seen_apart(*arrivals):
-            continue
-        rivals = [car for k, car in chain(open_tracks.items(), candidates.items())
-                  if k not in choices and k not in pair
-                  and (car.confirmed or any(dist(car.origin, o.center) > 18 for _, o in car.trail))]
-        if any(car.pigment[0] == hue and car.pigment[1] > .1 for car in rivals):
-            continue
-        matches = {}
-        for car in arrivals:
-            old = _livery_match(car, prior, hue, memories)
-            if (old is None or conflicting_tone(old, car, rivals)
-                    or not supports_return(old, car, open_tracks)):
-                break
-            matches[car.key] = old.key
-        if len(set(matches.values())) == 2:
-            links.update(matches)
+        links.update(_pair_matches(prior, arrivals, open_tracks, candidates, memories))
     return links
+
+
+def _short_pairs(previous, candidates, memories, options, contenders):
+    """A simultaneous loss can end far outside both short motion windows."""
+    claims = {}
+    groups = {}
+    eligible = len(candidates) >= 2 and memories is not None and len(memories) >= 2
+    for key, car in candidates.items():
+        if car.partner is not None:
+            claims[key] = None
+        if eligible and car.confirmed and car.pigment[1] > .1:
+            groups.setdefault(car.pigment[0], []).append(car)
+    for hue, pair in groups.items():
+        if len(pair) != 2 or abs(pair[0].first - pair[1].first) > .15:
+            continue
+        prior = [p for p in previous.values() if p.pigment[0] == hue and p.pigment[1] > .1]
+        if (len(prior) != 2 or abs(prior[0].seen - prior[1].seen) > .15
+                or any(p.key not in memories for p in prior)
+                or not all(CONFIRM < car.first - p.seen <= REJOIN < car.seen - p.seen
+                           for car in pair for p in prior)):
+            continue
+        partners = [(pair[0], pair[1]), (pair[1], pair[0])]
+        if any(car.partner not in (None, other.key) for car, other in partners):
+            continue
+        for car, other in partners:
+            if car.partner is None:
+                car.partner = other.key
+                car.confidence = ReturnConfidence()
+            claims[car.key] = None
+        matches = _pair_matches(prior, pair, previous, candidates, memories, short=True)
+        if all((key not in options or options[key] == [old])
+               and (old not in contenders or contenders[old] == [key]) for key, old in matches.items()):
+            claims.update(matches)
+    if not claims:
+        return {}
+    # A lost partner or disputed match clears both votes. Never fall back to
+    # a single-car claim once two candidates have entered joint confirmation.
+    ready = {key for key, old in claims.items()
+             if candidates[key].confidence.confirm(candidates[key].trail[-1][0], old)}
+    return {key: old if key in ready and candidates[key].partner in ready else None
+            for key, old in claims.items()}
 
 
 def _staggered_return(car: Track, previous: dict[int, Track], memories: dict[int, AppearanceMemory],
@@ -446,8 +511,14 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
                 options.setdefault(key, []).append(old)
                 contenders.setdefault(old, []).append(key)
     links = _paired_returns(options, contenders, open_tracks, candidates, memories) if len(options) >= 2 else {}
+    paired = _short_pairs(open_tracks, candidates, memories, options, contenders)
+    for key, old in paired.items():
+        if old is None:
+            review.add(key)
+        else:
+            links[key] = old
     for key, choices in options.items():
-        if key in links:
+        if key in links or key in paired:
             continue
         old = choices[0]
         prior = open_tracks[old]
@@ -474,7 +545,7 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
         links[key] = old
     if memories and len(memories) >= 2:
         for key, car in candidates.items():
-            if key in links or not car.confirmed:
+            if key in links or key in paired or not car.confirmed:
                 continue
             eligible, winner = _staggered_return(car, open_tracks, memories, candidates)
             if not eligible and car.confidence is None:
@@ -551,6 +622,35 @@ def _fast_return(car: Track, at: float, candidate: Observation, tracks) -> bool:
     return False
 
 
+def _split_choices(tracks, at, candidates, choices):
+    """After a merged box, protect each clear colour from the other prediction."""
+    by_box = {}
+    for _, key, i in choices:
+        car = tracks[key]
+        if car.confirmed and at - car.seen <= PREDICTION_HORIZON:
+            by_box.setdefault(i, []).append(car)
+
+    blocked = set()
+    for i, contenders in by_box.items():
+        sample = candidates[i]
+        if len(contenders) < 2 or not sample.chroma or hypot(*sample.chroma) < .10:
+            continue
+        large = max((car.observation for car in contenders), key=lambda obs: obs.size)
+        if large.size < 1.5 * sample.size or not large.chroma or hypot(*large.chroma) >= .075:
+            continue
+        # A car from an adjacent lane can also fall inside the motion search.
+        pair = [car for car in contenders if dist(car.observation.center, large.center) <= large.size]
+        if len(pair) != 2 or any(not car.tone or hypot(*car.tone) < .14 for car in pair):
+            continue
+        first, second = (tone_distance(car.tone, sample.chroma) for car in pair)
+        if min(first, second) < .055 and max(first, second) > .12:
+            rival = pair[0] if first > second else pair[1]
+            blocked.add((rival.key, i))
+    if not blocked:
+        return choices
+    return [choice for choice in choices if choice[1:] not in blocked]
+
+
 def _fast_links(tracks, at, candidates, choices, protected):
     # Preserve current assignments. Only stale predictions can be displaced.
     reliable = [(k, i) for score, k, i in choices
@@ -595,12 +695,15 @@ class Attendance:
         for key, car in self.tracks.items():
             for i, candidate in enumerate(candidates):
                 score = car.score(at, candidate)
+                if score is not None and _shared_loss(car, at, self.tracks.values()):
+                    break
                 if score is not None and i in protected:
                     prior = car.tone or car.observation.chroma
                     if prior and dist(prior, candidate.chroma) > .16:
                         continue
                 if score is not None:
                     choices.append((score, key, i))
+        choices = _split_choices(self.tracks, at, candidates, choices)
         used, matched = set(), set()
         for key, i in _fast_links(self.tracks, at, candidates, choices, protected):
             self.tracks[key].update(at, candidates[i])
