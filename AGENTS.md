@@ -11,15 +11,17 @@ Read [HANDOFF](HANDOFF.md) and [the project checklist](docs/ProjectChecklist.md)
 * **Track Library** owns geometry, immutable revisions and validation for both grid and gridless layouts.
 * **Verification** compares the working implementation with the baseline and reports unresolved differences independently of implementation claims.
 
-## Three-agent review
+## Project agents
 
 For coordinated module work, use these project roles under the existing coordinator. The coordinator records the baseline, scope, file ownership and acceptance criteria once. Give parallel agents separate worktrees. Keep checklist updates, integration, commits and authorized pushes with the coordinator. Agents must not publish changes or delegate further.
 
 1. [ui_reviewer](.codex/agents/ui_reviewer.toml) proposes the interaction and checks the candidate against the driver's workflow. This role is read-only by instruction.
 2. [test_verifier](.codex/agents/test_verifier.toml) establishes independent baseline evidence, owns regression tests and reruns them on the candidate.
-3. [reuse_engineer](.codex/agents/reuse_engineer.toml) owns the production changes and focused self-checks. Agree on user-visible changes with the coordinator before implementation.
+3. [reuse_engineer](.codex/agents/reuse_engineer.toml) owns shared implementation work and focused self-checks. Agree on user-visible changes with the coordinator before implementation.
+4. [tracking_researcher](.codex/agents/tracking_researcher.toml) compares papers and reference implementations for tracking or ReID, then designs or prototypes a controlled experiment with source links.
+5. [systems_optimizer](.codex/agents/systems_optimizer.toml) traces failures across components, tests interventions and optimizes the assigned pipeline against driver outcomes and saved results.
 
-Review and baseline testing can proceed together. Pass findings to the engineer and return the candidate to the reviewers. Resolve failures before closing the item. Report any inconclusive result explicitly.
+Use the first three roles for implementation and review. Bring in the researcher for algorithm choices and the optimizer for cross-component failures or performance work. For ReID investigations, run research and baseline diagnosis in parallel when possible. The coordinator passes a concrete hypothesis to the optimizer, then sends a supported change to the engineer. Return the candidate to the reviewers for independent checks. If capacity is limited, run the roles in stages using the same baseline and evidence. Resolve failures before closing the item. Report inconclusive results explicitly.
 
 When a client only supports named tasks, give each task its role name and have it read the matching TOML file. Include the worktree path, baseline, allowed files and expected handoff. If delegation is unavailable, run separate passes and disclose which checks lacked an independent reviewer.
 

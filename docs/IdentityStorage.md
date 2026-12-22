@@ -313,6 +313,17 @@ A fresh decode of the [Hong Kong extract](#hong-kong-reconstruction) reproduced 
 
 To roll back, stop capture and revert the initial motion check. Existing results require no migration.
 
+### Research and diagnosis of a staggered return
+
+The first joint investigation by [tracking_researcher and systems_optimizer](../AGENTS.md#project-agents) used `179ef4e` and the [Hong Kong reconstruction](#hong-kong-reconstruction). Both roles used the same question. Does the detector miss the orange car after the mask, or does the timing system lose a valid match while waiting for its rival?
+
+* [OC-SORT](https://arxiv.org/abs/2203.14360) uses observations to reduce the drift of motion estimates during occlusion. Its [implementation](https://github.com/noahcao/OC_SORT) is useful for a motion comparison. A reconstructed path cannot establish a measured finish crossing.
+* [Deep SORT](https://arxiv.org/abs/1703.07402) associates detections with stored appearance features. Its [reference implementation](https://github.com/nwojke/deep_sort) uses a pedestrian model. The cached observations have boxes, colour and brightness measurements but no learned embeddings. Test the existing trusted appearance history before changing the model. Neither external tracker was installed or benchmarked in this experiment.
+
+Keep the detector input fixed. Mask both cars at frames 480–584 and trace the last observation, first return, confirmation, first public identity and saved Stint separately. The orange track last seen at 479 returns at 585, a gap of 106 frames. Red and white returns at 592 after 121 frames. These gaps straddle the 120-frame motion window. Red and white resumes 1 at 652. At 653 the orange track has a visible rival and a matching appearance history. The old rule still checks the 106-frame gap and never sees the prediction expire. The driver gets provisional 12 at 705.
+
+The optimizer varied only the time used to test prediction expiry. The control retained the original first-sighting bounds, rival check, independent appearance votes and evidence of travel on a previously observed lane. In a second experiment, requiring the identical car to have traversed that lane prevented recovery. This distinction matters on an early lap. Compare wrong assignments and absent-car controls before accepting a higher recovery count.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.
