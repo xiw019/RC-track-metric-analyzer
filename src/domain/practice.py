@@ -12,6 +12,7 @@ from typing import Iterable
 from .livery import AppearanceMemory, ReturnConfidence, comparable, profile
 
 PREDICTION_HORIZON = .12
+MAX_PASSAGE_STEP = 380.
 CONFIRM = 1.
 REJOIN = 2.
 ABSENCE = 20.
@@ -445,6 +446,76 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
     return links, review
 
 
+def _traversed(track: Track, before: Observation, after: Observation, age: float,
+               cutoff: float, radius: float) -> bool:
+    """Find both endpoints on one earlier pass, in order, within one trail sample."""
+    history = list(track.trail)
+    for index, (start, anchor) in enumerate(history):
+        if start > cutoff:
+            break
+        if dist(anchor.center, before.center) > radius * before.size:
+            continue
+        last = start
+        for end, point in history[index + 1:index + 6]:
+            if end - last > .15 or end - start > age + .075:
+                break
+            last = end
+            if abs(end - start - age) <= .075 and dist(point.center, after.center) <= radius * after.size:
+                return True
+    return False
+
+
+def _fast_return(car: Track, at: float, candidate: Observation, tracks) -> bool:
+    """Bridge only jumps too long for the lap clock to interpolate."""
+    old = car.observation
+    age = at - car.seen
+    if (not old.chroma or not candidate.chroma or dist(old.chroma, candidate.chroma) > .08
+            or not .7 < candidate.size / old.size < 2.5):
+        return False
+    speed = hypot(*car.velocity)
+    travel = dist(old.center, candidate.center)
+    forward = sum((b - a) * v for a, b, v in zip(old.center, candidate.center, car.velocity))
+    if (travel <= MAX_PASSAGE_STEP or not .7 * speed * age < travel < 2.5 * speed * age
+            or forward < .95 * travel * speed):
+        return False
+    if hypot(*old.chroma) >= .14:
+        if car.paint is not None and candidate.palette:
+            pigment = max(candidate.palette[:8])
+            if pigment > .25 and candidate.palette.index(pigment) != car.paint:
+                return False
+        return (candidate.size < 1.4 * old.size and travel < 1.5 * speed * age
+                and _traversed(car, old, candidate, age, car.seen - 1, 1.))
+    # Neutral bodywork offers little colour evidence. Require two independent
+    # examples of the segment and comparable light/dark body proportions.
+    if (car.paint is not None or max(hypot(*old.chroma), hypot(*candidate.chroma)) > .075
+            or len(old.palette) != 11 or len(candidate.palette) != 11
+            or dist(old.palette, candidate.palette) > .25):
+        return False
+    passes = 0
+    for other in tracks:
+        if (other is not car and other.confirmed and not other.uncertain
+                and _traversed(other, old, candidate, age, car.seen - 1, 1.5)):
+            passes += 1
+            if passes == 2:
+                return True
+    return False
+
+
+def _fast_links(tracks, at, candidates, choices, protected):
+    # Preserve current assignments. Only stale predictions can be displaced.
+    reliable = [(k, i) for score, k, i in choices
+                if at - tracks[k].seen <= PREDICTION_HORIZON or score < .6]
+    blocked = protected | {i for _, i in reliable}
+    assigned = {k for k, _ in reliable}
+    options = [(key, i) for key, car in tracks.items()
+               if key not in assigned and car.confirmed and not car.uncertain
+               and PREDICTION_HORIZON < at - car.seen <= .3
+               for i, obs in enumerate(candidates) if i not in blocked
+               and _fast_return(car, at, obs, tracks.values())]
+    return [(key, i) for key, i in options
+            if sum(k == key or j == i for k, j in options) == 1]
+
+
 class Attendance:
     """Track temporary identities. Do not turn a missed detection into a passage."""
 
@@ -481,6 +552,10 @@ class Attendance:
                 if score is not None:
                     choices.append((score, key, i))
         used, matched = set(), set()
+        for key, i in _fast_links(self.tracks, at, candidates, choices, protected):
+            self.tracks[key].update(at, candidates[i])
+            matched.add(key)
+            used.add(i)
         for score, key, i in sorted(choices):
             if key in matched or i in used:
                 continue
@@ -536,7 +611,7 @@ class Gate:
         if not previous:
             return
         t, old, before = previous
-        if at - t > .4 or dist(old, point) > min(380, 25 + 2600 * (at - t)):
+        if at - t > .4 or dist(old, point) > min(MAX_PASSAGE_STEP, 25 + 2600 * (at - t)):
             self.start = None
             return
         if abs(side) > 45 * hypot(self.dx, self.dy):

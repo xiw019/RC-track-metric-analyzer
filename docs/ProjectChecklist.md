@@ -63,7 +63,7 @@ Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c u
 * [x] **Verification** Compare ordinary and interrupted footage, old exports, simulated failures and the automated suite.
 * [x] **Domain · P0.5c** Resolve the four Hong Kong return failures. Inspect nearby competitors, separate possible takeovers from splits and verify additional close passes.
 * [x] **Domain · P0.5d** Starting from `62efe0c`, distinguish concurrent returns with similar paint. Preserve review for weak evidence.
-* [ ] **Verification · Dense traffic** Review the six short simultaneous losses and confirmation delays. Label surrounding cars and verify similar liveries on a separate recording.
+* [ ] **Verification · Dense traffic** Codex recorded [two short-gap replays](#fast-returns-after-short-simultaneous-losses) from `aefd826`. Review the six short simultaneous losses and confirmation delays. Label surrounding cars and verify similar liveries on a separate recording.
 * [x] **Storage · P0.7** Benchmark migration, concurrent reads, online copies and recovery with synthetic histories from `f2e3f7f`.
 * [ ] **Verification · P0.8** Test hardware exhaustion and recovery with sustained camera input. Correlate commit delays with frame gaps and writer backlog.
 
@@ -149,6 +149,17 @@ To roll back, revert the environment fix and planner in that order and restore t
 * [ ] **Engine** Review tracker adapters separately from activity and map changes.
 
 ## Evidence
+
+### Fast returns after short simultaneous losses
+
+Codex compared `aefd826` with the fast segment check on 21 December 2026. `python dev.py changed` passed 65 tests in 66.2 seconds. Both recordings informed development. Use a new venue before drawing conclusions about general accuracy. The [synthetic controls](../tests/test_practice.py) exercise missing evidence, competing matches, reversed travel, detection order and passage safety.
+
+Both extracts request 70–100 seconds of video. Indices below start at zero in the local extracts. Keyframe rounding can move the start. Resize to 1280 by 720, run Discovery once, then replay the same detections through Practice with fresh temporary catalogues and a vertical finish from (490, 495) to (490, 715). Only observed boxes count. Check the visible cars against the image before using an unmasked replay as a reference.
+
+* [A, green pair](https://www.youtube.com/watch?v=4wj4kQbuIjo&t=70s), 900 frames at 30000/1001 fps. Use the track polygon excluding spectators. At frame 596 the centers are near (550, 639) and (938, 600). Suppress the trailing car or both cars on frames 597–603. Both variants now restore 5 at frame 604 near (504, 601). The old prediction was limited to 120 ms of a 267 ms interval. The observed displacement exceeded 430 pixels. Stints fell from 12 to 11. In each variant, exact matches to unmasked observations after the gap rose from 0 to 121 of 121 for 5 and stayed at 112 of 112 for 4. Both builds retained 15 provisional laps under the mask and 16 without it. No passage was interpolated across the jump.
+* [B, pale pair](https://www.youtube.com/watch?v=bsX6aDoGSkA&t=70s), 1,799 frames at 60000/1001 fps, full image. At frame 709 the centers are near (934, 585) and (1145, 555). Suppress both on frames 710–721. At 722 the baseline assigned 17 to the trailing car. The new check restores 17 near (504, 602) and 14 near (757, 641). Exact matches to unmasked observations from 722 onward rose from 0 to 17 of 17 for 14 and from 0 to 670 of 673 for 17. Three positions were missing at 901, 904 and 1247. Masking only 14 restored both at 722. Neither build timed a lap with this finish on B.
+
+Unmasked observed IDs, boxes and lap records matched across builds on both clips. Keep one car hidden for three extra frames after each double mask, in turn. The visible car kept its number in all four controls. Delayed re-entry still has gaps, including 5 when hidden through 606. These are limited observed checks and replay consistency counts. Full physical identity, the earlier Hong Kong gaps and live hardware remain open. To roll back, revert the fast return change. No storage migration is needed.
 
 ### Guided live timing
 

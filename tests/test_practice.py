@@ -621,6 +621,72 @@ class PracticeTests(unittest.TestCase):
         self.assertLessEqual(len(incoming.trail), 360)
 
 
+class FastSegmentTests(unittest.TestCase):
+    green = (-.16, -.17)
+    neutral = (.02, .01)
+    white = (0.,) * 9 + (.6, .4)
+
+    def box(self, x, color=None):
+        return Observation((x - 25, 90, 50, 20), self.white, color or self.green)
+
+    def car(self, key, x=900, color=None):
+        old = self.box(x, color)
+        car = Track(key, 0., 2., old, old.center, velocity=(-1600., 0.), hits=50, confirmed=True)
+        for i in range(1, 4):
+            car.trail.append((i * .08, self.box(x - 140 * i, color)))
+        return car
+
+    def replay(self, tracks, boxes, at=2.25):
+        field = Attendance()
+        field.tracks = {t.key: t for t in tracks}
+        field.serial = max(field.tracks)
+        return {t.key: t.observation.center for t in field.update(at, boxes) if t.seen == at}
+
+    def test_fast_return_requires_direction_route_and_recent_colour(self):
+        target = self.box(480)
+        self.assertEqual(self.replay([self.car(1)], [target]), {1: target.center})
+        reverse = self.car(1)
+        reverse.velocity = (1600., 0.)
+        missing = self.car(1)
+        missing.trail.clear()
+        for car in (reverse, missing):
+            self.assertFalse(self.replay([car], [target]))
+        self.assertFalse(self.replay([self.car(1)], [self.box(480, (.2, .1))]))
+        self.assertFalse(self.replay([self.car(1)], [target], 2.4))
+
+    def test_competition_and_fresh_tracks_veto_the_bridge(self):
+        target = self.box(480)
+        self.assertFalse(self.replay([self.car(1), self.car(2)], [target]))
+        self.assertFalse(self.replay([self.car(1)], [target, self.box(490)]))
+        fresh = self.car(2, 500)
+        fresh.seen = 2.24
+        self.assertEqual(self.replay([self.car(1), fresh], [target]), {2: target.center})
+
+    def test_neutral_return_needs_two_other_traversals_and_preserves_order(self):
+        def race(count, reverse=False):
+            cars = [self.car(1, 900, self.neutral), self.car(2, 1110, self.neutral)]
+            for k in range(count):
+                witness = self.car(3 + k, 900, self.neutral)
+                witness.trail.extend((1 + t, self.box(o.center[0] + 210, self.neutral))
+                                     for t, o in list(witness.trail))
+                witness.seen = 1.3
+                cars.append(witness)
+            boxes = [self.box(480, self.neutral), self.box(690, self.neutral)]
+            return self.replay(cars, boxes[::-1] if reverse else boxes)
+
+        self.assertNotIn(2, race(1))
+        for reverse in (True, False):
+            self.assertEqual(race(2, reverse), {1: (480, 100), 2: (690, 100)})
+
+    def test_fast_jump_cannot_create_a_passage(self):
+        gate = Gate([(600, 0), (600, 200)])
+        gate.observe(2., (900, 100))
+        gate.start = 0.
+        self.assertIsNone(gate.observe(2.25, (480, 100)))
+        self.assertIsNone(gate.start)
+
+
+
 class TrafficIdentityTests(unittest.TestCase):
     white = (0.,) * 9 + (1., 0.)
 
