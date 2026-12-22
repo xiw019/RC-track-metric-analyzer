@@ -14,6 +14,8 @@ An optional preference failure leaves the actual timing status visible and sets 
 
 ## Current finish across cameras
 
+When a candidate needs review, pause the manual editor and offer separate decisions. The live action `confirm` accepts the match and can reuse a visible projected line. The action `align` accepts only the pose. It leaves timing idle for a redraw. The action `decline` rejects the match. All three require a fresh proposal token and the same map. The recording contract stays unchanged.
+
 Each redraw on a detected map publishes a fresh live floor snapshot in metres and a camera default in pixels within one track catalogue transaction. The source map ID identifies the snapshot. Other cameras must review a projection from this snapshot before their defaults can be used again. A confirmed projection does not replace the snapshot. A phone can contribute a reference but does not acquire a persistent camera identity.
 
 Scope keys include the pinned revision or private Session. Recordings continue to use the original reference. Live matching uses the scoped snapshot when present. Earlier defaults without a snapshot stay readable. Older defaults lack local edge evidence until a new line is saved. New defaults compare edges in both directions near the finish as well as verifying the full view. Empty or conflicting local evidence requires review. A grid match alone cannot establish a common lane.

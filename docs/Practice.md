@@ -37,6 +37,8 @@ Look for the same hairpin, island ends and barriers across the image. Green mark
 
 During live setup a confirmed finish can serve as a reference. When a new view looks familiar, check the overlay before reusing a visible finish. If the layout has changed, choose **Decline match** and draw the finish yourself. If there is no clear match, use manual alignment for a recording or mark the live track again. Studio pauses timing if it loses a detected view.
 
+In the development build, choose **Confirm and use finish** when both the layout and yellow line agree. Choose **Confirm and draw a new line** when the layout matches but the line needs correcting. This keeps the alignment and waits for your new line on the overhead map. Check both lane edges before the second click. A redraw replaces the default for the pinned revision or private Session. Another camera will require review before using that new line.
+
 ## Record with a Windows camera
 
 Choose **Manual recording** to record one Run. Studio can use a built in camera or a USB camera that Windows exposes through DirectShow. Mount it above the track. Keep the camera still and include the full circuit.

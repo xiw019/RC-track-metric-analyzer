@@ -1,6 +1,14 @@
 # Live mode review
 
-This review covers Windows 0.4.18 at `aefd826` and the overhead editor in `f3ea952`. File positions refer to the latter. Only the editor and its validation changed on this branch. The remaining findings are open. A probe uses an isolated catalogue and simulated inputs. Inspection identifies a reachable code path without claiming a field failure.
+**Implementation update.** This document preserves the original findings for reproduction. See [Live Run](LiveRun.md) and [the checklist](ProjectChecklist.md#live-mode-review) for current behavior. The source links below use the reviewed line positions.
+
+* L4.1 guards desktop commands and separates preference warnings from timing failures.
+* L4.2 versions the scoped live reference and checks new edge evidence around the gate. Legacy defaults do not have the local evidence until a new save.
+* L4.3 and L4.4 expose setup, obstruction, recovery, selection expiry and reverse crossings. The driver can confirm an alignment separately from its line. The crossing rule is unchanged.
+* L4.5 records continuously after arming when selected and carries timing gaps and identity checks into reopened summaries.
+* L4.6 exercises synthetic storage. A full day of camera operation, long browser sessions and low disk conditions remain field checks. Opening a scoped Run still reserves an entry. An empty setup can be moved to Trash from the Run list. There is no automatic deletion or in place reset of a running lap clock.
+
+The original review covered Windows 0.4.18 at `aefd826` and the overhead editor in `f3ea952`. File positions refer to the latter. Only the editor and its validation had changed at that point. A probe uses an isolated catalogue and simulated inputs. Inspection identifies a reachable code path without claiming a field failure.
 
 ## Driver experience
 
@@ -106,6 +114,14 @@ Carry review, interruption and availability through reopening. Explain missing p
 5. Profile a full day on hardware. Include small screens, a moving camera, crowded traffic, a stalled encoder and low storage. Require bounded resources, clear gaps and no silently reassigned car before unattended use.
 
 ## Verification and limits
+
+**L4 follow up.** Through L4.6, `python dev.py release` passed 403 Python tests, 100 frontend tests, TypeScript, production build and both Chrome exercises in 271.3 seconds. An intermediate browser check expected the earlier preview label after failed calibration. The corrected assertion checks manual setup and still verifies moving pixels. The three fixed mark replays matched the original 0.4.18 detection files, position digests, Stint summaries and lap durations at millisecond precision. White had 4,122 samples, 0174 had 2,171 and Hong Kong had 10,660. The Chinese 0174 browser workflow verified three Runs, including default reuse and redraw. Browser replay restarts the input after arming. Its camera clock can vary slightly between trials.
+
+The shift probe now returns a projected line at y = 369.95 and 369.96 after the redraw. A newly saved local edge check rejected an added rail. The stale stop probe requires the new guarded contract. Older clients retain their original behavior for captures opened without it. Preference write failures now return the current timing state and a warning. The synthetic storage trial is documented in the [checklist](ProjectChecklist.md#live-mode-review).
+
+After separating alignment from line reuse, `python dev.py changed` passed 74 Python tests, 100 frontend tests, the production build and both Chrome exercises in 135.6 seconds. The browser exercise used a controlled review proposal. The backend independently matched a shifted texture. The Chinese 0174 workflow also passed again.
+
+### Original editor baseline
 
 **Automated checks.** During development `python dev.py changed` passed 75 Python tests, 100 frontend tests, the production build and both Chrome exercises in 130.1 seconds. After final validation changes `python dev.py release` passed 394 Python tests, 100 frontend tests, TypeScript, production build and both Chrome exercises in 257.5 seconds. Coverage included English and Chinese interaction, four analysis viewport sizes, camera service recovery, manual fallback, both admission modes, comparison while timing and reopening. The English map interaction used a forced square viewport to exercise padding, cancellation and scaled clicks. The automated release command does not publish software.
 

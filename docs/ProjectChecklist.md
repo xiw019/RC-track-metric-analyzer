@@ -53,6 +53,12 @@ Coordinator starts L4.6 at `c3c5704`. Use a temporary catalogue for a synthetic 
 
 * [x] Run `python -m experiments.live_storage` with a disposable library. The eight hour simulation wrote 1,296,000 positions, 8,640 laps and 288 Stints. Reopening, ordered pagination, trace sampling and SQLite quick check passed. Summary reads took 3.55 ms at the median and 5.97 ms at p95. This is a storage workload only.
 
+Coordinator follows up on L4.3 using `7a956b4`. Separate accepting a camera alignment from reusing the projected line.
+
+* [x] Accept a layout while leaving the timing line empty for manual placement.
+
+The Windows camera fixture checks a third device, an accepted registration, an empty line and idle timing. The browser fixture verifies that review hides the editor and that accepting the layout alone restores it. The original confirmation still reuses the proposed line when valid. Roll back the new button and optional action together.
+
 ## Live finish on the overhead map
 
 Coordinator starts from `aefd826`. Mark the timing line on the detected map. Keep timing and saved finishes in camera coordinates.

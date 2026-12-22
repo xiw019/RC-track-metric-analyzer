@@ -815,6 +815,82 @@ try {
   assert.equal(await button("Lap Analysis").count(), 0);
   assert.equal(await button("Start recording").count(), 0);
   await overlay.waitFor();
+  // Choosing the camera alignment alone must leave the line editor available.
+  const reviewCapture = (await read("live")).capture_id;
+  const view = {
+    state: "ready",
+    id: "review",
+    reviewed: false,
+    width: 640,
+    height: 360,
+    ppm: 60,
+    finish: [],
+    positions: {},
+  };
+  await page.route("**/api/live/track/review", async (route) => {
+    const response = await page.request.get(origin + "/api/live/frame", {
+      headers: { "X-Live-Capture": reviewCapture },
+    });
+    await route.fulfill({ response });
+  });
+  await page.route("**/api/live/matches/review", async (route) => {
+    const request = route.request();
+    assert.equal(request.headers()["x-live-capture"], reviewCapture);
+    if (request.method() === "POST") {
+      assert.equal(request.postDataJSON().action, "align");
+      view.reviewed = true;
+      await route.fulfill({ json: {} });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        token: "proposal",
+        total: 1,
+        status: "review",
+        outer: [],
+        holes: [],
+        bird: { ...view, image: "/api/live/track/review", maskOrigin: [0, 0] },
+        candidates: [
+          {
+            id: "floor",
+            finish: [
+              [2, 2],
+              [3, 2],
+            ],
+            rings: [],
+            pairs: [],
+            unmatched: [],
+          },
+        ],
+      },
+    });
+  });
+  await page.route("**/api/live", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        phase: "finish",
+        track: view,
+        area: [
+          [0, 0],
+          [600, 0],
+          [600, 350],
+        ],
+      },
+    });
+  });
+  await home.getByText("Review track match", { exact: true }).waitFor();
+  assert.equal(await button("Finish line").count(), 0);
+  await button("Confirm and draw a new line").click();
+  await home.locator(".trackMatch").waitFor({ state: "detached" });
+  await button("Finish line").waitFor();
+  assert.ok(view.reviewed);
+  await page.unroute("**/api/live");
+  await page.unroute("**/api/live/matches/review");
+  await page.unroute("**/api/live/track/review");
+  await home.getByText(/Secure the camera/).waitFor();
   await page.route("**/api/live", async (route) => {
     const response = await route.fetch();
     await route.fulfill({

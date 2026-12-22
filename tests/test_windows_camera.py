@@ -204,6 +204,18 @@ class CameraTests(unittest.TestCase):
             np.testing.assert_allclose(result.json()['finish'], [[340, 370], [440, 370]], atol=3)
             self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
 
+            layout = start(CameraDevice('Third', '@three'), shifted)
+            candidate = self.client.get(base+layout.id).json()
+            self.assertEqual(candidate['status'], 'review')
+            aligned = self.client.post(base+layout.id, json=dict(token=candidate['token'], action='align'))
+            self.assertEqual(aligned.status_code, 200, aligned.text)
+            self.assertTrue(aligned.json()['track']['reviewed'])
+            self.assertFalse(aligned.json()['finish'])
+            self.assertFalse(aligned.json()['tracking'])
+            self.assertEqual(aligned.json()['phase'], 'finish')
+            self.assertIsNotNone(layout.registration)
+            self.client.post('/api/live/stop', json=dict(save=True)).raise_for_status()
+
     def test_finish_defaults_follow_the_pinned_revision_or_the_private_session(self):
         from src.live.session import LiveSession
         from test_live_track import metric, scene

@@ -60,7 +60,7 @@ class LiveMarks(BaseModel):
 class LiveDecision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     token: str = Field(pattern='^[a-f0-9]{64}$')
-    action: Literal['confirm', 'decline']
+    action: Literal['confirm', 'align', 'decline']
 
 
 class LiveCars(BaseModel):
@@ -257,9 +257,9 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     def review_live(key: str, body: LiveDecision, capture: Capture = None, username=current_user):
         session = camera.current(capture)
         service, result, track = proposal(session, key, username)
-        accepted = body.action == 'confirm'
+        accepted = body.action in ('confirm', 'align')
         finish = []
-        if accepted and result['status'] == 'review':
+        if body.action == 'confirm' and result['status'] == 'review':
             try:
                 finish = track.camera_line(result['candidates'][0]['finish'])
             except (cv2.error, ValueError):

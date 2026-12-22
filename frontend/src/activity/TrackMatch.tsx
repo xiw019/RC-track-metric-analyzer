@@ -36,10 +36,11 @@ type Result = {
     maskOrigin: Point;
   };
 };
-type Action = "confirm" | "decline" | "remember";
+type Action = "confirm" | "align" | "decline" | "remember";
 type Props = {
   url: string;
   captureId?: string;
+  onReview?: (pending: boolean) => void;
   disabled?: boolean;
 };
 
@@ -77,7 +78,7 @@ export function RecordingMatch({ session }: { session: Activity }) {
   );
 }
 
-export function TrackMatch({ url, captureId, disabled }: Props) {
+export function TrackMatch({ url, captureId, disabled, onReview }: Props) {
   const live = !!captureId;
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState("");
@@ -87,6 +88,12 @@ export function TrackMatch({ url, captureId, disabled }: Props) {
   const [index, choose] = useState(0);
   const [loaded, ready] = useState(false);
   const controller = useRef<AbortController | null>(null);
+  const reviewing = result?.status === "review" && !error && !written;
+  useEffect(() => {
+    if (!reviewing || !onReview) return;
+    onReview(true);
+    return () => onReview(false);
+  }, [reviewing, onReview]);
   useEffect(() => {
     const c = new AbortController();
     controller.current = c;
@@ -141,7 +148,7 @@ export function TrackMatch({ url, captureId, disabled }: Props) {
       <strong role="status">
         {written === "remember"
           ? "Session reference saved"
-          : written === "confirm"
+          : written === "confirm" || written === "align"
             ? "Camera match confirmed"
             : "Match declined"}
       </strong>
@@ -284,7 +291,7 @@ export function TrackMatch({ url, captureId, disabled }: Props) {
         {status === "review" && (
           <p>
             {live && candidate.finish.length === 2
-              ? "Confirm to reuse the projected finish if visible."
+              ? "Check the yellow line. Reusing it starts timing when the area is ready."
               : "Only this view will be aligned. The session map stays unchanged."}
           </p>
         )}
@@ -295,9 +302,22 @@ export function TrackMatch({ url, captureId, disabled }: Props) {
               disabled={!loaded || locked}
               onClick={() => void decide("confirm")}
             >
-              Confirm match
+              {live && candidate.finish.length === 2
+                ? "Confirm and use finish"
+                : "Confirm match"}
             </button>
           )}
+          {live &&
+            status === "review" &&
+            index === 0 &&
+            candidate.finish.length === 2 && (
+              <button
+                disabled={!loaded || locked}
+                onClick={() => void decide("align")}
+              >
+                Confirm and draw a new line
+              </button>
+            )}
           {candidate && index === 0 && (
             <button disabled={locked} onClick={() => void decide("decline")}>
               Decline match

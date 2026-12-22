@@ -140,6 +140,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
   const [ended, setEnded] = useState<Activity>();
   const [status, setStatus] = useState<Status | null>();
   const [reuseFinish, setReuseFinish] = useState(true);
+  const [reviewing, setReviewing] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<Mode>();
@@ -538,7 +539,11 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
           }
         >
           <Radio size={16} />
-          <b>{captureLabel(status, saving)}</b>
+          <b>
+            {reviewing && !saving
+              ? "Review track match"
+              : captureLabel(status, saving)}
+          </b>
         </span>
         {status.device && (
           <span translate="no" className="cameraName">
@@ -643,6 +648,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
             key={metric.id + "/" + JSON.stringify(status.area)}
             url={"/live/matches/" + metric.id}
             captureId={status.capture_id}
+            onReview={setReviewing}
             disabled={busy}
           />
         )}
@@ -707,7 +713,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
               manually.
             </span>
           )}
-          {metric && !obscured && !status.tracking && (
+          {metric && !reviewing && !obscured && !status.tracking && (
             <span role="status">
               {!status.area.length
                 ? "Grid found. Mark the track area in the camera picture."
@@ -860,7 +866,10 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
               <div className="liveTools">
                 <button
                   disabled={
-                    busy || scanning || (status.automatic && status.tracking)
+                    busy ||
+                    scanning ||
+                    reviewing ||
+                    (status.automatic && status.tracking)
                   }
                   className={metric && !status.area.length ? "cta" : ""}
                   aria-pressed={mode === "area"}
@@ -996,6 +1005,7 @@ export default function LiveCamera({ session, rejoin, done }: Props) {
               busy={busy}
               setFinish={
                 !mode &&
+                !reviewing &&
                 !obscured &&
                 !status.tracking &&
                 (!status.run_id || status.area.length >= 3)
