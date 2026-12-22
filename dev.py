@@ -14,7 +14,7 @@ import threading
 import time
 import urllib.request
 
-from qa_plan import FULL, GROUPS, QUICK, RELEASE, Plan, changed_files, incremental
+from qa_plan import BROWSER_FIXTURES, FULL, GROUPS, QUICK, RELEASE, Plan, changed_files, incremental
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "frontend"
@@ -57,8 +57,8 @@ def browser():
 
 
 def browser_tests():
-    for fixture in ("browser_fixture.py", "activity_browser_fixture.py"):
-        subprocess.run([interpreter(), "-B", f"tests/{fixture}"], cwd=ROOT,
+    for fixture in BROWSER_FIXTURES:
+        subprocess.run([interpreter(), "-B", fixture], cwd=ROOT,
                        env=dict(os.environ, PYTHONPATH=str(ROOT)), check=True)
 
 

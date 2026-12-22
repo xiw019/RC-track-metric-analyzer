@@ -5,6 +5,7 @@ import {
   feedbackChanges,
   undoChanges,
   indexLibrary,
+  compareStints,
 } from "../src/live/vehicleChanges.ts";
 
 const stint = (id, changes = {}) => ({
@@ -107,4 +108,22 @@ test("a deleted photo cannot become the cover or erase laps", () => {
   assert.equal(group(deleted, preview).photo, "preview");
   assert.equal(group(preview, deleted, first, last).photo, "first");
   assert.equal(assignments([deleted], "red").length, 1);
+});
+
+test("corrected cars keep original Stint ordinals and weight each lap equally", () => {
+  const rows = [
+    stint("a", { run: "morning", previous_shell:true, laps: [{duration:3}, {duration:5}] }),
+    stint("b", {run:"morning", vehicle_id:"red", review:true}),
+    stint("c", {run:"afternoon", reason:"track_lost", laps:[{duration:10}]}),
+  ];
+  const [blue,red] = compareStints(rows);
+  assert.deepEqual([blue.laps,blue.best,blue.average],[3,3,6]);
+  assert.equal(red.average,null);
+  assert.deepEqual(compareStints(rows,"",true).map(c=>c.id),["red","blue"]);
+  const [late]=compareStints(rows,"afternoon",true);
+  assert.equal(late.stints[0].ordinal,3);
+  assert.equal(late.average,10);
+  const corrected=rows.map(row=>row.id==="c"?{...row,vehicle_id:"red"}:row);
+  assert.deepEqual(compareStints(corrected).map(c=>c.laps),[2,1]);
+  assert.deepEqual(compareStints(rows).map(c=>c.laps),[3,0]);
 });

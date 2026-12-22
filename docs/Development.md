@@ -26,7 +26,7 @@ Run `python dev.py changed` while editing. Aim for feedback within 30 seconds on
 1. **L1 · Quick**. Run `python dev.py quick` for domain, service, version and Run API smoke checks alongside all Node tests. This skips the production build and Chrome.
 2. **L2 · Incremental**. Run `python dev.py changed` to select checks from the current Git changes. Python and frontend work run concurrently when both apply.
 3. **L3 · Integration**. Run `python dev.py check` before integration. It discovers the entire Python suite, runs all Node tests and builds the production frontend with TypeScript.
-4. **L4 · Release**. Run `python dev.py release` on the exact release source. It includes L3 and then both Chrome exercises using the build from that invocation. Complete the [private recording and platform checklist](../RELEASING.md#release-verification) separately. The command uses disposable libraries and leaves packaging, publication and installation to the release process.
+4. **L4 · Release**. Run `python dev.py release` on the exact release source. It includes L3 and then the replay, activity and Session dashboard Chrome exercises using the build from that invocation. Complete the [private recording and platform checklist](../RELEASING.md#release-verification) separately. The command uses disposable libraries and leaves packaging, publication and installation to the release process.
 
 ### Inspect the selection
 

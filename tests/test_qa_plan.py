@@ -115,6 +115,9 @@ class PlanTests(unittest.TestCase):
             ("src/live/timing.py", "tracker_adapters"),
             ("src/live/rejoin.py", "tracker_adapters"),
             ("src/live/session.py", "live_track"),
+            ("src/live/session.py", "timing_health"),
+            ("src/live/clips.py", "practice_video"),
+            ("src/web/services/run_analysis.py", "practice_video"),
             ("src/live/track.py", "live_track"),
             ("src/live/continuous.py", "live_track"),
             ("src/core/grid_detection.py", "grid_detection"),
@@ -157,11 +160,11 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(self.select(path), FULL, path)
         self.assertEqual(self.select("dev.py", "tests/browser_fixture.py"), RELEASE)
         self.assertEqual(self.select("frontend/package-lock.json"), RELEASE)
-        for path in ("frontend/tests/runDesk.mjs", "tests/activity_browser_fixture.py"):
+        for path in ("frontend/tests/runDesk.mjs", "tests/activity_browser_fixture.py", "tests/dashboard_browser_fixture.py"):
             plan = self.select(path)
             self.assertTrue(plan.build and plan.web and plan.browser)
 
-    def test_release_builds_once_and_runs_both_exercises(self):
+    def test_release_builds_once_and_runs_all_exercises(self):
         with patch.object(dev, "dependencies"), patch.object(dev, "run") as run, \
                 patch.object(dev, "interpreter", return_value="python"), \
                 patch.object(subprocess, "run") as runner:
@@ -171,7 +174,7 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(any("discover" in args for args in calls))
         self.assertTrue(any("test" in args for args in calls))
         self.assertEqual([call.args[0][-1] for call in runner.call_args_list],
-                         ["tests/browser_fixture.py", "tests/activity_browser_fixture.py"])
+                         ["tests/browser_fixture.py", "tests/activity_browser_fixture.py", "tests/dashboard_browser_fixture.py"])
 
     def test_failed_build_never_exercises_stale_assets(self):
         with patch.object(dev, "engine"), patch.object(dev, "browser_tests") as browser, \

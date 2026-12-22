@@ -13,6 +13,7 @@ from typing import Literal
 
 import cv2
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...core.bird import read_optional
@@ -458,6 +459,15 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore, camera:
     @app.get('/api/practice/{key}/runs/{run}/laps/{stint}/{number}')
     def trace(key: str, run: str, stint: str, number: int, username=current_user):
         return RunAnalysis(ActivityWorkspace(store, username), key, run).trace(stint, number)
+
+    @app.get('/api/practice/{key}/runs/{run}/laps/{stint}/{number}/video')
+    def lap_video(key: str, run: str, stint: str, number: int, username=current_user):
+        return RunAnalysis(ActivityWorkspace(store, username), key, run).video(stint, number)
+
+    @app.get('/api/practice/{key}/runs/{run}/laps/{stint}/{number}/video/{source}')
+    def lap_part(key: str, run: str, stint: str, number: int, source: str, username=current_user):
+        path = RunAnalysis(ActivityWorkspace(store, username), key, run).video(stint, number, source)
+        return FileResponse(path, media_type='video/mp4', headers={'Cache-Control': 'private, no-store'})
 
     def journal_for(key, username):
         return PracticeStore(ActivityWorkspace(store, username), key)

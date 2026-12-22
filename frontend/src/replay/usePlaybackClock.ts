@@ -17,6 +17,7 @@ type Clock = {
   setFallback: (value: boolean) => void;
   setFrame: (value: number) => void;
   setPlaying: (value: boolean) => void;
+  onLimit?: () => void;
 };
 export function usePlaybackClock({
   el,
@@ -34,6 +35,7 @@ export function usePlaybackClock({
   setFallback,
   setFrame,
   setPlaying,
+  onLimit,
 }: Clock) {
   useEffect(() => {
     const video = el.current;
@@ -80,6 +82,7 @@ export function usePlaybackClock({
           video.pause();
           setFrame(playUntil);
           setPlaying(false);
+          onLimit?.();
         }
       } else {
         setFrame(clamp(index, playFrom, playUntil));
@@ -110,7 +113,7 @@ export function usePlaybackClock({
       if (timer) clearInterval(timer);
       else video.cancelVideoFrameCallback(handle);
     };
-  }, [preview, playing, fps, playFrom, playUntil, limited, loop]);
+  }, [preview, playing, fps, playFrom, playUntil, limited, loop, onLimit]);
   useEffect(() => {
     if (!fallback || !playing || loaded !== frame) return;
     const step = Math.max(1, Math.round((fps * rate) / 12));

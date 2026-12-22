@@ -6,30 +6,32 @@ import math
 import cv2
 import numpy as np
 
-from .activity_catalogue import NotFound
+from . import practice_video
+from .activity_catalogue import NotFound, has_table
 from .vehicle_library import run_names
 
 
 class RunAnalysis:
     def __init__(self, workspace, session, run):
+        self.workspace = workspace
         self.catalogue = workspace.catalogue
         self.session = session
         self.run = run
 
     def _check(self, db):
-        if db and db.execute("SELECT 1 FROM sqlite_master WHERE name='practice_runs'").fetchone():
+        if has_table(db, 'practice_runs'):
             row = db.execute("""SELECT a.body, r.reason FROM activities a
                 JOIN practice_runs r ON r.session=a.id WHERE a.id=? AND r.id=?""",
                              (self.session, self.run)).fetchone()
             if row:
                 for run in json.loads(row['body'])['runs']:
                     if run['id'] == self.run:
-                        return run['name'], row['reason']
+                        return run, row['reason']
         raise NotFound('Run not found.')
 
     def summary(self, after=0):
         with self.catalogue.transaction() as db:
-            name, reason = self._check(db)
+            run, reason = self._check(db)
             names = run_names(db, self.session)
             entries = db.execute("""SELECT id, vehicle, reason FROM stints
                 WHERE run=? ORDER BY rowid""", (self.run,)).fetchall()
@@ -37,25 +39,37 @@ class RunAnalysis:
                 FROM passages p JOIN stints s ON s.id=p.stint
                 WHERE s.run=? AND p.rowid>? ORDER BY p.rowid LIMIT 500""",
                               (self.run, after)).fetchall()
-        return dict(name=name, reason=reason, entries=[dict(s, name=names[s['vehicle']]) if s['vehicle'] in names else dict(s) for s in entries],
+        return dict(name=run['name'], reason=reason, entries=[dict(s, name=names[s['vehicle']]) if s['vehicle'] in names else dict(s) for s in entries],
                     laps=[dict(lap) for lap in laps], more=len(laps) == 500)
+
+    def _lap(self, db, stint, number):
+        run, _ = self._check(db)
+        if not 1 <= number < 2**63:
+            raise NotFound('Lap not found.')
+        lap = db.execute("""SELECT p.at, p.duration FROM passages p JOIN stints s ON s.id=p.stint
+            WHERE s.run=? AND s.id=? AND p.number=?""", (self.run, stint, number)).fetchone()
+        if not lap:
+            raise NotFound('Lap not found.')
+        return run, lap['at'] - lap['duration'], lap['at']
+
+    def video(self, stint, number, source=None):
+        with self.catalogue.transaction() as db:
+            run, start, end = self._lap(db, stint, number)
+            clips = practice_video.linked(db, self.workspace, self.session, run, start, end)
+        # File verification and media probes must not hold the catalogue transaction.
+        return practice_video.playback(self.workspace.home, clips, start, end, source)
 
     def trace(self, stint, number):
         with self.catalogue.transaction() as db:
-            self._check(db)
-            lap = db.execute("""SELECT p.at, p.duration FROM passages p JOIN stints s ON s.id=p.stint
-                WHERE s.run=? AND s.id=? AND p.number=?""", (self.run, stint, number)).fetchone()
-            if not lap:
-                raise NotFound('Lap not found.')
+            _, start, end = self._lap(db, stint, number)
             geometry = None
-            if db.execute("SELECT 1 FROM sqlite_master WHERE name='live_geometry'").fetchone():
+            if has_table(db, 'live_geometry'):
                 row = db.execute('SELECT projection FROM live_geometry WHERE stint=?', (stint,)).fetchone()
                 if row:
                     geometry = json.loads(row[0])
-            start = lap['at'] - lap['duration']
             rows = db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
                 WHERE stint=? AND at BETWEEN ? AND ? ORDER BY at LIMIT 36001""",
-                              (stint, start, lap['at'])).fetchall()
+                              (stint, start, end)).fetchall()
         if len(rows) > 36000:
             return dict(points=[], limited=True)
         return lap_trace(rows, start, geometry)

@@ -1,4 +1,5 @@
-import { type ReactNode, useState } from "react";
+import Disclosure from "./Disclosure";
+import SessionDashboard, { StintFlags } from "./SessionDashboard";
 import { CarFront } from "lucide-react";
 import type { Stint } from "./vehicleChanges";
 import { useVehicleLibrary, type VehicleLibrary } from "./useVehicleLibrary";
@@ -8,34 +9,6 @@ import VehicleBoard from "./VehicleBoard";
 import { VehicleControls, TrainingControls } from "./VehicleControls";
 import IdentityForm from "./IdentityForm";
 import "./vehicleLibrary.css";
-
-// Keep closed panels out of the DOM, including each Stint's car picker.
-function Disclosure({
-  className,
-  title,
-  children,
-  onOpen,
-}: {
-  className?: string;
-  title: ReactNode;
-  children: ReactNode;
-  onOpen?: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details
-      className={className}
-      onToggle={(event) => {
-        if (event.target !== event.currentTarget) return;
-        setOpen(event.currentTarget.open);
-        if (event.currentTarget.open) onOpen?.();
-      }}
-    >
-      <summary>{title}</summary>
-      {open && children}
-    </details>
-  );
-}
 
 function StintEditor({
   library,
@@ -102,11 +75,7 @@ function StintList({
           <span translate="no">{runNames[e.run]}</span> · <span>Stint</span>{" "}
           {i + 1} · <span translate="no">{label(e.vehicle_id)}</span> ·{" "}
           {e.laps.length} <span>laps</span>
-          {["interrupted", "disconnected", "gap"].includes(e.reason ?? "") && (
-            <strong>Interrupted</strong>
-          )}
-          {e.previous_shell && <strong>Previous shell</strong>}
-          {e.review && <strong>Check identity</strong>}
+          <StintFlags row={e} />
         </>
       }
     >
@@ -189,6 +158,21 @@ export default function PracticeHistory({
         {warning}
         {loading}
         <StintList library={library} runNames={runNames} />
+      </Disclosure>
+      <Disclosure
+        className="sessionDashboard"
+        onOpen={load}
+        title={<b>Session dashboard</b>}
+      >
+        {warning}
+        {loading}
+        {!!entries.length && (
+          <SessionDashboard
+            session={session}
+            library={library}
+            runNames={runNames}
+          />
+        )}
       </Disclosure>
     </section>
   );

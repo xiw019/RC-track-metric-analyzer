@@ -68,7 +68,7 @@ export function useVehicleLibrary(session: string) {
     return () => c.abort();
   }, [path, revision, requested]);
 
-  const { groups, byId } = useMemo(() => indexLibrary(data), [data]);
+  const { groups, byId, comparison } = useMemo(() => indexLibrary(data), [data]);
   const chosen = useMemo(
     () => entries.filter((row) => selected.has(row.id)),
     [entries, selected],
@@ -181,6 +181,8 @@ export function useVehicleLibrary(session: string) {
     identities,
     pairs: data.pairs,
     groups,
+    comparison,
+    byId,
     label,
     counts,
     notice,

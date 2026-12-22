@@ -8,6 +8,10 @@ from pathlib import Path
 import subprocess
 
 
+BROWSER_FIXTURES = ("tests/browser_fixture.py", "tests/activity_browser_fixture.py",
+                    "tests/dashboard_browser_fixture.py")
+
+
 def changed_files(root: Path, base: str | None = None) -> set[str]:
     """Include both sides of renames and changes hidden by later worktree edits."""
     def git(*args):
@@ -52,7 +56,7 @@ class Plan:
         if self.build:
             steps.append("TypeScript and production build")
         if self.browser:
-            steps.append("both Chrome exercises")
+            steps.append("all Chrome exercises")
         return " | ".join(steps)
 
 
@@ -92,6 +96,12 @@ RULES = (
     ("src/web/services/tracking_jobs.py src/web/services/result_service.py", "review_boundaries vehicle_library"),
     ("src/core/reid.py", "vehicle_library vehicle_shells live photo_sources"),
     ("src/live/continuous.py", "photo_sources"),
+    ("src/live/session.py src/live/continuous.py src/live/practice.py src/web/services/practice_store.py "
+     "src/web/services/practice_writer.py", "timing_health"),
+    ("src/live/clips.py src/web/routes/live.py src/web/services/practice_*.py "
+     "src/web/services/recording_store.py src/web/services/run_analysis.py src/core/video_frames.py",
+     "practice_video"),
+    ("src/web/services/run_analysis.py", "practice live_track review_boundaries"),
     ("src/live/session.py src/web/routes/live.py src/web/services/practice_*.py "
      "src/web/services/activity_catalogue.py src/web/services/vehicle_library.py", "photo_archive"),
     ("src/domain/layout_match.py src/core/track_features.py src/web/services/track_recognition.py "
@@ -142,7 +152,10 @@ def incremental(paths: set[str], root: Path) -> Plan:
     modules = set()
     web = build = browser = full = False
     for path in paths:
-        if path in ("tests/activity_browser_fixture.py", "tests/browser_fixture.py") or (
+        if path == "tests/practice_clips.py":
+            modules.add("practice_video")
+            web = build = browser = True
+        elif path in BROWSER_FIXTURES or (
             path.startswith("frontend/tests/") and not path.endswith(".test.mjs")
         ):
             web = build = browser = True

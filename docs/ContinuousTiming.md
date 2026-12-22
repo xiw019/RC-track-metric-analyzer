@@ -50,6 +50,14 @@ Automatic capture publishes a small optional `timing_health` object on the exist
 
 For fallback use **Back to camera** or Escape. Stop capture before reverting the board change. The fields are additive and no database migration is required.
 
+## Session dashboard
+
+After capture, expand **Session dashboard** to compare cars across Runs. The dashboard, practice history and vehicle library share one on-demand identity snapshot. Group by the corrected vehicle ID and keep each Stint's original ordinal. Apply Run and review filters before computing the count, minimum and mean over completed laps. A car with zero laps remains visible. Assignment and undo replace the shared snapshot. No separate totals are persisted.
+
+Selecting a lap requests a manifest at `/api/practice/{key}/runs/{run}/laps/{stint}/{number}/video`. Each part carries a source ID, inclusive start and exclusive end in file seconds, and an offset in lap seconds. Appending the source ID serves the verified original MP4 with range support. The viewer limits playback to the lap. Media requests repeat ownership, linkage and file checks. Only saved, untrimmed practice recordings with the original frame count and writer clock qualify. Rotation tolerates one frame of rounding. Ambiguous overlaps are excluded. With incomplete coverage the viewer labels the gap and leaves part selection to the driver.
+
+Close this panel to use practice history alone. Stop capture and revert the dashboard commit to remove the additive routes and UI. The journal needs no migration.
+
 ## Recovery and rollback
 
 Close open Stints at the last durable observation on interrupted capture. Preserve completed laps. Never bridge a clock reset or camera outage. Restart monitoring explicitly in the same Session. Retain previous runs, clips and vehicle assignments. A software rollback starts with stopping capture and copying the entire user library while Studio is closed. Revert dependent commits in reverse order or return to `668f03e`. Older builds can display ordinary Runs and linked recordings but ignore the extra timing tables. Keep the database and any unlinked files for a later recovery. Never delete recordings as a rollback step.
@@ -77,6 +85,10 @@ This is an experimental desktop feature. The published 0.4.13 build has manual t
 * The [camera picker](../frontend/src/live/CameraPicker.tsx), [preview](../frontend/src/live/LiveCamera.tsx) and [history](../frontend/src/live/PracticeHistory.tsx) use the existing activity workspace. P1 owns the dedicated board, large history pagination and background review.
 
 ## Verification record
+
+**P1.2 at coordinator baseline `cc84e3a`.** The [media tests](../tests/test_practice_video.py) cover two actual MP4 segments, byte ranges, a wrong frame rate, gaps, overlaps, missing or replaced files, invalid links, owner boundaries, Trash and reassignment. The [Chrome exercise](../frontend/tests/runDashboard.mjs) covers combining multiple Runs, filtering flagged Stints, a zero-lap car, keyboard focus across file changes and Escape, restart, a partial lap and a data-only lap. Moving a one-second lap onto a car with three laps changes its best time from 2 to 1 second and its mean from 4 to 3.25 seconds. Undo and reload restore the original totals. The compact layout was checked at 360 × 800 in Chinese.
+
+Using the two private inputs and gate described below, the same 451 sampled snapshots matched. A produced 11 Stints and 16 laps. Each lap had complete video coverage and decodable frames near both boundaries. B retained 30 Stints and zero laps, so it exercised empty totals only. Each input was checked before reassignment, after moving one Stint to a new identity and after undo. Dashboard groups, Stint counts, lap counts, minima and averages agreed with independent SQLite aggregation across all six snapshots. A moved three laps and B moved none. This checks bookkeeping and replay continuity. It does not measure ReID accuracy or hardware endurance.
 
 **P1.1 at coordinator baseline `f07facc`.** The [writer and capture tests](../tests/test_timing_health.py) hold an asynchronous transaction before commit, reject photos at a zero limit, fail a close, simulate unavailable storage and exercise departures, gaps, reconnection and manual capture. The [Chrome exercise](../frontend/tests/timingBoard.browser.mjs) uses the oval camera fixture for the initial save and Run continuity. It injects status values for delayed frames, missing observations, repeated exits, low frame rate, zero free space and a failed poll. Keyboard checks cover both languages, a settings dialog, restoring focus and returning to the same Run. Local inspection covered 360 × 800, 1366 × 768 and 2560 × 1370.
 

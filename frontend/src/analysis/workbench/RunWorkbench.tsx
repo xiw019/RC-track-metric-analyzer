@@ -1,5 +1,6 @@
 import { memo, useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, Activity } from "lucide-react";
+import { lapStats, lapTime as time } from "../../lapStats";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
 import { displaySpeed, type SpeedUnit } from "../../replay/speedColors";
 import {
@@ -21,7 +22,6 @@ const colors = [
   "#b39bff",
   "#e86653",
 ];
-const time = (s?: number | null) => (s == null ? "—" : s.toFixed(3));
 const speed = (kmh: number | undefined, unit: SpeedUnit) =>
   displaySpeed(kmh, unit)?.toFixed(1) ?? "—";
 
@@ -263,12 +263,7 @@ export default function RunWorkbench({
               {rows.map((row) => {
                 const car = cars?.find((x) => x.id === row.id);
                 const laps = row.laps;
-                const best = laps.reduce(
-                  (a, b) => Math.min(a, b.duration),
-                  Infinity,
-                );
-                const avg =
-                  laps.reduce((a, b) => a + b.duration, 0) / laps.length;
+                const { best, average } = lapStats([row]);
                 return (
                   <tr key={row.id}>
                     <td>
@@ -292,10 +287,8 @@ export default function RunWorkbench({
                       </>
                     )}
                     <td>{time(laps.at(-1)?.duration)}</td>
-                    <td className="runBest">
-                      {time(laps.length ? best : null)}
-                    </td>
-                    <td>{time(laps.length ? avg : null)}</td>
+                    <td className="runBest">{time(best)}</td>
+                    <td>{time(average)}</td>
                   </tr>
                 );
               })}

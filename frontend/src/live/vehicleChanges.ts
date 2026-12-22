@@ -1,3 +1,5 @@
+import { lapStats } from "../lapStats.ts";
+
 export type Stint = {
   id: string;
   run: string;
@@ -96,27 +98,43 @@ export function undoChanges(
   return undo;
 }
 
+export function interrupted(row: Stint) {
+  return ["interrupted", "disconnected", "gap", "track_lost"].includes(
+    row.reason ?? "",
+  );
+}
+
+export function compareStints(entries: Stint[], run = "", reviewOnly = false) {
+  const cars = new Map<string, { row: Stint; ordinal: number }[]>();
+  entries.forEach((row, i) => {
+    if (run && row.run !== run) return;
+    if (reviewOnly && !row.review && !interrupted(row)) return;
+    const rows = cars.get(row.vehicle_id) ?? [];
+    rows.push({ row, ordinal: i + 1 });
+    cars.set(row.vehicle_id, rows);
+  });
+  return Array.from(cars, ([id, stints]) => ({
+    id,
+    stints,
+    ...lapStats(stints.map(({ row }) => row)),
+  }));
+}
+
 export function indexLibrary({ entries, identities }: Library) {
   const byId = new Map(identities.map((car) => [car.id, car]));
-  const groups = new Map<
-    string,
-    { photo?: string; laps: number; best: number }
-  >();
-  const saved = new Set<string>();
-  entries.forEach((row) => {
-    const stats = groups.get(row.vehicle_id) ?? { laps: 0, best: Infinity };
-    // Keep the first legacy preview until a saved photo is available.
-    if (
-      !row.previous_shell &&
-      !row.photo_deleted &&
-      !saved.has(row.vehicle_id)
-    ) {
-      if (row.has_photo) saved.add(row.vehicle_id);
-      if (row.has_photo || !stats.photo) stats.photo = row.id;
-    }
-    stats.laps += row.laps.length;
-    for (const lap of row.laps) stats.best = Math.min(stats.best, lap.duration);
-    groups.set(row.vehicle_id, stats);
-  });
-  return { byId, groups };
+  const comparison = compareStints(entries);
+  const groups = new Map(
+    comparison.map(({ id, stints, laps, best }) => {
+      // Prefer a saved crop over a legacy video preview, within the current shell.
+      const eligible = stints.filter(
+        ({ row }) => !row.previous_shell && !row.photo_deleted,
+      );
+      const cover = eligible.find(({ row }) => row.has_photo) ?? eligible[0];
+      const stats = cover
+        ? { laps, best, photo: cover.row.id }
+        : { laps, best };
+      return [id, stats] as const;
+    }),
+  );
+  return { byId, groups, comparison };
 }
