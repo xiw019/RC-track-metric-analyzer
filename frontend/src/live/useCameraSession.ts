@@ -8,7 +8,7 @@ export type CameraProps = {
   session: Activity;
   rejoin: (id: string) => void;
   /** Interrupted stops release the camera without returning an updated Session. */
-  done: (session?: Activity | "refresh") => void;
+  done: (session?: Activity | "refresh", runId?: string) => void;
 };
 
 function timingIssue(
@@ -112,6 +112,6 @@ export function useCameraSession(
     finishCapture,
     issue,
     live: !outcome && !failed && status?.state === "live",
-    back: () => done(typeof outcome === "string" ? "refresh" : outcome),
+    back: () => done(typeof outcome === "string" ? "refresh" : outcome, status?.run_id),
   };
 }

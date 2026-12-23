@@ -39,7 +39,9 @@ The driver can inspect timing and a recording from the same Run. Timing and Live
 
 Studio owns the selected Session and the in-memory [search filter](../frontend/src/activity/sessionSearch.ts) across both paths. Only [SessionRail](../frontend/src/activity/SessionRail.tsx) subscribes to typing. A desktop filter never limits the phone picker. Saving a Session or Run, importing a video, removing a Session, restoring an item and signing out clear the filter. Reloading starts a new in-memory search.
 
-For new navigation, identify the outing by Session ID and Run ID. Add a link ID when opening a specific camera or clip. The recording API accepts that link as a video ID. Keep this translation at the recording boundary. A missing recording must leave committed timing accessible. A second camera must keep its own calibration and report without adding a second copy of the same timed laps.
+**Back to runs** records a [return target](../frontend/src/activity/runReturn.ts) with Session ID and Run ID. The editor adds the last successfully opened link ID. Saved timing and stopped Live timing return to **Run data**. After an interrupted stop, the client waits for the refreshed catalogue before looking up the Run.
+
+The workspace consumes the target once. A missing link falls back to the Run heading and a missing Run to the Runs heading. The client leaves focus alone if the Session changed, the camera took over or the driver moved focus while waiting. The recording API still accepts a link as a video ID. Calibration and reports remain separate for each linked view.
 
 ### Opening a recording
 

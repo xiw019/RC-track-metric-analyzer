@@ -1,11 +1,13 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useState,
   useRef,
   useMemo,
   lazy,
   Suspense,
+  type RefObject,
 } from "react";
 import {
   CalendarDays,
@@ -34,6 +36,7 @@ import TrackLibrary from "./TrackLibrary";
 import SessionView, { type Panel } from "./SessionView";
 import { SessionRail, Welcome } from "./SessionRail";
 import type { SessionSearch } from "./sessionSearch";
+import { focusRun, type RunReturn } from "./runReturn";
 import { cameraRead } from "../live/cameraRead";
 import ActivityTrash, {
   type TrashPanel,
@@ -53,6 +56,7 @@ type Props = {
   onSaving: (saving: boolean) => void;
   selected?: string;
   search: SessionSearch;
+  returnTo: RefObject<RunReturn | null>;
   select: (id: string) => void;
   open: (id: string, session: Activity) => Promise<void>;
 };
@@ -65,6 +69,7 @@ export default function ActivityWorkspace({
   onSaving,
   selected,
   search,
+  returnTo,
   select,
   open,
 }: Props) {
@@ -221,6 +226,26 @@ export default function ActivityWorkspace({
   );
   const locked = disabled || busy || !ready || !!trash || !!view;
   const blocked = locked || !!panel;
+  const main = useRef<HTMLDivElement>(null);
+  // A camera recovery or a different Session takes precedence over a return.
+  useLayoutEffect(() => {
+    const target = returnTo.current;
+    if (!target || !ready || busy) return;
+    returnTo.current = null;
+    if (
+      !blocked &&
+      main.current &&
+      session?.id === target.sessionId &&
+      document.activeElement === document.body
+    )
+      focusRun(main.current, target);
+  }, [returnTo, ready, busy, blocked, session, view]);
+
+  function backToRuns(sessionId: string, runId?: string) {
+    returnTo.current = runId ? { sessionId, runId } : null;
+    setView(undefined);
+  }
+
   const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
   function importVideo(video: File, into?: Activity) {
@@ -392,7 +417,7 @@ export default function ActivityWorkspace({
             select={chooseSession}
           />
         )}
-        <div className="actMain">{renderSession()}</div>
+        <div className="actMain" ref={main}>{renderSession()}</div>
       </>
     );
   }
@@ -525,9 +550,10 @@ export default function ActivityWorkspace({
           <LiveCamera
             session={session}
             rejoin={select}
-            done={(next) => {
-              setView(undefined);
+            done={(next, runId) => {
+              backToRuns(session.id, runId);
               if (next === "refresh") {
+                setReady(false);
                 reload((n) => n + 1);
               } else if (next) {
                 setItems((prev) => updated(prev, next));
@@ -542,7 +568,7 @@ export default function ActivityWorkspace({
           <RunWorkbench
             title={view.run.name}
             source={{ kind: "timing", sessionId: view.sessionId, runId: view.run.id }}
-            back={() => setView(undefined)}
+            back={() => backToRuns(view.sessionId, view.run.id)}
           />
         </Suspense>
       )}

@@ -6,7 +6,7 @@ import {
   Timer,
   Trash2,
 } from "lucide-react";
-import { recordingName, type Run } from "./model";
+import { recordingName, type Run, type Source } from "./model";
 
 type Props = {
   runs: Run[];
@@ -27,14 +27,29 @@ export default function RunList({
   linkVideo,
   open,
 }: Props) {
+  function recordingButton(link: Source, showIcon = false) {
+    const Icon = link.tracked ? Timer : ChevronRight;
+    return (
+      <button
+        className="actOpen"
+        data-link-id={link.id}
+        disabled={!link.available}
+        onClick={() => open(link.id)}
+      >
+        {showIcon && <Icon size={15} />}
+        {link.tracked ? "Open report" : "Open run"}
+      </button>
+    );
+  }
+
   return (
     <>
       {runs.map((run, i) => {
         const single = run.sources.length === 1 && run.sources[0];
         return (
-          <section key={run.id} className="actRun">
+          <section key={run.id} className="actRun" data-run-id={run.id}>
             <div className="actBar">
-              <h3>
+              <h3 tabIndex={-1}>
                 <small>{String(i + 1).padStart(2, "0")}</small>{" "}
                 <span translate="no">{run.name}</span>
               </h3>
@@ -62,21 +77,16 @@ export default function RunList({
                 Link video
               </button>
               {run.timing && timing && (
-                <button className="actOpen" onClick={() => timing(run)}>
+                <button
+                  className="actOpen"
+                  data-run-timing
+                  onClick={() => timing(run)}
+                >
                   <Timer size={15} />
                   Run data
                 </button>
               )}
-              {single && single.available && (
-                <button className="actOpen" onClick={() => open(single.id)}>
-                  {single.tracked ? (
-                    <Timer size={15} />
-                  ) : (
-                    <ChevronRight size={15} />
-                  )}
-                  {single.tracked ? "Open report" : "Open run"}
-                </button>
-              )}
+              {single && single.available && recordingButton(single, true)}
             </div>
             {run.notes && (
               <p className="actNotes" translate="no">
@@ -137,15 +147,7 @@ export default function RunList({
                         )}
                       </small>
                     </div>
-                    {!single && (
-                      <button
-                        className="actOpen"
-                        disabled={!link.available}
-                        onClick={() => open(link.id)}
-                      >
-                        {link.tracked ? "Open report" : "Open run"}
-                      </button>
-                    )}
+                    {!single && recordingButton(link)}
                   </div>
                 ))}
               </details>

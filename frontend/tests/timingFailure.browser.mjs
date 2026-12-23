@@ -43,7 +43,9 @@ export async function checkTimingFailure({
   assert.equal(await button("End run").count(), 0);
   assert.equal((await read("live")).state, "off");
   await button("Back to runs").click();
-  await button("Run data", run("Interrupted close")).click();
+  const interrupted = button("Run data", run("Interrupted close"));
+  await interrupted.and(page.locator(":focus")).waitFor();
+  await interrupted.press("Enter");
   await rows.first().waitFor();
   await button("Back to runs").click();
   assert.equal(stops, 1);

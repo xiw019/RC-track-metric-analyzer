@@ -191,7 +191,7 @@ function Runs(props: Props) {
   return (
     <>
       <div className="actBar">
-        <h2>
+        <h2 data-runs-heading tabIndex={-1}>
           <Flag size={16} />
           <span>Runs</span> <small>{runs.length}</small>
         </h2>

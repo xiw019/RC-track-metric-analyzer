@@ -344,6 +344,8 @@ try {
   }
   await back.click();
   await heading("Thursday Practice").waitFor();
+  // The editor switched from Warmup to Test tires before changing language.
+  await run("Test tires").locator(".actOpen:focus").waitFor();
   await page.setViewportSize({ width: 1366, height: 768 });
   await button("English", page).click();
 
@@ -1026,6 +1028,7 @@ try {
   await button("Run data", run("Run 2")).click();
   await home.locator(".runSummary tbody tr").first().waitFor();
   await button("Back to runs").click();
+  await button("Run data", run("Run 2")).and(page.locator(":focus")).waitFor();
   await button("Live run").click();
   await camera.selectOption({ label: "2 · Track camera" });
   await checkPhotoLimit({ page, home, button, select, field, read });
@@ -1073,6 +1076,7 @@ try {
   await stopDuringReview({ page, home, button, all });
   assert.equal(await home.locator(".runLegend b").count(), 2);
   await button("Back to runs").click();
+  await button("Run data", run("Afternoon")).and(page.locator(":focus")).waitFor();
   await button("Run data", run("Afternoon")).click();
   await button("Lap Analysis").click();
   await laps.nth(1).waitFor();

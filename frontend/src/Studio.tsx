@@ -32,6 +32,7 @@ import {
 } from "./activity/model";
 import type { HomeTab } from "./activity/ActivityWorkspace";
 import { createSessionSearch } from "./activity/sessionSearch";
+import type { RunReturn } from "./activity/runReturn";
 
 const Workspace = lazy(() => import("./Workspace"));
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
@@ -60,9 +61,12 @@ export default function App() {
   const [tab, setTab] = useState<HomeTab>("sessions");
   const [selected, select] = useState<string>();
   const [sessionSearch] = useState(createSessionSearch);
+  const returnTo = useRef<RunReturn | null>(null);
   const [saving, setSaving] = useState(false);
   function showActivities() {
-    if (pending.current) return;
+    if (pending.current || !editor) return;
+    const { sessionId, runId, id } = editor.source;
+    returnTo.current = { sessionId, runId, linkId: id };
     setTab("sessions");
     setEditor(undefined);
     setLock(false);
@@ -290,6 +294,7 @@ export default function App() {
                   await api("/logout", { method: "POST" });
                   drafts.clear();
                   sessionSearch.set("");
+                  returnTo.current = null;
                   guide.stop();
                   setUser(null);
                   setEditor(undefined);
@@ -335,6 +340,7 @@ export default function App() {
               changeTab={setTab}
               selected={selected}
               search={sessionSearch}
+              returnTo={returnTo}
               select={select}
               disabled={loading || settingsOpen}
               open={async (id, activity) => {

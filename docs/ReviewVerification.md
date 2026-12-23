@@ -106,7 +106,13 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
-**Remaining navigation issue.** In a separate 1366 × 768 fixture with 34 empty Runs followed by a linked report, the report button was at y = 629 px before opening. On return the window had scrolled to the top and the button was at y = 4,592 px without focus. The Session and filter alone cannot locate the driver's previous Run. Check the same behavior for timing before changing the return path.
+## Return to a Run
+
+At `29bec30`, returning from both a linked report and a saved timing journal lost focus and scrolled to the top. In Chrome at 1366 × 768, placing [recordings A and B](#recording-checks) after 34 empty Runs left the report button at y = 4,592 px on return. With [Run navigation](Architecture.md#returning-to-a-session) it had focus at y = 629 px in both cases. The filter survived. All 36 camera and car focus canvas hashes matched using saved detections, with no browser writes.
+
+For a simulated timing-only Run 65 of 80, a delayed history summary moved the unfocused button from y = 8,226 to 8,413 px on desktop and from 10,390 to 10,578 px at 360 px wide. With the change, focus stayed at y = 367 px before and after history arrived at both widths. Recovering a camera in the same or another Session took precedence. Closing it did not refocus the earlier Run. A separate test moved focus to the language switch during a slow catalogue read and kept it there.
+
+The [recording exercise](../frontend/tests/runReturn.browser.mjs) reorders identically named links and Runs, removes the target and substitutes a different Session with the same Run IDs. The [activity exercise](../frontend/tests/runActivities.mjs) checks a switched recording, saved timing and the end of a Live Run. A [simulated final write failure](../frontend/tests/timingFailure.browser.mjs) checked focus after a fresh catalogue read and reopening with Enter. Independent checks covered unavailable links, narrow Chinese layouts and mixed timing and recording actions. Phone widths used desktop Chrome and camera tests used simulated input. Revert the return target, its callers and the matching controls together. No persistence or API change is required.
 
 ## Lap selection and language
 

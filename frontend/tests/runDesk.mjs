@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { checkLimits } from "./limits.browser.mjs";
 import { checkDesk } from "./desk.browser.mjs";
+import { checkRunReturn } from "./runReturn.browser.mjs";
 
 // Compare the rendered text against the API, independently of the display helpers.
 function checkTelemetry(stats, result) {
@@ -234,6 +235,12 @@ try {
 
   await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
   await checkJobRecovery(await browser.newPage());
+  const returning = await browser.newPage();
+  returning.setDefaultTimeout(8500);
+  returning.on("pageerror", (error) => errors.push(error.message));
+  await checkRunReturn(returning, origin);
+  assert.deepEqual(errors, []);
+  await returning.close();
 } finally {
   await browser.close();
 }
