@@ -40,6 +40,9 @@ test("Bookmarks stay with one source and expire when its timing changes", () => 
     cars: [{ laps: [{ n: 1, start: 0, end: 2 }] }],
   };
   const selection = [{ ...a }];
+  open(run, "session/run/first").remember({ selection, position: 50, frame: 11 });
+  assert.equal(open(run, "session/other/first").bookmark, undefined);
+  assert.equal(open(run, "session/run/first").bookmark.frame, 11);
   open(run).remember({ selection, position: 75, frame: 14 });
   selection[0].car = 2;
   assert.equal(open({ ...run, key: "other" }).bookmark, undefined);

@@ -20,7 +20,7 @@ class ResultService:
         self.store = store
 
     def result_for(self, username: str, video_id: str) -> RecordedAnalysis:
-        return RecordedAnalysis(self._measure(username, video_id), report_id=video_id)
+        return RecordedAnalysis(self.measure(self.store.recording(username, video_id)), report_id=video_id)
 
     def saved_report(self, username: str, session_id: str, run_id: str, link_id: str) -> dict:
         source = self.store.report_source(username, session_id, run_id, link_id)
@@ -38,8 +38,7 @@ class ResultService:
         result['video'] = dict(video, calibration=result['calibration'], timing=result.get('timing'))
         return dict(session_id=session_id, run_id=run_id, result=result)
 
-    def _measure(self, username: str, video_id: str) -> dict:
-        recording = self.store.recording(username, video_id)
+    def measure(self, recording: Recording) -> dict:
         raw = recording.read_tracks()
         cal = recording.calibration()
         if cal:

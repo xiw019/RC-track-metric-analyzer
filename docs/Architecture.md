@@ -4,6 +4,12 @@
 
 Start with one Thursday practice at A Track. The driver takes three outings, moves a camera and wants to revisit the first outing. The visit owns three Runs. A recording supplies observations, a published map identifies a layout, and each Run owns its latest results. Each has its own identity and lifetime.
 
+## How to decide what to keep
+
+Design each module from the driver's task and the records that must survive it. Use the previous app to find useful behavior and compare outcomes. Its screens, file formats, database schema and API paths can change. Keep a component when its inputs and outputs still fit the new ownership rules. Replace it when it needs to infer a Run from a file, a screen or the most recent request.
+
+For example, a driver can time a Run without recording it, link one clip to two Runs, or review saved laps after disconnecting the camera drive. Test those cases alongside normal import and replay. Compare lap times, selected cars, replay positions and recovery after interruption. Preserve intentional behavior and document any old result that was wrong.
+
 ## Continuous timing on the development branch
 
 See [Vehicle identity and streaming storage](IdentityStorage.md) for the current data model. The timing board uses a Session entry number. Each Stint may contain several observation tracks. Reconnecting a track preserves completed laps. Only the application service attaches observations to persistent identities.
@@ -30,6 +36,14 @@ The [active tables](../src/web/services/activity_rows.py) enforce parent keys. T
 The [tracking queue](../src/web/services/tracking_jobs.py) retains the recording selected at validation. Admission, worker startup and publication check the original binding. A Session rename or reorder keeps the binding valid. Changing the owning Run or the selected interval invalidates it. `video_id` in the Studio API continues to mean the link ID. The `find` route defaults to the selected clip's first and last frames and rejects an explicit range outside them.
 
 See [ownership verification](ReviewVerification.md#relational-run-ownership) for failure cases and rollback.
+
+## Editing a Run source
+
+The [editor source](../frontend/src/library/recording.ts) captures the Session, Run and link at open. All three IDs form the editor, draft and replay bookmark key. The replay selector and video player still use the link as their media address. A rename leaves the selection valid. Switching to another Run remounts the editor, even if the camera and clip bounds match.
+
+Editor JSON calls under `/api/videos/{video_id}` send `X-RC-Session`, `X-RC-Run` and `X-RC-Source`. The [recording dependency](../src/web/routes/recordings.py) resolves the authenticated owner's recording once and checks the entire selection when any of these headers is present. It returns the verified IDs in the response. The client checks them before accepting any data. This is a consistency check in addition to authentication. A partial selection fails. Unscoped API callers still resolve the current link under the signed-in owner. Media elements, downloads and job status URLs retain their existing addresses.
+
+Calibration, boundary detection and report measurement keep the resolved recording through slow operations. Publication checks the binding again. Only requests for the same recording and calibration inputs share a pending automatic boundary check. The [tracking hook](../frontend/src/analysis/useTrackingJob.ts) owns submission, cancellation, polling and retrieval of the completed report. If the job already finished, **Refresh report** retries just the result read. It also works on a first analysis with no previous result.
 
 ## Reading a Run on the development branch
 

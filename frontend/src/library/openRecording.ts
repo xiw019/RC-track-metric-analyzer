@@ -1,26 +1,20 @@
-import { api } from "../api.ts";
-import type { Video } from "../types";
+import type { AnalysisChoice } from "../activity/model";
 import { restoreDraft, type Draft } from "./drafts.ts";
-import { fetchReport, recordingCal, type EditorState } from "./recording.ts";
+import { editorSource, recordingCal, type EditorState } from "./recording.ts";
 
 export async function openRecording(
-  choice: Pick<EditorState, "source" | "sources" | "job"> | undefined,
+  choice: (Pick<EditorState, "sources" | "job"> & { source: AnalysisChoice }) | undefined,
   drafts: Map<string, Draft>,
   signal: AbortSignal,
 ): Promise<EditorState> {
   signal.throwIfAborted();
   if (!choice) throw new Error("Run source unavailable.");
-  const { id } = choice.source;
-  const path = "/videos/" + id;
-  const video = await api<Video>(path, { signal });
-  signal.throwIfAborted();
-  if (video.id !== id || video.source_start == null)
-    throw new Error("Run source unavailable.");
-
-  const result = video.tracked ? await fetchReport(id, signal) : null;
+  const source = editorSource(choice.source);
+  const video = await source.metadata(signal);
+  const result = video.tracked ? await source.report(signal) : null;
   signal.throwIfAborted();
   const draft = choice.job
     ? undefined
-    : restoreDraft(drafts.get(id), video, result, recordingCal(video));
-  return { ...choice, video, result, draft, fresh: !video.tracked };
+    : restoreDraft(drafts.get(source.key), video, result, recordingCal(video));
+  return { ...choice, source, video, result, draft, fresh: !video.tracked };
 }

@@ -346,6 +346,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Overhead view unavailable. Mark the line on the camera image.":
     "暂无俯视图，请在原画面中标出终点线。",
   "Changes saved. The report could not be refreshed.": "更改已保存，报告暂时无法刷新。",
+  "Tracking finished. The report could not be opened.": "追踪已完成，报告暂时无法打开。",
   "Refresh report": "刷新报告",
   "Finish line saved. Lap times updated for all cars.":
     "已保存终点线，所有车辆的圈速已更新。",

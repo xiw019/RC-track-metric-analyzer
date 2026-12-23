@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 
 from ...core.bird import FloorProjection, file_key, read_optional
 from ...core.grid_detection import detect_grid, grid_attempts, grid_views
@@ -21,8 +21,9 @@ from ..schemas import (
     TimingLine,
 )
 from ..services import media
-from ..services.overhead import overhead
-from ..services.recording_store import RecordingStore
+from ..services.overhead import recording_overhead
+from ..services.recording_store import Recording, RecordingStore
+from .recordings import editor_recording
 
 
 @dataclass
@@ -48,13 +49,13 @@ def _limits_for_save(old: Calibration | None, body: Calibration, auto_limits: bo
 
 
 def register_calibration(app: FastAPI, user, store: RecordingStore):
-    current_user = Depends(user)
+    selected = editor_recording(user, store)
 
     @app.post('/api/videos/{video_id}/calibration/inspect')
-    def inspect_calibration(video_id: str, body: Calibration, username=current_user):
-        path = store.video(username, video_id)
+    def inspect_calibration(body: Calibration, recording=selected):
+        path = recording.path
         meta = media.video_metadata(path)
-        folder = store.artifact(username, video_id, 'calibration.json').parent
+        folder = recording.folder
         grid = read_optional(folder / 'floor.json') if body.use_grid else None
         if grid and grid.get('file') != file_key(path):
             grid = None
@@ -63,21 +64,23 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
         if not marks or reference >= meta['frames']:
             raise HTTPException(422, 'Select a track grid or mark at least 12 tile corners.')
         try:
-            return inspect_tiles(
+            inspection = inspect_tiles(
                 marks,
                 (meta['width'], meta['height']),
                 reference,
                 read_optional(folder / 'lens.json'),
                 grid['shape'] if grid else None,
             )
+            recording.verify_current()
+            return inspection
         except ValueError as exc:
             raise HTTPException(422, str(exc))
         except (cv2.error, np.linalg.LinAlgError):
             raise HTTPException(422, 'Could not inspect the projection. Check the tile coordinates.')
 
     @app.post('/api/videos/{video_id}/calibration/detect')
-    def detect_calibration(video_id: str, body: Calibration, username=current_user):
-        path = store.video(username, video_id)
+    def detect_calibration(body: Calibration, recording=selected):
+        path = recording.path
         meta = media.video_metadata(path)
         counts = (2 * body.width, 2 * body.height)
         if not all(n.is_integer() and 1 <= n <= 64 for n in counts):
@@ -89,20 +92,22 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
         try:
             matrix_for(body)
             frame = media.read_frame(path, body.reference)
-            return {'points': detect_seams(frame, body.points, int(counts[0]), int(counts[1]))}
+            points = detect_seams(frame, body.points, int(counts[0]), int(counts[1]))
+            recording.verify_current()
+            return {'points': points}
         except ValueError as exc:
             raise HTTPException(422, str(exc))
         except (cv2.error, np.linalg.LinAlgError):
             raise HTTPException(422, 'Could not detect tile seams. Try a larger rectangle.')
 
-    def propose_grid(username, video_id, reference, dotted, cancel):
-        path = store.video(username, video_id)
+    def propose_grid(recording, reference, dotted, cancel):
+        path = recording.path
         meta = media.video_metadata(path)
         if not 0 <= reference < meta['frames']:
             raise HTTPException(422, 'The calibration frame is outside the video range.')
         try:
             size = (meta['width'], meta['height'])
-            lens = read_optional(store.artifact(username, video_id, 'lens.json'))
+            lens = read_optional(recording.artifact('lens.json'))
             views = grid_views(path, reference, meta['frames'], cancel=cancel)
             for image, pattern in grid_attempts(views, dotted, cancel=cancel):
                 try:
@@ -112,6 +117,7 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
                     preview = inspect_tiles(found['tile_points'], size, reference, lens)
                 except (ValueError, cv2.error, np.linalg.LinAlgError):
                     continue  # includes a singular fit: try the next image
+                recording.verify_current()
                 return {
                     'points': found['points'],
                     'width': found['cols'] / 2,
@@ -132,10 +138,9 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
     @app.post('/api/videos/{video_id}/calibration/auto')
     async def auto_calibration(
         request: Request,
-        video_id: str,
         reference: int = 0,
         dotted: bool | None = None,
-        username=current_user,
+        recording=selected,
     ):
         """Return a draft only. Stop the search when the driver switches to manual setup."""
         cancel = threading.Event()
@@ -153,19 +158,20 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
 
         watcher = asyncio.create_task(watch_connection())
         try:
-            return await asyncio.to_thread(propose_grid, username, video_id, reference, dotted, cancel)
+            return await asyncio.to_thread(propose_grid, recording, reference, dotted, cancel)
         finally:
             cancel.set()
             watcher.cancel()
             await asyncio.gather(watcher, return_exceptions=True)
 
     @app.put('/api/videos/{video_id}/timing')
-    def save_timing(video_id: str, body: TimingLine, username=current_user):
-        body.validate_line(media.video_metadata(store.video(username, video_id)))
+    def save_timing(body: TimingLine, recording=selected):
+        body.validate_line(media.video_metadata(recording.path))
         with store.lock:
-            if store.calibration(username, video_id):
+            recording.verify_current()
+            if recording.calibration():
                 raise HTTPException(409, 'Edit the finish line in the saved calibration.')
-            store.atomic_json(store.artifact(username, video_id, 'timing.json'), body.model_dump())
+            store.atomic_json(recording.artifact('timing.json'), body.model_dump())
         return body
 
     def suggest_limits(plane):
@@ -175,8 +181,8 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
             return None
 
     @app.put('/api/videos/{video_id}/calibration')
-    def save_calibration(video_id: str, body: Calibration, auto_limits: bool = False, username=current_user):
-        meta = media.video_metadata(store.video(username, video_id))
+    def save_calibration(body: Calibration, auto_limits: bool = False, recording=selected):
+        meta = media.video_metadata(recording.path)
         body.validate_line(meta)
         if body.reference >= meta['frames']:
             raise HTTPException(422, 'The calibration frame is outside the video range.')
@@ -195,18 +201,18 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
                 fit_tiles(
                     body.tile_points,
                     (meta['width'], meta['height']),
-                    read_optional(store.artifact(username, video_id, 'lens.json')),
+                    read_optional(recording.artifact('lens.json')),
                 )
         except cv2.error as exc:
             raise HTTPException(422, 'Could not fit these seams. Check the marked points.') from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc))
-        return persist_calibration(username, video_id, body, auto_limits=auto_limits)
+        return persist_calibration(recording, body, auto_limits=auto_limits)
 
     @app.post('/api/videos/{video_id}/calibration/backfill-limits')
-    async def backfill_limits(video_id: str, body: Calibration, username=current_user):
+    async def backfill_limits(body: Calibration, recording=selected):
         outcome = await asyncio.to_thread(
-            persist_calibration, username, video_id, body, auto_limits=True, backfill=True
+            persist_calibration, recording, body, auto_limits=True, backfill=True
         )
         if not isinstance(outcome, Future):
             return outcome
@@ -219,12 +225,11 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
             local.add_done_callback(lambda done: None if done.cancelled() else done.exception())
             raise
 
-    detecting: dict[tuple[str, str], _Detection] = {}
+    detecting: dict[Recording, _Detection] = {}
 
-    def persist_calibration(username, video_id, body, *, auto_limits, backfill=False):
-        key = (username, video_id)
-        video = store.video(username, video_id)
-        path = store.artifact(username, video_id, 'calibration.json')
+    def persist_calibration(recording: Recording, body, *, auto_limits, backfill=False):
+        video = recording.path
+        path = recording.artifact('calibration.json')
         folder = path.parent
 
         def inputs():
@@ -235,17 +240,18 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
 
         def write(mask, checked):
             updated = body.model_copy(update={'drive_mask': mask, 'limits_checked': checked})
+            recording.verify_current()
             store.atomic_json(path, updated.model_dump())
             return updated
 
         with store.lock:
-            old = store.calibration(username, video_id)
+            old = recording.calibration()
             if backfill:
                 # The client identifies a saved snapshot. Never apply its edits.
                 if old is None or old != body or old.limits_checked or old.drive_mask:
                     return None
                 body = old
-                pending = detecting.get(key)
+                pending = detecting.get(recording)
                 if pending is not None:
                     if pending.snapshot != old or pending.inputs != inputs():
                         return None
@@ -254,18 +260,18 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
                 limits = _limits_for_save(old, body, auto_limits)
                 if limits is not None:
                     updated = write(*limits)
-                    detecting.pop(key, None)
+                    detecting.pop(recording, None)
                     return updated
 
-            check = detecting[key] = _Detection(body, inputs(), Future() if backfill else None)
+            check = detecting[recording] = _Detection(body, inputs(), Future() if backfill else None)
 
         # The detector runs outside the lock. Only its worker publishes the
         # outcome and removes the entry, regardless of the first client's lifetime.
         try:
             suggestion = project_limits(video, folder, body)
             with store.lock:
-                current = (detecting.get(key) is check
-                           and store.calibration(username, video_id) == old
+                current = (detecting.get(recording) is check
+                           and recording.calibration() == old
                            and inputs() == check.inputs)
                 if not current and not backfill:
                     raise HTTPException(409, 'The recording changed. Reopen it before saving.')
@@ -280,8 +286,8 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
             return result
         finally:
             with store.lock:
-                if detecting.get(key) is check:
-                    del detecting[key]
+                if detecting.get(recording) is check:
+                    del detecting[recording]
 
     def project_limits(video, folder, body):
         try:
@@ -290,13 +296,13 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
             return None
 
     @app.put('/api/videos/{video_id}/calibration/finish')
-    def overhead_finish(video_id: str, body: OverheadLine, username=current_user):
-        path = store.video(username, video_id)
+    def overhead_finish(body: OverheadLine, recording=selected):
+        path = recording.path
         if len(body.finish) not in (0, 2) or any(abs(n) > 1e5 for p in body.finish for n in p):
             raise HTTPException(422, 'Select two endpoints on the track or clear the line.')
-        folder = store.artifact(username, video_id, 'calibration.json').parent
+        folder = recording.folder
         with store.lock:
-            cal = store.calibration(username, video_id)
+            cal = recording.calibration()
             if not cal:
                 raise HTTPException(422, 'Calibrate the track first.')
             try:
@@ -312,10 +318,11 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
             except (cv2.error, np.linalg.LinAlgError):
                 raise HTTPException(422, 'Could not map the line. Try the camera view.')
             cal.finish, cal.finish_reference = line.finish, line.finish_reference
+            recording.verify_current()
             store.atomic_json(folder / 'calibration.json', cal.model_dump())
         return cal
 
     @app.get('/api/videos/{video_id}/overhead')
     @app.get('/api/videos/{video_id}/limits')
-    def limits_preview(video_id: str, detect: bool = False, username=current_user):
-        return overhead(store, username, video_id, suggest_limits if detect else None)
+    def limits_preview(detect: bool = False, recording=selected):
+        return recording_overhead(store, recording, suggest_limits if detect else None)

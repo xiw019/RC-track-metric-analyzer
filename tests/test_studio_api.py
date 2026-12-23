@@ -402,10 +402,10 @@ class StudioTests(unittest.TestCase):
                         self.assertEqual(json.loads(lens_path.read_text()), lens)
 
     def overlapping_backfills(self, url, saved, outcome, during=None):
-        from src.web.services.recording_store import RecordingStore
+        from src.web.services.recording_store import Recording
         endpoint = url + '/backfill-limits'
         entered, reopened, release = threading.Event(), threading.Event(), threading.Event()
-        read = RecordingStore.calibration
+        read = Recording.calibration
 
         def mark_read(*args, **kwargs):
             current = read(*args, **kwargs)
@@ -425,7 +425,7 @@ class StudioTests(unittest.TestCase):
             try:
                 self.assertTrue(entered.wait(5))
                 # The second request reads the snapshot under the same lock used for publication.
-                with patch.object(RecordingStore, 'calibration', mark_read):
+                with patch.object(Recording, 'calibration', mark_read):
                     second = pool.submit(self.client.post, endpoint, json=saved)
                     self.assertTrue(reopened.wait(5))
                 if during:

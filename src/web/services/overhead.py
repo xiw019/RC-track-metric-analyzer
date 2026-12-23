@@ -7,19 +7,24 @@ from fastapi import HTTPException
 from ...core.bird import TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import matrix_for
-from .recording_store import RecordingStore
+from .recording_store import Recording, RecordingStore
 
 
 def overhead(store: RecordingStore, username: str, video_id: str, suggest=None):
-    cal = store.calibration(username, video_id)
+    return recording_overhead(store, store.recording(username, video_id), suggest)
+
+
+def recording_overhead(store: RecordingStore, recording: Recording, suggest=None):
+    cal = recording.calibration()
     if not cal:
         raise HTTPException(422, 'Calibrate the track first.')
     try:
         with store.projection_lock:
+            recording.verify_current()
             # Only the calibration image is needed to draw the track boundary.
             plane = TrackPlane(
-                store.video(username, video_id),
-                store.artifact(username, video_id, 'calibration.json').parent,
+                recording.path,
+                recording.folder,
                 cal,
                 matrix_for(cal),
                 frame_range=(cal.reference, cal.reference),
@@ -29,7 +34,8 @@ def overhead(store: RecordingStore, username: str, video_id: str, suggest=None):
             if suggestion:
                 boundary.extend(suggestion.outer)
             data = {'cars': []}
-            plane.render(data, video_id, boundary=boundary)
+            plane.render(data, recording.video_id, boundary=boundary)
+            recording.verify_current()
             return dict(
                 data['bird'], maskOrigin=mask_origin(plane, data['bird']), suggestedLimits=suggestion
             )

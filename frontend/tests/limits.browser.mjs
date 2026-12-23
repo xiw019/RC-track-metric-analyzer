@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { checkManualLimits } from "./manualLimits.browser.mjs";
+import { checkManualLimits, editorHeaders } from "./manualLimits.browser.mjs";
 
 async function uncheckedRecording(route) {
   const response = await route.fetch();
@@ -22,6 +22,7 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
     const cal = route.request().postDataJSON();
     await delayed.promise;
     await route.fulfill({
+      headers: editorHeaders(route),
       json: { ...cal, limits_checked: true, drive_mask: outline },
     });
     delivered.resolve();
@@ -48,7 +49,7 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
   const release = Promise.withResolvers();
   await page.route(telemetry, async (route) => {
     await release.promise;
-    await route.fulfill({ json: result });
+    await route.fulfill({ headers: editorHeaders(route), json: result });
   }, { times: 1 });
   const refresh = page.waitForRequest(telemetry, { timeout: 5000 });
   await reset.click();
@@ -76,7 +77,7 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
     if (++reads === 1) return route.continue();
     refreshing.resolve();
     await stale.promise;
-    await route.fulfill({ json: result });
+    await route.fulfill({ headers: editorHeaders(route), json: result });
   }, { times: 2 });
   await openRun();
   await button("All tools", frame).click();
@@ -103,7 +104,7 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
   const departed = Promise.withResolvers();
   await page.route(check, async (route) => {
     await departed.promise;
-    await route.fulfill({ json: null });
+    await route.fulfill({ headers: editorHeaders(route), json: null });
   }, { times: 1 });
   let opens = 0;
   await page.route(recording, async (route) => {
@@ -146,7 +147,7 @@ async function checkReportRetry({ page, recording, telemetry, openRun, button, f
   const release = Promise.withResolvers();
   let reads = 0;
   await page.route(telemetry, async (route) => {
-    if (++reads === 2) return route.fulfill({ contentType: "application/json", body: "{" });
+    if (++reads === 2) return route.fulfill({ headers: editorHeaders(route), contentType: "application/json", body: "{" });
     if (reads === 3) await release.promise;
     await route.continue();
   }, { times: 3 });
@@ -191,7 +192,7 @@ async function checkFinishRetry({ page, button, recording, telemetry, writes, fr
   await page.getByRole("button", { name: /Move the finish line/ }).click();
   await button("Clear line", page.getByRole("dialog")).click();
   await page.route(telemetry, (route) => route.fulfill({
-    contentType: "application/json", body: "{",
+    headers: editorHeaders(route), contentType: "application/json", body: "{",
   }), { times: 1 });
   await button("Remove finish line").click();
   const refresh = button("Refresh report");

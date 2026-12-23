@@ -4,7 +4,7 @@ import secrets
 from pathlib import Path
 
 import cv2
-from fastapi import Depends, FastAPI, HTTPException, Response, UploadFile
+from fastapi import Depends, FastAPI, Header, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from ...core.bird import file_key, read_optional
@@ -13,7 +13,32 @@ from ..camera import camera_info
 from ..preview import frames_match, make_preview, normalise_video, preview_ready
 from ..schemas import RecordingFolder
 from ..services import media
-from ..services.recording_store import VIDEO_EXTENSIONS, RecordingStore
+from ..services.recording_store import VIDEO_EXTENSIONS, Recording, RecordingStore
+
+
+def editor_recording(user, store: RecordingStore):
+    """Resolve once and pin the caller's selection throughout the operation."""
+    def resolve(
+        video_id: str,
+        response: Response,
+        username=Depends(user),
+        session: str | None = Header(None, alias='X-RC-Session'),
+        run: str | None = Header(None, alias='X-RC-Run'),
+        link: str | None = Header(None, alias='X-RC-Source'),
+    ) -> Recording:
+        recording = store.recording(username, video_id)
+        if session is None and run is None and link is None:
+            return recording
+        owner = recording.source
+        if owner is None or (session, run, link) != (owner.session_id, owner.run_id, recording.video_id):
+            raise HTTPException(404, 'Run source unavailable.')
+        response.headers.update({
+            'X-RC-Session': owner.session_id, 'X-RC-Run': owner.run_id,
+            'X-RC-Source': recording.video_id, 'Cache-Control': 'no-store',
+        })
+        return recording
+
+    return Depends(resolve)
 
 
 def register_recordings(app: FastAPI, user, store: RecordingStore):
@@ -28,6 +53,7 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
         return None
 
     current_user = Depends(user)
+    selected = editor_recording(user, store)
 
     @app.get('/api/videos')
     def list_videos(username=current_user):
@@ -97,15 +123,14 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
         return dict(id=store.asset_id(path.name), name=path.name, **meta)
 
     @app.get('/api/videos/{video_id}')
-    def info(video_id: str, username=current_user):
-        recording = store.recording(username, video_id)
+    def info(recording=selected):
         path, view, meta = recording.analysis_source()
         folder = recording.folder
         cal = recording.calibration()
         timing = None if cal else recording.timing_line()
         grid = read_optional(folder / 'floor.json')
-        return dict(
-            id=video_id,
+        info = dict(
+            id=recording.video_id,
             name=path.name,
             **meta,
             **(dict(source_start=view.first, source_end=view.last) if view else {}),
@@ -116,22 +141,24 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
             tracked=recording.tracks_path.is_file(),
             camera=camera_info(path),
         )
+        recording.verify_current()
+        return info
 
-    def reset_mask(username, video_id):
-        cal = store.calibration(username, video_id)
+    def reset_mask(recording):
+        cal = recording.calibration()
         if cal and (cal.drive_mask or cal.limits_checked):
             # A new lens changes the floor projection. Detect the limits again.
             cal.drive_mask = None
             cal.limits_checked = False
-            store.atomic_json(store.artifact(username, video_id, 'calibration.json'), cal.model_dump())
+            store.atomic_json(recording.folder / 'calibration.json', cal.model_dump())
 
     @app.post('/api/videos/{video_id}/lens')
-    def save_lens(video_id: str, file: UploadFile, username=current_user):
-        path = store.artifact(username, video_id, 'lens.json')
+    def save_lens(file: UploadFile, recording=selected):
+        path = recording.artifact('lens.json')
         suffix = Path(file.filename or '').suffix.lower()
         if suffix not in VIDEO_EXTENSIONS:
             raise HTTPException(415, 'Choose an MP4, MOV, AVI, MKV, or WebM calibration video.')
-        meta = media.video_metadata(store.video(username, video_id))
+        meta = media.video_metadata(recording.path)
         temp = path.with_name('cal-' + secrets.token_hex(10) + suffix)
         try:
             with temp.open('xb') as dst:
@@ -141,8 +168,9 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
                     dst.write(chunk)
             lens = calibrate_video(temp, meta['width'], meta['height'])
             with store.lock:
+                recording.verify_current()
                 store.atomic_json(path, lens)
-                reset_mask(username, video_id)
+                reset_mask(recording)
             return lens
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -155,10 +183,11 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
             temp.unlink(missing_ok=True)
 
     @app.delete('/api/videos/{video_id}/lens')
-    def clear_lens(video_id: str, username=current_user):
+    def clear_lens(recording=selected):
         with store.lock:
-            store.artifact(username, video_id, 'lens.json').unlink(missing_ok=True)
-            reset_mask(username, video_id)
+            recording.verify_current()
+            (recording.folder / 'lens.json').unlink(missing_ok=True)
+            reset_mask(recording)
 
     @app.get('/api/videos/{video_id}/bird/{key}.jpg')
     def bird_image(video_id: str, key: str, username=current_user):

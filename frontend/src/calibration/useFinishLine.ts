@@ -1,11 +1,9 @@
 import { useState } from "react";
 import type { Cal, BirdProjection, Result, Point } from "../types";
 import type { useCalibration } from "./useCalibration";
-import { api } from "../api";
 import { floorLine } from "./finishLine";
 
 type Input = {
-  base: string;
   calibration: ReturnType<typeof useCalibration>;
   result: Result | null;
   busy: boolean;
@@ -20,7 +18,6 @@ type Input = {
   openAnalysis: () => void;
 };
 export function useFinishLine({
-  base,
   calibration,
   result,
   busy,
@@ -34,7 +31,7 @@ export function useFinishLine({
   refreshReport,
   openAnalysis,
 }: Input) {
-  const { calibrated, updated, commitCalibration } = calibration;
+  const { editor, calibrated, updated, commitCalibration } = calibration;
   const [finishView, setFinishView] = useState<BirdProjection | null>(null);
   function openFinish() {
     if (busy || external) return;
@@ -49,7 +46,7 @@ export function useFinishLine({
     void task(async () => {
       try {
         setFinishView(
-          result?.bird ?? (await api<BirdProjection>(base + "/overhead")),
+          result?.bird ?? (await editor.request<BirdProjection>("/overhead")),
         );
       } catch {
         switchMode("finish");
@@ -63,7 +60,7 @@ export function useFinishLine({
     if (!finishView) return;
     setBusy(true);
     try {
-      const value = await api<Cal>(base + "/calibration/finish", {
+      const value = await editor.request<Cal>("/calibration/finish", {
         method: "PUT",
         body: JSON.stringify(floorLine(finishView, points)),
       });

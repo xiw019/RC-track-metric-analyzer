@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import type { EditorSource } from "../library/recording";
 import { useGridEdits } from "./useGridEdits";
 import type { Cal, Video } from "../types";
 import {
@@ -12,6 +12,7 @@ import {
 // Workspace is keyed by recording. Scrubbing, selecting cars and changing
 // tabs must not trigger another scan or move its reference frame.
 export function useTrackGrid(
+  editor: EditorSource,
   video: Video,
   cal: Cal,
   tiles: boolean,
@@ -24,7 +25,7 @@ export function useTrackGrid(
   const [reviewing, setReviewing] = useState(false);
   const found = state.kind === "ready" ? state.found : undefined;
   const edits = useGridEdits(
-    video,
+    editor,
     found && gridProposal(cal, found),
     found?.inspection,
   );
@@ -40,8 +41,8 @@ export function useTrackGrid(
     // Avoid opening the decoder for recordings passed over in the library.
     const timer = window.setTimeout(async () => {
       try {
-        const found = await api<Detection>(
-          `/videos/${video.id}/calibration/auto?${query}`,
+        const found = await editor.request<Detection>(
+          `/calibration/auto?${query}`,
           { method: "POST", signal: controller.signal },
         );
         finish({ kind: "ready", found });
@@ -53,7 +54,7 @@ export function useTrackGrid(
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [video.id, state, paused]);
+  }, [editor, state, paused]);
 
   function manual(discarded = false) {
     setReviewing(false);

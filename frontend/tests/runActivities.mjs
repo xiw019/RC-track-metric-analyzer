@@ -330,6 +330,20 @@ try {
     "Thursday Practice / Test tires",
   ]);
   assert.equal(await button("Save report", frame).count(), 0);
+  // This camera file also belongs to Warmup. Its other clip must come back
+  // under Test tires before the original editor can give up the selection.
+  await page.route(origin + "/api/videos/" + clip.id, async (route) => {
+    const response = await route.fetch();
+    const headers = response.headers();
+    assert.equal(headers["x-rc-session"], activity.id);
+    assert.equal(headers["x-rc-run"], activity.runs[1].id);
+    assert.equal(headers["x-rc-source"], clip.id);
+    await route.fulfill({ response, headers: { ...headers, "x-rc-run": activity.runs[0].id } });
+  }, { times: 1 });
+  await switcher.selectOption("1");
+  await page.getByText("Run source unavailable.", { exact: true }).waitFor();
+  assert.equal(await switcher.inputValue(), "0");
+  assert.equal(await page.locator(".editorName").innerText(), "Thursday Practice / Warmup");
   await switcher.selectOption("1");
   await button("Back to runs", page).waitFor();
   await button("简体中文", page).click();

@@ -93,6 +93,10 @@ class Recording(ReportSource):
 
     path: Path
 
+    def artifact(self, name: str) -> Path:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        return self.folder / name
+
     def _matches_media(self) -> bool:
         try:
             if self.path.parent.is_symlink() or self.path.is_symlink() or not self.path.is_file():
@@ -233,9 +237,7 @@ class RecordingStore:
         return self.recording(username, video_id).path
 
     def artifact(self, username, video_id, name):
-        folder = self.recording(username, video_id).folder
-        folder.mkdir(parents=True, exist_ok=True)
-        return folder / name
+        return self.recording(username, video_id).artifact(name)
 
     @staticmethod
     def atomic_json(path, value):

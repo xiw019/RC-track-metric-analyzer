@@ -143,6 +143,32 @@ export async function checkStartup(page, origin) {
     assert.deepEqual(polls, [jobs + "/active"]);
     assert.deepEqual(writes, []);
   }
+
+  // The job succeeded. A foreign Run response must only retry the report,
+  // even if there was no previous analysis to display.
+  for (const tracked of [false, true]) {
+    polls.length = results.length = 0;
+    await page.route(jobs + "/*", (r) => r.fulfill({ json: done }), { times: 1 });
+    await page.route(video, async (r) => {
+      const response = await r.fetch();
+      await r.fulfill({ response, json: { ...await response.json(), tracked } });
+    }, { times: 1 });
+    let reads = 0;
+    await page.route(video + "/results", async (r) => {
+      if (tracked && ++reads === 1) return r.continue();
+      const response = await r.fetch();
+      assert.equal(response.headers()["x-rc-run"], run.id);
+      await r.fulfill({ response, headers: { ...response.headers(), "x-rc-run": "other" } });
+    }, { times: tracked ? 2 : 1 });
+    await page.goto(origin);
+    await page.getByText("Tracking finished. The report could not be opened.").waitFor();
+    assert.equal(await page.locator("iframe").count(), 0);
+    await page.getByRole("button", { name: "Refresh report" }).click();
+    await page.frameLocator("iframe").getByRole("button", { name: "Back to runs" }).waitFor();
+    assert.deepEqual(results, Array(tracked ? 3 : 2).fill(video + "/results"));
+    assert.deepEqual(polls, [jobs + "/active"]);
+    assert.deepEqual(writes, []);
+  }
 }
 
 // A library error can expose Reload after the first Session list succeeded.

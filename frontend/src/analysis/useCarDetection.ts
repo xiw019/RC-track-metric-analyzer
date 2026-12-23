@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { api } from "../api";
+import type { EditorSource } from "../library/recording";
 import { selectionTarget, type Suggestion } from "./selection";
 import type { Car, Result } from "../types";
 import type { DeviceInfo } from "./engine";
@@ -11,7 +11,7 @@ type SearchResult = {
 };
 
 type Input = {
-  base: string;
+  source: EditorSource;
   frame: number;
   start: number;
   end: number;
@@ -32,7 +32,7 @@ type Input = {
   setNotice: (text: string) => void;
 };
 export function useCarDetection({
-  base,
+  source,
   frame,
   start,
   end,
@@ -83,7 +83,7 @@ export function useCarDetection({
         end_frame: String(end),
         device: engine,
       });
-      const found = await api<SearchResult>(base + "/find?" + params, {
+      const found = await source.request<SearchResult>("/find?" + params, {
         method: "POST",
         signal: request.signal,
       });

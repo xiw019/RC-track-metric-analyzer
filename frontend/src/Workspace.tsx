@@ -9,11 +9,7 @@ import { useCarSelection } from "./analysis/useCarSelection";
 import { useAnalysisRange } from "./analysis/useAnalysisRange";
 import { useWorkspaceNavigation } from "./flow/useWorkspaceNavigation";
 import { useTrackingJob } from "./analysis/useTrackingJob";
-import { checkedJob } from "./analysis/trackingJob";
-import {
-  trackingRequest,
-  type TrackingAction,
-} from "./analysis/trackingRequest";
+import type { TrackingAction } from "./analysis/trackingRequest";
 import {
   SelectionActions,
   TrackingProgress,
@@ -21,6 +17,7 @@ import {
 
 import { frameIndex, recordingSession } from "./analysis/workbench/session";
 import { tr } from "./locale/Language";
+import { inspectGrid } from "./calibration/useGridEdits";
 import { useVerifiedGrid } from "./calibration/VerifiedGrid";
 import GuidedGrid from "./calibration/GuidedGrid";
 import { ManualCalibration } from "./calibration/CalibrationStatus";
@@ -46,7 +43,6 @@ import {
   AlertCircle,
   Map as TrackMap,
 } from "lucide-react";
-import { api } from "./api";
 import { clipRange } from "./activity/model";
 import {
   captureDraft,
@@ -56,10 +52,8 @@ import {
 import type {
   Video,
   Cal,
-  Job,
   Car,
   Point,
-  GridInspection,
 } from "./types";
 import RacePlayer, { type Mode } from "./replay/RacePlayer";
 import { placeSelection, type Suggestion } from "./analysis/selection";
@@ -121,11 +115,15 @@ export default function Workspace({
   const rescan = useRef(false);
   const [v, setVideo] = useState(initial.video);
   const { draft, source, sources } = initial;
-  const base = "/videos/" + source.id;
-  const [job, setJob] = useState(initial.job);
   const {
-    result, stale: reportStale, acceptReport, refreshReport, renameResult, completeReport,
-  } = useReportRefresh(source.id, initial.result);
+    result, stale, acceptReport, refreshReport, renameResult, completeReport,
+  } = useReportRefresh(source, initial.result);
+  const { job, submit, cancel, pendingReport, retryReport } = useTrackingJob(initial, {
+    failed: (message) => setError(message),
+    cancelled: () => setNotice("Canceled. Previous results were kept."),
+    complete: showCompleted,
+  });
+  const reportStale = stale || pendingReport;
   const { mode, calibrationReturn, setMode, editing, setSurface } =
     useWorkspaceNavigation(initial);
   function openAnalysis() {
@@ -202,11 +200,11 @@ export default function Workspace({
       mode,
       returnTo: calibrationReturn.current,
     });
-    if (next) drafts.set(source.id, next);
-    else drafts.delete(source.id);
+    if (next) drafts.set(source.key, next);
+    else drafts.delete(source.key);
   }, [
     drafts,
-    source.id,
+    source.key,
     v,
     result,
     saved,
@@ -240,7 +238,7 @@ export default function Workspace({
     cancelScan,
     setSearch,
   } = useCarDetection({
-    base,
+    source,
     frame,
     start,
     end,
@@ -297,7 +295,7 @@ export default function Workspace({
   }, []);
   const { renaming, setRenaming, nameTarget, savedName, openName, saveName } =
     useCarName({
-      base,
+      source,
       mode,
       result,
       setResult: renameResult,
@@ -329,23 +327,18 @@ export default function Workspace({
   useEffect(() => {
     onLock(!!job || busy || finding);
   }, [job, busy, finding]);
-  useTrackingJob(job?.id, source.id, {
-    progress: setJob,
-    failed: setError,
-    cancelled: () => setNotice("Canceled. Previous results were kept."),
-    complete(res) {
-      completeReport(res);
-      openAnalysis();
-      setMode("review");
-      restoreCars(res);
-      const { first, last } = clipRange(v, res);
-      resetRange(first, last);
-      setSearch(null);
-      setLap(undefined);
-      setNotice(trackingNotice(res));
-      seek(res.corrected_frame ?? reviewFrame(res, v.fps));
-    },
-  });
+  function showCompleted(res: NonNullable<EditorState["result"]>) {
+    completeReport(res);
+    openAnalysis();
+    setMode("review");
+    restoreCars(res);
+    const { first, last } = clipRange(v, res);
+    resetRange(first, last);
+    setSearch(null);
+    setLap(undefined);
+    setNotice(trackingNotice(res));
+    seek(res.corrected_frame ?? reviewFrame(res, v.fps));
+  }
   const task = async (fn: () => Promise<void>) => {
     setError("");
     setBusy(true);
@@ -505,24 +498,10 @@ export default function Workspace({
     setMode("select");
   }
   const startJob = (action: TrackingAction) =>
-    task(async () => {
-      const { path, body, confirmation } = trackingRequest(action, {
-        analysis,
-        learnAppearance: options.learn_appearance,
-        result,
-        cars,
-        start,
-        end,
-        savedEnd,
-        resume,
-      });
-      if (confirmation && !confirmAction(confirmation)) return;
-      const submitted = await api<Job>(base + path, {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-      setJob(checkedJob(submitted, source.id));
-    });
+    task(() => submit(action, {
+      analysis, learnAppearance: options.learn_appearance,
+      result, cars, start, end, savedEnd, resume,
+    }, confirmAction));
   const applyCalibration = async (candidate: Cal, stay = false) => {
     const value = await storeCalibration(candidate);
     commitCalibration(value);
@@ -547,26 +526,13 @@ export default function Workspace({
   const save = () =>
     task(async () => {
       if (!lineOnly) return applyCalibration(cal);
-      const { finish, finish_reference } = cal;
-      const timing = await api<NonNullable<Video["timing"]>>(base + "/timing", {
-        method: "PUT",
-        body: JSON.stringify({ finish, finish_reference }),
-      });
-      const value = { ...saved, ...timing };
-      commitCalibration(value);
+      const { finish } = await calibration.saveTiming();
       await refreshReport();
       switchMode(calibrationReturn.current);
       setNotice(finish.length ? "Finish line saved." : "Finish line cleared.");
     });
   const inspect = (candidate: Cal) =>
-    task(async () => {
-      setInspection(
-        await api<GridInspection>(base + "/calibration/inspect", {
-          method: "POST",
-          body: JSON.stringify(candidate),
-        }),
-      );
-    });
+    task(async () => setInspection(await inspectGrid(source, candidate)));
   const applyTiles = async (candidate: Cal) => {
     setPlaying(false);
     setBusy(true);
@@ -607,11 +573,7 @@ export default function Workspace({
   async function saveLimits(mask: DriveMaskData | null) {
     setBusy(true);
     try {
-      const value = await api<Cal>(base + "/calibration", {
-        method: "PUT",
-        body: JSON.stringify({ ...saved, drive_mask: mask }),
-      });
-      commitCalibration(value);
+      await calibration.saveLimits(mask);
       setSearch(null);
       if (result && !(await refreshReport())) return;
       setNotice(
@@ -625,11 +587,10 @@ export default function Workspace({
   }
   const openLimits = () =>
     task(async () => {
-      setLimitsView(await api<BirdProjection>(base + "/limits?detect=true"));
+      setLimitsView(await source.request<BirdProjection>("/limits?detect=true"));
     });
   const { finishView, setFinishView, openFinish, saveOverheadFinish } =
     useFinishLine({
-      base,
       calibration,
       result,
       busy,
@@ -734,7 +695,7 @@ export default function Workspace({
     (calibrated || trackGrid.state.kind !== "manual");
   const [showGrid, setShowGrid] = useState(true);
   const verified = useVerifiedGrid(
-    v,
+    source,
     saved,
     mapping && trackGuided && !updated && !searching,
   );
@@ -760,12 +721,14 @@ export default function Workspace({
       <>
         {reportStale && (
           <section className="banner warn report-refresh" role="alert">
-            <span>Changes saved. The report could not be refreshed.</span>
+            <span>{pendingReport
+              ? "Tracking finished. The report could not be opened."
+              : "Changes saved. The report could not be refreshed."}</span>
             <button
               type="button"
               className="cta"
               disabled={locked}
-              onClick={() => task(async () => { await refreshReport(); })}
+              onClick={() => task(async () => { await (pendingReport ? retryReport() : refreshReport()); })}
             >
               Refresh report
             </button>
@@ -786,6 +749,7 @@ export default function Workspace({
           // The desk reads its data once. Limits detected after opening an
           // older recording remount it, so the virtual circuit can appear.
           key={sessionData.limits?.length ? "limits" : "plain"}
+          historyKey={source.key}
           data={sessionData}
           library={sources}
           onActivities={showActivities}
@@ -1069,6 +1033,7 @@ export default function Workspace({
         )}
         {inspection && (
           <GridInspector
+            editor={source}
             video={v}
             data={inspection}
             correction={
@@ -1114,7 +1079,7 @@ export default function Workspace({
           <TimingActions
             cars={result.cars}
             fps={v.fps}
-            base={base}
+            base={source.base}
             locked={locked}
             onGrid={adjustGrid}
             onFinish={openFinish}
@@ -1228,11 +1193,7 @@ export default function Workspace({
           job={job}
           cars={cars.length ? cars : (result?.cars ?? [])}
           technical={prefs.technical}
-          cancel={() =>
-            task(async () => {
-              await api("/jobs/" + job.id + "/cancel", { method: "POST" });
-            })
-          }
+          cancel={() => task(cancel)}
         />
       )}
       {mode === "review" &&

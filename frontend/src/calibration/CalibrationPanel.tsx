@@ -57,6 +57,7 @@ export default function CalibrationPanel({
   save,
 }: Props) {
   const {
+    editor,
     cal,
     saved,
     tiles,
@@ -118,6 +119,7 @@ export default function CalibrationPanel({
       </div>
       {mode === "scale" && (
         <AutoTiles
+          editor={editor}
           video={v}
           cal={cal}
           frame={frame}
@@ -261,6 +263,7 @@ export default function CalibrationPanel({
           )}
           {mode === "scale" && grid && full && (
             <TileFit
+              editor={editor}
               fromGrid
               video={v}
               cal={cal}
@@ -300,6 +303,7 @@ export default function CalibrationPanel({
           {mode === "scale" && tiles && !grid && full && (
             <>
               <TileFit
+                editor={editor}
                 video={v}
                 cal={cal}
                 onApply={applyTiles}
@@ -322,7 +326,7 @@ export default function CalibrationPanel({
               {mode === "scale" ? "rectangle" : "finish line"}.
             </p>
           )}
-          <LensPanel video={v} task={task} onSaved={applyLens} />
+          <LensPanel editor={editor} video={v} task={task} onSaved={applyLens} />
           <div className="flex-end">
             <div className="line">
               <small>

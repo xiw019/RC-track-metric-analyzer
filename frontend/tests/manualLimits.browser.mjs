@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
 
+export function editorHeaders(route) {
+  const headers = route.request().headers();
+  const keys = ["x-rc-session", "x-rc-run", "x-rc-source"];
+  for (const key of keys) assert.ok(headers[key], key);
+  return Object.fromEntries(keys.map((key) => [key, headers[key]]));
+}
+
 export async function checkManualLimits({ page, button, recording, writes, car }) {
   const calibration = recording + "/calibration";
   const telemetry = recording + "/results";
@@ -28,7 +35,7 @@ export async function checkManualLimits({ page, button, recording, writes, car }
 
   // Save to the real server, but make the first report unreadable.
   await page.route(telemetry, (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: "{",
+    status: 200, headers: editorHeaders(route), contentType: "application/json", body: "{",
   }), { times: 1 });
   const saved = page.waitForResponse(calibration, { timeout: 5000 });
   await button("Save limits", dialog).click();

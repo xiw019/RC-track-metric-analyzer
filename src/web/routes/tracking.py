@@ -16,21 +16,21 @@ from ..schemas import (
 from ..services import media
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
+from .recordings import editor_recording
 
 
 def register_tracking(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs):
     current_user = Depends(user)
+    selected = editor_recording(user, store)
 
     @app.post('/api/videos/{video_id}/find')
     def suggest(
-        video_id: str,
         frame: int,
         device: Literal['auto', 'cpu', 'cuda'] = 'auto',
         start_frame: int | None = None,
         end_frame: int | None = None,
-        username=current_user,
+        recording=selected,
     ):
-        recording = store.recording(username, video_id)
         if not available():
             raise HTTPException(422, 'RF-DETR is unavailable.')
         path, view, meta = recording.analysis_source(default_end=end_frame is None)
@@ -57,8 +57,7 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
             raise HTTPException(422, 'RF-DETR could not scan this frame. Try a manual box.') from exc
 
     @app.post('/api/videos/{video_id}/track')
-    def track(video_id: str, body: TrackRequest, username=current_user):
-        recording = store.recording(username, video_id)
+    def track(body: TrackRequest, recording=selected):
         _, view, meta = recording.analysis_source(
             default_end=body.end_frame is None and not body.keep_prefix,
         )
@@ -101,8 +100,7 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
         return queue.enqueue(recording, body)
 
     @app.post('/api/videos/{video_id}/recover')
-    def detect_gaps(video_id: str, body: AnalysisOptions | None = None, username=current_user):
-        recording = store.recording(username, video_id)
+    def detect_gaps(body: AnalysisOptions | None = None, recording=selected):
         if not recording.tracks_path.is_file():
             raise HTTPException(404, 'Track the recording first.')
         options = body or AnalysisOptions()

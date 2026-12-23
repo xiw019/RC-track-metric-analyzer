@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { api } from "../api";
+import type { EditorSource } from "../library/recording";
 import type { Car, Result, ResultCar } from "../types";
 import type { Mode } from "../replay/RacePlayer";
 
 type Props = {
-  base: string;
+  source: EditorSource;
   mode: Mode;
   result: Result | null;
   setResult: (r: Result) => void;
@@ -17,7 +17,7 @@ type Props = {
   setPlaying: (p: boolean) => void;
 };
 export function useCarName({
-  base,
+  source,
   mode,
   result,
   setResult,
@@ -52,7 +52,7 @@ export function useCarName({
     if (!nameTarget) return;
     const id = nameTarget.id;
     if (savedName && result) {
-      await api(base + "/cars/" + id, {
+      await source.request("/cars/" + id, {
         method: "PATCH",
         body: JSON.stringify({ name }),
       });

@@ -244,12 +244,12 @@ class ReviewTests(unittest.TestCase):
             plane.return_value.finish = []
             plane.return_value.render.side_effect = lambda r, *a, **k: r.update(bird={})
             service = ResultService(self.media)
-            ok = service._measure('local', key)
+            ok = service.result_for('local', key).payload
             def fail_partial(result, *args, **kwargs):
                 result['cars'][0]['samples'][0]['bev'] = [5, 5]
                 raise OSError('Failed to write JPEG')
             plane.return_value.render.side_effect = fail_partial
-            failed = service._measure('local', key)
+            failed = service.result_for('local', key).payload
         self.assertIn('bird_error', failed)
         self.assertNotIn('bird', failed)
         self.assertEqual(failed['cars'], ok['cars'])

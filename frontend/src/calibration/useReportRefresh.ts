@@ -1,13 +1,13 @@
 import { useCallback, useState } from "react";
-import { fetchReport } from "../library/recording";
+import type { EditorSource } from "../library/recording";
 import type { Result } from "../types";
 
 // A read failure after a successful save must never trigger another write.
-export function readReport(sourceId: string, signal?: AbortSignal) {
-  return fetchReport(sourceId, signal).catch(() => null);
+export function readReport(editor: EditorSource, signal?: AbortSignal) {
+  return editor.report(signal).catch(() => null);
 }
 
-export function useReportRefresh(sourceId: string, initial: Result | null) {
+export function useReportRefresh(editor: EditorSource, initial: Result | null) {
   const [{ result, stale }, setReport] = useState({ result: initial, stale: false });
   const acceptReport = useCallback((next: Result | null) => {
     // Keep the editing baseline on failure. Ignore reads superseded by a rename or job.
@@ -18,7 +18,7 @@ export function useReportRefresh(sourceId: string, initial: Result | null) {
 
   async function refreshReport() {
     if (!result) return null;
-    const next = await readReport(sourceId);
+    const next = await readReport(editor);
     acceptReport(next);
     return next;
   }

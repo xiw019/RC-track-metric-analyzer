@@ -8,17 +8,18 @@ import {
   RotateCcw,
 } from "lucide-react";
 import VideoPicker from "../library/VideoPicker";
-import { api } from "../api";
+import type { EditorSource } from "../library/recording";
 import type { Video } from "../types";
 import "./lens.css";
 
 type Props = {
+  editor: EditorSource;
   video: Video;
   task: (fn: () => Promise<void>) => Promise<void>;
   onSaved: (lens: Video["lens"]) => Promise<void>;
 };
 
-export default function LensPanel({ video, task, onSaved }: Props) {
+export default function LensPanel({ editor, video, task, onSaved }: Props) {
   const { lens } = video;
   const [pending, setPending] = useState("");
 
@@ -36,14 +37,13 @@ export default function LensPanel({ video, task, onSaved }: Props) {
     setPending(file ? "Calibrating…" : "Removing…");
     try {
       await task(async () => {
-        const path = "/videos/" + video.id + "/lens";
         let next = null;
         if (file) {
           const data = new FormData();
           data.append("file", file);
-          next = await api<Video["lens"]>(path, { method: "POST", body: data });
+          next = await editor.request<Video["lens"]>("/lens", { method: "POST", body: data });
         } else {
-          await api<null>(path, { method: "DELETE" });
+          await editor.request<null>("/lens", { method: "DELETE" });
         }
         setPending("Updating…");
         await onSaved(next);

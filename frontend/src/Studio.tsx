@@ -318,7 +318,7 @@ export default function App() {
         <Suspense fallback={<p role="status">Working…</p>}>
           {editor ? (
             <Workspace
-              key={editor.source.id}
+              key={editor.source.key}
               initial={editor}
               showActivities={showActivities}
               openRecording={(id) =>

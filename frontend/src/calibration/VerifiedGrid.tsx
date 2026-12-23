@@ -1,19 +1,15 @@
 import { useEffect, useState, useId } from "react";
-import type { BirdProjection, Cal, GridInspection, Video } from "../types";
-import { api } from "../api";
-import { useGridEdits } from "./useGridEdits";
+import type { BirdProjection, Cal, GridInspection } from "../types";
+import type { EditorSource } from "../library/recording";
+import { inspectGrid, useGridEdits } from "./useGridEdits";
 
 // Fit the saved points, including corrections, rather than running detection again.
-export function useVerifiedGrid(video: Video, saved: Cal, enabled: boolean) {
+export function useVerifiedGrid(editor: EditorSource, saved: Cal, enabled: boolean) {
   const [fit, setFit] = useState<{ saved: Cal; data: GridInspection }>();
   useEffect(() => {
     if (!enabled || !saved.tile_points?.length || saved.use_grid) return;
     const controller = new AbortController();
-    api<GridInspection>("/videos/" + video.id + "/calibration/inspect", {
-      method: "POST",
-      body: JSON.stringify(saved),
-      signal: controller.signal,
-    })
+    inspectGrid(editor, saved, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) setFit({ saved, data });
       })
@@ -21,9 +17,9 @@ export function useVerifiedGrid(video: Video, saved: Cal, enabled: boolean) {
         if (!controller.signal.aborted) setFit(undefined);
       });
     return () => controller.abort();
-  }, [video.id, saved, enabled]);
+  }, [editor, saved, enabled]);
   return useGridEdits(
-    video,
+    editor,
     saved,
     enabled && fit?.saved === saved ? fit.data : undefined,
   );

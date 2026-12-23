@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
-import type { Cal, GridInspection, Point, Video } from "../types";
+import type { EditorSource } from "../library/recording";
+import type { Cal, GridInspection, Point } from "../types";
 import { moveIssue, withMarks } from "./pointEdits";
 
 type Edits = {
@@ -10,8 +10,16 @@ type Edits = {
   message?: string;
 };
 
+export function inspectGrid(editor: EditorSource, cal: Cal, signal?: AbortSignal) {
+  return editor.request<GridInspection>("/calibration/inspect", {
+    method: "POST",
+    body: JSON.stringify(cal),
+    signal,
+  });
+}
+
 // The inline overlay and the review dialog share the same unsaved fit.
-export function useGridEdits(video: Video, cal?: Cal, source?: GridInspection) {
+export function useGridEdits(editor: EditorSource, cal?: Cal, source?: GridInspection) {
   const [edits, setEdits] = useState<Edits>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -22,7 +30,7 @@ export function useGridEdits(video: Video, cal?: Cal, source?: GridInspection) {
       request.current?.abort();
       request.current = null;
     };
-  }, [source]);
+  }, [editor, source]);
   if (!source || !cal?.tile_points?.length || cal.use_grid) return;
   const current = edits?.source === source ? edits : undefined;
   const history = current?.history ?? [];
@@ -45,14 +53,7 @@ export function useGridEdits(video: Video, cal?: Cal, source?: GridInspection) {
     request.current = controller;
     setEdits({ ...snapshot, pending: { ...confirmed, points } });
     try {
-      const fit = await api<GridInspection>(
-        "/videos/" + video.id + "/calibration/inspect",
-        {
-          method: "POST",
-          signal: controller.signal,
-          body: JSON.stringify(withMarks(candidate, points)),
-        },
-      );
+      const fit = await inspectGrid(editor, withMarks(candidate, points), controller.signal);
       if (!controller.signal.aborted)
         setEdits({
           ...snapshot,

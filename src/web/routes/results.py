@@ -1,16 +1,18 @@
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
 
 from ..schemas import CarName
 from ..services.recording_store import RecordingStore
 from ..services.result_service import ResultService
 from ..services.tracking_jobs import TrackingJobs
+from .recordings import editor_recording
 
 
 def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs, service: ResultService):
     current_user = Depends(user)
+    selected = editor_recording(user, store)
 
     @app.get('/api/activities/{session_id}/runs/{run_id}/sources/{link_id}/report')
     def saved_report(session_id: str, run_id: str, link_id: str, username=current_user):
@@ -21,13 +23,12 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
 
     @app.get('/api/videos/{video_id}/results')
-    def results(video_id: str, username=current_user):
-        return JSONResponse(service.result_for(username, video_id).payload)
+    def results(response: Response, recording=selected):
+        return JSONResponse(service.measure(recording), headers=response.headers)
 
     @app.patch('/api/videos/{video_id}/cars/{car_id}')
-    def rename_car(video_id: str, car_id: int, body: CarName, username=current_user):
-        with queue.idle_recording(username, video_id, 'Wait for tracking to finish before renaming a car.'):
-            recording = store.recording(username, video_id)
+    def rename_car(car_id: int, body: CarName, recording=selected):
+        with queue.idle_recording(recording.owner, recording.video_id, 'Wait for tracking to finish before renaming a car.'):
             saved = recording.read_tracks()
             if not saved:
                 raise HTTPException(404, 'Track the recording first.')

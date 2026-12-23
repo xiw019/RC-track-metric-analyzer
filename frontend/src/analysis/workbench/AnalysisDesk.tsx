@@ -36,6 +36,7 @@ const documentSource = layout
 const historyFor = replayHistory();
 
 type Props = {
+  historyKey: string;
   onActivities: () => void;
   data: ReturnType<typeof recordingSession>;
   library: AnalysisChoice[];
@@ -101,7 +102,7 @@ export default function AnalysisDesk(props: Props) {
               ...props,
               onRunData: () => setInsights(true),
               display: {
-                ...historyFor(props.data),
+                ...historyFor(props.data, props.historyKey),
                 alignment,
                 selection,
                 unit,

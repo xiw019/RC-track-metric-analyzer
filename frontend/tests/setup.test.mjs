@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cropForCar, placeCar, placeSelection, selectionTarget } from "../src/analysis/selection.ts";
-import { completedLimits, fetchSavedReport, withoutLimits } from "../src/library/recording.ts";
+import { completedLimits, editorSource, fetchSavedReport, withoutLimits } from "../src/library/recording.ts";
+import { openRecording } from "../src/library/openRecording.ts";
 import { captureDraft, restoreDraft } from "../src/library/drafts.ts";
 
 const green = { id: 1, name: "Green", bbox: [20, 20, 20, 10] };
@@ -19,6 +20,43 @@ const initial = {
   returnTo: "select",
   cal,
 };
+
+test("Every editor read and write verifies the selected Session, Run and link", async (t) => {
+  const source = editorSource({ id: "camera", name: "Oval", sessionId: "s", runId: "r" });
+  const headers = { "X-RC-Session": "s", "X-RC-Run": "r", "X-RC-Source": "camera" };
+  let reply = headers;
+  const paths = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.deepEqual(init.headers, init.body ? { ...headers, "Content-Type": "application/json" } : headers);
+    paths.push(url);
+    return Response.json({ id: "camera", source_start: 0, video: { id: "camera" } }, { headers: reply });
+  });
+  await source.metadata();
+  await source.report();
+  await source.request("/timing", { method: "PUT", body: "{}" });
+  assert.deepEqual(paths, ["/videos/camera", "/videos/camera/results", "/videos/camera/timing"].map((s) => "/api" + s));
+  for (const field of Object.keys(headers)) {
+    reply = { ...headers, [field]: "different" };
+    await assert.rejects(source.report(), /does not match/);
+    await assert.rejects(source.metadata(), /unavailable/);
+  }
+  reply = {};
+  await assert.rejects(source.request("/calibration/inspect"), /unavailable/);
+});
+
+test("A draft follows a renamed Run but cannot move with a reassigned link", async (t) => {
+  const choice = { sessionId: "s", runId: "r", id: video.id, name: "Warmup" };
+  const metadata = { ...video, source_start: 0, source_end: 299, calibration: cal, tracked: false };
+  t.mock.method(globalThis, "fetch", async (_, init) => Response.json(metadata, { headers: init.headers }));
+  const draft = captureDraft(metadata, null, cal, { ...initial, cars: [green] });
+  const drafts = new Map([[editorSource(choice).key, draft]]);
+  const open = (changes) => openRecording(
+    { source: { ...choice, ...changes }, sources: [choice] }, drafts, new AbortController().signal,
+  );
+  assert.deepEqual((await open({ name: "Practice" })).draft.cars, [green]);
+  assert.equal((await open({ sessionId: "other" })).draft, undefined);
+  assert.equal((await open({ runId: "other" })).draft, undefined);
+});
 
 test("A saved report belongs to the requested Session, Run and source", async (t) => {
   const owner = { sessionId: "s", runId: "r", linkId: "camera" };

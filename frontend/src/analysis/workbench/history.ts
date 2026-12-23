@@ -9,8 +9,7 @@ type Saved = { bookmark: Bookmark; timing: string };
 // Never keep the iframe, its media, or its measurement arrays alive.
 export function replayHistory() {
   const saved = new Map<string, Saved>();
-  return (run: Run) => {
-    const { key } = run;
+  return (run: Run, key = run.key) => {
     const timing = JSON.stringify([
       run.first,
       run.last,

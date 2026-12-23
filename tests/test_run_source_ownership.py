@@ -50,6 +50,113 @@ class RunSourceOwnershipTests(unittest.TestCase):
             store.atomic_json(store.artifact('local', key, 'tracks.json'), report)
         self.link = session.runs[0].sources[0]
         self.report = workspace.home / 'studio' / self.link.id / 'tracks.json'
+        self.headers = {'X-RC-Session': session.id, 'X-RC-Run': runs[0].id, 'X-RC-Source': self.link.id}
+
+    def move_link(self):
+        with self.catalogue.transaction(write=True) as db:
+            db.execute('UPDATE run_sources SET run=?, position=2 WHERE id=?',
+                       (self.session.runs[1].id, self.link.id))
+
+    def work_files(self):
+        studio = self.report.parent.parent
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in studio.rglob('*') if p.is_file()}
+
+    def test_editor_reads_confirm_all_three_ids_without_changing_the_payload(self):
+        with patch('src.web.services.media.video_metadata', return_value=dict(frames=24)):
+            for suffix in ('', '/results'):
+                with self.subTest(suffix=suffix):
+                    url = self.urls[0] + suffix
+                    original = self.client.get(url)
+                    scoped = self.client.get(url, headers=self.headers)
+                    self.assertEqual(original.status_code, 200)
+                    self.assertEqual(scoped.status_code, 200)
+                    self.assertEqual(scoped.json(), original.json())
+                    for key, value in self.headers.items():
+                        self.assertEqual(scoped.headers.get(key), value)
+
+    def test_editor_rejects_incomplete_and_mismatched_addresses(self):
+        second = self.session.runs[1]
+        for field, wrong in zip(self.headers, ('c' * 24, second.id, second.sources[0].id)):
+            partial = self.headers.copy()
+            partial.pop(field)
+            for headers in (partial, {field: self.headers[field]}, {**self.headers, field: wrong}):
+                with self.subTest(headers=headers):
+                    response = self.client.get(self.urls[0] + '/results', headers=headers)
+                    self.assertEqual(response.status_code, 404)
+
+    def test_calibration_resolves_the_selected_recording_once_per_request(self):
+        url = self.urls[0] + '/calibration'
+        meta = dict(frames=24, width=128, height=90, fps=20)
+        body = dict(points=[[5, 5], [85, 5], [85, 45], [5, 45]], width=2, height=1)
+        with patch('src.web.services.media.video_metadata', return_value=meta), \
+                patch.object(RecordingStore, '_scan', autospec=True, side_effect=RecordingStore._scan) as scan:
+            saved = self.client.put(url, json=body, headers=self.headers)
+            self.assertEqual(saved.status_code, 200, saved.text)
+            scan.assert_called_once()
+            scan.reset_mock()
+            checked = self.client.post(url + '/backfill-limits', json=saved.json(), headers=self.headers)
+            self.assertEqual(checked.status_code, 200, checked.text)
+            self.assertIsNone(checked.json())
+            scan.assert_called_once()
+
+    def test_metadata_rechecks_the_run_after_reading_camera_info(self):
+        def move_during_camera_read(path):
+            self.move_link()
+            return None
+
+        with patch('src.web.services.media.video_metadata', return_value=dict(frames=24)), \
+                patch('src.web.routes.recordings.camera_info', side_effect=move_during_camera_read) as camera:
+            response = self.client.get(self.urls[0], headers=self.headers)
+        camera.assert_called_once()
+        self.assertEqual(response.status_code, 404)
+
+    def test_reparented_link_rejects_the_original_editor_before_writes_or_tracking(self):
+        self.move_link()
+        url = self.urls[0]
+        self.report.with_name('lens.json').write_text('{}')
+        before = self.work_files()
+        meta = dict(frames=24, width=128, height=90, fps=20)
+        calibration = dict(points=[[5, 5], [85, 5], [85, 45], [5, 45]], width=2, height=1)
+        track = dict(frame=4, cars=[dict(id=1, name='Test', bbox=[5, 5, 10, 10])])
+        requests = [
+            ('GET', '', None),
+            ('GET', '/results', None),
+            ('PATCH', '/cars/1', dict(name='Stale')),
+            ('DELETE', '/lens', None),
+            ('PUT', '/timing', dict(finish=[[5, 5], [5, 20]])),
+            ('PUT', '/calibration', calibration),
+            ('POST', '/calibration/backfill-limits', calibration),
+            ('POST', '/track', track),
+            ('POST', '/recover', {}),
+        ]
+        with patch('src.web.services.media.video_metadata', return_value=meta), \
+                patch('src.web.services.tracking_jobs.TrackingJobs.enqueue', return_value={}) as enqueue:
+            for method, suffix, body in requests:
+                with self.subTest(suffix=suffix):
+                    response = self.client.request(method, url + suffix, headers=self.headers, json=body)
+                    self.assertEqual(response.status_code, 404)
+            enqueue.assert_not_called()
+        self.assertEqual(self.work_files(), before)
+        current = {**self.headers, 'X-RC-Run': self.session.runs[1].id}
+        self.assertEqual(self.client.patch(url + '/cars/1', headers=current, json=dict(name='New')).status_code, 200)
+        self.assertEqual(self.client.get(url + '/results', headers=current).json()['cars'][0]['name'], 'New')
+        self.assert_report(1)
+
+    def test_reparenting_during_limit_detection_cannot_publish_calibration(self):
+        def move_during_detection(*args):
+            self.move_link()
+            raise ValueError('No outline found')
+
+        before = self.work_files()
+        meta = dict(frames=24, width=128, height=90, fps=20)
+        body = dict(points=[[5, 5], [85, 5], [85, 45], [5, 45]], width=2, height=1)
+        with patch('src.web.services.media.video_metadata', return_value=meta), \
+                patch('src.web.services.media.read_frame', side_effect=move_during_detection) as decode:
+            response = self.client.put(self.urls[0] + '/calibration?auto_limits=true',
+                                       headers=self.headers, json=body)
+        decode.assert_called_once()
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.work_files(), before)
 
     def assert_report(self, index):
         response = self.client.get(self.urls[index] + '/results')

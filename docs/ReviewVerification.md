@@ -106,6 +106,31 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Editor source ownership
+
+At `54d10e1`, two links covered the same frames of the same asset. In a temporary database, move one link to another Run while an old editor is open. The original selection could still rename a car or write calibration. Moving it during boundary detection also published the old request. This uses an injected catalogue change. The normal UI does not offer reparenting.
+
+The [regressions](../tests/test_run_source_ownership.py) check missing and incorrect header combinations, stale writes, queue admission, a valid new owner and a move during metadata or calibration work. Eleven separate fault injections moved the link during camera metadata, grid inspection, seam or grid detection, lens estimation, timing, tracking admission, calibration, automatic limits, finish conversion or a rename. Each returned 404 with unchanged work files.
+
+On the 390-frame oval, count calls to `RecordingStore._scan` and `ActivityCatalogue.recording` for one request per operation. Use the same calibration on both builds and request a backfill after the first save already checked the limits. The candidate sends all three IDs. This measures work counts only.
+
+| Operation | Media scans, before → after | Binding lookups, before → after |
+| --- | ---: | ---: |
+| Save calibration | 4 → 1 | 4 → 2 |
+| Overhead preview | 3 → 1 | 3 → 3 |
+| Already checked limits | 3 → 1 | 3 → 1 |
+| Calibrated report | 1 → 1 | 4 → 4 |
+
+On [recordings A and B](#recording-checks), the six seeks per recording matched all 36 baseline camera and focus hashes. Results, JSON and CSV exports matched byte for byte. The same Session contained a separate 3.750-second timed lap and another untracked view. Both returns restored the selected source and search text without writes.
+
+In another temporary library, use two linked Runs of the oval with real CPU tracking. Cancel the first, complete the second, then repeat with the first report response carrying the wrong Run. Switch to Chinese and refresh. The retry recovered the completed report without another submission, status poll or write. Only the second Run had results. The [browser exercise](../frontend/tests/startup.browser.mjs) repeats the response mismatch for both a new and a previously tracked recording.
+
+In Chrome, inject a response with the other Run ID when switching clips of the same camera file. The current report and selector stay on Warmup. Retry opens Test tires. Returning to the list restores keyboard focus to that Run. The desktop and hosted OpenAPI schemas both list the three selection headers on 17 editor operations.
+
+`python dev.py changed` passed 410 Python tests, 158 frontend tests, the production build and all three Chrome exercises. After adding coverage for scans, drafts and bookmarks, the ownership suite passed 17 tests and the full frontend suite passed 160 tests.
+
+For rollback, revert the editor and server change together and rebuild Studio. The catalogue, tracks and exports need no conversion. An updated client rejects unconfirmed responses from an earlier server.
+
 ## Saved recording reports
 
 At `348eec8` a missing video disabled its report. The new owner-scoped read returned 404 on that baseline. The [API checks](../tests/test_offline_report.py) prepare a 390-frame oval, remove the original and the disposable alignment cache, restart Studio and compare both laps, statistics, world positions, speed and race analysis. They reject decoder, renderer and media-discovery calls and compare file contents and timestamps around each offline request. The timing-line control needs no prior report and has no measured speed.

@@ -1,10 +1,10 @@
-import { api } from "../api.ts";
+import { api, apiResponse } from "../api.ts";
 import type { Video, Result, Job, Cal } from "../types";
 import type { AnalysisChoice } from "../activity/model";
 import type { restoreDraft } from "./drafts";
 
 export type EditorState = {
-  source: AnalysisChoice;
+  source: EditorSource;
   sources: AnalysisChoice[];
   fresh?: boolean;
   video: Video;
@@ -20,10 +20,40 @@ function checkedReport<T extends Result>(result: T, sourceId: string) {
   return result;
 }
 
-export async function fetchReport(sourceId: string, signal?: AbortSignal) {
-  const result = await api<Result>("/videos/" + sourceId + "/results", { signal });
-  signal?.throwIfAborted();
-  return checkedReport(result, sourceId);
+export type EditorSource = ReturnType<typeof editorSource>;
+
+// An editor owns one selection for its entire lifetime, including retries.
+export function editorSource(choice: AnalysisChoice) {
+  const { id, sessionId, runId } = choice;
+  const base = "/videos/" + id;
+  const owner = {
+    "X-RC-Session": sessionId,
+    "X-RC-Run": runId,
+    "X-RC-Source": id,
+  };
+  async function request<T>(suffix: string, init?: RequestInit): Promise<T> {
+    const signal = init?.signal;
+    signal?.throwIfAborted();
+    const response = await apiResponse(base + suffix, { ...init, headers: owner });
+    signal?.throwIfAborted();
+    for (const [name, value] of Object.entries(owner)) {
+      if (response.headers.get(name) !== value)
+        throw new Error(suffix === "/results" ? mismatchedReport : "Run source unavailable.");
+    }
+    const data = await response.json();
+    signal?.throwIfAborted();
+    return data;
+  }
+  async function metadata(signal?: AbortSignal) {
+    const video = await request<Video>("", { signal });
+    if (video?.id !== id || video.source_start == null)
+      throw new Error("Run source unavailable.");
+    return video;
+  }
+  async function report(signal?: AbortSignal) {
+    return checkedReport(await request<Result>("/results", { signal }), id);
+  }
+  return { ...choice, base, key: JSON.stringify([sessionId, runId, id]), request, metadata, report };
 }
 
 export type ReportOwner = { sessionId: string; runId: string; linkId: string };

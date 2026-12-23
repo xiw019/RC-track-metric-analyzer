@@ -7,6 +7,7 @@ import {
   MousePointer2,
   ScanSearch,
 } from "lucide-react";
+import type { EditorSource } from "../library/recording";
 import type { Cal, Video } from "../types";
 import GridInspector from "./GridInspector";
 import { TileEditor } from "./TileFit";
@@ -16,6 +17,7 @@ import type { useTrackGrid } from "./useTrackGrid";
 import "./auto-tiles.css";
 
 type Props = {
+  editor: EditorSource;
   video: Video;
   cal: Cal;
   frame: number;
@@ -85,6 +87,7 @@ export function GridShortcut({
 }
 
 export default function AutoTiles({
+  editor,
   video,
   cal,
   frame,
@@ -212,6 +215,7 @@ export default function AutoTiles({
         (editing && map ? (
           createPortal(
             <TileEditor
+              editor={editor}
               video={video}
               cal={proposal}
               map={map}
@@ -223,6 +227,7 @@ export default function AutoTiles({
           )
         ) : (
           <GridInspector
+            editor={editor}
             video={video}
             data={edits.data}
             onClose={search.closeReview}

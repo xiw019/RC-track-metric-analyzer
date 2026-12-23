@@ -8,6 +8,7 @@ import {
   LoaderCircle,
   X,
 } from "lucide-react";
+import type { EditorSource } from "../library/recording";
 import type { Cal, GridInspection, Video } from "../types";
 import { useGridEdits, type GridEdits } from "./useGridEdits";
 import { usePointDrag } from "./usePointDrag";
@@ -15,6 +16,7 @@ import GridMoves from "./GridMoves";
 import "./grid-inspector.css";
 
 type Props = {
+  editor: EditorSource;
   video: Video;
   data: GridInspection;
   onClose: () => void;
@@ -39,6 +41,7 @@ const methods = {
 };
 
 export default function GridInspector({
+  editor,
   video,
   data: original,
   onClose,
@@ -48,7 +51,7 @@ export default function GridInspector({
   const dialog = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLDivElement>(null);
-  const local = useGridEdits(video, correction?.cal, correction && original);
+  const local = useGridEdits(editor, correction?.cal, correction && original);
   const edits = proposal?.edits ?? local;
   const data = edits?.data ?? original;
   const { points, fit, error_cm, projected } = data;

@@ -1,20 +1,23 @@
 import { useLayoutEffect, useRef } from "react";
 import { readReport } from "./useReportRefresh";
-import { api } from "../api";
 import type { Cal, Result, Video } from "../types";
-import { completedLimits } from "../library/recording";
+import { completedLimits, type EditorSource } from "../library/recording";
 import type { useCalibration } from "./useCalibration";
 
-async function checkLimits(video: Video, saved: Cal, signal: AbortSignal) {
-  const base = "/videos/" + video.id;
-  const value = await api<Cal | null>(base + "/calibration/backfill-limits", {
+async function checkLimits(
+  editor: EditorSource,
+  video: Video,
+  saved: Cal,
+  signal: AbortSignal,
+) {
+  const value = await editor.request<Cal | null>("/calibration/backfill-limits", {
     method: "POST",
     body: JSON.stringify(saved),
     signal,
   });
   if (value || signal.aborted) return value;
   // Another open may have finished after we read the recording. Reconcile once.
-  return completedLimits(video, saved, await api<Video>(base, { signal }));
+  return completedLimits(video, saved, await editor.metadata(signal));
 }
 
 // Older recordings get one automatic check. A manually cleared outline is final.
@@ -25,7 +28,7 @@ export function useBackfillLimits(
   acceptReport: (next: Result | null) => void,
   blocked: boolean,
 ) {
-  const { saved, cal, updated, setSaved, setCal } = calibration;
+  const { editor, saved, cal, updated, setSaved, setCal } = calibration;
   // Editing suspends delivery. Reset can reuse the same check, even if the server
   // already committed its outline while we were waiting for updated results.
   const check = useRef<{
@@ -37,7 +40,7 @@ export function useBackfillLimits(
       check.current?.controller.abort();
       check.current = null;
     };
-  }, [video, saved]);
+  }, [editor, video, saved]);
 
   useLayoutEffect(() => {
     if (
@@ -59,7 +62,7 @@ export function useBackfillLimits(
         const request = new AbortController();
         check.current = {
           controller: request,
-          promise: checkLimits(video, saved, request.signal),
+          promise: checkLimits(editor, video, saved, request.signal),
         };
       }
       const value = await check.current.promise;
@@ -68,7 +71,7 @@ export function useBackfillLimits(
       // Finish the optional read before updating saved, which disposes this effect.
       const refreshed =
         result && value.drive_mask?.outer.length
-          ? await readReport(video.id, signal)
+          ? await readReport(editor, signal)
           : undefined;
       if (signal.aborted) return;
       setSaved((prior) => (prior === saved ? value : prior));
@@ -78,5 +81,5 @@ export function useBackfillLimits(
     // This is optional. A failed check must not lock or reset the editor.
     void backfill().catch(() => {});
     return () => controller.abort();
-  }, [video, blocked, saved, cal, updated, result, setSaved, setCal, acceptReport]);
+  }, [editor, video, blocked, saved, cal, updated, result, setSaved, setCal, acceptReport]);
 }

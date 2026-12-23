@@ -15,13 +15,15 @@ import {
   X,
 } from "lucide-react";
 import type { Cal, Video, GridInspection } from "../types";
-import { api } from "../api";
+import type { EditorSource } from "../library/recording";
+import { inspectGrid } from "./useGridEdits";
 import GridInspector from "./GridInspector";
 import { cornersOf, moveIssue, withMarks } from "./pointEdits";
 import { usePointDrag } from "./usePointDrag";
 import "./tile-fit.css";
 
 type Props = {
+  editor: EditorSource;
   video: Video;
   cal: Cal;
   onApply: (candidate: Cal) => Promise<void>;
@@ -29,13 +31,8 @@ type Props = {
   fromGrid?: boolean;
 };
 type Snapshot = { rows: Entry[]; active: number };
-function requestGrid<T>(video: Video, cal: Cal, action: "detect" | "inspect") {
-  return api<T>("/videos/" + video.id + "/calibration/" + action, {
-    method: "POST",
-    body: JSON.stringify(cal),
-  });
-}
 export default function TileFit({
+  editor,
   video,
   cal,
   onApply,
@@ -60,7 +57,7 @@ export default function TileFit({
     setProblem("");
     setLoading(true);
     try {
-      const grid = await requestGrid<GridInspection>(video, cal, "inspect");
+      const grid = await inspectGrid(editor, cal);
       setEditing(seedFromGrid(grid, cal));
     } catch (e) {
       setProblem((e as Error).message);
@@ -107,7 +104,7 @@ export default function TileFit({
         map &&
         createPortal(
           <TileEditor
-            {...{ map, video, onApply, locked, fromGrid }}
+            {...{ map, editor, video, onApply, locked, fromGrid }}
             autoDetect={fromGrid || searchFromCorners}
             cal={editing}
             close={() => setEditing(null)}
@@ -118,6 +115,7 @@ export default function TileFit({
   );
 }
 export function TileEditor({
+  editor,
   map,
   fromGrid,
   autoDetect,
@@ -257,11 +255,10 @@ export function TileEditor({
     setAutomatic("");
     setScanning(true);
     try {
-      const result = await requestGrid<{ points: Tie[] }>(
-        video,
-        { ...cal, points: corners, tile_points: null, use_grid: false },
-        "detect",
-      );
+      const result = await editor.request<{ points: Tie[] }>("/calibration/detect", {
+        method: "POST",
+        body: JSON.stringify({ ...cal, points: corners, tile_points: null, use_grid: false }),
+      });
       const combined = rows.slice();
       for (const [a, b, c, r] of result.points) {
         if (combined.length >= 96) break;
@@ -297,13 +294,7 @@ export function TileEditor({
     setChecking(true);
     setError("");
     try {
-      setPreview(
-        await requestGrid<GridInspection>(
-          video,
-          withMarks(cal, ties),
-          "inspect",
-        ),
-      );
+      setPreview(await inspectGrid(editor, withMarks(cal, ties)));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -341,6 +332,7 @@ export function TileEditor({
       <div className="tf-top">
         {preview && (
           <GridInspector
+            editor={editor}
             data={preview}
             video={video}
             correction={{
