@@ -23,6 +23,10 @@ Both paths feed [the same lap and row model](../frontend/src/analysis/workbench/
 
 The [read hook](../frontend/src/analysis/workbench/runData.ts) publishes the first page on initial open and the full history when caught up. The server returns at most 500 passages per page. On an exact multiple of 500 the final empty page still completes the refresh. A retry continues from the last successful cursor.
 
+For a single live update with the same roster, the client appends new passages and copies only affected vehicle rows. After paging, a failed read, a stop or a roster change it rebuilds from the complete journal. The [lap picker](../frontend/src/analysis/workbench/LapPicker.tsx) groups 32 buttons at a time so Chrome can skip layout for distant groups while preserving native keyboard traversal. Each car's growing tail participates in layout to keep the scroll range current.
+
+Each comparison keeps up to six trace requests. Selecting another lap reuses completed and pending reads for laps still selected. Removing a lap cancels its request. A failed read is discarded so retry can keep successful traces. A result can update the charts only while the same selection is active. Closing the comparison releases its traces.
+
 The recording editor keeps a [frame index](../frontend/src/analysis/workbench/session.ts) per sample array using the [same weak keys](../frontend/src/replay/paths.ts) as camera trails. Each slot references an observed sample or stays empty. A change of link remounts the editor. Changing the frame count resets the index. Corrections and recalibration must replace affected sample arrays. Lap times, calibration, limits and the field-wide speed scale come from the current report on each open. The iframe keeps its own display state and computes colors for visible paths.
 
 ## Session navigation

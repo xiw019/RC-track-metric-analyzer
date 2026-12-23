@@ -45,6 +45,41 @@ test("A data-only Run groups Stints by vehicle and keeps each passage address", 
   assert.equal(last.car, 5);
 });
 
+test("A live delta preserves completed laps and copies only cars with new passages", () => {
+  const base = "/practice/session/runs/afternoon";
+  const entries = [
+    { id: "a", vehicle: 5, name: "Green" },
+    { id: "b", vehicle: 9, name: "Blue" },
+    { id: "c", vehicle: 5, name: "Green" },
+  ];
+  const laps = [
+    { stint: "a", number: 1, duration: 8, cursor: 10 },
+    { stint: "b", number: 1, duration: 9, cursor: 12 },
+    { stint: "a", number: 2, duration: 7, cursor: 15 },
+    { stint: "c", number: 1, duration: 6, cursor: 17 },
+  ];
+  const prior = timingRows(base, { entries, laps: laps.slice(0, 2) });
+  const delta = { entries, laps: laps.slice(2) };
+  const next = timingRows(base, delta, prior);
+  assert.deepEqual(next, timingRows(base, { entries, laps }));
+  assert.notEqual(next[0], prior[0]);
+  assert.equal(next[0].laps[0], prior[0].laps[0]);
+  assert.equal(next[1], prior[1]);
+  assert.equal(prior[0].laps.length, 1);
+  assert.deepEqual(timingRows(base, delta, prior), next);
+
+  // A different roster replays the entire journal, including old passages.
+  const merged = entries.map((entry) => ({ ...entry, vehicle: 9, name: "Mint" }));
+  const rebuilt = timingRows(base, { entries: merged, laps });
+  assert.equal(rebuilt.length, 1);
+  assert.equal(rebuilt[0].name, "Mint");
+  const [selected] = currentLaps(rebuilt, [next[0].laps[2]]);
+  assert.equal(selected, rebuilt[0].laps[3]);
+  assert.equal(selected.name, "Mint");
+  assert.equal(selected.car, 9);
+  assert.equal(next[0].laps[2].name, "Green");
+});
+
 test("Recording laps stay with their linked view, local car and fractional clock", () => {
   for (const [id, x] of [["front", 80], ["side", 12]]) {
     const car = { id: 5, name: "White", laps: [], samples: [], stats: {} };

@@ -53,14 +53,17 @@ export function useRows(source: RunSource, active: boolean) {
           delay = 0;
         } else {
           const signature = JSON.stringify(next.entries);
-          if (next.laps.length || signature !== previous) {
+          if (signature !== previous) {
             setRows(timingRows(base, { ...next, laps }));
             previous = signature;
+          } else if (next.laps.length) {
+            setRows((current) => timingRows(base, next, current));
           }
           if (!active) return;
         }
       } catch {
         if (c.signal.aborted) return;
+        previous = "";
         setError(true);
         delay = 3000;
       }
@@ -75,6 +78,56 @@ export function useRows(source: RunSource, active: boolean) {
   return { rows: saved ?? rows, error };
 }
 
-export async function loadTrace(lap: Lap, signal: AbortSignal): Promise<Trace> {
+async function loadTrace(lap: Lap, signal: AbortSignal): Promise<Trace> {
   return "path" in lap ? api<Trace>(lap.path, { signal }) : recordedTrace(lap);
+}
+
+type Read = { controller: AbortController; trace: Promise<Trace> };
+
+// A comparison owns at most six reads. A removed lap releases its trace even
+// when other laps are still loading, and a retry replaces only failed reads.
+function traceSelection() {
+  const reads = new Map<Lap, Read>();
+  function read(lap: Lap) {
+    const saved = reads.get(lap);
+    if (saved) return saved.trace;
+    const controller = new AbortController();
+    const trace = loadTrace(lap, controller.signal).catch((error) => {
+      if (!controller.signal.aborted) reads.delete(lap);
+      throw error;
+    });
+    reads.set(lap, { controller, trace });
+    return trace;
+  }
+  function retain(laps: Lap[]) {
+    for (const [lap, request] of reads) {
+      if (laps.includes(lap)) continue;
+      request.controller.abort();
+      reads.delete(lap);
+    }
+  }
+  return { read, retain };
+}
+
+export function useTraces(laps: Lap[]) {
+  const [selection] = useState(traceSelection);
+  const [attempt, retry] = useState(0);
+  const [result, setResult] = useState<{ laps: Lap[]; data?: Trace[] }>();
+  useEffect(() => () => selection.retain([]), [selection]);
+  useEffect(() => {
+    let current = true;
+    selection.retain(laps);
+    Promise.all(laps.map(selection.read)).then(
+      (data) => { if (current) setResult({ laps, data }); },
+      () => { if (current) setResult({ laps }); },
+    );
+    return () => { current = false; };
+  }, [laps, selection, attempt]);
+
+  function reload() {
+    setResult(undefined);
+    retry((n) => n + 1);
+  }
+  const match = result?.laps === laps;
+  return { data: match ? result.data : undefined, error: match && !result.data, reload };
 }

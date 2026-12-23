@@ -83,12 +83,22 @@
   max-height: 65vh;
   overflow: auto;
 }
-.runLaps section {
+.runLaps section,
+.lapBlock {
   display: grid;
   gap: 4px;
+}
+.runLaps section {
   margin-top: 16px;
 }
+.lapBlock {
+  --lap-step: 40px;
+}
+.lapBlock button:focus-visible {
+  outline-offset: -2px;
+}
 .runLaps section button {
+  min-height: calc(var(--lap-step) - 4px);
   display: flex;
   align-items: center;
   gap: 6px;

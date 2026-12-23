@@ -93,6 +93,21 @@ In Chrome, a simulated live Run returned 1,500 laps across three full pages and 
 
 The [dashboard fixture](../frontend/tests/runDashboard.mjs) opens a saved Run before the camera check returns a different Session. Closing the recovered camera returns to the second Session without querying the first Run there. The production build, 152 frontend tests and all three Chrome fixtures passed. Revert the source adapters and all three callers together. No storage or server changes are required.
 
+## Long Run comparison
+
+Compared production builds in Chrome at 1366 × 768 using one simulated live car and 500-passage pages. The order was `6bb2a10`, candidate, candidate, `6bb2a10`. Each cell gives milliseconds before and after. The first column includes the two first opens for each build. Other columns give medians across ten reopens, sixteen toggles of the first lap and ten individual appends while focused on lap 768.
+
+| Laps | First opens | Reopen | Select or deselect | Append |
+| ---: | --- | ---: | ---: | ---: |
+| 1,500 | 74, 87 → 32, 33 | 66.5 → 21.0 | 10.8 → 3.9 | 13.6 → 4.7 |
+| 5,000 | 299, 289 → 89, 92 | 206.8 → 61.7 | 28.9 → 6.9 | 42.7 → 6.3 |
+
+Timing starts at the button click or parsed journal response and includes a synchronous layout read after the DOM update. It excludes network time, camera capture and painting. The [picker](../frontend/src/analysis/workbench/LapPicker.tsx) still creates every button so keyboard and browser search can reach them. At 5,000 laps the median reopen time before the layout read grew from 45.5 to 58.0 ms. Most of the overall saving on open comes from skipping offscreen layout. Selecting the sixth lap still changes the disabled state across the list.
+
+The [browser check](../frontend/tests/longLaps.browser.mjs) crossed the boundary from lap 768 to 769 and back. After lap 1,001 arrived and the car was renamed, the selection, focus and scroll offset stayed in place at 1366 and 360 pixels wide. In a separate two-car check, adding laps to the earlier car moved the scroll offset by the exact increase in height. The focused lap stayed at the same screen position even when the earlier group filled. The [row tests](../frontend/tests/runRows.test.mjs) cover shared Stints and roster changes. A 1,500-lap stop with a failed second page retained all laps and the selected trace through reassignment.
+
+Selecting six laps in sequence requested six traces, down from 21. A failure on the second lap followed by retry yielded requests 1, 2, 2. Clear cancelled a delayed third request. A separate check delayed lap 3, added laps 7 and 10 and removed 7. Traces 3 and 10 appeared in order with their matching colors. Revert the picker, comparison hook and incremental row changes together. The journal and recording formats are unchanged.
+
 ## Live lap rendering
 
 With `168f388` as the baseline, the [Run workbench](../frontend/src/analysis/workbench/RunWorkbench.tsx) now reuses completed lap statistics while the rows stay unchanged. The lap picker redraws when selection or race data changes. Current time, speed and identity warnings remain live. The comparison legend reads the latest name without requesting another trace.
@@ -104,7 +119,7 @@ An isolated production React build in headless Chrome rendered one car with 1,00
 | Overview | 16.7 ms | 11.3 ms | Completed laps scanned fell from 50,000 to 0 |
 | Lap analysis | 175.9 ms | 2.8 ms | Lap button elements constructed fell from 50,000 to 0 |
 
-The measurement excludes initial mounting, network time and camera capture. Button counts refer to React elements. The browser already kept its existing DOM nodes. The first render and adding a lap still build the whole list.
+The measurement excludes initial mounting, network time and camera capture. Button counts refer to React elements. The browser already kept its existing DOM nodes. At this stage the first render and adding a lap still built the whole list. See [Long Run comparison](#long-run-comparison) for the subsequent changes.
 
 The production client with simulated camera responses kept focus through nine polls in 2.1 seconds. Selecting six laps disabled the seventh, clearing restored it, and the 1,001st lap updated the best and mean times. Renaming the car kept the selected lap, changed the legend and issued no extra trace request. The [activity fixture](../frontend/tests/runActivities.mjs) exercises a temporary name change during a two-lap comparison. Revert the workbench and row model together. The API and saved data are unchanged.
 

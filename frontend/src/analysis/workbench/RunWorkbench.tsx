@@ -1,32 +1,21 @@
-import {
-  memo, useEffect, useMemo, useState,
-  type Dispatch, type ReactNode, type SetStateAction,
-} from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, Activity } from "lucide-react";
 import { lapStats, lapTime as time } from "../../lapStats";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
 import { displaySpeed, type SpeedUnit } from "../../replay/speedColors";
 import {
-  loadTrace,
+  useTraces,
   useRows,
   type Car,
   type Lap,
   type RunSource,
   type Row,
-  type Trace,
   type Point,
 } from "./runData";
+import { LapPicker, colors } from "./LapPicker";
 import { currentLaps } from "./runRows";
 import "./runWorkbench.css";
 
-const colors = [
-  "#51c6ff",
-  "#ffab41",
-  "#54ce90",
-  "#ed74ac",
-  "#b39bff",
-  "#e86653",
-];
 const speed = (kmh: number | undefined, unit: SpeedUnit) =>
   displaySpeed(kmh, unit)?.toFixed(1) ?? "—";
 
@@ -58,26 +47,10 @@ const Comparison = memo(function Comparison({
   const laps = useMemo(() => currentLaps(rows, chosen), [rows, chosen]);
   // Timed traces are addressed by stint. Reassignment only changes the legend.
   const targets = chosen.length && "path" in chosen[0] ? chosen : laps;
-  const [data, setData] = useState<Trace[]>();
-  const [error, setError] = useState(false);
-  const [attempt, retry] = useState(0);
-  useEffect(() => {
-    const c = new AbortController();
-    setError(false);
-    setData(undefined);
-    Promise.all(targets.map((lap) => loadTrace(lap, c.signal))).then(
-      (traces) => {
-        if (!c.signal.aborted) setData(traces);
-      },
-      () => {
-        if (!c.signal.aborted) setError(true);
-      },
-    );
-    return () => c.abort();
-  }, [targets, attempt]);
+  const { data, error, reload } = useTraces(targets);
   if (!laps.length)
     return <p>Select laps to compare their times, paths and speed.</p>;
-  if (error) return <button onClick={() => retry((n) => n + 1)}>Retry</button>;
+  if (error) return <button onClick={reload}>Retry</button>;
   const best = Math.min(...laps.map((l) => l.duration));
   const end = Math.max(...laps.map((l) => l.duration));
   const ref = data?.[0];
@@ -184,55 +157,6 @@ const Comparison = memo(function Comparison({
           )}
         </>
       )}
-    </div>
-  );
-});
-
-const LapPicker = memo(function LapPicker({
-  rows,
-  chosen,
-  select,
-}: {
-  rows: Row[];
-  chosen: Lap[];
-  select: Dispatch<SetStateAction<Lap[]>>;
-}) {
-  function toggle(lap: Lap) {
-    select((prev) =>
-      prev.some((x) => x.id === lap.id)
-        ? prev.filter((x) => x.id !== lap.id)
-        : [...prev, lap],
-    );
-  }
-  return (
-    <div className="runLaps">
-      <div>
-        <span>Compare up to six laps</span>{" "}
-        <button onClick={() => select([])}>Clear</button>
-      </div>
-      {rows.map((row) => (
-        <section key={row.id}>
-          <strong translate="no">{row.name}</strong>
-          {row.laps.map((lap, i) => {
-            const selected = chosen.findIndex((x) => x.id === lap.id);
-            return (
-              <button
-                key={lap.id}
-                aria-pressed={selected >= 0}
-                disabled={selected < 0 && chosen.length >= colors.length}
-                onClick={() => toggle(lap)}
-              >
-                <i style={{ background: colors[selected] }} />
-                <span>Lap</span> {i + 1}{" "}
-                <b>
-                  {lap.estimated ? "≈ " : ""}
-                  {time(lap.duration)} s
-                </b>
-              </button>
-            );
-          })}
-        </section>
-      ))}
     </div>
   );
 });

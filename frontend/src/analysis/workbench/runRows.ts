@@ -78,19 +78,26 @@ export function recordedRows(replay: Replay): Row[] {
   }));
 }
 
-// A timed lap keeps its stint key even when its vehicle assignment changes.
-export function timingRows(base: string, data: Summary): Row[] {
-  const rows = new Map<number, Row>();
-  const stints = new Map<string, Row>();
+// Pass prior rows only for a delta from the same Run and unchanged roster.
+export function timingRows(base: string, data: Summary, prior: Row[] = []): Row[] {
+  const rows = new Map(prior.map((row) => [row.id, row]));
+  const shared = new Set(prior);
+  const stints = new Map<string, number>();
   for (const entry of data.entries) {
     const id = entry.vehicle;
-    const row = rows.get(id) ?? { id, name: entry.name || "Car " + id, laps: [] };
-    rows.set(id, row);
-    stints.set(entry.id, row);
+    if (!rows.has(id))
+      rows.set(id, { id, name: entry.name || "Car " + id, laps: [] });
+    stints.set(entry.id, id);
   }
   for (const lap of data.laps) {
-    const row = stints.get(lap.stint);
-    if (!row) continue;
+    const vehicle = stints.get(lap.stint);
+    if (vehicle == null) continue;
+    let row = rows.get(vehicle)!;
+    // Copy each affected car once, even when it has several stints.
+    if (shared.has(row)) {
+      row = { ...row, laps: row.laps.slice() };
+      rows.set(vehicle, row);
+    }
     const id = lap.stint + "/" + lap.number;
     row.laps.push({
       id,

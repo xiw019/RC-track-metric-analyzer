@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkLongLaps } from "./longLaps.browser.mjs";
 import { checkLiveReview } from "./liveReview.browser.mjs";
 import { chromium } from "playwright-core";
 
@@ -161,6 +162,12 @@ try {
   recovery.setDefaultTimeout(8500);
   recovery.on("pageerror", (e) => errors.push(e.message));
   await checkLateCameraRecovery(recovery);
+  await recovery.close();
+  const endurance = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  endurance.setDefaultTimeout(8500);
+  endurance.on("pageerror", (e) => errors.push(e.message));
+  await checkLongLaps(endurance, origin);
+  await endurance.close();
   assert.deepEqual(errors, []);
   console.log(
     "Session dashboard totals, corrections, filters, bilingual keyboard and rotated lap playback passed.",
