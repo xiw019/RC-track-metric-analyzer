@@ -34,6 +34,23 @@ class Recording:
     def folder(self) -> Path:
         return self.owner_root / 'studio' / self.video_id
 
+    @property
+    def tracks_path(self) -> Path:
+        return self.folder / 'tracks.json'
+
+    def read_tracks(self) -> dict:
+        """Check the saved link before using a report, even for another clip of the same file."""
+        try:
+            tracks = json.loads(self.tracks_path.read_text(encoding='utf-8'))
+        except FileNotFoundError as exc:
+            raise HTTPException(404, 'No tracking results yet.') from exc
+        if self.view is not None:
+            # Only pre-Run recordings can omit the source ID.
+            video = tracks.get('video') if isinstance(tracks, dict) else None
+            if not isinstance(video, dict) or video.get('id') != self.view.id:
+                raise HTTPException(409, 'The saved report does not match this Run source.')
+        return tracks
+
     def _matches_media(self) -> bool:
         try:
             if self.path.parent.is_symlink() or self.path.is_symlink() or not self.path.is_file():

@@ -6,23 +6,38 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cached_property
 
-from ..domain.race import DistanceTrace, Evidence, Lap, Session, Telemetry, Track, Vehicle
+from ..domain.race import DistanceTrace, Evidence, Lap, MeasuredReport, Telemetry, Track, Vehicle
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class RecordedAnalysis:
     """Keep the wire format intact. Build the domain view only for analysis consumers."""
 
     payload: dict
-    session_id: str | None = None
+    report_id: str | None
+
+    def __init__(self, payload: dict, report_id: str | None = None, *, session_id: str | None = None):
+        if session_id is not None and report_id is not None and report_id != session_id:
+            raise ValueError('Conflicting report_id and session_id.')
+        object.__setattr__(self, 'payload', payload)
+        object.__setattr__(self, 'report_id', report_id if report_id is not None else session_id)
 
     @cached_property
-    def session(self) -> Session:
-        return recorded_session(self.payload, session_id=self.session_id)
+    def report(self) -> MeasuredReport:
+        return recorded_report(self.payload, report_id=self.report_id)
+
+    # Legacy script names share the same key and lazy projection.
+    @property
+    def session_id(self) -> str | None:
+        return self.report_id
+
+    @property
+    def session(self) -> MeasuredReport:
+        return self.report
 
     def vehicle_rows(self) -> Iterator[tuple[Vehicle, list[dict]]]:
         """Pair each vehicle with its original rows, including pixel and recovery data."""
-        for vehicle, source in zip(self.session.vehicles, self.payload['cars'], strict=True):
+        for vehicle, source in zip(self.report.vehicles, self.payload['cars'], strict=True):
             yield vehicle, source['samples']
 
 
@@ -83,8 +98,8 @@ def _lap(row: dict, traces: dict) -> Lap:
     )
 
 
-def recorded_session(result: dict, *, session_id: str | None = None) -> Session:
-    """Live results use recording identity. Each archive has its own session identity."""
+def recorded_report(result: dict, *, report_id: str | None = None) -> MeasuredReport:
+    """A source link or snapshot can identify the report independently of the recording."""
     video = result['video']
     chrono = result.get('chrono') or {}
     profiles = chrono.get('cars') or {}
@@ -112,10 +127,15 @@ def recorded_session(result: dict, *, session_id: str | None = None) -> Session:
             finish_px=tuple((x, y) for x, y in line.get('finish', ())),
             finish_reference_frame=line.get('finish_reference'),
         )
-    return Session(
-        id=session_id if session_id is not None else video['id'],
+    return MeasuredReport(
+        id=report_id if report_id is not None else video['id'],
         recording_id=video.get('id'),
         fps=video['fps'],
         vehicles=tuple(vehicles),
         track=track,
     )
+
+
+def recorded_session(result: dict, *, session_id: str | None = None) -> MeasuredReport:
+    """Compatibility for scripts using the original adapter."""
+    return recorded_report(result, report_id=session_id)

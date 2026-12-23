@@ -6,7 +6,6 @@ from typing import Literal
 import cv2
 from fastapi import Depends, FastAPI, HTTPException
 
-from ...core.bird import read_optional
 from ...core.refinement import find_cars
 from ...core.rf_recovery import available
 from ...core.rf_recovery.search import reference_frames
@@ -55,8 +54,9 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
 
     @app.post('/api/videos/{video_id}/track')
     def track(video_id: str, body: TrackRequest, username=current_user):
-        path, view, meta = store.analysis_source(
-            username, video_id, default_end=body.end_frame is None and not body.keep_prefix,
+        recording = store.recording(username, video_id)
+        _, view, meta = recording.analysis_source(
+            default_end=body.end_frame is None and not body.keep_prefix,
         )
         if body.frame >= meta['frames'] - 1:
             raise HTTPException(
@@ -68,7 +68,7 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
                      (body.end_frame is not None and body.end_frame > last)):
             raise HTTPException(422, 'Keep tracking within the selected Run interval.')
         if body.keep_prefix:
-            saved = read_optional(store.artifact(username, video_id, 'tracks.json'))
+            saved = recording.read_tracks() if recording.tracks_path.is_file() else None
             if not saved or len(body.cars) != 1 or len(saved['cars']) != 1:
                 raise HTTPException(422, 'Save a track for a single car before resuming.')
             first, last = media.tracked_range(saved)
@@ -98,7 +98,7 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
 
     @app.post('/api/videos/{video_id}/recover')
     def detect_gaps(video_id: str, body: AnalysisOptions | None = None, username=current_user):
-        if not store.artifact(username, video_id, 'tracks.json').exists():
+        if not store.recording(username, video_id).tracks_path.is_file():
             raise HTTPException(404, 'Track the recording first.')
         options = body or AnalysisOptions()
         if not options.rf_detr and not options.bidirectional:

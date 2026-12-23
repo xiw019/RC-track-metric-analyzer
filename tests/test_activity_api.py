@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -723,18 +724,21 @@ class ActivityApiTests(unittest.TestCase):
             self.assertEqual(self.client.get(job).json()['status'], 'cancelled')
         self.assertEqual([p.read_bytes() for p in paths], previous)
 
-    def test_linked_report_checks_only_its_recording_per_request(self):
+    def tracked_clips(self, starts):
         self.client = self.enterContext(TestClient(create_api(self.root, serve_frontend=False)))
         self.login('alice')
         original = self.recording()
-        original.with_name('Unrelated.avi').touch()
         self.setup_runs()
-        for i, start in enumerate((0, 12)):
-            item = self.post(self.links[i], version=3+i, asset_id=self.asset, start_frame=start, end_frame=start+11)
-            key = item['runs'][i]['sources'][0]['id']
-            self.track(key, start)
-        for run, start in zip(item['runs'], (0, 12)):
-            key = run['sources'][0]['id']
+        for i, start in enumerate(starts):
+            item = self.post(self.links[i], version=3 + i, asset_id=self.asset,
+                             start_frame=start, end_frame=start + 11)
+            self.track(item['runs'][i]['sources'][0]['id'], start)
+        return original, [run['sources'][0]['id'] for run in item['runs']]
+
+    def test_linked_report_checks_only_its_recording_per_request(self):
+        original, keys = self.tracked_clips((0, 12))
+        original.with_name('Unrelated.avi').touch()
+        for key, start in zip(keys, (0, 12), strict=True):
             url = '/api/videos/' + key
             for suffix in ('', '/results'):
                 with self.subTest(start=start, suffix=suffix):
@@ -748,6 +752,30 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(url).status_code, 200)
         original.write_bytes(b'replacement')
         self.assertEqual(self.client.get(url + '/results').status_code, 404)
+
+    def test_linked_report_requires_its_own_video_id(self):
+        # Frame 5 is valid for both clips. Only the link can distinguish them.
+        _, (first, second) = self.tracked_clips((0, 4))
+        url = '/api/videos/' + first
+        path = self.home / 'studio' / first / 'tracks.json'
+        original = path.read_bytes()
+        foreign = (self.home / 'studio' / second / 'tracks.json').read_bytes()
+        missing = json.loads(original)
+        del missing['video']['id']
+        car = dict(id=1, name='Amber', bbox=[25, 40, 20, 15])
+        resume = dict(frame=5, cars=[car], keep_prefix=True, bidirectional=False)
+        for reason, invalid in (('foreign', foreign), ('missing', json.dumps(missing).encode())):
+            path.write_bytes(invalid)
+            for route in ('/results', '/export/json', '/export/csv'):
+                with self.subTest(reason=reason, route=route):
+                    self.assertEqual(self.client.get(url + route).status_code, 409)
+            with self.subTest(reason=reason, route='rename'):
+                self.assertEqual(self.client.patch(url + '/cars/1', json=dict(name='Other')).status_code, 409)
+            self.assertEqual(self.client.post(url + '/track', json=resume).status_code, 409, reason)
+            self.assertEqual(path.read_bytes(), invalid)
+        path.write_bytes(original)
+        self.assertEqual(self.client.get(url + '/results').json()['video']['id'], first)
+        self.assertEqual(self.track(first, 5, keep_prefix=True)['start_frame'], 0)
 
     def test_split_clip_uses_independent_results_and_snapshots(self):
         original = self.recording()

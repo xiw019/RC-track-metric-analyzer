@@ -1401,6 +1401,7 @@ export const zh: Readonly<Record<string, string>> = {
   Record: "记录",
   "Session not found.": "找不到场次。",
   "No tracking results yet.": "还没有追踪结果。",
+  "The saved report does not match this Run source.": "已保存的报告与这次出车所选的素材不匹配。",
   "The recording changed. Reopen it before saving.":
     "录像已修改，请重新打开后再保存。",
   "Refresh the overhead view before saving.": "请先刷新俯视图再保存。",

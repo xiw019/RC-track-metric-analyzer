@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import secrets
 import threading
 from collections import deque
@@ -164,6 +163,10 @@ class TrackingJobs:
         with self.store.lock:
             self._finish_locked(job, status, message)
 
+    def _fail(self, job: _Job, exc: Exception):
+        # Keep API messages identical when the worker detects a conflict after admission.
+        self._finish(job, 'error', exc.detail if isinstance(exc, HTTPException) else str(exc))
+
     def _progress(self, job: _Job, message: str, progress: float):
         with self.store.lock:
             job.status = 'running'
@@ -210,10 +213,9 @@ class TrackingJobs:
 
     def _recover_only(self, job: _Job, options: AnalysisOptions):
         try:
-            path = self.store.video(job.owner, job.video_id)
-            result = json.loads(
-                self.store.artifact(job.owner, job.video_id, 'tracks.json').read_text(encoding='utf-8')
-            )
+            recording = self.store.recording(job.owner, job.video_id)
+            path = recording.path
+            result = recording.read_tracks()
             self._publish(
                 job,
                 path,
@@ -223,7 +225,7 @@ class TrackingJobs:
                 self.tracking_guard(job.owner, job.video_id, path, media.tracked_range(result)),
             )
         except Exception as exc:  # noqa: BLE001  Every worker failure must reach the polling client.
-            self._finish(job, 'error', str(exc))
+            self._fail(job, exc)
 
     def _run_job(self, job: _Job, request: TrackRequest):
         try:
@@ -266,9 +268,7 @@ class TrackingJobs:
                 'cars': cars,
             }
             if request.keep_prefix:
-                old = json.loads(
-                    self.store.artifact(username, video_id, 'tracks.json').read_text(encoding='utf-8')
-                )
+                old = self.store.recording(username, video_id).read_tracks()
                 restore_prefix(old, result, request.frame, path=path)
             offset = 0.66 if request.rf_detr else 0.85 if request.bidirectional else 1.0
             # Only engines with independent preparation can borrow prefetched frames.
@@ -298,7 +298,7 @@ class TrackingJobs:
                 result['association'] = association
             self._publish(job, path, result, request, offset, allowed, request.frame)
         except Exception as exc:  # noqa: BLE001  Every worker failure must reach the polling client.
-            self._finish(job, 'error', str(exc))
+            self._fail(job, exc)
 
     def enqueue(self, username: str, video_id: str, body: AnalysisOptions) -> dict:
         if body.rf_detr and not available():

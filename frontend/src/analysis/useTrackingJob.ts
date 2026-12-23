@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { api } from "../api";
+import { fetchReport } from "../library/recording";
 import type { Job, Result } from "../types";
 
 type Handlers = {
@@ -12,7 +13,7 @@ type Handlers = {
 // A change of recording or job invalidates every outstanding response.
 export function useTrackingJob(
   id: string | undefined,
-  base: string,
+  sourceId: string,
   handlers: Handlers,
 ) {
   const callbacks = useRef(handlers);
@@ -30,7 +31,7 @@ export function useTrackingJob(
         if (signal.aborted) return;
         switch (update.status) {
           case "done": {
-            const data = await api<Result>(base + "/results", { signal });
+            const data = await fetchReport(sourceId, signal);
             if (signal.aborted) return;
             callbacks.current.complete(data);
             break;
@@ -57,5 +58,5 @@ export function useTrackingJob(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id, base]);
+  }, [id, sourceId]);
 }

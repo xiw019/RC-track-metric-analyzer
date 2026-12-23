@@ -124,7 +124,7 @@ export default function Workspace({
   const [job, setJob] = useState(initial.job);
   const {
     result, stale: reportStale, acceptReport, refreshReport, renameResult, completeReport,
-  } = useReportRefresh(base, initial.result);
+  } = useReportRefresh(source.id, initial.result);
   const { mode, calibrationReturn, setMode, editing, setSurface } =
     useWorkspaceNavigation(initial);
   function openAnalysis() {
@@ -328,7 +328,7 @@ export default function Workspace({
   useEffect(() => {
     onLock(!!job || busy || finding);
   }, [job, busy, finding]);
-  useTrackingJob(job?.id, base, {
+  useTrackingJob(job?.id, source.id, {
     progress: setJob,
     failed: setError,
     cancelled: () => setNotice("Canceled. Previous results were kept."),

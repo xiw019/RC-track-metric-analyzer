@@ -113,7 +113,7 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
             timing=timing.model_dump() if timing else None,
             grid=grid['shape'] if grid and grid.get('file') == file_key(path) else None,
             lens=read_optional(folder / 'lens.json'),
-            tracked=(folder / 'tracks.json').exists(),
+            tracked=recording.tracks_path.is_file(),
             camera=camera_info(path),
         )
 

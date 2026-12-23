@@ -68,7 +68,7 @@ export function useBackfillLimits(
       // Finish the optional read before updating saved, which disposes this effect.
       const refreshed =
         result && value.drive_mask?.outer.length
-          ? await readReport("/videos/" + video.id, signal)
+          ? await readReport(video.id, signal)
           : undefined;
       if (signal.aborted) return;
       setSaved((prior) => (prior === saved ? value : prior));

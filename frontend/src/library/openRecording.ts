@@ -1,7 +1,7 @@
 import { api } from "../api.ts";
-import type { Result, Video } from "../types";
+import type { Video } from "../types";
 import { restoreDraft, type Draft } from "./drafts.ts";
-import { recordingCal, type EditorState } from "./recording.ts";
+import { fetchReport, recordingCal, type EditorState } from "./recording.ts";
 
 export async function openRecording(
   choice: Pick<EditorState, "source" | "sources" | "job"> | undefined,
@@ -17,9 +17,7 @@ export async function openRecording(
   if (video.id !== id || video.source_start == null)
     throw new Error("Run source unavailable.");
 
-  const result = video.tracked
-    ? await api<Result>(path + "/results", { signal })
-    : null;
+  const result = video.tracked ? await fetchReport(id, signal) : null;
   signal.throwIfAborted();
   const draft = choice.job
     ? undefined

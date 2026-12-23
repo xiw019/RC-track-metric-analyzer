@@ -101,10 +101,10 @@ def register_saved_sessions(app, user, videos_dir, find_video, video, result_for
             result = dict(result, bird=dict(result["bird"], image=f"/api/sessions/{key}/bird.jpg"))
         if before != revision():
             raise HTTPException(409, "The recording changed. Reopen it before saving.")
-        session = analysis.session
+        report = analysis.report
         meta = dict(id=key, name=body.name, created=time.time(), video_id=video_id,
                     recording=source.name, source=before[0], version=1,
-                    cars=len(session.vehicles), laps=session.lap_count)
+                    cars=len(report.vehicles), laps=report.lap_count)
         try:
             directory(username).mkdir(parents=True, exist_ok=True)
             _store(directory(username) / (key + ".zip"), meta, result, bird)

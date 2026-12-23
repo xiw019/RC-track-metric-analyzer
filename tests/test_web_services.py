@@ -72,6 +72,30 @@ class ServiceTests(unittest.TestCase):
             self.store.artifact('other', key, 'tracks.json')
         self.assertEqual(denied.exception.status_code, 404)
 
+    def test_recovery_cannot_republish_raw_tracks_under_a_run_link(self):
+        path = self.store.videos_dir('driver') / 'race.mp4'
+        path.touch()
+        asset = self.store.asset_id(path.name)
+        workspace = ActivityWorkspace(self.store, 'driver')
+        with patch('src.web.services.media.video_metadata', return_value={'frames': 10}):
+            session, _ = workspace.import_session('Practice', date.today(), asset)
+        link = session.runs[0].sources[0].id
+        tracks = self.store.artifact('driver', link, 'tracks.json')
+        self.store.atomic_json(tracks, dict(video=dict(id=asset), cars=[], start_frame=0, end_frame=9))
+        before = tracks.read_bytes()
+        queue = TrackingJobs(self.store)
+        self.addCleanup(queue.shutdown)
+        with patch('src.web.services.tracking_jobs.review_gaps') as review:
+            job = queue.enqueue('driver', link, AnalysisOptions(rf_detr=False))
+            # The single worker completes recovery before this barrier.
+            queue._executor.submit(lambda: None).result(timeout=5)
+            review.assert_not_called()
+        status = queue.status('driver', job['id'])
+        self.assertEqual(status['status'], 'error')
+        self.assertEqual(status['message'], 'The saved report does not match this Run source.')
+        self.assertEqual(tracks.read_bytes(), before)
+        self.assertFalse(tracks.with_name('previous.json').exists())
+
     def test_shutdown_and_job_isolation(self):
         (self.store.videos_dir('driver') / 'race.mp4').touch()
         (video_id,) = self.store.listing('driver')

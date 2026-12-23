@@ -76,7 +76,7 @@ A future Session dashboard, Garage, Event manager and new navigation need separa
 
 ## Compatibility and recovery
 
-[Session](../src/domain/race.py) is a measured read model. [RecordedAnalysis](../src/analysis/recorded.py) retains the original payload. Recording, measured Session, saved ZIP and [ActivitySession](../src/domain/activity.py) IDs have different lifetimes. Keep them separate even when some values happen to match.
+[MeasuredReport](../src/domain/race.py) describes one result. [RecordedAnalysis](../src/analysis/recorded.py) retains the original payload. Recording, source link, saved ZIP and [ActivitySession](../src/domain/activity.py) IDs have different lifetimes. Keep them separate even when some values happen to match.
 
 * Keep [historical ZIP support](../src/web/saved_sessions.py) isolated behind the explicit compatibility option. Studio exposes neither archive routes nor direct recording analysis.
 * Offer a read only preview of how existing recordings could appear as activities. Require an explicit adoption step before writing associations. Repeat adoption safely without creating duplicate links. Never infer a shared outing solely from a date, filename or snapshot title.

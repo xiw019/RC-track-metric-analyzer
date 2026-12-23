@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import json
-
 import cv2
 import numpy as np
-from fastapi import HTTPException
 
 from ...analysis.recorded import RecordedAnalysis
 from ...core.bird import TrackPlane
@@ -19,14 +16,11 @@ class ResultService:
         self.store = store
 
     def result_for(self, username: str, video_id: str) -> RecordedAnalysis:
-        return RecordedAnalysis(self._measure(username, video_id), session_id=video_id)
+        return RecordedAnalysis(self._measure(username, video_id), report_id=video_id)
 
     def _measure(self, username: str, video_id: str) -> dict:
         recording = self.store.recording(username, video_id)
-        path = recording.folder / 'tracks.json'
-        if not path.exists():
-            raise HTTPException(404, 'No tracking results yet.')
-        raw = json.loads(path.read_text(encoding='utf-8'))
+        raw = recording.read_tracks()
         cal = recording.calibration()
         if not cal:
             recording.verify_current()

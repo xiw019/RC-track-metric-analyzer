@@ -154,6 +154,7 @@ export type Chrono = {
   corners?: { name: string; distance: number; start: number; world: Point }[];
 };
 export type Result = {
+  video: { id: string };
   chrono?: Chrono;
   timing?: Pick<Cal, "finish" | "finish_reference"> | null;
   bird?: BirdProjection;

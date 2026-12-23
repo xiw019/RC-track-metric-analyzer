@@ -147,13 +147,13 @@ DigitalTrack            venue
 * **Event and activity.** A driver can create an [ActivitySession](../src/domain/activity.py) before recording anything. Changing its title, Event or Run order preserves the IDs. A blank Run name becomes `Run 1`, `Run 2` and so on within that Session. The initial number is the next position. The server skips occupied names without regard to case. It saves the name once.
 * **Original recording.** [RecordingStore](../src/web/services/recording_store.py) derives the existing media key from the filename. A link also records the filename, byte count and modification time. These fields detect common replacements. They cannot prove content equality. Renaming the file can break playback.
 * **Recording view.** Each link ID doubles as the video ID for that view in the recording API. Two links to one asset get independent settings and results. The original video remains in the library. The view bounds constrain tracking and preserve the original frame clock. They do not create a trimmed video file.
-* **Measured Session.** [The race model](../src/domain/race.py) describes the vehicles, laps, telemetry and optional track for one result. Vehicle identity scopes lap numbers. The catalogue stores activity metadata and links. Measured participant data stays with analysis results. Adding a camera creates no official lap count.
+* **Measured report.** [MeasuredReport](../src/domain/race.py) describes the vehicles, laps, telemetry and optional track for one result. Vehicle identity scopes lap numbers. The catalogue stores activity metadata and links. Measured participant data stays with analysis results. Adding a camera creates no official lap count.
 * **Compatibility.** Explicit `legacy_api=True` restores the [historical API](../src/web/saved_sessions.py) for older clients and tests. Studio leaves it disabled. No application entry point offers archive or raw recording analysis.
 * **Digital Track.** A Session may pin a published [TrackRevision](../src/domain/track_library.py) by ID. Revision numbers are local to a Layout. Publishing v2 preserves a Session pinned to v1. An ordinary measured Track contains the reference path for a particular result. Matching revision IDs alone cannot align two cameras.
 
 ### Moving existing features to Run ownership
 
-The catalogue and the timing journal already agree on Session and Run IDs. The older recording API uses one parameter for a link in Studio or a raw asset in compatibility mode. [RecordedAnalysis](../src/analysis/recorded.py) also calls its report key `session_id`. A report key can identify a link or a legacy snapshot and cannot select a visit. Recovering the visit from the filename would be ambiguous as soon as a driver splits a recording.
+The catalogue and the timing journal already agree on Session and Run IDs. The older recording API uses one parameter for a link in Studio or a raw asset in compatibility mode. [RecordedAnalysis](../src/analysis/recorded.py) uses `report_id` for the selected link or historical snapshot. Only the catalogue identifies the owning visit and outing. Recovering the visit from the filename would be ambiguous as soon as a driver splits a recording.
 
 | Driver action | Authoritative record | What to keep local to the source |
 | --- | --- | --- |
@@ -161,6 +161,8 @@ The catalogue and the timing journal already agree on Session and Run IDs. The o
 | Review one camera or edit a clip | The selected Run's source link | Frame bounds, calibration, drafts and measured report |
 | Review a timed lap | Run, Stint and passage number | Video coverage and frame clock of each linked camera |
 | Reopen an old snapshot | Snapshot ID and archived result | Optional playback against the saved source stamp |
+
+[Recording.read_tracks](../src/web/services/recording_store.py) checks each linked report against the selected view before measurement, export, rename, resume or gap recovery. Two Runs can share the same asset and frame range, so file identity alone is insufficient. The legacy raw path still accepts results without a source ID. The [client](../frontend/src/library/recording.ts) checks the response link on open, job completion and calibration refresh. A mismatched report cannot replace the current editor. See [report identity checks](ReviewVerification.md#report-identity).
 
 Move one workflow at a time. Keep the selected Session, Run and optional link together through navigation and recovery. Translate the link to the historical video parameter only at the recording API. Keep the shared lap display independent of the storage format. A timing journal and a camera report can describe the same crossing, so retain their provenance and separate totals. Check each change with a Run without video, two links to one file, two cameras on one Run and an archive without its original media. These changes require no rewrite of existing catalogues or archives.
 

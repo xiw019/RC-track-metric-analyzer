@@ -99,6 +99,12 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(saved.status_code, 201)
             self.assertEqual(saved.json()['laps'], 2)
             self.assertEqual(self.client.get(self.url + '/export/json').content, original.encode())
+        key = saved.json()['id']
+        self.video.unlink()
+        stored = self.client.get('/api/sessions/' + key).json()
+        self.assertEqual(stored['result'], result)
+        report = RecordedAnalysis(stored['result'], report_id=stored['metadata']['id']).report
+        self.assertEqual((report.id, report.recording_id), (key, None))
 
     def test_existing_archive_opens_without_video_or_measurement(self):
         self.video.unlink()
@@ -118,9 +124,9 @@ class ContractTests(unittest.TestCase):
             url = '/api/sessions/' + key
             stored = self.client.get(url).json()
             self.assertEqual(stored, dict(metadata=meta, available=False, result=result))
-            analysis = RecordedAnalysis(stored['result'], session_id=stored['metadata']['id'])
-            self.assertEqual((analysis.session.id, analysis.session.recording_id), (key, self.key))
-            self.assertIs(analysis.session, analysis.session)
+            analysis = RecordedAnalysis(stored['result'], report_id=stored['metadata']['id'])
+            self.assertEqual((analysis.report.id, analysis.report.recording_id), (key, self.key))
+            self.assertIs(analysis.report, analysis.report)
             self.assertEqual(self.client.get(url + '/bird.jpg').content, b'original image')
             self.video.write_bytes(b'replacement')
             self.assertFalse(self.client.get(url).json()['available'])
@@ -145,6 +151,8 @@ class ContractTests(unittest.TestCase):
                 url = '/api/sessions/' + key
                 snapshot = self.client.get(url).json()
                 self.assertTrue(snapshot['available'])
+                report = RecordedAnalysis(snapshot['result'], report_id=snapshot['metadata']['id']).report
+                self.assertEqual((report.id, report.recording_id), (key, self.key))
                 self.assertEqual(snapshot['result']['bird'], dict(image=url + '/bird.jpg', extra=42))
                 self.assertEqual(self.client.get(url + '/bird.jpg').content, b'overhead')
 

@@ -1,8 +1,8 @@
 # Race data and recorded analysis
 
-**Terminology.** This guide describes the measured Session. The [activity workspace](ActivityWorkspace.md) stores the visit and its Runs. See the [architecture guide](Architecture.md#identity-and-ownership) for the distinction between a measured Track, a published layout revision and the camera calibration.
+**Terminology.** This guide describes one measured report. The [activity workspace](ActivityWorkspace.md) stores the visit and its Runs. See the [architecture guide](Architecture.md#identity-and-ownership) for the distinction between a measured Track, a published layout revision and the camera calibration.
 
-[ResultService](../src/web/services/result_service.py) finishes measurement and projection before handing its result to [RecordedAnalysis](../src/analysis/recorded.py). Use `analysis.session` for lap and telemetry logic. Accessing it builds a [Session](../src/domain/race.py) once for that result. There is no cache across requests.
+[ResultService](../src/web/services/result_service.py) finishes measurement and projection before handing its result to [RecordedAnalysis](../src/analysis/recorded.py). Use `analysis.report` for lap and telemetry logic. Accessing it builds a [MeasuredReport](../src/domain/race.py) once for that result. There is no cache across requests.
 
 The adapter borrows sample rows, distance channels and the reference path. Treat both the payload and these sequences as read only. Frozen data classes protect field assignment, while nested arrays remain shared. Each pass over vehicle telemetry produces fresh typed samples. Reading lap counts never walks the frames.
 
@@ -19,12 +19,15 @@ Opening an archive still reads stored JSON directly. To analyze the same data in
 ```python
 from src.analysis.recorded import RecordedAnalysis
 
-analysis = RecordedAnalysis(snapshot["result"], session_id=snapshot["metadata"]["id"])
-session = analysis.session
-for vehicle in session.vehicles:
+analysis = RecordedAnalysis(snapshot["result"], report_id=snapshot["metadata"]["id"])
+for vehicle in analysis.report.vehicles:
     for lap in vehicle.laps:
         print(vehicle.id, lap.number, lap.duration_s)
 ```
+
+For an open Studio report, `report.id` is the verified link ID and `report.recording_id` comes from `video.id` in the payload. An archived report uses the snapshot ID and retains its original source ID when present. Older results may have no source ID. Leave it absent. Resolve the owning visit and outing from the activity catalogue.
+
+Existing scripts can still use `Session`, `recorded_session`, `session_id` and `analysis.session`. The old and new accessors return the same object. Supplying conflicting keys raises `ValueError`. See [the identity checks](ReviewVerification.md#report-identity).
 
 ## Regression procedure
 

@@ -1,3 +1,4 @@
+import { api } from "../api.ts";
 import type { Video, Result, Job, Cal } from "../types";
 import type { AnalysisChoice } from "../activity/model";
 import type { restoreDraft } from "./drafts";
@@ -11,6 +12,15 @@ export type EditorState = {
   job?: Job;
   draft?: ReturnType<typeof restoreDraft>;
 };
+
+export async function fetchReport(sourceId: string, signal?: AbortSignal) {
+  const result = await api<Result>("/videos/" + sourceId + "/results", { signal });
+  signal?.throwIfAborted();
+  if (result.video?.id !== sourceId)
+    throw new Error("The saved report does not match this Run source.");
+  return result;
+}
+
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
 export const recordingCal = (video: Video): Cal =>
   video.calibration ?? { ...emptyCal, ...video.timing };

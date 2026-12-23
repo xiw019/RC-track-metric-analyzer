@@ -70,6 +70,17 @@ async function checkJobRecovery(page) {
   await page.goto(origin);
   await page.getByText("Run source unavailable.", { exact: true }).waitFor();
   assert.deepEqual(opened, []);
+  await page.route(view + "/results", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.video.id = link.asset_id;
+    await route.fulfill({ response, json: report });
+  }, { times: 1 });
+  await page.reload();
+  await page.getByText("The saved report does not match this Run source.", { exact: true }).waitFor();
+  assert.equal(await page.locator(".editorName").count(), 0);
+  assert.deepEqual(opened, [view + "/results"]);
+  opened.length = 0;
   const resumed = page.waitForRequest("**/api/jobs/active");
   await page.reload();
   await resumed;

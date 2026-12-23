@@ -1,4 +1,4 @@
-"""Read models for measured sessions. Times share the source time origin."""
+"""Read models for measured reports. Times share the source time origin."""
 
 from __future__ import annotations
 
@@ -82,7 +82,9 @@ class Track:
 
 
 @dataclass(frozen=True, slots=True)
-class Session:
+class MeasuredReport:
+    """Measurements for a single report, optionally tied to a source recording."""
+
     id: str
     vehicles: tuple[Vehicle, ...]
     track: Track | None = None
@@ -92,3 +94,7 @@ class Session:
     @property
     def lap_count(self) -> int:
         return sum(len(vehicle.laps) for vehicle in self.vehicles)
+
+
+# Compatibility for scripts written before reports and activity visits had distinct names.
+Session = MeasuredReport

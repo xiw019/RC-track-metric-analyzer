@@ -106,6 +106,24 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Tracking job identity
+
+In a loopback Chrome exercise, return a valid queued job for a known link. Change only the ID on its first status response. The client polled the unrelated ID and displayed its error. In a second case, keep the job ID and report completion for a different link. The client made another report request and treated it as a successful completion. A separate check that changed only the report's source ID correctly stopped delivery. These were controlled responses, with no tracking or write commands sent.
+
+## Report identity
+
+On `9e1608f`, place the second Run's `tracks.json` in the first link's folder in an isolated library. Use one recording and two partially overlapping intervals. The first link returned the second report and exported its rows. Renaming a car edited the misplaced file. Resume entered the queue before failing. In a separate Chrome exercise with two full-length links, Studio displayed one Run's title and the other Run's car with no warning.
+
+The [API regression](../tests/test_activity_api.py) uses frames 0–11 and 4–15. Both contain frame 5. A different or missing link ID now returns 409 for results, both exports, rename and resume. Restoring the original allows resume from frame 5 with the prefix intact. The [worker check](../tests/test_web_services.py) verifies that a queued recovery encountering a raw asset ID stops before gap review or publication. The original bytes remain intact. A new analysis that discards the old result still follows the regular publication workflow.
+
+[Report model tests](../tests/test_race_domain.py) check the lazy projection and compatibility names. [Archive checks](../tests/test_analysis_contract.py) open two snapshots of the same recording and an old result without a video ID after the file is removed. Renaming the Python model adds no fields to JSON or ZIP payloads. Complete OpenAPI documents matched the baseline for Studio (76 paths) and legacy mode (80 paths). A link ID check cannot establish that the contents of an externally edited report are trustworthy when its ID was also rewritten.
+
+In English desktop and narrow Chinese Chrome, the client refused a mismatched report both on direct open and when switching from a valid report. The original report remained selected after a failed switch. Restoring the correct file allowed retry and keyboard return to the second Run. The client also rejected an injected 200 response carrying another ID. These exercises used a generated AVI, two links and distinct car names. The [job recovery exercise](../frontend/tests/runDesk.mjs) covers a server returning the asset key in place of a link.
+
+With fixed fixture IDs on [recordings A and B](#recording-checks), each results response, JSON download and CSV download matched the baseline byte for byte. All 36 camera and follow-view hashes matched. Both returns restored the selected source and search without writes. Windows logged connection resets during preview teardown. These checks used stored detections. No model was retrained.
+
+Revert the model, recording reader, API callers and client reader together. Existing reports, archive members and catalogue rows need no migration. To resolve a mismatch, restore the original file for that link. Changing a stored ID by hand can associate measurements with the wrong Run.
+
 ## Linked report open
 
 On `983fdf5`, opening a calibrated report listed the entire media directory four times for metadata and three times for results. With no calibration the timing line added one more listing. Studio now looks up the selected link first. The [metadata route](../src/web/routes/recordings.py) and [result service](../src/web/services/result_service.py) each use one verified recording for that request. After probing metadata or waiting for projection, the server rechecks the binding and file without enumerating the directory again.
