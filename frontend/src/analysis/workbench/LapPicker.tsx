@@ -1,4 +1,4 @@
-import { memo, type Dispatch, type SetStateAction } from "react";
+import { memo, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { lapTime } from "../../lapStats";
 import type { Lap, Row } from "./runRows";
 
@@ -18,20 +18,36 @@ type Block = {
   select: Select;
 };
 
-// Keep native Tab order and find-in-page. Only changed groups need new buttons.
-function sameBlock(a: Block, b: Block) {
+// At the limit, disable a whole group unless it contains a lap the driver can remove.
+function LapBlock(props: Block) {
+  const { laps, selected } = props;
+  const full = selected.size >= colors.length;
+  const disabled = full && !laps.some((lap) => selected.has(lap.id));
+  return (
+    <fieldset
+      className="lapBlock"
+      disabled={disabled}
+      style={laps.length === blockSize ? completeBlock : undefined}
+    >
+      <LapButtons {...props} limited={full && !disabled} />
+    </fieldset>
+  );
+}
+
+type Buttons = Block & { limited: boolean };
+function sameButtons(a: Buttons, b: Buttons) {
   return (
     a.select === b.select &&
     a.start === b.start &&
     a.laps.length === b.laps.length &&
-    (a.selected.size === colors.length) === (b.selected.size === colors.length) &&
+    a.limited === b.limited &&
     a.laps.every((lap, i) =>
       lap === b.laps[i] && a.selected.get(lap.id) === b.selected.get(lap.id),
     )
   );
 }
 
-const LapBlock = memo(function LapBlock({ laps, start, selected, select }: Block) {
+const LapButtons = memo(function LapButtons({ laps, start, selected, select, limited }: Buttons) {
   function toggle(lap: Lap) {
     select((prev) => {
       if (prev.some((x) => x.id === lap.id))
@@ -39,29 +55,22 @@ const LapBlock = memo(function LapBlock({ laps, start, selected, select }: Block
       return prev.length < colors.length ? [...prev, lap] : prev;
     });
   }
-  return (
-    <div
-      className="lapBlock"
-      style={laps.length === blockSize ? completeBlock : undefined}
-    >
-      {laps.map((lap, i) => {
-        const color = selected.get(lap.id);
-        return (
-          <button
-            key={lap.id}
-            aria-pressed={!!color}
-            disabled={!color && selected.size >= colors.length}
-            onClick={() => toggle(lap)}
-          >
-            <i style={{ background: color }} />
-            <span>Lap</span> {start + i + 1}{" "}
-            <b>{lap.estimated ? "≈ " : ""}{lapTime(lap.duration)} s</b>
-          </button>
-        );
-      })}
-    </div>
-  );
-}, sameBlock);
+  return laps.map((lap, i) => {
+    const color = selected.get(lap.id);
+    return (
+      <button
+        key={lap.id}
+        aria-pressed={!!color}
+        disabled={limited && !color}
+        style={color ? ({ "--lap-color": color } as CSSProperties) : undefined}
+        onClick={() => toggle(lap)}
+      >
+        Lap {start + i + 1}{" "}
+        <b>{`${lap.estimated ? "≈ " : ""}${lapTime(lap.duration)} s`}</b>
+      </button>
+    );
+  });
+}, sameButtons);
 
 export const LapPicker = memo(function LapPicker({
   rows,

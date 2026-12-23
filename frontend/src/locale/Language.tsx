@@ -94,6 +94,7 @@ export function tr(value: string): string {
 export function attachLanguage(doc: Document, names: string[] = []) {
   const labels = new WeakMap<Node, { source: string; rendered: string }>();
   const attrs = ["title", "aria-label", "placeholder", "alt"];
+  const withLabels = attrs.map((name) => `[${name}]`).join(",");
   function update(n: Node, value: string, write: (s: string) => void) {
     const prior = labels.get(n);
     const source = prior?.rendered === value ? prior.source : value;
@@ -126,8 +127,14 @@ export function attachLanguage(doc: Document, names: string[] = []) {
   function scan(node: Node) {
     translate(node);
     if (node.nodeType !== 1) return;
-    const tree = doc.createTreeWalker(node, 5);
-    while (tree.nextNode()) translate(tree.currentNode);
+    // Most nodes in a long Run are layout, numbers and whitespace. Check
+    // ancestors only for possible translations or labels we need to restore.
+    (node as Element).querySelectorAll(withLabels).forEach(translate);
+    const tree = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = tree.nextNode(); text; text = tree.nextNode()) {
+      if (labels.has(text) || (chinese && /[a-zA-Z]/.test((text as Text).data)))
+        translate(text);
+    }
   }
   function apply() {
     doc.documentElement.lang = chinese ? "zh-Hans" : "en";
@@ -147,7 +154,12 @@ export function attachLanguage(doc: Document, names: string[] = []) {
           }
           if (chinese) added.add(n);
         }
-      } else if (chinese) changed.add(r.target);
+      } else if (chinese) {
+        // A translated text node also emits a mutation. Only process a newer edit.
+        if (r.type === "characterData" && labels.get(r.target)?.rendered === (r.target as Text).data)
+          continue;
+        changed.add(r.target);
+      }
     }
     // One render can insert a subtree and also update its descendants.
     function covered(node: Node) {

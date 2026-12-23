@@ -93,6 +93,19 @@ In Chrome, a simulated live Run returned 1,500 laps across three full pages and 
 
 The [dashboard fixture](../frontend/tests/runDashboard.mjs) opens a saved Run before the camera check returns a different Session. Closing the recovered camera returns to the second Session without querying the first Run there. The production build, 152 frontend tests and all three Chrome fixtures passed. Revert the source adapters and all three callers together. No storage or server changes are required.
 
+## Lap selection and language
+
+Chrome at 1366 × 768 ran the production builds in the order `a915b1f`, candidate, candidate, `a915b1f`. A simulated live car had 1,500 or 5,000 completed laps. Time includes script work through a forced layout read. The first-open column lists both observations. Other columns show median milliseconds across eight switches per language and ten changes in each direction at the selection limit. The test excludes painting, capture and network time.
+
+| Laps | First opens | English to Chinese | Chinese to English | Select sixth | Deselect sixth |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1,500 | 34.6, 32.6 → 21.4, 22.8 | 40.9 → 20.3 | 32.8 → 13.5 | 18.1 → 9.6 | 16.3 → 8.7 |
+| 5,000 | 82.2, 83.3 → 57.2, 63.1 | 107.2 → 43.9 | 85.4 → 24.9 | 40.3 → 12.2 | 39.2 → 11.3 |
+
+At 5,000 laps the [picker](../frontend/src/analysis/workbench/LapPicker.tsx) kept every native button and reduced descendant elements from 20,162 to 10,162. With six laps selected in two groups, 213 disabled attribute changes covered all 4,994 unselected buttons. The [browser check](../frontend/tests/longLaps.browser.mjs) uses native disabled state, including inheritance from a fieldset. At desktop and phone widths it verified keyboard traversal, deselection and exact accessible names. Chrome's `window.find` matched both `Lap 768` and `圈次 768` after the label and number were joined. The baseline matched only the number. Automatic scrolling from the browser's own search bar was not measured.
+
+The [language observer](../frontend/src/locale/Language.tsx) checks label attributes and relevant text nodes and skips its own unchanged text writes. Eight snapshots in each of the main document and iframe matched the baseline, including protected names, form controls, dynamic changes and restoration. On [recordings A and B](#recording-checks) language switches kept the playhead in place. All 36 sampled camera and focus canvas hashes matched using saved detections. Revert the picker and its style together. The language observer can roll back independently. Neither change requires a data migration.
+
 ## Long Run comparison
 
 Compared production builds in Chrome at 1366 × 768 using one simulated live car and 500-passage pages. The order was `6bb2a10`, candidate, candidate, `6bb2a10`. Each cell gives milliseconds before and after. The first column includes the two first opens for each build. Other columns give medians across ten reopens, sixteen toggles of the first lap and ten individual appends while focused on lap 768.

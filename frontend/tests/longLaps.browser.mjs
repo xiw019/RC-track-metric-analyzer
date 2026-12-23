@@ -48,6 +48,15 @@ export async function checkLongLaps(page, origin) {
   const laps = list.locator("section button");
   const selected = laps.nth(767);
   const focused = (lap) => lap.evaluate((el) => el === document.activeElement);
+  for (const label of ["Lap 768", "圈次 768"]) {
+    assert.ok(await selected.evaluate((el, text) => {
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      return window.find(text) && el.contains(selection.anchorNode);
+    }, label), "Find in page missed " + label);
+    await button(label + " 10.000 s").waitFor();
+    await button(label === "Lap 768" ? "简体中文" : "English").click();
+  }
   await selected.focus();
   await page.keyboard.press("Tab");
   assert.ok(await focused(laps.nth(768)));
@@ -76,6 +85,19 @@ export async function checkLongLaps(page, origin) {
   await paths.nth(5).waitFor({ state: "attached" });
   assert.deepEqual(traces, [768, 769, 770, 771, 772, 773]);
   const clear = list.getByRole("button", { name: "Clear", exact: true });
+  assert.equal(await list.locator("section button:disabled").count(), count - 6);
+  await clear.focus();
+  await page.keyboard.press("Tab");
+  assert.ok(await focused(selected));
+  await page.keyboard.press("Space");
+  assert.equal(await list.locator("section button:disabled").count(), 0);
+  await page.keyboard.press("Shift+Tab");
+  assert.ok(await focused(laps.nth(766)));
+  await selected.click();
+  await laps.nth(768).click();
+  assert.equal(await list.locator("section button:disabled").count(), 0);
+  await laps.nth(768).click();
+  assert.equal(await list.locator("section button:disabled").count(), count - 6);
   await clear.click();
   assert.equal(await list.locator('[aria-pressed="true"]').count(), 0);
   assert.ok(await laps.last().isEnabled());

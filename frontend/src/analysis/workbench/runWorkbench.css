@@ -106,6 +106,12 @@
 .runLaps b {
   margin-left: auto;
 }
+.lapBlock button::before {
+  content: "";
+  background: var(--lap-color, transparent);
+  box-sizing: border-box;
+}
+.lapBlock button::before,
 .runWorkbench i {
   display: inline-block;
   width: 10px;
