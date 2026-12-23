@@ -139,7 +139,7 @@ class Practice:
         for key in self.candidates.keys() - tracks.keys() - self._held.keys():
             del self.candidates[key]
         for key, car in tracks.items():
-            if not car.confirmed and car.seen == at:
+            if not car.confirmed and car.seen == at and car.shared_with is None:
                 if key not in self.candidates:
                     self.candidates[key] = Gate(self.marks['finish'])
                 self.candidates[key].observe(at, car.observation.center)

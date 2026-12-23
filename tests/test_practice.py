@@ -27,6 +27,21 @@ from src.web.services.recording_store import RecordingStore
 from src.web.services.run_analysis import RunAnalysis, lap_trace
 
 
+def _shell(x, y, dark, width=34, height=20):
+    palette = (0.,) * 9 + (1. - dark, dark)
+    box = (x - width / 2, y - height / 2, width, height)
+    return Observation(box, palette, (-.05, .09), (1. - dark, 1. - dark))
+
+
+def _approach(first=5, darkness=.62, separation=120):
+    for i in range(14):
+        boxes = [_shell(12 * i, 100, darkness)]
+        if i >= first:
+            y = 100 + min(separation, 16 + 26 * (13 - i))
+            boxes.append(_shell(12 * i, y, .14, 46, 25))
+        yield i / 10, boxes
+
+
 class PracticeTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -264,6 +279,20 @@ class PracticeTests(unittest.TestCase):
         if frame <= 140:
             return self.gantry_box(110, 150 - 10 * (frame - 130))
         return self.gantry_box(110 + 10 * (frame - 140))
+
+    def test_shared_box_cannot_start_the_lighter_cars_clock(self):
+        # Neither car crossed y=111. Only the merged box moved across the line.
+        engine = Practice(self.store, [], [(0, 111), (260, 111)])
+        for at, boxes in _approach():
+            engine.step(at, boxes)
+        for i in range(1, 12):
+            engine.step(1.3 + .02 * i, [_shell(156 + 2 * i, 106, .26, 47, 36)])
+        for i in (12, 13):
+            x = 156 + 2 * i
+            board = engine.step(1.3 + .02 * i, [_shell(x, 94, .62), _shell(x, 125, .14, 46, 25)])
+        self.assertEqual(len(board), 2)
+        self.assertEqual([r['current'] for r in board], [None, None])
+        engine.close('stopped')
 
     def test_gantry_keeps_each_early_crossing_with_its_own_car(self):
         engine = Practice(self.store, [], [(243, 0), (243, 100)])
@@ -1276,6 +1305,79 @@ class TrafficIdentityTests(unittest.TestCase):
             track.update(start + i / 10, sample(i))
         return track
 
+    def converging_cars(self, reverse=False, **options):
+        field = Attendance()
+        for at, boxes in _approach(**options):
+            field.update(at, boxes[::-1] if reverse else boxes)
+        dark, light = field.tracks.values()
+        self.assertTrue(dark.confirmed)
+        self.assertFalse(light.confirmed)
+        return field, dark, light
+
+    def test_dark_car_waits_for_its_own_box_while_a_lighter_car_is_being_confirmed(self):
+        for reverse, length in product((False, True), (8, 11)):
+            with self.subTest(reverse=reverse, length=length):
+                field, dark, light = self.converging_cars(reverse)
+                last = dark.observation
+                evidence = light.signature, list(light.trail), light.hits
+                # Both predictions fit. The confirmed car would normally take the box.
+                for i in range(1, length + 1):
+                    merged = _shell(156 + 2 * i, 106, .26, 47, 36)
+                    field.update(1.3 + .02 * i, [merged])
+                    self.assertIs(light.observation, merged)
+                    self.assertIs(dark.observation, last)
+                    self.assertEqual(dark.seen, 1.3)
+                    self.assertEqual((light.signature, list(light.trail), light.hits), evidence)
+                self.assertFalse(light.confirmed)
+                for i in (length + 1, length + 2):
+                    a = _shell(156 + 2 * i, 94, .62)
+                    b = _shell(156 + 2 * i, 125, .14, 46, 25)
+                    field.update(1.3 + .02 * i, [b, a] if reverse else [a, b])
+                    self.assertIs(dark.observation, a)
+                    self.assertIs(light.observation, b)
+                self.assertTrue(light.confirmed)
+                self.assertEqual(len(field.tracks), 2)
+
+    def test_a_fresh_fragment_or_similar_paint_cannot_displace_the_confirmed_car(self):
+        for options in (dict(first=10), dict(darkness=.22), dict(separation=80)):
+            with self.subTest(options=options):
+                field, dark, light = self.converging_cars(**options)
+                box = _shell(158, 106, .26, 47, 36)
+                field.update(1.32, [box])
+                self.assertIs(dark.observation, box)
+                self.assertEqual(light.seen, 1.3)
+
+    def test_dark_fragment_cannot_restart_a_missing_light_car(self):
+        field = Attendance()
+        for i in range(15):
+            field.update(i / 10, [_shell(10 * i, 100, .14)])
+        car, = field.tracks.values()
+        fragment = _shell(152, 100, .9, 10, 8)
+        self.assertIsNotNone(car.score(1.5, fragment))
+        self.assertIsNone(car.score(1.6, fragment))
+        self.assertIsNotNone(car.score(1.6, _shell(152, 100, .14, 10, 8)))
+        self.assertIsNotNone(car.score(1.6, _shell(152, 100, .9)))
+
+    def test_an_already_missing_rival_cannot_start_a_merge_and_delay_confirmation(self):
+        field, dark, light = self.converging_cars()
+        # Only the new car was seen on the preceding frame, with no shared history.
+        light.update(1.48, _shell(158, 116, .14, 46, 25))
+        box = _shell(160, 116, .26, 47, 36)
+        visible = field.update(1.50, [box])
+        self.assertEqual(dark.seen, 1.3)
+        self.assertIs(light.observation, box)
+        self.assertIn(light, visible)
+
+    def test_two_independent_detections_do_not_trigger_merge_protection(self):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                field, dark, light = self.converging_cars(reverse)
+                a = _shell(158, 106, .26, 47, 36)
+                b = _shell(158, 124, .14, 46, 25)
+                field.update(1.32, [b, a] if reverse else [a, b])
+                self.assertIs(dark.observation, a)
+                self.assertIs(light.observation, b)
+
     def merged_field(self, rival):
         field = Attendance()
         field.tracks = {1: self.path(1, 0, 0, rival), 2: self.path(2, 0, 10, (-.21, -.11))}
@@ -1352,6 +1454,34 @@ class TrafficIdentityTests(unittest.TestCase):
         # The proximity shortcut must also respect incompatible colour.
         wrong = self.path(3, 7, 390, (.3, 0.), 12)
         self.assertEqual(resolve_returns({1: old, 2: lane}, {3: wrong}), ({}, {3}))
+
+    def test_protected_paint_allows_only_a_strong_continuation_in_the_same_direction(self):
+        def yellow(x, blue, coverage=.5):
+            palette = (0., 0., coverage) + (0.,) * 6 + (1. - coverage, 0.)
+            return Observation((x, 30, 18, 10), palette, (0., blue))
+
+        # A missing car has the same saturated paint as a car emerging from shade.
+        for case in ('continuous', 'stale', 'weak', 'reversed', 'off prediction', 'short history'):
+            with self.subTest(case=case):
+                field = Attendance()
+                for i in range(40):
+                    field.update(i / 10, [yellow(10 * i, -.35)])
+                count = 20 if case == 'short history' else 35
+                for i in range(count):
+                    field.update(4 + i / 10, [yellow(600 + 10 * i, .17 if case == 'reversed' else -.17)])
+                lost, visible = field.tracks.values()
+                gap = .08 if case == 'stale' else .02
+                last = visible.seen
+                x = visible.observation.box[0] + (15 if case == 'off prediction' else 100 * gap)
+                sample = yellow(x, -.35, .2 if case == 'weak' else .5)
+                field.update(visible.seen + gap, [sample])
+                self.assertEqual(lost.seen, 3.9)
+                if case == 'continuous':
+                    self.assertIs(visible.observation, sample)
+                    self.assertEqual(len(field.tracks), 2)
+                else:
+                    self.assertEqual(visible.seen, last)
+                    self.assertIs(field.tracks[3].observation, sample)
 
     def test_a_rival_cannot_take_over_a_missing_cars_return(self):
         for count in (5, 15):

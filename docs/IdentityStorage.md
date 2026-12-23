@@ -381,6 +381,27 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### A dark car and a light blue car share a box
+
+Replay the [Hong Kong reconstruction](#hong-kong-reconstruction) from frame zero against `d27b079`. There are eight laps in both runs. Comparing only totals hides the error. The old run credited a dark car's start at 103.38 to a light blue finish at 762.82. The new run removes that 10.991 s lap and recovers the pink and white car's 9.706 s lap from 82.17 to 664.53. The yellow and white car retains its 10.102 s lap from 957.82 to 1563.94. These are interpolated frame numbers, with no independent transponder times.
+
+| Frame | Source check and replay |
+| ---: | --- |
+| 166 | Dark 4 near (89,458) and a provisional light blue car near (88,474) have separate boxes. |
+| 167–193 | One box covers both. The old scorer favoured the confirmed car by 0.34 to 0.83 at 167. Hold 4 unobserved and withhold the new number. |
+| 194, 200 | Separate boxes return. At 200, dark 4 is near (353,454) and light blue 8 near (342,484). Neither inherits a clock across the gap. |
+| 242–262 | Two boxes at 242. At 255 both tiny dark fragments belong to 4. Keep 8 unobserved until 257. At 260 the centres are (495,299) and (519,299). |
+| 280–310 | At 280 dark 4 stops near (459,296) while blue 8 continues near (432,295). At 302 yellow and white retains 7 near (416,301). Pink and white 2 is missing briefly and reappears on its own lane at 304, reaching (511,243) at 310. |
+| 763 | Only 8 crosses the line and starts a new clock. No lap is credited to 4. |
+
+**Association.** Require two previously separate tracks observed together, different confirmation states, an enlarged box whose dark fraction favours the provisional car, and no credible second box. Continue only while the same two predictions compete and the appearance check still holds. The shared centre guides motion without adding hits, confirming a car, updating its appearance or advancing its provisional clock. A small dark fragment cannot restart a pale car beyond the prediction horizon. Separating motion from appearance updates was informed by [Deep OC-SORT §3.3](https://arxiv.org/pdf/2302.11813#page=2). These thresholds are local.
+
+An initial fix broke the yellow car at 964. A stale track with similar paint blocked a precise continuation as the car approached the camera and became more saturated. To keep the observation, require a strong history, a gap of at most 50 ms, a negative same-paint score, over 25% paint coverage and agreement after adjusting for saturation. Short histories admitted unrelated fragments in recording B.
+
+**Checks.** Across 53 fixed replays, 34 copies of the incorrect lap were replaced by 34 pink and white laps. All other endpoints and durations matched. The 36 full-traffic mask cases and 42 shifted cases retained their red-and-white and orange recovery outcomes and first matching frames. Reversing detection order preserved all eight lap times but still changed numbering and the Stint count from 16 to 17. On the two [raw recordings](ReviewVerification.md#recording-checks), A matched and B gained ten source-checked observations of orange 20 at 1026, 1036, 1038 and 1046–1052. Three of 451 sampled boards reflected those observations. All 41 Stints, 16 laps, saved photos, labels and reopened histories matched. B still switches orange to white at 1056.
+
+A manual selection at 125 stayed on dark 4. A request at 166 expired at the merge without selecting blue. Both vehicles could be assigned to separate new identities, undone and reopened. Assigning overlapping Stints to the same vehicle was rejected. Stop capture and revert the shared-box change to restore the earlier behaviour. No saved identities, schema or model weights need conversion.
+
 #### Gantry crossings before confirmation
 
 At `7bbffd2`, replay the [Hong Kong reconstruction](#hong-kong-reconstruction) from frame zero. The numbers here are assigned by Discovery in a new run. Existing recordings retain their numbers. A reviewer labelled the approach from the source before comparing tracker output.

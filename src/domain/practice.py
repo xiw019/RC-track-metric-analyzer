@@ -56,6 +56,7 @@ class Track:
     partner: int | None = field(default=None, init=False, repr=False)
     body_confidence: ReturnConfidence | None = field(default=None, init=False, repr=False)
     body_candidates: frozenset[int] = field(default_factory=frozenset, init=False, repr=False)
+    shared_with: int | None = field(default=None, init=False, repr=False)
     initial: Observation = field(init=False)
     trail: deque = field(default_factory=lambda: deque(maxlen=360), repr=False)
     _motion: deque = field(default_factory=lambda: deque(maxlen=180), init=False, repr=False)
@@ -151,6 +152,10 @@ class Track:
         # enter the search radius while travelling in the opposite direction.
         if age > PREDICTION_HORIZON and self.confirmed and candidate.chroma:
             prior = self.tone
+            # A dark fragment after a split cannot stand in for a pale shell.
+            if (candidate.size < .5 * old.size and len(candidate.palette) == len(self.signature) == 11
+                    and candidate.palette[10] - self.signature[10] > .5):
+                return None
             # A small, differently tinted fragment cannot restart a stale track.
             if age > CONFIRM and candidate.size < .65 * old.size and prior and dist(prior, candidate.chroma) > .14:
                 return None
@@ -177,11 +182,16 @@ class Track:
             base = base * .55 - .25
         return base + (.6 if not self.confirmed else 0)
 
-    def update(self, at, candidate, visible=()):
+    def update(self, at, candidate, visible=(), *, shared_with=None):
         self._visible = visible
         dt = at - self.seen
         self.velocity = tuple(.7 * (b - a) / dt + .3 * v for a, b, v in zip(
             self.observation.center, candidate.center, self.velocity))
+        self.seen, self.observation = at, candidate
+        self.shared_with = shared_with
+        if shared_with is not None:
+            # A merged centre can guide motion but cannot confirm a new car or teach its appearance.
+            return
         self.signature = tuple(.9 * a + .1 * b for a, b in zip(
             self.signature or candidate.palette, candidate.palette))
         if self.paint is not None and (not self.signature or self.signature[self.paint] < .04):
@@ -192,7 +202,6 @@ class Track:
             self.trail.append((at, candidate))
             self._pigment = None
             self._tone = None
-        self.seen, self.observation = at, candidate
         self.hits += 1
         if not self.confirmed:
             self._confirm_motion()
@@ -856,33 +865,72 @@ def _fast_return(car: Track, at: float, candidate: Observation, tracks) -> bool:
     return False
 
 
-def _split_choices(tracks, at, candidates, choices):
+def _merged_pair(pair, sample, index, choices, at):
+    """Do not let confirmation priority take a box dominated by the newer car."""
+    if len(pair) != 2 or pair[0].confirmed == pair[1].confirmed or len(sample.palette) != 11:
+        return None
+    old, new = pair if pair[0].confirmed else reversed(pair)
+    if any(len(car.trail) < 7 or len(car.signature) != 11 for car in pair):
+        return None
+    a, b = old.observation, new.observation
+    if new.shared_with != old.key:
+        if old.seen != new.seen or at - old.seen > .2 or dist(a.center, b.center) > 2 * max(a.size, b.size):
+            return None
+    if sample.size < max(1.15 * a.size, .85 * b.size):
+        return None
+    dark = sample.palette[10]
+    if abs(dark - new.signature[10]) > .15 or abs(dark - old.signature[10]) < .30:
+        return None
+    if any(j != index and key in (old.key, new.key) and score < 1 for score, key, j in choices):
+        return None
+    return (old.key, new.key) if _seen_apart(old, new) else None
+
+
+def _split_rival(contenders, sample):
     """After a merged box, protect each clear colour from the other prediction."""
+    if len(contenders) < 2 or not sample.chroma or hypot(*sample.chroma) < .10:
+        return None
+    large = max((car.observation for car in contenders), key=lambda obs: obs.size)
+    if large.size < 1.5 * sample.size or not large.chroma or hypot(*large.chroma) >= .075:
+        return None
+    # A car from an adjacent lane can also fall inside the motion search.
+    pair = [car for car in contenders if dist(car.observation.center, large.center) <= large.size]
+    if len(pair) != 2 or any(not car.tone or hypot(*car.tone) < .14 for car in pair):
+        return None
+    first, second = (tone_distance(car.tone, sample.chroma) for car in pair)
+    if min(first, second) < .055 and max(first, second) > .12:
+        return pair[0] if first > second else pair[1]
+    return None
+
+
+def _split_choices(tracks, at, candidates, choices):
+    # A single box can persist past the initial prediction window. Keep the
+    # same pair eligible while both tracks still have a plausible score.
+    sharing = {car.shared_with for car in tracks.values() if car.shared_with is not None}
     by_box = {}
     for _, key, i in choices:
         car = tracks[key]
-        if car.confirmed and at - car.seen <= PREDICTION_HORIZON:
+        if at - car.seen <= .2 or key in sharing:
             by_box.setdefault(i, []).append(car)
 
-    blocked = set()
-    for i, contenders in by_box.items():
+    blocked, shared = set(), {}
+    for i, nearby in by_box.items():
+        if len(nearby) < 2:
+            continue
         sample = candidates[i]
-        if len(contenders) < 2 or not sample.chroma or hypot(*sample.chroma) < .10:
+        pair = _merged_pair(nearby, sample, i, choices, at)
+        if pair:
+            old, new = pair
+            blocked.add((old, i))
+            shared[new, i] = old
             continue
-        large = max((car.observation for car in contenders), key=lambda obs: obs.size)
-        if large.size < 1.5 * sample.size or not large.chroma or hypot(*large.chroma) >= .075:
-            continue
-        # A car from an adjacent lane can also fall inside the motion search.
-        pair = [car for car in contenders if dist(car.observation.center, large.center) <= large.size]
-        if len(pair) != 2 or any(not car.tone or hypot(*car.tone) < .14 for car in pair):
-            continue
-        first, second = (tone_distance(car.tone, sample.chroma) for car in pair)
-        if min(first, second) < .055 and max(first, second) > .12:
-            rival = pair[0] if first > second else pair[1]
+        contenders = [car for car in nearby if car.confirmed and at - car.seen <= PREDICTION_HORIZON]
+        rival = _split_rival(contenders, sample)
+        if rival is not None:
             blocked.add((rival.key, i))
-    if not blocked:
-        return choices
-    return [choice for choice in choices if choice[1:] not in blocked]
+    if blocked:
+        choices = [choice for choice in choices if choice[1:] not in blocked]
+    return choices, shared
 
 
 def _fast_links(tracks, at, candidates, choices, protected):
@@ -898,6 +946,15 @@ def _fast_links(tracks, at, candidates, choices, protected):
                and _fast_return(car, at, obs, tracks.values())]
     return [(key, i) for key, i in options
             if sum(k == key or j == i for k, j in options) == 1]
+
+
+def _protected_match(car, at, candidate, score):
+    """Do not interrupt a precise match when the same paint gains saturation."""
+    prior = car.tone or car.observation.chroma
+    if not prior or dist(prior, candidate.chroma) <= .16:
+        return True
+    return (at - car.seen <= .05 and score < 0 and _strong_history(car) and car.paint is not None
+            and candidate.palette[car.paint] > .25 and tone_distance(candidate.chroma, prior) < .055)
 
 
 class Attendance:
@@ -930,16 +987,14 @@ class Attendance:
         for key, car in self.tracks.items():
             for i, candidate in enumerate(candidates):
                 score = car.score(at, candidate)
-                if score is not None and (_shared_loss(car, at, self.tracks.values(), reviewed)
-                                          or _needs_livery_check(car, at, rivals)):
+                if score is None:
+                    continue
+                if _shared_loss(car, at, self.tracks.values(), reviewed) or _needs_livery_check(car, at, rivals):
                     break
-                if score is not None and i in protected:
-                    prior = car.tone or car.observation.chroma
-                    if prior and dist(prior, candidate.chroma) > .16:
-                        continue
-                if score is not None:
-                    choices.append((score, key, i))
-        choices = _split_choices(self.tracks, at, candidates, choices)
+                if i in protected and not _protected_match(car, at, candidate, score):
+                    continue
+                choices.append((score, key, i))
+        choices, shared = _split_choices(self.tracks, at, candidates, choices)
         # Share one bounded snapshot of the detections, never the frame image.
         visible = tuple(candidates)
         used, matched = set(), set()
@@ -967,7 +1022,7 @@ class Attendance:
                 continue
             car = self.tracks[key]
             if not car.uncertain:
-                car.update(at, candidates[i], visible)
+                car.update(at, candidates[i], visible, shared_with=shared.get((key, i)))
                 used.add(i)
             matched.add(key)
 
