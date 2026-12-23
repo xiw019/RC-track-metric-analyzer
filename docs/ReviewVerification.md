@@ -106,6 +106,24 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Recording return and library validation
+
+Compared the production client at `7be3197` with the candidate on the same isolated server. Open a timed Run and a recording in turn. Wait for the journal or the recording preview request before activating **Back to runs**. Measure through focus on the original enabled action. Alternate the two Chrome pages, discard one warm-up per condition and take the median of ten visits per cell.
+
+| Delay added per request | Saved timing before | Saved timing after | Recording before | Recording after |
+| --- | ---: | ---: | ---: | ---: |
+| None | 3.75 ms | 3.80 ms | 36.50 ms | 34.00 ms |
+| Sessions, Events and tracks each delayed 120 ms | 4.00 ms | 3.35 ms | 172.80 ms | 157.20 ms |
+| Only Events and tracks delayed 120 ms | 3.25 ms | 3.25 ms | 154.90 ms | 32.55 ms |
+
+All timing returns read the vehicle summary once. Recording returns with unchanged libraries went from five requests to three. They still read Sessions, camera status and the vehicle summary. The clear gain is avoiding two slow library requests. The small local difference can vary. A changed library requires a request after the Session response and the server still scans revision bodies for validation.
+
+The [browser exercise](../frontend/tests/runReturn.browser.mjs) publishes a map and adds an Event through a second client. Only the changed list reloads. The editor shows the new Event and the map picker shows v1. Checks also covered a missing version, a legacy server, account switching, a locked or damaged library and 503 recovery. Moving or clearing focus while waiting prevented a late jump. At 1366 and 360 px the pending notice and retry button stayed visible at Run 35. Desktop search remained clickable.
+
+For [both original recordings](#recording-checks), replayed saved results at six positions each in a 500-Run list. All 36 canvas hashes matched across the main and two following views. The selected Session, filter, exact source link and timing journal survived return with no API writes. These checks cover playback and navigation only.
+
+`dev.py changed` passed 59 Python tests, 156 frontend tests, the production build and three Chrome exercises. After the final notice layout change, rebuilt and repeated the return, library, dashboard and two-recording checks. To roll back, restore the catalogue hook, Studio, return handling and associated tests together. Clients can ignore the optional headers. No migration is required.
+
 ## Session navigation and camera takeover
 
 At `6e7c61e`, hold the first camera status read, switch to **Track library** and release a camera belonging to another Session. After **End run** and **Back to runs**, the track form remained open with focus on the document body. The [camera regression](../frontend/tests/cameraSession.browser.mjs) now checks that the Sessions tab and the camera's Session are selected. Enter on the focused timing action opens the same journal without a recording.

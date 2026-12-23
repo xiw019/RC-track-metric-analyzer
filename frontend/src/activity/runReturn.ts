@@ -15,7 +15,7 @@ export function focusRun(main: HTMLElement, { runId, linkId }: RunReturn) {
     ? run.querySelector<HTMLButtonElement>(`button${action}:enabled`) ??
       run.querySelector("h3")
     : main.querySelector<HTMLElement>("[data-runs-heading]");
-  if (!target) return;
+  if (!target || target === document.activeElement) return target;
   target.focus({ preventScroll: true });
   const center = () =>
     target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
@@ -27,4 +27,5 @@ export function focusRun(main: HTMLElement, { runId, linkId }: RunReturn) {
     if (top < 0 || bottom > innerHeight) center();
   };
   requestAnimationFrame(() => requestAnimationFrame(checkPosition));
+  return target;
 }

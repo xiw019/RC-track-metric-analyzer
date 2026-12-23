@@ -221,6 +221,69 @@ class ActivityApiTests(unittest.TestCase):
         self.setup_runs(0)
         self.assertEqual(self.post(self.url + '/runs', version=1)['runs'][0]['name'], 'Run 1')
 
+    def test_activity_library_versions_track_changes_per_owner(self):
+        events, tracks = 'X-Events-Version', 'X-Tracks-Version'
+        plain = self.client.get('/api/activities')
+        self.assertNotIn(events, plain.headers)
+        self.assertNotIn(tracks, plain.headers)
+
+        def versions():
+            response = self.client.get('/api/activities', headers={'X-Check-Libraries': '1'})
+            self.assertEqual(response.json(), plain.json())
+            for path, header in (('/api/events', events), ('/api/track-library', tracks)):
+                self.assertTrue(response.headers.get(header), header)
+                self.assertEqual(self.client.get(path).headers.get(header), response.headers[header])
+            return response.headers[events], response.headers[tracks]
+
+        empty_events, empty_tracks = versions()
+        event = self.post('/api/events', name='Club')
+        created, unchanged = versions()
+        self.assertNotEqual(created, empty_events)
+        self.assertEqual(unchanged, empty_tracks)
+        edit = self.client.put('/api/events/' + event['id'], json=dict(version=1, name='Race day'))
+        self.assertEqual(edit.status_code, 200)
+        renamed, unchanged = versions()
+        self.assertNotEqual(renamed, created)
+        self.assertEqual(unchanged, empty_tracks)
+
+        venue = self.post('/api/track-library', name='Club')
+        layouts = '/api/track-library/' + venue['id'] + '/layouts'
+        venue_version = versions()[1]
+        layout = self.post(layouts, name='Oval')['layouts'][0]
+        layout_version = versions()[1]
+        self.post(layouts + '/' + layout['id'] + '/revisions', outer=[[0, 0], [8, 0], [8, 4], [0, 4]])
+        unchanged, published = versions()
+        self.assertEqual(unchanged, renamed)
+        self.assertEqual(len({empty_tracks, venue_version, layout_version, published}), 4)
+        self.login('bobby')
+        other_events, other_tracks = versions()
+        self.assertNotIn(other_events, (empty_events, renamed))
+        self.assertNotIn(other_tracks, (empty_tracks, published))
+        self.login('alice')
+        self.assertEqual(versions(), (renamed, published))
+
+    def test_busy_track_library_omits_only_its_version(self):
+        self.post('/api/track-library', name='Club')
+        with closing(sqlite3.connect(self.home / 'tracks.sqlite3')) as db:
+            db.execute('BEGIN EXCLUSIVE')
+            response = self.client.get('/api/activities', headers={'X-Check-Libraries': '1'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('X-Events-Version', response.headers)
+        self.assertNotIn('X-Tracks-Version', response.headers)
+
+    def test_damaged_track_library_does_not_block_activity_version_check(self):
+        activity = self.setup_runs(1)
+        path = self.home / 'tracks.sqlite3'
+        path.write_bytes(b'damaged')
+        response = self.client.get('/api/activities', headers={'X-Check-Libraries': '1'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [activity])
+        version = self.client.get('/api/events').headers['X-Events-Version']
+        self.assertEqual(response.headers['X-Events-Version'], version)
+        self.assertNotIn('X-Tracks-Version', response.headers)
+        self.assertEqual(self.client.get('/api/track-library').status_code, 500)
+        self.assertEqual(path.read_bytes(), b'damaged')
+
     def test_event_membership_order_rename_and_reopen(self):
         event = self.post('/api/events', name='Club')
         activity = self.setup_runs(3)

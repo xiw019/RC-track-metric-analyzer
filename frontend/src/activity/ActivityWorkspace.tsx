@@ -33,7 +33,7 @@ import { SessionForm, EventForm } from "./ActivityForms";
 import TrackLibrary from "./TrackLibrary";
 import SessionView, { type Panel } from "./SessionView";
 import { SessionRail, Welcome } from "./SessionRail";
-import { useActivityCatalogue } from "./useActivityCatalogue";
+import { useActivityCatalogue, type LibraryCache } from "./useActivityCatalogue";
 import type { SessionNavigation } from "./useSessionNavigation";
 import { focusRun } from "./runReturn";
 import CameraSessionRecovery from "./CameraSessionRecovery";
@@ -49,6 +49,7 @@ const LiveCamera = lazy(() => import("../live/LiveCamera"));
 type Props = {
   desktop: boolean;
   navigation: SessionNavigation;
+  libraryCache: LibraryCache;
   disabled: boolean;
   onSaving: (saving: boolean) => void;
   recover?: (activities: Activity[]) => void;
@@ -59,6 +60,7 @@ type Props = {
 export default function ActivityWorkspace({
   desktop,
   navigation,
+  libraryCache,
   disabled,
   onSaving,
   recover,
@@ -72,7 +74,7 @@ export default function ActivityWorkspace({
   const {
     catalogue, setItems, events, eventsById, tracks, updateEvent, updateTrack,
     homeReady, loadError, refreshCatalogue,
-  } = useActivityCatalogue();
+  } = useActivityCatalogue(libraryCache);
   const items = catalogue ?? [];
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
@@ -199,20 +201,28 @@ export default function ActivityWorkspace({
   const locked = disabled || saving || !homeReady || !!trash || !!view;
   const blocked = locked || !!panel;
   const main = useRef<HTMLDivElement>(null);
+  const provisionalFocus = useRef<HTMLElement | null>(null);
   // A camera recovery or a different Session takes precedence over a return.
   useLayoutEffect(() => {
     const target = returnTo.current;
-    if (!target || !canBrowse || saving || disabled) return;
+    if (!target || !canBrowse) {
+      provisionalFocus.current = null;
+      return;
+    }
+    if (saving || disabled) return;
+    const previous = provisionalFocus.current;
+    provisionalFocus.current = null;
     if (view || panel || trash || session?.id !== target.sessionId) {
       returnTo.current = null;
       return;
     }
-    // Timing is already readable. Keep the target for a library retry or a
-    // recording button that only becomes available once the editor is ready.
-    if (homeReady) returnTo.current = null;
-    if (!homeReady && target.linkId !== undefined) return;
-    if (main.current && document.activeElement === document.body)
-      focusRun(main.current, target);
+    // A locked recording falls back to its heading. Upgrade it only if the
+    // driver left focus there. Reload starts again with a fresh catalogue.
+    const canFocus = document.activeElement === (previous ?? document.body);
+    if (homeReady || !canFocus) returnTo.current = null;
+    if (!canFocus || !main.current) return;
+    const focused = focusRun(main.current, target);
+    if (!homeReady) provisionalFocus.current = focused;
   }, [returnTo, canBrowse, homeReady, saving, disabled, session, view, panel, trash]);
 
   const [drag, setDrag] = useState<"run" | "session">();
@@ -395,6 +405,7 @@ export default function ActivityWorkspace({
   return (
     <section
       className="activities"
+      data-read-only={readOnly ? "" : undefined}
       aria-label="Sessions and runs"
       onKeyDown={(e) => {
         if (e.key === "Escape" && panel && !saving) edit();

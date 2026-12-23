@@ -53,6 +53,10 @@ An active view shows the Sessions tab. **Back to runs** selects that tab and the
 
 [The catalogue hook](../frontend/src/activity/useActivityCatalogue.ts) loads Sessions independently of Events and tracks. A successful Session list enables search, selection and, on desktop, saved **Run data**. A failed list offers **Reload**. Only a successful empty list shows the first Session invitation. The client clears old event names and track revisions on reload.
 
+On first open and explicit reload, all three reads start together. Studio keeps the last successful Events and tracks in memory for the signed-in visit. On return from the editor, the fresh Session request asks for owner-specific versions with `X-Check-Libraries: 1`. Each matching version allows reuse of that library. A missing or changed version requires a fresh read of that library. Local edits to either library, reload and sign-out discard the snapshot.
+
+Each library returns its version and contents from the same database snapshot. Optional version checks use a zero SQLite lock timeout. If a library is unavailable, the server can omit its version and still return Sessions. The track check reads stored revisions without decoding map geometry. Large revision histories still incur a scan.
+
 Until both supporting libraries arrive, the same list stays read-only. Editing, import, recording reports, vehicle tools and starting a camera wait for the full workspace. A late response leaves an open timing comparison mounted. Library errors stay separate from editing errors so switching Sessions cannot clear **Reload**. The notice returns with the list after timing review.
 
 ### Recovering a live Session
@@ -67,13 +71,13 @@ When the details arrive, recovery immediately confirms that the camera still bel
 
 ### Returning to a Session
 
-The driver can inspect timing and a recording from the same Run. Timing and Live change the view inside ActivityWorkspace. Opening a recording replaces ActivityWorkspace with a separate editor. On return, the workspace reloads Sessions, Events and tracks and checks for a running camera. A report may have become available or a camera may still be running. [Return measurements](ReviewVerification.md#session-navigation-and-camera-takeover) track the cost of these reads.
+The driver can inspect timing and a recording from the same Run. Timing and Live change the view inside ActivityWorkspace. Opening a recording replaces ActivityWorkspace with a separate editor. On return, the workspace reloads Sessions, checks for a running camera and [validates the editing libraries](ReviewVerification.md#recording-return-and-library-validation). Links, report availability and the current vehicle summary are read again.
 
 Only [SessionRail](../frontend/src/activity/SessionRail.tsx) subscribes to changes in the [search filter](../frontend/src/activity/sessionSearch.ts). A desktop filter never limits the phone picker. Saving a Session or Run, importing a video, removing a Session, restoring an item and signing out clear the filter. The library **Reload** button keeps the filter. A browser refresh starts a new in-memory search.
 
 **Back to runs** records a [return target](../frontend/src/activity/runReturn.ts) with Session ID and Run ID. The editor adds the last successfully opened link ID. Saved timing and stopped Live timing return to **Run data**. After an interrupted stop, the client waits for the refreshed catalogue before looking up the Run.
 
-The read-only list can focus a timing action immediately. It retains the target through a library retry and waits for editing to become available before focusing a recording. A missing link falls back to the Run heading and a missing Run to the Runs heading. The client leaves focus alone if the Session changed, the camera took over or the driver moved focus while waiting. The recording API still accepts a link as a video ID. Calibration and reports remain separate for each linked view.
+The read-only list can focus a timing action immediately. For a disabled recording it focuses the Run heading and keeps the loading notice or retry action visible while scrolling. When editing becomes available, focus transfers to the recording only if the heading still has focus. A missing link falls back to the Run heading and a missing Run to the Runs heading. The client leaves focus alone if the Session changed, the camera took over or the driver moved or cleared focus while waiting. The recording API still accepts a link as a video ID. Calibration and reports remain separate for each linked view.
 
 For [long lists](ReviewVerification.md#long-run-list-layout), the browser may skip layout of distant Runs. Notes and the last 24 Runs keep their actual heights. The list retains all controls for keyboard navigation and browser search. On return the client checks the focused control once after paint, since newly measured neighbors can move it out of view. It never refocuses a control after the driver moves on.
 

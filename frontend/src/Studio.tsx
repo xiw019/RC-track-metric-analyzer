@@ -30,6 +30,7 @@ import {
   runChoices,
   type Activity,
 } from "./activity/model";
+import type { LibraryCache } from "./activity/useActivityCatalogue";
 import { useSessionNavigation } from "./activity/useSessionNavigation";
 
 const Workspace = lazy(() => import("./Workspace"));
@@ -57,6 +58,7 @@ const logo = (
 
 export default function App() {
   const navigation = useSessionNavigation();
+  const libraryCache: LibraryCache = useRef(null);
   const { editor } = navigation;
   const [jobs, setJobs] = useState<Job[]>([]);
   // All entry paths, including an import that is still saving, capture the
@@ -292,6 +294,7 @@ export default function App() {
                 run(async () => {
                   await api("/logout", { method: "POST" });
                   drafts.clear();
+                  libraryCache.current = null;
                   cancelRecovery();
                   navigation.reset();
                   guide.stop();
@@ -333,6 +336,7 @@ export default function App() {
               desktop={user.desktop}
               onSaving={setSaving}
               navigation={navigation}
+              libraryCache={libraryCache}
               disabled={loading || settingsOpen || jobs.length > 0}
               cancelRecovery={cancelRecovery}
               recover={jobs.length ? recover : undefined}

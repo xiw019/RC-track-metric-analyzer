@@ -1,3 +1,6 @@
+.activities {
+  --rail-width: clamp(230px, 23vw, 340px);
+}
 .activities > header,
 .activities :where(button),
 .actBar,
@@ -156,6 +159,22 @@
 .activities .actStatus {
   padding: 8px 18px;
 }
+/* Keep the reason and retry action visible when returning deep in the list. */
+.activities[data-read-only] > :is(.actStatus, .banner) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+.activities[data-read-only] > .actStatus {
+  background: var(--panel);
+}
+@media (width > 680px) {
+  .activities[data-read-only]:has(.sessionRail) > :is(.actStatus, .banner) {
+    margin-left: calc(var(--rail-width) + 14px);
+  }
+}
 .activities .trashDelete {
   padding-inline: 9px;
   color: var(--muted);
@@ -224,7 +243,7 @@
 }
 .actBody {
   display: grid;
-  grid-template-columns: clamp(230px, 23vw, 340px) minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
   min-height: max(500px, calc(100dvh - 174px));
   margin: 0 0 24px;
 }
@@ -262,7 +281,7 @@
 .actBody:has(.sessionRail) {
   background: linear-gradient(
     to right,
-    var(--inset) clamp(230px, 23vw, 340px),
+    var(--inset) var(--rail-width),
     var(--panel) 0
   );
 }

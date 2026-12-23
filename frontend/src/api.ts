@@ -7,7 +7,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiResponse(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch("/api" + path, {
     ...init,
     headers: {
@@ -28,5 +28,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       response,
     );
   }
-  return response.json();
+  return response;
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await apiResponse(path, init)).json();
 }

@@ -78,7 +78,7 @@ class ActivityCatalogue:
         self.path = home / 'activities.sqlite3'
 
     @contextmanager
-    def transaction(self, *, write=False):
+    def transaction(self, *, write=False, timeout=3):
         if self.path.is_symlink():
             raise CatalogueUnavailable('Invalid activity catalogue location.')
         if not write and not self.path.exists():
@@ -87,7 +87,7 @@ class ActivityCatalogue:
         try:
             if write:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-            with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
+            with closing(sqlite3.connect(self.path, timeout=timeout)) as db, db:
                 db.row_factory = sqlite3.Row
                 db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
                 if not write and not has_table(db, 'activities'):
@@ -107,8 +107,8 @@ class ActivityCatalogue:
         except (sqlite3.Error, OSError, json.JSONDecodeError) as exc:
             raise CatalogueUnavailable('Could not access the activity library.') from exc
 
-    def events(self) -> list[dict]:
-        with self.transaction() as db:
+    def events(self, *, timeout=3) -> list[dict]:
+        with self.transaction(timeout=timeout) as db:
             if db is None:
                 return []
             return [dict(row) for row in db.execute('SELECT * FROM events ORDER BY rowid DESC')]

@@ -75,7 +75,7 @@ class TrackLibrary:
         self.store = store
 
     @contextmanager
-    def _open(self, owner: str, *, write=False):
+    def _open(self, owner: str, *, write=False, timeout=5):
         path = self.store.data_root / 'users' / owner / 'tracks.sqlite3'
         try:
             if path.is_symlink():
@@ -84,7 +84,7 @@ class TrackLibrary:
                 yield None
                 return
             path.parent.mkdir(parents=True, exist_ok=True)
-            with closing(sqlite3.connect(path)) as db, db:
+            with closing(sqlite3.connect(path, timeout=timeout)) as db, db:
                 db.execute('PRAGMA foreign_keys = ON')
                 if write:
                     # Reserve the writer before assigning the next layout revision.
@@ -116,9 +116,29 @@ class TrackLibrary:
             )
         ]
 
-    def list_tracks(self, owner: str) -> list[DigitalTrack]:
+    @staticmethod
+    def _version(owner: str, db: sqlite3.Connection | None) -> str:
+        # Hash the stored rows without parsing geometry or touching registrations.
+        digest = hashlib.sha256(json.dumps(owner).encode())
+        if db is not None:
+            for query in (
+                'SELECT id, name FROM tracks ORDER BY rowid',
+                'SELECT id, name, track FROM layouts ORDER BY rowid',
+                'SELECT id, layout, number, body FROM revisions ORDER BY rowid',
+            ):
+                for row in db.execute(query):
+                    digest.update(json.dumps(row, ensure_ascii=False).encode())
+        return digest.hexdigest()
+
+    def versioned_tracks(self, owner: str) -> tuple[list[DigitalTrack], str]:
+        # Both values must describe the same SQLite snapshot.
         with self._open(owner) as db:
-            return self._tracks(db) if db else []
+            items = self._tracks(db) if db else []
+            return items, self._version(owner, db)
+
+    def tracks_version(self, owner: str) -> str:
+        with self._open(owner, timeout=0) as db:
+            return self._version(owner, db)
 
     def live_finish(self, owner: str, scope: str, device: str) -> dict | None:
         with self._open(owner) as db:

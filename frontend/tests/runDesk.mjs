@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { checkLimits } from "./limits.browser.mjs";
 import { checkDesk } from "./desk.browser.mjs";
-import { checkRunReturn } from "./runReturn.browser.mjs";
+import { checkLibraryReuse, checkRunReturn } from "./runReturn.browser.mjs";
 import { checkStartup, checkStartupReload } from "./startup.browser.mjs";
 
 // Compare the rendered text against the API, independently of the display helpers.
@@ -235,7 +235,7 @@ try {
   console.log("Reselecting after removing the last car requires confirmation.");
 
   await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
-  for (const check of [checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn]) {
+  for (const check of [checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
     const fresh = await browser.newPage();
     fresh.setDefaultTimeout(8500);
     fresh.on("pageerror", (error) => errors.push(error.message));

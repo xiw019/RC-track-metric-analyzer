@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import secrets
 from dataclasses import replace
 from datetime import date
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -87,9 +89,15 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
         status = 404 if isinstance(exc, NotFound) else 409 if isinstance(exc, Conflict) else 503
         return JSONResponse({'detail': str(exc)}, status_code=status)
 
+    def events_version(owner: str, items: list[dict]) -> str:
+        return hashlib.sha256(json.dumps([owner, items], ensure_ascii=False).encode()).hexdigest()
+
     @app.get('/api/events')
-    def events(ws=current):
-        return ws.catalogue.events()
+    def events(response: Response, ws=current):
+        items = ws.catalogue.events()
+        response.headers['X-Events-Version'] = events_version(ws.owner, items)
+        response.headers['Cache-Control'] = 'private, no-store'
+        return items
 
     @app.post('/api/events', status_code=201)
     def new_event(body: ActivityName, ws=current):
@@ -100,8 +108,20 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
         return ws.catalogue.save_event(Event(key, body.name), body.version)
 
     @app.get('/api/activities')
-    def activities(ws=current):
-        return ws.present(ws.catalogue.activities())
+    def activities(request: Request, response: Response, ws=current):
+        items = ws.present(ws.catalogue.activities())
+        response.headers['Cache-Control'] = 'private, no-store'
+        if request.headers.get('X-Check-Libraries') == '1':
+            # The hints are optional. A busy or broken library must never hide Runs.
+            try:
+                response.headers['X-Events-Version'] = events_version(ws.owner, ws.catalogue.events(timeout=0))
+            except (CatalogueUnavailable, TypeError, ValueError):
+                pass
+            try:
+                response.headers['X-Tracks-Version'] = tracks.tracks_version(ws.owner)
+            except (HTTPException, TypeError, ValueError):
+                pass
+        return items
 
     @app.get('/api/activities/{key}')
     def activity(key: str, ws=current):

@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...core.drivable import DriveMask, Point
@@ -103,8 +103,11 @@ def register_track_library(app: FastAPI, user, store: RecordingStore):
         return dict(video_id=video_id, source_key=source.source_key, **source.mask.model_dump())
 
     @app.get('/api/track-library')
-    def tracks(username=current) -> list[DigitalTrack]:
-        return library.list_tracks(username)
+    def tracks(response: Response, username=current) -> list[DigitalTrack]:
+        items, version = library.versioned_tracks(username)
+        response.headers['X-Tracks-Version'] = version
+        response.headers['Cache-Control'] = 'private, no-store'
+        return items
 
     @app.post('/api/track-library', status_code=201)
     def create_track(body: TrackName, username=current) -> DigitalTrack:
