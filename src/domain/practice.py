@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from itertools import chain, combinations, islice
+from itertools import chain, combinations, islice, pairwise
 from math import dist, hypot
 from statistics import median
-from typing import Iterable
+from typing import Collection, Iterable
 
 from .crossing import FinishLine, passage
 from .livery import (AppearanceMemory, ReturnConfidence, body_match, livery_match,
@@ -18,6 +18,7 @@ PREDICTION_HORIZON = .12
 MAX_PASSAGE_STEP = 380.
 CONFIRM = 1.
 REJOIN = 2.
+ROUTE_GRACE = .15
 ABSENCE = 20.
 MAX_CARS = 12
 ROUTE_SAMPLES = 12
@@ -868,9 +869,10 @@ def _bright_neutral(obs: Observation) -> bool:
             and obs.markings is not None and obs.markings[1] >= .8)
 
 
-def _previous_return(car: Track, at: float) -> tuple[Observation, ...] | None:
+def _previous_return(car: Track, at: float, timed: bool) -> tuple[tuple[float, Observation], ...] | None:
     """Return nearby samples in elapsed time, or None for ordinary matching."""
-    if (not car.confirmed or car.uncertain or not .4 < at - car.seen <= REJOIN
+    deadline = REJOIN + ROUTE_GRACE if timed else REJOIN
+    if (not car.confirmed or car.uncertain or not .4 < at - car.seen <= deadline
             or car.observation.size > 20 or car.paint is not None
             or len(car.signature) != 11 or car.signature[10] <= .55
             or car.tone is None or hypot(*car.tone) >= .075):
@@ -886,8 +888,35 @@ def _previous_return(car: Track, at: float) -> tuple[Observation, ...] | None:
                 and near_route(first, second)):
             # An empty window still rules out the stale motion prediction.
             elapsed = at - car.seen
-            return tuple(obs for t, obs in history[i + 1:] if abs(t - left - elapsed) <= .25)
+            return tuple((t, obs) for t, obs in history[i + 1:] if abs(t - left - elapsed) <= .25)
     return None
+
+
+def _route_options(anchors, visible, blocked):
+    """Keep the historical timestamps supporting each available match."""
+    options = {}
+    for i, sample in enumerate(visible):
+        if i in blocked or sample.chroma is None or hypot(*sample.chroma) >= .075:
+            continue
+        for key, route in anchors.items():
+            matches = {t for t, old in route if matches_route_view(old, sample, visible)}
+            if matches:
+                options[key, i] = matches
+    return options
+
+
+def _same_approach(route, matches, prior: Observation, sample: Observation) -> bool:
+    """Late sightings must match the same historical view and its approach direction."""
+    travel = dist(prior.center, sample.center)
+    for (start, before), (end, old) in pairwise(route):
+        if end not in matches or end - start > .15:
+            continue
+        step = dist(before.center, old.center)
+        forward = sum((b - a) * (d - c) for a, b, c, d in zip(
+            before.center, old.center, prior.center, sample.center))
+        if step > 1 and forward >= .8 * step * travel:
+            return True
+    return False
 
 
 def _fast_return(car: Track, at: float, candidate: Observation, tracks) -> bool:
@@ -1074,7 +1103,7 @@ class Attendance:
         self.tracks: dict[int, Track] = {}
         self.serial = 0
         self.last = None
-        self._pending_returns: dict[int, Observation] = {}
+        self._pending_returns: dict[int, tuple[Observation, set[float]]] = {}
 
     def _check_returns(self, at, anchors, visible, blocked, choices):
         """Reserve one unclaimed view. Only a second moving view can restart a track."""
@@ -1086,19 +1115,21 @@ class Attendance:
             if rival.confirmed or rival.seen != at or not separate_neighbour(visible[i], rival.observation):
                 blocked.add(i)
         reserved = set()
-        options = [(key, i) for key, route in anchors.items()
-                   for i, sample in enumerate(visible) if i not in blocked
-                   and sample.chroma is not None and hypot(*sample.chroma) < .075
-                   and any(matches_route_view(old, sample, visible) for old in route)]
+        options = _route_options(anchors, visible, blocked)
         for key, i in _unique_links(options):
             sample = visible[i]
-            prior = previous.get(key)
-            if prior is None:
-                self._pending_returns[key] = sample
-            elif 1 < dist(prior.center, sample.center) <= sample.size:
-                self.tracks[key].update(at, sample, visible)
-            else:
+            matches = options[key, i]
+            if key not in previous:
+                self._pending_returns[key] = sample, matches
+                reserved.add(i)
                 continue
+            car = self.tracks[key]
+            prior, earlier = previous[key]
+            if not 1 < dist(prior.center, sample.center) <= sample.size:
+                continue
+            if at - car.seen > REJOIN and not _same_approach(anchors[key], matches & earlier, prior, sample):
+                continue
+            car.update(at, sample, visible)
             reserved.add(i)
         return reserved
 
@@ -1126,7 +1157,8 @@ class Attendance:
         return False
 
     def update(self, at: float, candidates: list[Observation], *, rivals: tuple[Track, ...] = (),
-               reviewed: frozenset[int] = frozenset(), pending: frozenset[int] = frozenset()) -> list[Track]:
+               reviewed: frozenset[int] = frozenset(), pending: frozenset[int] = frozenset(),
+               timed: Collection[int] = ()) -> list[Track]:
         if self.last is not None and at <= self.last:
             raise ValueError('Capture time must advance.')
         interval = at - self.last if self.last is not None else 0.
@@ -1153,7 +1185,7 @@ class Attendance:
         for key, car in self.tracks.items():
             if _shared_loss(car, at, self.tracks.values(), reviewed) or _needs_livery_check(car, at, rivals):
                 continue
-            anchor = _previous_return(car, at)
+            anchor = _previous_return(car, at, key in timed)
             if anchor is not None:
                 anchors[key] = anchor
                 continue

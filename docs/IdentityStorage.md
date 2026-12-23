@@ -381,6 +381,16 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Late return with a known approach
+
+On `9d7af08`, masking the twin lights in [recording B](ReviewVerification.md#recording-checks) from frame 1230 through 1274, 1275 or 1276 cost automatic car 17 all 322 measured positions after the bend. Compared with the unmasked run, the masks themselves removed 42, 43 or 44 of those positions. An earlier pass provided a second opportunity. At 1283 and 1284, both boxes matched the same view at 886, with body errors of 0.145 and 0.147. The direction cosine against 881–886 was 0.902. Those two observations arrived 2.119 and 2.135 seconds after the last sighting.
+
+For a car already timed automatically, the [hidden bend](#twin-lights-after-the-hidden-bend) check can finish up to 150 ms after the two-second deadline. Both unclaimed observations must uniquely match a common historical sample. Their motion must agree with the approach to that sample (cosine at least 0.8, historical samples at most 150 ms apart). Only the second observation restarts measurement. Ordinary matching, historical gap limits and driver selections retain the original deadline. The [tests](../tests/test_practice.py) cover competing cars, two boxes, different templates, a broken approach, reverse motion and selection expiry.
+
+All nine combinations of mask endpoint and detection order recovered at 1284. The reopened database contained 271 additional measured positions on the same Stint, with its review flag intact. No other car changed. The 51 differences from the original consisted of the masked positions plus nine, eight or seven visible positions before confirmation. The clock reset across the gap. Stopping on the first sighting wrote no position for it. Reassigning and undoing 17, 23, 26 and 30 preserved their saved histories.
+
+Both raw recordings and 95 cached controls were unchanged. A reverse-order raw B replay with 47 detections removed reproduced the 51 differences. The 44 shorter masks retained their results, and eight extra gaps during the later pass caused no transfers. Extending the mask through 1282 still allowed recovery. At 1283–1287 there was no longer a qualifying pair before the deadline, so 17 stayed lost. The unmasked replay measures consistency. Physical identity still needs independent labels. Revert the domain and live changes together to restore the previous route deadline. No database migration is needed.
+
 #### Two arrivals before expiry
 
 On `ebec39b`, masking 17 through 1274, 1275 or 1276 in B left two isolated detections competing for the last slot at 1476. The larger one began a track. The car later numbered 26 had to wait until 1477, when an older track expired. Its first published observation at 1596 was missing. Treating every track within 120 ms of expiry as free changed the unmasked run.

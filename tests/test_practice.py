@@ -122,6 +122,29 @@ class PracticeTests(unittest.TestCase):
             self.assertEqual([tuple(r) for r in db.execute('SELECT at,y FROM positions ORDER BY at')],
                              [(1.6, 50), (1.8, 50)])
 
+    def test_only_automatic_timing_can_rejoin_after_the_selection_deadline(self):
+        lights = HiddenBendTests.lights
+        finish = [(145, 0), (145, 700)]
+        for selected in (True, False):
+            with self.subTest(selected=selected):
+                engine = Practice(self.store, [], finish, selected_only=selected)
+                engine.attendance = HiddenBendTests.field(views={871: lights(300, 240), 876: lights(250, 240)})
+                if selected:
+                    engine.choices.update(engine.attendance.tracks)
+                    engine.choices.choose(engine.choices.visible[0]['token'])
+                else:
+                    engine.candidates[1] = Gate(finish)
+                first, = engine.step(1156 / 60, [])
+                engine.stints[1].gate.start = 15.
+                engine.step(1275 / 60, [lights(250, 240)])
+                board = engine.step(1277 / 60, [lights(244, 240)])
+                self.assertEqual([(v['id'], v['current']) for v in board],
+                                 [] if selected else [(first['id'], None)])
+                engine.close('stopped')
+                saved = self.store.history()[-1]
+                self.assertFalse(saved['laps'])
+                self.assertEqual(saved['seen'], (1156 if selected else 1277) / 60)
+
     def test_selection_never_follows_an_uncertain_or_replaced_track(self):
         engine = Practice(self.store, [], [(145, 0), (145, 300)], selected_only=True)
 
@@ -1331,8 +1354,10 @@ class HiddenBendTests(unittest.TestCase):
     def lights(x, y, level=.92):
         return Observation((x, y, 10, 16), (0.,) * 9 + (.74, .26), (.03, .02), (.68, level))
 
-    def field(self, count=1, prior_light=.86):
+    @classmethod
+    def field(cls, count=1, prior_light=.86, *, views=None):
         field = Attendance()
+        views = views or {}
         for key in range(1, count + 1):
             # Two visits to the same exit. Only the first has a known return.
             edge = Observation((0, 500, 9, 12), (0.,) * 7 + (.35, 0., .25, .40),
@@ -1342,9 +1367,10 @@ class HiddenBendTests(unittest.TestCase):
                         hits=400, confirmed=True, signature=shell.palette)
             car.trail.clear()
             car.trail.extend((f / 60, shell) for f in range(600, 745, 5))
-            car.trail.extend([(745 / 60, edge), (826 / 60, self.lights(6, 338)),
-                              (831 / 60, self.lights(27, 345, prior_light))])
-            car.trail.extend((f / 60, shell) for f in range(836, 1155, 5))
+            car.trail.extend([(745 / 60, edge), (826 / 60, cls.lights(6, 338)),
+                              (831 / 60, cls.lights(27, 345, prior_light))])
+            car.trail.extend((f / 60, view) for f in range(836, 1155, 5)
+                             if (view := views.get(f, shell)) is not None)
             car.trail.append((1155 / 60, edge))
             field.tracks[key] = car
         field.serial = count
@@ -1365,6 +1391,28 @@ class HiddenBendTests(unittest.TestCase):
         field.update(1233 / 60, [second])
         self.assertIs(car.observation, second)
         self.assertEqual(car.seen, 1233 / 60)
+
+    def test_late_return_requires_a_unique_moving_pair_on_the_timed_route(self):
+        for case in ('return', 'not timed', 'reverse', 'expired', 'two owners', 'two boxes',
+                     'broken history', 'different templates'):
+            with self.subTest(case=case):
+                views = {881: self.lights(300, 240), 886: self.lights(250, 240)}
+                if case == 'broken history':
+                    views[881] = None
+                    views[876] = self.lights(300, 240)
+                if case == 'different templates':
+                    views[881] = self.lights(270, 240, .54)
+                field = self.field(2 if case == 'two owners' else 1, views=views)
+                options = {} if case == 'not timed' else dict(timed=set(field.tracks))
+                start = 1285 if case == 'expired' else 1283
+                for frame, x in enumerate((250, 256 if case == 'reverse' else 244), start):
+                    level = .54 if case == 'different templates' and frame == start else .92
+                    boxes = [self.lights(x, 240, level)]
+                    if case == 'two boxes':
+                        boxes.append(self.lights(x, 266))
+                    field.update(frame / 60, boxes, **options)
+                    expected = frame if case == 'return' and frame > start else 1156
+                    self.assertEqual(field.tracks[1].seen, expected / 60)
 
     def test_a_capture_pause_expires_the_first_view(self):
         field = self.field()
