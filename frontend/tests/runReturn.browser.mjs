@@ -25,6 +25,7 @@ export async function checkRunReturn(page, origin) {
     await page
       .getByRole("button", { name: "Open report" })
       .nth(1)
+      .and(page.locator(":enabled"))
       .press("Enter");
     await back.waitFor();
     catalogue = { ...session, ...next };

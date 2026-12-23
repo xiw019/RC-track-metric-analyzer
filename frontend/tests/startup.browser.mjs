@@ -77,40 +77,45 @@ export async function checkStartup(page, origin) {
     await page.unroute(catalogue);
   }
 
-  // The camera may have started after the server listed an active job.
-  // Rejoining it cancels recovery even when a recording is already loading.
+  // A late camera takes precedence over both job recovery and manual opens.
   const live = origin + "/api/live";
   const video = origin + "/api/videos/" + link.id;
-  const camera = Promise.withResolvers();
-  const metadata = Promise.withResolvers();
-  await page.route(jobs, (r) => r.fulfill({ json: [job] }));
   await page.route(live + "/devices", (r) =>
     r.fulfill({ json: { devices: [] } }),
   );
-  await page.route(
-    live,
-    async (route) => {
-      await camera.promise;
-      await route.fulfill({ json: { state: "live", activity_id: session.id } });
-    },
-    { times: 1 },
-  );
-  await page.route(video, async (route) => {
-    await metadata.promise;
-    await route.continue();
-  });
-  results.length = 0;
-  const cancelled = page.waitForEvent(
-    "requestfailed",
-    (r) => r.url() === video,
-  );
-  await Promise.all([page.waitForRequest(video), page.goto(origin)]);
-  camera.resolve();
-  await page.locator("#timingMode").waitFor();
-  metadata.resolve();
-  await cancelled;
-  assert.deepEqual(results, []);
-  assert.equal(await page.locator(".editorName, [role=alert]").count(), 0);
+  for (const mode of ["job", "manual metadata", "manual results"]) {
+    const camera = Promise.withResolvers();
+    const recording = Promise.withResolvers();
+    const held = mode === "manual results" ? video + "/results" : video;
+    await page.route(jobs, (r) =>
+      r.fulfill({ json: mode === "job" ? [job] : [] }),
+    );
+    await page.route(
+      live,
+      async (route) => {
+        await camera.promise;
+        await route.fulfill({ json: { state: "live", activity_id: session.id } });
+      },
+      { times: 1 },
+    );
+    await page.route(held, async (route) => {
+      await recording.promise;
+      await route.continue();
+    }, { times: 1 });
+    results.length = 0;
+    const cancelled = page.waitForEvent("requestfailed", (r) => r.url() === held);
+    const started = page.waitForRequest(held);
+    await page.goto(origin);
+    if (mode !== "job") await open.click();
+    await started;
+    camera.resolve();
+    await page.locator("#timingMode").waitFor();
+    recording.resolve();
+    await cancelled;
+    assert.deepEqual(results, held === video ? [] : [held], mode);
+    assert.equal(await page.locator(".editorName, [role=alert]").count(), 0);
+    await page.unroute(jobs);
+  }
 }
 
 // A library error can expose Reload after the first Session list succeeded.

@@ -10,15 +10,15 @@ import {
   Settings as Gear,
 } from "lucide-react";
 import { api } from "./api";
-import { restoreDraft, type Draft } from "./library/drafts";
-import type { Video, Result, Job } from "./types";
+import type { Draft } from "./library/drafts";
+import type { Job } from "./types";
 import {
   type DeviceInfo,
   enginePreferences,
   saveEnginePreferences,
 } from "./analysis/engine";
 import "./pit.css";
-import { recordingCal, type EditorState } from "./library/recording";
+import { openRecording } from "./library/openRecording";
 
 import { QuickGuide, useGuide } from "./guide/QuickGuide";
 import Settings, { type StudioSettings } from "./flow/Settings";
@@ -30,9 +30,7 @@ import {
   runChoices,
   type Activity,
 } from "./activity/model";
-import type { HomeTab } from "./activity/ActivityWorkspace";
-import { createSessionSearch } from "./activity/sessionSearch";
-import type { RunReturn } from "./activity/runReturn";
+import { useSessionNavigation } from "./activity/useSessionNavigation";
 
 const Workspace = lazy(() => import("./Workspace"));
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
@@ -58,25 +56,21 @@ const logo = (
 );
 
 export default function App() {
-  const [tab, setTab] = useState<HomeTab>("sessions");
-  const [selected, select] = useState<string>();
-  const [sessionSearch] = useState(createSessionSearch);
+  const navigation = useSessionNavigation();
+  const { editor } = navigation;
   const [jobs, setJobs] = useState<Job[]>([]);
-  const recovering = useRef<AbortController | null>(null);
-  const returnTo = useRef<RunReturn | null>(null);
+  // All entry paths, including an import that is still saving, capture the
+  // same read lifetime. A camera takeover invalidates only the pending reads.
+  const [reads, setReads] = useState(() => new AbortController());
   const [saving, setSaving] = useState(false);
   function showActivities() {
     if (pending.current || !editor) return;
-    const { sessionId, runId, id } = editor.source;
-    returnTo.current = { sessionId, runId, linkId: id };
-    setTab("sessions");
-    setEditor(undefined);
+    navigation.backToRuns();
     setLock(false);
     setError("");
   }
   const [drafts] = useState(() => new Map<string, Draft>());
-  const [user, setUser] = useState<User | null>(),
-    [editor, setEditor] = useState<EditorState>();
+  const [user, setUser] = useState<User | null>();
   const [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
     [locked, setLock] = useState(false);
@@ -105,25 +99,14 @@ export default function App() {
     };
   }, [user]);
   const disabled = locked || loading || saving;
-  async function load(
-    choice?: Pick<EditorState, "source" | "sources" | "job">,
-    signal?: AbortSignal,
-  ) {
-    if (!choice) throw new Error("Run source unavailable.");
-    const { source, job } = choice;
-    const { id } = source;
-    const video = await api<Video>("/videos/" + id, { signal });
-    if (video.id !== id || video.source_start == null)
-      throw new Error("Run source unavailable.");
-    const result = video.tracked
-      ? await api<Result>("/videos/" + id + "/results", { signal })
-      : null;
-    if (signal?.aborted) return;
-    const draft = job
-      ? undefined
-      : restoreDraft(drafts.get(id), video, result, recordingCal(video));
-    setEditor({ ...choice, video, result, draft, fresh: !video.tracked });
-    select(source.sessionId);
+  async function load(choice: Parameters<typeof openRecording>[0]) {
+    const { signal } = reads;
+    try {
+      const next = await openRecording(choice, drafts, signal);
+      if (!signal.aborted) navigation.showRecording(next);
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
   }
   const pending = useRef(false);
   async function run(fn: () => Promise<void>) {
@@ -149,22 +132,19 @@ export default function App() {
     });
     setUser(me);
     if (!me) return;
-    const controller = new AbortController();
-    recovering.current = controller;
-    const queue = await api<Job[]>("/jobs", { signal: controller.signal });
-    if (!controller.signal.aborted) setJobs(queue);
+    const queue = await api<Job[]>("/jobs", { signal: reads.signal });
+    if (!reads.signal.aborted) setJobs(queue);
   };
   const cancelRecovery = useCallback(() => {
-    recovering.current?.abort();
-    recovering.current = null;
+    reads.abort();
+    setReads(new AbortController());
     setJobs([]);
-  }, []);
+  }, [reads]);
   function recover(activities: Activity[]) {
-    const signal = recovering.current?.signal;
-    if (!signal || signal.aborted || pending.current) return;
+    if (reads.signal.aborted || pending.current) return;
     const match = resumeJob(activities, jobs);
     setJobs([]);
-    if (match) void run(() => load(match, signal));
+    if (match) void run(() => load(match));
   }
   useEffect(() => {
     void run(init);
@@ -313,13 +293,9 @@ export default function App() {
                   await api("/logout", { method: "POST" });
                   drafts.clear();
                   cancelRecovery();
-                  sessionSearch.set("");
-                  returnTo.current = null;
+                  navigation.reset();
                   guide.stop();
                   setUser(null);
-                  setEditor(undefined);
-                  setTab("sessions");
-                  select(undefined);
                 })
               }
             >
@@ -356,12 +332,7 @@ export default function App() {
             <ActivityWorkspace
               desktop={user.desktop}
               onSaving={setSaving}
-              tab={tab}
-              changeTab={setTab}
-              selected={selected}
-              search={sessionSearch}
-              returnTo={returnTo}
-              select={select}
+              navigation={navigation}
               disabled={loading || settingsOpen || jobs.length > 0}
               cancelRecovery={cancelRecovery}
               recover={jobs.length ? recover : undefined}
@@ -382,7 +353,7 @@ export default function App() {
         <QuickGuide
           guide={guide}
           initial="Video"
-          choose={() => setTab("sessions")}
+          choose={() => navigation.changeTab("sessions")}
         />
       )}
       {!editor && settingsOpen && <Settings {...settings} locked={disabled} />}

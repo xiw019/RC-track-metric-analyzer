@@ -6,7 +6,6 @@ import {
   useRef,
   lazy,
   Suspense,
-  type RefObject,
 } from "react";
 import {
   CalendarDays,
@@ -35,8 +34,8 @@ import TrackLibrary from "./TrackLibrary";
 import SessionView, { type Panel } from "./SessionView";
 import { SessionRail, Welcome } from "./SessionRail";
 import { useActivityCatalogue } from "./useActivityCatalogue";
-import type { SessionSearch } from "./sessionSearch";
-import { focusRun, type RunReturn } from "./runReturn";
+import type { SessionNavigation } from "./useSessionNavigation";
+import { focusRun } from "./runReturn";
 import CameraSessionRecovery from "./CameraSessionRecovery";
 import ActivityTrash, {
   type TrashPanel,
@@ -47,39 +46,29 @@ import "./activities.css";
 const RunWorkbench = lazy(() => import("../analysis/workbench/RunWorkbench"));
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
-export type HomeTab = "sessions" | "tracks";
-type View =
-  | { kind: "live"; sessionId: string }
-  | { kind: "timing"; sessionId: string; run: Run };
 type Props = {
   desktop: boolean;
-  tab: HomeTab;
-  changeTab: (tab: HomeTab) => void;
+  navigation: SessionNavigation;
   disabled: boolean;
   onSaving: (saving: boolean) => void;
-  selected?: string;
-  search: SessionSearch;
-  returnTo: RefObject<RunReturn | null>;
   recover?: (activities: Activity[]) => void;
   cancelRecovery: () => void;
-  select: (id: string) => void;
   open: (id: string, session: Activity) => Promise<void>;
 };
 
 export default function ActivityWorkspace({
   desktop,
-  tab,
-  changeTab,
+  navigation,
   disabled,
   onSaving,
-  selected,
-  search,
-  returnTo,
   recover,
   cancelRecovery,
-  select,
   open,
 }: Props) {
+  const {
+    tab, changeTab, selected, select, search, returnTo,
+    view, review, showLive, backToRuns,
+  } = navigation;
   const {
     catalogue, setItems, events, eventsById, tracks, updateEvent, updateTrack,
     homeReady, loadError, refreshCatalogue,
@@ -87,7 +76,6 @@ export default function ActivityWorkspace({
   const items = catalogue ?? [];
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
-  const [view, setView] = useState<View>();
   const live = view?.kind === "live";
   const [undo, setUndo] = useState<{ id: string; name: string }>();
   const [actionError, setActionError] = useState("");
@@ -108,12 +96,12 @@ export default function ActivityWorkspace({
   }, [catalogue, live, recover]);
 
   const rejoin = useCallback((sessionId?: string) => {
-    if (!sessionId) return setView(undefined);
+    if (!sessionId) return showLive();
     cancelRecovery();
     setPanel(undefined);
     setTrash(undefined);
-    setView({ kind: "live", sessionId });
-  }, [cancelRecovery]);
+    showLive(sessionId);
+  }, [cancelRecovery, showLive]);
 
   const updateSession = useCallback((item: Activity) => {
     setItems((prev = []) => updated(prev, item));
@@ -165,7 +153,7 @@ export default function ActivityWorkspace({
       });
       selectSaved(next);
       if (panel?.kind === "new" && panel.camera)
-        setView({ kind: "live", sessionId: next.id });
+        showLive(next.id);
       edit();
     });
   }
@@ -226,11 +214,6 @@ export default function ActivityWorkspace({
     if (main.current && document.activeElement === document.body)
       focusRun(main.current, target);
   }, [returnTo, canBrowse, homeReady, saving, disabled, session, view, panel, trash]);
-
-  function backToRuns(sessionId: string, runId?: string) {
-    returnTo.current = runId ? { sessionId, runId } : null;
-    setView(undefined);
-  }
 
   const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
@@ -305,7 +288,7 @@ export default function ActivityWorkspace({
   function openCamera() {
     if (!session) return edit({ kind: "new", camera: true });
     edit();
-    setView({ kind: "live", sessionId: session.id });
+    showLive(session.id);
   }
 
   function renderSession() {
@@ -362,7 +345,7 @@ export default function ActivityWorkspace({
           close();
           importVideo(file, session);
         }}
-        review={desktop ? (run) => setView({ kind: "timing", sessionId: session.id, run }) : undefined}
+        review={desktop ? (run) => review(session.id, run) : undefined}
         open={(id) => void act(() => open(id, session))}
       />
     );
@@ -544,8 +527,7 @@ export default function ActivityWorkspace({
             session={owner}
             rejoin={rejoin}
             done={(next, runId) => {
-              backToRuns(owner.id, runId);
-              select(owner.id);
+              backToRuns(runId);
               if (next === "refresh") {
                 refreshCatalogue();
               } else if (next) {
@@ -558,9 +540,9 @@ export default function ActivityWorkspace({
       {view?.kind === "timing" && (
         <Suspense fallback={<p>Working…</p>}>
           <RunWorkbench
-            title={view.run.name}
-            source={{ kind: "timing", sessionId: view.sessionId, runId: view.run.id }}
-            back={() => backToRuns(view.sessionId, view.run.id)}
+            title={view.title}
+            source={view}
+            back={() => backToRuns()}
           />
         </Suspense>
       )}

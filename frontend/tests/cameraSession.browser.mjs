@@ -33,6 +33,7 @@ export async function checkCameraSession(page, origin) {
     if (
       req.method() !== "GET" ||
       path === "/api/live/devices" ||
+      path.includes("/videos/") ||
       (path.includes("/runs/") &&
         path !== `/api/practice/${owner.id}/runs/${run.id}`)
     )
@@ -62,6 +63,48 @@ export async function checkCameraSession(page, origin) {
   }
   const button = (name) => page.getByRole("button", { name, exact: true });
   const retry = button("Retry");
+  const timing = page.locator(`[data-run-id="${run.id}"] [data-run-timing]`);
+  async function stopAndReturn(end) {
+    await page.route(live + "/stop", (r) => {
+      status = { state: "off" };
+      return r.fulfill({ json: { session: owner } });
+    });
+    await end.click();
+    await page.unroute(live + "/stop");
+    await button("Back to runs").click();
+  }
+
+  // A late camera can take over after the driver has left the Sessions tab.
+  const discovery = Promise.withResolvers();
+  await page.route(list, (r) => r.fulfill({ json: [other, owner] }));
+  await page.route(
+    live,
+    async (r) => {
+      await discovery.promise;
+      await r.fallback();
+    },
+    { times: 1 },
+  );
+  await Promise.all([page.waitForRequest(live), page.goto(origin)]);
+  await page.getByRole("heading", { name: other.name, exact: true }).waitFor();
+  await button("Track library").click();
+  assert.equal(
+    await button("Track library").getAttribute("aria-pressed"),
+    "true",
+  );
+  discovery.resolve();
+  await page.locator(".runSummary tbody tr").first().waitFor();
+  await stopAndReturn(button("End run"));
+  await button("Sessions").and(page.locator(":enabled")).waitFor();
+  assert.equal(await button("Sessions").getAttribute("aria-pressed"), "true");
+  await page.getByRole("heading", { name: owner.name, exact: true }).waitFor();
+  await timing.and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Enter");
+  await page.locator(".runSummary tbody tr").first().waitFor();
+  assert.deepEqual(unexpected.splice(0), [["POST", "/api/live/stop"]]);
+  await page.goto("about:blank");
+  await page.unroute(list);
+  status = camera;
 
   // A failed library must not mask the catalogue failure that blocks Live.
   const catalogue = Promise.withResolvers();
@@ -116,13 +159,7 @@ export async function checkCameraSession(page, origin) {
     assert.ok(await end.evaluate((el) => el.isConnected));
     assert.equal(await page.locator(".actStatus, [role=alert]").count(), 0);
     assert.ok(await button("Track library").isDisabled());
-    await page.route(live + "/stop", (r) => {
-      status = { state: "off" };
-      return r.fulfill({ json: { session: owner } });
-    });
-    await end.click();
-    await page.unroute(live + "/stop");
-    await button("Back to runs").click();
+    await stopAndReturn(end);
     if (fail) {
       await page
         .getByRole("alert")
@@ -134,9 +171,7 @@ export async function checkCameraSession(page, origin) {
     await page
       .getByRole("heading", { name: owner.name, exact: true })
       .waitFor();
-    await page
-      .locator(`[data-run-id="${run.id}"] [data-run-timing]:focus`)
-      .waitFor();
+    await timing.and(page.locator(":focus")).waitFor();
     assert.ok(await button("Sessions").isEnabled());
     assert.deepEqual(unexpected.splice(0), [["POST", "/api/live/stop"]]);
     await page.goto("about:blank");

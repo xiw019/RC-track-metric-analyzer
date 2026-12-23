@@ -33,21 +33,21 @@ The recording editor keeps a [frame index](../frontend/src/analysis/workbench/se
 
 Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Studio checks the current user's tracking queue while the workspace loads the Session catalogue, Events and tracks. Only the workspace reads the catalogue. Job and camera recovery can both use that read as soon as it succeeds. Editing requires all three libraries. An idle launch leaves recording details and offline results unloaded.
 
-The workspace distinguishes a pending catalogue from an empty one. **Reload** discards the previous links before requesting replacements. A failed catalogue read leaves the queue available for retry. A failed queue read leaves the Session list usable. Once Studio matches the queue against the catalogue, it clears the queue. Rejoining an active camera cancels pending job, video and result reads for that recovery. Signing out also clears recovery state.
+The workspace distinguishes a pending catalogue from an empty one. **Reload** discards the previous links before requesting replacements. A failed catalogue read leaves the queue available for retry. A failed queue read leaves the Session list usable. Once Studio matches the queue against the catalogue, it clears the queue. Rejoining an active camera cancels pending job, video and result reads, including a manual report open. Signing out also clears recovery state.
 
 ### Ownership across views
 
-The [Session plan](SessionPlan.md#ownership-and-identity) separates an outing from its recordings. The client currently splits the lifetime of that outing across two components.
+[Session navigation](../frontend/src/activity/useSessionNavigation.ts) lives in Studio for the signed-in visit. It owns the home tab, selected Session, search filter, active view and return target. Only one review can be active.
 
-| State | Current owner | What must survive a view change |
+| View | Address | How return works |
 | --- | --- | --- |
-| Selected Session, filter and pending return | [Studio](../frontend/src/Studio.tsx) | The driver can return to the same Run even if the list order changes. |
-| Session catalogue, timing review and Live view | [ActivityWorkspace](../frontend/src/activity/ActivityWorkspace.tsx) | Saved timing works without a playable recording. An active camera must identify its own Session. |
-| Recording choice, draft and result | [Studio](../frontend/src/Studio.tsx) and the [recording editor](../frontend/src/Workspace.tsx) | Each link keeps its own frame bounds, calibration and report, even when two links share a file. |
+| Saved timing | Session ID and Run ID, with the title for display | Read the journal directly and return to that Run without requiring a recording. |
+| Live | Session ID reported by the camera or chosen in the picker | Keep the previous home selection until the driver leaves Live. Use the camera's Run ID if one exists. |
+| Recording | The last successfully opened source link, including its Session ID and Run ID | Return to that exact link, even if another view shares its file or the list order changed. |
 
-Opening a report unmounts the catalogue owner. Returning to the same Session therefore loads Sessions, Events and tracks again. Opening stored timing keeps that owner mounted. This difference couples navigation to the input chosen for review.
+An active view shows the Sessions tab. **Back to runs** selects that tab and the owning Session together. If discovery loses the camera before it can identify its Session, the previous tab and selection remain available. Signing out clears the view, filter, selection and return target.
 
-The next refactoring boundary is the Session and Run selection shared by these views. Keep link selection optional. Measure catalogue reads and time to a usable Run on return. Preserve report freshness, camera recovery and cancellation on sign-out before changing any request lifetime. The existing recording API and journal formats can stay in place during this work.
+[Opening a recording](../frontend/src/library/openRecording.ts) reads metadata, verifies the requested link, fetches any report and checks draft compatibility before Studio changes the view. Camera takeover invalidates pending reads. An earlier request can no longer replace Live or surface an obsolete error. An import already saving can still finish its write. Once the editor opens, the workspace discovery component unmounts and a late discovery response cannot interrupt editing.
 
 ### Browsing while libraries load
 
@@ -67,9 +67,9 @@ When the details arrive, recovery immediately confirms that the camera still bel
 
 ### Returning to a Session
 
-The driver can inspect timing and a recording from the same Run. Timing and Live change the view inside ActivityWorkspace. Opening a recording replaces ActivityWorkspace with a separate editor. On return, Studio refreshes the catalogue and checks for a running camera. A report may have become available or a camera may still be running.
+The driver can inspect timing and a recording from the same Run. Timing and Live change the view inside ActivityWorkspace. Opening a recording replaces ActivityWorkspace with a separate editor. On return, the workspace reloads Sessions, Events and tracks and checks for a running camera. A report may have become available or a camera may still be running. [Return measurements](ReviewVerification.md#session-navigation-and-camera-takeover) track the cost of these reads.
 
-Studio owns the selected Session and the in-memory [search filter](../frontend/src/activity/sessionSearch.ts) across both paths. Only [SessionRail](../frontend/src/activity/SessionRail.tsx) subscribes to typing. A desktop filter never limits the phone picker. Saving a Session or Run, importing a video, removing a Session, restoring an item and signing out clear the filter. The library **Reload** button keeps the filter. A browser refresh starts a new in-memory search.
+Only [SessionRail](../frontend/src/activity/SessionRail.tsx) subscribes to changes in the [search filter](../frontend/src/activity/sessionSearch.ts). A desktop filter never limits the phone picker. Saving a Session or Run, importing a video, removing a Session, restoring an item and signing out clear the filter. The library **Reload** button keeps the filter. A browser refresh starts a new in-memory search.
 
 **Back to runs** records a [return target](../frontend/src/activity/runReturn.ts) with Session ID and Run ID. The editor adds the last successfully opened link ID. Saved timing and stopped Live timing return to **Run data**. After an interrupted stop, the client waits for the refreshed catalogue before looking up the Run.
 

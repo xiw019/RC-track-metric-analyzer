@@ -106,6 +106,31 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Session navigation and camera takeover
+
+At `6e7c61e`, hold the first camera status read, switch to **Track library** and release a camera belonging to another Session. After **End run** and **Back to runs**, the track form remained open with focus on the document body. The [camera regression](../frontend/tests/cameraSession.browser.mjs) now checks that the Sessions tab and the camera's Session are selected. Enter on the focused timing action opens the same journal without a recording.
+
+The desktop English and 360 px Chinese checks also interrupted saved timing in another Session. The selected Run and search text survived the return. When the camera stopped before its missing owner could be confirmed, a late successful lookup left the previous home tab and selection intact. A simulated web sign-out and sign-in with matching IDs in the next account cleared the query, selection and view.
+
+On the same baseline, opening a report manually and delaying either metadata or results until a different Session's camera took over let a late success replace Live. A late 503 surfaced after closing Live. [Startup checks](../frontend/tests/startup.browser.mjs) cover cancellation during manual and recovered opens. Independent cross-Session checks held each endpoint for both success and failure. All four pending reads were cancelled. Live stayed visible, metadata cancellation prevented the subsequent results request and the camera owner returned without a stale alert. A report already open before discovery finished stayed open.
+
+For [both recordings](#recording-checks), the 500-Run fixture added a second unavailable link to the same file and checked the exact results request. The sample journal read, filter, enabled recording focus and all 36 replay canvas hashes matched. No API writes were issued. Camera input and account switching used isolated fixtures. Physical capture was outside this check.
+
+The [return exercise](../frontend/tests/runReturn.browser.mjs) waits for the chosen recording button to become enabled before pressing Enter. Holding Events for 650 ms reproduced a missed keypress while the catalogue was read-only. All four return targets are checked against the refreshed list, including removal and reordered sources.
+
+We compared one Session with a timed Run and a recorded Run in two Chrome pages on the same isolated server. Alternate which build goes first. Measure from activating **Back to runs** to focus on the original action. Discard one warm-up per condition, then take the median of ten returns. In the delayed condition, hold each request for Sessions, Events and tracks for 120 ms.
+
+| Review and delay | Baseline | Candidate | Reads on each return, both builds |
+| --- | ---: | ---: | ---: |
+| Saved timing | 3.95 ms | 3.95 ms | 1 |
+| Recording | 37.55 ms | 34.75 ms | 5 |
+| Saved timing, delayed | 3.45 ms | 3.15 ms | 1 |
+| Recording, delayed | 167.45 ms | 165.35 ms | 5 |
+
+All 80 measured returns read the identity summary. The 40 recording returns also checked camera status and reloaded all three libraries. An independent six-sample comparison measured a slower delayed recording return on the candidate (178.75 vs 155.9 ms). The timings vary too much to claim a speedup. Recording return still depends on the supporting libraries.
+
+To roll back, restore Studio and ActivityWorkspace together with the navigation and recording-opening modules. API paths, saved journals, media and on-disk formats are unchanged.
+
 ## Long Run list layout
 
 Compare production builds at `d6a11e0` and on this branch in Chrome. Supply one Session with 500 Runs and read the main panel height as soon as the first timing action is enabled in the DOM. The table records the synchronous style and layout work triggered by that read. Each row uses baseline, candidate, candidate, baseline order at 768 px viewport height.
