@@ -1,4 +1,7 @@
-import { memo, useEffect, useState, type ReactNode } from "react";
+import {
+  memo, useEffect, useMemo, useState,
+  type Dispatch, type ReactNode, type SetStateAction,
+} from "react";
 import { ArrowLeft, Activity } from "lucide-react";
 import { lapStats, lapTime as time } from "../../lapStats";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
@@ -9,6 +12,7 @@ import {
   type Car,
   type Lap,
   type Replay,
+  type Row,
   type Trace,
   type Point,
 } from "./runData";
@@ -43,10 +47,12 @@ function line(points: Point[], xy: (p: Point) => number[] | null) {
 
 const Comparison = memo(function Comparison({
   laps,
+  rows,
   replay,
   unit,
 }: {
   laps: Lap[];
+  rows: Row[];
   replay?: Replay;
   unit: SpeedUnit;
 }) {
@@ -89,7 +95,9 @@ const Comparison = memo(function Comparison({
         {laps.map((lap, i) => (
           <div key={lap.id}>
             <i style={{ background: colors[i] }} />
-            <span translate="no">{lap.label}</span>
+            <span translate="no">
+              {rows.find((row) => row.id === lap.car)?.name ?? lap.name} · {lap.number}
+            </span>
             <b>{time(lap.duration)} s</b>
             {lap.estimated && <small>Estimated</small>}
             {lap.duration === best ? (
@@ -180,6 +188,55 @@ const Comparison = memo(function Comparison({
   );
 });
 
+const LapPicker = memo(function LapPicker({
+  rows,
+  chosen,
+  select,
+}: {
+  rows: Row[];
+  chosen: Lap[];
+  select: Dispatch<SetStateAction<Lap[]>>;
+}) {
+  function toggle(lap: Lap) {
+    select((prev) =>
+      prev.some((x) => x.id === lap.id)
+        ? prev.filter((x) => x.id !== lap.id)
+        : [...prev, lap],
+    );
+  }
+  return (
+    <div className="runLaps">
+      <div>
+        <span>Compare up to six laps</span>{" "}
+        <button onClick={() => select([])}>Clear</button>
+      </div>
+      {rows.map((row) => (
+        <section key={row.id}>
+          <strong translate="no">{row.name}</strong>
+          {row.laps.map((lap, i) => {
+            const selected = chosen.findIndex((x) => x.id === lap.id);
+            return (
+              <button
+                key={lap.id}
+                aria-pressed={selected >= 0}
+                disabled={selected < 0 && chosen.length >= colors.length}
+                onClick={() => toggle(lap)}
+              >
+                <i style={{ background: colors[selected] }} />
+                <span>Lap</span> {i + 1}{" "}
+                <b>
+                  {lap.estimated ? "≈ " : ""}
+                  {time(lap.duration)} s
+                </b>
+              </button>
+            );
+          })}
+        </section>
+      ))}
+    </div>
+  );
+});
+
 type Props = {
   base: string;
   title: string;
@@ -206,13 +263,11 @@ export default function RunWorkbench({
   const [detail, setDetail] = useState(false);
   const showData = !setup && !focusCapture;
   const [chosen, select] = useState<Lap[]>([]);
-  function toggle(lap: Lap) {
-    select((prev) =>
-      prev.some((x) => x.id === lap.id)
-        ? prev.filter((x) => x.id !== lap.id)
-        : [...prev, lap],
-    );
-  }
+  const overview = showData && !detail ? rows : undefined;
+  const summary = useMemo(
+    () => overview?.map((row) => ({ row, ...lapStats([row]) })),
+    [overview],
+  );
   return (
     <section className="runWorkbench" aria-label="Run data">
       <header>
@@ -239,7 +294,7 @@ export default function RunWorkbench({
       </header>
       {children}
       {error && showData && <p role="alert">Cannot read lap data. Retrying…</p>}
-      {!showData ? null : !detail ? (
+      {!showData ? null : summary ? (
         <div className="runSummary">
           <table>
             <thead>
@@ -260,10 +315,9 @@ export default function RunWorkbench({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {summary.map(({ row, best, average }) => {
                 const car = cars?.find((x) => x.id === row.id);
                 const laps = row.laps;
-                const { best, average } = lapStats([row]);
                 return (
                   <tr key={row.id}>
                     <td>
@@ -298,36 +352,8 @@ export default function RunWorkbench({
         </div>
       ) : (
         <div className="runDetails">
-          <div className="runLaps">
-            <div>
-              <span>Compare up to six laps</span>{" "}
-              <button onClick={() => select([])}>Clear</button>
-            </div>
-            {rows.map((row) => (
-              <section key={row.id}>
-                <strong translate="no">{row.name}</strong>
-                {row.laps.map((lap, i) => {
-                  const selected = chosen.findIndex((x) => x.id === lap.id);
-                  return (
-                    <button
-                      key={lap.id}
-                      aria-pressed={selected >= 0}
-                      disabled={selected < 0 && chosen.length >= colors.length}
-                      onClick={() => toggle(lap)}
-                    >
-                      <i style={{ background: colors[selected] }} />
-                      <span>Lap</span> {i + 1}{" "}
-                      <b>
-                        {lap.estimated ? "≈ " : ""}
-                        {time(lap.duration)} s
-                      </b>
-                    </button>
-                  );
-                })}
-              </section>
-            ))}
-          </div>
-          <Comparison laps={chosen} replay={replay} unit={unit} />
+          <LapPicker rows={rows} chosen={chosen} select={select} />
+          <Comparison laps={chosen} rows={rows} replay={replay} unit={unit} />
         </div>
       )}
     </section>

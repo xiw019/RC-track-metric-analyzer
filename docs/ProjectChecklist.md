@@ -5,7 +5,10 @@
 Client performance and workflow simplification take priority. Tracking and ReID experiments are on hold.
 
 * [x] **Workspace and Verification** From `168f388`, [measure Run navigation and skip repeated slow-motion redraws](ReviewVerification.md#slow-motion-replay). Verified 150 frontend tests, production build and matching frame positions at four rates in Chrome.
-* [ ] **Workspace and Verification** From `168f388`, measure live status traffic and reuse completed lap statistics and lap controls. Keep current values, review and stop available.
+* [x] **Workspace and Verification** From `168f388`, [reuse completed lap statistics and lap controls](ReviewVerification.md#live-lap-rendering) while refreshing current values. Verified 150 frontend tests, production build, all three Chrome exercises and the 1,000-lap profile.
+* [ ] **Workspace and Application** Trace the two paths through [RunList](../frontend/src/activity/RunList.tsx) and [runData](../frontend/src/analysis/workbench/runData.ts) before the next client refactor. Identify which data belongs to a Run, a linked source, a vehicle or a single analysis. Check data-only Runs, a shared asset split across Runs and multiple views of one Run. Preserve existing files and clocks.
+* [ ] **Workspace** Profile initial rendering and new-lap updates on long Runs. Preserve keyboard navigation, selected laps and scroll position.
+* [ ] **Workspace** Measure the cost of preparing replay data when returning from the editor. Check cache invalidation after recalibration and correction before retaining derived data.
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.
 

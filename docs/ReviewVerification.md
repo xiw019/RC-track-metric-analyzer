@@ -64,6 +64,21 @@ Local replay scripts and outputs are in the ignored `local_data` directory. The 
 
 An independent comparison with `9897ac7` matched all 3,456 inputs, including edge clicks and small images. The 148 frontend tests, production build and three Chrome fixtures passed with FFmpeg 9.0.2. With FFmpeg 7.1 the replay fixture exposed a separate preview timing failure before selection. Revert the workspace and selection changes together to restore the inline calculation.
 
+## Live lap rendering
+
+With `168f388` as the baseline, the [Run workbench](../frontend/src/analysis/workbench/RunWorkbench.tsx) now reuses completed lap statistics while the rows stay unchanged. The lap picker redraws when selection or race data changes. Current time, speed and identity warnings remain live. The comparison legend reads the latest name without requesting another trace.
+
+An isolated production React build in headless Chrome rendered one car with 1,000 completed laps. After mounting, each trial issued 50 synchronous updates of current time, speed and review status. Three alternating trials gave these medians for the whole batch.
+
+| View | Before | After | Work during the 50 updates |
+| --- | ---: | ---: | --- |
+| Overview | 16.7 ms | 11.3 ms | Completed laps scanned fell from 50,000 to 0 |
+| Lap analysis | 175.9 ms | 2.8 ms | Lap button elements constructed fell from 50,000 to 0 |
+
+The measurement excludes initial mounting, network time and camera capture. Button counts refer to React elements. The browser already kept its existing DOM nodes. The first render and adding a lap still build the whole list.
+
+The production client with simulated camera responses kept focus through nine polls in 2.1 seconds. Selecting six laps disabled the seventh, clearing restored it, and the 1,001st lap updated the best and mean times. Renaming the car kept the selected lap, changed the legend and issued no extra trace request. The [activity fixture](../frontend/tests/runActivities.mjs) exercises a temporary name change during a two-lap comparison. Revert the workbench and row model together. The API and saved data are unchanged.
+
 ## Slow motion replay
 
 In a production Chrome build the 20 fps fixture opened with one request each for metadata, results, the map and the preview. Four switches between overview and comparison issued no additional API requests. Opening took about one second in both runs.

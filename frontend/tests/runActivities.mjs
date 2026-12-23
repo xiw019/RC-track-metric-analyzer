@@ -1042,6 +1042,23 @@ try {
   await home.locator(".runPath path").first().waitFor();
   await laps.nth(1).click({ timeout: 40000 });
   await home.locator(".runPath path").nth(1).waitFor();
+  // A roster refresh must update the legend without clearing the comparison.
+  const summary = "**/api/practice/" + all.activity_id + "/runs/" + all.run_id + "?after=*";
+  const legend = home.locator(".runLegend span");
+  await page.route(summary, async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    for (const entry of data.entries) entry.name = "New name";
+    await route.fulfill({ response, json: data });
+  });
+  try {
+    await legend.filter({ hasText: /^New name · / }).nth(1).waitFor();
+    assert.equal(await laps.nth(1).getAttribute("aria-pressed"), "true");
+    assert.equal(await home.locator(".runPath path").count(), 2);
+  } finally {
+    await page.unroute(summary);
+  }
+  await legend.filter({ hasText: /^New name · / }).first().waitFor({ state: "detached" });
   assert.equal((await read("live")).run_id, all.run_id);
   await home.getByText(/Photo limit reached/).waitFor();
   assert.equal((await read("live")).photo_limit_reached, true);

@@ -11,7 +11,8 @@ export type Car = {
 };
 export type Lap = {
   id: string;
-  label: string;
+  name: string;
+  number: number;
   duration: number;
   path: string;
   start?: number;
@@ -53,7 +54,8 @@ function recordedRows(data: Replay): Row[] {
     name,
     laps: laps.map((l) => ({
       id: i + "/" + l.n,
-      label: name + " · " + l.n,
+      name,
+      number: l.n,
       duration: l.total,
       path: "",
       start: l.start,
@@ -79,7 +81,8 @@ function timingRows(base: string, data: Summary) {
     const id = lap.stint + "/" + lap.number;
     row.laps.push({
       id,
-      label: row.name + " · " + (row.laps.length + 1),
+      name: row.name,
+      number: row.laps.length + 1,
       duration: lap.duration,
       path: base + "/laps/" + id,
       car: row.id,
