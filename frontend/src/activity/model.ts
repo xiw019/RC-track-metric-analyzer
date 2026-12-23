@@ -43,6 +43,10 @@ export type Track = Named & {
 };
 export type RaceEvent = Named & { version: number };
 
+export function runPath(sessionId: string, runId: string) {
+  return `/practice/${sessionId}/runs/${runId}`;
+}
+
 export function localDate(now = new Date()) {
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 10);

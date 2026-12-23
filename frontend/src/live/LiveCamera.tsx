@@ -351,8 +351,7 @@ export default function LiveCamera(props: CameraProps) {
   if (!status.run_id) return capture;
   return (
     <RunWorkbench
-      key={status.run_id}
-      base={`/practice/${session.id}/runs/${status.run_id}`}
+      source={{ kind: "timing", sessionId: session.id, runId: status.run_id }}
       title={status.run_name ?? session.name}
       focusCapture={!!panel}
       setup={

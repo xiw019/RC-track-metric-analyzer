@@ -6,7 +6,9 @@ Client performance and workflow simplification take priority. Tracking and ReID 
 
 * [x] **Workspace and Verification** From `168f388`, [measure Run navigation and skip repeated slow-motion redraws](ReviewVerification.md#slow-motion-replay). Verified 150 frontend tests, production build and matching frame positions at four rates in Chrome.
 * [x] **Workspace and Verification** From `168f388`, [reuse completed lap statistics and lap controls](ReviewVerification.md#live-lap-rendering) while refreshing current values. Verified 150 frontend tests, production build, all three Chrome exercises and the 1,000-lap profile.
-* [ ] **Workspace and Application** Trace the two paths through [RunList](../frontend/src/activity/RunList.tsx) and [runData](../frontend/src/analysis/workbench/runData.ts) before the next client refactor. Identify which data belongs to a Run, a linked source, a vehicle or a single analysis. Check data-only Runs, a shared asset split across Runs and multiple views of one Run. Preserve existing files and clocks.
+* [x] **Workspace and Application** From `418f0fb`, [trace Run and source ownership](Architecture.md#reading-a-run-on-the-development-branch). Verified 24 domain, API, review and video tests covering data-only Runs, two views and separate results for a shared recording.
+* [x] **Workspace and Verification** From `418f0fb`, [unify lap reads and isolate Run selection](ReviewVerification.md#run-data-and-recovery). Verified 152 frontend tests, the production build, three Chrome fixtures and a 1,500-lap retry.
+* [ ] **Workspace and Verification** From `418f0fb`, carry the owning Session and Run into the recording editor. Resume jobs by accessible link in queue order.
 * [ ] **Workspace** Profile initial rendering and new-lap updates on long Runs. Preserve keyboard navigation, selected laps and scroll position.
 * [ ] **Workspace** Measure the cost of preparing replay data when returning from the editor. Check cache invalidation after recalibration and correction before retaining derived data.
 

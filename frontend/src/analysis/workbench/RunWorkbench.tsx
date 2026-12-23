@@ -11,11 +11,12 @@ import {
   useRows,
   type Car,
   type Lap,
-  type Replay,
+  type RunSource,
   type Row,
   type Trace,
   type Point,
 } from "./runData";
+import { currentLaps } from "./runRows";
 import "./runWorkbench.css";
 
 const colors = [
@@ -46,16 +47,17 @@ function line(points: Point[], xy: (p: Point) => number[] | null) {
 }
 
 const Comparison = memo(function Comparison({
-  laps,
+  chosen,
   rows,
-  replay,
   unit,
 }: {
-  laps: Lap[];
+  chosen: Lap[];
   rows: Row[];
-  replay?: Replay;
   unit: SpeedUnit;
 }) {
+  const laps = useMemo(() => currentLaps(rows, chosen), [rows, chosen]);
+  // Timed traces are addressed by stint. Reassignment only changes the legend.
+  const targets = chosen.length && "path" in chosen[0] ? chosen : laps;
   const [data, setData] = useState<Trace[]>();
   const [error, setError] = useState(false);
   const [attempt, retry] = useState(0);
@@ -63,7 +65,7 @@ const Comparison = memo(function Comparison({
     const c = new AbortController();
     setError(false);
     setData(undefined);
-    Promise.all(laps.map((l) => loadTrace(l, c.signal, replay))).then(
+    Promise.all(targets.map((lap) => loadTrace(lap, c.signal))).then(
       (traces) => {
         if (!c.signal.aborted) setData(traces);
       },
@@ -72,7 +74,7 @@ const Comparison = memo(function Comparison({
       },
     );
     return () => c.abort();
-  }, [laps, replay, attempt]);
+  }, [targets, attempt]);
   if (!laps.length)
     return <p>Select laps to compare their times, paths and speed.</p>;
   if (error) return <button onClick={() => retry((n) => n + 1)}>Retry</button>;
@@ -95,9 +97,7 @@ const Comparison = memo(function Comparison({
         {laps.map((lap, i) => (
           <div key={lap.id}>
             <i style={{ background: colors[i] }} />
-            <span translate="no">
-              {rows.find((row) => row.id === lap.car)?.name ?? lap.name} · {lap.number}
-            </span>
+            <span translate="no">{lap.name} · {lap.number}</span>
             <b>{time(lap.duration)} s</b>
             {lap.estimated && <small>Estimated</small>}
             {lap.duration === best ? (
@@ -238,9 +238,8 @@ const LapPicker = memo(function LapPicker({
 });
 
 type Props = {
-  base: string;
+  source: RunSource;
   title: string;
-  replay?: Replay;
   cars?: Car[];
   setup?: boolean;
   focusCapture?: boolean;
@@ -248,10 +247,17 @@ type Props = {
   back?: () => void;
 };
 
-export default function RunWorkbench({
-  base,
+export default function RunWorkbench(props: Props) {
+  const { source } = props;
+  const key = source.kind === "recording"
+    ? "recording/" + source.replay.key
+    : `timing/${source.sessionId}/${source.runId}`;
+  return <RunView key={key} {...props} />;
+}
+
+function RunView({
+  source,
   title,
-  replay,
   cars,
   children,
   setup,
@@ -259,7 +265,7 @@ export default function RunWorkbench({
   back,
 }: Props) {
   const { unit } = useReplayDisplay();
-  const { rows, error } = useRows(base, !!cars, replay);
+  const { rows, error } = useRows(source, !!cars);
   const [detail, setDetail] = useState(false);
   const showData = !setup && !focusCapture;
   const [chosen, select] = useState<Lap[]>([]);
@@ -274,7 +280,7 @@ export default function RunWorkbench({
         {back && (
           <button className="backToRuns" onClick={back}>
             <ArrowLeft size={17} />
-            {replay ? "Back to replay" : "Back to runs"}
+            {source.kind === "recording" ? "Back to replay" : "Back to runs"}
           </button>
         )}
         <Activity size={20} />
@@ -353,7 +359,7 @@ export default function RunWorkbench({
       ) : (
         <div className="runDetails">
           <LapPicker rows={rows} chosen={chosen} select={select} />
-          <Comparison laps={chosen} rows={rows} replay={replay} unit={unit} />
+          <Comparison chosen={chosen} rows={rows} unit={unit} />
         </div>
       )}
     </section>

@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { api } from "../api";
+import { runPath } from "../activity/model";
 import { usePlaybackClock } from "../replay/usePlaybackClock";
 
 type Part = { source: string; start: number; end: number; offset: number };
@@ -173,7 +174,7 @@ export function lapVideoPath(
   stint: string,
   number: number,
 ) {
-  return `/practice/${session}/runs/${run}/laps/${stint}/${number}/video`;
+  return `${runPath(session, run)}/laps/${stint}/${number}/video`;
 }
 
 export function SavedLap({ path }: { path: string }) {

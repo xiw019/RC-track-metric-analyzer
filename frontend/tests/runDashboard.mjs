@@ -4,6 +4,39 @@ import { chromium } from "playwright-core";
 
 const origin = process.argv[2];
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+
+async function checkLateCameraRecovery(page) {
+  const url = origin + "/api/activities";
+  const [first] = await (await page.request.get(url)).json();
+  const response = await page.request.post(url, {
+    data: { name: "Other practice", date: first.date },
+  });
+  assert.equal(response.status(), 201);
+  const other = await response.json();
+  await page.route(url, (r) => r.fulfill({ json: [first, other] }));
+  const wrongRun = [];
+  page.on("request", (req) => {
+    if (req.url().includes("/practice/" + other.id + "/runs/"))
+      wrongRun.push(req.url());
+  });
+  // The camera is detected after a saved Run opens, then ends before rejoin.
+  let release;
+  const opened = new Promise((resolve) => { release = resolve; });
+  await page.route("**/api/live", async (route) => {
+    await opened;
+    await route.fulfill({ json: { state: "live", activity_id: other.id } });
+  }, { times: 1 });
+  await page.route("**/api/live/devices", (r) => r.fulfill({ json: { devices: [] } }));
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Run data", exact: true }).first().click();
+  await page.locator(".runSummary tbody tr").first().waitFor();
+  release();
+  await page.locator("#timingMode").waitFor();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("heading", { name: other.name, exact: true }).waitFor();
+  assert.deepEqual(wrongRun, []);
+}
+
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage({
@@ -124,6 +157,10 @@ try {
   await summaries.nth(2).waitFor();
   await expectTotals(0, ["2", "3", "2.000", "4.000"]);
   await checkLiveReview({ page, home, button });
+  const recovery = await browser.newPage();
+  recovery.setDefaultTimeout(8500);
+  recovery.on("pageerror", (e) => errors.push(e.message));
+  await checkLateCameraRecovery(recovery);
   assert.deepEqual(errors, []);
   console.log(
     "Session dashboard totals, corrections, filters, bilingual keyboard and rotated lap playback passed.",

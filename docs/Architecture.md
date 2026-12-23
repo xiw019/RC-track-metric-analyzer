@@ -10,6 +10,19 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 [Continuous practice timing](ContinuousTiming.md) adds an optional desktop input to the same Session catalogue. A Run covers a period of track activity. Each vehicle has its own Stint and lap clock. Camera timestamps, observations and identity corrections stay with the Run even without video. The receiver owns capture independently of browser polling. The application commits measurements incrementally and publishes optional clips through the existing recording views. Manual recording and file imports keep their previous lifecycle.
 
+## Reading a Run on the development branch
+
+The [Run list](../frontend/src/activity/RunList.tsx) offers the timing journal when the Run has timing data, and a recording report for each available source. A single Run can have both. They can describe the same driving, so the client keeps their totals separate.
+
+| Input | Identity and clock | How the workbench reads it |
+| --- | --- | --- |
+| Linked recording | The link identifies one view and its inclusive frame bounds. Several links can share a media asset. A car index belongs to that analysis only. | The editor reads the view and its results. The [recording adapter](../frontend/src/analysis/workbench/session.ts) retains the source frame clock. Local traces use the measured lap start and end, including fractional seconds. |
+| Saved or live timing | Session and Run identify the journal. Stint ID and passage number identify a lap across vehicle edits. Capture timestamps determine duration. | [RunAnalysis](../src/web/services/run_analysis.py) returns a roster and paged passages. The client requests traces by Stint and passage. Video remains optional. |
+
+Both paths feed [the same lap and row model](../frontend/src/analysis/workbench/runRows.ts). The UI can display and compare laps without choosing an endpoint. A timed lap retains its address after reassignment. Its display name and ordinal follow the latest roster. Changing the view or the Session and Run pair resets selection and cancels pending reads. Stopping capture keeps the same Run open. The last complete result remains visible if refreshing a later page fails.
+
+The [read hook](../frontend/src/analysis/workbench/runData.ts) publishes the first page on initial open and the full history when caught up. The server returns at most 500 passages per page. On an exact multiple of 500 the final empty page still completes the refresh. A retry continues from the last successful cursor.
+
 ## Session navigation
 
 Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Startup reads catalogue metadata and checks for active work. An active tracking job resumes in its editor. An idle launch leaves recording details and offline results unloaded. On desktop the selected Session can also load its saved practice history.

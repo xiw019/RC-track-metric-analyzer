@@ -132,8 +132,7 @@ export default function AnalysisDesk(props: Props) {
         <div className="replayInsights">
           <RunWorkbench
             title={props.data.title}
-            base={props.data.key}
-            replay={props.data}
+            source={{ kind: "recording", replay: props.data }}
             back={() => {
               setInsights(false);
               frame.current?.focus();

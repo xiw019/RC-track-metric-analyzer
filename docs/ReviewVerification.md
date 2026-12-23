@@ -64,6 +64,14 @@ Local replay scripts and outputs are in the ignored `local_data` directory. The 
 
 An independent comparison with `9897ac7` matched all 3,456 inputs, including edge clicks and small images. The 148 frontend tests, production build and three Chrome fixtures passed with FFmpeg 9.0.2. With FFmpeg 7.1 the replay fixture exposed a separate preview timing failure before selection. Revert the workspace and selection changes together to restore the inline calculation.
 
+## Run data and recovery
+
+The [Run read model](Architecture.md#reading-a-run-on-the-development-branch) replaces a recording key passed in place of a timing endpoint. Compared with `418f0fb`, an independent check matched 100 timing summaries, 100 recordings and 2,100 sparse traces. The [row tests](../frontend/tests/runRows.test.mjs) check a data-only Run, changed ownership, separate views and fractional recording times. The domain suite, split-view API test, practice video and live review suites passed 24 tests.
+
+In Chrome, a simulated live Run returned 1,500 laps across three full pages and an empty final page. The driver selected the last lap and stopped timing. A failure after the first 500 laps left all 1,500 visible. The refresh requested cursors 0, 500, 500, 1000 and 1500. After reassignment the selection moved from Green lap 1,500 to Blue lap 1,000 while the trace request count stayed at one. With the old client the first page temporarily replaced all 1,500 rows and the selection retained its previous label.
+
+The [dashboard fixture](../frontend/tests/runDashboard.mjs) opens a saved Run before the camera check returns a different Session. Closing the recovered camera returns to the second Session without querying the first Run there. The production build, 152 frontend tests and all three Chrome fixtures passed. Revert the source adapters and all three callers together. No storage or server changes are required.
+
 ## Live lap rendering
 
 With `168f388` as the baseline, the [Run workbench](../frontend/src/analysis/workbench/RunWorkbench.tsx) now reuses completed lap statistics while the rows stay unchanged. The lap picker redraws when selection or race data changes. Current time, speed and identity warnings remain live. The comparison legend reads the latest name without requesting another trace.

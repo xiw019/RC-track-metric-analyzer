@@ -63,8 +63,8 @@ export default function ActivityWorkspace({
   const [query, search] = useState("");
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
-  const [review, setReview] = useState<Run>();
-  const [live, setLive] = useState(false);
+  const [view, setView] = useState<"live" | { sessionId: string; run: Run }>();
+  const live = view === "live";
   const [retryingCamera, setRetryingCamera] = useState(false);
   const [undo, setUndo] = useState<{ id: string; name: string }>();
   const [error, setError] = useState("");
@@ -110,7 +110,7 @@ export default function ActivityWorkspace({
         setRetryingCamera(false);
         if (camera.activity_id) {
           select(camera.activity_id);
-          setLive(true);
+          setView("live");
         }
       },
       () => setRetryingCamera(true),
@@ -154,7 +154,7 @@ export default function ActivityWorkspace({
         body: JSON.stringify(data),
       });
       selectSaved(next);
-      if (panel?.kind === "new" && panel.camera) setLive(true);
+      if (panel?.kind === "new" && panel.camera) setView("live");
       edit();
     });
   }
@@ -201,7 +201,7 @@ export default function ActivityWorkspace({
     () => new Map(events.map((event) => [event.id, event])),
     [events],
   );
-  const locked = disabled || busy || !ready || !!trash || live || !!review;
+  const locked = disabled || busy || !ready || !!trash || !!view;
   const blocked = locked || !!panel;
   const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
@@ -276,7 +276,7 @@ export default function ActivityWorkspace({
   function openCamera() {
     if (!session) return edit({ kind: "new", camera: true });
     edit();
-    setLive(true);
+    setView("live");
   }
 
   function renderSession() {
@@ -334,7 +334,7 @@ export default function ActivityWorkspace({
           close();
           importVideo(file, session);
         }}
-        review={desktop ? setReview : undefined}
+        review={desktop ? (run) => setView({ sessionId: session.id, run }) : undefined}
         open={(id) => void act(() => open(id, session))}
       />
     );
@@ -512,7 +512,7 @@ export default function ActivityWorkspace({
             session={session}
             rejoin={select}
             done={(next) => {
-              setLive(false);
+              setView(undefined);
               if (next === "refresh") {
                 reload((n) => n + 1);
               } else if (next) {
@@ -523,16 +523,16 @@ export default function ActivityWorkspace({
           />
         </Suspense>
       )}
-      {ready && !live && review && session && (
+      {ready && !live && view && (
         <Suspense fallback={<p>Working…</p>}>
           <RunWorkbench
-            title={review.name}
-            base={`/practice/${session.id}/runs/${review.id}`}
-            back={() => setReview(undefined)}
+            title={view.run.name}
+            source={{ kind: "timing", sessionId: view.sessionId, runId: view.run.id }}
+            back={() => setView(undefined)}
           />
         </Suspense>
       )}
-      {ready && !live && !review && (
+      {ready && !view && (
         <fieldset className="actBody" disabled={busy || disabled}>
           {renderHome()}
         </fieldset>

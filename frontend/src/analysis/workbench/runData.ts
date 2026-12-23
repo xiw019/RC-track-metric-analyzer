@@ -1,97 +1,28 @@
 import { useState, useEffect, useMemo } from "react";
 import { api } from "../../api";
-import type { recordingSession } from "./session";
+import { runPath } from "../../activity/model.ts";
+import {
+  recordedRows,
+  recordedTrace,
+  timingRows,
+  type Lap,
+  type Passage,
+  type Replay,
+  type Row,
+  type Summary,
+  type Trace,
+} from "./runRows.ts";
 
-export type Replay = ReturnType<typeof recordingSession>;
-export type Car = {
-  id: number;
-  current: number | null;
-  speed?: number;
-  review?: boolean;
-};
-export type Lap = {
-  id: string;
-  name: string;
-  number: number;
-  duration: number;
-  path: string;
-  start?: number;
-  end?: number;
-  car: number;
-  estimated?: boolean;
-};
-export type Row = { id: number; name: string; laps: Lap[] };
-export type Point = [
-  time: number,
-  speed: number | null,
-  x: number,
-  y: number,
-  first: boolean,
-];
-export type Trace = {
-  points: Point[];
-  view?: string;
-  width?: number;
-  height?: number;
-  area?: number[][];
-  finish?: number[][];
-};
-type Passage = {
-  stint: string;
-  number: number;
-  duration: number;
-  cursor: number;
-};
-type Summary = {
-  entries: { id: string; vehicle: number; name?: string }[];
-  laps: Passage[];
-  more: boolean;
-};
+export type { Car, Lap, Point, Replay, Row, Trace } from "./runRows.ts";
 
-function recordedRows(data: Replay): Row[] {
-  return data.cars.map(({ name, laps }, i) => ({
-    id: i,
-    name,
-    laps: laps.map((l) => ({
-      id: i + "/" + l.n,
-      name,
-      number: l.n,
-      duration: l.total,
-      path: "",
-      start: l.start,
-      end: l.end,
-      car: i,
-      estimated: l.est,
-    })),
-  }));
-}
+export type RunSource =
+  | { kind: "timing"; sessionId: string; runId: string }
+  | { kind: "recording"; replay: Replay };
 
-function timingRows(base: string, data: Summary) {
-  const rows = new Map<number, Row>();
-  const stints = new Map<string, Row>();
-  for (const entry of data.entries) {
-    const id = entry.vehicle;
-    const row = rows.get(id) ?? { id, name: entry.name || "Car " + id, laps: [] };
-    rows.set(id, row);
-    stints.set(entry.id, row);
-  }
-  for (const lap of data.laps) {
-    const row = stints.get(lap.stint);
-    if (!row) continue;
-    const id = lap.stint + "/" + lap.number;
-    row.laps.push({
-      id,
-      name: row.name,
-      number: row.laps.length + 1,
-      duration: lap.duration,
-      path: base + "/laps/" + id,
-      car: row.id,
-    });
-  }
-  return [...rows.values()];
-}
-
-export function useRows(base: string, active: boolean, replay?: Replay) {
+export function useRows(source: RunSource, active: boolean) {
+  const base =
+    source.kind === "timing" ? runPath(source.sessionId, source.runId) : undefined;
+  const replay = source.kind === "recording" ? source.replay : undefined;
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState(false);
   const saved = useMemo(
@@ -99,75 +30,51 @@ export function useRows(base: string, active: boolean, replay?: Replay) {
     [replay],
   );
   useEffect(() => {
-    if (replay) return;
+    if (!base) return;
     const c = new AbortController();
     let timer: number | undefined;
     const laps: Passage[] = [];
-    let cursor = 0;
     let previous = "";
-    async function read() {
+    const read = async () => {
       let delay = 1100;
       try {
+        const cursor = laps.at(-1)?.cursor ?? 0;
         const next = await api<Summary>(base + "?after=" + cursor, {
           signal: c.signal,
         });
         if (c.signal.aborted) return;
         setError(false);
-        const signature = JSON.stringify(next.entries);
-        if (next.laps.length || signature !== previous) {
-          laps.push(...next.laps);
-          cursor = laps.at(-1)?.cursor ?? 0;
-          setRows(timingRows(base, { ...next, laps }));
-          previous = signature;
+        laps.push(...next.laps);
+        if (next.more) {
+          // Show the first page on open. Keep a complete live view during a stop refresh.
+          if (!cursor)
+            setRows((current) => (current.length ? current : timingRows(base, next)));
+          previous = "";
+          delay = 0;
+        } else {
+          const signature = JSON.stringify(next.entries);
+          if (next.laps.length || signature !== previous) {
+            setRows(timingRows(base, { ...next, laps }));
+            previous = signature;
+          }
+          if (!active) return;
         }
-        if (next.more) delay = 0;
-        else if (!active) return;
       } catch {
         if (c.signal.aborted) return;
         setError(true);
         delay = 3000;
       }
       timer = window.setTimeout(read, delay);
-    }
+    };
     void read();
     return () => {
       c.abort();
       window.clearTimeout(timer);
     };
-  }, [active, base, replay]);
+  }, [active, base]);
   return { rows: saved ?? rows, error };
 }
 
-export async function loadTrace(
-  lap: Lap,
-  signal: AbortSignal,
-  replay?: Replay,
-): Promise<Trace> {
-  if (!replay) return api<Trace>(lap.path, { signal });
-  const samples = replay.cars[lap.car].samples;
-  const start = lap.start ?? 0;
-  const first = Math.max(0, Math.ceil(start * replay.fps));
-  const last = Math.min(
-    samples.length - 1,
-    Math.floor((lap.end ?? 0) * replay.fps),
-  );
-  const step = Math.max(1, Math.ceil((last - first) / 600));
-  const points: Point[] = [];
-  let gap = true;
-  for (let i = first; i <= last; i++) {
-    const sample = samples[i];
-    if (!sample) {
-      gap = true;
-      continue;
-    }
-    if (!gap && (i - first) % step && i !== last) continue;
-    points.push([i / replay.fps - start, sample[4], sample[0], sample[1], gap]);
-    gap = false;
-  }
-  return {
-    points,
-    view: replay.key,
-    width: replay.width,
-    height: replay.height,
-  };
+export async function loadTrace(lap: Lap, signal: AbortSignal): Promise<Trace> {
+  return "path" in lap ? api<Trace>(lap.path, { signal }) : recordedTrace(lap);
 }
