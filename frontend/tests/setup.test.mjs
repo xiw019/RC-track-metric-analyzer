@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cropForCar, placeCar, selectionTarget } from "../src/analysis/selection.ts";
+import { cropForCar, placeCar, placeSelection, selectionTarget } from "../src/analysis/selection.ts";
 import { completedLimits, withoutLimits } from "../src/library/recording.ts";
 import { captureDraft, restoreDraft } from "../src/library/drafts.ts";
 
@@ -19,6 +19,34 @@ const initial = {
   returnTo: "select",
   cal,
 };
+
+test("A click centres the box and keeps all four edges inside the frame", () => {
+  const pick = (x, y, size = video) =>
+    placeSelection({ video: size, cars: [], sameFrame: true, x, y }).cars[0].bbox;
+  assert.deepEqual(pick(64, 45), [44, 31, 40, 28]);
+  assert.deepEqual(pick(0, 0), [0, 0, 40, 28]);
+  assert.deepEqual(pick(127, 89), [88, 62, 40, 28]);
+  assert.deepEqual(pick(5, 4, { width: 12, height: 8 }), [0, 0, 12, 8]);
+});
+
+test("A redraw keeps the target size and identity while a suggestion adds a car", () => {
+  const pick = { video, cars: [red], sameFrame: true, redraw: red, x: 35, y: 20 };
+  assert.deepEqual(placeSelection(pick), { cars: [{ ...red, bbox: [26, 14, 18, 12] }], active: 2 });
+  const box = green.bbox;
+  assert.deepEqual(placeSelection({ ...pick, box }).cars, [{ ...red, bbox: box }]);
+  assert.deepEqual(placeSelection({ ...pick, box, detected: true }), {
+    cars: [{ ...green, name: "Car 01" }, red], active: 1,
+  });
+});
+
+test("A correction keeps the first identity only on the original frame", () => {
+  const pick = { video, cars: [], sameFrame: true, prior: red, x: 50, y: 40 };
+  const bbox = [30, 26, 40, 28];
+  assert.deepEqual(placeSelection(pick), { cars: [{ ...red, bbox }], active: 2 });
+  assert.deepEqual(placeSelection({ ...pick, sameFrame: false, cars: [red], redraw: red }), {
+    cars: [{ id: 1, name: "Car 01", bbox }], active: 1,
+  });
+});
 
 test("Drawing more cars preserves existing detections, names and saved boxes", () => {
   const second = placeCar([green], red.bbox);

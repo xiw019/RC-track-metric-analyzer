@@ -58,6 +58,12 @@ A missing or failing FFmpeg probe leaves the reported count in place. Full analy
 
 Local replay scripts and outputs are in the ignored `local_data` directory. The recording probes are `revtrial.py`, `revfactory.py` and `holdfeedback.py`. The scale probe is `revdom.py` with `STINT_COUNT` set to 250 or 1000. For recovery stop capture, back up the entire closed library, and revert the two stages in reverse order. Keep the original video files and the database.
 
+## Frame selection
+
+[Workspace](../frontend/src/Workspace.tsx) asks before discarding a range or changing frames and commits the result. [Selection](../frontend/src/analysis/selection.ts) now computes the box and delegates identity, duplicate checks and redraws to the existing placement helper. Choosing a detection leaves the redraw target alone. Only the first correction on the same frame can inherit the previous name.
+
+An independent comparison with `9897ac7` matched all 3,456 inputs, including edge clicks and small images. The 148 frontend tests, production build and three Chrome fixtures passed with FFmpeg 9.0.2. With FFmpeg 7.1 the replay fixture exposed a separate preview timing failure before selection. Revert the workspace and selection changes together to restore the inline calculation.
+
 ## Attendance update
 
 Compared with `9897ac7`, [Attendance](../src/domain/practice.py) sorts each frame once and shares the same immutable observations across scoring, matching and admission. Conflict resolution filters out unrelated claims before comparing appearance. A nearby alternative still permits two cars to keep their identities. The [boundary test](../tests/test_practice.py) moves that alternative one pixel and reverses detection order.

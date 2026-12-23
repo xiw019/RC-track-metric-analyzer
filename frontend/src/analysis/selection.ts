@@ -1,4 +1,4 @@
-import type { Car } from "../types";
+import type { Car, Video } from "../types";
 
 export type Suggestion = {
   bbox: Car["bbox"];
@@ -51,6 +51,33 @@ function sameCar(
 
 export function selectionTarget(cars: Car[], box: Car["bbox"]) {
   return cars.find((car) => sameCar(car.bbox, box));
+}
+
+export function placeSelection({
+  video: { width, height }, cars, sameFrame, redraw, prior, x, y, box, detected,
+}: {
+  video: Pick<Video, "width" | "height">;
+  cars: Car[];
+  sameFrame: boolean;
+  redraw?: Car | null;
+  prior?: Pick<Car, "id" | "name">;
+  x: number;
+  y: number;
+  box?: Car["bbox"];
+  detected?: boolean;
+}) {
+  const editing = sameFrame && !detected ? redraw : undefined;
+  if (!box) {
+    const w = Math.min(editing?.bbox[2] ?? 40, width);
+    const h = Math.min(editing?.bbox[3] ?? 28, height);
+    box = [
+      Math.max(0, Math.min(x - w / 2, width - w)),
+      Math.max(0, Math.min(y - h / 2, height - h)),
+      w,
+      h,
+    ];
+  }
+  return sameFrame ? placeCar(cars, box, editing?.id, prior) : placeCar([], box);
 }
 
 // Focusing a car never grants permission to replace its box.

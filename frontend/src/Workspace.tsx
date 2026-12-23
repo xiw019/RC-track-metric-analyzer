@@ -61,7 +61,7 @@ import type {
   GridInspection,
 } from "./types";
 import RacePlayer, { type Mode } from "./replay/RacePlayer";
-import { placeCar, type Suggestion } from "./analysis/selection";
+import { placeSelection, type Suggestion } from "./analysis/selection";
 import DriveMask, { type DriveMaskData } from "./calibration/DriveMask";
 import { useReportRefresh } from "./calibration/useReportRefresh";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
@@ -467,8 +467,9 @@ export default function Workspace({
       );
       return;
     }
+    const sameFrame = start === frame;
     if (
-      start !== frame &&
+      !sameFrame &&
       (cars.length > 0 || ranged) &&
       !confirmAction(
         cars.length
@@ -478,25 +479,14 @@ export default function Workspace({
     )
       return;
 
-    const existing = start === frame ? cars : [];
-    const picked = !detected && start === frame ? redraw : undefined;
-    const prior =
-      correcting && start === frame && !existing.length
-        ? result?.cars[0]
-        : undefined;
-    const w = Math.min(picked?.bbox[2] ?? 40, v.width),
-      h = Math.min(picked?.bbox[3] ?? 28, v.height);
-    const bbox: Car["bbox"] = box ?? [
-      Math.max(0, Math.min(x - w / 2, v.width - w)),
-      Math.max(0, Math.min(y - h / 2, v.height - h)),
-      w,
-      h,
-    ];
-    const next = placeCar(existing, bbox, picked?.id, prior);
+    const next = placeSelection({
+      video: v, cars, sameFrame, redraw, x, y, box, detected,
+      prior: correcting ? result?.cars[0] : undefined,
+    });
     if (!next.cars) return setError(next.error);
     setBoxTool(null);
     setCars(next.cars);
-    if (start !== frame) setCorrecting(false);
+    if (!sameFrame) setCorrecting(false);
     setStart(frame);
     setActive(next.active);
   }
