@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { checkLimits } from "./limits.browser.mjs";
 import { checkDesk } from "./desk.browser.mjs";
 import { checkRunReturn } from "./runReturn.browser.mjs";
+import { checkStartup, checkStartupReload } from "./startup.browser.mjs";
 
 // Compare the rendered text against the API, independently of the display helpers.
 function checkTelemetry(stats, result) {
@@ -234,13 +235,14 @@ try {
   console.log("Reselecting after removing the last car requires confirmation.");
 
   await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
-  await checkJobRecovery(await browser.newPage());
-  const returning = await browser.newPage();
-  returning.setDefaultTimeout(8500);
-  returning.on("pageerror", (error) => errors.push(error.message));
-  await checkRunReturn(returning, origin);
+  for (const check of [checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn]) {
+    const fresh = await browser.newPage();
+    fresh.setDefaultTimeout(8500);
+    fresh.on("pageerror", (error) => errors.push(error.message));
+    await check(fresh, origin);
+    await fresh.close();
+  }
   assert.deepEqual(errors, []);
-  await returning.close();
 } finally {
   await browser.close();
 }

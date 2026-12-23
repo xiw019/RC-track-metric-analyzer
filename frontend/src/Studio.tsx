@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { LanguageSwitch } from "./locale/Language";
 import {
   LogOut,
@@ -61,6 +61,8 @@ export default function App() {
   const [tab, setTab] = useState<HomeTab>("sessions");
   const [selected, select] = useState<string>();
   const [sessionSearch] = useState(createSessionSearch);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const recovering = useRef<AbortController | null>(null);
   const returnTo = useRef<RunReturn | null>(null);
   const [saving, setSaving] = useState(false);
   function showActivities() {
@@ -103,16 +105,20 @@ export default function App() {
     };
   }, [user]);
   const disabled = locked || loading || saving;
-  async function load(choice?: Pick<EditorState, "source" | "sources" | "job">) {
+  async function load(
+    choice?: Pick<EditorState, "source" | "sources" | "job">,
+    signal?: AbortSignal,
+  ) {
     if (!choice) throw new Error("Run source unavailable.");
     const { source, job } = choice;
     const { id } = source;
-    const video = await api<Video>("/videos/" + id);
+    const video = await api<Video>("/videos/" + id, { signal });
     if (video.id !== id || video.source_start == null)
       throw new Error("Run source unavailable.");
     const result = video.tracked
-      ? await api<Result>("/videos/" + id + "/results")
+      ? await api<Result>("/videos/" + id + "/results", { signal })
       : null;
+    if (signal?.aborted) return;
     const draft = job
       ? undefined
       : restoreDraft(drafts.get(id), video, result, recordingCal(video));
@@ -128,7 +134,8 @@ export default function App() {
     try {
       await fn();
     } catch (e) {
-      setError((e as Error).message);
+      if (!(e instanceof DOMException && e.name === "AbortError"))
+        setError((e as Error).message);
     } finally {
       pending.current = false;
       setLoading(false);
@@ -142,11 +149,23 @@ export default function App() {
     });
     setUser(me);
     if (!me) return;
-    const jobs = await api<Job[]>("/jobs");
-    if (!jobs.length) return;
-    const match = resumeJob(await api<Activity[]>("/activities"), jobs);
-    if (match) await load(match);
+    const controller = new AbortController();
+    recovering.current = controller;
+    const queue = await api<Job[]>("/jobs", { signal: controller.signal });
+    if (!controller.signal.aborted) setJobs(queue);
   };
+  const cancelRecovery = useCallback(() => {
+    recovering.current?.abort();
+    recovering.current = null;
+    setJobs([]);
+  }, []);
+  function recover(activities: Activity[]) {
+    const signal = recovering.current?.signal;
+    if (!signal || signal.aborted || pending.current) return;
+    const match = resumeJob(activities, jobs);
+    setJobs([]);
+    if (match) void run(() => load(match, signal));
+  }
   useEffect(() => {
     void run(init);
   }, []);
@@ -293,6 +312,7 @@ export default function App() {
                 run(async () => {
                   await api("/logout", { method: "POST" });
                   drafts.clear();
+                  cancelRecovery();
                   sessionSearch.set("");
                   returnTo.current = null;
                   guide.stop();
@@ -342,7 +362,9 @@ export default function App() {
               search={sessionSearch}
               returnTo={returnTo}
               select={select}
-              disabled={loading || settingsOpen}
+              disabled={loading || settingsOpen || jobs.length > 0}
+              cancelRecovery={cancelRecovery}
+              recover={jobs.length ? recover : undefined}
               open={async (id, activity) => {
                 if (pending.current) return;
                 pending.current = true;

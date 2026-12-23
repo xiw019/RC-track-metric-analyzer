@@ -57,6 +57,8 @@ type Props = {
   selected?: string;
   search: SessionSearch;
   returnTo: RefObject<RunReturn | null>;
+  recover?: (activities: Activity[]) => void;
+  cancelRecovery: () => void;
   select: (id: string) => void;
   open: (id: string, session: Activity) => Promise<void>;
 };
@@ -70,10 +72,13 @@ export default function ActivityWorkspace({
   selected,
   search,
   returnTo,
+  recover,
+  cancelRecovery,
   select,
   open,
 }: Props) {
-  const [items, setItems] = useState<Activity[]>([]);
+  const [catalogue, setItems] = useState<Activity[]>();
+  const items = catalogue ?? [];
   const [events, setEvents] = useState<RaceEvent[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [panel, setPanel] = useState<Panel>();
@@ -88,20 +93,29 @@ export default function ActivityWorkspace({
   const [ready, setReady] = useState(false);
   const session = items.find((item) => item.id === selected) ?? items[0];
 
+  function refreshCatalogue() {
+    // A late job list must wait for the new links, even if only Events failed.
+    setItems(undefined);
+    setReady(false);
+    reload((n) => n + 1);
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
     setBusy(true);
     setError("");
-    setReady(false);
+    // Job recovery only needs the Session catalogue. Other libraries may fail.
+    const activities = api<Activity[]>("/activities", { signal }).then((items) => {
+      if (!signal.aborted) setItems(items);
+    });
     Promise.all([
-      api<Activity[]>("/activities", { signal }),
+      activities,
       api<RaceEvent[]>("/events", { signal }),
       api<Track[]>("/track-library", { signal }),
     ])
-      .then(([activities, events, tracks]) => {
+      .then(([, events, tracks]) => {
         if (signal.aborted) return;
-        setItems(activities);
         setEvents(events);
         setTracks(tracks);
         setReady(true);
@@ -115,6 +129,10 @@ export default function ActivityWorkspace({
     return () => controller.abort();
   }, [attempt]);
 
+  useEffect(() => {
+    if (catalogue && !live) recover?.(catalogue);
+  }, [catalogue, live, recover]);
+
   // Only the desktop app has a live camera. Return to one that is still on,
   // for example after a reload, so that it never runs out of sight.
   useEffect(() => {
@@ -124,13 +142,14 @@ export default function ActivityWorkspace({
       (camera) => {
         setRetryingCamera(false);
         if (camera.activity_id) {
+          cancelRecovery();
           select(camera.activity_id);
           setView("live");
         }
       },
       () => setRetryingCamera(true),
     );
-  }, [desktop, live, select]);
+  }, [desktop, live, select, cancelRecovery]);
 
   const edit = useCallback((next?: Panel) => {
     setPanel(next);
@@ -164,7 +183,7 @@ export default function ActivityWorkspace({
   }
 
   function selectSaved(next: Activity) {
-    setItems((prev) => updated(prev, next));
+    setItems((prev = []) => updated(prev, next));
     select(next.id);
     search.set("");
   }
@@ -195,7 +214,7 @@ export default function ActivityWorkspace({
         body: JSON.stringify({ version: target.version }),
       });
       if (remaining) {
-        setItems((prev) =>
+        setItems((prev = []) =>
           prev.map((item) => (item.id === target.id ? remaining : item)),
         );
       } else {
@@ -533,7 +552,7 @@ export default function ActivityWorkspace({
           <button
             onClick={() => {
               edit();
-              reload((n) => n + 1);
+              refreshCatalogue();
             }}
           >
             Reload
@@ -553,10 +572,9 @@ export default function ActivityWorkspace({
             done={(next, runId) => {
               backToRuns(session.id, runId);
               if (next === "refresh") {
-                setReady(false);
-                reload((n) => n + 1);
+                refreshCatalogue();
               } else if (next) {
-                setItems((prev) => updated(prev, next));
+                setItems((prev = []) => updated(prev, next));
                 select(next.id);
               }
             }}

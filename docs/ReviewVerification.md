@@ -106,6 +106,20 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Startup catalogue
+
+At `f9b392c`, the workspace and job recovery could each read the complete Session list. In Chrome, a synthetic catalogue had 1,000 Sessions and one measured recording. The jobs response was delayed by 450 ms. Two runs per build in baseline, candidate, candidate, baseline order gave the same counts. Sizes count the JSON response bodies before compression.
+
+| Startup | Catalogue reads before → after | Catalogue bytes before → after | Report reads per launch |
+| --- | --- | --- | --- |
+| Idle | 1 → 1 | 184,172 → 184,172 | 0 |
+| Available link | 2 → 1 | 368,344 → 184,172 | 1 |
+| Missing link | 2 → 1 | 368,344 → 184,172 | 0 |
+
+The [startup exercise](../frontend/tests/startup.browser.mjs) controls which response arrives first, retries a failed catalogue, checks that Reload invalidates old links and confirms camera recovery cancels an outstanding video read. Independent Chrome checks exercised delayed account changes, a queue failure, both library failures, and camera recovery during queue, metadata and result reads. Each explicit retry read a fresh catalogue. When the replacement removed the link, the client made zero video requests.
+
+With an orphaned job on [recordings A and B](#recording-checks), opening a report and returning used two catalogue reads in total, down from three. The return still read fresh metadata, kept the filter and focused the correct action. All 36 sampled canvas hashes matched using saved detections. The browser sent no writes. Camera and queue responses were simulated. Revert Studio and ActivityWorkspace together to restore independent reads. There is no storage migration.
+
 ## Return to a Run
 
 At `29bec30`, returning from both a linked report and a saved timing journal lost focus and scrolled to the top. In Chrome at 1366 × 768, placing [recordings A and B](#recording-checks) after 34 empty Runs left the report button at y = 4,592 px on return. With [Run navigation](Architecture.md#returning-to-a-session) it had focus at y = 629 px in both cases. The filter survived. All 36 camera and car focus canvas hashes matched using saved detections, with no browser writes.

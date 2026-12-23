@@ -31,7 +31,9 @@ The recording editor keeps a [frame index](../frontend/src/analysis/workbench/se
 
 ## Session navigation
 
-Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Startup reads catalogue metadata and checks for active work. An active tracking job resumes in its editor. An idle launch leaves recording details and offline results unloaded. On desktop the selected Session can also load its saved practice history.
+Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Studio checks the current user's tracking queue while the workspace loads the Session catalogue, Events and tracks. Only the workspace reads the catalogue. A pending job can use that read as soon as it succeeds, even if another library is unavailable. An idle launch leaves recording details and offline results unloaded.
+
+The workspace distinguishes a pending catalogue from an empty one. **Reload** discards the previous links before requesting replacements. A failed catalogue read leaves the queue available for retry. A failed queue read leaves the Session list usable. Once Studio matches the queue against the catalogue, it clears the queue. Rejoining an active camera cancels pending job, video and result reads for that recovery. Signing out also clears recovery state.
 
 ### Returning to a Session
 
