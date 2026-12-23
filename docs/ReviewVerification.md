@@ -64,6 +64,14 @@ Local replay scripts and outputs are in the ignored `local_data` directory. The 
 
 An independent comparison with `9897ac7` matched all 3,456 inputs, including edge clicks and small images. The 148 frontend tests, production build and three Chrome fixtures passed with FFmpeg 9.0.2. With FFmpeg 7.1 the replay fixture exposed a separate preview timing failure before selection. Revert the workspace and selection changes together to restore the inline calculation.
 
+## Slow motion replay
+
+In a production Chrome build the 20 fps fixture opened with one request each for metadata, results, the map and the preview. Four switches between overview and comparison issued no additional API requests. Opening took about one second in both runs.
+
+The [playback loop](../frontend/src/analysis/workbench/playback.js) now skips a redraw when the frame is unchanged after the first tick. Five repetitions of four simulated seconds at 60 Hz yielded 21 instead of 81 overview redraws at quarter speed and 41 instead of 81 at half speed. Normal and double speed stayed at 81. The slider matched at every one of 241 ticks per rate. The count uses the live G canvas in the actual overview. It measures drawing work, not total CPU time.
+
+[Playback tests](../frontend/tests/lapComparison.test.mjs) retain intermediate comparison readings, final-frame stop, explicit seeks, stepping and pause. Media events and direct user actions can still repaint the same frame. Revert the playback change to restore drawing on every accepted tick.
+
 ## Preview frame duration
 
 The replay fixture exposed five failed preview requests. FFmpeg 7.1 encoded all 390 pictures of a 20 fps AVI, but OpenCV reported 20.0514 fps. The duration check rejected the preview. [Preview and conversion](../src/web/preview.py) now set each packet duration to one encoder tick after indexing the visible frames. Retaining both presentation and decode timestamps matters. A duration-only experiment advertised 901 pictures in A but decoded just 899. Forcing a constant output rate also failed on a trimmed clip with a timestamp gap.

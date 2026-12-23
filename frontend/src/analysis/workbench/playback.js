@@ -115,24 +115,29 @@ function play() {
     halt();
     return;
   }
-  if (usesFrames() ? frame >= d.last : q >= 199.995) seek(0);
+  const byFrame = usesFrames();
+  if (byFrame ? frame >= d.last : q >= 199.995) seek(0);
   playing = true;
   put("play", "Ⅱ　Pause");
   stamp = performance.now();
-  let start = usesFrames() ? frame / d.fps : elapsed(0, q),
-    lastDraw = -Infinity;
+  const start = byFrame ? frame / d.fps : elapsed(0, q);
+  let lastTick = -Infinity, paintedFrame;
   function tick(t) {
     if (!playing) return;
-    if (t - lastDraw < 1000 / Math.min(d.fps, 60) - 0.8) {
+    if (t - lastTick < 1000 / Math.min(d.fps, 60) - 0.8) {
       token = requestAnimationFrame(tick);
       return;
     }
-    lastDraw = t;
-    let n = start + (Math.max(t - stamp, 0) * rate) / 1000;
-    if (usesFrames()) frame = clamp(fl(n), d.first, d.last);
+    lastTick = t;
+    const n = start + (Math.max(t - stamp, 0) * rate) / 1000;
+    if (byFrame) frame = clamp(fl(n), d.first, d.last);
     else q = n >= race(0).total ? 200 : byTime(n);
-    paint();
-    if (usesFrames() ? frame >= d.last : q >= 200) halt();
+    // Lap comparison interpolates telemetry between video frames.
+    if (!byFrame || frame !== paintedFrame) {
+      paint();
+      paintedFrame = frame;
+    }
+    if (byFrame ? frame >= d.last : q >= 200) halt();
     else token = requestAnimationFrame(tick);
   }
   token = requestAnimationFrame(tick);

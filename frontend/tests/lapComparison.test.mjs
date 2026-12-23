@@ -33,6 +33,7 @@ function desk(input) {
     calls = [],
     nodes = new Map();
   const context = {
+    paints: [],
     devicePixelRatio: 1,
     Image: class {},
     window: { addEventListener() {} },
@@ -62,7 +63,7 @@ function desk(input) {
   const ui = runInNewContext(
     '(()=>{"use strict";' +
       source +
-      '\npaint=()=>{};return ({draw:(x)=>{q=x;chart("chart",[4,5,7,0])},mount:window.mountDesk,go,openRow,channelAt,loc,elapsed,page:()=>page,unavailable});})()',
+      '\npaint=()=>paints.push(usesFrames()?frame:q);return ({draw:(x)=>{q=x;chart("chart",[4,5,7,0])},mount:window.mountDesk,go,openRow,channelAt,loc,elapsed,page:()=>page,unavailable});})()',
     context,
   );
   ui.mount({
@@ -144,6 +145,58 @@ function fixture() {
     },
   };
 }
+
+function slowPlayback(result) {
+  const { context, nodes } = desk(recordingSession(video, result));
+  nodes.set("map", {});
+  let next;
+  context.performance = { now: () => 0 };
+  context.requestAnimationFrame = (callback) => {
+    next = callback;
+    return 1;
+  };
+  context.cancelAnimationFrame = () => {
+    next = undefined;
+  };
+  function tick(ms) {
+    const callback = next;
+    next = undefined;
+    callback(ms);
+  }
+  const controls = context.window.desk;
+  controls.changeRate(0.25);
+  return { controls, paints: context.paints, tick, pending: () => !!next };
+}
+
+test("Quarter speed paints each changed frame once and stops on the last picture", () => {
+  const { controls, paints, tick, pending } = slowPlayback(null);
+  controls.seek(1497);
+  paints.length = 0;
+  controls.play();
+  for (let ms = 0; ms <= 700 && pending(); ms += 100) tick(ms);
+  assert.deepEqual(paints, [1497, 1498, 1499]);
+  assert.equal(pending(), false);
+  controls.step(-1);
+  controls.seek(1498);
+  assert.deepEqual(paints.slice(-2), [1498, 1498]);
+  controls.play();
+  assert.equal(pending(), true);
+  controls.play();
+  assert.equal(pending(), false);
+});
+
+test("Comparison still paints progress between video frames", () => {
+  const { controls, paints, tick } = slowPlayback(fixture());
+  controls.go(3);
+  controls.seek(0);
+  paints.length = 0;
+  controls.play();
+  // At 10 fps both positions round to the same video frame.
+  tick(10);
+  tick(110);
+  assert.equal(paints.length, 2);
+  assert.ok(paints[0] > 0 && paints[1] > paints[0]);
+});
 
 test("Same lap numbers on different cars preserve frame origin and finish precision", () => {
   const { ui } = desk(recordingSession(video, fixture()));
