@@ -391,6 +391,10 @@ An additional sweep used starts 1463, 1479, 1494, 1506, 1518, 1530, 1542, 1554, 
 
 The remaining ten positions labelled 26 in five of the original windows belong to a new Stint awaiting review. Assigning that segment to 23 and undoing the assignment after reopening preserved its tracks and laps. Revert this change to restore the previous match rule. Saved observations require no migration.
 
+#### When a stopped car looks like a return
+
+An experimental rule required two earlier cars to have followed the same route at a compatible interval and the candidate to remain still for two observations. It reconnected the five split segments in B. A negative control kept 23 absent and inserted a stationary lookalike for ten frames, using each of 13 actual observations of 24 from frames 1534–1546. With releases at 1458, 1465 and 1472, the experiment assigned the substitute to 23 in 25 of 39 trials. These are synthetic counterexamples, not a field error rate. The rule was rejected. Keep the segment available for manual assignment and undo.
+
 #### A pale car disappears before the straight
 
 In [recording B](ReviewVerification.md#recording-checks), an automatic clock for 23 could follow a small dark patch at 1423, a reflection outside the lane at 1443–1444 or the bright end of another car at 1520–1522. The last patch moved beside a smaller coloured patch. The two joined at 1523 while 23 remained visible farther down the bend. The bright end alone scored better than some correct returns.

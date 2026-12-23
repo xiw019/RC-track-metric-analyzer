@@ -147,7 +147,7 @@ Coordinator owns the work on `feature/continuous-timing` from `dd02e5f`. P0.5c u
   * [x] **Workspace and Verification** From `9897ac7`, [share frame selection and box placement](ReviewVerification.md#frame-selection). Verified 148 frontend tests, a production build and all three Chrome exercises with FFmpeg 9.0.2.
   * [ ] **Workspace and Verification** From `4be7c20`, preserve the final frame duration when encoding previews and conversions with FFmpeg 7.1 and 9.0.2.
   * [ ] **Dense traffic** Prevent the parked 23 from taking 17 when masking starts at 1479 before the combined detection at 1482.
-  * [ ] **Dense traffic** Test independent prior paths before joining the five split Stints of 23. Include permanent absence and competing arrivals.
+  * [x] **Dense traffic** [Tested prior paths and a stationary lookalike](IdentityStorage.md#when-a-stopped-car-looks-like-a-return). Rejected automatic joining after 25 false assignments in 39 controlled trials. The five split Stints remain available for review.
   * [ ] **Workspace** Show when a car is out of view on the ordinary camera board as well as the focused board. Keep identity review distinct from loss of observation.
   * [ ] **Dense traffic** When 17 is masked through 1283–1287, investigate later independent evidence for reassociation or manual review. Preserve the selection deadline and other cars. Avoid extending the motion prediction.
   * [ ] **Workspace** Keep the same short number for a visible selection token when other cars enter or leave the camera panel, overlay and live metrics.
