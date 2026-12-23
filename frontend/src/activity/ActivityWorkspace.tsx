@@ -90,46 +90,51 @@ export default function ActivityWorkspace({
   const live = view?.kind === "live";
   const [undo, setUndo] = useState<{ id: string; name: string }>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [attempt, reload] = useState(0);
-  const [ready, setReady] = useState(false);
+  const [librariesReady, setLibrariesReady] = useState(false);
+  const homeReady = catalogue !== undefined && librariesReady;
+  const busy = saving || (!homeReady && !error);
   const session = items.find((item) => item.id === selected) ?? items[0];
-  // The home list can default to its first Session. A camera needs its exact owner.
-  const owner = live ? items.find((item) => item.id === view.sessionId) : undefined;
-  const missing = ready && live && !owner ? view.sessionId : undefined;
+  // Live can resolve its exact owner once the catalogue arrives, even if empty.
+  const cameraReady = live && catalogue !== undefined;
+  const owner = cameraReady
+    ? catalogue.find((item) => item.id === view.sessionId)
+    : undefined;
+  const missing = cameraReady && !owner ? view.sessionId : undefined;
 
   function refreshCatalogue() {
     // A late job list must wait for the new links, even if only Events failed.
     setItems(undefined);
-    setReady(false);
+    setLibrariesReady(false);
     reload((n) => n + 1);
   }
 
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
-    setBusy(true);
     setError("");
-    // Job recovery only needs the Session catalogue. Other libraries may fail.
-    const activities = api<Activity[]>("/activities", { signal }).then((items) => {
-      if (!signal.aborted) setItems(items);
-    });
-    Promise.all([
-      activities,
-      api<RaceEvent[]>("/events", { signal }),
-      api<Track[]>("/track-library", { signal }),
-    ])
-      .then(([, events, tracks]) => {
-        if (signal.aborted) return;
-        setEvents(events);
-        setTracks(tracks);
-        setReady(true);
+    // Both job and camera recovery can start before the other libraries load.
+    api<Activity[]>("/activities", { signal })
+      .then((items) => {
+        if (!signal.aborted) setItems(items);
       })
       .catch((e) => {
         if (!signal.aborted) setError(e.message);
+      });
+    Promise.all([
+      api<RaceEvent[]>("/events", { signal }),
+      api<Track[]>("/track-library", { signal }),
+    ])
+      .then(([events, tracks]) => {
+        if (signal.aborted) return;
+        setEvents(events);
+        setTracks(tracks);
+        setLibrariesReady(true);
       })
-      .finally(() => {
-        if (!signal.aborted) setBusy(false);
+      .catch((e) => {
+        // A failed catalogue blocks Live too. Keep that error visible.
+        if (!signal.aborted) setError((current) => current || e.message);
       });
     return () => controller.abort();
   }, [attempt]);
@@ -165,10 +170,10 @@ export default function ActivityWorkspace({
 
   const inFlight = useRef(false);
   async function act(job: () => Promise<void>) {
-    if (busy || disabled || inFlight.current) return;
+    if (!homeReady || disabled || inFlight.current) return;
     inFlight.current = true;
     onSaving(true);
-    setBusy(true);
+    setSaving(true);
     setError("");
     try {
       await job();
@@ -177,7 +182,7 @@ export default function ActivityWorkspace({
     } finally {
       inFlight.current = false;
       onSaving(false);
-      setBusy(false);
+      setSaving(false);
     }
   }
 
@@ -243,13 +248,13 @@ export default function ActivityWorkspace({
     () => new Map(events.map((event) => [event.id, event])),
     [events],
   );
-  const locked = disabled || busy || !ready || !!trash || !!view;
+  const locked = disabled || busy || !homeReady || !!trash || !!view;
   const blocked = locked || !!panel;
   const main = useRef<HTMLDivElement>(null);
   // A camera recovery or a different Session takes precedence over a return.
   useLayoutEffect(() => {
     const target = returnTo.current;
-    if (!target || !ready || busy) return;
+    if (!target || !homeReady || busy) return;
     returnTo.current = null;
     if (
       !blocked &&
@@ -258,7 +263,7 @@ export default function ActivityWorkspace({
       document.activeElement === document.body
     )
       focusRun(main.current, target);
-  }, [returnTo, ready, busy, blocked, session, view]);
+  }, [returnTo, homeReady, busy, blocked, session, view]);
 
   function backToRuns(sessionId: string, runId?: string) {
     returnTo.current = runId ? { sessionId, runId } : null;
@@ -550,7 +555,7 @@ export default function ActivityWorkspace({
         </div>
       )}
       {transfer != null && <progress max={1} value={transfer} />}
-      {error && (
+      {!cameraReady && error && (
         <div className="banner warn" role="alert">
           <span>{error}</span>
           <button
@@ -563,12 +568,12 @@ export default function ActivityWorkspace({
           </button>
         </div>
       )}
-      {busy && (
+      {!cameraReady && busy && (
         <p className="actStatus" role="status">
           Working…
         </p>
       )}
-      {ready && owner && (
+      {owner && (
         <Suspense fallback={<p role="status">Working…</p>}>
           <LiveCamera
             key={owner.id}
@@ -586,7 +591,7 @@ export default function ActivityWorkspace({
           />
         </Suspense>
       )}
-      {ready && view?.kind === "timing" && (
+      {homeReady && view?.kind === "timing" && (
         <Suspense fallback={<p>Working…</p>}>
           <RunWorkbench
             title={view.run.name}
@@ -595,7 +600,7 @@ export default function ActivityWorkspace({
           />
         </Suspense>
       )}
-      {ready && !view && (
+      {homeReady && !view && (
         <fieldset className="actBody" disabled={busy || disabled}>
           {renderHome()}
         </fieldset>

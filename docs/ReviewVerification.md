@@ -106,6 +106,16 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Live recovery during library loading
+
+At `ff77535`, a delayed or failed Events or track library request could hide a running camera even when its Session was available. The [camera exercise](../frontend/tests/cameraSession.browser.mjs) holds each library response until a timed Run appears. It checks that settling the response keeps the same **End run** control, that home editing stays locked and that the explicit stop is the only write. After **Back to runs**, **Reload** recovers a failed library and restores focus to the exact Run.
+
+Independent Chrome checks covered both orders of simultaneous failures, an empty or incomplete list, a delayed tracking job and a stop before the library responded. The Session error took priority in either failure order. The delayed job opened no video. At 360 px, switching languages and retrying by keyboard preserved the driver's focus, including a deliberate move to the language button.
+
+For [recording A](#recording-checks) the baseline needed the Events response before the camera appeared. With a deliberately delayed response, the camera appeared after 2,995 ms on the baseline and 1,061 ms on the candidate, which opened before the response was released. These are single local observations. For B, the track library returned 503 and the first catalogue omitted the owner. The baseline needed **Reload** before Live opened. The candidate fetched the missing Session once and deferred the library retry until the driver returned home.
+
+Both recordings used saved detections and simulated camera status. All 36 replay canvas hashes matched across six seeks per recording and three views per seek. The filter and Run focus survived the return. The replay checks issued no writes. No hardware was tested. Revert the workspace change to restore the previous loading order. No stored data or API changed.
+
 ## Camera status during Session recovery
 
 In Chrome, hold the missing Session response for ten seconds. Count status requests during that window, excluding discovery. Change the simulated camera 25 ms after receiving a successful status response, then observe when the destination becomes visible in the DOM. The switch includes loading the camera UI. These are local observations, not latency bounds.

@@ -60,7 +60,88 @@ export async function checkCameraSession(page, origin) {
       page.clock.runFor(1),
     ]);
   }
-  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const retry = button("Retry");
+
+  // A failed library must not mask the catalogue failure that blocks Live.
+  const catalogue = Promise.withResolvers();
+  await page.route(
+    origin + "/api/events",
+    (r) => r.fulfill({ status: 503, json: { detail: "Events offline" } }),
+    { times: 1 },
+  );
+  await page.route(
+    list,
+    async (r) => {
+      await catalogue.promise;
+      await r.fulfill({ status: 503, json: { detail: "Sessions offline" } });
+    },
+    { times: 1 },
+  );
+  await page.goto(origin);
+  await page.getByText("Events offline", { exact: true }).waitFor();
+  catalogue.resolve();
+  await page.getByText("Sessions offline", { exact: true }).waitFor();
+  assert.ok(await button("Sessions").isDisabled());
+  await button("Reload").press("Enter");
+  await page.locator(".runSummary tbody tr").first().waitFor();
+  assert.deepEqual(unexpected, []);
+  await page.goto("about:blank");
+
+  // The timed Run must remain usable as secondary libraries settle.
+  for (const library of ["events", "track-library"]) {
+    const url = origin + "/api/" + library;
+    const fail = library === "track-library";
+    const held = Promise.withResolvers();
+    status = camera;
+    await page.route(list, (r) => r.fulfill({ json: [other, owner] }));
+    if (fail)
+      await page.route(list, (r) => r.fulfill({ json: [other] }), { times: 1 });
+    await page.route(url, async (r) => {
+      await held.promise;
+      if (fail)
+        return r.fulfill({ status: 503, json: { detail: "Tracks offline" } });
+      await r.continue();
+    });
+    await Promise.all([page.waitForRequest(url), page.goto(origin)]);
+    await page.locator(".runSummary tbody tr").first().waitFor();
+    const end = await button("End run").elementHandle();
+    assert.ok(await button("Sessions").isDisabled());
+    assert.equal(await page.locator(".actStatus").count(), 0);
+    const settled = page.waitForResponse(url);
+    held.resolve();
+    await (await settled).finished();
+    await page.unroute(url);
+    await page.waitForResponse(live);
+    assert.ok(await end.evaluate((el) => el.isConnected));
+    assert.equal(await page.locator(".actStatus, [role=alert]").count(), 0);
+    assert.ok(await button("Track library").isDisabled());
+    await page.route(live + "/stop", (r) => {
+      status = { state: "off" };
+      return r.fulfill({ json: { session: owner } });
+    });
+    await end.click();
+    await page.unroute(live + "/stop");
+    await button("Back to runs").click();
+    if (fail) {
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "Tracks offline" })
+        .waitFor();
+      assert.ok(await button("Sessions").isDisabled());
+      await button("Reload").click();
+    }
+    await page
+      .getByRole("heading", { name: owner.name, exact: true })
+      .waitFor();
+    await page
+      .locator(`[data-run-id="${run.id}"] [data-run-timing]:focus`)
+      .waitFor();
+    assert.ok(await button("Sessions").isEnabled());
+    assert.deepEqual(unexpected.splice(0), [["POST", "/api/live/stop"]]);
+    await page.goto("about:blank");
+    await page.unroute(list);
+  }
   for (const mode of ["empty", "retry", "late", "stop"]) {
     status = camera;
     const stopping = mode === "stop" || mode === "late";

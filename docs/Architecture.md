@@ -31,13 +31,15 @@ The recording editor keeps a [frame index](../frontend/src/analysis/workbench/se
 
 ## Session navigation
 
-Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Studio checks the current user's tracking queue while the workspace loads the Session catalogue, Events and tracks. Only the workspace reads the catalogue. A pending job can use that read as soon as it succeeds, even if another library is unavailable. An idle launch leaves recording details and offline results unloaded.
+Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Studio checks the current user's tracking queue while the workspace loads the Session catalogue, Events and tracks. Only the workspace reads the catalogue. Job and camera recovery can both use that read as soon as it succeeds. Editing requires all three libraries. An idle launch leaves recording details and offline results unloaded.
 
 The workspace distinguishes a pending catalogue from an empty one. **Reload** discards the previous links before requesting replacements. A failed catalogue read leaves the queue available for retry. A failed queue read leaves the Session list usable. Once Studio matches the queue against the catalogue, it clears the queue. Rejoining an active camera cancels pending job, video and result reads for that recovery. Signing out also clears recovery state.
 
 ### Recovering a live Session
 
 The Session selected at home can default to the first list entry. A live camera can only open the Session identified by its status. The workspace keeps these IDs separate until the driver returns from the camera.
+
+Live can open while Events or the track library is pending or unavailable. The workspace keeps their loading state and any error for the return home. A late response leaves the camera mounted. A failed Session catalogue blocks recovery and takes priority over errors from the other libraries. **Reload** retries the reads without sending a camera command.
 
 [Camera recovery](../frontend/src/activity/CameraSessionRecovery.tsx) checks for an active camera immediately. If the initial list lacks its Session, recovery reads the details once and checks the returned ID and Run list. A failed or timed out read offers **Retry**. While waiting, recovery checks for a stop or switch once a second. A change of Session cancels the old lookup. A stop returns to the previous selection.
 
