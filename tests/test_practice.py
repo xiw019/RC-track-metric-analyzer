@@ -1874,6 +1874,41 @@ class PendingCapacityTests(unittest.TestCase):
 class TrafficIdentityTests(unittest.TestCase):
     white = (0.,) * 9 + (1., 0.)
 
+    def test_a_weak_neutral_return_cannot_take_a_reviewed_clock_after_a_fast_white_exit(self):
+        # A clipped last box can be dim even when the car has a mostly white history.
+        reject = ('weak', 'dim exit', 'past horizon')
+        for case in (*reject, 'at horizon', 'at cost limit', 'at speed limit', 'untimed', 'trusted',
+                     'dark', 'at white threshold', 'tinted', 'short history', 'coloured return', 'no tone'):
+            with self.subTest(case=case):
+                field = Attendance()
+                white = {'dark': .2, 'at white threshold': .5}.get(case, .8)
+                palette = (0.,) * 9 + (white, 1. - white)
+                tone = (.24, .02) if case == 'tinted' else (.03, .02)
+                body = Observation((40, 500, 18, 16), palette, tone)
+                speed = 40 / .12 if case == 'at speed limit' else 500.
+                car = Track(1, 0., .88, body, body.center, (-speed, 0.), hits=8, confirmed=True, signature=palette)
+                samples = 6 if case == 'short history' else 7
+                car.trail.extend((i / 10, body) for i in range(1, samples))
+                center = .62 if case == 'dim exit' else .86
+                old = Observation((0, 500, 16, 12), self.white, (.03, .02), (.67, center))
+                car.observation = old
+                field.tracks[1] = car
+                field.serial = 1
+                at = {'at horizon': 1., 'past horizon': 1.001}.get(case, 2.3)
+                # At 120 ms the search radius is only 84 px. Use a contrasting fragment.
+                distance = 120 if case == 'at cost limit' else 121
+                colors = self.white
+                if at < 2.:
+                    distance, colors = 80, (0.,) * 9 + (.15, .85)
+                chroma = {'coloured return': (.075, 0.), 'no tone': None}.get(case, (.05, .02))
+                other = Observation((distance - speed * .12, 500, 16, 12), colors, chroma, (.52, .64))
+                self.assertEqual(car.score(at, other) > 1.5, case != 'at cost limit')
+                field.update(at, [other], reviewed=() if case == 'trusted' else {1},
+                             timed=() if case == 'untimed' else {1})
+                self.assertIs(car.observation, old if case in reject else other)
+                if case in reject:
+                    self.assertIs(field.tracks[2].observation, other)
+
     @classmethod
     def path(cls, key, start, x, tone, count=40, step=10):
         def sample(i):

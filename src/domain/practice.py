@@ -864,9 +864,12 @@ def _traversed(track: Track, before: Observation, after: Observation, age: float
     return False
 
 
+def _neutral(tone: tuple[float, float] | None) -> bool:
+    return tone is not None and hypot(*tone) < .075
+
+
 def _bright_neutral(obs: Observation) -> bool:
-    return (obs.chroma is not None and hypot(*obs.chroma) < .075
-            and obs.markings is not None and obs.markings[1] >= .8)
+    return _neutral(obs.chroma) and obs.markings is not None and obs.markings[1] >= .8
 
 
 def _previous_return(car: Track, at: float, timed: bool) -> tuple[tuple[float, Observation], ...] | None:
@@ -1076,6 +1079,20 @@ def _unique_links(options):
             if sum(k == key or j == i for k, j in options) == 1]
 
 
+def _needs_strong_match(car: Track, at: float, candidate: Observation, *, selected: bool, reviewed: bool) -> bool:
+    """Protect a clock from weak returns and stray fragments of another white car."""
+    age = at - car.seen
+    if selected:
+        return age > CONFIRM
+    if not reviewed or age <= PREDICTION_HORIZON:
+        return False
+    # Once the prediction has expired more than two body lengths from the
+    # last sighting, a neutral fragment alone cannot identify a white shell.
+    return (hypot(*car.velocity) * PREDICTION_HORIZON > 2 * car.observation.size
+            and len(car.signature) == 11 and car.signature[9] > .5
+            and _neutral(car.tone) and _neutral(candidate.chroma))
+
+
 def _protected_match(car, at, candidate, score):
     """Do not interrupt a precise match when the same paint gains saturation."""
     prior = car.tone or car.observation.chroma
@@ -1205,13 +1222,14 @@ class Attendance:
             if anchor is not None:
                 anchors[key] = anchor
                 continue
-            # A weak match after an occlusion must not inherit a driver's clock.
-            selected_return = self.selected_only and key in timed and at - car.seen > CONFIRM
             for i, candidate in enumerate(candidates):
                 if joint and not _bright_neutral(candidate):
                     continue
                 score = car.score(at, candidate)
-                if score is None or (selected_return and score > 1.5):
+                if score is None:
+                    continue
+                if score > 1.5 and key in timed and _needs_strong_match(
+                        car, at, candidate, selected=self.selected_only, reviewed=key in reviewed):
                     continue
                 if i in protected and not _protected_match(car, at, candidate, score):
                     continue

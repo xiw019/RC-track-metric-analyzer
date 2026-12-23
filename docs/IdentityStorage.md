@@ -381,6 +381,27 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### A fast white car leaves the frame
+
+In [recording B](ReviewVerification.md#recording-checks) on `cfb31f9`, white 23 left the lower straight at frame 1597. The next accepted box at 1683 was a six-pixel-wide sliver on a different lane. Following that box through 1707 reveals red bodywork, with two separate white cars nearby. SQLite attributed 18 positions from 1683–1700 to 23. There is no reliable evidence identifying either later white car as the original 23.
+
+The [matcher](../src/domain/practice.py) now rejects a weak ordinary match (cost above 1.5) for an automatically timed car under review when all of the following apply.
+
+* The last sighting is more than 120 ms old. At the old speed, the 120 ms prediction moves the centre more than twice the last box diagonal.
+* White makes up more than half of the smoothed colour signature. Both the historical colour and the new detection have chroma magnitude below 0.075.
+
+This leaves the detection available to competitors. It preserves the independent route check and the existing one-second weak-match rule for manual clocks. A real high-speed return with weak evidence can still be missed. The [boundary tests](../tests/test_practice.py) cover the prediction horizon, speed, colour, cost, short histories, timing and review status.
+
+**Why these checks matter.** Using the last frame's brightness failed when only frame 1597 was removed. A fixed second radius around the last measurement broke five earlier recoveries of the twin lights in 13 exit trials. Applying the weak-match threshold to all automatic clocks changed 1,258 frames in B. A broader rule for white cars lost three correct returns before the straight.
+
+**Reproduction.** Withhold the last zero through twelve observed boxes of 23 ending at 1597. With five missing frames the old clock took a small fragment of 24 at 1607 and then followed 24. All 13 trials now leave 23 unobserved after its last real box and preserve every other car. Repeating the exercise for 17 at 745 preserves the original seven recoveries and six misses. These are controlled changes to the detections, not edits to the video.
+
+**Verification.** Raw A retained its 11 Stints and 16 laps. Raw B retained 30 Stints and zero laps. After reopening, 23 had 198 positions instead of 216, was still marked for review and was last seen at 1597. Its old box showed as unobserved through 1716 and left the board at 1717. The other 29 cars matched, including all 28 positions of 30 through the final decoded frame. Manual clicks on both recordings were unchanged. So were assignment and undo for 17, 23, 26 and 30. Of 95 cached controls, 94 were identical. In full B and 55 additional masked replays, only 23 changed relative to the corresponding control. A reversed raw replay masking 17 through 1276 retained the recovery at 1284.
+
+**Remaining risk.** In a separate test, remove only 23's observed boxes starting at 1398 through 1537 in steps of seven frames. Try lengths 60 through 110 in steps of ten, keeping only windows whose exclusive end is at most 1597. Score through 1597 against the original positions. Before and after this change, ten of 101 windows recovered 834 matching positions in total. Another 79 windows contained 2,880 positions off the reference. The original replay is a consistency check and cannot label every car in a crowd.
+
+To roll back, stop capture and revert this matcher change. No database migration or historical reassignment is involved.
+
 #### Clicking just before a merge
 
 On `986d24b`, both orange and white were selectable at 1052 in [recording B](ReviewVerification.md#recording-checks). The next three frames had a single box assigned to orange. A click on white expired before its separate box appeared at 1056.
