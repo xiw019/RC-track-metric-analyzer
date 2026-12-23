@@ -58,6 +58,12 @@ A missing or failing FFmpeg probe leaves the reported count in place. Full analy
 
 Local replay scripts and outputs are in the ignored `local_data` directory. The recording probes are `revtrial.py`, `revfactory.py` and `holdfeedback.py`. The scale probe is `revdom.py` with `STINT_COUNT` set to 250 or 1000. For recovery stop capture, back up the entire closed library, and revert the two stages in reverse order. Keep the original video files and the database.
 
+## Attendance update
+
+Compared with `9897ac7`, [Attendance](../src/domain/practice.py) sorts each frame once and shares the same immutable observations across scoring, matching and admission. Conflict resolution filters out unrelated claims before comparing appearance. A nearby alternative still permits two cars to keep their identities. The [boundary test](../tests/test_practice.py) moves that alternative one pixel and reverses detection order.
+
+The update method went from 99 lines to 20. The file grew by 20 lines. In 44 deterministic scenarios, 884 frames matched the prior track state, output order and expiry behaviour, including reversed input. Both original recordings in automatic and manual modes, the masked exit in B, 95 cached controls and 101 artificial occlusions matched the baseline. Reverting this refactor requires no data changes.
+
 ## Live workflow refactor
 
 Baseline `1d6e1f8`. [Vehicle changes](../frontend/src/live/vehicleChanges.ts) build the assignment, confirmation and undo payloads. The library computes car statistics once per data snapshot and keeps selection in a set. [Camera state](../frontend/src/live/cameraState.ts) owns status text, manual picks and selection geometry. The preview hook owns decoding and releases each bitmap even on cancellation. Camera commands recheck session identity under the lock. A bulk assignment validates the catalogue and prepares its tables once, retaining the per-Stint revision, overlap and ownership checks.

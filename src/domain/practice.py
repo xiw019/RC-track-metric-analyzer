@@ -1192,29 +1192,13 @@ class Attendance:
                 return True
         return False
 
-    def update(self, at: float, candidates: list[Observation], *, rivals: tuple[Track, ...] = (),
-               reviewed: frozenset[int] = frozenset(), pending: frozenset[int] = frozenset(),
-               timed: Collection[int] = ()) -> list[Track]:
-        if self.last is not None and at <= self.last:
-            raise ValueError('Capture time must advance.')
-        interval = at - self.last if self.last is not None else 0.
-        if interval > PREDICTION_HORIZON:
-            self._pending_returns.clear()
-        self.last = at
-        # Equal scores, overlapping fragments and the last free track all use
-        # candidate order. Assign indices once without changing the caller's list.
-        candidates = sorted(candidates, key=Observation.priority)
-        for key, car in list(self.tracks.items()):
-            age = at - car.seen
-            if age >= ABSENCE or (not car.confirmed and (age > .25 or at - car.first > 3)):
-                del self.tracks[key]
-
+    def _score_candidates(self, at, visible, rivals, reviewed, timed):
         # A missing car can emerge beside a rival. Keep a plausible return
         # available for confirmation instead of feeding it into a different track.
         missing = [car.tone for car in self.tracks.values()
                    if car.confirmed and not car.uncertain and at - car.seen > REJOIN
                    and car.tone and hypot(*car.tone) >= .14]
-        protected = {i for i, o in enumerate(candidates)
+        protected = {i for i, o in enumerate(visible)
                      if missing and o.chroma and hypot(*o.chroma) >= .10
                      and any(tone_distance(tone, o.chroma) < .055 for tone in missing)}
         choices, anchors = [], {}
@@ -1231,39 +1215,53 @@ class Attendance:
             if anchor is not None:
                 anchors[key] = anchor
                 continue
-            for i, candidate in enumerate(candidates):
+            for i, candidate in enumerate(visible):
                 if joint and not _bright_neutral(candidate):
                     continue
                 score = car.score(at, candidate)
                 if score is None:
                     continue
                 if key in timed and _reject_clock_match(
-                        car, at, candidate, score, candidates, selected=self.selected_only, reviewed=key in reviewed):
+                        car, at, candidate, score, visible, selected=self.selected_only, reviewed=key in reviewed):
                     continue
                 if i in protected and not _protected_match(car, at, candidate, score):
                     continue
                 choices.append((score, key, i))
-        choices, shared = _split_choices(self.tracks, at, candidates, choices)
-        # Share one bounded snapshot of the detections, never the frame image.
-        visible = tuple(candidates)
+        return choices, anchors, protected
+
+    def _clashes(self, at, choice, choices, matched, used):
+        """Find indistinguishable rivals with no close alternative still available."""
+        score, key, i = choice
+        car = self.tracks[key]
+        if not (car.confirmed and at - car.seen < .2):
+            return []
+        clashes = []
+        for cost, other, j in choices:
+            if i != j or key == other or other in matched:
+                continue
+            rival = self.tracks[other]
+            if (rival.confirmed and at - rival.seen < .2 and abs(cost - score) < .065
+                    and car.paint == rival.paint
+                    and sum(abs(a - b) for a, b in zip(car.signature, rival.signature)) < .2):
+                clashes.append(other)
+        if clashes and any(j != i and j not in used and other in clashes and cost < score + .15
+                           for cost, other, j in choices):
+            return []
+        return clashes
+
+    def _match_tracks(self, at, visible, choices, anchors, protected):
+        choices, shared = _split_choices(self.tracks, at, visible, choices)
         used, matched = set(), set()
-        for key, i in _fast_links(self.tracks, at, candidates, choices, protected):
-            self.tracks[key].update(at, candidates[i], visible)
+        for key, i in _fast_links(self.tracks, at, visible, choices, protected):
+            self.tracks[key].update(at, visible[i], visible)
             matched.add(key)
             used.add(i)
-        for score, key, i in sorted(choices):
+        for choice in sorted(choices):
+            _, key, i = choice
             if key in matched or i in used:
                 continue
-            # With indistinguishable competitors prefer a fresh track to an ID swap.
-            clashes = [other for cost, other, j in choices
-                       if self.tracks[key].confirmed and self.tracks[other].confirmed and i == j
-                       and self.tracks[key].paint == self.tracks[other].paint
-                       and sum(abs(a - b) for a, b in zip(self.tracks[key].signature,
-                                                         self.tracks[other].signature)) < .2
-                       and key != other and other not in matched and abs(cost - score) < .065
-                       and at - self.tracks[other].seen < .2 and at - self.tracks[key].seen < .2]
-            if clashes and not any(j != i and j not in used and other in clashes and cost < score + .15
-                                   for cost, other, j in choices):
+            clashes = self._clashes(at, choice, choices, matched, used)
+            if clashes:
                 for k in [key, *clashes]:
                     self.tracks[k].uncertain = True
                     matched.add(k)
@@ -1271,15 +1269,17 @@ class Attendance:
                 continue
             car = self.tracks[key]
             if not car.uncertain:
-                car.update(at, candidates[i], visible, shared_with=shared.get((key, i)))
+                car.update(at, visible[i], visible, shared_with=shared.get((key, i)))
                 used.add(i)
             matched.add(key)
 
         if anchors or self._pending_returns:
             used.update(self._check_returns(at, anchors, visible, protected | used, choices))
+        return used
 
+    def _admit_tracks(self, at, visible, used, interval, pending):
         before = self.serial
-        for i, candidate in enumerate(candidates):
+        for i, candidate in enumerate(visible):
             if i in used:
                 continue
             # Split bodywork often produces a second small box for a few frames.
@@ -1290,6 +1290,26 @@ class Attendance:
                 break
             self.serial += 1
             self.tracks[self.serial] = Track(self.serial, at, at, candidate, candidate.center)
+
+    def update(self, at: float, candidates: list[Observation], *, rivals: tuple[Track, ...] = (),
+               reviewed: frozenset[int] = frozenset(), pending: frozenset[int] = frozenset(),
+               timed: Collection[int] = ()) -> list[Track]:
+        if self.last is not None and at <= self.last:
+            raise ValueError('Capture time must advance.')
+        interval = at - self.last if self.last is not None else 0.
+        if interval > PREDICTION_HORIZON:
+            self._pending_returns.clear()
+        self.last = at
+        # Scores, conflicting claims and admissions share one stable order.
+        visible = tuple(sorted(candidates, key=Observation.priority))
+        for key, car in list(self.tracks.items()):
+            age = at - car.seen
+            if age >= ABSENCE or (not car.confirmed and (age > .25 or at - car.first > 3)):
+                del self.tracks[key]
+
+        choices, anchors, protected = self._score_candidates(at, visible, rivals, reviewed, timed)
+        used = self._match_tracks(at, visible, choices, anchors, protected)
+        self._admit_tracks(at, visible, used, interval, pending)
         return [car for car in self.tracks.values() if car.confirmed]
 
 

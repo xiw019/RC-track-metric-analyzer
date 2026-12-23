@@ -1877,6 +1877,20 @@ class PendingCapacityTests(unittest.TestCase):
 class TrafficIdentityTests(unittest.TestCase):
     white = (0.,) * 9 + (1., 0.)
 
+    def test_equal_claims_need_a_close_second_box_to_keep_both_identities(self):
+        # Both cars predict x=60. Only the nearer alternative falls within the cost margin.
+        for x, reverse in product((70, 71), (False, True)):
+            with self.subTest(x=x, reverse=reverse):
+                field = Attendance()
+                for frame in range(12):
+                    field.update(frame / 10, [Observation((p, 30, 10, 10), self.white)
+                                              for p in (frame * 5, 120 - frame * 5)])
+                boxes = [Observation((p, 30, 10, 10), self.white) for p in (60, x)]
+                cars = field.update(1.2, boxes[::-1] if reverse else boxes)
+                self.assertEqual([c.key for c in cars], [1, 2])
+                self.assertEqual([c.uncertain for c in cars], [x == 71] * 2)
+                self.assertEqual([c.observation.box[0] for c in cars], [60, 70] if x == 70 else [55, 65])
+
     def test_reviewed_clock_waits_for_a_pale_body_after_a_slow_loss(self):
         def palette(white):
             return (0.,) * 9 + (white, 1. - white)
