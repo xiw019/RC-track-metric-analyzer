@@ -2,7 +2,7 @@
 
 ## Current client priorities
 
-Client performance and workflow simplification take priority. Tracking and ReID experiments are on hold.
+Design around the driver's workflow. Use the previous app to identify useful behavior and compare outcomes. Its screens, API paths and storage formats can change. Session and Run ownership take priority over further report performance work. Tracking and ReID experiments are on hold.
 
 * [x] **Workspace and Verification** From `168f388`, [measure Run navigation and skip repeated slow-motion redraws](ReviewVerification.md#slow-motion-replay). Verified 150 frontend tests, production build and matching frame positions at four rates in Chrome.
 * [x] **Workspace and Verification** From `168f388`, [reuse completed lap statistics and lap controls](ReviewVerification.md#live-lap-rendering) while refreshing current values. Verified 150 frontend tests, production build, all three Chrome exercises and the 1,000-lap profile.
@@ -30,6 +30,9 @@ Client performance and workflow simplification take priority. Tracking and ReID 
 * [x] **Domain and Application** From `9e1608f`, [separate report identity from activity ownership](ReviewVerification.md#report-identity). Verified 338 Python tests, 156 frontend tests, production build, three Chrome exercises, two recording replays and exports, misplaced reports, legacy snapshots and both OpenAPI documents.
 * [x] **Workspace and Verification** From `3436878`, [verify the job and source together](ReviewVerification.md#tracking-job-identity) at submission, recovery and every status update. Verified 157 frontend tests, production build, three Chrome exercises, bilingual mismatch and retry, real CPU cancellation and completion, and two recording replays.
 * [x] **Workspace and Verification** From `3436878`, [check the selected Session, Run and link](ReviewVerification.md#tracking-job-identity) across editor switches, retry and job recovery. Verified shared media, two cameras, timing-only review, focus restoration and separate dashboard totals.
+* [x] **Application and Verification** From `5186a9e`, [replace active Session documents with relational Run ownership](ReviewVerification.md#relational-run-ownership). Start a new library without converting old data. Verified parent keys, Trash and restoration, timing visibility, background publication, two replays and exports, three Chrome exercises and three Session sizes.
+* [ ] **Application and Workspace** Separate the report lifecycle from availability of the source file. Specify which measured data can be reviewed offline and what requires camera frames. Keep timing and recording totals independent.
+* [ ] **Workspace** Carry Session, Run and link together through the editor, calibration and report refresh. Keep the current selection and retry behavior while reducing the responsibilities of `Workspace.tsx`.
 * [ ] **Application and Verification** Measure the cost of reopening the same saved report after [media discovery](ReviewVerification.md#linked-report-open). Isolate measurement, projection and serialization. Check edits and calibration changes before reusing derived data.
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.

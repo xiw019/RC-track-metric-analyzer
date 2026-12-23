@@ -62,13 +62,13 @@ A pinned outline identifies the intended layout. Each [manual registration](Digi
 
 ## Storage and recovery
 
-Each owner has a directory under `users`. It contains `activities.sqlite3` for Events, Session documents and recording views, plus `tracks.sqlite3` for the Track library. These catalogues use the Python standard library. An original recording retains its original files. Each link owns `studio/{link_id}` under the same owner. Reprocessing uses the existing queue and publication guard.
+Each owner has a directory under `users`. The development branch uses [run-library.sqlite3](Architecture.md#session-and-run-ownership) for Events, Sessions, Runs, sources, timing and identities. The Track library stays in `tracks.sqlite3`. The first launch opens an empty activity list even when `activities.sqlite3` exists. There is no import or conversion of that database. Original media can be linked again. Each new link owns `studio/{link_id}` and starts without earlier reports.
 
 Recording availability uses the filename, byte count and modification time. A replacement preserving all three fields may evade detection. Treat a missing source as unavailable for playback. Restore the original media before opening the Run. A broken catalogue must never trigger a library reset.
 
 Stop the application and wait for workers to exit before copying the entire data directory, including both databases, any journal files, media, studio folders and snapshots. Test restoration on a separate copy. Do not restore one catalogue independently of the other. SQL rollback protects the catalogue. A process killed before link publication may leave an unreferenced folder. Preserve it for inspection.
 
-To roll back this workspace, run the baseline `f349167` against a copy of the original library. It understands original recordings and snapshots. It cannot resolve linked video identities for playback. Keep the complete newer library so the activity branch can reopen it later.
+To roll back this experiment, run `5186a9e` with a copy of the original library. Keep the complete experimental library to reopen the new Runs on this branch.
 
 ## Run import verification
 

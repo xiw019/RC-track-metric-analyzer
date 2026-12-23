@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ...domain.activity import ActivitySession, Run, SourceLink
 from . import media
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Conflict, NotFound, RecordingView
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Conflict, NotFound, RecordingView, RunRecording
 from .recording_store import RecordingStore
 
 
@@ -22,27 +22,34 @@ class ActivityWorkspace:
         self.catalogue = ActivityCatalogue(self.home)
 
     def present(self, records: list[tuple[ActivitySession, int]]) -> list[dict]:
-        items = [dict(asdict(session), version=version) for session, version in records]
-        runs = [run for item in items for run in item['runs']]
-        if not runs:
-            return items
-        links = [link for run in runs for link in run['sources']]
-        timing, views = self.catalogue.run_details([item['id'] for item in items], [link['id'] for link in links])
-        for run in runs:
-            if run['id'] in timing:
-                run['timing'] = True
-        if links:
-            self._present_recordings(links, views)
-        return items
+        parents = [session for session, _ in records if session.runs]
+        timing, sources = set(), {}
+        if parents:
+            keys = [link.id for session in parents for run in session.runs for link in run.sources]
+            timing, sources = self.catalogue.run_details([session.id for session in parents], keys)
+        names = {source.view.name for source in sources.values()}
+        files = self.store.listing(self.owner, names=names) if names else {}
 
-    def _present_recordings(self, links: list[dict], views: dict[str, RecordingView]) -> None:
-        files = self.store.listing(self.owner, names={view.name for view in views.values()})
-        for link in links:
-            view = views.get(link['id'])
-            if view is None or view.asset_id != link['asset_id']:
-                raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-            link.update(name=view.name, available=view.available(files.get(view.asset_id)),
-                        tracked=(self.home / 'studio' / view.id / 'tracks.json').is_file())
+        def present_run(session_id: str, run: Run) -> dict:
+            links = tuple(self._present_link(session_id, run.id, link, sources.get(link.id), files)
+                          for link in run.sources)
+            item = dict(id=run.id, name=run.name, notes=run.notes, sources=links, participants=run.participants)
+            if (session_id, run.id) in timing:
+                item['timing'] = True
+            return item
+
+        # Build the public shape once. Never copy the whole tree and reconstruct links to check ownership.
+        return [dict(id=s.id, name=s.name, date=s.date, kind=s.kind, event_id=s.event_id, track_name=s.track_name,
+                     notes=s.notes, runs=tuple(present_run(s.id, run) for run in s.runs),
+                     track_revision_id=s.track_revision_id, version=version) for s, version in records]
+
+    def _present_link(self, session_id: str, run_id: str, link: SourceLink,
+                      source: RunRecording | None, files: dict[str, Path]) -> dict:
+        if not source or (source.session_id, source.run_id, source.link) != (session_id, run_id, link):
+            raise CatalogueUnavailable('Missing recording view. Check the activity library.')
+        view = source.view
+        return dict(asdict(link), name=view.name, available=view.available(files.get(view.asset_id)),
+                    tracked=(self.home / 'studio' / view.id / 'tracks.json').is_file())
 
     def import_session(self, name: str, day: date, asset_id: str) -> tuple[ActivitySession, int]:
         session = ActivitySession(secrets.token_hex(12), name, day)

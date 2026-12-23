@@ -106,6 +106,30 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Relational Run ownership
+
+On `5186a9e`, leave a valid view and report in a disposable library and remove only the owning Run from the Session document. Results, JSON export and car rename all returned 200. Changing the asset or either explicit frame bound in that document had the same effect. A recovery worker also published after the Run ID was changed directly during gap review. These cases required injected catalogue inconsistencies. Normal Trash already refused to remove a busy source.
+
+The [catalogue tests](../tests/test_run_source_ownership.py) now exercise actual parent keys, a damaged library opened with foreign keys disabled, a duplicate link, shared assets, mismatched bounds and out-of-range samples. A trigger rejects child writes during a Session rename. A separate check moves a timed Run to a different Session and verifies neither Session can claim its timing. Rebinding the source during measurement discards the result. [Worker checks](../tests/test_web_services.py) also change ownership before publication and verify both the original report and backup state. Renaming and reordering while waiting for the worker still allowed publication.
+
+An independent SQLite check verified four primary-key searches for one recording. The Session detail plan used the Session key, `session_runs` and `ordered_sources`. Foreign-key and integrity checks passed before removal, while a Run and then its Session were in Trash, and after both restorations. An older `activities.sqlite3` retained its original bytes and timestamp. The fresh library first showed zero Sessions.
+
+For the service comparison, create one Session with the indicated number of Runs. Only the final Run has timing, with a single 3.750-second lap. Verify that both builds return that lap and mark only that Run as timed. Alternate build order for 16 paired rounds and discard four warm-ups. The Windows medians below include SQLite access and the indicated service call. They exclude HTTP, rendering and real camera latency.
+
+| Total Runs | Run summary, old → new | Session laps, old → new | Full Session with Run list, old → new |
+| ---: | ---: | ---: | ---: |
+| 4 | 1.45 → 1.56 ms | 1.58 → 1.67 ms | 3.37 → 2.88 ms |
+| 500 | 2.13 → 1.57 ms | 4.12 → 1.80 ms | 10.40 → 8.24 ms |
+| 2,500 | 4.58 → 1.91 ms | 13.57 → 1.73 ms | 39.26 → 27.66 ms |
+
+Timing reads were slightly slower for four Runs. The first relational implementation also regressed long lists. Building the public list directly from typed Runs removed a second transformation of every child. These profiles used no linked video files. They do not estimate throughput for a library full of cameras.
+
+In Chrome, two same-name Sessions included two Runs sharing a video, an additional camera, and timing without video. Job recovery, a failed recording switch, retry, selection and return focus all retained the intended link. The two [real recording replays](#recording-checks) used stored detections and fixed link IDs. All 36 camera and follow-view hashes, result bodies, JSON and CSV files matched. The separate generated 390-frame recording used the CPU worker. The first Run was cancelled and the second alone received a complete report. No tracking model changed.
+
+The OpenAPI comparison covered 76 Studio paths and 80 with archive routes enabled. Only the optional `start_frame` parameter of `find` changed. Omission now selects the linked start. An explicit out-of-bounds request failed before decoding. Windows logged preview connection resets during browser teardown. Independent external writes between the last ownership check and filesystem publication cannot be made atomic by SQLite. For rollback keep both libraries and use `5186a9e` with the original one. See [storage and recovery](ActivityWorkspace.md#storage-and-recovery).
+
+During integration, `python dev.py changed` passed 643 of 644 Python tests, 157 frontend tests and the production build. Windows Application Control blocked the temporary upgrade executable with WinError 4551. The installer and its test were unchanged. All three Chrome exercises passed separately. After the final list projection change, 79 focused Python tests passed, followed by all 11 ownership tests including two additional cases. These suites overlap. The two replays, mixed Session check and generated CPU run passed again on that build. No installation or hardware camera check was performed.
+
 ## Tracking job identity
 
 On `3436878`, return a valid active job for a known link in a loopback Chrome exercise. Change only the job ID on the first status response. The client polled the other ID and displayed its error. Keeping the job ID and reporting completion for another link triggered an extra report read. A separate submission test returned a job for the other Run on the same file. The client offered Cancel and attempted to cancel that job. The browser intercepted every simulated job command.

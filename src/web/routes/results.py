@@ -27,5 +27,6 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
             if car is None:
                 raise HTTPException(404, 'This car is no longer in the saved results.')
             car['name'] = body.name
+            recording.verify_current()
             store.atomic_json(recording.tracks_path, saved)
             return {'id': car_id, 'name': body.name}

@@ -15,7 +15,7 @@ from ..schemas import (
     TimingLine,
 )
 from . import media
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, RecordingView
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, RecordingView, RunRecording
 from .track_publication import recover_publications
 
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
@@ -28,7 +28,15 @@ class Recording:
     owner_root: Path
     video_id: str
     path: Path
-    view: RecordingView | None
+    source: RunRecording | None
+
+    @property
+    def owner(self) -> str:
+        return self.owner_root.name
+
+    @property
+    def view(self) -> RecordingView | None:
+        return self.source.view if self.source else None
 
     @property
     def folder(self) -> Path:
@@ -44,12 +52,20 @@ class Recording:
             tracks = json.loads(self.tracks_path.read_text(encoding='utf-8'))
         except FileNotFoundError as exc:
             raise HTTPException(404, 'No tracking results yet.') from exc
-        if self.view is not None:
-            # Only pre-Run recordings can omit the source ID.
-            video = tracks.get('video') if isinstance(tracks, dict) else None
-            if not isinstance(video, dict) or video.get('id') != self.view.id:
-                raise HTTPException(409, 'The saved report does not match this Run source.')
+        if self.view and not self._owns_tracks(tracks):
+            raise HTTPException(409, 'The saved report does not match this Run source.')
         return tracks
+
+    def _owns_tracks(self, tracks: dict) -> bool:
+        view = self.view
+        try:
+            if tracks['video']['id'] != view.id:
+                return False
+            first, last = media.tracked_range(tracks)
+            return (type(first) is int and type(last) is int and view.first <= first <= last <= view.last
+                    and all(first <= row['frame'] <= last for car in tracks['cars'] for row in car['samples']))
+        except (KeyError, IndexError, TypeError):
+            return False
 
     def _matches_media(self) -> bool:
         try:
@@ -65,7 +81,7 @@ class Recording:
     def verify_current(self) -> None:
         """Recheck the binding after a slow operation without another directory scan."""
         if not self._matches_media() or (
-            self.view and ActivityCatalogue(self.owner_root).view(self.video_id) != self.view
+            self.source and ActivityCatalogue(self.owner_root).recording(self.video_id) != self.source
         ):
             raise HTTPException(404, 'Recording not found.')
 
@@ -90,7 +106,7 @@ class Recording:
             # shorten an explicitly pinned end when the caller omits its own range.
             if view.first >= meta['frames'] - 1:
                 raise HTTPException(422, 'Choose at least two frames inside this recording.')
-            if default_end and not ActivityCatalogue(self.owner_root).open_ended(view):
+            if default_end and self.source and self.source.link.end_frame is not None:
                 raise HTTPException(422, 'Choose an end frame inside the recording.')
             view = replace(view, last=meta['frames'] - 1)
         return path, view, meta
@@ -154,15 +170,16 @@ class RecordingStore:
         files = None if self.require_run else self.listing(username)
         if files is not None and video_id in files:
             return Recording(owner_root, video_id, files[video_id], None)
-        view = ActivityCatalogue(owner_root).view(video_id)
-        if view is None:
+        source = ActivityCatalogue(owner_root).recording(video_id)
+        if source is None:
             return None
+        view = source.view
         if files is None:
             files = self.listing(username, names={view.name})
         path = files.get(view.asset_id)
         if path is None or not view.available(path):
             return None
-        return Recording(owner_root, video_id, path, view)
+        return Recording(owner_root, video_id, path, source)
 
     def find_video(self, username, video_id) -> Path | None:
         """Playback is optional when opening a saved analysis."""

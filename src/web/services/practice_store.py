@@ -13,7 +13,7 @@ from threading import Event, Lock
 
 from ...domain.activity import Run
 from . import practice_identity as identity
-from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound, _activity, _document, has_table
+from .activity_catalogue import VISIBLE_RUNS, CatalogueUnavailable, Conflict, NotFound, has_table
 from .activity_workspace import ActivityWorkspace
 from .practice_writer import Measurements, PracticeWriter
 
@@ -93,8 +93,8 @@ class PracticeStore:
             cls(workspace, key).recover()
 
     def prepare(self):
-        self.catalogue.get(self.session)
         with self.catalogue.transaction(write=True) as db:
+            self._session(db)
             db.execute("""CREATE TABLE IF NOT EXISTS practice_runs (
                 id TEXT PRIMARY KEY, session TEXT, started REAL, marks TEXT,
                 created TEXT DEFAULT CURRENT_TIMESTAMP, reason TEXT)""")
@@ -148,26 +148,24 @@ class PracticeStore:
         return has_table(db, 'practice_runs')
 
     def _session(self, db):
-        row = db.execute('SELECT body FROM activities WHERE id=?', (self.session,)).fetchone() if db else None
-        if not row:
+        if db is None or not db.execute('SELECT 1 FROM activities WHERE id=?', (self.session,)).fetchone():
             raise NotFound('Session not found.')
-        try:
-            return _activity(row[0])
-        except (KeyError, ValueError, TypeError) as exc:
-            raise CatalogueUnavailable('Could not read the activity record.') from exc
+
+    def _start_run(self, db, at, marks, name=''):
+        name = name.strip() or self.catalogue.session(db, self.session).next_run_name()
+        run = Run(secrets.token_hex(12), name)
+        self.catalogue.append_run(db, self.session, run)
+        db.execute('INSERT INTO practice_runs(id,session,started,marks) VALUES(?,?,?,?)',
+                   (run.id, self.session, at, json.dumps(marks)))
+        return run
 
     def begin_run(self, scope, name=''):
         """Reserve one Run before calibration. Empty intervals do not close it."""
         with self.catalogue.transaction(write=True) as db:
-            activity = self._session(db)
-            if self.run or db.execute('SELECT 1 FROM practice_runs WHERE session=? AND reason IS NULL',
+            if self.run or db.execute(f'SELECT 1 FROM {VISIBLE_RUNS} WHERE r.session=? AND r.reason IS NULL',
                                       (self.session,)).fetchone():
                 raise Conflict('This Session already has an active Run.')
-            run = Run(secrets.token_hex(12), name.strip() or activity.next_run_name())
-            db.execute('UPDATE activities SET body=?, version=version+1 WHERE id=?',
-                       (_document(activity.add_run(run)), self.session))
-            db.execute('INSERT INTO practice_runs(id,session,started,marks) VALUES(?,?,?,?)',
-                       (run.id, self.session, 0., json.dumps(dict(scope=scope))))
+            run = self._start_run(db, 0., dict(scope=scope), name)
         self.run, self.scope = run, scope
 
     def end_run(self, reason):
@@ -182,16 +180,10 @@ class PracticeStore:
             run = self.run.id
         stint = secrets.token_hex(12)
         with self.catalogue.transaction(write=True) as db:
-            activity = self._session(db)
             if run is None:
-                run = secrets.token_hex(12)
-                updated = activity.add_run(Run(run, activity.next_run_name()))
-                db.execute('UPDATE activities SET body=?, version=version+1 WHERE id=?',
-                           (_document(updated), self.session))
-                db.execute('INSERT INTO practice_runs(id,session,started,marks) VALUES(?,?,?,?)',
-                           (run, self.session, at, json.dumps(marks)))
-            elif not any(item.id == run for item in activity.runs) or not db.execute(
-                    'SELECT 1 FROM practice_runs WHERE id=? AND session=? AND reason IS NULL',
+                run = self._start_run(db, at, marks).id
+            elif not db.execute(
+                    f'SELECT 1 FROM {VISIBLE_RUNS} WHERE r.id=? AND r.session=? AND r.reason IS NULL',
                     (run, self.session)).fetchone():
                 raise Conflict('This Run is no longer active.')
             method = 'review' if review else 'new'
@@ -217,7 +209,7 @@ class PracticeStore:
         """Add a boundary only after all earlier observations are committed."""
         self.flush()
         with self.catalogue.transaction(write=True) as db:
-            if not db.execute("""SELECT 1 FROM stints s JOIN practice_runs r ON r.id=s.run
+            if not db.execute(f"""SELECT 1 FROM {identity.VISIBLE_STINTS}
                     WHERE s.id=? AND s.reason IS NULL AND r.session=? AND s.seen<?""",
                     (stint, self.session, at)).fetchone():
                 raise Conflict('This Stint cannot accept another observation track.')
@@ -300,7 +292,7 @@ class PracticeStore:
         if vehicle is None:
             vehicle = self.next_vehicle(db)
             identity.add_entry(db, self.session, vehicle)
-        elif not known_entry and not db.execute("""SELECT 1 FROM stints s JOIN practice_runs r ON s.run=r.id
+        elif not known_entry and not db.execute(f"""SELECT 1 FROM {identity.VISIBLE_STINTS}
                 WHERE r.session=? AND s.vehicle=?""", (self.session, vehicle)).fetchone():
             raise NotFound('Car not found.')
         if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=? AND id!=?
@@ -316,12 +308,11 @@ class PracticeStore:
     def laps(self, before=None, limit=25):
         """Page committed passages, including open Stints, in one read snapshot."""
         with self.catalogue.transaction() as db:
-            activity = self._session(db)
-            if not activity.runs or not self._has_timing(db):
+            self._session(db)
+            if not self._has_timing(db):
                 return dict(laps=[], more=False)
-            timed = {row[0] for row in db.execute('SELECT id FROM practice_runs WHERE session=?', (self.session,))}
-            runs = {run.id: run.name for run in activity.runs if run.id in timed}
-            if not runs:
+            visible = f'SELECT r.id, u.name FROM {VISIBLE_RUNS} WHERE r.session=:session'
+            if not db.execute(visible + ' LIMIT 1', dict(session=self.session)).fetchone():
                 return dict(laps=[], more=False)
             name = 'NULL'
             if has_table(db, 'vehicle_names') and has_table(db, 'practice_entries'):
@@ -329,14 +320,16 @@ class PracticeStore:
                     WHERE e.session=:session AND e.number=s.vehicle)"""
             # Keep the reverse rowid seek outermost. Starting at Stints would
             # collect and sort the entire session before returning the first page.
-            rows = db.execute(f"""SELECT p.rowid AS cursor, s.run, p.stint, s.started,
+            rows = db.execute(f"""WITH visible AS ({visible})
+                SELECT p.rowid AS cursor, s.run, visible.name AS run_name, p.stint, s.started,
                     s.vehicle, {name} AS name, p.number, p.duration
                 FROM passages p CROSS JOIN stints s ON s.id=p.stint
-                WHERE p.rowid<=:last AND s.run IN (SELECT value FROM json_each(:runs))
+                CROSS JOIN visible ON visible.id=s.run
+                WHERE p.rowid<=:last
                 ORDER BY p.rowid DESC LIMIT :size""",
                 dict(last=before-1 if before is not None else 2**63-1,
-                     runs=json.dumps(list(runs)), session=self.session, size=limit+1)).fetchall()
-        return dict(laps=[dict(row, run_name=runs[row['run']]) for row in rows[:limit]], more=len(rows) > limit)
+                     session=self.session, size=limit+1)).fetchall()
+        return dict(laps=[dict(row) for row in rows[:limit]], more=len(rows) > limit)
 
     def _history(self, db):
         self._session(db)

@@ -71,6 +71,7 @@ class PracticeWriter:
                 if self.path.is_symlink() or not self.path.is_file():
                     raise CatalogueUnavailable('Invalid practice catalogue.')
                 self._db = sqlite3.connect(self.path, timeout=3)
+                self._db.execute('PRAGMA foreign_keys=ON')
                 self._db.execute('PRAGMA synchronous=FULL')
             with self._db:
                 self._db.execute('BEGIN IMMEDIATE')

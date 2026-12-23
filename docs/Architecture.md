@@ -10,6 +10,27 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 [Continuous practice timing](ContinuousTiming.md) adds an optional desktop input to the same Session catalogue. A Run covers a period of track activity. Each vehicle has its own Stint and lap clock. Camera timestamps, observations and identity corrections stay with the Run even without video. The receiver owns capture independently of browser polling. The application commits measurements incrementally and publishes optional clips through the existing recording views. Manual recording and file imports keep their previous lifecycle.
 
+## Session and Run ownership
+
+The experimental branch starts a fresh `run-library.sqlite3` for each library owner. It leaves `activities.sqlite3` alone. Old Sessions, journals, identities and Trash entries do not appear in the new library. Original media remains available to link. Keep the complete original library for rollback.
+
+The domain already defines Sessions, Runs and links. The timing journal and the recording workbench already represent the same driving in different clocks. Keep those components and the existing user workflow. Replace the part that previously let a media index entry authorize a report independently of its Run.
+
+| Responsibility | Authority | What can change independently |
+| --- | --- | --- |
+| Visit | `activities` | Name, date, notes, optional Event and track revision |
+| Outing | `runs.session` | Name and display order without changing the Run ID |
+| Camera or clip | `run_sources.run` | Each link selects one asset and optional inclusive bounds. Several links can use the same file. |
+| Verified media | `recording_views.id` references one link | The file stamp and resolved range at attachment remain pinned. |
+| Live evidence | `practice_runs`, Stints and passages | A Run can have timing without any media. Trash hides its journal until restoration. |
+| Recorded report | `studio/{link_id}/tracks.json` | Each link owns its tracks, calibration and backup. A file name cannot identify an outing. |
+
+The [active tables](../src/web/services/activity_rows.py) enforce parent keys. The [catalogue](../src/web/services/activity_catalogue.py) reads a link, its pinned view and both parents in one indexed query. A rename does not rewrite its children. Live admission inserts a Run and its timing row in the same transaction. A timing page, identity lookup or lap replay checks that the Run still belongs to the Session that recorded it. Only Trash serializes an activity tree for restoration.
+
+The [tracking queue](../src/web/services/tracking_jobs.py) retains the recording selected at validation. Admission, worker startup and publication check the original binding. A Session rename or reorder keeps the binding valid. Changing the owning Run or the selected interval invalidates it. `video_id` in the Studio API continues to mean the link ID. The `find` route defaults to the selected clip's first and last frames and rejects an explicit range outside them.
+
+See [ownership verification](ReviewVerification.md#relational-run-ownership) for failure cases and rollback.
+
 ## Reading a Run on the development branch
 
 The [Run list](../frontend/src/activity/RunList.tsx) offers the timing journal when the Run has timing data, and a recording report for each available source. A single Run can have both. They can describe the same driving, so the client keeps their totals separate.
@@ -211,7 +232,7 @@ An activity starts at version 1. After each mutation, use the returned version. 
 
 Both move commands accept the displayed Session version. The queue blocks removal of any source currently being tracked and checks source availability again when admitting a job. A stale version or a busy source returns 409.
 
-The catalogue transfers the selected document and its recording bindings into one private Trash entry in the same SQLite transaction. For one Run it also records the original position and advances the parent version. Whole Session removal leaves any previously removed Runs separate. Ordinary source lookups cannot open a removed view. Media and analysis files stay in place.
+The catalogue saves a snapshot of the selected rows and recording bindings in one private Trash entry before committing their removal. For one Run it also records the original position and advances the parent version. Whole Session removal leaves any previously removed Runs separate. Ordinary source lookups cannot open a removed view. Media and analysis files stay in place.
 
 A restore consumes the entry once. Restoring a Session advances its version. Restoring one Run inserts it at its former index in the latest Session, or at the end if the list is shorter. This preserves subsequent edits. A missing parent returns 409 until the Session is restored. A repeated restore returns 404. Refresh the catalogue and Trash after an interrupted request.
 
@@ -219,20 +240,20 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 
 ```text
 users/{owner}/
-    activities.sqlite3      events, activities, recording_views, activity_trash
+    run-library.sqlite3     events, activities, runs, run_sources, recording_views, activity_trash, timing and identities
     tracks.sqlite3          tracks, layouts, revisions
     videos/                 original media
     studio/{video_id}/      setup, projection cache, tracks.json, previous.json
     sessions/{id}.zip       historical archives only
 ```
 
-**Write boundaries.** SQLite serializes writers in each catalogue. The activity version protects the whole ordered document, including edits to different Runs. The track service reserves its writer before allocating the next revision number. The application checks the owner's published revision when saving an activity. Separate databases and files have no shared transaction. Preserve the entire library when backing up or restoring.
+**Write boundaries.** SQLite serializes writers in each catalogue. The Session version protects edits to the ordered Runs and their sources. The track service reserves its writer before allocating the next revision number. The application checks the owner's published revision when saving an activity. Separate databases and files have no shared transaction. Preserve the entire library when backing up or restoring.
 
 **Worker lifetime.** Detection and tracking use one worker per application. Job history is temporary and scoped to the owner. A cancellation request signals the worker. The worker checks cancellation before publication under the recording lock. Never reacquire that regular lock inside a recording guard or wait for worker shutdown while holding it. The projection lock protects a different operation. See [queue guarantees](TrackingQueue.md).
 
 **Failure handling.** [Track publication](../src/web/services/track_publication.py) stages the candidate and rotates the backup before replacing the current file. Startup checks unfinished rotations. When the activity catalogue is unreadable, preserve it and inspect a copy. Never use a raw asset ID as a fallback for a missing view.
 
-**Rollback.** Stop Studio and copy the complete library, including any SQLite journals. Verify the copy before opening it with earlier code. Version 0.4.7 understands original recordings and the ZIP format. It cannot reopen the activity catalogue or resolve linked identities for playback. Keep the 0.4.8 library together for recovery. See [the recovery procedure](ActivityWorkspace.md#storage-and-recovery).
+**Rollback.** Stop Studio and preserve a copy of the complete experimental library, including SQLite journals. Use `5186a9e` with a copy of the original library. Changes made in the experimental catalogue stay there. See [the recovery procedure](ActivityWorkspace.md#storage-and-recovery).
 
 ## Where to extend the system
 

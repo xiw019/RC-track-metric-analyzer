@@ -1,7 +1,5 @@
 """Map a measured lap to verified original practice recordings on the capture clock."""
 
-from collections import Counter
-import json
 from math import isclose
 import re
 
@@ -15,19 +13,20 @@ _FRAME = 1 / Clips.fps + 1e-9
 
 def linked(db, workspace, session, run, start, end):
     """Read only generated, whole-file bindings from this visible Run's snapshot."""
-    links = [s for s in run['sources'] if s.get('kind') == 'video'
-             and s.get('start_frame') is None and s.get('end_frame') is None
-             and s.get('offset_s') is None]
-    if not links or not has_table(db, 'practice_clips') or not has_table(db, 'recording_views'):
+    if not has_table(db, 'practice_clips') or not has_table(db, 'recording_views'):
         return []
-    counts = Counter(s['asset_id'] for s in links)
-    assets = {s['id']: s['asset_id'] for s in links if counts[s['asset_id']] == 1}
-    rows = db.execute("""SELECT v.*, c.started FROM recording_views v
+    # Reject ambiguous links before checking whether their files are available.
+    rows = db.execute("""WITH whole AS (
+        SELECT min(id) AS id, asset_id FROM run_sources WHERE run=? AND kind='video'
+          AND start_frame IS NULL AND end_frame IS NULL AND offset_s IS NULL
+        GROUP BY asset_id HAVING count(*)=1)
+        SELECT v.*, c.started FROM whole
+        JOIN recording_views v ON v.id=whole.id AND v.asset_id=whole.asset_id
         JOIN practice_clips c ON c.name=v.name
-        WHERE v.id IN (SELECT value FROM json_each(?)) AND v.first=0
+        WHERE v.first=0
           AND c.session=? AND c.run=? AND c.state='saved' AND c.started>? AND c.started<?
         ORDER BY c.started, v.id""",
-        (json.dumps(list(assets)), session, run['id'], start - Clips.seconds - _FRAME, end))
+        (run, session, run, start - Clips.seconds - _FRAME, end))
     clips = []
     for row in rows:
         fields = dict(row)
@@ -35,7 +34,7 @@ def linked(db, workspace, session, run, start, end):
         view = RecordingView(**fields)
         if (re.fullmatch(r'[0-9a-f]{16}_Practice\.mp4', view.name)
                 and re.fullmatch(r'[0-9a-f]{24}', view.id)
-                and assets[view.id] == view.asset_id == workspace.store.asset_id(view.name)):
+                and view.asset_id == workspace.store.asset_id(view.name)):
             clips.append((at, view))
     return clips
 

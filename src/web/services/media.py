@@ -11,6 +11,8 @@ __all__ = ["read_frame", "tracked_range", "video_metadata"]
 
 
 def tracked_range(result: dict) -> tuple[int, int]:
+    if 'start_frame' in result and 'end_frame' in result:
+        return result['start_frame'], result['end_frame']
     # Older results may only have the bounds on the samples themselves.
     rows = result['cars'][0]['samples']
     return result.get('start_frame', rows[0]['frame']), result.get('end_frame', rows[-1]['frame'])

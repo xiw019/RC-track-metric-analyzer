@@ -26,29 +26,33 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
         video_id: str,
         frame: int,
         device: Literal['auto', 'cpu', 'cuda'] = 'auto',
-        start_frame: int = 0,
+        start_frame: int | None = None,
         end_frame: int | None = None,
         username=current_user,
     ):
-        path = store.video(username, video_id)
+        recording = store.recording(username, video_id)
         if not available():
             raise HTTPException(422, 'RF-DETR is unavailable.')
-        meta = media.video_metadata(path)
-        last = meta['frames'] - 1 if end_frame is None else end_frame
-        if not 0 <= start_frame <= frame < last < meta['frames']:
+        path, view, meta = recording.analysis_source(default_end=end_frame is None)
+        first, limit = (view.first, view.last) if view else (0, meta['frames'] - 1)
+        start = first if start_frame is None else start_frame
+        last = limit if end_frame is None else end_frame
+        if not first <= start <= frame < last <= limit:
             raise HTTPException(422, 'Choose a frame before the end of the analysis range.')
 
         def locate():
             image = media.read_frame(path, frame)
-            indices = reference_frames(frame, start_frame, last, meta['fps'])
+            indices = reference_frames(frame, start, last, meta['fps'])
             backgrounds = [cv2.cvtColor(media.read_frame(path, idx), cv2.COLOR_BGR2GRAY) for idx in indices]
-            allowed = queue.tracking_guard(username, video_id, path, (frame, frame))
+            allowed = queue.tracking_guard(recording, (frame, frame))
             return find_cars(
                 image, backgrounds, device, (lambda point: allowed(point, frame)) if allowed else None
             )
 
         try:
-            return queue.detect(locate)
+            result = queue.detect(locate)
+            recording.verify_current()
+            return result
         except (RuntimeError, ImportError, ValueError, OSError, cv2.error) as exc:
             raise HTTPException(422, 'RF-DETR could not scan this frame. Try a manual box.') from exc
 
@@ -94,16 +98,17 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
                     422, 'Select each car only once. Choose a frame where the cars are separate.'
                 )
             centers.append(center)
-        return queue.enqueue(username, video_id, body)
+        return queue.enqueue(recording, body)
 
     @app.post('/api/videos/{video_id}/recover')
     def detect_gaps(video_id: str, body: AnalysisOptions | None = None, username=current_user):
-        if not store.recording(username, video_id).tracks_path.is_file():
+        recording = store.recording(username, video_id)
+        if not recording.tracks_path.is_file():
             raise HTTPException(404, 'Track the recording first.')
         options = body or AnalysisOptions()
         if not options.rf_detr and not options.bidirectional:
             raise HTTPException(422, 'Enable RF-DETR or bidirectional tracking first.')
-        return queue.enqueue(username, video_id, options)
+        return queue.enqueue(recording, options)
 
     @app.get('/api/jobs')
     def active_jobs(username=current_user):

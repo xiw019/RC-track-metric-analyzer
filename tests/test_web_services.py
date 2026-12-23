@@ -10,8 +10,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from fastapi import HTTPException
+import numpy as np
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
+from src.domain.activity import ActivitySession, Run
+from src.web.routes.tracking import register_tracking
 from src.web.schemas import AnalysisOptions
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.recording_store import RecordingStore
@@ -86,7 +90,7 @@ class ServiceTests(unittest.TestCase):
         queue = TrackingJobs(self.store)
         self.addCleanup(queue.shutdown)
         with patch('src.web.services.tracking_jobs.review_gaps') as review:
-            job = queue.enqueue('driver', link, AnalysisOptions(rf_detr=False))
+            job = queue.enqueue(self.store.recording('driver', link), AnalysisOptions(rf_detr=False))
             # The single worker completes recovery before this barrier.
             queue._executor.submit(lambda: None).result(timeout=5)
             review.assert_not_called()
@@ -95,6 +99,66 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(status['message'], 'The saved report does not match this Run source.')
         self.assertEqual(tracks.read_bytes(), before)
         self.assertFalse(tracks.with_name('previous.json').exists())
+
+    def test_recovery_rechecks_the_original_run_before_publication(self):
+        video = self.store.videos_dir('driver') / 'race.mp4'
+        video.touch()
+        workspace = ActivityWorkspace(self.store, 'driver')
+        with patch('src.web.services.media.video_metadata', return_value={'frames': 10}):
+            session, version = workspace.import_session('Practice', date.today(), self.store.asset_id(video.name))
+        other = Run('b' * 24, 'Another Run')
+        workspace.catalogue.save(session.add_run(other), version)
+        link = session.runs[0].sources[0].id
+        recording = self.store.recording('driver', link)
+        tracks = recording.tracks_path
+        self.store.atomic_json(tracks, dict(video=dict(id=link), cars=[dict(samples=[dict(frame=1), dict(frame=2)])]))
+        before = tracks.read_bytes()
+
+        def rebind(path, result, *args, **kwargs):
+            # The file, clip and report ID are unchanged. Only the owning Run differs.
+            result['changed'] = True
+            with workspace.catalogue.transaction(write=True) as db:
+                db.execute('UPDATE run_sources SET run=? WHERE id=?', (other.id, link))
+
+        queue = TrackingJobs(self.store)
+        self.addCleanup(queue.shutdown)
+        with patch('src.web.services.tracking_jobs.review_gaps', rebind):
+            job = queue.enqueue(recording, AnalysisOptions(rf_detr=False))
+            queue._executor.submit(lambda: None).result(timeout=5)
+        self.assertEqual(self.store.recording('driver', link).source.run_id, other.id)
+        status = queue.status('driver', job['id'])
+        self.assertEqual((status['status'], status['message']), ('error', 'Recording not found.'))
+        self.assertEqual(tracks.read_bytes(), before)
+        self.assertFalse(tracks.with_name('previous.json').exists())
+        with self.assertRaises(HTTPException) as stale:
+            queue.enqueue(recording, AnalysisOptions(rf_detr=False))
+        self.assertEqual(stale.exception.status_code, 404)
+        self.assertEqual(queue.active('driver'), [])
+
+    def test_find_defaults_to_the_link_and_rejects_background_frames_from_another_clip(self):
+        video = self.store.videos_dir('driver') / 'race.mp4'
+        video.touch()
+        workspace = ActivityWorkspace(self.store, 'driver')
+        run = Run('b' * 24, 'Middle clip')
+        session = ActivitySession('a' * 24, 'Practice', date.today(), runs=(run,))
+        version = workspace.catalogue.save(session)
+        app, queue = FastAPI(), TrackingJobs(self.store)
+        self.addCleanup(queue.shutdown)
+        register_tracking(app, lambda: 'driver', self.store, queue)
+        with (
+            TestClient(app) as client,
+            patch('src.web.services.media.video_metadata', return_value=dict(frames=12, fps=20)),
+            patch('src.web.routes.tracking.available', return_value=True),
+            patch('src.web.routes.tracking.find_cars', return_value=dict(candidates=[])),
+            patch('src.web.services.media.read_frame', return_value=np.zeros((8, 8, 3), np.uint8)) as read,
+        ):
+            linked, _ = workspace.attach(session.id, run.id, self.store.asset_id(video.name), 4, 7, version)
+            url = '/api/videos/' + linked.runs[0].sources[0].id + '/find'
+            for params in (dict(frame=3), dict(frame=7), dict(frame=4, start_frame=0), dict(frame=4, end_frame=8)):
+                self.assertEqual(client.post(url, params=params).status_code, 422)
+            read.assert_not_called()
+            self.assertEqual(client.post(url, params=dict(frame=4)).status_code, 200)
+            self.assertEqual([call.args[1] for call in read.call_args_list], [4, 5, 7])
 
     def test_shutdown_and_job_isolation(self):
         (self.store.videos_dir('driver') / 'race.mp4').touch()
@@ -115,7 +179,7 @@ class ServiceTests(unittest.TestCase):
                 raise TimeoutError('Shutdown did not cancel recovery')
 
         with patch('src.web.services.tracking_jobs.review_gaps', wait_for_cancel):
-            job = queue.enqueue('driver', video_id, AnalysisOptions(rf_detr=False))
+            job = queue.enqueue(self.store.recording('driver', video_id), AnalysisOptions(rf_detr=False))
             self.assertTrue(started.wait(5))
             jid = job['id']
             snapshot = queue.status('driver', jid)
@@ -171,8 +235,11 @@ class ServiceTests(unittest.TestCase):
     def test_closed_queue_does_not_advertise_rejected_work(self):
         queue = TrackingJobs(self.store)
         queue.shutdown()
+        path = self.store.videos_dir('driver') / 'race.mp4'
+        path.touch()
+        recording = self.store.recording('driver', self.store.asset_id(path.name))
         with self.assertRaises(RuntimeError):
-            queue.enqueue('driver', 'race', AnalysisOptions(rf_detr=False))
+            queue.enqueue(recording, AnalysisOptions(rf_detr=False))
         with self.assertRaises(RuntimeError):
             queue.detect(lambda: {})
         self.assertEqual(queue.active('driver'), [])

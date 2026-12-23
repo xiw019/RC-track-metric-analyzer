@@ -8,7 +8,7 @@ from ...core.bird import TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for
 from . import media
-from .recording_store import RecordingStore
+from .recording_store import Recording, RecordingStore
 
 
 class ResultService:
@@ -22,9 +22,14 @@ class ResultService:
         recording = self.store.recording(username, video_id)
         raw = recording.read_tracks()
         cal = recording.calibration()
-        if not cal:
-            recording.verify_current()
-            return analyse(raw, None, timing=recording.timing_line())
+        if cal:
+            result = self._project(recording, raw, cal)
+        else:
+            result = analyse(raw, None, timing=recording.timing_line())
+        recording.verify_current()
+        return result
+
+    def _project(self, recording: Recording, raw, cal) -> dict:
         with self.store.projection_lock:
             # The Run can be removed or its media replaced while projection is busy.
             recording.verify_current()
@@ -43,7 +48,7 @@ class ResultService:
 
             result = analyse(raw, cal, plane)
             try:
-                plane.render(result, video_id, boundary=cal.drive_mask.outer if cal.drive_mask else [])
+                plane.render(result, recording.video_id, boundary=cal.drive_mask.outer if cal.drive_mask else [])
                 result['bird']['maskOrigin'] = mask_origin(plane, result['bird'])
             except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
                 # Remove incomplete display coordinates without changing measured values.

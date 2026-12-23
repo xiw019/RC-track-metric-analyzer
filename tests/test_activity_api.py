@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from src.auth import UserManager
 from src.web.api import create_api
+from src.web.services.activity_catalogue import ActivityCatalogue
 from src.web.services.recording_store import RecordingStore
 
 DRAFT = dict(name='Thursday', date='2026-12-17', track_name='A Track')
@@ -327,7 +328,7 @@ class ActivityApiTests(unittest.TestCase):
         self.recording()
         activity = self.setup_runs(1)
         body = dict(version=activity['version'], asset_id=self.asset)
-        db = self.home / 'activities.sqlite3'
+        db = ActivityCatalogue(self.home).path
         with sqlite3.connect(db) as conn:
             conn.execute("""CREATE TRIGGER fail BEFORE INSERT ON recording_views
                             BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
@@ -368,7 +369,7 @@ class ActivityApiTests(unittest.TestCase):
         first, second = (run['sources'][0] for run in linked['runs'])
         report = self.home / 'studio' / second['id'] / 'tracks.json'
         report.write_text('{}')
-        db = self.home / 'activities.sqlite3'
+        db = ActivityCatalogue(self.home).path
         with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute('UPDATE recording_views SET size=size+1 WHERE id=?', (first['id'],))
         first['available'] = False
@@ -438,7 +439,7 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(pinned + '/track', json=dict(frame=4, cars=[car])).status_code, 422)
         self.assertEqual(self.client.get(pinned + '/results').json()['end_frame'], 17)
         self.assertEqual(saved.read_bytes(), previous)
-        with closing(sqlite3.connect(self.home / 'activities.sqlite3')) as db:
+        with closing(sqlite3.connect(ActivityCatalogue(self.home).path)) as db:
             self.assertEqual(dict(db.execute('SELECT id, last FROM recording_views')), {implicit: 30, explicit: 30})
 
     def test_damaged_catalogue_preserves_recording_and_archive_access(self):
@@ -451,7 +452,7 @@ class ActivityApiTests(unittest.TestCase):
         snapshot = self.post('/api/videos/' + view + '/sessions', name='Before')
         url = '/api/sessions/' + snapshot['id']
         stored = self.client.get(url).json()
-        catalogue = self.home / 'activities.sqlite3'
+        catalogue = ActivityCatalogue(self.home).path
         catalogue.write_bytes(b'damaged')
         self.assertEqual(self.client.get('/api/activities').status_code, 503)
         self.assertEqual(self.client.get('/api/videos/' + self.asset).status_code, 200)
@@ -515,7 +516,7 @@ class ActivityApiTests(unittest.TestCase):
         body = dict(version=before['version'], asset_id=self.asset)
         original = before['runs'][0]['sources'][0]['id']
         studio = self.home / 'studio'
-        db = self.home / 'activities.sqlite3'
+        db = ActivityCatalogue(self.home).path
         conn = sqlite3.connect(db)
         self.addCleanup(conn.close)
         with conn:
@@ -575,7 +576,7 @@ class ActivityApiTests(unittest.TestCase):
     def test_import_failure_leaves_no_empty_session_or_view(self):
         self.recording()
         self.setup_runs(0)
-        with sqlite3.connect(self.home / 'activities.sqlite3') as db:
+        with sqlite3.connect(ActivityCatalogue(self.home).path) as db:
             db.execute("""CREATE TRIGGER fail BEFORE INSERT ON recording_views
                           BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
         db.close()
@@ -662,7 +663,7 @@ class ActivityApiTests(unittest.TestCase):
         self.recording()
         self.setup_runs(1)
         before = self.post(self.links[0], version=2, asset_id=self.asset)
-        conn = sqlite3.connect(self.home / 'activities.sqlite3')
+        conn = sqlite3.connect(ActivityCatalogue(self.home).path)
         self.addCleanup(conn.close)
         with conn:
             conn.execute("""CREATE TRIGGER fail BEFORE INSERT ON activity_trash

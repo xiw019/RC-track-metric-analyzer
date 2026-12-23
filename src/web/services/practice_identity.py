@@ -4,15 +4,13 @@ import json
 import re
 import secrets
 
-from .activity_catalogue import Conflict, NotFound
+from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound
 from .vehicle_shells import current_filter
 
 
 # These aliases are shared by history, car photos, labels and live recall.
 # Keep visibility inside the caller's transaction and ahead of any ranking limit.
-VISIBLE_STINTS = """stints s JOIN practice_runs r ON r.id=s.run
-    JOIN activities a ON a.id=r.session
-    AND EXISTS (SELECT 1 FROM json_each(a.body, '$.runs') j WHERE json_extract(j.value, '$.id')=r.id)"""
+VISIBLE_STINTS = f"{VISIBLE_RUNS} JOIN stints s ON s.run=r.id"
 
 
 def visible_stint(db, session, stint):
