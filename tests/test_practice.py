@@ -1483,6 +1483,88 @@ class TrafficIdentityTests(unittest.TestCase):
                     self.assertEqual(visible.seen, last)
                     self.assertIs(field.tracks[3].observation, sample)
 
+    @staticmethod
+    def orange(box, tone=(.51, -.13)):
+        return Observation(box, (1.,) + (0.,) * 10, tone)
+
+    def orange_approach(self, bright_samples=range(35, 41)):
+        field = Attendance()
+        # The missing car's colour is a better global match than the moving car's.
+        for i in range(40):
+            field.update(i / 10, [self.orange((10 * i, 600, 20, 35))])
+        for i in range(41):
+            tone = (.46, -.13) if i in bright_samples else (.31, -.09)
+            field.update(4 + i / 10, [self.orange((240 + 10 * i, 43 + 4 * i, 20, 35), tone)])
+        for i in range(1, 5):
+            field.update(8 + i / 60, [self.orange((640, 203 + 15 * i, 20, 35), tone)])
+        # One mixed box for three frames, then two equally plausible centres.
+        mixed = (.5,) + (0.,) * 8 + (.33, .17)
+        for i, box in enumerate([(641, 278, 47, 66), (643, 293, 64, 57), (648, 310, 79, 45)], 5):
+            field.update(8 + i / 60, [Observation(box, mixed, (.25, -.07))])
+        lost, moving = field.tracks.values()
+        self.assertTrue(lost.confirmed and moving.confirmed)
+        self.assertEqual(moving.seen, 8 + 7 / 60)
+        return field, lost, moving
+
+    def test_orange_stays_with_its_recent_paint_when_white_splits_away(self):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                field, lost, moving = self.orange_approach()
+                for i, box in enumerate([(656, 324, 38, 34), (667, 338, 42, 31)]):
+                    orange = self.orange(box)
+                    white = Observation((699 + 20 * i, 340, 49, 20), (0.,) * 9 + (.56, .44), (.01, .01))
+                    field.update(8 + (8 + i) / 60, [white, orange] if reverse else [orange, white])
+                    self.assertIs(moving.observation, orange)
+                    self.assertEqual(lost.seen, 3.9)
+
+    def test_white_alone_cannot_inherit_orange_during_a_short_gap(self):
+        field, lost, moving = self.orange_approach()
+        before = moving.seen
+        for i in range(3):
+            white = Observation((699 + 20 * i, 340, 49, 20), (0.,) * 9 + (.56, .44), (.01, .01))
+            field.update(8 + (8 + i) / 60, [white])
+            self.assertEqual(moving.seen, before)
+        orange = self.orange((697, 360, 44, 30))
+        field.update(8 + 11 / 60, [orange])
+        self.assertIs(moving.observation, orange)
+        self.assertEqual(lost.seen, 3.9)
+
+    def test_isolated_or_old_bright_samples_cannot_claim_a_missing_cars_paint(self):
+        for samples in ((), (40,), range(29, 35)):
+            with self.subTest(bright_samples=samples):
+                field, lost, moving = self.orange_approach(samples)
+                incoming = self.orange((656, 324, 38, 34))
+                field.update(8 + 8 / 60, [incoming])
+                self.assertEqual((lost.seen, moving.seen), (3.9, 8 + 7 / 60))
+                self.assertIs(field.tracks[3].observation, incoming)
+
+    def test_a_distant_bright_car_cannot_continue_a_dark_shell(self):
+        # The last sample at the image edge can lose its tint. The previous
+        # views still distinguish the dark body from the passing white car.
+        cases = [
+            (.117, (936, 326, 37, 18), (730, -168), (1123, 324, 23, 23),
+             (.37, .16), .37, (.26,) + (0.,) * 6 + (.35, 0., .14, .25)),
+            (.868, (0, 500, 9, 12), (-320, -124), (74, 555, 38, 20),
+             (.20, .09), .39, (0.,) * 7 + (.35, 0., .25, .40)),
+            (.918, (0, 501, 12, 12), (-855, -274), (33, 544, 12, 10),
+             (.04, .02), .55, (0.,) * 9 + (.44, .56)),
+        ]
+        for gap, box, velocity, target, tone, light, palette in cases:
+            with self.subTest(gap=gap):
+                neutral = (0.,) * 9 + (.59, .41)
+                old = Observation(box, palette, tone, (.4, light))
+                car = Track(1, 0., 4., old, old.center, velocity, hits=40, confirmed=True,
+                            signature=(0.,) * 7 + (.12, 0., .26, .62))
+                at = car.seen + gap
+                other = Observation(target, neutral, (.04, .02), (.4, .74))
+                similar = Observation(target, neutral, other.chroma, old.markings)
+                glare = Observation(box, neutral, other.chroma, other.markings)
+                self.assertIsNotNone(car.score(at, similar))
+                self.assertIsNotNone(car.score(at, glare))
+                self.assertIsNone(car.score(at, other))
+                car.signature = neutral
+                self.assertIsNotNone(car.score(at, other))
+
     def test_a_rival_cannot_take_over_a_missing_cars_return(self):
         for count in (5, 15):
             scene = Attendance()

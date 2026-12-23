@@ -135,6 +135,23 @@ class Track:
         tone = profile(obs.chroma for _, obs in recent)
         return size if same_paint or dist(tone, candidate.chroma) <= .10 else old.size
 
+    def _wrong_neutral_car(self, candidate, score):
+        """Check the body history before following a white car out of traffic."""
+        if not self.confirmed or not candidate.chroma or hypot(*candidate.chroma) >= .075:
+            return False
+        old = self.observation
+        # A merged box can split with only the unpainted car visible.
+        paint = self.paint
+        if (candidate.size < .7 * old.size and paint is not None
+                and paint < min(len(self.signature), len(old.palette))
+                and self.signature[paint] > .65 and old.palette[paint] > .25 and _strong_history(self)):
+            return True
+        # An edge fragment may have lost its tint, but the body was dark.
+        return (score > 1.5 and len(self.signature) == 11 and self.signature[10] >= .55
+                and old.markings is not None and candidate.markings is not None
+                and candidate.markings[1] - old.markings[1] > .15
+                and dist(old.center, candidate.center) > 2 * old.size)
+
     def score(self, at, candidate):
         age = at - self.seen
         old = self.observation
@@ -180,6 +197,8 @@ class Track:
         base = error / limit + color * .24 + paint * .52 + min(age * 4, 1) * .75
         if distinct:
             base = base * .55 - .25
+        if self._wrong_neutral_car(candidate, base):
+            return None
         return base + (.6 if not self.confirmed else 0)
 
     def update(self, at, candidate, visible=(), *, shared_with=None):
@@ -953,8 +972,19 @@ def _protected_match(car, at, candidate, score):
     prior = car.tone or car.observation.chroma
     if not prior or dist(prior, candidate.chroma) <= .16:
         return True
-    return (at - car.seen <= .05 and score < 0 and _strong_history(car) and car.paint is not None
-            and candidate.palette[car.paint] > .25 and tone_distance(candidate.chroma, prior) < .055)
+    paint = car.paint
+    age = at - car.seen
+    if (age > PREDICTION_HORIZON or score >= .1 or not _strong_history(car) or paint is None
+            or paint >= len(candidate.palette) or candidate.palette[paint] <= .25
+            or tone_distance(candidate.chroma, prior) >= .055):
+        return False
+    if age <= .05 and score < 0:
+        return True
+    # A mixed box can skew motion. Require repeated evidence from the approach.
+    recent = islice(reversed(car.trail), 4)
+    return sum(1 for t, obs in recent if at - t <= .4 and obs.chroma
+               and paint < len(obs.palette) and obs.palette[paint] > .25
+               and dist(obs.chroma, candidate.chroma) < .075) >= 2
 
 
 class Attendance:
