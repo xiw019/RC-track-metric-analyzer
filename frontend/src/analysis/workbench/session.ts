@@ -1,50 +1,30 @@
-import {
-  speedCeiling,
-  speedColor,
-  speedFraction,
-  trendFor,
-} from "../../replay/speedColors.ts";
+import { bySamples } from "../../replay/paths.ts";
+import { speedCeiling } from "../../replay/speedColors.ts";
 import { clipRange } from "../../activity/model.ts";
-import type { Result, Video } from "../../types";
+import type { Result, Sample, Video } from "../../types";
 
-type FrameSample = [
-  x: number,
-  y: number,
-  worldX: number | null,
-  worldY: number | null,
-  speed: number | null,
-  acceleration: number | null,
-  longitudinalG: number | null,
-  lateralG: number | null,
-  speedColor: string,
-  trendColor: string,
-  box: number[],
-];
-
-function frameSamples(v: Video, car: Result["cars"][number], ceiling: number) {
-  const samples = new Array<FrameSample | null>(v.frames).fill(null);
-  for (const s of car.samples) {
-    if (!s.observed) continue;
-    samples[s.frame] = [
-      s.x,
-      s.y,
-      s.world?.[0] ?? null,
-      s.world?.[1] ?? null,
-      s.speed,
-      s.accel ?? null,
-      s.g_long ?? null,
-      s.g_lat ?? null,
-      speedColor(speedFraction(s.speed, ceiling)),
-      trendFor(s).color,
-      s.bbox,
-    ];
-  }
-  return samples;
+// Keep the source clock even for sparse clips. A correction replaces the sample
+// array. Renaming a car or revisiting the editor can reuse its frame index.
+export function frameIndex(frames: number) {
+  return bySamples((rows) => {
+    const samples = new Array<Readonly<Sample> | null>(frames).fill(null);
+    let hasSpeed = false;
+    for (const sample of rows) {
+      if (!sample.observed) continue;
+      samples[sample.frame] = sample;
+      hasSpeed ||= Number.isFinite(sample.speed);
+    }
+    return { samples, hasSpeed };
+  });
 }
 
 // All recordings share one timeline. Aligned traces unlock comparison only
 // when every recorded lap is represented, including laps from slower cars.
-export function recordingSession(v: Video, r: Result | null) {
+export function recordingSession(
+  v: Video,
+  r: Result | null,
+  index = frameIndex(v.frames),
+) {
   const chrono = r?.chrono,
     bird = r?.bird,
     calibration = r?.calibration ?? v.calibration;
@@ -54,11 +34,8 @@ export function recordingSession(v: Video, r: Result | null) {
     hasSpeed = false;
   const cars = (r?.cars ?? []).map((car) => {
     const measured = chrono?.cars?.[String(car.id)];
-    const samples = frameSamples(v, car, ceiling);
-    if (!hasSpeed)
-      hasSpeed = car.samples.some(
-        (s) => s.observed && Number.isFinite(s.speed),
-      );
+    const frames = index(car.samples);
+    hasSpeed ||= frames.hasSpeed;
     if (!car.laps.length) complete = false;
     const laps = car.laps.map((l) => {
       count++;
@@ -89,7 +66,7 @@ export function recordingSession(v: Video, r: Result | null) {
     return {
       name: car.name,
       stats: car.stats,
-      samples,
+      samples: frames.samples,
       laps,
       average: measured?.stats?.average,
       consistency: measured?.stats?.consistency,

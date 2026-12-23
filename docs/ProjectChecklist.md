@@ -10,7 +10,7 @@ Client performance and workflow simplification take priority. Tracking and ReID 
 * [x] **Workspace and Verification** From `418f0fb`, [unify lap reads and isolate Run selection](ReviewVerification.md#run-data-and-recovery). Verified 152 frontend tests, the production build, three Chrome fixtures and a 1,500-lap retry.
 * [x] **Workspace and Verification** From `418f0fb`, [carry Session and Run ownership into the editor and resume jobs by available link](ReviewVerification.md#recording-job-recovery). Verified 152 frontend tests, the production build, three Chrome fixtures and recovery with two invalid jobs ahead of a valid one.
 * [ ] **Workspace** Profile initial rendering and new-lap updates on long Runs. Preserve keyboard navigation, selected laps and scroll position.
-* [ ] **Workspace** Measure the cost of preparing replay data when returning from the editor. Check cache invalidation after recalibration and correction before retaining derived data.
+* [x] **Workspace and Verification** From `73f227d`, [reuse observed frames across editor visits](ReviewVerification.md#replay-preparation). Verified 155 frontend tests, the production build, three Chrome exercises and matching replay images on both recordings. Checked recalibration, corrections and gaps.
 
 **Coordinator** owns this list. A checked box means verified in the integrated tree. Record the relevant commit, test and remaining caveat under Evidence. The working plan is [Sessions and Runs](SessionPlan.md). The [Digital Track design](DigitalTrack.md) separates catalogue work from mapping experiments.
 

@@ -117,7 +117,7 @@ function paintTimeline() {
   const data = d.cars.length ? curr(a) : null;
   put("where", time(frame) + " / " + num(d.duration) + " s");
   $("slider").value = frame;
-  put("speed", num(speed(data?.[4]), 1));
+  put("speed", num(speed(data?.speed), 1));
   if (!d.cars.length) return;
   const j = at(a, frame);
   put("nowLap", j < 0 ? "—" : laps(a)[j].n);
@@ -182,7 +182,7 @@ function drawTimeline(chart, ctx, w, h) {
     let connected = false;
     ctx.beginPath();
     for (let f = d.first; f <= d.last; f++) {
-      let v = curr(i, f)?.[4];
+      const v = curr(i, f)?.speed;
       if (Number.isFinite(v)) ctx[connected ? "lineTo" : "moveTo"](x(f), y(v));
       connected = Number.isFinite(v);
     }

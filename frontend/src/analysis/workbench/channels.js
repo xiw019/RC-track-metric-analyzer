@@ -1,10 +1,11 @@
+const sampleChannel = { 5: "accel", 6: "g_long", 7: "g_lat" };
 function channelAt(i, x, k) {
   if (k === 0) return elapsed(i, x) - elapsed(1, x);
   const sample = curr(selection[i].car, loc(i, x));
   if (!sample) return null;
   return k === 4
     ? speed(settings.alignment.interpolate(race(i).speed, x))
-    : sample[k];
+    : sample[sampleChannel[k]] ?? null;
 }
 function chart(id, keys) {
   let el = $(id),

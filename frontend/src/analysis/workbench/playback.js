@@ -1,6 +1,6 @@
 function paintFocusSpeeds() {
   d.cars.forEach((_, i) =>
-    put("rfocus" + i, num(speed(curr(i)?.[4]), 1) + " " + unit),
+    put("rfocus" + i, num(speed(curr(i)?.speed), 1) + " " + unit),
   );
 }
 function usesFrames() {
@@ -36,7 +36,7 @@ function paint() {
     }
     d.cars.forEach((_, i) => {
       const j = at(i);
-      put("liveSpeed" + i, num(speed(curr(i)?.[4]), 1) + " " + unit);
+      put("liveSpeed" + i, num(speed(curr(i)?.speed), 1) + " " + unit);
       put(
         "liveLap" + i,
         j < 0

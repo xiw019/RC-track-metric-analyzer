@@ -67,17 +67,16 @@ const fit = (w, h, vw, vh, p = 0) => {
     rev: (x, y) => [(x - l) / s, (y - t) / s],
   };
 };
-const world = ([x, y]) => [d.origin[0] + x * d.ppm, d.origin[1] + y * d.ppm],
-  unpack = (p) => p.slice(2, 4);
+const world = ([x, y]) => [d.origin[0] + x * d.ppm, d.origin[1] + y * d.ppm];
 function hasWorld(s) {
-  return Number.isFinite(s[2]) && Number.isFinite(s[3]);
+  return Number.isFinite(s.world?.[0]) && Number.isFinite(s.world?.[1]);
 }
 function trail(ctx, i, f0, f1, xy, color, width, fade = false, cam = false) {
   let prev, old;
   for (let f = Math.max(0, f0); f <= Math.min(d.frames - 1, f1); f++) {
     let s = curr(i, f);
     if (!s || (!cam && !hasWorld(s))) continue;
-    let p = xy(cam ? s : unpack(s));
+    const p = xy(cam ? [s.x, s.y] : s.world);
     if (prev && f - old < d.fps * 0.45) {
       ctx.globalAlpha = fade ? 0.08 + (0.92 * (f - f0)) / (f1 - f0) : 1;
       line(
@@ -141,13 +140,13 @@ function course(id, mode = "compare", run = d) {
     for (let i = selection.length - 1; i >= 0; i--) {
       const p = curr(selection[i].car, vf(i));
       if (p && hasWorld(p))
-        dot(ctx, ...el.xy(unpack(p)), i === 0 ? 5 : 7, co(i), i === 1);
+        dot(ctx, ...el.xy(p.world), i === 0 ? 5 : 7, co(i), i === 1);
     }
   } else
     d.cars.forEach((_, i) => {
       const s = curr(i);
       if (s && hasWorld(s))
-        dot(ctx, ...el.xy(unpack(s)), i === a ? 6 : 4, cols[i]);
+        dot(ctx, ...el.xy(s.world), i === a ? 6 : 4, cols[i]);
     });
 }
 function drawCourse(el, ctx, w, h, mode, run, track) {
@@ -189,7 +188,8 @@ function drawCourse(el, ctx, w, h, mode, run, track) {
         lapline(ctx, i, j, xy, cols[i], j === fst(i) ? 2.1 : 1),
       ),
     );
-  else if (mode === "accel") lapline(ctx, a, fst(a), xy, (s) => s[9], 3.4);
+  else if (mode === "accel")
+    lapline(ctx, a, fst(a), xy, (s) => settings.trendFor(s).color, 3.4);
   else
     for (let i = selection.length - 1; i >= 0; i--)
       lapline(
@@ -263,13 +263,13 @@ function overhead(id) {
       j < 0 ? Math.max(d.first, frame - 100) : fl(laps(a)[j].start),
       frame,
       xy,
-      (p) => p[8],
+      (s) => settings.speedColor(s.speed, d.ceiling),
       3.3,
     );
     d.cars.forEach((r, i) => {
       let s = curr(i);
       if (s && hasWorld(s))
-        dot(ctx, ...xy(unpack(s)), i === a ? 6 : 4, cols[i]);
+        dot(ctx, ...xy(s.world), i === a ? 6 : 4, cols[i]);
     });
   }
   const pts = finish.map(T.xy);
@@ -278,7 +278,7 @@ function overhead(id) {
 }
 function drawObservation(ctx, s, xy, col, name) {
   if (!boxes || !s) return;
-  const [x, y, w, h] = s[10] ?? [s[0] - 12, s[1] - 12, 24, 24];
+  const [x, y, w, h] = s.bbox ?? [s.x - 12, s.y - 12, 24, 24];
   const [u, v] = xy([x, y]),
     [r, bottom] = xy([x + w, y + h]);
   ctx.lineWidth = 3;
@@ -319,8 +319,8 @@ function videoFrame(id, index, carIndex) {
       (d.height * w) / h,
     );
     const height = (width * h) / w;
-    const x = clamp(s[0] - width / 2, 0, d.width - width),
-      y = clamp(s[1] - height / 2, 0, d.height - height);
+    const x = clamp(s.x - width / 2, 0, d.width - width),
+      y = clamp(s.y - height / 2, 0, d.height - height);
     const sx = v.videoWidth / d.width,
       sy = v.videoHeight / d.height;
     ctx.drawImage(v, x * sx, y * sy, width * sx, height * sy, 0, 0, w, h);
@@ -343,7 +343,7 @@ function videoFrame(id, index, carIndex) {
   if (page === 3)
     put(
       "r" + id,
-      (s ? num(speed(s[4]), 1) + " " + unit : settings.tr("No observation")) +
+      (s ? num(speed(s.speed), 1) + " " + unit : settings.tr("No observation")) +
         " · " +
         time(f) +
         " s",
@@ -425,17 +425,20 @@ function turnSign(i) {
   let vote = 0;
   for (let f = n; f < s.length - n; f += 3) {
     const p = s[f - n], m = s[f], q = s[f + n];
-    if (!p || !m || !q || m[7] == null || Math.abs(m[7]) < 0.5) continue;
+    if (!p || !q || m?.g_lat == null || Math.abs(m.g_lat) < 0.5) continue;
     const turn =
-      (m[0] - p[0]) * (q[1] - m[1]) - (m[1] - p[1]) * (q[0] - m[0]);
-    if (turn) vote += Math.sign(turn) === Math.sign(m[7]) ? 1 : -1;
+      (m.x - p.x) * (q.y - m.y) - (m.y - p.y) * (q.x - m.x);
+    if (turn) vote += Math.sign(turn) === Math.sign(m.g_lat) ? 1 : -1;
   }
   return (car.turnSign = vote < 0 ? -1 : 1);
+}
+function hasG(s) {
+  return s?.g_long != null && s.g_lat != null;
 }
 // Where a reading sits on a G circle, as the driver would feel it: pushed right
 // in a left turn, forward (up) under braking and back (down) when accelerating.
 function feltG(s, sign, x, y, scale) {
-  return [x - scale * sign * s[7], y + scale * s[6]];
+  return [x - scale * sign * s.g_lat, y + scale * s.g_long];
 }
 // Live G circle for the selected car: the current reading and a short trail.
 function liveG() {
@@ -448,7 +451,7 @@ function liveG() {
     y = h / 2;
   if (!c(a).gScale) {
     const peak = c(a).samples.reduce(
-      (m, s) => (s && s[6] != null && s[7] != null ? Math.max(m, Math.hypot(s[6], s[7])) : m),
+      (m, s) => (hasG(s) ? Math.max(m, Math.hypot(s.g_long, s.g_lat)) : m),
       1,
     );
     c(a).gScale = Math.ceil(peak);
@@ -466,21 +469,20 @@ function liveG() {
   text(ctx, "L", x - r - 10, y + 4, "#888", 10);
   text(ctx, "R", x + r + 3, y + 4, "#888", 10);
   const xy = (s) => feltG(s, sign, x, y, r / max);
-  const ok = (s) => s && s[6] != null && s[7] != null;
   const trail = [];
   for (let f = frame - Math.round(d.fps * 0.6); f <= frame; f++) {
     const s = c(a).samples[f];
-    if (ok(s)) trail.push(xy(s));
+    if (hasG(s)) trail.push(xy(s));
   }
   if (trail.length > 1) line(ctx, trail, cols[a] + "88", 2);
   const now = curr(a);
-  if (ok(now)) {
+  if (hasG(now)) {
     dot(ctx, ...xy(now), 6, cols[a]);
-    const lat = now[7] * sign;
+    const lat = now.g_lat * sign;
     put("gLat", num(Math.abs(lat), 2) + " g");
     put("gTurn", Math.abs(lat) < 0.15 ? "Straight" : lat > 0 ? "Right turn" : "Left turn");
-    put("gLong", num(Math.abs(now[6]), 2) + " g");
-    put("gPhase", Math.abs(now[6]) < 0.15 ? "Steady" : now[6] > 0 ? "Accelerating" : "Braking");
+    put("gLong", num(Math.abs(now.g_long), 2) + " g");
+    put("gPhase", Math.abs(now.g_long) < 0.15 ? "Steady" : now.g_long > 0 ? "Accelerating" : "Braking");
   } else {
     for (const id of ["gLat", "gLong"]) put(id, "—");
     for (const id of ["gTurn", "gPhase"]) put(id, "No reading");
@@ -495,9 +497,9 @@ function meter() {
   if (!el.samples) {
     el.samples = car(0)
       .samples.slice(fl(race(0).start), fl(race(0).end))
-      .filter((s) => s && s[6] != null && s[7] != null);
+      .filter(hasG);
     el.peak = el.samples.reduce(
-      (m, s) => Math.max(m, Math.ceil(Math.hypot(s[6], s[7]))),
+      (m, s) => Math.max(m, Math.ceil(Math.hypot(s.g_long, s.g_lat))),
       1,
     );
   }
@@ -539,7 +541,7 @@ function meter() {
   }
   ctx.globalAlpha = 1;
   let t = curr(selection[0].car, loc(0));
-  if (t && t[6] != null && t[7] != null) {
+  if (hasG(t)) {
     line(ctx, [[x, y], xy(t)], W, 1);
     dot(ctx, ...xy(t), 6, A);
   }

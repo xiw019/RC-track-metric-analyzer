@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { ArrowLeft } from "lucide-react";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
-import { speedTicks, speedStops, trends } from "../../replay/speedColors";
+import { measuredSpeedColor, speedTicks, speedStops, trendFor, trends } from "../../replay/speedColors";
 import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
 import { attachLanguage, toggleLanguage, tr } from "../../locale/Language";
 import { useRef, useEffect, useState } from "react";
@@ -107,6 +107,8 @@ export default function AnalysisDesk(props: Props) {
                 unit,
                 toggleLanguage,
                 tr,
+                speedColor: measuredSpeedColor,
+                trendFor,
                 speedTicks,
                 speedStops,
                 trends,

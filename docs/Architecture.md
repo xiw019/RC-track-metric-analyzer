@@ -23,6 +23,8 @@ Both paths feed [the same lap and row model](../frontend/src/analysis/workbench/
 
 The [read hook](../frontend/src/analysis/workbench/runData.ts) publishes the first page on initial open and the full history when caught up. The server returns at most 500 passages per page. On an exact multiple of 500 the final empty page still completes the refresh. A retry continues from the last successful cursor.
 
+The recording editor keeps a [frame index](../frontend/src/analysis/workbench/session.ts) per sample array using the [same weak keys](../frontend/src/replay/paths.ts) as camera trails. Each slot references an observed sample or stays empty. A change of link remounts the editor. Changing the frame count resets the index. Corrections and recalibration must replace affected sample arrays. Lap times, calibration, limits and the field-wide speed scale come from the current report on each open. The iframe keeps its own display state and computes colors for visible paths.
+
 ## Session navigation
 
 Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Startup reads catalogue metadata and checks for active work. An active tracking job resumes in its editor. An idle launch leaves recording details and offline results unloaded. On desktop the selected Session can also load its saved practice history.

@@ -204,5 +204,8 @@ async function checkFinishRetry({ page, button, recording, telemetry, writes, fr
   assert.equal(report.cars[0].laps.length, 0);
   assert.deepEqual(writes.slice(before), [["PUT", new URL(recording).pathname + "/calibration/finish"]]);
   await button("Back to runs", frame).waitFor({ timeout: 5000 });
+  await button("Place the line", frame).waitFor({ timeout: 5000 });
+  await frame.getByText("No complete laps", { exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(await frame.locator("#lap0_0").count(), 0);
   console.log("Finish-line retry opens the refreshed report without a second save.");
 }

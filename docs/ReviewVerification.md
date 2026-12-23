@@ -64,6 +64,21 @@ Local replay scripts and outputs are in the ignored `local_data` directory. The 
 
 An independent comparison with `9897ac7` matched all 3,456 inputs, including edge clicks and small images. The 148 frontend tests, production build and three Chrome fixtures passed with FFmpeg 9.0.2. With FFmpeg 7.1 the replay fixture exposed a separate preview timing failure before selection. Revert the workspace and selection changes together to restore the inline calculation.
 
+## Replay preparation
+
+Compared with `73f227d`, [replay preparation](../frontend/src/analysis/workbench/session.ts) now indexes observed samples by reference. The isolated Node 24 benchmark used six cars at 60 fps, one lap per 600 frames and 90% observed frames. Times are medians of 11 warmed runs. Additional retained heap uses five measurements after garbage collection and excludes the input. The previous client rebuilt the same arrays on return from editing.
+
+| Frames per car | Previous build | First preparation | Return from editor | Additional heap before / after |
+| ---: | ---: | ---: | ---: | ---: |
+| 18,000 | 7.74 ms | 3.31 ms | 1.09 ms | 22.35 / 0.85 MiB |
+| 54,000 | 20.18 ms | 10.83 ms | 3.20 ms | 67.05 / 2.54 MiB |
+
+The comparison reconstructed all eleven previous fields across 432,000 frame slots including gaps. A separate comparison matched 500 reports across corrections, calibration, changed clocks and empty results. The remaining index still needs one slot per source frame per car. These measurements exclude decoding, network and page rendering.
+
+With temporary copies of recordings A and B from [Recording checks](#recording-checks), Chrome replayed saved boxes for cars 4 and 5 on A and 14 and 17 on B. Six frames per recording covered the ends of the saved range and four points with both cars visible. All 36 full-camera and focus canvas hashes matched the previous build. Neither client issued a write. This used existing detections. On the measured oval fixture all 42 track and G-circle images matched, including speed and acceleration colors. Playback matched at 241 ticks per rate across four rates.
+
+The [desk fixture](../frontend/tests/runDesk.mjs) kept the selected laps and frame across an editor visit without another results request. [Finish removal](../frontend/tests/limits.browser.mjs) cleared the visible laps after a failed refresh and retry. The [index tests](../frontend/tests/workbench.test.mjs), 155 frontend tests in total, production build and three Chrome exercises passed. For rollback revert the adapter, iframe consumers, recorded trace and color helpers together. Saved reports require no conversion.
+
 ## Recording job recovery
 
 The [activity tests](../frontend/tests/activity.test.mjs) cover multiple views, clips sharing a file, data-only Runs and queue order. The [Chrome fixture](../frontend/tests/runDesk.mjs) returned the original asset ID for a linked view. The editor rejected the mismatch before requesting results. Reloading with valid metadata opened the correct report and resumed polling. A separate Chrome check queued a raw asset, an unavailable link and a valid link. Only the third job and its view were requested after discovery.

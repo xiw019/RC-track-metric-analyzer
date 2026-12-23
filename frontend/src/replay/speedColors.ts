@@ -102,6 +102,10 @@ export function speedColor(fraction: number | null) {
     : palette[Math.round(fraction * steps)];
 }
 
+export function measuredSpeedColor(speed: Sample["speed"], ceiling: number | null) {
+  return speedColor(speedFraction(speed, ceiling));
+}
+
 export function speedLabel(
   speed: number | null | undefined,
   unit: SpeedUnit = "km/h",

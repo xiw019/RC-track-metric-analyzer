@@ -116,6 +116,18 @@ try {
     (result.cars[0].laps[0].start_time + 1) * result.video.fps,
   );
   await frame.locator("#slider").fill(String(atFrame));
+  const rereads = [];
+  const watchReport = (request) => {
+    if (request.url().endsWith("/results")) rereads.push(request.url());
+  };
+  page.on("request", watchReport);
+  await frame.getByRole("button", { name: "All tools", exact: true }).click();
+  await page.getByRole("button", { name: "Analysis report", exact: true }).click();
+  await frame.locator("#lap0_0").waitFor();
+  page.off("request", watchReport);
+  assert.deepEqual(rereads, []);
+  assert.equal(await frame.locator("#slider").inputValue(), String(atFrame));
+  assert.equal(await frame.locator(".overviewTables input:checked").count(), 2);
   await frame.locator("#jump0").click();
   assert.match(await frame.locator("#elapsed").textContent(), /^1\.0/);
   await frame.locator("#primary button").first().click();

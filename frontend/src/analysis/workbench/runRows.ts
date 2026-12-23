@@ -118,7 +118,7 @@ export function recordedTrace({ replay, car, start, end }: RecordedLap): Trace {
       continue;
     }
     if (!gap && (i - first) % step && i !== last) continue;
-    points.push([i / replay.fps - start, sample[4], sample[0], sample[1], gap]);
+    points.push([i / replay.fps - start, sample.speed, sample.x, sample.y, gap]);
     gap = false;
   }
   return {

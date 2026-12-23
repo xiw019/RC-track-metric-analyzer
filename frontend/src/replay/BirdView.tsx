@@ -14,7 +14,7 @@ import type { BirdProjection, Point, ResultCar, Sample, Lap } from "../types";
 import { bySamples, frameRange } from "./paths";
 import { drawEstimates, estimateGaps, between, type Estimate } from "./estimatedPath";
 import {
-  accelerationText, displaySpeed, speedCeiling, speedColor, speedFraction,
+  accelerationText, displaySpeed, measuredSpeedColor, speedCeiling, speedColor, speedFraction,
   speedLabel, speedStops, trendFor, trends, unknownSpeed,
   type DisplaySettings, type PathMode,
 } from "./speedColors";
@@ -544,7 +544,7 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
             />
           )}
           {show && cursor && visible.positions.has(cursor.frame) && (
-            <div className="bv-hover" style={{ ...pos(cursor.bev), background: mode === "trend" ? trendFor(cursor).color : speedColor(speedFraction(cursor.speed, max)) }}>
+            <div className="bv-hover" style={{ ...pos(cursor.bev), background: mode === "trend" ? trendFor(cursor).color : measuredSpeedColor(cursor.speed, max) }}>
               <span
                 style={{
                   transform:

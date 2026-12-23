@@ -20,8 +20,7 @@ import {
 } from "./metricTrace";
 import {
   accelerationText,
-  speedColor,
-  speedFraction,
+  measuredSpeedColor,
   speedLabel,
   speedRamp,
   trendFor,
@@ -163,7 +162,7 @@ export default function MetricMap({
         const color = !pass
           ? photo || backdrop ? "#101925" : "#263344"
           : photo
-            ? speedColor(speedFraction(b.sample.speed, max))
+            ? measuredSpeedColor(b.sample.speed, max)
             : trendFor(b.sample).color;
         stroke(a.xy, b.xy, color, weight * (pass ? 1 : photo ? 1.85 : 2.5));
       }
