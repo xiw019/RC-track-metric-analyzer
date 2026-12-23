@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from itertools import chain, combinations
+from itertools import chain, combinations, islice
 from math import dist, hypot
+from statistics import median
 from typing import Iterable
 
 from .crossing import FinishLine, passage
 from .livery import (AppearanceMemory, ReturnConfidence, body_match, livery_match,
-                     local_body_match, near_route, paired_body_match)
+                     local_body_match, near_route, paired_body_match, profile)
 
 PREDICTION_HORIZON = .12
 MAX_PASSAGE_STEP = 380.
@@ -105,6 +106,34 @@ class Track:
                    and .7 * size < dist(body.center, other.center) < 2 * size
                    and dist(other.center, candidate.center) < travel for other in self._visible)
 
+    def _search_size(self, at: float, candidate: Observation) -> float:
+        """A briefly clipped tail can make the next front fragment seem too far away."""
+        old = self.observation
+        age = at - self.seen
+        if self.confirmed or age > .05 or len(self.trail) < 4 or not candidate.chroma:
+            return old.size
+        recent = [(t, obs) for t, obs in islice(reversed(self.trail), 4)
+                  if self.seen - .4 <= t < self.seen and obs.chroma]
+        if len(recent) < 3:
+            return old.size
+        size = median(obs.size for _, obs in recent)
+        if old.size >= .7 * size or not .35 * size < candidate.size < 1.5 * size:
+            return old.size
+        dx, dy = (b - a for a, b in zip(old.center, candidate.center))
+        vx, vy = self.velocity
+        if dx * vx + dy * vy <= .9 * hypot(vx, vy) * hypot(dx, dy):
+            return old.size
+        # Compare speed over the whole approach, not just two partial boxes.
+        start, anchor = recent[-1]
+        prior = dist(anchor.center, old.center) / (self.seen - start)
+        speed = dist(anchor.center, candidate.center) / (at - start)
+        if prior * age <= 3 or not .75 * speed < prior < 1.5 * speed:
+            return old.size
+        same_paint = (self.paint is not None and self.paint < len(candidate.palette)
+                      and candidate.palette[self.paint] >= .25)
+        tone = profile(obs.chroma for _, obs in recent)
+        return size if same_paint or dist(tone, candidate.chroma) <= .10 else old.size
+
     def score(self, at, candidate):
         age = at - self.seen
         old = self.observation
@@ -112,7 +141,6 @@ class Track:
             return None
         expected = tuple(x + v * min(age, PREDICTION_HORIZON) for x, v in zip(old.center, self.velocity))
         error = dist(expected, candidate.center)
-        limit = min(160., max(18., old.size * .8) + age * (550 if self.hits > 1 else 1500))
         evidence = candidate.palette[:8]
         pigment = max(evidence, default=0)
         hue = evidence.index(pigment) if pigment > .16 else None
@@ -134,6 +162,8 @@ class Track:
         if (age > .4 and self.confirmed and self.pigment[1] > .1
                 and (not distinct or error > max(32., old.size * 1.5))):
             return None
+        size = self._search_size(at, candidate)
+        limit = min(160., max(18., size * .8) + age * (550 if self.hits > 1 else 1500))
         if error > limit and not (distinct and error < min(200, 30 + 1300 * age)):
             return None
         if self.follows_neighbor(candidate, expected):
@@ -424,7 +454,7 @@ def _pair_matches(prior, arrivals, open_tracks, candidates, memories, *, short=F
     matches = {}
     missing_route = False
     for car in arrivals:
-        old = livery_match(car, prior, hue, memories)
+        old = livery_match(car, prior, hue, memories, short_pair=short)
         if old is None or conflicting_tone(old, car, rivals) or not supports_return(old, car, open_tracks):
             return {}
         if short and not follows_route(old, car):
@@ -660,6 +690,34 @@ def _pale_returns(previous, candidates, memories, links, review, options, conten
     review.difference_update(ready)
 
 
+def _long_claim(car, previous, candidates, memories, choices, contenders):
+    """Resolve one long-gap arrival against two cars lost together."""
+    hue, strength = car.pigment
+    if not car.confirmed or car.uncertain or hue is None or strength <= .1:
+        return None
+    prior = [p for p in previous.values() if p.pigment[0] == hue and p.pigment[1] > .1]
+    if len(prior) != 2 or abs(prior[0].seen - prior[1].seen) > .15:
+        return None
+    keys = {p.key for p in prior}
+    if not keys.issuperset(choices) or any(k != car.key for p in keys for k in contenders.get(p, ())):
+        return None
+    if any(p.uncertain or p.key not in memories or memories[p.key].resumed for p in prior):
+        return None
+    if car.first - min(p.seen for p in prior) <= REJOIN or not _seen_apart(*prior):
+        return None
+    # Require three independent comparisons. The other car may still be absent.
+    old = livery_match(car, prior, hue)
+    if old is None or old.key not in choices or car.first - old.seen <= REJOIN:
+        return None
+    gallery = livery_match(car, prior, hue, memories, trusted_only=True, allow_separated=True)
+    if gallery is not old or body_match(car, prior, require_current=True) != old.key:
+        return None
+    others = (p for k, p in previous.items() if k not in keys)
+    if conflicting_tone(old, car, chain(others, candidates.values())) or not supports_return(old, car, previous):
+        return None
+    return old.key
+
+
 def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track], *,
                     memories: dict[int, AppearanceMemory] | None = None):
     """Link only reciprocal unique matches, including rivals still being confirmed."""
@@ -690,6 +748,10 @@ def resolve_returns(open_tracks: dict[int, Track], candidates: dict[int, Track],
             links[key] = old
     for key, choices in options.items():
         if key in links or key in paired:
+            continue
+        claim = _long_claim(candidates[key], open_tracks, candidates, memories, choices, contenders)
+        if claim is not None:
+            links[key] = claim
             continue
         old = choices[0]
         prior = open_tracks[old]

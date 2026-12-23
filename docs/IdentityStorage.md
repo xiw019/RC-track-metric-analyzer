@@ -381,6 +381,36 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Gantry crossings before confirmation
+
+At `7bbffd2`, replay the [Hong Kong reconstruction](#hong-kong-reconstruction) from frame zero. The numbers here are assigned by Discovery in a new run. Existing recordings retain their numbers. A reviewer labelled the approach from the source before comparing tracker output.
+
+| Car | Crossing frame | First published number after the fix | First measured lap before → after |
+| --- | ---: | ---: | --- |
+| Pink and white | 82.17 | 2 | No complete lap in the unmasked run |
+| White | 89.44 | 1 | 10.667 → 10.546 s |
+| Red and white | 99.09 | 5 | 10.064 → 9.903 s |
+| Dark | 103.38 | 4 | Reject the apparent 10.991 s lap. The car at 762.82 is light blue. |
+| Orange | 116.67 | 6 | 12.935 s unchanged |
+
+At 84 the gantry leaves a 17 × 14 fragment of pink and white. The front at 85 falls 41 px from the prediction, outside its 27 px gate. A second split at 92 lets the old track take white. At 101 white's old track takes the red and white nose. By 105 white is near (454,642) and red and white near (647,571). All of this happens before the driver sees a number. Saving the correct crossing requires keeping the same physical car through the fragments. Changing the displayed number alone cannot repair the clock.
+
+* On an unconfirmed track only, use the median of three recent box diagonals for up to 50 ms after a shrink below 70%. Check forward direction, approach speed, size and paint or chroma. The [OC-SORT direction check](https://github.com/noahcao/OC_SORT/blob/master/trackers/ocsort_tracker/association.py#L240-L259) motivated the direction experiment. The local rule leaves the ordinary appearance checks and the clock's interpolation limit in place.
+* Correcting the early history made two similar cars harder to separate. For a long-gap claim against two cars lost within 150 ms, require agreement from the recent tracks, the confirmed gallery and body markings. The current body view must also support the winner so a late switch cannot ride on earlier votes. Reject competing claims, conflicting tones and missing route support. This extends the separated gallery comparison below to two missing cars before either has resumed.
+* For short paired returns, a weak recent margin can only be resolved by a full isolated-gallery win with agreeing body evidence. The recent median and latest view must distinguish the same winner, including a fresh comparison against the gallery. Keep the joint three-vote requirement. No model weights or stored assignments changed.
+
+**Replay against `7bbffd2`.** Freeze the original centre proxies and masks. Compare the dominant number before and after the gap within each run. In the 300 mask, red and white and orange appear as 5 and 6 at 299, only 6 at 490, then both at 510, 540 and 580. In the six short masks the first frames with both original numbers were 496, 680, 793, 911, 1070 and 1120. The 480 pair took 15 frames longer and the 720 pair 24 frames less.
+
+| Hong Kong full traffic | Both returned | Only one returned |
+| --- | ---: | ---: |
+| Six fixed short windows | 6/6 → 6/6 | 7/12 → 7/12 |
+| Six 3–4 s windows | 2/6 → 5/6 | 3/12 → 11/12 |
+| Fourteen shifted windows below | 7/14 → 8/14 | 8/28 → 9/28 |
+
+These overlapping development cases measure continuity on tracker proxies. They do not estimate general ReID accuracy. The 720–959 double absence still splits both cars. Across 53 cached runs, all 168 earlier lap endpoints remain. The three 300 variants also record a pink and white pass at 664.53. The source supports the colour at both ends, without independent timing. In ordinary playback, 2 can still drift to yellow and white around 302. The dark and blue cars merge at 167 and the later false lap persists. Exclude that lap from timing claims.
+
+Both [original recordings](ReviewVerification.md#recording-checks) matched on all 451 sampled boards, 41 Stints, 16 laps, photos and reopened history. All ten cached A/B runs matched. Stop capture and revert the gantry change to restore the previous association rules. No database migration is required.
+
 #### A staggered return with few isolated views
 
 At `aa74066`, mask both cars on frames 300–389 of the [Hong Kong reconstruction](#hong-kong-reconstruction). The orange car resumed 5 at 489. Red and white returned at 390 and received provisional 9 at 510. Its five isolated samples were all too large for the return. Counting every neighboring box as safe still failed the paint error check. A prototype using the entire old trail also used observations before motion confirmation. At 89 the box follows a white car by the gantry and at 101 it follows red and white. Keep those early views out of the gallery.

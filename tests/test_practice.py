@@ -239,6 +239,96 @@ class PracticeTests(unittest.TestCase):
                 engine.close('stopped')
                 self.assertFalse(self.store.history()[-1]['laps'])
 
+    @staticmethod
+    def gantry_box(x, y=50, width=48, height=20, tone=(.03, .04)):
+        return Observation((x - width / 2, y - height / 2, width, height),
+                           (0.,) * 9 + (.8, .2), tone)
+
+    def gantry_pass(self, frame):
+        # The visible centre jumps from the tail to the nose under the gantry.
+        if frame == 18:
+            return self.gantry_box(260, width=34)
+        if frame == 19:
+            return self.gantry_box(266, width=16, height=12)
+        if frame == 20:
+            return self.gantry_box(313, width=22, height=16)
+        if frame < 20:
+            return self.gantry_box(80 + 10 * frame)
+        if frame <= 60:
+            return self.gantry_box(110 + 10 * frame)
+        # Return outside the finite finish, then cross it again in the same direction.
+        if frame <= 70:
+            return self.gantry_box(710, 50 + 10 * (frame - 60))
+        if frame <= 130:
+            return self.gantry_box(710 - 10 * (frame - 70), 150)
+        if frame <= 140:
+            return self.gantry_box(110, 150 - 10 * (frame - 130))
+        return self.gantry_box(110 + 10 * (frame - 140))
+
+    def test_gantry_keeps_each_early_crossing_with_its_own_car(self):
+        engine = Practice(self.store, [], [(243, 0), (243, 100)])
+        for frame in range(165):
+            cars = [self.gantry_pass(frame - delay) for delay in (0, 9) if frame >= delay]
+            board = engine.step(frame / 60, cars[::-1] if frame % 2 else cars)
+            if frame == 72:
+                clocks = {tuple(row['position']['bbox']): row['current'] for row in board}
+        engine.close('stopped')
+        rows = PracticeStore(self.ws, self.key).history()
+        self.assertEqual([r['started'] for r in rows], [0., 9 / 60])
+        for row, delay in zip(rows, (0, 9)):
+            self.assertAlmostEqual(clocks[self.gantry_pass(72 - delay).box], (72 - delay - 16.3) / 60)
+            lap, = row['laps']
+            self.assertAlmostEqual(lap['at'], (153.3 + delay) / 60)
+            self.assertAlmostEqual(lap['duration'], 137 / 60)
+
+    def test_gantry_painted_nose_beats_a_closer_tail_in_either_order(self):
+        for reverse in (False, True):
+            field = Attendance()
+            for i in range(20):
+                box = self.gantry_pass(i) if i < 19 else self.gantry_box(266, width=29, height=21)
+                red, tone = (.55, (.25, -.03)) if i < 19 else (.25, (.17, .03))
+                field.update(i / 60, [Observation(box.box, (red,) + (0.,) * 8 + (1 - red, 0.), tone)])
+            nose = Observation(self.gantry_pass(20).box, (.85,) + (0.,) * 8 + (.15, 0.), (.41, -.04))
+            tail = self.gantry_box(274, width=11, height=11, tone=(.13, .05))
+            field.update(20 / 60, [tail, nose] if reverse else [nose, tail])
+            self.assertIs(field.tracks[1].observation, nose)
+
+    def test_gantry_link_cannot_interpolate_a_passage_across_a_large_step(self):
+        # At twice the scale the jump is 94 px in 1/60 s, beyond the clock's limit.
+        engine = Practice(self.store, [], [(578, 0), (578, 200)])
+        for i in range(61):
+            obs = self.gantry_pass(i)
+            large = Observation(tuple(2 * x for x in obs.box), obs.palette, obs.chroma)
+            board = engine.step(i / 60, [large])
+        engine.close('stopped')
+        self.assertEqual(len(board), 1)
+        self.assertIsNone(board[0]['current'])
+        saved, = self.store.history()
+        self.assertEqual(saved['started'], 0)
+        self.assertFalse(saved['laps'])
+
+    def test_gantry_rejects_unsupported_fragment_jumps(self):
+        field = Attendance()
+        for i in range(20):
+            field.update(i / 60, [self.gantry_pass(i)])
+        car, = field.tracks.values()
+        self.assertIsNotNone(car.score(20 / 60, self.gantry_pass(20)))
+        for name, frame, obs in (
+                ('reversed', 20, self.gantry_box(234)),
+                ('across', 20, self.gantry_box(266, 90)),
+                ('late', 23, self.gantry_box(365)),
+                ('other colour', 20, self.gantry_box(313, tone=(.28, .02))),
+                ('unknown colour', 20, self.gantry_box(313, tone=None)),
+                ('small patch', 20, self.gantry_box(313, width=9, height=9))):
+            with self.subTest(case=name):
+                self.assertIsNone(car.score(frame / 60, obs))
+        car.confirmed = True
+        self.assertIsNone(car.score(20 / 60, self.gantry_pass(20)))
+        brief = Attendance()
+        for i in range(10, 20):
+            brief.update(i / 60, [self.gantry_pass(i)])
+        self.assertIsNone(brief.tracks[1].score(20 / 60, self.gantry_pass(20)))
+
     def test_mask_and_simultaneous_admission(self):
         detector = Discovery([(0, 0), (800, 0), (800, 500), (0, 500)])
         scene = Attendance()
@@ -1525,12 +1615,12 @@ class LongLiveryTests(unittest.TestCase):
 
 class LiveryTests(unittest.TestCase):
     @staticmethod
-    def path(key, start, x, red, count=12, width=18, step=10, tone=(.24, .02)):
+    def path(key, start, x, red, count=12, width=18, step=10, tone=(.24, .02), markings=None):
         def sample(i):
             amount = red(i) if callable(red) else red
             palette = (amount,) + (0.,) * 8 + (1. - amount, 0.)
             box = (x + step * i, 30, width(i) if callable(width) else width, 10)
-            return Observation(box, palette, tone)
+            return Observation(box, palette, tone, markings)
 
         initial = sample(0)
         track = Track(key, start, start, initial, initial.center)
@@ -1764,6 +1854,90 @@ class LiveryTests(unittest.TestCase):
                 self.assertFalse(any(self.short_decisions([left, rival])))
         third = self.path(5, 6.4, 350, .6, 16)
         self.assertFalse(any(self.short_decisions([left, right, third])))
+
+    def test_one_long_return_requires_agreement_against_both_lost_cars(self):
+        light, dark = (.2, .2), (.8, .8)
+        self.old = {1: self.path(1, 0, 0, .4, 50, markings=light),
+                    2: self.path(2, 0, 100, .6, 50, markings=dark)}
+        incoming = self.path(3, 8, 150, .6, 16, markings=dark)
+        for reverse in (False, True):
+            old, memories = self.trusted_field()
+            if reverse:
+                old = dict(reversed(old.items()))
+            self.assertEqual(resolve_returns(old, {3: incoming}, memories=memories), ({3: 2}, set()))
+
+        for reason in ('body', 'gallery', 'recent', 'resumed', 'contender', 'off route'):
+            with self.subTest(reason=reason):
+                old, memories = self.trusted_field()
+                cars = {3: self.path(3, 8, 150, .6, 16, markings=light if reason == 'body' else dark)}
+                if reason == 'gallery':
+                    memories[1], memories[2] = memories[2], memories[1]
+                if reason == 'recent':
+                    old[2] = self.path(2, 0, 100, .4, 50, markings=dark)
+                if reason == 'resumed':
+                    memories[2].resume()
+                if reason in ('contender', 'off route'):
+                    x = 250 if reason == 'contender' else 800
+                    cars[4] = self.path(4, 8, x, .6, 16, markings=dark)
+                links, review = resolve_returns(old, cars, memories=memories)
+                self.assertFalse(links)
+                self.assertIn(3, review)
+
+    def test_long_return_cannot_resume_on_old_votes_after_a_switch(self):
+        light, dark = (.2, .2), (.8, .8)
+        self.old = {1: self.path(1, 0, 0, .4, 50, markings=light),
+                    2: self.path(2, 0, 100, .6, 50, markings=dark)}
+        old, memories = self.trusted_field()
+        first = self.path(3, 8, 150, .6, markings=dark)
+        second = self.path(3, 8, 150, .4, markings=light)
+        car = self.seed(first)
+        for i in range(1, 11):
+            car.update(*(first if i < 8 else second).trail[i])
+            links, review = resolve_returns(old, {3: car}, memories=memories)
+            self.assertFalse(links)
+        self.assertTrue(car.confirmed)
+        self.assertIn(3, review)
+
+    def close_paint_pair(self, *, red=.6, marks=(.8, .8), recent=(.44, .52), start=6.4):
+        # The isolated gallery is .40/.60. Recent red coverage differs by
+        # only .08, too little for the ordinary paint-only match.
+        _, memories = self.trusted_field()
+        old = {1: self.path(1, 0, 0, recent[0], 50, markings=(.2, .2)),
+               2: self.path(2, 0, 100, recent[1], 50, markings=(.8, .8))}
+        paths = [self.path(3, start, 150, red, 16, markings=marks),
+                 self.path(4, start, 250, .4, 16, markings=(.2, .2))]
+        return paths, (old, memories)
+
+    def test_close_paint_pair_needs_three_joint_votes_and_a_short_gap(self):
+        for reverse in (False, True):
+            paths, field = self.close_paint_pair()
+            votes = self.short_decisions(paths[::-1] if reverse else paths, field=field)
+            self.assertEqual([next(votes) for _ in range(3)], [{}, {}, {3: 2, 4: 1}])
+        paths, field = self.close_paint_pair(start=8.)
+        self.assertFalse(any(self.short_decisions(paths, field=field)))
+
+    def test_close_paint_pair_requires_agreement_from_both_cars(self):
+        for reason, options in (('no markings', dict(marks=None)),
+                                ('wrong body', dict(marks=(.2, .2))),
+                                ('recent tie', dict(recent=(.49, .51))),
+                                ('recent reversal', dict(recent=(.52, .44))),
+                                ('swapped galleries', {}), ('empty gallery', {})):
+            with self.subTest(reason=reason):
+                paths, (old, memories) = self.close_paint_pair(**options)
+                if reason == 'swapped galleries':
+                    memories[1], memories[2] = memories[2], memories[1]
+                if reason == 'empty gallery':
+                    memories[2] = AppearanceMemory()
+                self.assertFalse(any(self.short_decisions(paths, field=(old, memories))))
+
+    def test_close_paint_pair_rechecks_latest_view_before_both_can_resume(self):
+        # At the third vote .51 still favours car 2 in recent views, but
+        # ties in the gallery. With a brighter recent field .53 does the reverse.
+        for latest, recent in ((.51, (.44, .52)), (.53, (.48, .56)), (.4, (.44, .52))):
+            with self.subTest(latest=latest):
+                paths, field = self.close_paint_pair(red=lambda i: latest if i == 12 else .6, recent=recent)
+                votes = self.short_decisions(paths, field=field)
+                self.assertEqual(list(votes), [{}] * 5 + [{3: 2, 4: 1}])
 
     def witnessed_pair(self, case):
         old, memories = self.trusted_field()

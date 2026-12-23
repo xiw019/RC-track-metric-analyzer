@@ -71,6 +71,30 @@ def _paint_match(samples, models):
                           vote_margin=_PAINT_VOTE)
 
 
+def _paint_vote(view, models):
+    return _clear_winner((dist(view, model) for model in models), _PAINT_ERROR, _PAINT_VOTE)
+
+
+def _short_pair_match(incoming, prior, hue, memories, scale, samples, models):
+    """Resolve a narrow track margin only with independent gallery and body support."""
+    latest = incoming.trail[-1][1]
+    if not latest.chroma or len(latest.palette) != 11:
+        return None
+    index = _paint_vote(profile(samples), models)
+    current = _paint(latest, hue)
+    if index is None or _paint_vote(current, models) != index:
+        return None
+    if not memories or any(car.key not in memories for car in prior):
+        return None
+    isolated = [memories[car.key].samples(scale, hue) for car in prior]
+    if any(len(group) < _PAINT_SAMPLES for group in isolated):
+        return None
+    anchors = [profile(group) for group in isolated]
+    if _paint_match(samples, anchors) != index or _paint_vote(current, anchors) != index:
+        return None
+    return index if body_match(incoming, prior) == prior[index].key else None
+
+
 def _separated_match(samples, latest, galleries, isolated, scale, hue):
     """Fill a scale gap only when nearby views and the full gallery agree."""
     if not latest.chroma or len(latest.palette) != 11 or any(not g.has_anchor for g in galleries):
@@ -94,14 +118,14 @@ def _separated_match(samples, latest, galleries, isolated, scale, hue):
         if _paint_match(samples, anchors) != index:
             return None
     # A new sample can fall outside the median scale. It must still earn its vote.
-    current = _paint(latest, hue)
-    fresh = _clear_winner((dist(current, model) for model in models), _PAINT_ERROR, _PAINT_VOTE)
+    fresh = _paint_vote(_paint(latest, hue), models)
     return index if fresh == index else None
 
 
 def livery_match(incoming: Track, prior: list[Track], hue: int,
                  memories: dict[int, AppearanceMemory] | None = None, *,
-                 trusted_only: bool = False, allow_separated: bool = False) -> Track | None:
+                 trusted_only: bool = False, allow_separated: bool = False,
+                 short_pair: bool = False) -> Track | None:
     """Compare paint and white coverage at similar apparent sizes."""
     if len(prior) not in (2, 3):
         return None
@@ -123,7 +147,10 @@ def livery_match(incoming: Track, prior: list[Track], hue: int,
         galleries = [memories[car.key] for car in prior]
         histories = [g.samples(scale, hue) for g in galleries]
     if all(len(history) >= _PAINT_SAMPLES for history in histories):
-        index = _paint_match(samples, [profile(history) for history in histories])
+        models = [profile(history) for history in histories]
+        index = _paint_match(samples, models)
+        if index is None and short_pair and len(prior) == 2 and not galleries:
+            index = _short_pair_match(incoming, prior, hue, memories, scale, samples, models)
     elif allow_separated and trusted_only and len(prior) == 2:
         index = _separated_match(samples, incoming.trail[-1][1], galleries, histories, scale, hue)
     else:
@@ -143,7 +170,7 @@ def _body_views(track: Track):
     return [view for _, obs in track.trail if (view := body_view(obs)) is not None]
 
 
-def body_match(incoming: Track, roster: list[Track]) -> int | None:
+def body_match(incoming: Track, roster: list[Track], *, require_current=False) -> int | None:
     """Compare a sequence with per-car prototypes, including visible competitors."""
     views = _body_views(incoming)[-_BODY_WINDOW:]
     if len(views) < _BODY_SAMPLES:
@@ -155,6 +182,10 @@ def body_match(incoming: Track, roster: list[Track]) -> int | None:
             return None
         models.append(profile(history))
     index = _profile_match(views, models, max_error=_BODY_ERROR, margin=_BODY_MARGIN, vote_margin=_BODY_VOTE)
+    if index is not None and require_current:
+        current = body_view(incoming.observation)
+        if current is None or _clear_winner((dist(current, m) for m in models), _BODY_ERROR, _BODY_VOTE) != index:
+            return None
     return roster[index].key if index is not None else None
 
 
