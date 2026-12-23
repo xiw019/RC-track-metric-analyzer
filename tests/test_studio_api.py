@@ -14,6 +14,7 @@ from src.core.hybrid_tracker import HybridTrackSample
 from pathlib import Path
 import cv2
 import numpy as np
+from fastapi import Request
 from fastapi.testclient import TestClient
 from src.auth import UserManager
 from src.web.api import create_api, Calibration, analyse
@@ -249,6 +250,27 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.post(url+'/calibration/auto?reference=12').status_code,422)
         self.login('bobby')
         self.assertEqual(self.client.post(url+'/calibration/auto').status_code,404)
+
+    def test_completed_calibration_does_not_wait_for_another_message(self):
+        url = f'/api/videos/{self.id}'
+        reads = []
+
+        async def receive():
+            # Middleware can finish delivering the body while cancellation is
+            # in flight. The next read would wait for our own response.
+            reads.append('receive')
+            if len(reads) > 1:
+                return {'type': 'http.disconnect'}
+            try:
+                await asyncio.wait_for(asyncio.Event().wait(), 3)
+            except asyncio.CancelledError:
+                return {'type': 'http.request', 'body': b''}
+
+        with patch.object(Request, 'receive', property(lambda _: receive)):
+            response = self.client.post(url + '/calibration/auto?reference=12')
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(len(reads), 1)
+        self.assertIsNone(self.client.get(url).json()['calibration'])
 
     def test_leaving_automatic_calibration_stops_the_decoder(self):
         # Simulate the browser dropping a live request through the real middleware.

@@ -143,7 +143,9 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
         # This route has no body. Wait for the disconnect through the middleware
         # while OpenCV works, since an immediate poll can miss a queued event.
         async def watch_connection():
-            while True:
+            # A receive can complete during cancellation. Another read may
+            # wait for the response that is waiting for this watcher to exit.
+            while not cancel.is_set():
                 message = await request.receive()
                 if message['type'] == 'http.disconnect':
                     cancel.set()

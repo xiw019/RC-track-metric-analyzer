@@ -106,6 +106,24 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Linked report open
+
+Start with the calibrated oval from the browser fixture and one tracked link. On the desktop API, request the link metadata, then its results as [openRecording](../frontend/src/library/openRecording.ts) does. Count directory listings separately from timing. Discard one warm-up and measure nine pairs with the same JSON. On the development branch at `e474c99` with the calibration watcher fix, metadata listed the entire directory four times and results listed it three times. The combined median was 45.35 ms for one recording and 149.02 ms after adding 1,000 empty AVI files. Both measurements used an in-process test client with other tests running. Repeat side by side to assess any improvement.
+
+## Automatic calibration cancellation
+
+On `e474c99`, POST an out-of-range reference frame to the automatic grid route. The worker can finish while middleware delivers the first request message. Cancellation then returns that message to the disconnect watcher. The watcher requested a second message, which TestClient could only deliver after the response. The route was waiting for the watcher before sending that response.
+
+The [watcher](../src/web/routes/calibration.py) now checks the existing stop event before each receive. An actual disconnect still signals the worker. The [regression](../tests/test_studio_api.py) simulates a receive completing during cancellation and counts reads. It failed with two reads on the baseline and passed with one on the candidate. The request returned 422 and the next metadata read showed no saved draft.
+
+An independent trace through the real Starlette middleware sent 1,000 invalid references per version. All three observed overlaps on the baseline required the test watchdog to release the blocked task after 400 ms. All six observed overlaps on the candidate completed normally. Another 1,500 candidate requests and a separate 1,000-request check also returned 422 without intervention. These counts describe the local test runs. The application adds no timeout.
+
+An ASGI disconnect after the first decoded frame released OpenCV before 204. Metadata and frame reads still succeeded. On the two [original recordings](#recording-checks), a loopback server received 20 invalid requests per linked source, alternating negative and one-past-end frame indices. Every request returned 422. Metadata, first-frame bytes, catalogue and stored file contents matched before and after.
+
+Desktop English and narrow Chinese Chrome checks used a generated AVI, real decoding and a controlled detector. Returning to Runs or choosing manual corners cancelled the request. A valid result delivered 320 ms later left manual edits intact and issued no save. Explicit retry and save persisted 19 points in a single write. Grid detection accuracy was outside this check.
+
+To roll back, revert the loop guard and regression together. The previous intermittent wait can recur. No persisted state or API contract changes.
+
 ## Return after a late vehicle summary
 
 On `8b4ad0a`, return from the second timed Run with the first Run linked to two clips. Hold the next vehicle summary until the timing button has focus and the initial layout has settled. The response adds three sections above the Runs, shifting the list down 187.5 px. The button kept keyboard focus below the window. The [Chrome exercise](../frontend/tests/summaryReturn.browser.mjs) now covers the late response with and without a second delay on Events. It also moves focus with Shift+Tab and scrolls away with the wheel.
@@ -140,7 +158,7 @@ The mixed case still enumerated 1,002 names to establish the missing file. It co
 
 For 500 and 2,000 Runs with no media, only the first lap was measured. The other timing markers were synthetic. A second 24-pair run measured list medians of 21.78 to 20.85 ms and 73.90 to 74.33 ms respectively. At 2,000 Runs the indexed timing lookup added about 0.9 ms. Skipping the view transaction and empty directory saved about 1.4 ms. Detail measurements varied in both directions. Large journals alone showed no consistent speed gain.
 
-The final `dev.py changed` run passed 139 Python checks. An earlier run stalled in the automatic calibration test at the invalid frame request and was stopped after repeated stack inspection. The cause remains unresolved. The Chrome activity exercise passed camera recovery, recording handoff, data-only Runs and interrupted close using a simulated device and real FFmpeg. In a separate browser check, an offline media folder left saved timing available. Restoring it and reloading recovered the original report links.
+The final `dev.py changed` run passed 139 Python checks. An earlier run stalled in the automatic calibration test at the invalid frame request and was stopped after repeated stack inspection. See [automatic calibration cancellation](#automatic-calibration-cancellation) for the follow-up. The Chrome activity exercise passed camera recovery, recording handoff, data-only Runs and interrupted close using a simulated device and real FFmpeg. In a separate browser check, an offline media folder left saved timing available. Restoring it and reloading recovered the original report links.
 
 Both [original recordings](#recording-checks) had a full and a bounded link to the same asset. Only the full link had a report. At 1366 × 980, all 36 canvas hashes matched across six positions and three views per recording, with no API writes. Canvas dimensions vary with viewport size, so compare at the same size. At 1366 × 768 both versions intermittently kept keyboard focus below the viewport after returning from timing. Holding the vehicle summary until after first paint reproduced a 188 px displacement on desktop and at 360 × 800. The summary inserts the vehicle controls above the Run list.
 
