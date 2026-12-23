@@ -1075,18 +1075,29 @@ def _unique_links(options):
             if sum(k == key or j == i for k, j in options) == 1]
 
 
-def _needs_strong_match(car: Track, at: float, candidate: Observation, *, selected: bool, reviewed: bool) -> bool:
-    """Protect a clock from weak returns and stray fragments of another white car."""
+def _within_split_radius(a: Observation, b: Observation) -> bool:
+    return dist(a.center, b.center) < max(18, .7 * (a.size + b.size))
+
+
+def _reject_clock_match(car: Track, at: float, candidate: Observation, score: float,
+                        visible: Iterable[Observation], *, selected: bool, reviewed: bool) -> bool:
+    """Keep a weak return or a fragment of another car off a running clock."""
     age = at - car.seen
     if selected:
-        return age > CONFIRM
-    if not reviewed or age <= PREDICTION_HORIZON:
+        return age > CONFIRM and score > 1.5
+    if (not reviewed or age <= PREDICTION_HORIZON or len(car.signature) != 11
+            or car.signature[9] <= .25 or not neutral_tone(car.tone)):
         return False
-    # Once the prediction has expired more than two body lengths from the
-    # last sighting, a neutral fragment alone cannot identify a white shell.
-    return (hypot(*car.velocity) * PREDICTION_HORIZON > 2 * car.observation.size
-            and len(car.signature) == 11 and car.signature[9] > .5
-            and neutral_tone(car.tone) and neutral_tone(candidate.chroma))
+    old = car.observation
+    if (score > 1.5 and car.signature[9] > .5 and neutral_tone(candidate.chroma)
+            and hypot(*car.velocity) * PREDICTION_HORIZON > 2 * old.size):
+        return True
+    if not neutral_tone(old.chroma) or len(candidate.palette) != 11:
+        return False
+    # A bright patch beside a smaller coloured fragment can be part of one car.
+    return candidate.palette[9] < .25 or any(
+        other.size < candidate.size and other.chroma and hypot(*other.chroma) >= .25
+        and _within_split_radius(candidate, other) for other in visible)
 
 
 def _protected_match(car, at, candidate, score):
@@ -1224,8 +1235,8 @@ class Attendance:
                 score = car.score(at, candidate)
                 if score is None:
                     continue
-                if score > 1.5 and key in timed and _needs_strong_match(
-                        car, at, candidate, selected=self.selected_only, reviewed=key in reviewed):
+                if key in timed and _reject_clock_match(
+                        car, at, candidate, score, candidates, selected=self.selected_only, reviewed=key in reviewed):
                     continue
                 if i in protected and not _protected_match(car, at, candidate, score):
                     continue
@@ -1270,8 +1281,8 @@ class Attendance:
             if i in used:
                 continue
             # Split bodywork often produces a second small box for a few frames.
-            if any(car.seen == at and dist(car.observation.center, candidate.center)
-                   < max(18, .7 * (car.observation.size + candidate.size)) for car in self.tracks.values()):
+            if any(car.seen == at and _within_split_radius(car.observation, candidate)
+                   for car in self.tracks.values()):
                 continue
             if not self._make_room(at, interval, pending, born=self.serial > before):
                 break

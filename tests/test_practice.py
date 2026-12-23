@@ -1877,6 +1877,42 @@ class PendingCapacityTests(unittest.TestCase):
 class TrafficIdentityTests(unittest.TestCase):
     white = (0.,) * 9 + (1., 0.)
 
+    def test_reviewed_clock_waits_for_a_pale_body_after_a_slow_loss(self):
+        def palette(white):
+            return (0.,) * 9 + (white, 1. - white)
+
+        def resumes(*, white=.24, prior=.4, at=1.2, last=(0., 0.), history=(0., 0.),
+                    manual=False, timed=True, reviewed=True, fragment=None, reverse=False):
+            field = Attendance(selected_only=manual)
+            body = Observation((10, 50, 24, 18), palette(prior), history)
+            car = Track(1, 0., .88, body, body.center, (30., 0.), hits=8, confirmed=True, signature=body.palette)
+            car.trail.extend((i / 10, body) for i in range(1, 7))
+            old = car.observation = Observation(body.box, body.palette, last)
+            field.tracks[1] = car
+            field.serial = 1
+            candidate = Observation((36, 50, 24, 18), palette(white), (0., 0.))
+            self.assertLess(car.score(at, candidate), 1.5)
+            visible = [candidate] if fragment is None else [fragment, candidate]
+            field.update(at, visible[::-1] if reverse else visible,
+                         timed={1} if timed else (), reviewed={1} if reviewed else ())
+            if car.observation is not candidate:
+                self.assertIs(car.observation, old)
+                self.assertEqual(car.seen, .88)
+            return car.observation is candidate
+
+        with self.subTest(at=1.001):
+            self.assertFalse(resumes(at=1.001))
+        for options in (dict(at=1.), dict(white=.25), dict(prior=.25), dict(last=(.1, 0.)),
+                        dict(history=(.1, 0.)), dict(manual=True), dict(timed=False), dict(reviewed=False)):
+            with self.subTest(options=options):
+                self.assertTrue(resumes(**options))
+        # A small coloured patch within the split radius can explain a bright detection.
+        for x, tint, accepted in ((66, .25, False), (66, .24, True), (80, .25, True)):
+            fragment = Observation((x, 57, 4, 4), palette(0.), (tint, 0.))
+            for reverse in (False, True):
+                with self.subTest(x=x, tint=tint, reverse=reverse):
+                    self.assertEqual(resumes(white=.7, fragment=fragment, reverse=reverse), accepted)
+
     def test_a_weak_neutral_return_cannot_take_a_reviewed_clock_after_a_fast_white_exit(self):
         # A clipped last box can be dim even when the car has a mostly white history.
         reject = ('weak', 'dim exit', 'past horizon', 'zero tone')

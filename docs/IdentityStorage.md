@@ -381,6 +381,25 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### A pale car disappears before the straight
+
+In [recording B](ReviewVerification.md#recording-checks), an automatic clock for 23 could follow a small dark patch at 1423, a reflection outside the lane at 1443–1444 or the bright end of another car at 1520–1522. The last patch moved beside a smaller coloured patch. The two joined at 1523 while 23 remained visible farther down the bend. The bright end alone scored better than some correct returns.
+
+The [matcher](../src/domain/practice.py) checks ordinary returns after the 120 ms prediction expires. For an automatic clock under review, the last detection and the history must both be neutral and the smoothed white fraction must exceed 25% for this check to apply. A detection with a full palette needs at least 25% white. A smaller patch with chroma magnitude at least 0.25 inside the existing split radius also disqualifies the match. This leaves both detections available to other tracks. Manual timing, the fast exit check and independent route confirmation retain their own rules. A genuine car next to a coloured rival can still be missed.
+
+**Replay against `fa4a622`.** Remove only the detected boxes of 23 in each [test window](#a-fast-white-car-leaves-the-frame). For the second sweep, shift the first start to 1399, keep the seven-frame stride and use lengths 65 through 105 in steps of ten. Keep the same upper bound on the exclusive end. Compare measured boxes through frame 1597 and check for later attachments through the last cached frame, 1798.
+
+| Windows | Matching returns | Off-reference returns | No return after change | Matching positions |
+| --- | ---: | ---: | ---: | ---: |
+| Original 101 | 10 → 29 | 79 → 0 | 72 | 834 → 2,068 |
+| Shifted 84 | 7 → 21 | 67 → 0 | 63 | 562 → 1,466 |
+
+All previous matching positions survived. The original sweep reversed detection order on the candidate. Of its 29 recoveries, 27 occurred immediately and the other two took two and eight frames. Neither sweep attached a measurement to 23 after 1597. Other measured identities changed in eight original and six shifted windows, where all of their boxes and IDs returned to the unmasked reference. The windows overlap and share the same source. Agreement with an unmasked replay cannot establish real-world accuracy.
+
+**End to end.** On raw B, drop the observations of 23 from 1468 through 1527 and reverse detection order. After reopening SQLite, the last position before the gap was at 1467. All 70 remaining positions from 1528 through 1597 belonged to 23. Review stayed on, no laps appeared and the other 29 cars matched. Unmodified A and B in automatic and manual modes and 95 cached controls matched their previous outputs byte for byte. The [regression test](../tests/test_practice.py) covers time, colour, proximity, detection order and clock ownership.
+
+**Open problem.** In 12 of the original windows, 17 and 26 still took 27 and 10 positions respectively from the end of 23's path at frames 1593–1597. These assignments also occurred on the baseline. Revert the matcher change to restore the previous behaviour. Stored positions are unaffected by rollback.
+
 #### Shared neutral colour checks
 
 Appearance and motion matching now use [`neutral_tone`](../src/domain/livery.py). A measured chroma magnitude below 0.075 counts as neutral, including zero. Missing colour supplies no evidence. The fast return supported by two other traversals keeps its inclusive limit of 0.075. [Regression tests](../tests/test_practice.py) cover missing and zero chroma, the exact limit and a value just above it.
