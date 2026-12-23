@@ -166,6 +166,14 @@ def body_view(obs: Observation) -> tuple[float, ...] | None:
             (whole + center) / 2, center - whole)
 
 
+def matches_route_view(old: Observation, sample: Observation) -> bool:
+    """Compare body markings at the same scale and point on a previous pass."""
+    if not comparable(old.size, sample.size) or not near_route(old, sample):
+        return False
+    prior, current = body_view(old), body_view(sample)
+    return prior is not None and current is not None and dist(prior, current) <= _BODY_ERROR
+
+
 def _body_views(track: Track):
     return [view for _, obs in track.trail if (view := body_view(obs)) is not None]
 

@@ -11,7 +11,7 @@ from typing import Iterable
 
 from .crossing import FinishLine, passage
 from .livery import (AppearanceMemory, ReturnConfidence, body_match, livery_match,
-                     local_body_match, near_route, paired_body_match, profile)
+                     local_body_match, matches_route_view, near_route, paired_body_match, profile)
 
 PREDICTION_HORIZON = .12
 MAX_PASSAGE_STEP = 380.
@@ -862,6 +862,33 @@ def _traversed(track: Track, before: Observation, after: Observation, age: float
     return False
 
 
+def _bright_neutral(obs: Observation) -> bool:
+    return (obs.chroma is not None and hypot(*obs.chroma) < .075
+            and obs.markings is not None and obs.markings[1] >= .8)
+
+
+def _previous_return(car: Track, at: float) -> tuple[Observation, ...] | None:
+    """Return nearby samples in elapsed time, or None for ordinary matching."""
+    if (not car.confirmed or car.uncertain or not .4 < at - car.seen <= REJOIN
+            or car.observation.size > 20 or car.paint is not None
+            or len(car.signature) != 11 or car.signature[10] <= .55
+            or car.tone is None or hypot(*car.tone) >= .075):
+        return None
+    history = list(car.trail)
+    for i in range(len(history) - 3, -1, -1):
+        left, anchor = history[i]
+        start, first = history[i + 1]
+        if not .4 < start - left <= REJOIN or not near_route(anchor, car.observation):
+            continue
+        end, second = history[i + 2]
+        if (end - start <= .15 and _bright_neutral(first) and _bright_neutral(second)
+                and near_route(first, second)):
+            # An empty window still rules out the stale motion prediction.
+            elapsed = at - car.seen
+            return tuple(obs for t, obs in history[i + 1:] if abs(t - left - elapsed) <= .25)
+    return None
+
+
 def _fast_return(car: Track, at: float, candidate: Observation, tracks) -> bool:
     """Bridge only jumps too long for the lap clock to interpolate."""
     old = car.observation
@@ -977,6 +1004,10 @@ def _fast_links(tracks, at, candidates, choices, protected):
                and PREDICTION_HORIZON < at - car.seen <= .3
                for i, obs in enumerate(candidates) if i not in blocked
                and _fast_return(car, at, obs, tracks.values())]
+    return _unique_links(options)
+
+
+def _unique_links(options):
     return [(key, i) for key, i in options
             if sum(k == key or j == i for k, j in options) == 1]
 
@@ -1008,11 +1039,34 @@ class Attendance:
         self.tracks: dict[int, Track] = {}
         self.serial = 0
         self.last = None
+        self._pending_returns: dict[int, Observation] = {}
+
+    def _check_returns(self, at, anchors, visible, blocked):
+        """Reserve one unclaimed view. Only a second moving view can restart a track."""
+        previous, self._pending_returns = self._pending_returns, {}
+        reserved = set()
+        options = [(key, i) for key, route in anchors.items()
+                   for i, sample in enumerate(visible) if i not in blocked
+                   and sample.chroma is not None and hypot(*sample.chroma) < .075
+                   and any(matches_route_view(old, sample) for old in route)]
+        for key, i in _unique_links(options):
+            sample = visible[i]
+            prior = previous.get(key)
+            if prior is None:
+                self._pending_returns[key] = sample
+            elif 1 < dist(prior.center, sample.center) <= sample.size:
+                self.tracks[key].update(at, sample, visible)
+            else:
+                continue
+            reserved.add(i)
+        return reserved
 
     def update(self, at: float, candidates: list[Observation], *, rivals: tuple[Track, ...] = (),
                reviewed: frozenset[int] = frozenset()) -> list[Track]:
         if self.last is not None and at <= self.last:
             raise ValueError('Capture time must advance.')
+        if self.last is not None and at - self.last > PREDICTION_HORIZON:
+            self._pending_returns.clear()
         self.last = at
         # Equal scores, overlapping fragments and the last free track all use
         # candidate order. Assign indices once without changing the caller's list.
@@ -1030,14 +1084,18 @@ class Attendance:
         protected = {i for i, o in enumerate(candidates)
                      if missing and o.chroma and hypot(*o.chroma) >= .10
                      and any(tone_distance(tone, o.chroma) < .055 for tone in missing)}
-        choices = []
+        choices, anchors = [], {}
         for key, car in self.tracks.items():
+            if _shared_loss(car, at, self.tracks.values(), reviewed) or _needs_livery_check(car, at, rivals):
+                continue
+            anchor = _previous_return(car, at)
+            if anchor is not None:
+                anchors[key] = anchor
+                continue
             for i, candidate in enumerate(candidates):
                 score = car.score(at, candidate)
                 if score is None:
                     continue
-                if _shared_loss(car, at, self.tracks.values(), reviewed) or _needs_livery_check(car, at, rivals):
-                    break
                 if i in protected and not _protected_match(car, at, candidate, score):
                     continue
                 choices.append((score, key, i))
@@ -1072,6 +1130,10 @@ class Attendance:
                 car.update(at, candidates[i], visible, shared_with=shared.get((key, i)))
                 used.add(i)
             matched.add(key)
+
+        if anchors or self._pending_returns:
+            blocked = protected | used | {i for _, _, i in choices}
+            used.update(self._check_returns(at, anchors, visible, blocked))
 
         for i, candidate in enumerate(candidates):
             if i in used or len(self.tracks) >= MAX_CARS * 2:

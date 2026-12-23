@@ -381,6 +381,18 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Twin lights after the hidden bend
+
+On `97a0448`, automatic car 17 in [recording B](ReviewVerification.md#recording-checks) left at frame 1156. Its last box was a small fragment. The motion estimate admitted a pink tail at 1209. At 1233 it was still following the tail at (178, 376, 36, 10) while the twin lights were visible at (11, 306, 11, 16). The number switched back at 1260.
+
+An earlier pass left near the same point at 745 and returned with two bright neutral views at 826 and 831. For a dark, low-saturation car with this history, compare unclaimed views with the previous pass within 250 ms of the same elapsed time. Reuse the local scale, route and body checks. Two consecutive, unambiguous views must show movement within the prediction horizon. The first view cannot advance the clock. An empty window leaves the track missing. This uses the bounded trail and one pending observation per car. There is no learned weight or database change.
+
+With the [return checks](../tests/test_practice.py), 17 stayed unobserved through 1232, eliminating 24 early observations. It followed the twin lights for all 28 frames from 1233 through 1260. The only differences in the full replay were 17's positions at 1209–1259. Original, reversed and shuffled B detections agreed. Both raw recordings retained their Stints and laps (A 11/16, B 30/0). The other 52 fixed and 42 shifted controls matched, including all 171 lap events. Moving 17, 20 and 21, undoing and reopening retained the original assignments.
+
+For a longer gap, omit only the returning car's detections from 1230 through each inclusive endpoint from 1230 to 1265. Use the unmasked twin-light boxes as the reference, including the approach near (16, 300) at 1230–1232. Leave competing detections intact. In 32 of 36 runs, 17 resumed on its own path and the other cars kept their observations. With an endpoint of 1260 it resumed at 1262, even if 1232 was left visible. With endpoints 1262–1265 it missed the next merge. In all four cases 23 followed its path from 1482 and later numbers changed. The baseline followed the wrong car earlier but avoided this later switch. These are repeatability checks on one bend, not an accuracy estimate.
+
+Selected-only timing uses a different track history. Six click patterns were unchanged in an in-memory replay. Selecting the twin lights at 1151 still loses them after 1156. Selecting orange at 900 follows the twin lights from 931. At 1316 two selected tracks can report separate lights on the same car. Stop capture and revert this change to restore the previous matcher. Existing records stay intact.
+
 #### Stable detection order
 
 On `cd41a80`, reversing each frame in [recording B](ReviewVerification.md#recording-checks) changed 30 Stints to 29. At frame 9 the same boxes received different temporary keys. At 797 only one of 24 slots was free. Reversal admitted a fragment of area 35.5 instead of a car of area 127.5. The visible box sets first differed at 826. Reversing 797 alone did not change the final count. Later admissions also competed. Restoring just frame 1292 in the reversed run put the total back at 30, without restoring all original identities.

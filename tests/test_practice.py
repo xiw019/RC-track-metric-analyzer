@@ -1226,6 +1226,94 @@ class PracticeTests(unittest.TestCase):
         self.assertLessEqual(len(incoming.trail), 360)
 
 
+class HiddenBendTests(unittest.TestCase):
+    @staticmethod
+    def lights(x, y, level=.92):
+        return Observation((x, y, 10, 16), (0.,) * 9 + (.74, .26), (.03, .02), (.68, level))
+
+    def field(self, count=1, prior_light=.86):
+        field = Attendance()
+        for key in range(1, count + 1):
+            # Two visits to the same exit. Only the first has a known return.
+            edge = Observation((0, 500, 9, 12), (0.,) * 7 + (.35, 0., .25, .40),
+                               (.20, .09), (.45, .39))
+            shell = Observation((250, 350, 29, 18), (0.,) * 9 + (.35, .65), (.05, .02), (.4, .5))
+            car = Track(key, 600 / 60, 1156 / 60, edge, shell.center, (-320., -124.),
+                        hits=400, confirmed=True, signature=shell.palette)
+            car.trail.clear()
+            car.trail.extend((f / 60, shell) for f in range(600, 745, 5))
+            car.trail.extend([(745 / 60, edge), (826 / 60, self.lights(6, 338)),
+                              (831 / 60, self.lights(27, 345, prior_light))])
+            car.trail.extend((f / 60, shell) for f in range(836, 1155, 5))
+            car.trail.append((1155 / 60, edge))
+            field.tracks[key] = car
+        field.serial = count
+        return field
+
+    def test_early_tail_does_not_claim_the_hidden_car(self):
+        tail = Observation((0, 332, 4, 12), (0.,) * 9 + (.53, .47), (.08, .04), (.52, .69))
+        field = self.field()
+        field.update(1209 / 60, [tail])
+        self.assertEqual(field.tracks[1].seen, 1156 / 60)
+
+    def test_second_moving_light_recovers_the_original_track(self):
+        field = self.field()
+        car = field.tracks[1]
+        field.update(1232 / 60, [self.lights(12, 300)])
+        self.assertEqual(car.seen, 1156 / 60)
+        second = self.lights(11, 306)
+        field.update(1233 / 60, [second])
+        self.assertIs(car.observation, second)
+        self.assertEqual(car.seen, 1233 / 60)
+
+    def test_a_capture_pause_expires_the_first_view(self):
+        field = self.field()
+        field.update(1232 / 60, [self.lights(12, 300)])
+        field.update(1244 / 60, [self.lights(11, 306)])
+        self.assertEqual(field.tracks[1].seen, 1156 / 60)
+        field.update(1245 / 60, [self.lights(14, 309)])
+        self.assertEqual(field.tracks[1].seen, 1245 / 60)
+
+    def test_missing_lights_require_the_right_body_at_the_right_time(self):
+        for start, darkness, accepted in [(1261, .65, True), (1209, .65, False), (1261, .25, False)]:
+            with self.subTest(start=start, darkness=darkness):
+                field = self.field()
+                for frame in (start, start + 1):
+                    shell = Observation((246 + (frame - start) * 12, 340, 27, 22),
+                                        (0.,) * 9 + (1 - darkness, darkness), (.04, .02), (.4, .5))
+                    field.update(frame / 60, [shell])
+                self.assertEqual(field.tracks[1].seen, (start + 1 if accepted else 1156) / 60)
+
+    def test_a_return_cannot_displace_an_active_car(self):
+        field = self.field()
+        first = self.lights(12, 300)
+        field.update(1232 / 60, [first])
+        field.serial = 2
+        field.tracks[2] = Track(2, 1100 / 60, 1232 / 60, first, first.center, confirmed=True)
+        second = self.lights(11, 306)
+        field.update(1233 / 60, [second])
+        self.assertIs(field.tracks[2].observation, second)
+        self.assertEqual(field.tracks[1].seen, 1156 / 60)
+
+    def test_ambiguous_or_stationary_lights_do_not_recover_a_car(self):
+        for case in ('two cars', 'two boxes', 'stationary', 'one bright sample', 'interrupted'):
+            with self.subTest(case=case):
+                count = 2 if case == 'two cars' else 1
+                field = self.field(count, .55 if case == 'one bright sample' else .86)
+                first = self.lights(12, 300)
+                second = first if case == 'stationary' else self.lights(11, 306)
+                frames = [[first], [second]]
+                if case == 'two boxes':
+                    frames[0].append(self.lights(19, 307))
+                    frames[1].append(self.lights(20, 313))
+                if case == 'interrupted':
+                    frames.insert(1, [])
+                for frame, boxes in enumerate(frames, 1232):
+                    field.update(frame / 60, boxes)
+                    for key in range(1, count + 1):
+                        self.assertEqual(field.tracks[key].seen, 1156 / 60)
+
+
 class FastSegmentTests(unittest.TestCase):
     green = (-.16, -.17)
     neutral = (.02, .01)
