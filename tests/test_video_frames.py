@@ -114,6 +114,21 @@ class VideoFrameTests(unittest.TestCase):
         self.assertEqual(self.track(client, url, resume)['status'], 'error')
         self.assertEqual(json.loads(saved.read_text()), before)
 
+    def test_preview_and_conversion_keep_the_final_frame_duration(self):
+        from src.web.preview import make_preview, normalise_video
+
+        for index, rate in enumerate(('20', '30000/1001')):
+            with self.subTest(rate=rate):
+                source = self.root / f'camera-{index}.avi'
+                ffmpeg('-f', 'lavfi', '-i', f'testsrc2=size=160x96:rate={rate}',
+                       '-frames:v', '67', '-c:v', 'mjpeg', source)
+                meta = media.video_metadata(source)
+                preview = make_preview(source, source.with_suffix('.preview.mp4'), meta)
+                converted = normalise_video(source, meta['fps'])
+                for output in (preview, converted):
+                    self.assertEqual(media.video_metadata(output), meta)
+                    self.assertIsNotNone(media.read_frame(output, 66))
+
     def test_conversion_and_preview_do_not_duplicate_a_frame_at_a_timestamp_gap(self):
         from src.web.preview import make_preview, normalise_video
 

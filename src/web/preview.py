@@ -34,7 +34,10 @@ def frames_match(path: Path, tail: int = 120) -> bool:
 def _frame_clock(fps, filters=''):
     # Index each visible picture exactly once, regardless of the source timestamps.
     period = str(1 / Fraction(fps).limit_denominator(1_000_000))
-    return ['-vf', f'{filters}settb={period},setpts=N', '-enc_time_base', period, '-fps_mode', 'passthrough']
+    # FFmpeg 7 can omit the final duration. Each packet lasts one encoder tick.
+    # Preserve both timestamps explicitly so reordered B-frames remain visible.
+    return ['-vf', f'{filters}settb={period},setpts=N', '-enc_time_base', period,
+            '-fps_mode', 'passthrough', '-bsf:v', 'setts=pts=PTS:dts=DTS:duration=1']
 
 
 def normalise_video(source: Path, fps: float) -> Path:

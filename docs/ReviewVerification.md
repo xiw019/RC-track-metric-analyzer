@@ -64,6 +64,14 @@ Local replay scripts and outputs are in the ignored `local_data` directory. The 
 
 An independent comparison with `9897ac7` matched all 3,456 inputs, including edge clicks and small images. The 148 frontend tests, production build and three Chrome fixtures passed with FFmpeg 9.0.2. With FFmpeg 7.1 the replay fixture exposed a separate preview timing failure before selection. Revert the workspace and selection changes together to restore the inline calculation.
 
+## Preview frame duration
+
+The replay fixture exposed five failed preview requests. FFmpeg 7.1 encoded all 390 pictures of a 20 fps AVI, but OpenCV reported 20.0514 fps. The duration check rejected the preview. [Preview and conversion](../src/web/preview.py) now set each packet duration to one encoder tick after indexing the visible frames. Retaining both presentation and decode timestamps matters. A duration-only experiment advertised 901 pictures in A but decoded just 899. Forcing a constant output rate also failed on a trimmed clip with a timestamp gap.
+
+[Regression tests](../tests/test_video_frames.py) cover 20 and 30000/1001 fps, last-frame reads and the existing 59-frame trimmed input. Both FFmpeg 7.1 and 9.0.2 decoded 901 frames in A and 1,800 in B and could seek to each final frame. The timing guard remains unchanged. To roll back, revert the frame clock and use the tested 9.0.2 encoder for new previews. Existing recordings and results require no migration.
+
+On 9.0.2 the decoded picture sequences in both previews matched the previous implementation byte for byte. With 7.1 all three Chrome fixtures passed, including replay without the original five errors.
+
 ## Attendance update
 
 Compared with `9897ac7`, [Attendance](../src/domain/practice.py) sorts each frame once and shares the same immutable observations across scoring, matching and admission. Conflict resolution filters out unrelated claims before comparing appearance. A nearby alternative still permits two cars to keep their identities. The [boundary test](../tests/test_practice.py) moves that alternative one pixel and reverses detection order.
