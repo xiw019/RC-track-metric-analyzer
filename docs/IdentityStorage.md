@@ -381,6 +381,16 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### A full field at the exit
+
+On `dd0005f`, the three [long masks](#passing-a-stopped-car) in B left a confirmed but unassigned track last seen at 1558. At 1652 it still had 0.43 seconds to return directly. All 24 slots were occupied. The new box at (0, 228) could not start a track. At 1711 car 23 began taking observations of another white car. The last 27 of its 88 changed frames matched car 30 in the unmasked replay. Discarding stale candidates or allowing an extra slot for any missing candidate also changed the unmasked recording.
+
+After matching, automatic timing can admit one extra isolated detection if an unresolved car disappeared near an earlier car's last position. The older car must have disappeared more than two seconds before the candidate began. Both tracks must be confirmed and unambiguous, and the candidate must have been missing for more than one second and at most two. The location check only affects capacity. It cannot assign an identity or start a lap. The [capacity tests](../tests/test_practice.py) cover the 25-track ceiling, same-frame returns, provisional clocks, uncertain matches and time boundaries. Selected-only timing supplies no pending clocks.
+
+All three masks, each in original, reversed and shuffled detection order, produced 30 Stints instead of 29. Cars 23 and 30 matched the unmasked replay throughout. This establishes agreement with the control. The original white car's identity after 1597 is still unverified. Car 17 remained lost and 26 appeared one frame late at 1596. The pending track and clock stay in memory under the usual expiry rules. Stopping while that candidate is missing does not create a training sample.
+
+Both original MP4 inputs, 95 cached controls and 44 shorter masks matched their previous results. In a raw B replay with 47 detections removed and the remaining detections reversed, the saved results agreed with the cached test. Eight additional gaps after the pass produced no transfers. Moving, undoing and reopening 17, 23, 26 and 30 preserved their histories. Revert the capacity change after capture to restore the 24-track limit. No migration is needed.
+
 #### Passing a stopped car
 
 In B on `dfa5ccc`, hiding 17 from 1230 through 1274, 1275 or 1276 left an unconfirmed car approaching a stationary white car. Both contours had area 129 at 1481 and merged into one of area 259 at 1482. The new track had six detections and only two samples in its trail. It could not pass the longer history check. White 23 took the combined box and followed the moving car for 77 frames including the merge. Clicking white in selected-only timing reproduced the error even on the original recording.

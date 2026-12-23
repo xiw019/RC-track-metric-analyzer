@@ -129,7 +129,8 @@ class Practice:
     def step(self, at: float, observations: list[Observation]):
         rivals = tuple(s.track for s in self.stints.values() if s.review or s.memory.resumed)
         reviewed = frozenset(k for k, s in self.stints.items() if s.review)
-        present = self.attendance.update(at, observations, rivals=rivals, reviewed=reviewed)
+        pending = frozenset(self.candidates.keys() - self._held.keys())
+        present = self.attendance.update(at, observations, rivals=rivals, reviewed=reviewed, pending=pending)
         active = {car.key: car for car in present}
         if self.choices:
             return self._selected_step(at, active, observations)

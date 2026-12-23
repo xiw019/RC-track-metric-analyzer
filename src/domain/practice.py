@@ -1102,8 +1102,20 @@ class Attendance:
             reserved.add(i)
         return reserved
 
+    def _pending_at_prior_exit(self, at: float, pending: frozenset[int]) -> bool:
+        """Two tracks may describe one exit. Keep both until identity is resolved."""
+        for key in pending:
+            car = self.tracks.get(key)
+            if car is None or not car.confirmed or car.uncertain or not CONFIRM < at - car.seen <= REJOIN:
+                continue
+            if any(prior.key not in pending and prior.confirmed and not prior.uncertain
+                   and car.first - prior.seen > REJOIN and near_route(prior.observation, car.observation)
+                   for prior in self.tracks.values()):
+                return True
+        return False
+
     def update(self, at: float, candidates: list[Observation], *, rivals: tuple[Track, ...] = (),
-               reviewed: frozenset[int] = frozenset()) -> list[Track]:
+               reviewed: frozenset[int] = frozenset(), pending: frozenset[int] = frozenset()) -> list[Track]:
         if self.last is not None and at <= self.last:
             raise ValueError('Capture time must advance.')
         if self.last is not None and at - self.last > PREDICTION_HORIZON:
@@ -1175,8 +1187,14 @@ class Attendance:
         if anchors or self._pending_returns:
             used.update(self._check_returns(at, anchors, visible, protected | used, choices))
 
+        # After matching, allow one extra arrival without merging or evicting either track.
+        limit = MAX_CARS * 2
+        if pending and len(self.tracks) + len(candidates) - len(used) > limit:
+            limit += self._pending_at_prior_exit(at, pending)
         for i, candidate in enumerate(candidates):
-            if i in used or len(self.tracks) >= MAX_CARS * 2:
+            if len(self.tracks) >= limit:
+                break
+            if i in used:
                 continue
             # Split bodywork often produces a second small box for a few frames.
             if any(car.seen == at and dist(car.observation.center, candidate.center)

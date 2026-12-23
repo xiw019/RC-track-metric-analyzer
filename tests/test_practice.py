@@ -927,6 +927,27 @@ class PracticeTests(unittest.TestCase):
                 self.assertEqual(saved['seen'], 8.9)
                 self.assertFalse(saved['review'])
 
+    def test_unresolved_exit_keeps_its_clock_without_blocking_a_new_arrival(self):
+        engine = Practice(self.store, [], [(380, 0), (380, 100)])
+        for i in range(41):
+            engine.step(i / 10, [Observation((8 * i, 30, 18, 10))])
+        for i in range(12):
+            engine.step(7 + i / 10, [Observation((210 + 10 * i, 30, 18, 10))])
+        self.assertEqual(engine.identifying, 1)
+        key, = engine.candidates
+        clock = engine.candidates[key]
+        for at, y in ((9.4, 400), (9.5, 600)):
+            engine.step(at, [Observation((50 * j, y, 18, 10)) for j in range(MAX_CARS - 1)])
+        field = engine.attendance
+        self.assertEqual(len(field.tracks), 2 * MAX_CARS)
+        arrival = Observation((1000, 40, 18, 10))
+        self.assertFalse(engine.step(9.6, [arrival]))
+        self.assertIs(field.tracks[field.serial].observation, arrival)
+        self.assertIs(engine.candidates[key], clock)
+        self.assertEqual(field.tracks[key].seen, 8.1)
+        engine.close('stopped')
+        self.assertEqual(len(self.store.history()), 1)
+
     def test_stop_during_a_solo_return_saves_confirmed_motion_for_review(self):
         sample = LongLiveryTests.sample
         engine = Practice(self.store, [], [(380, 0), (380, 100)])
@@ -1567,6 +1588,65 @@ class DetectionOrderTests(unittest.TestCase):
             field.update(.2, order)
             self.assertEqual(len(field.tracks), MAX_CARS * 2)
             self.assertIs(field.tracks[field.serial].observation, car)
+
+
+class PendingCapacityTests(unittest.TestCase):
+    arrival = Observation((820, 140, 19, 16))
+    speck = Observation((640, 160, 9, 8))
+
+    @staticmethod
+    def field(*, gap=1.5, prior_seen=2., offset=2):
+        field = Attendance()
+        old = Observation((0, 510, 14, 13))
+        last = Observation((offset, 510, 14, 13))
+        field.tracks[1] = Track(1, 0., prior_seen, old, old.center, confirmed=True)
+        field.tracks[2] = Track(2, 5., 8. - gap, last, last.center, confirmed=True)
+        # Fill the other slots with recent, unrelated detections.
+        field.serial = 2 * MAX_CARS
+        for key in range(3, field.serial + 1):
+            obs = Observation((45 * key, 650, 14, 12))
+            field.tracks[key] = Track(key, 7.9, 7.9, obs, obs.center)
+        return field
+
+    def test_only_one_extra_arrival_without_consuming_pending_evidence(self):
+        for order in permutations([self.speck, self.arrival]):
+            field = self.field(gap=2.)
+            old, waiting = field.tracks[1], field.tracks[2]
+            other = Track(3, 5., 6.5, waiting.observation, waiting.origin, confirmed=True)
+            field.tracks[3] = other
+            pending = frozenset({2, 3})
+            present = field.update(8., list(order), pending=pending)
+            self.assertEqual(present, [old, waiting, other])
+            self.assertEqual(len(field.tracks), 2 * MAX_CARS + 1)
+            self.assertIs(field.tracks[field.serial].observation, self.arrival)
+            self.assertFalse(field.tracks[field.serial].confirmed)
+            field.update(8.05, [self.speck], pending=pending)
+            self.assertEqual(len(field.tracks), 2 * MAX_CARS + 1)
+            self.assertEqual((old.seen, waiting.seen, other.seen), (2., 6., 6.5))
+
+    def test_pending_track_matched_this_frame_no_longer_frees_a_slot(self):
+        field = self.field()
+        waiting = field.tracks[2]
+        field.update(8., [self.arrival, waiting.observation], pending=frozenset({2}))
+        self.assertEqual(waiting.seen, 8.)
+        self.assertEqual(len(field.tracks), 2 * MAX_CARS)
+
+    def test_capacity_requires_a_distinct_older_owner_and_a_recent_matching_endpoint(self):
+        for options, pending in ((dict(gap=1.), {2}), (dict(gap=2.01), {2}),
+                                 (dict(prior_seen=3.), {2}), (dict(offset=200), {2}),
+                                 ({}, {1, 2}), ({}, set())):
+            with self.subTest(options=options, pending=pending):
+                field = self.field(**options)
+                field.update(8., [self.arrival], pending=frozenset(pending))
+                self.assertEqual(len(field.tracks), 2 * MAX_CARS)
+
+    def test_uncertain_evidence_on_either_side_cannot_extend_capacity(self):
+        for key in (1, 2):
+            with self.subTest(key=key):
+                field = self.field()
+                field.tracks[key].uncertain = True
+                field.update(8., [self.arrival], pending=frozenset({2}))
+                self.assertEqual(len(field.tracks), 2 * MAX_CARS)
 
 
 class TrafficIdentityTests(unittest.TestCase):
