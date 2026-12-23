@@ -11,8 +11,8 @@ from typing import Collection, Iterable
 
 from .crossing import FinishLine, passage
 from .livery import (AppearanceMemory, ReturnConfidence, body_match, livery_match,
-                     local_body_match, matches_route_view, near_route, paired_body_match, profile,
-                     separate_neighbour)
+                     local_body_match, matches_route_view, near_route, neutral_tone,
+                     paired_body_match, profile, separate_neighbour)
 
 PREDICTION_HORIZON = .12
 MAX_PASSAGE_STEP = 380.
@@ -153,7 +153,7 @@ class Track:
 
     def _wrong_neutral_car(self, candidate, score):
         """Check the body history before following a white car out of traffic."""
-        if not self.confirmed or not candidate.chroma or hypot(*candidate.chroma) >= .075:
+        if not self.confirmed or not neutral_tone(candidate.chroma):
             return False
         old = self.observation
         # A merged box can split with only the unpainted car visible.
@@ -192,7 +192,7 @@ class Track:
             # A small, differently tinted fragment cannot restart a stale track.
             if age > CONFIRM and candidate.size < .65 * old.size and prior and dist(prior, candidate.chroma) > .14:
                 return None
-            faded_nearby = error <= 2 * old.size and hypot(*candidate.chroma) < .075
+            faded_nearby = error <= 2 * old.size and neutral_tone(candidate.chroma)
             if (prior and hypot(*prior) >= .14 and not faded_nearby
                     and dist(prior, candidate.chroma) > .18 and tone_distance(prior, candidate.chroma) > .12):
                 return None
@@ -348,7 +348,7 @@ def supports_return(previous: Track, incoming: Track, others: dict[int, Track]) 
     if not _strong_history(previous):
         return False
     prior, current = previous.tone, incoming.tone
-    if not current or hypot(*current) < .075:
+    if not current or neutral_tone(current):
         return False
     if tone_distance(prior, current) > .065:
         return False
@@ -400,7 +400,7 @@ def conflicting_tone(prior: Track, incoming: Track, rivals: Iterable[Track]) -> 
     old, new = prior.tone, incoming.tone
     if not old or not new or hypot(*old) < .14:
         return False
-    if hypot(*new) >= .075 and tone_distance(old, new) > .14:
+    if not neutral_tone(new) and tone_distance(old, new) > .14:
         return True
     return any(other is not prior and other is not incoming and other.tone is not None
                and (dist(other.tone, old) < .08 or dist(other.tone, new) < .055)
@@ -864,12 +864,8 @@ def _traversed(track: Track, before: Observation, after: Observation, age: float
     return False
 
 
-def _neutral(tone: tuple[float, float] | None) -> bool:
-    return tone is not None and hypot(*tone) < .075
-
-
 def _bright_neutral(obs: Observation) -> bool:
-    return _neutral(obs.chroma) and obs.markings is not None and obs.markings[1] >= .8
+    return neutral_tone(obs.chroma) and obs.markings is not None and obs.markings[1] >= .8
 
 
 def _previous_return(car: Track, at: float, timed: bool) -> tuple[tuple[float, Observation], ...] | None:
@@ -878,7 +874,7 @@ def _previous_return(car: Track, at: float, timed: bool) -> tuple[tuple[float, O
     if (not car.confirmed or car.uncertain or not .4 < at - car.seen <= deadline
             or car.observation.size > 20 or car.paint is not None
             or len(car.signature) != 11 or car.signature[10] <= .55
-            or car.tone is None or hypot(*car.tone) >= .075):
+            or not neutral_tone(car.tone)):
         return None
     history = list(car.trail)
     for i in range(len(history) - 3, -1, -1):
@@ -899,7 +895,7 @@ def _route_options(anchors, visible, blocked):
     """Keep the historical timestamps supporting each available match."""
     options = {}
     for i, sample in enumerate(visible):
-        if i in blocked or sample.chroma is None or hypot(*sample.chroma) >= .075:
+        if i in blocked or not neutral_tone(sample.chroma):
             continue
         for key, route in anchors.items():
             matches = {t for t, old in route if matches_route_view(old, sample, visible)}
@@ -1018,7 +1014,7 @@ def _split_rival(contenders, sample):
     if len(contenders) < 2 or not sample.chroma or hypot(*sample.chroma) < .10:
         return None
     large = max((car.observation for car in contenders), key=lambda obs: obs.size)
-    if large.size < 1.5 * sample.size or not large.chroma or hypot(*large.chroma) >= .075:
+    if large.size < 1.5 * sample.size or not neutral_tone(large.chroma):
         return None
     # A car from an adjacent lane can also fall inside the motion search.
     pair = [car for car in contenders if dist(car.observation.center, large.center) <= large.size]
@@ -1090,7 +1086,7 @@ def _needs_strong_match(car: Track, at: float, candidate: Observation, *, select
     # last sighting, a neutral fragment alone cannot identify a white shell.
     return (hypot(*car.velocity) * PREDICTION_HORIZON > 2 * car.observation.size
             and len(car.signature) == 11 and car.signature[9] > .5
-            and _neutral(car.tone) and _neutral(candidate.chroma))
+            and neutral_tone(car.tone) and neutral_tone(candidate.chroma))
 
 
 def _protected_match(car, at, candidate, score):

@@ -22,6 +22,11 @@ _PAINT_MARGIN = .15
 _PAINT_VOTE = .05
 
 
+def neutral_tone(tone: tuple[float, float] | None) -> bool:
+    """Missing colour evidence cannot establish a neutral body."""
+    return tone is not None and hypot(*tone) < .075
+
+
 def comparable(size: float, scale: float) -> bool:
     return .7 * scale <= size <= scale / .7
 
@@ -175,7 +180,7 @@ def separate_neighbour(sample: Observation, other: Observation) -> bool:
 
 def _split_scale(old: Observation, sample: Observation, visible: tuple[Observation, ...]) -> bool:
     """A short box beside a distinct car can still have the expected foreground scale."""
-    if (sample.size >= old.size or not sample.chroma or hypot(*sample.chroma) >= .075
+    if (sample.size >= old.size or not neutral_tone(sample.chroma)
             or old.contour_area is None or old.contour_area <= 0
             or sample.contour_area is None or sample.contour_area <= 0
             or not comparable(min(old.box[2:]), min(sample.box[2:]))

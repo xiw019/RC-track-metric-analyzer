@@ -381,6 +381,12 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Shared neutral colour checks
+
+Appearance and motion matching now use [`neutral_tone`](../src/domain/livery.py). A measured chroma magnitude below 0.075 counts as neutral, including zero. Missing colour supplies no evidence. The fast return supported by two other traversals keeps its inclusive limit of 0.075. [Regression tests](../tests/test_practice.py) cover missing and zero chroma, the exact limit and a value just above it.
+
+Against `eb10f18`, both original recordings in automatic and manual modes and all 95 cached replay summaries matched byte for byte. Reopening the temporary databases preserved the positions and review flags. To roll back, revert the appearance and motion changes together. No migration is required.
+
 #### A fast white car leaves the frame
 
 In [recording B](ReviewVerification.md#recording-checks) on `cfb31f9`, white 23 left the lower straight at frame 1597. The next accepted box at 1683 was a six-pixel-wide sliver on a different lane. Following that box through 1707 reveals red bodywork, with two separate white cars nearby. SQLite attributed 18 positions from 1683–1700 to 23. There is no reliable evidence identifying either later white car as the original 23.

@@ -1602,7 +1602,7 @@ class FastSegmentTests(unittest.TestCase):
         self.assertEqual(self.replay([self.car(1), fresh], [target]), {2: target.center})
 
     def test_neutral_return_needs_two_other_traversals_and_preserves_order(self):
-        def race(count, reverse=False):
+        def race(count, reverse=False, *, tone=self.neutral):
             cars = [self.car(1, 900, self.neutral), self.car(2, 1110, self.neutral)]
             for k in range(count):
                 witness = self.car(3 + k, 900, self.neutral)
@@ -1610,12 +1610,15 @@ class FastSegmentTests(unittest.TestCase):
                                      for t, o in list(witness.trail))
                 witness.seen = 1.3
                 cars.append(witness)
-            boxes = [self.box(480, self.neutral), self.box(690, self.neutral)]
+            boxes = [self.box(480, tone), self.box(690, tone)]
             return self.replay(cars, boxes[::-1] if reverse else boxes)
 
         self.assertNotIn(2, race(1))
         for reverse in (True, False):
             self.assertEqual(race(2, reverse), {1: (480, 100), 2: (690, 100)})
+        # The two-witness bridge includes the cutoff, unlike ordinary neutral matching.
+        self.assertEqual(race(2, tone=(.075, 0.)), {1: (480, 100), 2: (690, 100)})
+        self.assertNotIn(2, race(2, tone=(.076, 0.)))
 
     def test_fast_jump_cannot_create_a_passage(self):
         gate = Gate([(600, 0), (600, 200)])
@@ -1876,7 +1879,7 @@ class TrafficIdentityTests(unittest.TestCase):
 
     def test_a_weak_neutral_return_cannot_take_a_reviewed_clock_after_a_fast_white_exit(self):
         # A clipped last box can be dim even when the car has a mostly white history.
-        reject = ('weak', 'dim exit', 'past horizon')
+        reject = ('weak', 'dim exit', 'past horizon', 'zero tone')
         for case in (*reject, 'at horizon', 'at cost limit', 'at speed limit', 'untimed', 'trusted',
                      'dark', 'at white threshold', 'tinted', 'short history', 'coloured return', 'no tone'):
             with self.subTest(case=case):
@@ -1900,7 +1903,7 @@ class TrafficIdentityTests(unittest.TestCase):
                 colors = self.white
                 if at < 2.:
                     distance, colors = 80, (0.,) * 9 + (.15, .85)
-                chroma = {'coloured return': (.075, 0.), 'no tone': None}.get(case, (.05, .02))
+                chroma = {'coloured return': (.075, 0.), 'no tone': None, 'zero tone': (0., 0.)}.get(case, (.05, .02))
                 other = Observation((distance - speed * .12, 500, 16, 12), colors, chroma, (.52, .64))
                 self.assertEqual(car.score(at, other) > 1.5, case != 'at cost limit')
                 field.update(at, [other], reviewed=() if case == 'trusted' else {1},
