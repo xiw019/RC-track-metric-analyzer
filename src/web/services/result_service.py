@@ -22,18 +22,22 @@ class ResultService:
         return RecordedAnalysis(self._measure(username, video_id), session_id=video_id)
 
     def _measure(self, username: str, video_id: str) -> dict:
-        path = self.store.artifact(username, video_id, 'tracks.json')
+        recording = self.store.recording(username, video_id)
+        path = recording.folder / 'tracks.json'
         if not path.exists():
             raise HTTPException(404, 'No tracking results yet.')
         raw = json.loads(path.read_text(encoding='utf-8'))
-        cal = self.store.calibration(username, video_id)
+        cal = recording.calibration()
         if not cal:
-            return analyse(raw, None, timing=self.store.timing_line(username, video_id))
+            recording.verify_current()
+            return analyse(raw, None, timing=recording.timing_line())
         with self.store.projection_lock:
+            # The Run can be removed or its media replaced while projection is busy.
+            recording.verify_current()
             try:
                 plane = TrackPlane(
-                    self.store.video(username, video_id),
-                    path.parent,
+                    recording.path,
+                    recording.folder,
                     cal,
                     matrix_for(cal),
                     frame_range=media.tracked_range(raw),

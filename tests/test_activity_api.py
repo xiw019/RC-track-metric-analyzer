@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import cv2
 import numpy as np
@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from src.auth import UserManager
 from src.web.api import create_api
+from src.web.services.recording_store import RecordingStore
 
 DRAFT = dict(name='Thursday', date='2026-12-17', track_name='A Track')
 
@@ -721,6 +722,32 @@ class ActivityApiTests(unittest.TestCase):
                 time.sleep(.02)
             self.assertEqual(self.client.get(job).json()['status'], 'cancelled')
         self.assertEqual([p.read_bytes() for p in paths], previous)
+
+    def test_linked_report_checks_only_its_recording_per_request(self):
+        self.client = self.enterContext(TestClient(create_api(self.root, serve_frontend=False)))
+        self.login('alice')
+        original = self.recording()
+        original.with_name('Unrelated.avi').touch()
+        self.setup_runs()
+        for i, start in enumerate((0, 12)):
+            item = self.post(self.links[i], version=3+i, asset_id=self.asset, start_frame=start, end_frame=start+11)
+            key = item['runs'][i]['sources'][0]['id']
+            self.track(key, start)
+        for run, start in zip(item['runs'], (0, 12)):
+            key = run['sources'][0]['id']
+            url = '/api/videos/' + key
+            for suffix in ('', '/results'):
+                with self.subTest(start=start, suffix=suffix):
+                    with patch.object(RecordingStore, 'asset_id', wraps=RecordingStore.asset_id) as identify:
+                        response = self.client.get(url + suffix)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    data = response.json()
+                    self.assertEqual((data['video'] if suffix else data)['id'], key)
+                    self.assertEqual(data['end_frame' if suffix else 'source_end'], start + 11)
+                    self.assertIn(identify.call_args_list, ([], [call(original.name)]))
+        self.assertEqual(self.client.get(url).status_code, 200)
+        original.write_bytes(b'replacement')
+        self.assertEqual(self.client.get(url + '/results').status_code, 404)
 
     def test_split_clip_uses_independent_results_and_snapshots(self):
         original = self.recording()

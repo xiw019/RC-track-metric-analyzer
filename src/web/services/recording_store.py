@@ -3,8 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -18,6 +19,64 @@ from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Recordi
 from .track_publication import recover_publications
 
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
+
+
+@dataclass(frozen=True, slots=True)
+class Recording:
+    """One request's verified media and the work directory for this specific view."""
+
+    owner_root: Path
+    video_id: str
+    path: Path
+    view: RecordingView | None
+
+    @property
+    def folder(self) -> Path:
+        return self.owner_root / 'studio' / self.video_id
+
+    def _matches_media(self) -> bool:
+        try:
+            if self.path.parent.is_symlink() or self.path.is_symlink() or not self.path.is_file():
+                return False
+            # Windows can still stat the original spelling after a case-only rename.
+            if os.name == 'nt' and self.path.resolve(strict=True).name != self.path.name:
+                return False
+        except (OSError, RuntimeError):
+            return False
+        return self.view is None or self.view.available(self.path)
+
+    def verify_current(self) -> None:
+        """Recheck the binding after a slow operation without another directory scan."""
+        if not self._matches_media() or (
+            self.view and ActivityCatalogue(self.owner_root).view(self.video_id) != self.view
+        ):
+            raise HTTPException(404, 'Recording not found.')
+
+    def calibration(self) -> Calibration | None:
+        path = self.folder / 'calibration.json'
+        return Calibration.model_validate_json(path.read_text()) if path.exists() else None
+
+    def timing_line(self) -> TimingLine | None:
+        path = self.folder / 'timing.json'
+        return TimingLine.model_validate_json(path.read_text()) if path.exists() else None
+
+    def analysis_source(self, *, default_end=False):
+        """Intersect a saved view with visible frames without changing the original link."""
+        path, view = self.path, self.view
+        try:
+            meta = media.video_metadata(path)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        self.verify_current()
+        if view and view.last >= meta['frames']:
+            # A saved short result can still be reviewed. A new job must not silently
+            # shorten an explicitly pinned end when the caller omits its own range.
+            if view.first >= meta['frames'] - 1:
+                raise HTTPException(422, 'Choose at least two frames inside this recording.')
+            if default_end and not ActivityCatalogue(self.owner_root).open_ended(view):
+                raise HTTPException(422, 'Choose an end frame inside the recording.')
+            view = replace(view, last=meta['frames'] - 1)
+        return path, view, meta
 
 
 class RecordingStore:
@@ -69,55 +128,49 @@ class RecordingStore:
                     break
         return files
 
-    def _resolve(self, username: str, video_id: str) -> tuple[Path | None, RecordingView | None]:
-        files = self.listing(username)
-        if video_id in files:
-            return files[video_id], None
-        # Linked views share original media. Their own ID scopes all mutable files.
-        view = ActivityCatalogue(self.data_root / 'users' / username).view(video_id)
+    def _resolve(self, username: str, video_id: str) -> Recording | None:
+        # The ID also names the work directory. Reject malformed saved links.
+        if not isinstance(video_id, str) or not re.fullmatch(r'[0-9a-f]{24}', video_id):
+            return None
+        owner_root = self.data_root / 'users' / username
+        # Only the legacy library accepts an asset ID without a Run.
+        files = None if self.require_run else self.listing(username)
+        if files is not None and video_id in files:
+            return Recording(owner_root, video_id, files[video_id], None)
+        view = ActivityCatalogue(owner_root).view(video_id)
         if view is None:
-            return None, None
+            return None
+        if files is None:
+            files = self.listing(username, names={view.name})
         path = files.get(view.asset_id)
-        return (path, view) if view.available(path) else (None, None)
+        if path is None or not view.available(path):
+            return None
+        return Recording(owner_root, video_id, path, view)
 
     def find_video(self, username, video_id) -> Path | None:
         """Playback is optional when opening a saved analysis."""
         try:
-            return self._resolve(username, video_id)[0]
+            recording = self._resolve(username, video_id)
+            return recording.path if recording else None
         except CatalogueUnavailable:
             return None
 
-    def recording(self, username: str, video_id: str) -> tuple[Path, RecordingView | None]:
-        path, view = self._resolve(username, video_id)
-        if path is None or (self.require_run and view is None):
+    def recording(self, username: str, video_id: str) -> Recording:
+        recording = self._resolve(username, video_id)
+        if recording is None:
             raise HTTPException(404, 'Recording not found.')
-        return path, view
+        return recording
 
     def analysis_source(self, username, video_id, *, default_end=False):
-        """Intersect a saved view with visible frames without changing the original link."""
-        path, view = self.recording(username, video_id)
-        try:
-            meta = media.video_metadata(path)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        if view and view.last >= meta['frames']:
-            # A saved short result can still be reviewed. A new job must not silently
-            # shorten an explicitly pinned end when the caller omits its own range.
-            if view.first >= meta['frames'] - 1:
-                raise HTTPException(422, 'Choose at least two frames inside this recording.')
-            if default_end and not ActivityCatalogue(self.data_root / 'users' / username).open_ended(view):
-                raise HTTPException(422, 'Choose an end frame inside the recording.')
-            view = replace(view, last=meta['frames'] - 1)
-        return path, view, meta
+        return self.recording(username, video_id).analysis_source(default_end=default_end)
 
     def video(self, username, video_id):
-        return self.recording(username, video_id)[0]
+        return self.recording(username, video_id).path
 
     def artifact(self, username, video_id, name):
-        self.video(username, video_id)
-        path = self.data_root / 'users' / username / 'studio' / video_id
-        path.mkdir(parents=True, exist_ok=True)
-        return path / name
+        folder = self.recording(username, video_id).folder
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder / name
 
     @staticmethod
     def atomic_json(path, value):
@@ -126,9 +179,4 @@ class RecordingStore:
         temp.replace(path)
 
     def calibration(self, username, video_id):
-        path = self.artifact(username, video_id, 'calibration.json')
-        return Calibration.model_validate_json(path.read_text()) if path.exists() else None
-
-    def timing_line(self, username, video_id):
-        path = self.artifact(username, video_id, 'timing.json')
-        return TimingLine.model_validate_json(path.read_text()) if path.exists() else None
+        return self.recording(username, video_id).calibration()

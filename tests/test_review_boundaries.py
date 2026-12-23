@@ -206,6 +206,30 @@ class ReviewTests(unittest.TestCase):
         with self.store.catalogue.transaction() as db:
             self.assertEqual(db.execute('SELECT state FROM practice_clips').fetchone()[0], 'saved')
 
+    def test_report_rechecks_its_link_after_waiting_for_projection(self):
+        from contextlib import contextmanager
+        from fastapi import HTTPException
+        from browser_fixture import seed, measured_run
+
+        root = self.root / 'queued-report'
+        measured_run(root, *seed(root))
+        media = RecordingStore(root, require_run=True)
+        catalogue = ActivityWorkspace(media, 'local').catalogue
+        (session, version), = catalogue.activities()
+        link = session.runs[0].sources[0].id
+
+        @contextmanager
+        def remove_while_waiting():
+            catalogue.move_to_trash(session, version, 0)
+            yield
+
+        with patch.object(media, 'projection_lock', remove_while_waiting()), \
+                patch('src.web.services.result_service.TrackPlane') as plane:
+            with self.assertRaises(HTTPException) as denied:
+                ResultService(media).result_for('local', link)
+            self.assertEqual(denied.exception.status_code, 404)
+            plane.assert_not_called()
+
     def test_render_failure_preserves_ground_measurements(self):
         (self.media.videos_dir('local') / 'race.mp4').touch()
         key, = self.media.listing('local')

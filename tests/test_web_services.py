@@ -1,6 +1,8 @@
 """Boundary checks for the recording store and tracking worker."""
 
+from datetime import date
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -11,6 +13,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from src.web.schemas import AnalysisOptions
+from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.recording_store import RecordingStore
 from src.web.services.tracking_jobs import TrackingJobs
 from src.core.tracking_samples import append_samples
@@ -37,6 +40,23 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(self.store.listing('driver', names=names | {camera.name}), {key: camera})
             identify.assert_called_once_with(camera.name)
         self.assertEqual(len(self.store.listing('driver')), 2)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows resolves the old spelling after a case-only rename')
+    def test_case_change_during_metadata_read_invalidates_link(self):
+        path = self.store.videos_dir('driver') / 'Camera.avi'
+        path.touch()
+        workspace = ActivityWorkspace(self.store, 'driver')
+        with patch('src.web.services.media.video_metadata', return_value={'frames': 10}):
+            session, _ = workspace.import_session('Practice', date.today(), self.store.asset_id(path.name))
+        link = session.runs[0].sources[0].id
+
+        def rename(video):
+            video.rename(video.with_name('temp.avi')).rename(video.with_name('camera.avi'))
+            return {'frames': 10}
+
+        with patch('src.web.services.media.video_metadata', rename), self.assertRaises(HTTPException) as denied:
+            self.store.analysis_source('driver', link)
+        self.assertEqual(denied.exception.status_code, 404)
 
     def test_invalid_replacement_preserves_published_results(self):
         path = self.store.videos_dir('driver') / 'test.mp4'

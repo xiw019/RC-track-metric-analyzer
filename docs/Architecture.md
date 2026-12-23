@@ -91,6 +91,8 @@ On return, an `IntersectionObserver` watches the single focused control. If layo
 
 [Studio](../frontend/src/Studio.tsx) opens the editor with a selected source and the available sources in its Session. Each [choice](../frontend/src/activity/model.ts) carries the Session ID, Run ID, link ID and display name. Results and drafts use the link ID so two clips from the same file remain independent. The original filename stays on the video.
 
+The two report requests still use `/videos/{video_id}`. In Studio the parameter identifies a source link. For each request, [RecordingStore](../src/web/services/recording_store.py) resolves that link in the owner's catalogue before looking for its exact filename and checking the asset ID and file stamp. The resulting `Recording` supplies the original path and the link's private settings and result directory. Metadata and results resolve independently. A replacement between requests, or a Run removed while waiting for projection, invalidates the read. See the [paired checks](ReviewVerification.md#linked-report-open).
+
 Startup checks queued jobs in order and picks the first one with an available link. Both recovery and manual navigation validate the returned link ID and clip start before requesting results. The selected Session and the current report change only after a successful load. Returning home disposes the workbench and refreshes the catalogue.
 
 Each video import uploads one asset before writing the catalogue. The destination determines which command follows.
@@ -148,6 +150,19 @@ DigitalTrack            venue
 * **Measured Session.** [The race model](../src/domain/race.py) describes the vehicles, laps, telemetry and optional track for one result. Vehicle identity scopes lap numbers. The catalogue stores activity metadata and links. Measured participant data stays with analysis results. Adding a camera creates no official lap count.
 * **Compatibility.** Explicit `legacy_api=True` restores the [historical API](../src/web/saved_sessions.py) for older clients and tests. Studio leaves it disabled. No application entry point offers archive or raw recording analysis.
 * **Digital Track.** A Session may pin a published [TrackRevision](../src/domain/track_library.py) by ID. Revision numbers are local to a Layout. Publishing v2 preserves a Session pinned to v1. An ordinary measured Track contains the reference path for a particular result. Matching revision IDs alone cannot align two cameras.
+
+### Moving existing features to Run ownership
+
+The catalogue and the timing journal already agree on Session and Run IDs. The older recording API uses one parameter for a link in Studio or a raw asset in compatibility mode. [RecordedAnalysis](../src/analysis/recorded.py) also calls its report key `session_id`. A report key can identify a link or a legacy snapshot and cannot select a visit. Recovering the visit from the filename would be ambiguous as soon as a driver splits a recording.
+
+| Driver action | Authoritative record | What to keep local to the source |
+| --- | --- | --- |
+| Return to an outing, resume Live or reopen saved timing | The owner's Session and Run, even if no media exists | Camera connection and optional clips |
+| Review one camera or edit a clip | The selected Run's source link | Frame bounds, calibration, drafts and measured report |
+| Review a timed lap | Run, Stint and passage number | Video coverage and frame clock of each linked camera |
+| Reopen an old snapshot | Snapshot ID and archived result | Optional playback against the saved source stamp |
+
+Move one workflow at a time. Keep the selected Session, Run and optional link together through navigation and recovery. Translate the link to the historical video parameter only at the recording API. Keep the shared lap display independent of the storage format. A timing journal and a camera report can describe the same crossing, so retain their provenance and separate totals. Check each change with a Run without video, two links to one file, two cameras on one Run and an archive without its original media. These changes require no rewrite of existing catalogues or archives.
 
 ## One recording across two Runs
 

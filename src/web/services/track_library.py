@@ -202,19 +202,19 @@ class TrackLibrary:
     def snapshot(self, owner: str, video_id: str) -> MapSource:
         """Read under the recording lock. Keep nanosecond timestamps out of JS comparisons."""
         try:
-            video, view = self.store.recording(owner, video_id)
-            cal = self.store.calibration(owner, video_id)
+            recording = self.store.recording(owner, video_id)
+            view = recording.view
+            cal = recording.calibration()
             if not cal:
                 raise HTTPException(422, 'Calibrate the track first.')
-            stat = video.stat()
+            stat = recording.path.stat()
             stamp = (stat.st_size, stat.st_mtime_ns)
             digest = hashlib.sha256(cal.model_dump_json().encode()).hexdigest()
             interval = (view.first, view.last) if view else None
             asset = view.asset_id if view else video_id
             key = hashlib.sha256(repr((video_id, asset, interval, stamp, digest)).encode())
-            folder = self.store.data_root / 'users' / owner / 'studio' / video_id
             for name in ('lens.json', 'floor.json'):
-                path = folder / name
+                path = recording.folder / name
                 if path.exists() and (name != 'floor.json' or cal.use_grid):
                     key.update(name.encode() + hashlib.sha256(path.read_bytes()).digest())
             return MapSource(video_id, key.hexdigest(), digest, stamp, cal.drive_mask, asset, interval)

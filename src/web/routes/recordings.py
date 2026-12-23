@@ -98,10 +98,11 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
 
     @app.get('/api/videos/{video_id}')
     def info(video_id: str, username=current_user):
-        path, view, meta = store.analysis_source(username, video_id)
-        cal = store.calibration(username, video_id)
-        folder = store.artifact(username, video_id, 'tracks.json').parent
-        timing = None if cal else store.timing_line(username, video_id)
+        recording = store.recording(username, video_id)
+        path, view, meta = recording.analysis_source()
+        folder = recording.folder
+        cal = recording.calibration()
+        timing = None if cal else recording.timing_line()
         grid = read_optional(folder / 'floor.json')
         return dict(
             id=video_id,
@@ -112,7 +113,7 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
             timing=timing.model_dump() if timing else None,
             grid=grid['shape'] if grid and grid.get('file') == file_key(path) else None,
             lens=read_optional(folder / 'lens.json'),
-            tracked=store.artifact(username, video_id, 'tracks.json').exists(),
+            tracked=(folder / 'tracks.json').exists(),
             camera=camera_info(path),
         )
 

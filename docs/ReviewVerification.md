@@ -108,7 +108,25 @@ The desktop list still mounts all matches. Clearing a narrow filter can exceed o
 
 ## Linked report open
 
-Start with the calibrated oval from the browser fixture and one tracked link. On the desktop API, request the link metadata, then its results as [openRecording](../frontend/src/library/openRecording.ts) does. Count directory listings separately from timing. Discard one warm-up and measure nine pairs with the same JSON. On the development branch at `e474c99` with the calibration watcher fix, metadata listed the entire directory four times and results listed it three times. The combined median was 45.35 ms for one recording and 149.02 ms after adding 1,000 empty AVI files. Both measurements used an in-process test client with other tests running. Repeat side by side to assess any improvement.
+On `983fdf5`, opening a calibrated report listed the entire media directory four times for metadata and three times for results. With no calibration the timing line added one more listing. Studio now looks up the selected link first. The [metadata route](../src/web/routes/recordings.py) and [result service](../src/web/services/result_service.py) each use one verified recording for that request. After probing metadata or waiting for projection, the server rechecks the binding and file without enumerating the directory again.
+
+Use the [browser fixture](../tests/browser_fixture.py) to seed a calibrated 390-frame oval and a measured Run. Use the same saved projection and timestamps for both builds. Through desktop TestClient, read the link metadata and results in [client order](../frontend/src/library/openRecording.ts). Alternate the order of the two builds each round. Discard two warm-ups and take the median of 12 combined times per build. Count directory entries separately. For the larger libraries add 1,000 empty AVI files and confirm the target's actual enumeration position.
+
+| Windows library | Baseline | Updated | Directory entries visited per pair |
+| --- | ---: | ---: | ---: |
+| One recording | 51.40 ms | 48.08 ms | 7 → 2 |
+| 1,001 files, target first | 260.35 ms | 61.65 ms | 7,007 → 2 |
+| 1,001 files, target last | 253.80 ms | 79.67 ms | 7,007 → 2,002 |
+
+Both responses matched byte for byte in each library. The two lap times, source, catalogue, calibration and stored tracks were unchanged. Only two matching entries needed an asset ID per pair. A late or missing match can still require reading all names. Other tests ran concurrently. These are local API times and exclude browser paint and playback. The single-file results request alone went from 40.33 to 41.89 ms. Measurement, JSON encoding and rendering still run on each report request.
+
+The [API regression](../tests/test_activity_api.py) tracks two intervals in one recording, checks independent bounds and results, and replaces the original between requests. The [projection check](../tests/test_review_boundaries.py) removes the Run while waiting. Both stale reads returned 404. On Windows a case-only rename during either request initially escaped the file stamp check. The [filename check](../tests/test_web_services.py) verifies the actual spelling after the probe. Both requests now reject that change. File size and modification time cannot detect every same-stamp replacement or a change after the last check.
+
+English desktop and narrow Chinese Chrome checks used two Runs sharing an AVI. Temporarily moving the source or the second report after metadata caused a real 404. Restoring the file and reloading returned focus to the selected link. An injected 503 during a switch kept the original report until retry. On [recordings A and B](#recording-checks), all 36 main and follow-view hashes matched at six positions per recording using saved detections. Both visits restored search and focus without API writes. Windows logged connection resets during preview teardown.
+
+A separate ownership check attached both files to one timed Run and reused the first file in another Run with its own report. Taking the second file offline left the first link and the sibling report readable. Moving the timed Run to Trash invalidated its links. Restoring it preserved the 3.750 s journal entry, including while the second file was offline. Returning that file to its original path restored both links. The clips were independent inputs for testing ownership and availability. This check did not assess camera synchronization.
+
+Revert the recording store, metadata route, result service and track snapshot caller together. No data migration is required.
 
 ## Automatic calibration cancellation
 
