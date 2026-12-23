@@ -3,6 +3,7 @@ import {
   colors,
   freeSpace,
   hasRecentFrame,
+  identifyingCount,
   policies,
   type Status,
 } from "./cameraState";
@@ -51,7 +52,7 @@ export default function TimingBoard({
           {cars.map(({ car, color }) => (
             <CarTimes key={car.id} car={car} color={color} focused />
           ))}
-          {!cars.length && (
+          {!cars.length && !identifyingCount(status) && (
             <p>
               {status.selected_only
                 ? "Return to the camera to select a car."

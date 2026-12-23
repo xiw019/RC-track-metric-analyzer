@@ -294,9 +294,7 @@ export default function RunWorkbench({
               })}
             </tbody>
           </table>
-          {!rows.length && (
-            <p>{cars ? "Waiting for cars…" : "No timed cars"}</p>
-          )}
+          {!rows.length && !cars && <p>No timed cars</p>}
         </div>
       ) : (
         <div className="runDetails">

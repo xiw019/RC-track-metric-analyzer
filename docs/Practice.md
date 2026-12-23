@@ -19,6 +19,8 @@ Live timing in Windows 0.4.18 is experimental. Use a powerful computer and test 
 
 **Timing board (development build).** Once automatic timing starts, choose **Timing board** for large lap times. Each card covers the current Stint. **Check identity** flags an uncertain assignment. **Out of view** means the car was missing in the latest picture. Only a closed absence appears in **Recent exits**. A returning car can appear there more than once. Choose **Back to camera** or press Escape to pick another car. You can end the Run from either view.
 
+**Identifying cars (development build).** In **All cars**, the number in parentheses counts visible cars whose identity is still being checked. Other cars keep their times. Wait for the car to resume under its original number or appear with **Check identity**. If you end capture while a confirmed return is being checked, look for its separate Stint in **Practice history**. In **Selected cars only**, you still choose each returning car yourself.
+
 **Review during capture (development build).** Choose **Session laps** from the camera or timing board to browse completed laps from this Session. Use **Older laps** or **Newer laps** to move between pages. The list stays in place as cars cross the line. Choose **Latest laps** to refresh. The Stint start time is measured on the recording clock.
 
 Select a lap for inline playback. A lap can appear before its video file finishes saving. Check again later if the clip is unavailable. Escape closes the video and returns focus to the lap. Press Escape again to return to the previous view. The live status and end button stay available. End capture before correcting identities or deleting photos.

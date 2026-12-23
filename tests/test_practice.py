@@ -80,6 +80,7 @@ class PracticeTests(unittest.TestCase):
 
         for i in range(16):
             self.assertEqual(engine.step(i / 10, pair(i)), [])
+        self.assertEqual(engine.identifying, 0)
         self.assertEqual(self.store.history(), [])
         self.assertFalse(self.ws.catalogue.get(self.key)[0].runs)
         first, other = engine.choices.visible
@@ -442,8 +443,10 @@ class PracticeTests(unittest.TestCase):
                 engine, pair = self.late_pair(stagger=stagger)
                 before = engine.store.history()[-2:]
                 self.assertFalse(engine.step(13.4, pair(13.4)))
+                self.assertEqual(engine.identifying, 2)
                 cars = pair(at)
                 board = engine.step(at, cars[::-1])
+                self.assertEqual(engine.identifying, 0)
                 self.assertEqual({r['id']: r['position']['bbox'] for r in board},
                                  {r['vehicle']: car.box for r, car in zip(before, cars)})
                 after = engine.store.history()[-2:]
@@ -814,7 +817,9 @@ class PracticeTests(unittest.TestCase):
                 cars.append(sample(200 + 10 * (i - 65), .8, .7))
             board = engine.step(i / 10, cars)
         self.assertEqual(len(board), 1)
+        self.assertEqual(engine.identifying, 1)
         engine.close('stopped')
+        self.assertEqual(engine.identifying, 0)
         rows = PracticeStore(self.ws, self.key).history()
         self.assertEqual(len(rows), 3)
         pending, = [row for row in rows if row['review']]
@@ -849,7 +854,7 @@ class PracticeTests(unittest.TestCase):
                 self.assertNotIn(saved['vehicle'], (first, second))
                 self.assertTrue(saved['review'])
 
-    def test_disputed_short_return_expires_into_review_without_learned_views(self):
+    def disputed_short_return(self):
         engine = Practice(self.store, [], [(380, 0), (380, 100)])
 
         def box(x):
@@ -857,6 +862,22 @@ class PracticeTests(unittest.TestCase):
 
         for i in range(50):
             engine.step(i / 10, [box(i * 10), box(100 + i * 10)])
+        return engine, box
+
+    def test_stop_during_disputed_return_includes_the_last_unsampled_position(self):
+        engine, box = self.disputed_short_return()
+        for i in range(17):
+            engine.step((62 + i) / 10, [box(150 + i * 10)])
+        self.assertFalse(engine.step(7.83, [box(313)]))
+        self.assertEqual(engine.identifying, 1)
+        engine.close('stopped')
+        rows = PracticeStore(self.ws, self.key).history()
+        self.assertEqual(len(rows), 3)
+        pending, = [row for row in rows if row['review']]
+        self.assertEqual((pending['started'], pending['seen'], pending['laps']), (6.2, 7.83, []))
+
+    def test_disputed_short_return_expires_into_review_without_learned_views(self):
+        engine, box = self.disputed_short_return()
         for i in range(35):
             board = engine.step((62 + i) / 10, [box(150 + i * 10)])
             if i == 19:

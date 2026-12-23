@@ -24,11 +24,22 @@
 .liveTools small {
   color: var(--muted);
 }
+/* Reserve room for the count so a returning car never moves End run. */
+.liveSource {
+  display: grid;
+  width: min(100%, 17em);
+  gap: 2px;
+}
 .liveState {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   color: var(--amber);
+}
+.liveIdentifying {
+  color: var(--grid-mark);
+  font-variant-numeric: tabular-nums;
 }
 .liveState.preview {
   color: var(--grid-mark);
@@ -281,5 +292,5 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: min(65vw, 24rem);
+  padding-inline-start: 24px;
 }

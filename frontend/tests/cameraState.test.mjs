@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   cameraHint,
   frameWarning,
+  identifyingCount,
   freeSpace,
   cameraLabel,
   isPreview,
@@ -13,6 +14,27 @@ import {
 } from "../src/live/cameraState.ts";
 
 const live = { state: "live", cars: [], area: [], finish: [] };
+
+test("only fresh automatic timing can report cars awaiting identity", () => {
+  const all = { ...live, automatic: true, tracking: true };
+  const active = { ...all, identifying: 2, delay: 1 };
+  assert.equal(identifyingCount(all), 0);
+  assert.equal(emptyBoard(all), "Waiting for cars…");
+  assert.equal(identifyingCount(active), 2);
+  assert.equal(emptyBoard(active), "");
+  assert.equal(cameraHint({ ...active, run_id: "one", scope: "all" }), "");
+  for (const override of [
+    { state: "waiting" },
+    { automatic: false },
+    { tracking: false },
+    { delay: 1.01 },
+    { selected_only: true },
+    { retrying_camera: true },
+    { timing_failed: true },
+  ]) {
+    assert.equal(identifyingCount({ ...active, ...override }), 0);
+  }
+});
 
 test("explicit modes take precedence over automatic guidance and a saved map", () => {
   const preview = { ...live, preview_id: "x", track: { state: "ready" } };

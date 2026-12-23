@@ -22,6 +22,7 @@ export type Status = {
   has_saved_finish?: boolean;
   can_save: boolean;
   automatic?: boolean;
+  identifying?: number;
   timing_health?: {
     saved_at: number | null;
     free_bytes: number | null;
@@ -104,7 +105,7 @@ const confirmMarks = "Confirm the track area and finish line before starting.";
 
 export function cameraHint(s: Status, mode?: Mode) {
   if (mode) return hints[mode];
-  if (s.track || s.selected_only) return "";
+  if (s.track || s.selected_only || (s.run_id && s.tracking)) return "";
   if (s.preview_id) return "Preview only. Start recording to save a run.";
   if (s.state === "live" && !s.finish.length)
     return "Mark the track area and the finish line first.";
@@ -130,6 +131,18 @@ export function cameraLabel(s: Status, visible = true) {
 
 export function hasRecentFrame(s: Status) {
   return s.state === "live" && !s.retrying_camera && (s.delay ?? 0) <= 1;
+}
+
+export function identifyingCount(s: Status) {
+  if (
+    !s.automatic ||
+    !s.tracking ||
+    s.selected_only ||
+    s.timing_failed ||
+    !hasRecentFrame(s)
+  )
+    return 0;
+  return s.identifying ?? 0;
 }
 
 export function frameWarning(s: Status) {
@@ -164,7 +177,7 @@ export function setupHint(s: Status) {
 }
 
 export function emptyBoard(s: Status) {
-  if (s.track || s.selected_only) return "";
+  if (s.track || s.selected_only || identifyingCount(s)) return "";
   if (s.automatic) return s.tracking ? "Waiting for cars…" : confirmMarks;
   if (s.preview_id)
     return "You can check the camera angle and mark the track without recording.";

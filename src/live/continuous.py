@@ -22,11 +22,19 @@ class Continuous:
         self.engine = None
         self.detector = None
         self.last = None
-        self.board = []
+        self.timing = ([], 0)
         self.exits = ()
         self._photo_scores = {}
         self.failed = False
         self.warning = ''
+
+    @property
+    def board(self):
+        return self.timing[0]
+
+    @property
+    def identifying(self) -> int:
+        return self.timing[1]
 
     def arm(self, area, finish, *, selected_only=False, projection=None):
         if self.marks or len(finish) != 2 or len(area) < 3:
@@ -46,7 +54,7 @@ class Continuous:
         if not self.marks or self.failed:
             return
         if obscured:
-            self.board = []
+            self.timing = ([], 0)
             if self.engine:
                 self._video(at, jpeg)
             return
@@ -62,7 +70,9 @@ class Continuous:
                                    on_depart=self._departed)
         self.last = at
         observations = self.detector.detect(image)
-        self.board = self.engine.step(at, observations)
+        board = self.engine.step(at, observations)
+        # The status reader must never pair two different frames.
+        self.timing = (board, self.engine.identifying)
         if self.clips.policy != 'data':
             self._photos(at, image, observations)
         self._video(at, jpeg)
@@ -131,7 +141,7 @@ class Continuous:
                 self._close_clips()
 
     def _close_clips(self):
-        self.board = []
+        self.timing = ([], 0)
         self.engine = self.detector = self.last = None
         self.clips.lead.clear()
         try:

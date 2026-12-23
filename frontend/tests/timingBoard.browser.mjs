@@ -10,6 +10,7 @@ export async function checkTimingBoard({
   const viewport = page.viewportSize();
   const toggle = button("Timing board");
   const board = home.locator(".timingBoard");
+  const identifying = home.locator(".liveState .liveIdentifying");
   const picture = home.locator(".livePicture canvas");
   await toggle.press("Enter");
   await board.locator("article").first().waitFor();
@@ -26,6 +27,7 @@ export async function checkTimingBoard({
     ...live,
     processed_fps: 8,
     delay: 2,
+    identifying: 2,
     cars: [
       {
         id: 5,
@@ -55,9 +57,12 @@ export async function checkTimingBoard({
   await board.getByText("Not yet saved").waitFor();
   await board.getByText("0 B").waitFor();
   await board.getByText("Live times unavailable").waitFor();
+  assert.equal(await identifying.count(), 0);
   assert.equal(await board.locator("article").count(), 0);
   status = { ...status, delay: 0 };
   await board.getByText("Out of view").waitFor();
+  assert.equal(await identifying.innerText(), "Identifying cars (2)");
+  assert.equal(await board.locator("article").count(), 1);
   assert.equal(await board.locator(".timingExits > span").count(), 2);
   const card = board.locator("article").first();
   assert.match(await card.innerText(), /23 laps/);
@@ -71,16 +76,37 @@ export async function checkTimingBoard({
   await page.setViewportSize({ width: 360, height: 800 });
   await button("简体中文", page).click();
   await card.getByText("车辆身份待确认").waitFor();
+  await identifying.getByText("正在确认车辆身份").waitFor();
   await board.getByText("最近离场").waitFor();
-  await button("结束出车").waitFor();
+  const endRun = button("结束出车");
+  const endPosition = () =>
+    endRun.evaluate((el) => [el.offsetLeft, el.offsetTop]);
+  const withCount = await endPosition();
   assert.ok(
     await home
       .locator(".liveCamera")
       .evaluate((el) => el.scrollWidth <= el.clientWidth),
   );
-  status = { ...status, cars: [], selected_only: true };
+  status = { ...status, identifying: undefined };
+  await identifying.waitFor({ state: "detached" });
+  assert.deepEqual(await endPosition(), withCount);
+  status = { ...status, cars: [], identifying: 1 };
+  await card.waitFor({ state: "detached" });
+  assert.equal(await identifying.innerText(), "正在确认车辆身份 (1)");
+  assert.doesNotMatch(await home.innerText(), /正在找车|等待车辆入场/);
+  await button("返回相机").press("Escape");
+  await picture.waitFor();
+  assert.equal(await identifying.innerText(), "正在确认车辆身份 (1)");
+  assert.doesNotMatch(
+    await home.innerText(),
+    /正在找车|等待车辆上场行驶|等待车辆入场/,
+  );
+  await button("计时大屏").press("Enter");
+  await board.waitFor();
+  status = { ...status, selected_only: true };
   await home.getByText(/帧率偏低/).waitFor();
   await board.getByText(/返回相机画面选择车辆/).waitFor();
+  assert.equal(await identifying.count(), 0);
   await button("返回相机").press("Escape");
   await picture.waitFor();
   assert.ok(
@@ -90,8 +116,11 @@ export async function checkTimingBoard({
   await button("计时大屏").press("Space");
   await board.waitFor();
   await button("English", page).click();
+  status = { ...status, selected_only: false };
+  await identifying.getByText("Identifying cars").waitFor();
   status = undefined;
   await board.getByText("Live times unavailable").waitFor();
+  assert.equal(await identifying.count(), 0);
   assert.equal(await home.locator(".liveState.live").count(), 0);
   await page.unroute(path);
   await board.locator("article").first().waitFor();

@@ -484,6 +484,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Your track seen from above": "从上方看赛道",
   "Choose cars": "选车",
   "Finding cars": "正在找车",
+  "Identifying cars": "正在确认车辆身份",
   "Car detection": "车辆检测",
   of: "/",
   selected: "已选",

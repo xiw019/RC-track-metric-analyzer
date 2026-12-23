@@ -550,13 +550,17 @@ class LiveSession:
                 if p.selected_only:
                     hidden = self.run and self._map and self._map.check.misses
                     result.update(selected_only=True, choices=engine.choices.visible if engine and not hidden else [])
-                result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in p.board],
+                board, identifying = p.timing
+                result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in board],
                               tracking=bool(p.marks) and not failed, can_save=True,
                               error=TIMING_STOPPED if failed else self.error or p.warning, recordings=p.clips.saved)
                 result['timing_health'] = dict(saved_at=p.store.saved_at, free_bytes=free_bytes,
                                                exits=[dict(item) for item in p.exits])
                 if live and self._clock:
                     result['delay'] = time.monotonic() - self._clock[-1]
+                    if (identifying and result['tracking'] and not p.selected_only and result['delay'] <= 1
+                            and not self._retrying_camera and not self._stopping):
+                        result['identifying'] = identifying
                     if len(self._clock) >= 5:
                         span = self._clock[-1] - self._clock[0]
                         result['processed_fps'] = round((len(self._clock)-1) / max(.001, span), 1)

@@ -425,6 +425,20 @@ Repeat the [previous masks](#two-pale-cars-near-a-stale-prediction) and add 44 t
 
 Stop capture and revert the local matching and buffering change to restore the previous behavior. No data migration or weight changes are required.
 
+#### Returns awaiting identification
+
+Baseline `70fbd5c`. During automatic timing, a moving car can remain outside the board while appearance votes are pending. At the end of each frame, count only visible tracks with confirmed motion, a reliable position and a provisional clock awaiting admission. Publish the count and the board together. The optional `identifying` field carries a positive count. It cannot introduce a number, preview label, selectable token or timing row. The camera and timing board share one bilingual status indicator. **Check identity** still means a numbered Stint needs review.
+
+The count clears on missed detections, camera obstruction, disconnect, capture failure and stop. Frames older than one second and selected-only timing cannot show it. The status poll runs 200 ms after each successful response, so a short wait can pass between polls.
+
+On shutdown, release held observations first. For any other visible return still waiting, save the sampled trajectory and its last observed box under an independent Stint for review. Do not advance the provisional clock twice or bridge a gap. During whole-camera obstruction the engine retains the last usable frame. The display clears and no synthetic position is recorded.
+
+* In A, hide car 4 for 52 frames from 530. Six cars kept their times while one awaited identification at 612–641. At 642 the count cleared and 4 resumed. Hiding both cars in that interval produced two pending cars at 612 and neither at 621. In the 290 + 45 single mask of 5, the count gave way to a review flag on 8 at 395.
+* Five cached detection replays covered 5,278 frames. The count agreed with the visible confirmed tracks outside the admitted roster. Both raw recordings retained all 451 sampled board states and reopened results. In 53 controls all frame-by-frame board comparisons and the previous 168 laps matched. In 14 Hong Kong cutoffs, stopping during confirmation preserved 20 additional zero-lap Stints for review across repeated windows. The other 39 histories matched exactly.
+* Thirteen shutdown probes included stopping before motion confirmation, during a missed detection, after recovery or review, and between samples. At 7.53 s a disputed car retained the final box beyond its 7.5 s sample. Reopening and closing twice did not duplicate Stints. See [practice](../tests/test_practice.py), [status](../tests/test_timing_health.py) and [browser checks](../frontend/tests/timingBoard.browser.mjs).
+
+To roll back, stop capture and revert the change. Earlier clients ignore the optional count and can read the saved Stints. No schema change is needed.
+
 ## Live learning verification
 
 P0.5e and P0.5f implement the first two steps in the [learning plan](#continuous-learning-plan). Baseline `7705bdd` uses the same detector and observation representation. Both changes operate within an open Stint. No images, trained weights, new identifiers or gallery records are stored on disk.

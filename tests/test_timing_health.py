@@ -158,7 +158,47 @@ class TimingHealthTests(unittest.TestCase):
         live = self.open_camera(manual=True)
         for i in range(5):
             live._arrived(i, i / 30, IMAGE)
-        self.assertTrue({'timing_health', 'delay', 'processed_fps'}.isdisjoint(live.status()))
+        self.assertTrue({'timing_health', 'delay', 'processed_fps', 'identifying'}.isdisjoint(live.status()))
+
+    def test_identifying_counts_only_visible_confirmed_returns_before_review(self):
+        live = self.open_camera()
+        self.arm()
+
+        def box(x):
+            return Observation((x, 30, 18, 10), (.5,) + (0.,) * 8 + (.5, 0.), (.24, .02))
+
+        def arrive(i, *cars):
+            self.detect.return_value = cars
+            live._arrived(i, i / 10, IMAGE)
+            return live.status()
+
+        # Two identical cars leave at 4.9 s. One returns at 6.2 s and briefly disappears.
+        for i in range(50):
+            arrive(i, box(i * 4), box(100 + i * 4))
+        for i in range(62, 76):
+            status = arrive(i) if i == 74 else arrive(i, box(25 + (i - 62) * 4))
+            if i < 72 or i == 74:
+                self.assertNotIn('identifying', status)
+                self.assertEqual(self.auto.identifying, 0)
+            else:
+                self.assertIs(type(status['identifying']), int)
+                self.assertEqual(status['identifying'], 1)
+                self.assertEqual(self.auto.identifying, 1)
+                self.assertEqual(status['cars'], [])
+
+        with patch('time.monotonic', return_value=live._clock[-1] + 1.1):
+            self.assertNotIn('identifying', live.status())
+        for source, flag in ((live, '_retrying_camera'), (live, '_stopping'), (self.auto, 'failed')):
+            with patch.object(source, flag, True):
+                self.assertNotIn('identifying', live.status())
+        self.auto.frame(7.55, IMAGE, b'', obscured=True)
+        self.assertNotIn('identifying', live.status())
+        self.assertEqual(self.auto.identifying, 0)
+        for i in range(76, 83):
+            status = arrive(i, box(25 + (i - 62) * 4))
+        self.assertNotIn('identifying', status)
+        car, = status['cars']
+        self.assertEqual((car['id'], car['review'], car['count']), (3, True, 0))
 
     def test_recent_exits_are_bounded_and_survive_a_gap_and_disconnect(self):
         live = self.open_camera()

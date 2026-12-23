@@ -118,8 +118,13 @@ class Practice:
         self.attendance = Attendance()
         self.run = None
         self.candidates = {}
+        self._identifying: tuple[Track, ...] = ()
         self._held: dict[int, tuple[Track, list[tuple[float, Observation]]]] = {}
         self.stints: dict[int, Stint] = {}
+
+    @property
+    def identifying(self) -> int:
+        return len(self._identifying)
 
     def step(self, at: float, observations: list[Observation]):
         rivals = tuple(s.track for s in self.stints.values() if s.review or s.memory.resumed)
@@ -139,7 +144,12 @@ class Practice:
                     self.candidates[key] = Gate(self.marks['finish'])
                 self.candidates[key].observe(at, car.observation.center)
         review = self._reassociate(at, active, tracks)
-        return self._board(at, active, observations, review)
+        board = self._board(at, active, observations, review)
+        # Admission consumes a provisional clock. Only confirmed cars still
+        # visible with one of those clocks are waiting for an identity.
+        self._identifying = tuple(car for car in present if car.seen == at and not car.uncertain
+                                  and car.key in self.candidates)
+        return board
 
     def _selected_step(self, at, active, observations):
         # Never transfer consent to a different observation track by appearance.
@@ -281,13 +291,28 @@ class Practice:
             if self._on_depart:
                 self._on_depart(records)
 
-    def close(self, reason):
+    def _save_pending(self):
+        """Save the last visible returns without advancing their clocks a second time."""
         for key in list(self._held):
             self._release(key)
+        for car in self._identifying:
+            # Releasing a buffered return already consumed its provisional clock.
+            if car.key not in self.candidates:
+                continue
+            self._admit(car, True)
+            stint = self.stints[car.key].id
+            for at, obs in car.trail:
+                self.store.sample(stint, at, obs.box)
+            if car.seen > car.trail[-1][0]:
+                self.store.sample(stint, car.seen, car.observation.box)
+
+    def close(self, reason):
+        self._save_pending()
         self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason, run=self.run)
         self.run = None
         self.stints.clear()
         self.candidates.clear()
+        self._identifying = ()
         if self.choices:
             self.choices.update({})
         self.attendance = Attendance()

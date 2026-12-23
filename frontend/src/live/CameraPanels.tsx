@@ -3,6 +3,7 @@ import { Copy, Radio, ScanSearch, Square } from "lucide-react";
 import {
   cameraLabel,
   frameWarning,
+  identifyingCount,
   isPreview,
   seconds,
   setupHint,
@@ -132,20 +133,30 @@ function CaptureActions({
 export function CameraBar(props: BarProps) {
   const { status, stale } = props;
   const live = props.live && !stale;
+  const identifying = live ? identifyingCount(status) : 0;
   const warning = live && frameWarning(status);
   let state = "waiting";
   if (live && !warning) state = isPreview(status) ? "preview" : "live";
   return (
     <div className="liveBar">
-      <span className={"liveState " + state} role="status">
-        <Radio size={16} />
-        <b>{stale ? "Status unavailable" : cameraLabel(status, live)}</b>
-      </span>
-      {status.device && (
-        <span translate="no" className="cameraName">
-          {status.device}
+      <div className="liveSource">
+        <span className={"liveState " + state} role="status">
+          <Radio size={16} />
+          {(!identifying || status.cars.length > 0) && (
+            <b>{stale ? "Status unavailable" : cameraLabel(status, live)}</b>
+          )}
+          {identifying > 0 && (
+            <b className="liveIdentifying">
+              <span>Identifying cars</span> ({identifying})
+            </b>
+          )}
         </span>
-      )}
+        {status.device && (
+          <small translate="no" className="cameraName" title={status.device}>
+            {status.device}
+          </small>
+        )}
+      </div>
       {live && (
         <small>
           {!status.automatic && (
@@ -215,7 +226,7 @@ export function CameraGuide({
       )}
       {status.run_id && status.tracking && status.scope === "all" && (
         <strong>
-          {status.cars.length
+          {status.cars.length || identifyingCount(status)
             ? "Automatic timing saves as you drive."
             : "Waiting for moving cars…"}
         </strong>
