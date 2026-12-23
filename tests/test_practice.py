@@ -128,7 +128,9 @@ class PracticeTests(unittest.TestCase):
         for selected in (True, False):
             with self.subTest(selected=selected):
                 engine = Practice(self.store, [], finish, selected_only=selected)
-                engine.attendance = HiddenBendTests.field(views={871: lights(300, 240), 876: lights(250, 240)})
+                field = HiddenBendTests.field(views={871: lights(300, 240), 876: lights(250, 240)})
+                engine.attendance.tracks = field.tracks
+                engine.attendance.serial = field.serial
                 if selected:
                     engine.choices.update(engine.attendance.tracks)
                     engine.choices.choose(engine.choices.visible[0]['token'])
@@ -1636,6 +1638,60 @@ class DetectionOrderTests(unittest.TestCase):
             field.update(.2, order)
             self.assertEqual(len(field.tracks), MAX_CARS * 2)
             self.assertIs(field.tracks[field.serial].observation, car)
+
+
+class ManualAttendanceTests(unittest.TestCase):
+    def test_only_an_isolated_arrival_can_replace_an_expired_choice_in_a_full_field(self):
+        arrival = Observation((300, 100, 20, 12))
+        for case in ('expired', 'at deadline', 'provisional', 'fragment', 'automatic'):
+            with self.subTest(case=case):
+                field = Attendance(selected_only=case != 'automatic')
+                field.serial = 2 * MAX_CARS
+                for k in range(1, field.serial + 1):
+                    box = Observation((k * 45, 400, 16, 12))
+                    field.tracks[k] = Track(k, 0., 3.95, box, box.center, confirmed=True)
+                field.tracks[1].seen = 2. if case == 'at deadline' else 1.
+                if case == 'provisional':
+                    field.tracks[2].confirmed = False
+                    field.tracks[2].first = 3.9
+                boxes = [arrival]
+                if case == 'fragment':
+                    boxes = [field.tracks[2].observation, Observation((93, 400, 10, 8))]
+                field.update(4., boxes)
+                self.assertEqual(len(field.tracks), 2 * MAX_CARS)
+                self.assertEqual(1 in field.tracks, case != 'expired')
+                if case == 'expired':
+                    self.assertIs(field.tracks[field.serial].observation, arrival)
+                    self.assertFalse(field.tracks[field.serial].confirmed)
+
+    def test_joint_loss_only_offers_a_bright_return_for_a_new_click(self):
+        for case in ('fresh choice', 'already timed', 'dim', 'automatic'):
+            with self.subTest(case=case):
+                field = Attendance(selected_only=case != 'automatic')
+                for key, x in enumerate((0, 600), 1):
+                    box = HiddenBendTests.lights(x, 500)
+                    car = Track(key, 0., 3., box, box.center, hits=31, confirmed=True, signature=box.palette)
+                    car.trail.extend((i / 10, box) for i in range(1, 31))
+                    field.tracks[key] = car
+                field.serial = 2
+                light = HiddenBendTests.lights(6, 350, .6 if case == 'dim' else .92)
+                field.update(4.35, [light], timed={1} if case == 'already timed' else set())
+                self.assertEqual(field.tracks[1].seen, 4.35 if case == 'fresh choice' else 3.)
+                self.assertEqual(field.tracks[2].seen, 3.)
+
+    def test_only_a_stale_selected_clock_rejects_a_weak_match(self):
+        # With a 160 px search radius, 120 px gives exactly 1.5 and 121 px exceeds it.
+        for case in ('weak', 'at limit', 'recent', 'not selected', 'automatic'):
+            with self.subTest(case=case):
+                field = Attendance(selected_only=case != 'automatic')
+                old = Observation((0, 500, 16, 12))
+                car = Track(1, 0., 2., old, old.center, confirmed=True)
+                field.tracks[1] = car
+                field.serial = 1
+                other = Observation((120 if case == 'at limit' else 121, 500, 16, 12))
+                field.update(3. if case == 'recent' else 3.5, [other],
+                             timed=() if case == 'not selected' else {1})
+                self.assertIs(car.observation, old if case == 'weak' else other)
 
 
 class PendingCapacityTests(unittest.TestCase):

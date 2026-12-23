@@ -115,7 +115,7 @@ class Practice:
         self.store = store
         self._on_depart = on_depart
         self.marks = dict(area=area, finish=finish)
-        self.attendance = Attendance()
+        self.attendance = Attendance(selected_only=selected_only)
         self.run = None
         self.candidates = {}
         self._identifying: tuple[Track, ...] = ()
@@ -130,10 +130,8 @@ class Practice:
         rivals = tuple(s.track for s in self.stints.values() if s.review or s.memory.resumed)
         reviewed = frozenset(k for k, s in self.stints.items() if s.review)
         pending = frozenset(self.candidates.keys() - self._held.keys())
-        # A driver's selection expires at REJOIN even if the route matches later.
-        timed = self.stints.keys() if self.choices is None else ()
         present = self.attendance.update(at, observations, rivals=rivals, reviewed=reviewed,
-                                         pending=pending, timed=timed)
+                                         pending=pending, timed=self.stints.keys())
         active = {car.key: car for car in present}
         if self.choices:
             return self._selected_step(at, active, observations)
@@ -319,4 +317,4 @@ class Practice:
         self._identifying = ()
         if self.choices:
             self.choices.update({})
-        self.attendance = Attendance()
+        self.attendance = Attendance(selected_only=self.choices is not None)

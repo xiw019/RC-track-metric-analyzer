@@ -381,6 +381,24 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Keeping a click with its car
+
+On `0941a90`, clicking orange at frame 900 in [recording B](ReviewVerification.md#recording-checks) saved 246 positions. Of these, 218 matched the twin lights after the contact at 931. The lights were unavailable for a separate click at 1151. At 1316 a white car and a pink car claimed different fragments of the same tail.
+
+Selected timing now frees the oldest expired track only when an isolated arrival needs space, all 24 slots are occupied and none is provisional. After a shared loss, a small unselected neutral track can compete for a bright detection through ordinary scoring. It still needs a fresh click. After one second without a measurement, a selected clock rejects ordinary matches costing more than 1.5. This can reject a real but weak return. The independent route check and two-second selection deadline still apply.
+
+We replayed both original videos through the capture service, clicked preview tokens and read every saved position after reopening SQLite. In A, selecting 4 and 5 at 120 reproduced 582 and 594 observations and three laps. In B, five selections yielded the following results.
+
+| Click | Result |
+| --- | --- |
+| Orange at 900 | All 329 measurements matched automatic 20. None matched 17. |
+| White at 1051 | 156 measurements through 1213. Neither the merged box at 1053 nor the pink light at 1316 was saved. |
+| Pink at 1052 | All 214 measurements matched automatic 21. |
+| Twin lights at 1151 | All 326 measurements matched 17, including the return at 1233. |
+| Stopped white at 1480 | 113 measurements through 1597. The later weak return at 1683 was rejected, avoiding an eventual switch to 30. Automatic 23 still takes 18 measurements at 1683–1700. |
+
+The references measure consistency, not independently labelled accuracy. A click on white one frame later at 1052 still expired during the merge. Automatic timing matched both raw controls and 95 cached replays. A reversed masked replay, 47 mask endpoints and eight extra gaps retained their previous outcomes. Stop capture and revert the domain and live changes together to restore the old selection policy. Saved positions are unaffected by rollback.
+
 #### Late return with a known approach
 
 On `9d7af08`, masking the twin lights in [recording B](ReviewVerification.md#recording-checks) from frame 1230 through 1274, 1275 or 1276 cost automatic car 17 all 322 measured positions after the bend. Compared with the unmasked run, the masks themselves removed 42, 43 or 44 of those positions. An earlier pass provided a second opportunity. At 1283 and 1284, both boxes matched the same view at 886, with body errors of 0.145 and 0.147. The direction cosine against 881–886 was 0.902. Those two observations arrived 2.119 and 2.135 seconds after the last sighting.

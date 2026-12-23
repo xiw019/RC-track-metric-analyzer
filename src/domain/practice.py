@@ -1099,7 +1099,8 @@ def _protected_match(car, at, candidate, score):
 class Attendance:
     """Track temporary identities. Do not turn a missed detection into a passage."""
 
-    def __init__(self):
+    def __init__(self, *, selected_only=False):
+        self.selected_only = selected_only
         self.tracks: dict[int, Track] = {}
         self.serial = 0
         self.last = None
@@ -1133,11 +1134,20 @@ class Attendance:
             reserved.add(i)
         return reserved
 
-    def _has_room(self, at: float, interval: float, pending: frozenset[int], *, born: bool) -> bool:
-        """Allow at most one extra arrival without merging or evicting existing tracks."""
+    def _make_room(self, at: float, interval: float, pending: frozenset[int], *, born: bool) -> bool:
+        """Recycle one expired choice or allow one extra automatic arrival."""
         limit = MAX_CARS * 2
         if len(self.tracks) != limit:
             return len(self.tracks) < limit
+        if self.selected_only:
+            # Keep old colour evidence until a real arrival has no provisional slot.
+            if any(not car.confirmed for car in self.tracks.values()):
+                return False
+            oldest = min(self.tracks.values(), key=lambda car: car.seen)
+            if at - oldest.seen <= REJOIN:
+                return False
+            del self.tracks[oldest.key]
+            return True
         # The caller's snapshot predates this frame's expiry pass.
         if pending.isdisjoint(self.tracks):
             return False
@@ -1183,15 +1193,25 @@ class Attendance:
                      and any(tone_distance(tone, o.chroma) < .055 for tone in missing)}
         choices, anchors = [], {}
         for key, car in self.tracks.items():
-            if _shared_loss(car, at, self.tracks.values(), reviewed) or _needs_livery_check(car, at, rivals):
+            joint = _shared_loss(car, at, self.tracks.values(), reviewed)
+            # An unselected light can compete for a fresh token. A driver's
+            # existing clock cannot follow either car lost in the same place.
+            if joint and not (self.selected_only and key not in timed
+                              and car.pigment[1] <= .1 and car.observation.size <= 20):
                 continue
-            anchor = _previous_return(car, at, key in timed)
+            if _needs_livery_check(car, at, rivals):
+                continue
+            anchor = None if joint else _previous_return(car, at, not self.selected_only and key in timed)
             if anchor is not None:
                 anchors[key] = anchor
                 continue
+            # A weak match after an occlusion must not inherit a driver's clock.
+            selected_return = self.selected_only and key in timed and at - car.seen > CONFIRM
             for i, candidate in enumerate(candidates):
+                if joint and not _bright_neutral(candidate):
+                    continue
                 score = car.score(at, candidate)
-                if score is None:
+                if score is None or (selected_return and score > 1.5):
                     continue
                 if i in protected and not _protected_match(car, at, candidate, score):
                     continue
@@ -1239,7 +1259,7 @@ class Attendance:
             if any(car.seen == at and dist(car.observation.center, candidate.center)
                    < max(18, .7 * (car.observation.size + candidate.size)) for car in self.tracks.values()):
                 continue
-            if not self._has_room(at, interval, pending, born=self.serial > before):
+            if not self._make_room(at, interval, pending, born=self.serial > before):
                 break
             self.serial += 1
             self.tracks[self.serial] = Track(self.serial, at, at, candidate, candidate.center)
