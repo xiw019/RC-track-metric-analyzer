@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { checkLongLaps } from "./longLaps.browser.mjs";
 import { checkLiveReview } from "./liveReview.browser.mjs";
 import { checkSessionRail } from "./sessionRail.browser.mjs";
+import { checkSavedTiming } from "./savedTiming.browser.mjs";
 import { checkCameraSession } from "./cameraSession.browser.mjs";
 import { chromium } from "playwright-core";
 
@@ -160,7 +161,13 @@ try {
   await summaries.nth(2).waitFor();
   await expectTotals(0, ["2", "3", "2.000", "4.000"]);
   await checkLiveReview({ page, home, button });
-  for (const check of [checkLateCameraRecovery, checkLongLaps, checkSessionRail, checkCameraSession]) {
+  for (const check of [
+    checkLateCameraRecovery,
+    checkLongLaps,
+    checkSessionRail,
+    checkCameraSession,
+    checkSavedTiming,
+  ]) {
     const fresh = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     fresh.setDefaultTimeout(8500);
     fresh.on("pageerror", (e) => errors.push(e.message));

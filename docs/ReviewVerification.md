@@ -106,6 +106,25 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Saved timing during library loading
+
+At `77d19d8`, delaying either Events or tracks or returning a 503 hid all four timed Runs in a two-Session fixture. The [Chrome exercise](../frontend/tests/savedTiming.browser.mjs) switches Sessions through search and opens a saved journal by keyboard. Each open reads the exact Run once. A delayed success leaves Lap Analysis mounted. A failure leaves **Reload** available after returning. The query, selected Session and timing focus survive retry. A failed catalogue shows no welcome screen. An empty catalogue can show it with creation disabled.
+
+Independent checks covered 360 px and desktop layouts in both languages, late camera takeover, delayed jobs, disabled imports, drag and drop, multiple recording links and the removal of a Session during retry. No media, vehicle library or write requests were needed for read-only review. A server error can appear in its original language alongside the localized notice.
+
+For a local comparison, hold Events for 1.5 seconds after receiving the catalogue. Measure from parsing the list to the first enabled timing button in the DOM, in baseline, candidate, candidate, baseline order. Each Session had one timed Run and the remaining Runs were empty. These observations exclude page startup and video decoding.
+
+| Runs | Baseline | Candidate | Elements in the ready Session panel |
+| ---: | ---: | ---: | ---: |
+| 4 | 1,558 and 1,541 ms | 6 and 8 ms | 181 |
+| 500 | 1,616 and 1,591 ms | 65 and 79 ms | 11,093 |
+
+For [both recordings](#recording-checks), a separate fixture Run stored a 3.750 s lap alongside each imported recording. The candidate could read the lap before releasing Events on A or retrying a failed track library on B. Recording actions stayed disabled until recovery. With saved detections all 36 replay canvas hashes matched the baseline. The filter and original recording focus survived the return. Neither build issued a write. The sample lap tests journal access only.
+
+The large list still mounts every Run. A separate Chrome experiment applied `content-visibility: auto` to each Run and forced layout by reading the main panel height on first display at 1366 × 768. With a 71 px intrinsic content height, layout took 17 and 23 ms, down from 97 and 84 ms. The focused heading for Run 326 stayed at y = 371 px. An 87 px estimate overstated the panel height by about 13%. The experiment used mostly empty Runs. Mixed content, narrow layouts and long labels still need verification before adopting this CSS.
+
+Revert the catalogue hook, workspace, Session and Run components and translations together to restore the previous loading behavior. No data migration is needed.
+
 ## Live recovery during library loading
 
 At `ff77535`, a delayed or failed Events or track library request could hide a running camera even when its Session was available. The [camera exercise](../frontend/tests/cameraSession.browser.mjs) holds each library response until a timed Run appears. It checks that settling the response keeps the same **End run** control, that home editing stays locked and that the explicit stop is the only write. After **Back to runs**, **Reload** recovers a failed library and restores focus to the exact Run.

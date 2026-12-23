@@ -1,4 +1,6 @@
 export const zh: Readonly<Record<string, string>> = {
+  "Sessions are read-only.": "当前只能查看场次。",
+  "Loading events and tracks. Sessions are read-only.": "正在加载赛事和赛道，当前只能查看场次。",
   "Sessions and runs": "场次与出车",
   "New session": "新建场次",
   "Edit session": "编辑场次",

@@ -4,7 +4,6 @@ import {
   useLayoutEffect,
   useState,
   useRef,
-  useMemo,
   lazy,
   Suspense,
   type RefObject,
@@ -35,6 +34,7 @@ import { SessionForm, EventForm } from "./ActivityForms";
 import TrackLibrary from "./TrackLibrary";
 import SessionView, { type Panel } from "./SessionView";
 import { SessionRail, Welcome } from "./SessionRail";
+import { useActivityCatalogue } from "./useActivityCatalogue";
 import type { SessionSearch } from "./sessionSearch";
 import { focusRun, type RunReturn } from "./runReturn";
 import CameraSessionRecovery from "./CameraSessionRecovery";
@@ -80,21 +80,21 @@ export default function ActivityWorkspace({
   select,
   open,
 }: Props) {
-  const [catalogue, setItems] = useState<Activity[]>();
+  const {
+    catalogue, setItems, events, eventsById, tracks, updateEvent, updateTrack,
+    homeReady, loadError, refreshCatalogue,
+  } = useActivityCatalogue();
   const items = catalogue ?? [];
-  const [events, setEvents] = useState<RaceEvent[]>([]);
-  const [tracks, setTracks] = useState<Track[]>([]);
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
   const [view, setView] = useState<View>();
   const live = view?.kind === "live";
   const [undo, setUndo] = useState<{ id: string; name: string }>();
-  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [attempt, reload] = useState(0);
-  const [librariesReady, setLibrariesReady] = useState(false);
-  const homeReady = catalogue !== undefined && librariesReady;
-  const busy = saving || (!homeReady && !error);
+  const canBrowse = tab === "sessions" && catalogue !== undefined;
+  const readOnly = canBrowse && !homeReady;
+  const error = loadError || actionError;
   const session = items.find((item) => item.id === selected) ?? items[0];
   // Live can resolve its exact owner once the catalogue arrives, even if empty.
   const cameraReady = live && catalogue !== undefined;
@@ -102,42 +102,6 @@ export default function ActivityWorkspace({
     ? catalogue.find((item) => item.id === view.sessionId)
     : undefined;
   const missing = cameraReady && !owner ? view.sessionId : undefined;
-
-  function refreshCatalogue() {
-    // A late job list must wait for the new links, even if only Events failed.
-    setItems(undefined);
-    setLibrariesReady(false);
-    reload((n) => n + 1);
-  }
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const signal = controller.signal;
-    setError("");
-    // Both job and camera recovery can start before the other libraries load.
-    api<Activity[]>("/activities", { signal })
-      .then((items) => {
-        if (!signal.aborted) setItems(items);
-      })
-      .catch((e) => {
-        if (!signal.aborted) setError(e.message);
-      });
-    Promise.all([
-      api<RaceEvent[]>("/events", { signal }),
-      api<Track[]>("/track-library", { signal }),
-    ])
-      .then(([events, tracks]) => {
-        if (signal.aborted) return;
-        setEvents(events);
-        setTracks(tracks);
-        setLibrariesReady(true);
-      })
-      .catch((e) => {
-        // A failed catalogue blocks Live too. Keep that error visible.
-        if (!signal.aborted) setError((current) => current || e.message);
-      });
-    return () => controller.abort();
-  }, [attempt]);
 
   useEffect(() => {
     if (catalogue && !live) recover?.(catalogue);
@@ -157,7 +121,7 @@ export default function ActivityWorkspace({
 
   const edit = useCallback((next?: Panel) => {
     setPanel(next);
-    setError("");
+    setActionError("");
   }, []);
 
   const chooseSession = useCallback(
@@ -174,11 +138,11 @@ export default function ActivityWorkspace({
     inFlight.current = true;
     onSaving(true);
     setSaving(true);
-    setError("");
+    setActionError("");
     try {
       await job();
     } catch (e) {
-      setError((e as Error).message);
+      setActionError((e as Error).message);
     } finally {
       inFlight.current = false;
       onSaving(false);
@@ -244,26 +208,24 @@ export default function ActivityWorkspace({
     });
   }
 
-  const eventsById = useMemo(
-    () => new Map(events.map((event) => [event.id, event])),
-    [events],
-  );
-  const locked = disabled || busy || !homeReady || !!trash || !!view;
+  const locked = disabled || saving || !homeReady || !!trash || !!view;
   const blocked = locked || !!panel;
   const main = useRef<HTMLDivElement>(null);
   // A camera recovery or a different Session takes precedence over a return.
   useLayoutEffect(() => {
     const target = returnTo.current;
-    if (!target || !homeReady || busy) return;
-    returnTo.current = null;
-    if (
-      !blocked &&
-      main.current &&
-      session?.id === target.sessionId &&
-      document.activeElement === document.body
-    )
+    if (!target || !canBrowse || saving || disabled) return;
+    if (view || panel || trash || session?.id !== target.sessionId) {
+      returnTo.current = null;
+      return;
+    }
+    // Timing is already readable. Keep the target for a library retry or a
+    // recording button that only becomes available once the editor is ready.
+    if (homeReady) returnTo.current = null;
+    if (!homeReady && target.linkId !== undefined) return;
+    if (main.current && document.activeElement === document.body)
       focusRun(main.current, target);
-  }, [returnTo, homeReady, busy, blocked, session, view]);
+  }, [returnTo, canBrowse, homeReady, saving, disabled, session, view, panel, trash]);
 
   function backToRuns(sessionId: string, runId?: string) {
     returnTo.current = runId ? { sessionId, runId } : null;
@@ -328,7 +290,7 @@ export default function ActivityWorkspace({
       const into = target(e);
       const files = e.dataTransfer?.files;
       if (!into || !files?.length) return;
-      if (files.length !== 1) return setError("Import one video at a time.");
+      if (files.length !== 1) return setActionError("Import one video at a time.");
       importVideo(files[0], into === "run" ? session : undefined);
     };
     window.addEventListener("dragover", over);
@@ -348,8 +310,6 @@ export default function ActivityWorkspace({
 
   function renderSession() {
     const close = () => edit();
-    const updateEvent = (next: RaceEvent) =>
-      setEvents((prev) => updated(prev, next));
     if (panel?.kind === "event") {
       const { event } = panel;
       return (
@@ -388,6 +348,7 @@ export default function ActivityWorkspace({
     return (
       <SessionView
         key={session.id}
+        readOnly={readOnly}
         session={session}
         tracks={tracks}
         event={session.event_id ? eventsById.get(session.event_id) : undefined}
@@ -419,18 +380,19 @@ export default function ActivityWorkspace({
                 method: "POST",
                 body: JSON.stringify(body),
               });
-              setTracks((prev) => updated(prev, track));
+              updateTrack(track);
               done?.();
             })
           }
         />
       );
     const create = () => edit({ kind: "new" });
-    if (!session && !panel) return <Welcome create={create} />;
+    if (!session && !panel) return <Welcome create={create} readOnly={readOnly} />;
     return (
       <>
         {session && (
           <SessionRail
+            readOnly={readOnly}
             items={items}
             events={eventsById}
             session={session}
@@ -446,12 +408,13 @@ export default function ActivityWorkspace({
     );
   }
 
+  const showHomeStatus = !cameraReady && view?.kind !== "timing";
   return (
     <section
       className="activities"
       aria-label="Sessions and runs"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && panel && !busy) edit();
+        if (e.key === "Escape" && panel && !saving) edit();
       }}
     >
       <header>
@@ -555,9 +518,10 @@ export default function ActivityWorkspace({
         </div>
       )}
       {transfer != null && <progress max={1} value={transfer} />}
-      {!cameraReady && error && (
+      {showHomeStatus && error && (
         <div className="banner warn" role="alert">
           <span>{error}</span>
+          {readOnly && <span>Sessions are read-only.</span>}
           <button
             onClick={() => {
               edit();
@@ -568,9 +532,9 @@ export default function ActivityWorkspace({
           </button>
         </div>
       )}
-      {!cameraReady && busy && (
+      {showHomeStatus && !error && (saving || !homeReady) && (
         <p className="actStatus" role="status">
-          Working…
+          {readOnly ? "Loading events and tracks. Sessions are read-only." : "Working…"}
         </p>
       )}
       {owner && (
@@ -591,7 +555,7 @@ export default function ActivityWorkspace({
           />
         </Suspense>
       )}
-      {homeReady && view?.kind === "timing" && (
+      {view?.kind === "timing" && (
         <Suspense fallback={<p>Working…</p>}>
           <RunWorkbench
             title={view.run.name}
@@ -600,8 +564,8 @@ export default function ActivityWorkspace({
           />
         </Suspense>
       )}
-      {homeReady && !view && (
-        <fieldset className="actBody" disabled={busy || disabled}>
+      {(homeReady || canBrowse) && !view && (
+        <fieldset className="actBody" disabled={saving || disabled}>
           {renderHome()}
         </fieldset>
       )}

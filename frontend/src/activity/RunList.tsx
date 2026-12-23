@@ -10,6 +10,7 @@ import { recordingName, type Run, type Source } from "./model";
 
 type Props = {
   runs: Run[];
+  readOnly: boolean;
   timing?: (run: Run) => void;
   move: (index: number) => void;
   edit: (run: Run) => void;
@@ -20,6 +21,7 @@ type Props = {
 
 export default function RunList({
   runs,
+  readOnly,
   timing,
   move,
   edit,
@@ -33,7 +35,7 @@ export default function RunList({
       <button
         className="actOpen"
         data-link-id={link.id}
-        disabled={!link.available}
+        disabled={readOnly || !link.available}
         onClick={() => open(link.id)}
       >
         {showIcon && <Icon size={15} />}
@@ -58,21 +60,25 @@ export default function RunList({
                 <button
                   aria-label="Move run up"
                   title="Move run up"
+                  disabled={readOnly}
                   onClick={() => move(i)}
                 >
                   <ArrowUp size={14} />
                 </button>
               )}
-              <button onClick={() => edit(run)}>Edit run</button>
+              <button disabled={readOnly} onClick={() => edit(run)}>
+                Edit run
+              </button>
               <button
                 className="trashDelete"
                 aria-label="Delete run"
                 title="Delete run"
+                disabled={readOnly}
                 onClick={() => trash(run)}
               >
                 <Trash2 size={15} />
               </button>
-              <button onClick={() => linkVideo(run)}>
+              <button disabled={readOnly} onClick={() => linkVideo(run)}>
                 <Plus size={14} />
                 Link video
               </button>

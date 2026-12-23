@@ -35,6 +35,12 @@ Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after au
 
 The workspace distinguishes a pending catalogue from an empty one. **Reload** discards the previous links before requesting replacements. A failed catalogue read leaves the queue available for retry. A failed queue read leaves the Session list usable. Once Studio matches the queue against the catalogue, it clears the queue. Rejoining an active camera cancels pending job, video and result reads for that recovery. Signing out also clears recovery state.
 
+### Browsing while libraries load
+
+[The catalogue hook](../frontend/src/activity/useActivityCatalogue.ts) loads Sessions independently of Events and tracks. A successful Session list enables search, selection and, on desktop, saved **Run data**. A failed list offers **Reload**. Only a successful empty list shows the first Session invitation. The client clears old event names and track revisions on reload.
+
+Until both supporting libraries arrive, the same list stays read-only. Editing, import, recording reports, vehicle tools and starting a camera wait for the full workspace. A late response leaves an open timing comparison mounted. Library errors stay separate from editing errors so switching Sessions cannot clear **Reload**. The notice returns with the list after timing review.
+
 ### Recovering a live Session
 
 The Session selected at home can default to the first list entry. A live camera can only open the Session identified by its status. The workspace keeps these IDs separate until the driver returns from the camera.
@@ -49,11 +55,11 @@ When the details arrive, recovery immediately confirms that the camera still bel
 
 The driver can inspect timing and a recording from the same Run. Timing and Live change the view inside ActivityWorkspace. Opening a recording replaces ActivityWorkspace with a separate editor. On return, Studio refreshes the catalogue and checks for a running camera. A report may have become available or a camera may still be running.
 
-Studio owns the selected Session and the in-memory [search filter](../frontend/src/activity/sessionSearch.ts) across both paths. Only [SessionRail](../frontend/src/activity/SessionRail.tsx) subscribes to typing. A desktop filter never limits the phone picker. Saving a Session or Run, importing a video, removing a Session, restoring an item and signing out clear the filter. Reloading starts a new in-memory search.
+Studio owns the selected Session and the in-memory [search filter](../frontend/src/activity/sessionSearch.ts) across both paths. Only [SessionRail](../frontend/src/activity/SessionRail.tsx) subscribes to typing. A desktop filter never limits the phone picker. Saving a Session or Run, importing a video, removing a Session, restoring an item and signing out clear the filter. The library **Reload** button keeps the filter. A browser refresh starts a new in-memory search.
 
 **Back to runs** records a [return target](../frontend/src/activity/runReturn.ts) with Session ID and Run ID. The editor adds the last successfully opened link ID. Saved timing and stopped Live timing return to **Run data**. After an interrupted stop, the client waits for the refreshed catalogue before looking up the Run.
 
-The workspace consumes the target once. A missing link falls back to the Run heading and a missing Run to the Runs heading. The client leaves focus alone if the Session changed, the camera took over or the driver moved focus while waiting. The recording API still accepts a link as a video ID. Calibration and reports remain separate for each linked view.
+The read-only list can focus a timing action immediately. It retains the target through a library retry and waits for editing to become available before focusing a recording. A missing link falls back to the Run heading and a missing Run to the Runs heading. The client leaves focus alone if the Session changed, the camera took over or the driver moved focus while waiting. The recording API still accepts a link as a video ID. Calibration and reports remain separate for each linked view.
 
 ### Opening a recording
 

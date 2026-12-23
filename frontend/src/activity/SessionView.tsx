@@ -25,6 +25,7 @@ export type Panel =
 
 type Props = {
   session: Activity;
+  readOnly: boolean;
   event?: RaceEvent;
   tracks: Track[];
   panel?: RunPanel;
@@ -40,16 +41,14 @@ type Props = {
 
 function Overview({
   session,
+  readOnly,
   event,
   tracks,
   edit,
   panel,
   remove,
   act,
-}: Pick<
-  Props,
-  "session" | "event" | "tracks" | "edit" | "panel" | "remove" | "act"
->) {
+}: Props) {
   const revisionId = session.track_revision_id;
   const map = useMemo(
     () =>
@@ -85,17 +84,23 @@ function Overview({
         </div>
         {map && <TrackMap revision={map.revision} />}
         {event && !editing && (
-          <button onClick={() => edit({ kind: "event", event })}>
+          <button
+            disabled={readOnly}
+            onClick={() => edit({ kind: "event", event })}
+          >
             Rename event
           </button>
         )}
         {!editing && (
           <>
-            <button onClick={() => edit({ kind: "edit" })}>Edit session</button>
+            <button disabled={readOnly} onClick={() => edit({ kind: "edit" })}>
+              Edit session
+            </button>
             <button
               className="trashDelete"
               title="Delete session"
               aria-label="Delete session"
+              disabled={readOnly}
               onClick={() => remove()}
             >
               <Trash2 size={16} />
@@ -103,10 +108,10 @@ function Overview({
           </>
         )}
       </div>
-      {!editing && (
+      {!editing && !readOnly && (
         <RecordingMatch key={"identify/" + session.version} session={session} />
       )}
-      {map && !editing && (
+      {map && !editing && !readOnly && (
         <CameraAlignment
           key={session.version}
           session={session}
@@ -123,22 +128,25 @@ function Overview({
   );
 }
 
-function RunActions({
-  camera,
-  importRun,
-  panel,
-}: Pick<Props, "camera" | "importRun" | "panel">) {
+function RunActions({ camera, importRun, panel, readOnly }: Props) {
   return (
     <>
       {camera && (
-        <button className={panel ? undefined : "cameraEntry"} onClick={camera}>
+        <button
+          className={panel ? undefined : "cameraEntry"}
+          disabled={readOnly}
+          onClick={camera}
+        >
           <Radio size={16} /> Live run
         </button>
       )}
       <VideoPicker
+        disabled={readOnly}
         onPick={importRun}
         title={
-          panel ? undefined : "Drop a video on this session to add a new run."
+          panel || readOnly
+            ? undefined
+            : "Drop a video on this session to add a new run."
         }
       >
         Add run from video
@@ -148,8 +156,9 @@ function RunActions({
 }
 
 function Runs(props: Props) {
-  const { session, panel, edit, save, act, open, remove, review, camera } =
+  const { session, readOnly, edit, save, act, open, remove, review, camera } =
     props;
+  const panel = readOnly ? undefined : props.panel;
   const { runs } = session;
   const close = () => edit();
   const path = "/" + session.id + "/runs";
@@ -196,7 +205,11 @@ function Runs(props: Props) {
           <span>Runs</span> <small>{runs.length}</small>
         </h2>
         <RunActions {...props} />
-        <button className="cta" onClick={() => edit({ kind: "run" })}>
+        <button
+          className="cta"
+          disabled={readOnly}
+          onClick={() => edit({ kind: "run" })}
+        >
           <Plus size={16} /> New run
         </button>
       </div>
@@ -205,7 +218,7 @@ function Runs(props: Props) {
           Add one run for each outing. Link clips or cameras to the same run.
         </p>
       )}
-      {review && runs.length > 0 && (
+      {!readOnly && review && runs.length > 0 && (
         <PracticeHistory
           key={session.version}
           session={session.id}
@@ -214,6 +227,7 @@ function Runs(props: Props) {
       )}
       <RunList
         runs={runs}
+        readOnly={readOnly}
         timing={review}
         move={move}
         edit={(run) => edit({ kind: "run", run })}

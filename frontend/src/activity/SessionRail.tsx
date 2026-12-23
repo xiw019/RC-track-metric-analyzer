@@ -8,7 +8,10 @@ import {
   type RaceEvent,
 } from "./model";
 
-export function Welcome({ create }: { create: () => void }) {
+export function Welcome({
+  create,
+  readOnly,
+}: Pick<Props, "create" | "readOnly">) {
   return (
     <div className="actWelcome">
       <div>
@@ -18,7 +21,7 @@ export function Welcome({ create }: { create: () => void }) {
           One practice or race day is a session. Add a run each time you drive.
           You can link recordings later.
         </p>
-        <button className="cta" onClick={create}>
+        <button className="cta" disabled={readOnly} onClick={create}>
           <Plus size={18} /> New session
         </button>
       </div>
@@ -68,6 +71,7 @@ type Props = {
   session: Activity;
   creating: boolean;
   locked: boolean;
+  readOnly: boolean;
   search: SessionSearch;
   select: (id: string) => void;
   create: () => void;
@@ -108,6 +112,7 @@ export function SessionRail({
   session,
   creating,
   locked,
+  readOnly,
   search,
   select,
   create,
@@ -131,7 +136,7 @@ export function SessionRail({
           ))}
         </select>
       )}
-      <button className="cta" disabled={locked} onClick={create}>
+      <button className="cta" disabled={locked || readOnly} onClick={create}>
         <Plus size={16} />
         New session
       </button>
