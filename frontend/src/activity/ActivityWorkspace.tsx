@@ -37,7 +37,6 @@ import SessionView, { type Panel } from "./SessionView";
 import { SessionRail, Welcome } from "./SessionRail";
 import type { SessionSearch } from "./sessionSearch";
 import { focusRun, type RunReturn } from "./runReturn";
-import { cameraRead } from "../live/cameraRead";
 import CameraSessionRecovery from "./CameraSessionRecovery";
 import ActivityTrash, {
   type TrashPanel,
@@ -89,7 +88,6 @@ export default function ActivityWorkspace({
   const [trash, setTrash] = useState<TrashPanel>();
   const [view, setView] = useState<View>();
   const live = view?.kind === "live";
-  const [retryingCamera, setRetryingCamera] = useState(false);
   const [undo, setUndo] = useState<{ id: string; name: string }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -140,7 +138,8 @@ export default function ActivityWorkspace({
     if (catalogue && !live) recover?.(catalogue);
   }, [catalogue, live, recover]);
 
-  const rejoin = useCallback((sessionId: string) => {
+  const rejoin = useCallback((sessionId?: string) => {
+    if (!sessionId) return setView(undefined);
     cancelRecovery();
     setPanel(undefined);
     setTrash(undefined);
@@ -150,25 +149,6 @@ export default function ActivityWorkspace({
   const updateSession = useCallback((item: Activity) => {
     setItems((prev = []) => updated(prev, item));
   }, []);
-
-  // While the catalogue catches up, keep checking for a stop or owner change.
-  // Once the owner is known, LiveCamera takes over status reads.
-  useEffect(() => {
-    if (!desktop || (live && !missing)) return;
-    return cameraRead<{ activity_id?: string }>(
-      "/live",
-      (camera) => {
-        setRetryingCamera(false);
-        if (!camera.activity_id) {
-          if (missing) setView(undefined);
-          return;
-        }
-        if (camera.activity_id === missing) return true;
-        rejoin(camera.activity_id);
-      },
-      () => setRetryingCamera(true),
-    );
-  }, [desktop, live, missing, rejoin]);
 
   const edit = useCallback((next?: Panel) => {
     setPanel(next);
@@ -524,10 +504,14 @@ export default function ActivityWorkspace({
           </>
         )}
       </header>
-      {desktop && (!live || missing) && retryingCamera && tab === "sessions" && (
-        <p role="status" className="actStatus">
-          Camera service unavailable. Retrying…
-        </p>
+      {desktop && (!live || missing) && (
+        <CameraSessionRecovery
+          key={missing}
+          sessionId={missing}
+          showStatus={tab === "sessions"}
+          rejoin={rejoin}
+          onLoaded={updateSession}
+        />
       )}
       {trash && (
         <ActivityTrash
@@ -583,13 +567,6 @@ export default function ActivityWorkspace({
         <p className="actStatus" role="status">
           Working…
         </p>
-      )}
-      {missing && (
-        <CameraSessionRecovery
-          key={missing}
-          sessionId={missing}
-          onLoaded={updateSession}
-        />
       )}
       {ready && owner && (
         <Suspense fallback={<p role="status">Working…</p>}>

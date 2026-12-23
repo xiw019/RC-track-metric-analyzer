@@ -106,6 +106,21 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Camera status during Session recovery
+
+In Chrome, hold the missing Session response for ten seconds. Count status requests during that window, excluding discovery. Change the simulated camera 25 ms after receiving a successful status response, then observe when the destination becomes visible in the DOM. The switch includes loading the camera UI. These are local observations, not latency bounds.
+
+| Change | Status reads from `4432d49` → candidate | Visible response from `4432d49` → candidate |
+| --- | ---: | ---: |
+| Camera stops | 47 → 9 | 141 → 987 ms |
+| Camera switches to a known Session | 46 → 9 | 505 → 1,298 ms |
+
+The [browser exercise](../frontend/tests/cameraSession.browser.mjs) advances the clock across the 1,000 ms waiting interval and the 200 ms active interval. It also covers a stop followed by a successful detail response before the next poll. On the baseline, stopping 75 ms into the lookup and releasing the detail opened the device picker. A fresh status read now prevents opening the picker or changing the selection. Returning home still triggers its ordinary one-time discovery.
+
+With a simulated JPEG source, two 2.4-second samples per build in baseline, candidate, candidate, baseline order each produced 11 status reads in preview and 11 on the timing board. The previews alternated between both supplied images and the board requested no frames. With each original recording and its saved detections, delaying the Session response by 2.5 seconds reduced status reads from 12 to 2. All 36 replay canvas hashes matched. The initial baseline seek on B timed out once. Both builds passed after the harness waited for decoded video before the first seek.
+
+No physical camera was used. To roll back, revert the recovery component, workspace and shared read timer together. There is no change to saved data or capture commands.
+
 ## Live camera Session recovery
 
 At `ca0dff3`, a simulated active camera with an empty catalogue left only the workspace header. With an unrelated Session the camera stayed on **Working…**. The [Chrome exercise](../frontend/tests/cameraSession.browser.mjs) now checks the exact timed Run, a 503 followed by a response for the wrong Session, keyboard retry, a stop during lookup and two successive Session changes. The browser cancels the superseded lookup. Independent checks covered a real 404, the ten-second timeout, both languages at 360 px and preserving the previous selection and search on stop. A known Session needed no detail request. A missing one needed one per attempt and no additional list read.

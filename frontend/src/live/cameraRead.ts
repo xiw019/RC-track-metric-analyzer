@@ -1,10 +1,11 @@
 import { api } from "../api";
 
-/** Retry reads only. The next request starts after the preceding one finishes. */
+/** Retry reads only. A background interval also delays the first read. */
 export function cameraRead<T>(
   path: "/live" | "/live/devices",
   receive: (data: T) => boolean | void,
   retrying: () => void,
+  backgroundIntervalMs?: number,
 ) {
   let closed = false;
   let timer: number | undefined;
@@ -35,9 +36,10 @@ export function cameraRead<T>(
     }
     if (closed) return;
     delay = 500;
-    if (receive(data)) timer = window.setTimeout(read, 200);
+    if (receive(data)) timer = window.setTimeout(read, backgroundIntervalMs ?? 200);
   }
-  void read();
+  if (backgroundIntervalMs === undefined) void read();
+  else timer = window.setTimeout(read, backgroundIntervalMs);
   return () => {
     closed = true;
     window.clearTimeout(timer);

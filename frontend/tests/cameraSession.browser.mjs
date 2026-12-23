@@ -32,17 +32,38 @@ export async function checkCameraSession(page, origin) {
     const path = new URL(req.url()).pathname;
     if (
       req.method() !== "GET" ||
+      path === "/api/live/devices" ||
       (path.includes("/runs/") &&
         path !== `/api/practice/${owner.id}/runs/${run.id}`)
     )
       unexpected.push([req.method(), path]);
   });
   let status = camera;
-  await page.route(origin + "/api/live", (r) =>
-    r.fulfill({ json: status }),
-  );
+  const live = origin + "/api/live";
+  let probes = 0;
+  let pause = false;
+  await page.route(live, async (r) => {
+    probes++;
+    if (pause) {
+      // Freeze before the response schedules its next poll, after lazy startup.
+      pause = false;
+      const now = await page.evaluate(() => Date.now());
+      await page.clock.pauseAt(new Date(now + 1000));
+    }
+    return r.fulfill({ json: status });
+  });
+  async function nextProbe(delay, count) {
+    await page.clock.runFor(delay - 1);
+    assert.equal(probes, count, "early camera status request");
+    await Promise.all([
+      page.waitForResponse(live).then((r) => r.finished()),
+      page.clock.runFor(1),
+    ]);
+  }
   const retry = page.getByRole("button", { name: "Retry", exact: true });
-  for (const mode of ["empty", "retry", "stop"]) {
+  for (const mode of ["empty", "retry", "late", "stop"]) {
+    status = camera;
+    const stopping = mode === "stop" || mode === "late";
     let reads = 0;
     const pending = Promise.withResolvers();
     await page.route(list, (r) =>
@@ -55,19 +76,30 @@ export async function checkCameraSession(page, origin) {
           return r.fulfill({ status: 503, json: { detail: "Unavailable" } });
         if (reads === 2) return r.fulfill({ json: other });
       }
-      if (mode === "stop") await pending.promise;
+      if (stopping) await pending.promise;
       await r.continue();
     });
-    await Promise.all([page.waitForRequest(detail), page.goto(origin)]);
     if (mode === "stop") {
-      // A stopped camera must release the UI even before its Session arrives.
+      await page.clock.install();
+      pause = true;
+      probes = 0;
+    }
+    await Promise.all([page.waitForRequest(detail), page.goto(origin)]);
+    if (stopping) {
+      if (mode === "stop") await nextProbe(1000, 1);
       status = { state: "off" };
+      // The detail can return before the next poll observes the stop.
+      if (mode === "late") pending.resolve();
+      else await nextProbe(1000, 2);
       await page.getByRole("heading", { name: other.name }).waitFor();
       await page
         .getByRole("button", { name: "New session", exact: true })
         .and(page.locator(":enabled"))
         .waitFor();
-      pending.resolve();
+      if (mode === "stop") {
+        pending.resolve();
+        await page.clock.resume();
+      }
     } else {
       if (mode === "retry") {
         // The second response is successful but belongs to another Session.
@@ -102,11 +134,16 @@ export async function checkCameraSession(page, origin) {
   });
   await page.goto(origin);
   await page.getByText("Earlier camera", { exact: true }).waitFor();
+  pause = true;
+  status = { ...status, device: "Ready" };
+  await page.getByText("Ready", { exact: true }).waitFor();
   const pending = page.waitForRequest(stale);
   status = { ...waiting, activity_id: delayed };
+  await nextProbe(200, probes);
   await pending;
   const aborted = page.waitForEvent("requestfailed", (r) => r.url() === stale);
   status = camera;
+  await nextProbe(1000, probes);
   await page.locator(".runSummary tbody tr").first().waitFor();
   held.resolve();
   await aborted;

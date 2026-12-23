@@ -39,7 +39,9 @@ The workspace distinguishes a pending catalogue from an empty one. **Reload** di
 
 The Session selected at home can default to the first list entry. A live camera can only open the Session identified by its status. The workspace keeps these IDs separate until the driver returns from the camera.
 
-If the initial list lacks that Session, [camera recovery](../frontend/src/activity/CameraSessionRecovery.tsx) reads its details once and checks the returned ID and Run list. A failed or timed out read offers **Retry**. The workspace keeps checking camera status while waiting. A change of Session cancels the old lookup. A stop returns to the previous selection. Once the Session is available, LiveCamera takes over status reads. Recovery never sends a capture command.
+[Camera recovery](../frontend/src/activity/CameraSessionRecovery.tsx) checks for an active camera immediately. If the initial list lacks its Session, recovery reads the details once and checks the returned ID and Run list. A failed or timed out read offers **Retry**. While waiting, recovery checks for a stop or switch once a second. A change of Session cancels the old lookup. A stop returns to the previous selection.
+
+When the details arrive, recovery immediately confirms that the camera still belongs to that Session before adding it to the list. LiveCamera then takes over status reads with its usual 200 ms interval. The preview reads frames independently. Recovery never sends a capture command.
 
 ### Returning to a Session
 
