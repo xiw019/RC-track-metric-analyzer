@@ -1102,8 +1102,19 @@ class Attendance:
             reserved.add(i)
         return reserved
 
-    def _pending_at_prior_exit(self, at: float, pending: frozenset[int]) -> bool:
-        """Two tracks may describe one exit. Keep both until identity is resolved."""
+    def _has_room(self, at: float, interval: float, pending: frozenset[int], *, born: bool) -> bool:
+        """Allow at most one extra arrival without merging or evicting existing tracks."""
+        limit = MAX_CARS * 2
+        if len(self.tracks) != limit:
+            return len(self.tracks) < limit
+        # The caller's snapshot predates this frame's expiry pass.
+        if pending.isdisjoint(self.tracks):
+            return False
+        # A second arrival can precede the next expiry by a single capture.
+        if born and 0 < interval <= PREDICTION_HORIZON and any(
+                car.confirmed and at + interval - car.seen >= ABSENCE for car in self.tracks.values()):
+            return True
+        # Two tracks may describe one exit. Keep both until identity is resolved.
         for key in pending:
             car = self.tracks.get(key)
             if car is None or not car.confirmed or car.uncertain or not CONFIRM < at - car.seen <= REJOIN:
@@ -1118,7 +1129,8 @@ class Attendance:
                reviewed: frozenset[int] = frozenset(), pending: frozenset[int] = frozenset()) -> list[Track]:
         if self.last is not None and at <= self.last:
             raise ValueError('Capture time must advance.')
-        if self.last is not None and at - self.last > PREDICTION_HORIZON:
+        interval = at - self.last if self.last is not None else 0.
+        if interval > PREDICTION_HORIZON:
             self._pending_returns.clear()
         self.last = at
         # Equal scores, overlapping fragments and the last free track all use
@@ -1187,19 +1199,16 @@ class Attendance:
         if anchors or self._pending_returns:
             used.update(self._check_returns(at, anchors, visible, protected | used, choices))
 
-        # After matching, allow one extra arrival without merging or evicting either track.
-        limit = MAX_CARS * 2
-        if pending and len(self.tracks) + len(candidates) - len(used) > limit:
-            limit += self._pending_at_prior_exit(at, pending)
+        before = self.serial
         for i, candidate in enumerate(candidates):
-            if len(self.tracks) >= limit:
-                break
             if i in used:
                 continue
             # Split bodywork often produces a second small box for a few frames.
             if any(car.seen == at and dist(car.observation.center, candidate.center)
                    < max(18, .7 * (car.observation.size + candidate.size)) for car in self.tracks.values()):
                 continue
+            if not self._has_room(at, interval, pending, born=self.serial > before):
+                break
             self.serial += 1
             self.tracks[self.serial] = Track(self.serial, at, at, candidate, candidate.center)
         return [car for car in self.tracks.values() if car.confirmed]

@@ -1595,6 +1595,56 @@ class PendingCapacityTests(unittest.TestCase):
     speck = Observation((640, 160, 9, 8))
 
     @staticmethod
+    def expiring_field(*, seen=1., previous=20.875, full=False):
+        field = Attendance()
+        old = Observation((0, 510, 14, 13))
+        field.tracks[1] = Track(1, 0., seen, old, old.center, confirmed=True)
+        field.serial = 1
+        field.update(previous - .05, [Observation((50 * i, 620, 20, 10)) for i in range(MAX_CARS)])
+        count = MAX_CARS - 1 if full else MAX_CARS - 2
+        field.update(previous, [Observation((50 * i, 400, 20, 10)) for i in range(count)])
+        return field
+
+    def test_two_arrivals_share_one_reserve_until_the_next_expiry(self):
+        third = Observation((100, 140, 5, 5))
+        for order in permutations([third, self.arrival, self.speck]):
+            field = self.expiring_field()
+            old = field.tracks[1]
+            # At 16 Hz the next frame is exactly the old car's 20-second deadline.
+            field.update(20.9375, list(order), pending=frozenset({2}))
+            self.assertEqual(len(field.tracks), 2 * MAX_CARS + 1)
+            self.assertIs(field.tracks[1], old)
+            self.assertIs(field.tracks[field.serial - 1].observation, self.arrival)
+            self.assertIs(field.tracks[field.serial].observation, self.speck)
+            field.update(21., [], pending=frozenset({2}))
+            self.assertNotIn(1, field.tracks)
+            self.assertEqual(len(field.tracks), 2 * MAX_CARS)
+
+    def test_matching_an_existing_track_does_not_count_as_a_first_arrival(self):
+        field = self.expiring_field(full=True)
+        matched = field.tracks[2]
+        field.update(20.9375, [matched.observation, self.arrival], pending=frozenset({2}))
+        self.assertEqual(matched.seen, 20.9375)
+        self.assertEqual(len(field.tracks), 2 * MAX_CARS)
+
+    def test_pending_clock_expiring_in_this_frame_cannot_enable_an_extra_slot(self):
+        field = self.expiring_field()
+        field.serial += 1
+        key = field.serial
+        field.tracks[key] = Track(key, 20., 20.5, self.speck, self.speck.center)
+        field.update(20.9375, [self.arrival, self.speck], pending=frozenset({key}))
+        self.assertNotIn(key, field.tracks)
+        self.assertEqual(len(field.tracks), 2 * MAX_CARS)
+
+    def test_no_advance_slot_without_pending_or_a_reliable_imminent_expiry(self):
+        for options, pending in (({}, set()), (dict(seen=1.01), {2}), (dict(previous=20.8), {2})):
+            with self.subTest(options=options, pending=pending):
+                field = self.expiring_field(**options)
+                field.update(20.9375, [self.speck, self.arrival], pending=frozenset(pending))
+                self.assertEqual(len(field.tracks), 2 * MAX_CARS)
+                self.assertIs(field.tracks[field.serial].observation, self.arrival)
+
+    @staticmethod
     def field(*, gap=1.5, prior_seen=2., offset=2):
         field = Attendance()
         old = Observation((0, 510, 14, 13))

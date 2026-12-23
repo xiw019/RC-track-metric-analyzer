@@ -381,6 +381,14 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Two arrivals before expiry
+
+On `ebec39b`, masking 17 through 1274, 1275 or 1276 in B left two isolated detections competing for the last slot at 1476. The larger one began a track. The car later numbered 26 had to wait until 1477, when an older track expired. Its first published observation at 1596 was missing. Treating every track within 120 ms of expiry as free changed the unmasked run.
+
+The [same reserve](#a-full-field-at-the-exit) now also covers a second arrival if a new track already took a slot this frame and a confirmed track will reach its 20-second deadline within one capture interval. Use the previous interval only if it is at most 120 ms. A match or a rejected fragment cannot count as an arrival. Automatic timing must still have a provisional clock after expired tracks are removed. A faster next frame can delay expiry, but the extra track never forces eviction or permits a 26th track.
+
+The masked field rose to 25 at 1476, returned to 24 at 1477 and reused the reserve at 1652. In each of nine replays (three mask endpoints and three detection orders), all 29 other cars matched the unmasked positions, clocks and saved summaries. The raw reverse-order replay differed only on 17, missing 322 measured positions. No observations were added to bridge the gap. Reverting this change restores the previous arrival timing while retaining the prior exit rule.
+
 #### A full field at the exit
 
 On `dd0005f`, the three [long masks](#passing-a-stopped-car) in B left a confirmed but unassigned track last seen at 1558. At 1652 it still had 0.43 seconds to return directly. All 24 slots were occupied. The new box at (0, 228) could not start a track. At 1711 car 23 began taking observations of another white car. The last 27 of its 88 changed frames matched car 30 in the unmasked replay. Discarding stale candidates or allowing an extra slot for any missing candidate also changed the unmasked recording.
