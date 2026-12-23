@@ -5,7 +5,7 @@ import { speedTicks, speedStops, trends } from "../../replay/speedColors";
 import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
 import { attachLanguage, toggleLanguage, tr } from "../../locale/Language";
 import { useRef, useEffect, useState } from "react";
-import type { AnalysisChoice } from "../../library/recording";
+import type { AnalysisChoice } from "../../activity/model";
 import type { recordingSession } from "./session";
 import RunWorkbench from "./RunWorkbench";
 import theme from "../../theme.css?raw";

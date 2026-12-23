@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  chooseSource,
   clipRange,
-  initialActivity,
   nextSessionName,
   localDate,
   mapSources,
   matchingSessions,
   rangeInput,
+  resumeJob,
   runChoices,
   revisions,
   updated,
@@ -61,16 +62,35 @@ test("inclusive clip bounds and unknown ends retain source frame numbers", () =>
   });
 });
 
-test("select the exact link even when sessions share a recording and name", () => {
-  const activity = (id) => ({
+test("resume the first available job by link even when Sessions share a name and asset", () => {
+  const link = (id, available = true) => ({
+    id,
+    asset_id: "car",
+    name: "Race.mov",
+    available,
+  });
+  const activity = (id, sources) => ({
     id,
     name: "Practice",
-    runs: [{ sources: [{ id: "view" + id, asset_id: "car" }] }],
+    runs: [{ id: "run" + id, name: "Morning", sources }],
   });
-  const items = [activity("1"), activity("2")];
-  assert.equal(initialActivity(items, "view2"), items[1]);
-  assert.equal(initialActivity(items, "car"), items[0]);
-  assert.equal(initialActivity([], "none"), undefined);
+  const items = [
+    activity("1", [link("view1"), link("missing", false)]),
+    activity("2", [link("side"), link("view2")]),
+  ];
+  const jobs = ["car", "missing", "view2", "view1"].map((video_id, id) => ({
+    id: String(id),
+    video_id,
+  }));
+  const sources = runChoices(items[1]);
+  assert.deepEqual(resumeJob(items, jobs), {
+    job: jobs[2],
+    source: sources[1],
+    sources,
+  });
+  assert.equal(resumeJob(items, jobs.slice(0, 2)), undefined);
+  assert.equal(resumeJob([], jobs), undefined);
+  assert.equal(resumeJob(items, []), undefined);
   const renamed = { ...items[1], name: "Thursday" };
   assert.deepEqual(updated(items, renamed), [renamed, items[0]]);
   assert.equal(items[1].name, "Practice");
@@ -100,31 +120,43 @@ test("track picker keeps older revisions available with stable identity", () => 
   );
 });
 
-test("run choices keep link identity, filter missing assets and distinguish repeated cameras", () => {
-  const link = { name: "12345678_A.mov", available: true, tracked: true };
+test("Run choices preserve split recordings and multiple views without inventing data-only sources", () => {
+  const link = { asset_id: "asset", name: "12345678_A.mov", available: true };
   const session = {
+    id: "session",
     name: "Practice",
     runs: [
-      { name: "Run 1", sources: [] },
-      { name: "Run 2", sources: [{ ...link, id: "one" }] },
+      { id: "timing", name: "Run 1", timing: true, sources: [] },
       {
+        id: "early",
+        name: "Run 2",
+        sources: [{ ...link, id: "one", end_frame: 399 }],
+      },
+      {
+        id: "late",
         name: "Run 3",
         sources: [
-          { ...link, id: "two" },
-          { ...link, id: "three" },
-          { ...link, available: false },
+          { ...link, id: "two", start_frame: 400 },
+          { ...link, id: "gone", available: false },
+          { ...link, id: "three", asset_id: "other-camera" },
         ],
       },
     ],
   };
+  const sources = runChoices(session);
   assert.deepEqual(
-    runChoices(session).map(({ id, name }) => [id, name]),
+    sources.map(({ sessionId, runId, id, name }) => [
+      sessionId, runId, id, name,
+    ]),
     [
-      ["one", "Practice / Run 2"],
-      ["two", "Practice / Run 3 / 1 · A.mov"],
-      ["three", "Practice / Run 3 / 2 · A.mov"],
+      ["session", "early", "one", "Practice / Run 2"],
+      ["session", "late", "two", "Practice / Run 3 / 1 · A.mov"],
+      ["session", "late", "three", "Practice / Run 3 / 2 · A.mov"],
     ],
   );
+  assert.deepEqual(chooseSource(sources, "two"), { source: sources[1], sources });
+  for (const id of ["asset", "gone", "timing", "late"])
+    assert.equal(chooseSource(sources, id), undefined);
 });
 
 test("direct imports pick a free Session name without relabeling older visits", () => {

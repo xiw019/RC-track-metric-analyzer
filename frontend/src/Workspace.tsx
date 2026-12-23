@@ -88,11 +88,7 @@ import { CarPicker, FinishWhileTracking, TrackFromAbove } from "./flow/Flow";
 import { TimingActions } from "./replay/TimingActions";
 import { traceFrame } from "./replay/chrono";
 
-import {
-  withoutLimits,
-  type EditorState,
-  type AnalysisChoice,
-} from "./library/recording";
+import { withoutLimits, type EditorState } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
@@ -100,7 +96,6 @@ const confirmAction = (message: string) => window.confirm(tr(message));
 
 export default function Workspace({
   showActivities,
-  library,
   openRecording,
   initial,
   guide,
@@ -112,7 +107,6 @@ export default function Workspace({
 }: {
   initial: EditorState;
   showActivities: () => void;
-  library: AnalysisChoice[];
   openRecording: (id: string) => void;
   guide: ReturnType<typeof useGuide>;
   drafts: Map<string, Draft>;
@@ -125,8 +119,8 @@ export default function Workspace({
   const autoMapped = useRef(false);
   const rescan = useRef(false);
   const [v, setVideo] = useState(initial.video);
-  const { draft } = initial;
-  const base = "/videos/" + v.id;
+  const { draft, source, sources } = initial;
+  const base = "/videos/" + source.id;
   const [job, setJob] = useState(initial.job);
   const {
     result, stale: reportStale, acceptReport, refreshReport, renameResult, completeReport,
@@ -207,10 +201,11 @@ export default function Workspace({
       mode,
       returnTo: calibrationReturn.current,
     });
-    if (next) drafts.set(v.id, next);
-    else drafts.delete(v.id);
+    if (next) drafts.set(source.id, next);
+    else drafts.delete(source.id);
   }, [
     drafts,
+    source.id,
     v,
     result,
     saved,
@@ -787,7 +782,7 @@ export default function Workspace({
           // older recording remount it, so the virtual circuit can appear.
           key={sessionData.limits?.length ? "limits" : "plain"}
           data={sessionData}
-          library={library}
+          library={sources}
           onActivities={showActivities}
           choose={openRecording}
           exit={(next, position) => {

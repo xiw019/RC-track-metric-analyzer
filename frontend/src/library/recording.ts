@@ -1,10 +1,10 @@
 import type { Video, Result, Job, Cal } from "../types";
+import type { AnalysisChoice } from "../activity/model";
 import type { restoreDraft } from "./drafts";
 
-export type AnalysisChoice = Pick<Video, "id" | "name">;
-
 export type EditorState = {
-  runs: AnalysisChoice[];
+  source: AnalysisChoice;
+  sources: AnalysisChoice[];
   fresh?: boolean;
   video: Video;
   result: Result | null;

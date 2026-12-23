@@ -8,7 +8,7 @@ Client performance and workflow simplification take priority. Tracking and ReID 
 * [x] **Workspace and Verification** From `168f388`, [reuse completed lap statistics and lap controls](ReviewVerification.md#live-lap-rendering) while refreshing current values. Verified 150 frontend tests, production build, all three Chrome exercises and the 1,000-lap profile.
 * [x] **Workspace and Application** From `418f0fb`, [trace Run and source ownership](Architecture.md#reading-a-run-on-the-development-branch). Verified 24 domain, API, review and video tests covering data-only Runs, two views and separate results for a shared recording.
 * [x] **Workspace and Verification** From `418f0fb`, [unify lap reads and isolate Run selection](ReviewVerification.md#run-data-and-recovery). Verified 152 frontend tests, the production build, three Chrome fixtures and a 1,500-lap retry.
-* [ ] **Workspace and Verification** From `418f0fb`, carry the owning Session and Run into the recording editor. Resume jobs by accessible link in queue order.
+* [x] **Workspace and Verification** From `418f0fb`, [carry Session and Run ownership into the editor and resume jobs by available link](ReviewVerification.md#recording-job-recovery). Verified 152 frontend tests, the production build, three Chrome fixtures and recovery with two invalid jobs ahead of a valid one.
 * [ ] **Workspace** Profile initial rendering and new-lap updates on long Runs. Preserve keyboard navigation, selected laps and scroll position.
 * [ ] **Workspace** Measure the cost of preparing replay data when returning from the editor. Check cache invalidation after recalibration and correction before retaining derived data.
 

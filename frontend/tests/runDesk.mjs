@@ -45,6 +45,36 @@ function checkTelemetry(stats, result) {
 
 const origin = process.argv[2];
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+
+async function checkJobRecovery(page) {
+  const [session] = await (await page.request.get(origin + "/api/activities")).json();
+  const [run] = session.runs;
+  const [link] = run.sources;
+  const job = { id: "active", video_id: link.id, status: "running", progress: 0 };
+  await page.route("**/api/jobs", (r) => r.fulfill({
+    json: [{ ...job, id: "old", video_id: link.asset_id }, job],
+  }));
+  await page.route("**/api/jobs/active", (r) => r.fulfill({ json: job }));
+  const opened = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/results")) opened.push(req.url());
+  });
+  const view = origin + "/api/videos/" + link.id;
+  await page.route(view, async (route) => {
+    const response = await route.fetch();
+    const video = await response.json();
+    await route.fulfill({ response, json: { ...video, id: link.asset_id } });
+  }, { times: 1 });
+  await page.goto(origin);
+  await page.getByText("Run source unavailable.", { exact: true }).waitFor();
+  assert.deepEqual(opened, []);
+  const resumed = page.waitForRequest("**/api/jobs/active");
+  await page.reload();
+  await resumed;
+  assert.deepEqual(opened, [view + "/results"]);
+  assert.equal(await page.locator(".editorName").innerText(), session.name + " / " + run.name);
+}
+
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage();
@@ -191,6 +221,7 @@ try {
   console.log("Reselecting after removing the last car requires confirmation.");
 
   await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
+  await checkJobRecovery(await browser.newPage());
 } finally {
   await browser.close();
 }

@@ -1,4 +1,4 @@
-import type { Result, Video } from "../types";
+import type { Job, Result, Video } from "../types";
 
 export const sessionKinds = {
   practice: "Practice",
@@ -74,16 +74,6 @@ export function matchingSessions(
   });
 }
 
-export function initialActivity(items: Activity[], recording?: string) {
-  return (
-    items.find((item) =>
-      item.runs.some((run) =>
-        run.sources.some((source) => source.id === recording),
-      ),
-    ) ?? items[0]
-  );
-}
-
 export function rangeInput(first: string, last: string) {
   const start_frame = first.trim() ? Number(first) : null;
   const end_frame = last.trim() ? Number(last) : null;
@@ -114,12 +104,16 @@ export function viewName(session: Activity, run: Run, source: Source) {
   return [session.name, run.name, recordingName(source.name)].join(" / ");
 }
 
-export function runChoices(session: Activity) {
+export type AnalysisChoice = Named & { sessionId: string; runId: string };
+
+export function runChoices(session: Activity): AnalysisChoice[] {
   return session.runs.flatMap((run) =>
     run.sources
       .filter((source) => source.available)
       .map((source, i) => ({
         id: source.id,
+        sessionId: session.id,
+        runId: run.id,
         name: [
           session.name,
           run.name,
@@ -129,6 +123,27 @@ export function runChoices(session: Activity) {
         ].join(" / "),
       })),
   );
+}
+
+export function chooseSource(sources: AnalysisChoice[], id: string) {
+  const source = sources.find((item) => item.id === id);
+  return source && { source, sources };
+}
+
+function hasView(session: Activity, id: string) {
+  return session.runs.some((run) =>
+    run.sources.some((link) => link.id === id && link.available),
+  );
+}
+
+// A job belongs to a linked view. One asset can back several independent Runs.
+export function resumeJob(items: Activity[], jobs: Job[]) {
+  for (const job of jobs) {
+    const session = items.find((item) => hasView(item, job.video_id));
+    if (!session) continue;
+    const match = chooseSource(runChoices(session), job.video_id);
+    if (match) return { ...match, job };
+  }
 }
 
 export function mapSources(items: Activity[]) {

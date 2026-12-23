@@ -27,7 +27,9 @@ The [read hook](../frontend/src/analysis/workbench/runData.ts) publishes the fir
 
 Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Startup reads catalogue metadata and checks for active work. An active tracking job resumes in its editor. An idle launch leaves recording details and offline results unloaded. On desktop the selected Session can also load its saved practice history.
 
-[Studio](../frontend/src/Studio.tsx) retains the selected activity ID when the driver opens a Run. The [Run list](../frontend/src/activity/RunList.tsx) presents the links. Each available link supplies one ID and a display label to the report selector. The original filename stays on the video. Opening a different source keeps the current report mounted until the replacement loads successfully. Returning home disposes the workbench and refreshes the catalogue.
+[Studio](../frontend/src/Studio.tsx) opens the editor with a selected source and the available sources in its Session. Each [choice](../frontend/src/activity/model.ts) carries the Session ID, Run ID, link ID and display name. Results and drafts use the link ID so two clips from the same file remain independent. The original filename stays on the video.
+
+Startup checks queued jobs in order and picks the first one with an available link. Both recovery and manual navigation validate the returned link ID and clip start before requesting results. The selected Session and the current report change only after a successful load. Returning home disposes the workbench and refreshes the catalogue.
 
 Each video import uploads one asset before writing the catalogue. The destination determines which command follows.
 

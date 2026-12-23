@@ -64,6 +64,12 @@ Local replay scripts and outputs are in the ignored `local_data` directory. The 
 
 An independent comparison with `9897ac7` matched all 3,456 inputs, including edge clicks and small images. The 148 frontend tests, production build and three Chrome fixtures passed with FFmpeg 9.0.2. With FFmpeg 7.1 the replay fixture exposed a separate preview timing failure before selection. Revert the workspace and selection changes together to restore the inline calculation.
 
+## Recording job recovery
+
+The [activity tests](../frontend/tests/activity.test.mjs) cover multiple views, clips sharing a file, data-only Runs and queue order. The [Chrome fixture](../frontend/tests/runDesk.mjs) returned the original asset ID for a linked view. The editor rejected the mismatch before requesting results. Reloading with valid metadata opened the correct report and resumed polling. A separate Chrome check queued a raw asset, an unavailable link and a valid link. Only the third job and its view were requested after discovery.
+
+With 1,000 synthetic Sessions and 5,000 links, recovery formatted four labels for the matching Session and zero when no job matched. This measures label construction only. The production build, 152 frontend tests and all three Chrome fixtures passed. To roll back, revert the editor state, activity choices and report selector together. No catalogue migration is needed.
+
 ## Run data and recovery
 
 The [Run read model](Architecture.md#reading-a-run-on-the-development-branch) replaces a recording key passed in place of a timing endpoint. Compared with `418f0fb`, an independent check matched 100 timing summaries, 100 recordings and 2,100 sparse traces. The [row tests](../frontend/tests/runRows.test.mjs) check a data-only Run, changed ownership, separate views and fractional recording times. The domain suite, split-view API test, practice video and live review suites passed 24 tests.

@@ -24,7 +24,12 @@ import { QuickGuide, useGuide } from "./guide/QuickGuide";
 import Settings, { type StudioSettings } from "./flow/Settings";
 import { usePreferences } from "./flow/preferences";
 
-import { initialActivity, runChoices, type Activity } from "./activity/model";
+import {
+  chooseSource,
+  resumeJob,
+  runChoices,
+  type Activity,
+} from "./activity/model";
 import type { HomeTab } from "./activity/ActivityWorkspace";
 
 const Workspace = lazy(() => import("./Workspace"));
@@ -92,25 +97,21 @@ export default function App() {
     };
   }, [user]);
   const disabled = locked || loading || saving;
-  async function load(id: string, runs: EditorState["runs"], job?: Job) {
-    if (!runs.some((source) => source.id === id))
-      throw new Error("Run source unavailable.");
+  async function load(choice?: Pick<EditorState, "source" | "sources" | "job">) {
+    if (!choice) throw new Error("Run source unavailable.");
+    const { source, job } = choice;
+    const { id } = source;
     const video = await api<Video>("/videos/" + id);
-    if (video.source_start == null) throw new Error("Run source unavailable.");
+    if (video.id !== id || video.source_start == null)
+      throw new Error("Run source unavailable.");
     const result = video.tracked
       ? await api<Result>("/videos/" + id + "/results")
       : null;
     const draft = job
       ? undefined
       : restoreDraft(drafts.get(id), video, result, recordingCal(video));
-    setEditor({
-      video,
-      runs,
-      result,
-      job,
-      draft,
-      fresh: !video.tracked,
-    });
+    setEditor({ ...choice, video, result, draft, fresh: !video.tracked });
+    select(source.sessionId);
   }
   const pending = useRef(false);
   async function run(fn: () => Promise<void>) {
@@ -136,18 +137,9 @@ export default function App() {
     setUser(me);
     if (!me) return;
     const jobs = await api<Job[]>("/jobs");
-    if (jobs.length) {
-      const sessions = await api<Activity[]>("/activities");
-      for (const job of jobs) {
-        const session = initialActivity(sessions, job.video_id);
-        if (!session) continue;
-        const runs = runChoices(session);
-        if (!runs.some((source) => source.id === job.video_id)) continue;
-        select(session.id);
-        await load(job.video_id, runs, job);
-        break;
-      }
-    }
+    if (!jobs.length) return;
+    const match = resumeJob(await api<Activity[]>("/activities"), jobs);
+    if (match) await load(match);
   };
   useEffect(() => {
     void run(init);
@@ -223,8 +215,6 @@ export default function App() {
       saveEnginePreferences(next);
     },
   };
-  const v = editor?.video;
-  const runName = editor?.runs.find((row) => row.id === v?.id)?.name;
   return (
     <div
       className="studio"
@@ -234,9 +224,9 @@ export default function App() {
       <header className="mast">
         <div className="shell mast-inner">
           {logo}
-          {v && (
+          {editor && (
             <strong className="editorName" translate="no">
-              {runName ?? v.name.replace(/^[a-f0-9]{8}_/, "")}
+              {editor.source.name}
             </strong>
           )}
           <div className="push" />
@@ -321,11 +311,12 @@ export default function App() {
         <Suspense fallback={<p role="status">Working…</p>}>
           {editor ? (
             <Workspace
-              key={editor.video.id}
+              key={editor.source.id}
               initial={editor}
               showActivities={showActivities}
-              library={editor.runs}
-              openRecording={(id) => void run(() => load(id, editor.runs))}
+              openRecording={(id) =>
+                void run(() => load(chooseSource(editor.sources, id)))
+              }
               guide={guide}
               drafts={drafts}
               settings={settings}
@@ -346,8 +337,7 @@ export default function App() {
                 if (pending.current) return;
                 pending.current = true;
                 try {
-                  await load(id, runChoices(activity));
-                  select(activity.id);
+                  await load(chooseSource(runChoices(activity), id));
                 } finally {
                   pending.current = false;
                 }
