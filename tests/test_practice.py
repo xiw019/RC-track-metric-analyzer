@@ -1913,6 +1913,30 @@ class TrafficIdentityTests(unittest.TestCase):
                 with self.subTest(x=x, tint=tint, reverse=reverse):
                     self.assertEqual(resumes(white=.7, fragment=fragment, reverse=reverse), accepted)
 
+    def test_weak_return_near_a_fast_exit_needs_more_than_a_pale_history(self):
+        def resumes(distance, *, speed=100 / .12, manual=False, white=.4):
+            field = Attendance(selected_only=manual)
+            palette = (0.,) * 9 + (white, 1. - white)
+            body = Observation((100, 100, 16, 12), palette, (.03, .02))
+            car = Track(1, 0., 1., body, body.center, (-speed, 0.), hits=8, confirmed=True, signature=palette)
+            car.trail.extend((i / 10, body) for i in range(1, 7))
+            field.tracks[1] = car
+            field.serial = 1
+            other = Observation((100, 100 + distance, 16, 12), palette, (.03, .02))
+            self.assertGreater(car.score(1.6, other), 1.5)
+            field.update(1.6, [other], timed={1}, reviewed={1})
+            if car.observation is body:
+                self.assertIs(field.tracks[2].observation, other)
+            return car.observation is other
+
+        # The prediction ends 100 px from the exit. Keep a return at the boundary.
+        self.assertFalse(resumes(99))
+        self.assertTrue(resumes(100))
+        self.assertTrue(resumes(101))
+        self.assertTrue(resumes(99, manual=True))
+        self.assertTrue(resumes(99, white=.25))
+        self.assertTrue(resumes(125, speed=0.))
+
     def test_a_weak_neutral_return_cannot_take_a_reviewed_clock_after_a_fast_white_exit(self):
         # A clipped last box can be dim even when the car has a mostly white history.
         reject = ('weak', 'dim exit', 'past horizon', 'zero tone')

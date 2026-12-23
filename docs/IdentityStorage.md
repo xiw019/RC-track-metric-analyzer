@@ -381,6 +381,16 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### A second car reaches the same exit
+
+At frame 1558 of B, car 17 left the straight. The prediction extended about 117 pixels beyond its last measured centre. When 23 was hidden until the same exit, its first visible box was within 41 pixels of that centre. The ordinary match cost exceeded 1.5, but the white share in 17's history was only 44%. The [clock check](../src/domain/practice.py) now also rejects that weak neutral match when the measured distance is less than the predicted travel. The existing speed, timing, review and colour conditions still apply. A real return close to the exit can be missed. The earlier genuine return of 17 at 826 moved 158 pixels against 44 predicted and still succeeds.
+
+Compared with `13e314c`, the [101 windows](#a-pale-car-disappears-before-the-straight) retained 29 returns and 2,068 matching positions. Seven windows lost the 27 incorrect observations of 17 and two of them also lost 32 later false observations. All seven now match the unmasked recording for every other car through 1798. In a raw replay with reversed detection order, withholding 23 at 1503–1592 left 17 last seen at 1558 and 23 at 1502. Reopened SQLite contained 30 Stints and zero laps. Both stayed under review. Both unmodified recordings in both modes, 95 controls, 26 early exits and 16 late returns were unchanged.
+
+An additional sweep used starts 1463, 1479, 1494, 1506, 1518, 1530, 1542, 1554, 1566 and 1578 and released 23 on every frame from 1584 through 1597. Across 140 trials, 17 stopped taking all 255 positions of 23 and all observed cars matched the reference from 1598 onward. The 1479 start exposes an earlier swap when a moving car passes a stopped one. In those trials 30 positions previously returned to the right number only after two switches. The other nine starts retained all 90 correct positions.
+
+The remaining ten positions labelled 26 in five of the original windows belong to a new Stint awaiting review. Assigning that segment to 23 and undoing the assignment after reopening preserved its tracks and laps. Revert this change to restore the previous match rule. Saved observations require no migration.
+
 #### A pale car disappears before the straight
 
 In [recording B](ReviewVerification.md#recording-checks), an automatic clock for 23 could follow a small dark patch at 1423, a reflection outside the lane at 1443–1444 or the bright end of another car at 1520–1522. The last patch moved beside a smaller coloured patch. The two joined at 1523 while 23 remained visible farther down the bend. The bright end alone scored better than some correct returns.

@@ -1089,8 +1089,10 @@ def _reject_clock_match(car: Track, at: float, candidate: Observation, score: fl
             or car.signature[9] <= .25 or not neutral_tone(car.tone)):
         return False
     old = car.observation
-    if (score > 1.5 and car.signature[9] > .5 and neutral_tone(candidate.chroma)
-            and hypot(*car.velocity) * PREDICTION_HORIZON > 2 * old.size):
+    # A following car can reach the same exit after the first car has left.
+    travel = hypot(*car.velocity) * PREDICTION_HORIZON
+    if (score > 1.5 and travel > 2 * old.size and neutral_tone(candidate.chroma)
+            and (car.signature[9] > .5 or dist(old.center, candidate.center) < travel)):
         return True
     if not neutral_tone(old.chroma) or len(candidate.palette) != 11:
         return False
