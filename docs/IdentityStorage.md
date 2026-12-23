@@ -381,6 +381,40 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### A staggered return with few isolated views
+
+At `aa74066`, mask both cars on frames 300–389 of the [Hong Kong reconstruction](#hong-kong-reconstruction). The orange car resumed 5 at 489. Red and white returned at 390 and received provisional 9 at 510. Its five isolated samples were all too large for the return. Counting every neighboring box as safe still failed the paint error check. A prototype using the entire old trail also used observations before motion confirmation. At 89 the box follows a white car by the gantry and at 101 it follows red and white. Keep those early views out of the gallery.
+
+**Independent checks.** A separate reviewer estimated centres from the source before consulting the tracking output. Compare only observed board positions within 12 px. A dash means neither target had a published position at its labelled centre. Treat the orange car at 290 and 405 and red and white at 580 as close passes.
+
+| Frame | Red and white | Orange | Published IDs before → after |
+| ---: | --- | --- | --- |
+| 290 | 226,295 | 445,281 | 1 and 5 → 1 and 5 |
+| 299 | 285,277 | 422,283 | 1 and 5 → 1 and 5 |
+| 390 | 989,315 | 397,290 | — → — |
+| 405 | 1067,284 | 333,307 | — → — |
+| 430 | 989,237 | 208,344 | — → — |
+| 460 | 847,232 | 164,307 | — → — |
+| 490 | 667,217 | 407,249 | Only 5 → Only 5 |
+| 510 | 662,198 | 550,249 | 9 and 5 → 1 and 5 |
+| 540 | 809,194 | 691,344 | 9 and 5 → 1 and 5 |
+| 580 | 909,190 | 1012,298 | 9 and 5 → 1 and 5 |
+
+At 390 the white and black car near (946,317), yellow and white car near (372,307) and stationary black car near (456,294) retained 2, 8 and 6. These checks establish the two target identities at selected points. The rest of the comparison uses tracking proxies.
+
+**Evidence and decision.** [Deep SORT, equation 3](https://arxiv.org/pdf/1703.07402) and its [nearest-neighbor implementation](https://github.com/nwojke/deep_sort/blob/master/deep_sort/nn_matching.py) motivated testing a bounded gallery. The [local matcher](../src/domain/livery.py) uses existing paint measurements and the median of seven nearest views. No network weights changed.
+
+* Keep the original isolated gallery. Before the first resume, also retain confirmed moving views when every nearby detection has a chroma distance above 0.10 and a box gap of at least 15% of the smaller diagonal. Both galleries use the same anchor, sampling cadence and cap of 12 views per size and direction. Freeze the second gallery permanently on resume.
+* Only consider the second gallery when one of two rivals has resumed and is still visible, the missing car has never resumed and isolated evidence at this scale is insufficient. Both cars need three isolated anchors and seven comparable supplementary views. The nearest seven and the full supplementary gallery must favor the same car by at least 0.15. Comparable isolated views can veto the choice. The newest sample must also win, even if its size changed. Keep the three distinct votes, lane support and conflict checks.
+* At 490 the supplementary galleries held 14 and 8 comparable views. Samples from 486, 491 and 496 supported the return. The first vote counted at 490 after 5 resumed. Stopping at 495 kept a separate review segment. At 496 the same Stint resumed 1 with a fresh clock. Removing the visible rival at 491–529 kept the segment in review. Reversing detection order preserved the result. Manual selection never transferred. Reassigning the whole Stint, undoing and reopening preserved its two tracks and lap. The UI cannot split a single automatic join.
+
+**Regression.** Decoding the 1,614 source frames again reproduced all 12,931 detections. Through 1613, Stints fell from 19 to 18. All five lap times matched. The 12.105 s lap moved from 9 to 1. The 10.120 s lap stayed with 5. Of 53 cached cases only the full-traffic 300 pair changed, preserving all 168 lap times. Both original IDs now dominate in six of six fixed short masks. Single returns remain at seven of twelve. The two [raw recordings](ReviewVerification.md#recording-checks) retained every observed box, 451 sampled boards, Stints and laps.
+
+For sensitivity, hold the first visible frame at 390 and start the mask at 287, 295, 299, 301, 305 or 310. Then fix the start at 300 and restore visibility at 382, 386, 389, 391, 394, 401, 417 or 431. Score through 630. Seven of these fourteen joint variants recovered both cars, up from zero. All 28 single-return variants matched baseline. These overlapping development windows do not estimate general accuracy.
+
+Stop capture and revert this change to restore the isolated-only decision. No catalogue migration is needed. Existing saved assignments remain unchanged.
+
+
 #### Two pale cars near a stale prediction
 
 At `69b2f07` the two green-and-white cars in [recording A](https://www.youtube.com/watch?v=4wj4kQbuIjo&t=70s) have different dominant hue bins, each covering less than 10% of the sampled body. After a joint loss of 45 frames starting at 530, the trailing yellow-green car inherited 4 at 575. The leading mint-white car became 8 at 605. The same takeover occurred with only the trailing car returning. Source checks included frames 525, 529, 575, 582 and 621. At 621 the two cars were near (178,329) and (120,433). A separate check at 290, 335, 342, 371 and 378 confirmed their running order in an earlier window.

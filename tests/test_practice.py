@@ -1577,8 +1577,8 @@ class LiveryTests(unittest.TestCase):
                 yield resolve_returns(old, candidates, memories=memories)[0]
 
     def staggered_decisions(self, red=.6, *, x=220, empty=None, missing=None, resumed=True,
-                            rival=False, start=6.6, drop=16):
-        old, memories = self.trusted_field()
+                            rival=False, start=6.6, drop=16, field=None, width=18):
+        old, memories = field or self.trusted_field()
         del old[1]
         memories[3] = memories.pop(1)
         if empty is not None:
@@ -1587,7 +1587,7 @@ class LiveryTests(unittest.TestCase):
             memories[3].resume()
         if missing is not None:
             del memories[missing]
-        paths = [self.path(3, start, 110, .4, 16), self.path(4, start, x, red, 16)]
+        paths = [self.path(3, start, 110, .4, 16), self.path(4, start, x, red, 16, width)]
         if rival:
             paths.append(self.path(5, start, 330, .6, 16))
         tracks = {path.key: self.seed(path) for path in paths}
@@ -1599,6 +1599,96 @@ class LiveryTests(unittest.TestCase):
                     tracks[path.key].update(*path.trail[i])
             if i > 10:
                 yield resolve_returns(old, arrivals, memories=memories)
+
+    def sparse_field(self, *, gap=4, tone=(.02, .24), count=12, anchor=True, red=.6):
+        # Five isolated near-camera views, then a distant car beside another moving box.
+        old, memories = self.trusted_field()
+        path = self.path(2, 0, 100, red, 50, width=lambda i: 46 if i < 15 else 18)
+        car = old[2] = self.seed(path)
+        gallery = memories[2] = AppearanceMemory()
+        for i, (at, obs) in enumerate(list(path.trail)[1:], 1):
+            car.update(at, obs)
+            x, y, w, h = obs.box
+            neighbor = Observation((x + w + gap, y, 18, h), obs.palette, tone)
+            if i < 15 and anchor:
+                gallery.observe(car, [obs])
+            elif i >= 50 - count:
+                gallery.observe(car, [obs, neighbor])
+            else:
+                gallery.observe(car, [obs, Observation(obs.box)])
+        return old, memories
+
+    def test_separated_views_help_only_after_three_staggered_votes(self):
+        field = self.sparse_field(count=7)
+        gallery = field[1][2]
+        self.assertEqual(len(gallery.samples(47, 0)), 5)
+        self.assertFalse(gallery.samples(21, 0))
+        pending = ({}, {4})
+        votes = self.staggered_decisions(field=field)
+        self.assertEqual([next(votes) for _ in range(3)], [pending, pending, ({4: 2}, set())])
+
+    def test_nearest_views_need_the_same_winner_across_the_gallery(self):
+        # Five of twelve views match the return exactly. The other seven are
+        # outside the absolute error limit but must still separate the rivals.
+        for rival, expected in ((.24, {4: 2}), (.4, {})):
+            with self.subTest(rival=rival):
+                self.old[1] = self.path(1, 0, 0, rival, 50)
+                field = self.sparse_field(red=lambda i: .76 if i < 45 else .6)
+                votes = self.staggered_decisions(field=field)
+                self.assertEqual([links for links, _ in votes][:3], [{}, {}, expected])
+
+    def test_separated_history_stays_bounded_and_frozen_after_a_return(self):
+        old, memories = self.sparse_field(count=30)
+        gallery = memories[2]
+        samples = gallery.separated_samples(21, 0)
+        self.assertEqual(len(samples), 12)
+        self.assertFalse(gallery.samples(21, 0))
+        gallery.resume()
+        for at, obs in self.path(2, 5., 600, .55).trail:
+            old[2].update(at, obs)
+            neighbor = Observation((obs.box[0] + 22, 30, 18, 10), obs.palette, (.02, .24))
+            gallery.observe(old[2], [obs, neighbor])
+        self.assertEqual(gallery.separated_samples(21, 0), samples)
+        self.assertFalse(gallery.samples(21, 0))
+
+    def test_separated_views_cannot_override_contact_or_missing_evidence(self):
+        for options in (dict(gap=-1), dict(gap=3), dict(tone=(.24, .02)), dict(tone=None),
+                        dict(count=6), dict(anchor=False), dict(red=lambda i: .6 if i < 43 else .4)):
+            with self.subTest(**options):
+                votes = self.staggered_decisions(field=self.sparse_field(**options))
+                self.assertEqual(list(votes), [({}, {4})] * 5)
+        for options in (dict(empty=3), dict(missing=2), dict(drop=13), dict(rival=True),
+                        dict(red=lambda i: .4 if i < 5 else .6)):
+            with self.subTest(**options):
+                votes = self.staggered_decisions(field=self.sparse_field(), **options)
+                self.assertFalse(any(links for links, _ in votes))
+        old, memories = self.sparse_field()
+        memories[2].resume()
+        votes = self.staggered_decisions(field=(old, memories))
+        self.assertEqual(list(votes), [({}, {4})] * 5)
+
+    def test_isolated_rival_can_veto_a_separated_match(self):
+        old, memories = self.sparse_field()
+        # The rival's isolated views tie the return. More recent, less isolated
+        # samples cannot erase that ambiguity even after filling their bucket.
+        path = self.path(1, 0, 0, lambda i: .6 if i < 20 else .4, 50)
+        car = old[1] = self.seed(path)
+        gallery = memories[1] = AppearanceMemory()
+        for at, obs in list(path.trail)[1:]:
+            car.update(at, obs)
+            neighbor = Observation((obs.box[0] + 22, 30, 18, 10), obs.palette, (.02, .24))
+            gallery.observe(car, [obs] if at < 2 else [obs, neighbor])
+        self.assertEqual(len(gallery.samples(21, 0)), 10)
+        votes = self.staggered_decisions(field=(old, memories))
+        self.assertEqual(list(votes), [({}, {4})] * 5)
+
+    def test_separated_return_rechecks_the_latest_view_even_at_a_different_scale(self):
+        for wrong, width in ((.4, 18), (.4, 46), (.51, 18), (.8, 18)):
+            with self.subTest(wrong=wrong, width=width):
+                votes = self.staggered_decisions(field=self.sparse_field(),
+                                                 red=lambda i: wrong if i == 13 else .6,
+                                                 width=lambda i: width if i == 13 else 18)
+                self.assertEqual(list(votes), [({}, {4})] * 5)
 
     def test_last_arrival_needs_its_own_evidence_against_both_trusted_galleries(self):
         def decisions(red, **options):

@@ -525,7 +525,9 @@ def _staggered_return(car: Track, previous: dict[int, Track], memories: dict[int
     if any(p is not car and p.pigment[0] == hue and p.pigment[1] > .1
            and (p.confirmed or dist(p.origin, p.observation.center) > 18) for p in arrivals.values()):
         return True, None
-    winner = livery_match(car, roster, hue, memories, trusted_only=len(missing) == 1)
+    last = len(missing) == 1
+    allow_separated = last and len(roster) == 2 and not memories[missing[0].key].resumed
+    winner = livery_match(car, roster, hue, memories, trusted_only=last, allow_separated=allow_separated)
     if winner is None or not any(winner is p for p in missing):
         return True, None
     group = {p.key for p in roster}

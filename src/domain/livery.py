@@ -15,6 +15,11 @@ _BODY_HISTORY = 12
 _BODY_ERROR = .17
 _BODY_MARGIN = .08
 _BODY_VOTE = .025
+_ANCHOR_SAMPLES = 3
+_PAINT_SAMPLES = 7
+_PAINT_ERROR = .2
+_PAINT_MARGIN = .15
+_PAINT_VOTE = .05
 
 
 def comparable(size: float, scale: float) -> bool:
@@ -57,31 +62,72 @@ def _profile_match(samples, models, *, max_error, margin, vote_margin) -> int | 
     return index if votes * 3 >= 2 * len(samples) else None
 
 
+def _paint(obs: Observation, hue: int):
+    return (*obs.chroma, obs.palette[hue], obs.palette[9])
+
+
+def _paint_match(samples, models):
+    return _profile_match(samples, models, max_error=_PAINT_ERROR, margin=_PAINT_MARGIN,
+                          vote_margin=_PAINT_VOTE)
+
+
+def _separated_match(samples, latest, galleries, isolated, scale, hue):
+    """Fill a scale gap only when nearby views and the full gallery agree."""
+    if not latest.chroma or len(latest.palette) != 11 or any(not g.has_anchor for g in galleries):
+        return None
+    histories = [g.separated_samples(scale, hue) for g in galleries]
+    if any(len(history) < _PAINT_SAMPLES for history in histories):
+        return None
+    query = profile(samples)
+    models = [profile(sorted(history, key=lambda view: dist(view, query))[:_PAINT_SAMPLES])
+              for history in histories]
+    index = _paint_match(samples, models)
+    if index is None:
+        return None
+    errors = [dist(query, profile(history)) for history in histories]
+    if errors[index] + _PAINT_MARGIN > errors[1 - index]:
+        return None
+    # Even a partial set of isolated views can veto a choice, never make one.
+    if any(len(group) >= _ANCHOR_SAMPLES for group in isolated):
+        anchors = [profile(group) if len(group) >= _ANCHOR_SAMPLES else model
+                   for group, model in zip(isolated, models)]
+        if _paint_match(samples, anchors) != index:
+            return None
+    # A new sample can fall outside the median scale. It must still earn its vote.
+    current = _paint(latest, hue)
+    fresh = _clear_winner((dist(current, model) for model in models), _PAINT_ERROR, _PAINT_VOTE)
+    return index if fresh == index else None
+
+
 def livery_match(incoming: Track, prior: list[Track], hue: int,
                  memories: dict[int, AppearanceMemory] | None = None, *,
-                 trusted_only: bool = False) -> Track | None:
+                 trusted_only: bool = False, allow_separated: bool = False) -> Track | None:
     """Compare paint and white coverage at similar apparent sizes."""
     if len(prior) not in (2, 3):
         return None
     scale = median(o.size for _, o in incoming.trail)
 
     def views(track):
-        return [(*o.chroma, o.palette[hue], o.palette[9]) for _, o in track.trail
+        return [_paint(o, hue) for _, o in track.trail
                 if o.chroma and len(o.palette) == 11 and comparable(o.size, scale)]
 
     samples = views(incoming)
-    if len(samples) < 7:
+    if len(samples) < _PAINT_SAMPLES:
         return None
+    galleries = []
     histories = [] if trusted_only else [views(car) for car in prior]
-    if trusted_only or any(len(history) < 7 for history in histories):
+    if not histories or any(len(history) < _PAINT_SAMPLES for history in histories):
         # Compare all cars on equal terms when a recent track lacks this scale.
         if not memories or any(car.key not in memories for car in prior):
             return None
-        histories = [memories[car.key].samples(scale, hue) for car in prior]
-        if any(len(history) < 7 for history in histories):
-            return None
-    models = [profile(history) for history in histories]
-    index = _profile_match(samples, models, max_error=.2, margin=.15, vote_margin=.05)
+        galleries = [memories[car.key] for car in prior]
+        histories = [g.samples(scale, hue) for g in galleries]
+    if all(len(history) >= _PAINT_SAMPLES for history in histories):
+        index = _paint_match(samples, [profile(history) for history in histories])
+    elif allow_separated and trusted_only and len(prior) == 2:
+        index = _separated_match(samples, incoming.trail[-1][1], galleries, histories, scale, hue)
+    else:
+        return None
     return prior[index] if index is not None else None
 
 
@@ -212,6 +258,14 @@ class ReturnConfidence:
         return self.votes >= 3
 
 
+def _separated(obs: Observation, other: Observation) -> bool:
+    if not other.chroma or dist(obs.chroma, other.chroma) <= .10:
+        return False
+    dx, dy = (max(0., abs(a - b) - (w + v) / 2)
+              for a, b, w, v in zip(obs.center, other.center, obs.box[2:], other.box[2:]))
+    return hypot(dx, dy) >= .15 * min(obs.size, other.size)
+
+
 class AppearanceMemory:
     """Balance near and distant views across four directions of travel."""
 
@@ -220,11 +274,21 @@ class AppearanceMemory:
         self._consistent = 0
         self._last_sample = None
         self._views: dict[tuple[int, int], list[Observation]] = {}
+        self._separated: dict[tuple[int, int], list[Observation]] = {}
+
+    @property
+    def has_anchor(self) -> bool:
+        return sum(map(len, self._views.values())) >= _ANCHOR_SAMPLES
 
     def samples(self, scale: float, hue: int):
-        return [(*obs.chroma, obs.palette[hue], obs.palette[9])
-                for bucket in self._views.values() for obs in bucket
-                if comparable(obs.size, scale)]
+        return self._samples(self._views, scale, hue)
+
+    def separated_samples(self, scale: float, hue: int):
+        return self._samples(self._separated, scale, hue)
+
+    @staticmethod
+    def _samples(views, scale, hue):
+        return [_paint(obs, hue) for bucket in views.values() for obs in bucket if comparable(obs.size, scale)]
 
     def resume(self):
         """Keep the gallery frozen until an independent sequence agrees."""
@@ -234,7 +298,7 @@ class AppearanceMemory:
     def _agrees(self, obs: Observation) -> bool:
         return sum(comparable(view.size, obs.size) and dist(view.chroma, obs.chroma) <= .08
                    and dist(view.palette, obs.palette) <= .22
-                   for bucket in self._views.values() for view in bucket) >= 3
+                   for bucket in self._views.values() for view in bucket) >= _ANCHOR_SAMPLES
 
     def observe(self, track: Track, detections: list[Observation]):
         # Use the existing sampling cadence. Ignore crossings and split boxes.
@@ -248,9 +312,15 @@ class AppearanceMemory:
         self._last_sample = track.seen
         obs = track.observation
         vx, vy = track.velocity
-        if (obs.chroma is None or len(obs.palette) != 11 or hypot(vx, vy) < obs.size
-                or any(other is not obs and dist(obs.center, other.center) < obs.size + other.size
-                       for other in detections)):
+        if obs.chroma is None or len(obs.palette) != 11 or hypot(vx, vy) < obs.size:
+            self._consistent = 0
+            return
+        nearby = [other for other in detections if other is not obs
+                  and dist(obs.center, other.center) < obs.size + other.size]
+        # Freeze this independent gallery permanently on the first return.
+        if not self.resumed and all(_separated(obs, other) for other in nearby):
+            self._remember(self._separated, obs, vx, vy)
+        if nearby:
             self._consistent = 0
             return
         if self.resumed:
@@ -261,9 +331,13 @@ class AppearanceMemory:
                 self._consistent += 1
                 return
 
+        self._remember(self._views, obs, vx, vy)
+
+    @staticmethod
+    def _remember(views, obs, vx, vy):
         direction = int(vx < 0) if abs(vx) >= abs(vy) else 2 + int(vy < 0)
         size = 0 if obs.size < 20 else 1 if obs.size < 36 else 2
-        bucket = self._views.setdefault((size, direction), [])
+        bucket = views.setdefault((size, direction), [])
         if bucket:
             # Preserve the first view as an anchor against gradual drift.
             anchor = bucket[0]
