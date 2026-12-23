@@ -38,6 +38,7 @@ import { SessionRail, Welcome } from "./SessionRail";
 import type { SessionSearch } from "./sessionSearch";
 import { focusRun, type RunReturn } from "./runReturn";
 import { cameraRead } from "../live/cameraRead";
+import CameraSessionRecovery from "./CameraSessionRecovery";
 import ActivityTrash, {
   type TrashPanel,
   type TrashEntry,
@@ -48,6 +49,9 @@ const RunWorkbench = lazy(() => import("../analysis/workbench/RunWorkbench"));
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
 export type HomeTab = "sessions" | "tracks";
+type View =
+  | { kind: "live"; sessionId: string }
+  | { kind: "timing"; sessionId: string; run: Run };
 type Props = {
   desktop: boolean;
   tab: HomeTab;
@@ -83,8 +87,8 @@ export default function ActivityWorkspace({
   const [tracks, setTracks] = useState<Track[]>([]);
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
-  const [view, setView] = useState<"live" | { sessionId: string; run: Run }>();
-  const live = view === "live";
+  const [view, setView] = useState<View>();
+  const live = view?.kind === "live";
   const [retryingCamera, setRetryingCamera] = useState(false);
   const [undo, setUndo] = useState<{ id: string; name: string }>();
   const [error, setError] = useState("");
@@ -92,6 +96,9 @@ export default function ActivityWorkspace({
   const [attempt, reload] = useState(0);
   const [ready, setReady] = useState(false);
   const session = items.find((item) => item.id === selected) ?? items[0];
+  // The home list can default to its first Session. A camera needs its exact owner.
+  const owner = live ? items.find((item) => item.id === view.sessionId) : undefined;
+  const missing = ready && live && !owner ? view.sessionId : undefined;
 
   function refreshCatalogue() {
     // A late job list must wait for the new links, even if only Events failed.
@@ -133,23 +140,35 @@ export default function ActivityWorkspace({
     if (catalogue && !live) recover?.(catalogue);
   }, [catalogue, live, recover]);
 
-  // Only the desktop app has a live camera. Return to one that is still on,
-  // for example after a reload, so that it never runs out of sight.
+  const rejoin = useCallback((sessionId: string) => {
+    cancelRecovery();
+    setPanel(undefined);
+    setTrash(undefined);
+    setView({ kind: "live", sessionId });
+  }, [cancelRecovery]);
+
+  const updateSession = useCallback((item: Activity) => {
+    setItems((prev = []) => updated(prev, item));
+  }, []);
+
+  // While the catalogue catches up, keep checking for a stop or owner change.
+  // Once the owner is known, LiveCamera takes over status reads.
   useEffect(() => {
-    if (!desktop || live) return;
+    if (!desktop || (live && !missing)) return;
     return cameraRead<{ activity_id?: string }>(
       "/live",
       (camera) => {
         setRetryingCamera(false);
-        if (camera.activity_id) {
-          cancelRecovery();
-          select(camera.activity_id);
-          setView("live");
+        if (!camera.activity_id) {
+          if (missing) setView(undefined);
+          return;
         }
+        if (camera.activity_id === missing) return true;
+        rejoin(camera.activity_id);
       },
       () => setRetryingCamera(true),
     );
-  }, [desktop, live, select, cancelRecovery]);
+  }, [desktop, live, missing, rejoin]);
 
   const edit = useCallback((next?: Panel) => {
     setPanel(next);
@@ -183,7 +202,7 @@ export default function ActivityWorkspace({
   }
 
   function selectSaved(next: Activity) {
-    setItems((prev = []) => updated(prev, next));
+    updateSession(next);
     select(next.id);
     search.set("");
   }
@@ -196,7 +215,8 @@ export default function ActivityWorkspace({
         body: JSON.stringify(data),
       });
       selectSaved(next);
-      if (panel?.kind === "new" && panel.camera) setView("live");
+      if (panel?.kind === "new" && panel.camera)
+        setView({ kind: "live", sessionId: next.id });
       edit();
     });
   }
@@ -338,7 +358,7 @@ export default function ActivityWorkspace({
   function openCamera() {
     if (!session) return edit({ kind: "new", camera: true });
     edit();
-    setView("live");
+    setView({ kind: "live", sessionId: session.id });
   }
 
   function renderSession() {
@@ -396,7 +416,7 @@ export default function ActivityWorkspace({
           close();
           importVideo(file, session);
         }}
-        review={desktop ? (run) => setView({ sessionId: session.id, run }) : undefined}
+        review={desktop ? (run) => setView({ kind: "timing", sessionId: session.id, run }) : undefined}
         open={(id) => void act(() => open(id, session))}
       />
     );
@@ -504,7 +524,7 @@ export default function ActivityWorkspace({
           </>
         )}
       </header>
-      {desktop && !live && retryingCamera && tab === "sessions" && (
+      {desktop && (!live || missing) && retryingCamera && tab === "sessions" && (
         <p role="status" className="actStatus">
           Camera service unavailable. Retrying…
         </p>
@@ -564,24 +584,32 @@ export default function ActivityWorkspace({
           Working…
         </p>
       )}
-      {ready && live && session && (
+      {missing && (
+        <CameraSessionRecovery
+          key={missing}
+          sessionId={missing}
+          onLoaded={updateSession}
+        />
+      )}
+      {ready && owner && (
         <Suspense fallback={<p role="status">Working…</p>}>
           <LiveCamera
-            session={session}
-            rejoin={select}
+            key={owner.id}
+            session={owner}
+            rejoin={rejoin}
             done={(next, runId) => {
-              backToRuns(session.id, runId);
+              backToRuns(owner.id, runId);
+              select(owner.id);
               if (next === "refresh") {
                 refreshCatalogue();
               } else if (next) {
-                setItems((prev = []) => updated(prev, next));
-                select(next.id);
+                updateSession(next);
               }
             }}
           />
         </Suspense>
       )}
-      {ready && !live && view && (
+      {ready && view?.kind === "timing" && (
         <Suspense fallback={<p>Working…</p>}>
           <RunWorkbench
             title={view.run.name}

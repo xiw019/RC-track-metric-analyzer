@@ -106,6 +106,14 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Live camera Session recovery
+
+At `ca0dff3`, a simulated active camera with an empty catalogue left only the workspace header. With an unrelated Session the camera stayed on **Working…**. The [Chrome exercise](../frontend/tests/cameraSession.browser.mjs) now checks the exact timed Run, a 503 followed by a response for the wrong Session, keyboard retry, a stop during lookup and two successive Session changes. The browser cancels the superseded lookup. Independent checks covered a real 404, the ten-second timeout, both languages at 360 px and preserving the previous selection and search on stop. A known Session needed no detail request. A missing one needed one per attempt and no additional list read.
+
+For recordings A and B, compare a normal launch on the baseline with recovery from an incomplete list on the candidate. Each opened the original recording with saved detections. All 36 canvas hashes matched across six seeks per recording and three views per seek. Switching languages kept the frame. Returning to the list restored the filter and focused the Run action. Both builds read the catalogue twice including the return. The candidate made one extra Session read per recording. Neither issued a write.
+
+Camera state was simulated. Physical capture and new tracking results remain unverified. To roll back, revert the workspace change, recovery component and translations together. No catalogue migration is needed.
+
 ## Startup catalogue
 
 At `f9b392c`, the workspace and job recovery could each read the complete Session list. In Chrome, a synthetic catalogue had 1,000 Sessions and one measured recording. The jobs response was delayed by 450 ms. Two runs per build in baseline, candidate, candidate, baseline order gave the same counts. Sizes count the JSON response bodies before compression.

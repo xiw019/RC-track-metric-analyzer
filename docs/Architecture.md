@@ -35,6 +35,12 @@ Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after au
 
 The workspace distinguishes a pending catalogue from an empty one. **Reload** discards the previous links before requesting replacements. A failed catalogue read leaves the queue available for retry. A failed queue read leaves the Session list usable. Once Studio matches the queue against the catalogue, it clears the queue. Rejoining an active camera cancels pending job, video and result reads for that recovery. Signing out also clears recovery state.
 
+### Recovering a live Session
+
+The Session selected at home can default to the first list entry. A live camera can only open the Session identified by its status. The workspace keeps these IDs separate until the driver returns from the camera.
+
+If the initial list lacks that Session, [camera recovery](../frontend/src/activity/CameraSessionRecovery.tsx) reads its details once and checks the returned ID and Run list. A failed or timed out read offers **Retry**. The workspace keeps checking camera status while waiting. A change of Session cancels the old lookup. A stop returns to the previous selection. Once the Session is available, LiveCamera takes over status reads. Recovery never sends a capture command.
+
 ### Returning to a Session
 
 The driver can inspect timing and a recording from the same Run. Timing and Live change the view inside ActivityWorkspace. Opening a recording replaces ActivityWorkspace with a separate editor. On return, Studio refreshes the catalogue and checks for a running camera. A report may have become available or a camera may still be running.

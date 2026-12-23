@@ -101,6 +101,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Layout revision not found.": "找不到此布局版本。",
   "Check the track calibration before opening the overhead view.": "请先检查赛道校准，再打开俯视图。",
   "Camera service unavailable. Retrying…": "相机服务暂时不可用，正在重试…",
+  "Loading the live camera’s session…": "正在加载实时相机所属的场次…",
+  "Could not load the live camera’s session.": "无法加载实时相机所属的场次。",
   "Could not list cameras. Retrying…": "暂时无法获取摄像头列表，正在重试…",
   "Preview a camera for this session.": "预览当前场次的实时画面。",
   "Create a session to use the camera.": "创建场次后使用实时相机。",
