@@ -106,6 +106,25 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Long Run list layout
+
+Compare production builds at `d6a11e0` and on this branch in Chrome. Supply one Session with 500 Runs and read the main panel height as soon as the first timing action is enabled in the DOM. The table records the synchronous style and layout work triggered by that read. Each row uses baseline, candidate, candidate, baseline order at 768 px viewport height.
+
+| Width and Session | Baseline | Candidate |
+| --- | ---: | ---: |
+| 1366 px, mixed | 163 and 141 ms | 78 and 74 ms |
+| 360 px, mixed | 175 and 151 ms | 64 and 70 ms |
+| 1366 px, one timed Run and 499 empty Runs | 71 and 88 ms | 36 and 37 ms |
+| 360 px, one timed Run and 499 empty Runs | 72 and 79 ms | 36 and 29 ms |
+
+The mixed fixture repeats ten cases including zero to three recordings, unavailable sources, timing, long titles and multi-line notes. Initial panel height differed from the baseline by +2.7% at 1366 px and −3.1% at 360 px. The browser replaces estimates with measured heights as the driver scrolls. All Runs still mount. The delay between parsing the catalogue and creating the first timing action varied from 90 to 169 ms on the mixed fixture. These local samples isolate layout cost and do not establish a page-load speedup.
+
+An early version deferred every row. On return from timing the correct control retained focus below the viewport. A single Ctrl+End could stop 3,000 px short. The [Chrome regression](../frontend/tests/longRuns.browser.mjs) opens the journal from Run 213 of 240 by keyboard and checks visible focus, hit testing, source disclosure, disabled controls and End navigation. Independent checks at 360, 480, 681 and 1366 px found one successful read of the intended journal per visit. A separate 500-Run list with 20-line notes exercised browser search, Tab and Shift+Tab across Runs, returning to a second recording and jumping from the top to the last Run. The search field and narrow Session selector kept their own End behavior. At 680, 681 and 900 px the timing action for Run 435 stayed visible on return in both list profiles. Its position varied within the viewport as nearby heights settled.
+
+For [both recordings](#recording-checks), the fixture placed a separate 3.750 s sample lap at position 416 and the recording at 435. The Session filter and focused action survived both returns. Each build read the journal once and the catalogue twice, on entry and on the return from the recording. All 36 canvas hashes matched across six seeks per recording and three views per seek using saved observations. The client issued no API writes.
+
+To restore eager layout, revert the list, stylesheet and return-position changes together. No catalogue migration or media regeneration is needed.
+
 ## Saved timing during library loading
 
 At `77d19d8`, delaying either Events or tracks or returning a 503 hid all four timed Runs in a two-Session fixture. The [Chrome exercise](../frontend/tests/savedTiming.browser.mjs) switches Sessions through search and opens a saved journal by keyboard. Each open reads the exact Run once. A delayed success leaves Lap Analysis mounted. A failure leaves **Reload** available after returning. The query, selected Session and timing focus survive retry. A failed catalogue shows no welcome screen. An empty catalogue can show it with creation disabled.

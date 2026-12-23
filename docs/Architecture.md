@@ -35,6 +35,20 @@ Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after au
 
 The workspace distinguishes a pending catalogue from an empty one. **Reload** discards the previous links before requesting replacements. A failed catalogue read leaves the queue available for retry. A failed queue read leaves the Session list usable. Once Studio matches the queue against the catalogue, it clears the queue. Rejoining an active camera cancels pending job, video and result reads for that recovery. Signing out also clears recovery state.
 
+### Ownership across views
+
+The [Session plan](SessionPlan.md#ownership-and-identity) separates an outing from its recordings. The client currently splits the lifetime of that outing across two components.
+
+| State | Current owner | What must survive a view change |
+| --- | --- | --- |
+| Selected Session, filter and pending return | [Studio](../frontend/src/Studio.tsx) | The driver can return to the same Run even if the list order changes. |
+| Session catalogue, timing review and Live view | [ActivityWorkspace](../frontend/src/activity/ActivityWorkspace.tsx) | Saved timing works without a playable recording. An active camera must identify its own Session. |
+| Recording choice, draft and result | [Studio](../frontend/src/Studio.tsx) and the [recording editor](../frontend/src/Workspace.tsx) | Each link keeps its own frame bounds, calibration and report, even when two links share a file. |
+
+Opening a report unmounts the catalogue owner. Returning to the same Session therefore loads Sessions, Events and tracks again. Opening stored timing keeps that owner mounted. This difference couples navigation to the input chosen for review.
+
+The next refactoring boundary is the Session and Run selection shared by these views. Keep link selection optional. Measure catalogue reads and time to a usable Run on return. Preserve report freshness, camera recovery and cancellation on sign-out before changing any request lifetime. The existing recording API and journal formats can stay in place during this work.
+
 ### Browsing while libraries load
 
 [The catalogue hook](../frontend/src/activity/useActivityCatalogue.ts) loads Sessions independently of Events and tracks. A successful Session list enables search, selection and, on desktop, saved **Run data**. A failed list offers **Reload**. Only a successful empty list shows the first Session invitation. The client clears old event names and track revisions on reload.
@@ -60,6 +74,8 @@ Studio owns the selected Session and the in-memory [search filter](../frontend/s
 **Back to runs** records a [return target](../frontend/src/activity/runReturn.ts) with Session ID and Run ID. The editor adds the last successfully opened link ID. Saved timing and stopped Live timing return to **Run data**. After an interrupted stop, the client waits for the refreshed catalogue before looking up the Run.
 
 The read-only list can focus a timing action immediately. It retains the target through a library retry and waits for editing to become available before focusing a recording. A missing link falls back to the Run heading and a missing Run to the Runs heading. The client leaves focus alone if the Session changed, the camera took over or the driver moved focus while waiting. The recording API still accepts a link as a video ID. Calibration and reports remain separate for each linked view.
+
+For [long lists](ReviewVerification.md#long-run-list-layout), the browser may skip layout of distant Runs. Notes and the last 24 Runs keep their actual heights. The list retains all controls for keyboard navigation and browser search. On return the client checks the focused control once after paint, since newly measured neighbors can move it out of view. It never refocuses a control after the driver moves on.
 
 ### Opening a recording
 

@@ -389,6 +389,29 @@ form.actBar {
   background: var(--raised);
   border-radius: var(--panel-radius);
 }
+/* Reserve space for unseen Runs by list width. Measure free-form notes and
+   the last screenfuls immediately so End has a stable destination. */
+.sessionRail + .actMain {
+  container: runs / inline-size;
+}
+.actRun[data-defer-layout] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 100px;
+}
+.actRun[data-defer-layout]:has(> details[open]) {
+  contain-intrinsic-block-size: auto 324px;
+}
+@container runs (min-width: 600px) {
+  .actRun[data-defer-layout] {
+    contain-intrinsic-block-size: auto 71px;
+  }
+  .actRun[data-defer-layout]:has(> .actBar:only-child) {
+    contain-intrinsic-block-size: auto 36px;
+  }
+  .actRun[data-defer-layout]:has(> details[open]) {
+    contain-intrinsic-block-size: auto 212px;
+  }
+}
 .actNotes {
   white-space: pre-wrap;
 }

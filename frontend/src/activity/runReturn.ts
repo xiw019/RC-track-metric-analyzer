@@ -17,5 +17,14 @@ export function focusRun(main: HTMLElement, { runId, linkId }: RunReturn) {
     : main.querySelector<HTMLElement>("[data-runs-heading]");
   if (!target) return;
   target.focus({ preventScroll: true });
-  target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+  const center = () =>
+    target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+  center();
+  // Nearby Runs can replace estimated heights during the first paint.
+  const checkPosition = () => {
+    if (document.activeElement !== target) return;
+    const { top, bottom } = target.getBoundingClientRect();
+    if (top < 0 || bottom > innerHeight) center();
+  };
+  requestAnimationFrame(() => requestAnimationFrame(checkPosition));
 }

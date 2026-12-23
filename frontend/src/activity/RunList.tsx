@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   ArrowUp,
   ChevronRight,
@@ -19,6 +20,20 @@ type Props = {
   open: (id: string) => void;
 };
 
+const measuredTail = 24;
+
+// A smooth End scroll can stop short as previously unseen Runs get measured.
+// Start at the measured tail and let the browser finish its normal key action.
+function jumpToTail(event: KeyboardEvent) {
+  if (event.key !== "End" || event.defaultPrevented || event.shiftKey || event.altKey)
+    return;
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target !== document.body && !target.closest("[data-run-id]")) return;
+  document.querySelector(".actMain > [data-run-id]:last-child")
+    ?.scrollIntoView({ block: "end", behavior: "instant" });
+}
+
 export default function RunList({
   runs,
   readOnly,
@@ -29,6 +44,12 @@ export default function RunList({
   linkVideo,
   open,
 }: Props) {
+  useEffect(() => {
+    if (runs.length <= measuredTail) return;
+    document.addEventListener("keydown", jumpToTail);
+    return () => document.removeEventListener("keydown", jumpToTail);
+  }, [runs.length]);
+
   function recordingButton(link: Source, showIcon = false) {
     const Icon = link.tracked ? Timer : ChevronRight;
     return (
@@ -49,7 +70,12 @@ export default function RunList({
       {runs.map((run, i) => {
         const single = run.sources.length === 1 && run.sources[0];
         return (
-          <section key={run.id} className="actRun" data-run-id={run.id}>
+          <section
+            key={run.id}
+            className="actRun"
+            data-run-id={run.id}
+            data-defer-layout={!run.notes && i < runs.length - measuredTail ? "" : undefined}
+          >
             <div className="actBar">
               <h3 tabIndex={-1}>
                 <small>{String(i + 1).padStart(2, "0")}</small>{" "}
