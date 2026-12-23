@@ -8,7 +8,7 @@ from dataclasses import asdict
 import cv2
 import numpy as np
 
-from ..core.bird import TrackPlane, acceleration
+from ..core.bird import GroundMotion, TrackPlane, acceleration
 from ..core.chrono import analyse_race
 from ..core.homography import HomographyTransform, RectangleSpec
 from ..core.lap_detector import LapDetector
@@ -54,14 +54,14 @@ def matrix_for(cal: Calibration) -> np.ndarray:
     return transform.matrix
 
 
-def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = None,
+def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | GroundMotion | None = None,
             *, timing: TimingLine | None = None) -> dict:
     """Compute speed and distance from contiguous observations only."""
     # Copy the records we annotate. A failed projection can retry on the raw samples.
     output = dict(result, cars=[dict(car, samples=[row.copy() for row in car['samples']])
                                 for car in result['cars']])
     fps = result['video']['fps']
-    matrix = matrix_for(cal) if cal else None
+    matrix = matrix_for(cal) if cal and plane is None else None
     line = cal or timing
     finish = plane.finish if plane else line.finish if line else []
     if timing and not cal:

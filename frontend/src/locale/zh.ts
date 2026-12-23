@@ -1441,6 +1441,10 @@ export const zh: Readonly<Record<string, string>> = {
   "Use full video": "使用完整视频",
   Edit: "编辑",
   "Open report": "打开报告",
+  "Saved report": "查看已保存的报告",
+  "Original video unavailable. This report is read-only.": "原视频不可用。此报告仅供查看。",
+  "Reconnect the original video and open its report to prepare offline analysis.":
+    "请重新连接原视频并打开报告，以便离线分析。",
   Before: "之前",
   After: "之后",
   "Try again": "重试",

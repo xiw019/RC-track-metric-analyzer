@@ -1,12 +1,13 @@
 import { useCallback, useRef, useState } from "react";
-import type { EditorState } from "../library/recording";
-import type { Run } from "./model";
+import type { EditorState, ReportOwner } from "../library/recording";
+import { viewName, type Activity, type Run, type Source } from "./model";
 import type { RunReturn } from "./runReturn";
 import { createSessionSearch } from "./sessionSearch";
 
 type HomeTab = "sessions" | "tracks";
 type View =
   | { kind: "timing"; sessionId: string; runId: string; title: string }
+  | ({ kind: "report"; title: string } & ReportOwner)
   | { kind: "live"; sessionId: string }
   | { kind: "recording"; editor: EditorState };
 
@@ -24,8 +25,11 @@ export function useSessionNavigation() {
     setView(sessionId ? { kind: "live", sessionId } : undefined);
   }, []);
 
-  function review(sessionId: string, run: Run) {
-    setView({ kind: "timing", sessionId, runId: run.id, title: run.name });
+  function review(session: Activity, run: Run, link?: Source) {
+    const owner = { sessionId: session.id, runId: run.id };
+    setView(link
+      ? { kind: "report", ...owner, linkId: link.id, title: viewName(session, run, link) }
+      : { kind: "timing", ...owner, title: run.name });
   }
 
   function showRecording(editor: EditorState) {
@@ -34,10 +38,12 @@ export function useSessionNavigation() {
 
   function backToRuns(liveRunId?: string) {
     if (!view) return;
-    const source = view.kind === "recording" ? view.editor.source : view;
+    const source = view.kind === "recording"
+      ? { ...view.editor.source, linkId: view.editor.source.id }
+      : view;
     const { sessionId } = source;
     const runId = "runId" in source ? source.runId : liveRunId;
-    const linkId = view.kind === "recording" ? view.editor.source.id : undefined;
+    const linkId = "linkId" in source ? source.linkId : undefined;
     returnTo.current = runId ? { sessionId, runId, linkId } : null;
     changeTab("sessions");
     select(sessionId);

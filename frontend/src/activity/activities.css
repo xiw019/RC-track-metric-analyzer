@@ -138,6 +138,7 @@
 .actSource strong {
   color: var(--subtle);
   font-weight: 400;
+  overflow-wrap: anywhere;
 }
 .actEdit {
   max-width: 800px;

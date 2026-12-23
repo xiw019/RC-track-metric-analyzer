@@ -44,6 +44,7 @@ import ActivityTrash, {
 import "./activities.css";
 
 const RunWorkbench = lazy(() => import("../analysis/workbench/RunWorkbench"));
+const SavedReport = lazy(() => import("../analysis/workbench/SavedReport"));
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
 type Props = {
@@ -356,7 +357,8 @@ export default function ActivityWorkspace({
           close();
           importVideo(file, session);
         }}
-        review={desktop ? (run) => review(session.id, run) : undefined}
+        review={desktop ? (run) => review(session, run) : undefined}
+        saved={(run, link) => review(session, run, link)}
         open={(id) => void act(() => open(id, session))}
       />
     );
@@ -402,7 +404,7 @@ export default function ActivityWorkspace({
     );
   }
 
-  const showHomeStatus = !cameraReady && view?.kind !== "timing";
+  const showHomeStatus = !view || (live && !cameraReady);
   return (
     <section
       className="activities"
@@ -549,13 +551,24 @@ export default function ActivityWorkspace({
           />
         </Suspense>
       )}
-      {view?.kind === "timing" && (
-        <Suspense fallback={<p>Working…</p>}>
-          <RunWorkbench
-            title={view.title}
-            source={view}
-            back={() => backToRuns()}
-          />
+      {(view?.kind === "timing" || view?.kind === "report") && (
+        <Suspense fallback={<p role="status">Working…</p>}>
+          {view.kind === "report" ? (
+            <SavedReport
+              key={`${view.sessionId}/${view.runId}/${view.linkId}`}
+              source={view}
+              back={(refresh) => {
+                backToRuns();
+                if (refresh) refreshCatalogue();
+              }}
+            />
+          ) : (
+            <RunWorkbench
+              title={view.title}
+              source={view}
+              back={() => backToRuns()}
+            />
+          )}
         </Suspense>
       )}
       {(homeReady || canBrowse) && !view && (

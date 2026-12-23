@@ -13,12 +13,34 @@ export type EditorState = {
   draft?: ReturnType<typeof restoreDraft>;
 };
 
+const mismatchedReport = "The saved report does not match this Run source.";
+
+function checkedReport<T extends Result>(result: T, sourceId: string) {
+  if (result?.video?.id !== sourceId) throw new Error(mismatchedReport);
+  return result;
+}
+
 export async function fetchReport(sourceId: string, signal?: AbortSignal) {
   const result = await api<Result>("/videos/" + sourceId + "/results", { signal });
   signal?.throwIfAborted();
-  if (result.video?.id !== sourceId)
-    throw new Error("The saved report does not match this Run source.");
-  return result;
+  return checkedReport(result, sourceId);
+}
+
+export type ReportOwner = { sessionId: string; runId: string; linkId: string };
+
+export async function fetchSavedReport(
+  { sessionId, runId, linkId }: ReportOwner,
+  signal?: AbortSignal,
+) {
+  const report = await api<{
+    session_id: string;
+    run_id: string;
+    result: Result & { video: Video };
+  }>(`/activities/${sessionId}/runs/${runId}/sources/${linkId}/report`, { signal });
+  signal?.throwIfAborted();
+  if (report?.session_id !== sessionId || report.run_id !== runId)
+    throw new Error(mismatchedReport);
+  return checkedReport(report.result, linkId);
 }
 
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };

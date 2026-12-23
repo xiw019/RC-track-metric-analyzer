@@ -138,13 +138,12 @@ class FloorProjection:
         return pixels.tolist()
 
 
-class TrackPlane(FloorProjection):
-    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None):
-        super().__init__(video, folder, cal, manual_matrix)
-        self.transforms, self.ok = motion(video, folder, self.reference, cal.points, frame_range,
-                                          cal.finish_reference if cal.finish else None)
-        self.first, self.last = frame_range or (0, len(self.ok)-1)
-        self.in_range = self.ok[self.first:self.last+1]
+class GroundMotion:
+    """Map observations into metres without opening or rendering a video."""
+
+    def __init__(self, matrix, lens, transforms, ok, cal):
+        self.matrix, self.lens = matrix, lens
+        self.transforms, self.ok = transforms, ok
         # In a textureless, fixed-camera clip only the original calibration is available.
         # Never replace isolated registration failures with identity transforms.
         self.fixed = len(self.ok) > 1 and int(self.ok.sum()) == 1
@@ -162,6 +161,20 @@ class TrackPlane(FloorProjection):
         if pos is None or max(map(abs, pos)) > 1e5:
             return None
         return pos
+
+
+class TrackPlane(FloorProjection):
+    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None):
+        super().__init__(video, folder, cal, manual_matrix)
+        transforms, ok = motion(video, folder, self.reference, cal.points, frame_range,
+                                cal.finish_reference if cal.finish else None)
+        self.first, self.last = frame_range or (0, len(ok)-1)
+        self.in_range = ok[self.first:self.last+1]
+        self.ground = GroundMotion(self.matrix, self.lens, transforms, ok, cal)
+        self.finish = self.ground.finish
+
+    def world(self, point, frame):
+        return self.ground.world(point, frame)
 
     def _viewport(self, cars, boundary=()):
         if self.bounds is not None:
@@ -211,10 +224,10 @@ class TrackPlane(FloorProjection):
                     h, w = image.shape[:2]
                     if (w,h) != (self.lens['width'],self.lens['height']):
                         raise ValueError('The calibration and track videos must have the same resolution.')
-                    image = cv2.warpPerspective(image, self.transforms[i], (w,h))
+                    image = cv2.warpPerspective(image, self.ground.transforms[i], (w,h))
                     image = cv2.undistort(image, np.array(self.lens['K'], float),
                                           np.array(self.lens['D'], float))
-                stack.append(cv2.warpPerspective(image, warp if self.lens else warp @ self.transforms[i],
+                stack.append(cv2.warpPerspective(image, warp if self.lens else warp @ self.ground.transforms[i],
                                                  dims, borderValue=(26, 21, 16)))
         finally:
             cap.release()
@@ -257,7 +270,7 @@ class TrackPlane(FloorProjection):
                               gridOrigin=px([0., 0.] if self.grid or self.fit else self.corners[0]),
                               fit=self.fit,
                               ppm=ppm, finish=[px(p) for p in self.finish], reference=self.reference,
-                              aligned=int(self.in_range.sum()), total=len(self.in_range), source=source, fixed=self.fixed,
+                              aligned=int(self.in_range.sum()), total=len(self.in_range), source=source, fixed=self.ground.fixed,
                               rectified=bool(self.lens), threshold=THRESHOLD)
 
 

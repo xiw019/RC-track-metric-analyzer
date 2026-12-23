@@ -7,6 +7,7 @@ import {
   type Activity,
   type RaceEvent,
   type Run,
+  type Source,
   type Track,
 } from "./model";
 import { LinkForm, RunForm } from "./ActivityForms";
@@ -37,6 +38,7 @@ type Props = {
   importRun: (file: File) => void;
   camera?: () => void;
   review?: (run: Run) => void;
+  saved: (run: Run, link: Source) => void;
 };
 
 function Overview({
@@ -229,6 +231,7 @@ function Runs(props: Props) {
         runs={runs}
         readOnly={readOnly}
         timing={review}
+        saved={props.saved}
         move={move}
         edit={(run) => edit({ kind: "run", run })}
         trash={remove}

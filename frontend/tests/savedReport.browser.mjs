@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+
+export async function checkSavedReport(page, origin) {
+  const list = origin + "/api/activities";
+  const [session] = await (await page.request.get(list)).json();
+  const [run] = session.runs;
+  const [link] = run.sources;
+  const url = list + `/${session.id}/runs/${run.id}/sources/${link.id}/report`;
+  // The fixture keeps its video for the editor exercises. Only change discovery.
+  link.available = false;
+  await page.route(list, (route) => route.fulfill({ json: [session] }));
+  const forbidden = [];
+  page.on("request", (r) => {
+    const path = new URL(r.url()).pathname;
+    if (r.method() !== "GET" || /^\/api\/(videos\/|practice\/[^/]+\/runs\/|live\/)/.test(path))
+      forbidden.push(path);
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const saved = page.locator(`button[data-link-id="${link.id}"]`);
+  const back = page.locator(".backToRuns");
+  await page.goto(origin);
+  assert.equal(await saved.innerText(), "Saved report");
+  await saved.press("Enter");
+  const row = page.locator(".runSummary tbody tr");
+  await row.waitFor();
+  assert.ok(await back.evaluate((el) => el === document.activeElement));
+  const [name, laps, last, best] = await row.locator("td").allInnerTexts();
+  assert.equal(name, "Amber");
+  assert.equal(laps, "2");
+  assert.ok(Math.abs(Number(last) - 8.75) < 0.01);
+  assert.ok(Math.abs(Number(best) - 8) < 0.01);
+  await button("Amber").click();
+  await page.locator(".runLaps .lapBlock button").first().click();
+  for (const selector of [".runPath", '[aria-label="Speed by elapsed time"]'])
+    await page.locator(selector + " path").nth(1).waitFor();
+  assert.equal(await page.locator("video, iframe").count(), 0);
+  await back.press("Enter");
+  await page.locator("[data-link-id]:focus").waitFor();
+
+  // The source is still tracked, but its sibling has no saved measurements.
+  run.sources.unshift({ ...link, id: link.asset_id, tracked: false });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.reload();
+  assert.ok(await page.locator(`[data-link-id="${link.asset_id}"]`).isDisabled());
+  await page.route(url, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.run_id = "wrong";
+    await route.fulfill({ response, json });
+  }, { times: 1 });
+  await saved.press("Enter");
+  await page.getByText("The saved report does not match this Run source.").waitFor();
+  assert.equal(await row.count(), 0);
+  await button("Retry").press("Enter");
+  await row.waitFor();
+  await button("简体中文").click();
+  await page.getByText("原视频不可用。此报告仅供查看。").waitFor();
+  assert.ok(await page.locator(".runWorkbench").evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await back.press("Enter");
+  await saved.and(page.locator(":focus")).waitFor();
+
+  // Reconnecting the original after a failed read should expose the editor
+  // without discarding the current Session or requiring a page reload.
+  await page.route(url, (route) => route.fulfill({
+    status: 409,
+    json: { detail: "Reconnect the original video and open its report to prepare offline analysis." },
+  }), { times: 1 });
+  await saved.press("Enter");
+  await page.getByText("请重新连接原视频并打开报告，以便离线分析。").waitFor();
+  link.available = true;
+  await back.press("Enter");
+  await button("打开报告").and(page.locator(":focus")).waitFor();
+  assert.deepEqual(forbidden, []);
+}

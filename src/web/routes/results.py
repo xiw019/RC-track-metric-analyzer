@@ -12,6 +12,14 @@ from ..services.tracking_jobs import TrackingJobs
 def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs, service: ResultService):
     current_user = Depends(user)
 
+    @app.get('/api/activities/{session_id}/runs/{run_id}/sources/{link_id}/report')
+    def saved_report(session_id: str, run_id: str, link_id: str, username=current_user):
+        report = service.saved_report(username, session_id, run_id, link_id)
+        try:
+            return JSONResponse(report)
+        except ValueError as exc:
+            raise HTTPException(409, 'The saved report does not match this Run source.') from exc
+
     @app.get('/api/videos/{video_id}/results')
     def results(video_id: str, username=current_user):
         return JSONResponse(service.result_for(username, video_id).payload)

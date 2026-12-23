@@ -19,15 +19,19 @@ from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Recordi
 from .track_publication import recover_publications
 
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
+_VIDEO_ID = re.compile(r'[0-9a-f]{24}')
+
+
+def _invalid_number(value):
+    raise ValueError(f'Non-finite number in saved tracks: {value}')
 
 
 @dataclass(frozen=True, slots=True)
-class Recording:
-    """One request's verified media and the work directory for this specific view."""
+class ReportSource:
+    """Saved evidence belongs to a Run source even while its media is offline."""
 
     owner_root: Path
     video_id: str
-    path: Path
     source: RunRecording | None
 
     @property
@@ -49,9 +53,11 @@ class Recording:
     def read_tracks(self) -> dict:
         """Check the saved link before using a report, even for another clip of the same file."""
         try:
-            tracks = json.loads(self.tracks_path.read_text(encoding='utf-8'))
+            tracks = json.loads(self.tracks_path.read_text(encoding='utf-8'), parse_constant=_invalid_number)
         except FileNotFoundError as exc:
             raise HTTPException(404, 'No tracking results yet.') from exc
+        except ValueError as exc:
+            raise HTTPException(409, 'The saved report does not match this Run source.') from exc
         if self.view and not self._owns_tracks(tracks):
             raise HTTPException(409, 'The saved report does not match this Run source.')
         return tracks
@@ -63,9 +69,29 @@ class Recording:
                 return False
             first, last = media.tracked_range(tracks)
             return (type(first) is int and type(last) is int and view.first <= first <= last <= view.last
-                    and all(first <= row['frame'] <= last for car in tracks['cars'] for row in car['samples']))
+                    and all(type(row['frame']) is int and first <= row['frame'] <= last
+                            for car in tracks['cars'] for row in car['samples']))
         except (KeyError, IndexError, TypeError):
             return False
+
+    def calibration(self) -> Calibration | None:
+        path = self.folder / 'calibration.json'
+        return Calibration.model_validate_json(path.read_text()) if path.exists() else None
+
+    def timing_line(self) -> TimingLine | None:
+        path = self.folder / 'timing.json'
+        return TimingLine.model_validate_json(path.read_text()) if path.exists() else None
+
+    def verify_binding(self) -> None:
+        if self.source and ActivityCatalogue(self.owner_root).recording(self.video_id) != self.source:
+            raise HTTPException(404, 'Recording not found.')
+
+
+@dataclass(frozen=True, slots=True)
+class Recording(ReportSource):
+    """Playback and editing additionally require the original media."""
+
+    path: Path
 
     def _matches_media(self) -> bool:
         try:
@@ -80,18 +106,9 @@ class Recording:
 
     def verify_current(self) -> None:
         """Recheck the binding after a slow operation without another directory scan."""
-        if not self._matches_media() or (
-            self.source and ActivityCatalogue(self.owner_root).recording(self.video_id) != self.source
-        ):
+        if not self._matches_media():
             raise HTTPException(404, 'Recording not found.')
-
-    def calibration(self) -> Calibration | None:
-        path = self.folder / 'calibration.json'
-        return Calibration.model_validate_json(path.read_text()) if path.exists() else None
-
-    def timing_line(self) -> TimingLine | None:
-        path = self.folder / 'timing.json'
-        return TimingLine.model_validate_json(path.read_text()) if path.exists() else None
+        self.verify_binding()
 
     def analysis_source(self, *, default_end=False):
         """Intersect a saved view with visible frames without changing the original link."""
@@ -161,15 +178,29 @@ class RecordingStore:
                     break
         return files
 
+    def report_source(self, username: str, session_id: str, run_id: str, link_id: str) -> ReportSource:
+        owner_root = self.data_root / 'users' / username
+        if not _VIDEO_ID.fullmatch(link_id):
+            raise HTTPException(404, 'Recording not found.')
+        source = ActivityCatalogue(owner_root).recording(link_id)
+        if source is None or (source.session_id, source.run_id) != (session_id, run_id):
+            raise HTTPException(404, 'Recording not found.')
+        report = ReportSource(owner_root, link_id, source)
+        inputs = ('tracks.json', 'calibration.json', 'timing.json', 'lens.json', 'floor.json', 'report-motion.npz')
+        if (report.folder.resolve() != owner_root.resolve() / 'studio' / link_id
+                or any((report.folder / name).is_symlink() for name in inputs)):
+            raise HTTPException(404, 'Recording not found.')
+        return report
+
     def _resolve(self, username: str, video_id: str) -> Recording | None:
         # The ID also names the work directory. Reject malformed saved links.
-        if not isinstance(video_id, str) or not re.fullmatch(r'[0-9a-f]{24}', video_id):
+        if not isinstance(video_id, str) or not _VIDEO_ID.fullmatch(video_id):
             return None
         owner_root = self.data_root / 'users' / username
         # Only the legacy library accepts an asset ID without a Run.
         files = None if self.require_run else self.listing(username)
         if files is not None and video_id in files:
-            return Recording(owner_root, video_id, files[video_id], None)
+            return Recording(owner_root, video_id, None, files[video_id])
         source = ActivityCatalogue(owner_root).recording(video_id)
         if source is None:
             return None
@@ -179,7 +210,7 @@ class RecordingStore:
         path = files.get(view.asset_id)
         if path is None or not view.available(path):
             return None
-        return Recording(owner_root, video_id, path, source)
+        return Recording(owner_root, video_id, source, path)
 
     def find_video(self, username, video_id) -> Path | None:
         """Playback is optional when opening a saved analysis."""

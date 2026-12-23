@@ -13,6 +13,7 @@ type Props = {
   runs: Run[];
   readOnly: boolean;
   timing?: (run: Run) => void;
+  saved: (run: Run, link: Source) => void;
   move: (index: number) => void;
   edit: (run: Run) => void;
   trash: (run: Run) => void;
@@ -38,6 +39,7 @@ export default function RunList({
   runs,
   readOnly,
   timing,
+  saved,
   move,
   edit,
   trash,
@@ -50,17 +52,18 @@ export default function RunList({
     return () => document.removeEventListener("keydown", jumpToTail);
   }, [runs.length]);
 
-  function recordingButton(link: Source, showIcon = false) {
+  function recordingButton(run: Run, link: Source, showIcon = false) {
+    const offline = !link.available && link.tracked;
     const Icon = link.tracked ? Timer : ChevronRight;
     return (
       <button
         className="actOpen"
         data-link-id={link.id}
-        disabled={readOnly || !link.available}
-        onClick={() => open(link.id)}
+        disabled={!offline && (readOnly || !link.available)}
+        onClick={() => offline ? saved(run, link) : open(link.id)}
       >
         {showIcon && <Icon size={15} />}
-        {link.tracked ? "Open report" : "Open run"}
+        {offline ? "Saved report" : link.tracked ? "Open report" : "Open run"}
       </button>
     );
   }
@@ -118,7 +121,7 @@ export default function RunList({
                   Run data
                 </button>
               )}
-              {single && single.available && recordingButton(single, true)}
+              {single && (single.available || single.tracked) && recordingButton(run, single, true)}
             </div>
             {run.notes && (
               <p className="actNotes" translate="no">
@@ -179,7 +182,7 @@ export default function RunList({
                         )}
                       </small>
                     </div>
-                    {!single && recordingButton(link)}
+                    {!single && recordingButton(run, link)}
                   </div>
                 ))}
               </details>

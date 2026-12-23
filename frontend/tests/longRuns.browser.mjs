@@ -64,7 +64,8 @@ export async function checkLongRuns(page, origin) {
     const sources = row.locator("[data-link-id]");
     await sources.last().waitFor();
     assert.ok(await sources.first().isEnabled());
-    assert.ok(await sources.last().isDisabled());
+    assert.ok(await sources.last().isEnabled());
+    assert.equal(await sources.last().innerText(), "Saved report");
     assert.ok(await row.evaluate((el) => el.scrollWidth <= el.clientWidth));
     await page.keyboard.press("Control+End");
     await page.waitForFunction(() =>

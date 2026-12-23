@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { checkLimits } from "./limits.browser.mjs";
 import { checkDesk } from "./desk.browser.mjs";
+import { checkSavedReport } from "./savedReport.browser.mjs";
 import { checkLibraryReuse, checkRunReturn } from "./runReturn.browser.mjs";
 import { checkStartup, checkStartupReload } from "./startup.browser.mjs";
 
@@ -245,6 +246,11 @@ try {
   assert.deepEqual(errors, []);
   console.log("Reselecting after removing the last car requires confirmation.");
 
+  const saved = await browser.newPage();
+  saved.setDefaultTimeout(8500);
+  saved.on("pageerror", (error) => errors.push(error.message));
+  await checkSavedReport(saved, origin);
+  await saved.close();
   await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
   for (const check of [checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
     const fresh = await browser.newPage();

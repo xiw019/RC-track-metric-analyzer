@@ -106,6 +106,18 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Saved recording reports
+
+At `348eec8` a missing video disabled its report. The new owner-scoped read returned 404 on that baseline. The [API checks](../tests/test_offline_report.py) prepare a 390-frame oval, remove the original and the disposable alignment cache, restart Studio and compare both laps, statistics, world positions, speed and race analysis. They reject decoder, renderer and media-discovery calls and compare file contents and timestamps around each offline request. The timing-line control needs no prior report and has no measured speed.
+
+The [Chrome exercise](../frontend/tests/savedReport.browser.mjs) changes media discovery for the same oval. It checks keyboard return, lap paths, speed comparison, a wrong Run response, retry and a Chinese 360 px layout. A separate run with the original actually removed also exercised the reconnect prompt and refreshed source action. The editor and media routes still reject missing or replaced recordings.
+
+On [recordings A and B](#recording-checks), reuse the same saved detections and a second, untracked link to each file. The online results, JSON and CSV exports matched the baseline byte for byte. At six positions per recording, all 36 camera and car focus hashes matched. After moving each temporary copy away, both reports matched every baseline result field, including 664 and 676 samples on A and 289 and 771 on B. Chrome requested no media or Run timing details, sent no writes and returned focus to the chosen source. These recordings exercised uncalibrated review. The oval covered calibrated measurements. No tracker was retrained.
+
+The integration run passed 655 Python tests, including Windows upgrade. The final focused run passed 86 overlapping tests, including additional malformed inputs, repair after a truncated projection, a simulated camera pan and a registration gap. The final frontend run passed 158 tests and the production build. All three Chrome exercises passed. The reconnect case was also run separately with the source removed from a temporary library and its return simulated in discovery.
+
+To roll back, revert the report change and rebuild the client. The earlier version ignores the extra projection file and uses the same catalogue and tracks. It requires the original media to open the editor.
+
 ## Relational Run ownership
 
 On `5186a9e`, leave a valid view and report in a disposable library and remove only the owning Run from the Session document. Results, JSON export and car rename all returned 200. Changing the asset or either explicit frame bound in that document had the same effect. A recovery worker also published after the Run ID was changed directly during gap review. These cases required injected catalogue inconsistencies. Normal Trash already refused to remove a busy source.

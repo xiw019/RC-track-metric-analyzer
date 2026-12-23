@@ -173,9 +173,9 @@ type Props = {
 
 export default function RunWorkbench(props: Props) {
   const { source } = props;
-  const key = source.kind === "recording"
-    ? "recording/" + source.replay.key
-    : `timing/${source.sessionId}/${source.runId}`;
+  const key = source.kind === "timing"
+    ? `timing/${source.sessionId}/${source.runId}`
+    : source.kind === "recording" ? source.replay.key : source.linkId;
   return <RunView key={key} {...props} />;
 }
 
@@ -191,7 +191,7 @@ function RunView({
   const { unit } = useReplayDisplay();
   const { rows, error } = useRows(source, !!cars);
   const [detail, setDetail] = useState(false);
-  const showData = !setup && !focusCapture;
+  const showData = !setup && !focusCapture && (source.kind !== "report" || !!source.replay);
   const [chosen, select] = useState<Lap[]>([]);
   const overview = showData && !detail ? rows : undefined;
   const summary = useMemo(
@@ -202,7 +202,7 @@ function RunView({
     <section className="runWorkbench" aria-label="Run data">
       <header>
         {back && (
-          <button className="backToRuns" onClick={back}>
+          <button className="backToRuns" onClick={back} autoFocus={source.kind === "report"}>
             <ArrowLeft size={17} />
             {source.kind === "recording" ? "Back to replay" : "Back to runs"}
           </button>

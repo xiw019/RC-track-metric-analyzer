@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cropForCar, placeCar, placeSelection, selectionTarget } from "../src/analysis/selection.ts";
-import { completedLimits, withoutLimits } from "../src/library/recording.ts";
+import { completedLimits, fetchSavedReport, withoutLimits } from "../src/library/recording.ts";
 import { captureDraft, restoreDraft } from "../src/library/drafts.ts";
 
 const green = { id: 1, name: "Green", bbox: [20, 20, 20, 10] };
@@ -19,6 +19,28 @@ const initial = {
   returnTo: "select",
   cal,
 };
+
+test("A saved report belongs to the requested Session, Run and source", async (t) => {
+  const owner = { sessionId: "s", runId: "r", linkId: "camera" };
+  const report = { session_id: "s", run_id: "r", result: { video: { id: "camera" } } };
+  let payload = report;
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    assert.equal(path, "/api/activities/s/runs/r/sources/camera/report");
+    assert.equal(init.method ?? "GET", "GET");
+    return Response.json(payload);
+  });
+  assert.deepEqual(await fetchSavedReport(owner), report.result);
+  for (const invalid of [
+    { session_id: "other" }, { run_id: "other" }, { result: { video: { id: "other" } } },
+  ]) {
+    payload = { ...report, ...invalid };
+    await assert.rejects(fetchSavedReport(owner), /does not match this Run source/);
+  }
+  const controller = new AbortController();
+  const pending = fetchSavedReport(owner, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+});
 
 test("A click centres the box and keeps all four edges inside the frame", () => {
   const pick = (x, y, size = video) =>

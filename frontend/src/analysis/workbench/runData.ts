@@ -17,12 +17,13 @@ export type { Car, Lap, Point, Replay, Row, Trace } from "./runRows.ts";
 
 export type RunSource =
   | { kind: "timing"; sessionId: string; runId: string }
+  | { kind: "report"; linkId: string; replay?: Replay }
   | { kind: "recording"; replay: Replay };
 
 export function useRows(source: RunSource, active: boolean) {
   const base =
     source.kind === "timing" ? runPath(source.sessionId, source.runId) : undefined;
-  const replay = source.kind === "recording" ? source.replay : undefined;
+  const replay = source.kind === "timing" ? undefined : source.replay;
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState(false);
   const saved = useMemo(

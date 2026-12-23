@@ -33,7 +33,11 @@ See [ownership verification](ReviewVerification.md#relational-run-ownership) for
 
 ## Reading a Run on the development branch
 
-The [Run list](../frontend/src/activity/RunList.tsx) offers the timing journal when the Run has timing data, and a recording report for each available source. A single Run can have both. They can describe the same driving, so the client keeps their totals separate.
+The [Run list](../frontend/src/activity/RunList.tsx) offers the timing journal when the Run has timing data, and a report for each tracked source. A single Run can have both. They can describe the same driving, so the client keeps their totals separate.
+
+When media is missing or replaced, **Saved report** reads `GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/report`. The authenticated owner and all three identifiers must match the active catalogue before and after measurement. [ReportSource](../src/web/services/recording_store.py) can read the saved observations and camera setup without acquiring a media path. Playback, editing and tracking require a verified Recording. The client checks the returned identifiers before presenting the same lap comparison workbench. Returning from a failed read refreshes media availability.
+
+The [measurement service](../src/web/services/result_service.py) derives lap and speed data from the current observations. A timing line alone can provide laps without speed. For calibrated results, a successful measurement with the original video saves the fitted ground matrix, lens and per-frame registration in `studio/{link_id}/report-motion.npz`. [Projection storage](../src/web/services/report_projection.py) binds this data to the source, range and camera setup. Rendering a different preview can replace `alignment.npz` independently. A missing or stale projection requires opening the report again with the original recording. A read-only review never renders an overhead image or writes to the Run.
 
 [Session list and detail reads](../src/web/services/activity_workspace.py) start with the requested Sessions and their ordered Runs. The [catalogue](../src/web/services/activity_catalogue.py) reads timing markers by Session using the existing `run_session` index. The same transaction reads recording views only for requested links. A timing-only Session needs neither the recording table nor a videos directory. An empty Session skips both lookups.
 

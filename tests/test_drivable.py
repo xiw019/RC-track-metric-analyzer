@@ -1,10 +1,11 @@
 """Track masks are local to a calibrated recording, never to a replay crop."""
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
 from pydantic import ValidationError
 
-from src.core.bird import TrackPlane
+from src.core.bird import GroundMotion
 from src.core.drivable import DriveMask, drive_guard, mask_origin
 
 
@@ -15,13 +16,11 @@ INFIELD = [(1, 1), (2, 1), (2, 2), (1, 2)]
 class DrivableTests(unittest.TestCase):
     def setUp(self):
         # A recording at 100 px/m, with a pan on frame 1 and one failed alignment.
-        plane = TrackPlane.__new__(TrackPlane)
-        plane.transforms = np.repeat(np.eye(3)[None], 3, axis=0)
-        plane.transforms[1, 0, 2] = -150
-        plane.ok = np.array([True, True, False])
-        plane.fixed = False
-        plane.matrix = np.diag([.01, .01, 1.])
-        plane.grid = plane.lens = plane.fit = None
+        transforms = np.repeat(np.eye(3)[None], 3, axis=0)
+        transforms[1, 0, 2] = -150
+        plane = GroundMotion(np.diag([.01, .01, 1.]), None, transforms, np.array([True, True, False]),
+                             SimpleNamespace(finish=[]))
+        plane.grid = plane.fit = None
         plane.corners = np.asarray(OUTER, float)
         self.plane = plane
 
