@@ -233,6 +233,8 @@ export const zh: Readonly<Record<string, string>> = {
   "The new run could not be found.": "找不到新建的出车。",
   "Choose a run": "选择出车",
   "Run source unavailable.": "这次出车的素材不可用。",
+  "Tracking status does not match this Run source.":
+    "追踪任务与这次出车所选的素材不匹配。",
   "Run analysis": "出车分析",
   "Check the recording and frame range.": "请检查录像和帧范围。",
   "Publish revision": "发布新版本",

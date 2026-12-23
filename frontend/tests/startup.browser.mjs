@@ -116,6 +116,33 @@ export async function checkStartup(page, origin) {
     assert.equal(await page.locator(".editorName, [role=alert]").count(), 0);
     await page.unroute(jobs);
   }
+
+  // Only completion of the recovered job for this exact link can refresh its report.
+  const polls = [], writes = [];
+  page.on("request", (r) => {
+    if (r.url().startsWith(jobs + "/")) polls.push(r.url());
+    if (r.method() !== "GET") writes.push(r.url());
+  });
+  await page.route(jobs, (r) => r.fulfill({ json: [job] }));
+  await page.clock.install();
+  const done = { ...job, status: "done" };
+  for (const update of [{ ...job, id: "other" }, { ...done, video_id: link.asset_id }, done]) {
+    polls.length = results.length = 0;
+    await page.route(jobs + "/*", (r) => r.fulfill({ json: update }), { times: 1 });
+    await page.goto(origin);
+    if (update === done) {
+      // The finish-line exercise can leave this recording with zero completed laps.
+      await page.frameLocator("iframe").getByRole("button", { name: "Back to runs", exact: true }).waitFor();
+      assert.equal(await page.locator(".editorName").innerText(), session.name + " / " + run.name);
+      assert.deepEqual(results, [video + "/results", video + "/results"]);
+    } else {
+      await page.getByText("Tracking status does not match this Run source.", { exact: true }).waitFor();
+      await page.clock.fastForward(1000);
+      assert.deepEqual(results, [video + "/results"]);
+    }
+    assert.deepEqual(polls, [jobs + "/active"]);
+    assert.deepEqual(writes, []);
+  }
 }
 
 // A library error can expose Reload after the first Session list succeeded.

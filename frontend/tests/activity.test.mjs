@@ -89,6 +89,9 @@ test("resume the first available job by link even when Sessions share a name and
     sources,
   });
   assert.equal(resumeJob(items, jobs.slice(0, 2)), undefined);
+  const malformed = ["", " ", "../other", null, 7].map((id) => ({ id, video_id: "view1" }));
+  assert.equal(resumeJob(items, malformed), undefined);
+  assert.equal(resumeJob(items, [...malformed, jobs[2]]).job, jobs[2]);
   assert.equal(resumeJob([], jobs), undefined);
   assert.equal(resumeJob(items, []), undefined);
   const renamed = { ...items[1], name: "Thursday" };

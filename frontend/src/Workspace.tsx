@@ -9,6 +9,7 @@ import { useCarSelection } from "./analysis/useCarSelection";
 import { useAnalysisRange } from "./analysis/useAnalysisRange";
 import { useWorkspaceNavigation } from "./flow/useWorkspaceNavigation";
 import { useTrackingJob } from "./analysis/useTrackingJob";
+import { checkedJob } from "./analysis/trackingJob";
 import {
   trackingRequest,
   type TrackingAction,
@@ -516,12 +517,11 @@ export default function Workspace({
         resume,
       });
       if (confirmation && !confirmAction(confirmation)) return;
-      setJob(
-        await api<Job>(base + path, {
-          method: "POST",
-          body: JSON.stringify(body),
-        }),
-      );
+      const submitted = await api<Job>(base + path, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      setJob(checkedJob(submitted, source.id));
     });
   const applyCalibration = async (candidate: Cal, stay = false) => {
     const value = await storeCalibration(candidate);

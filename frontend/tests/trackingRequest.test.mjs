@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { trackingRequest } from "../src/analysis/trackingRequest.ts";
+import { checkedJob } from "../src/analysis/trackingJob.ts";
 import {
   selectionHint,
   followLabel,
@@ -26,6 +27,19 @@ const setup = {
   resume: false,
   learnAppearance: true,
 };
+
+test("a job stays on the submitted Run source through every status", () => {
+  const job = { id: "job-1", video_id: "clip-a", status: "queued" };
+  assert.equal(checkedJob(job, "clip-a"), job);
+  for (const invalid of [null, { ...job, id: "" }, { ...job, id: "x/cancel" }, { ...job, video_id: "clip-b" }])
+    assert.throws(() => checkedJob(invalid, "clip-a"), /does not match/);
+  for (const status of ["queued", "running", "done", "cancelled", "error"]) {
+    const update = { ...job, status };
+    assert.equal(checkedJob(update, "clip-a", job.id), update);
+    assert.throws(() => checkedJob(update, "clip-b", job.id), /does not match/);
+    assert.throws(() => checkedJob(update, "clip-a", "job-2"), /does not match/);
+  }
+});
 
 test("recovery posts engine settings alone and leaves the saved range intact", () => {
   assert.deepEqual(trackingRequest("recover", { ...setup, resume: true }), {

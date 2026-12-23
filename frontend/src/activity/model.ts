@@ -1,3 +1,4 @@
+import { validJobId } from "../analysis/trackingJob.ts";
 import type { Job, Result, Video } from "../types";
 
 export const sessionKinds = {
@@ -139,6 +140,7 @@ function hasView(session: Activity, id: string) {
 // A job belongs to a linked view. One asset can back several independent Runs.
 export function resumeJob(items: Activity[], jobs: Job[]) {
   for (const job of jobs) {
+    if (!validJobId(job?.id)) continue;
     const session = items.find((item) => hasView(item, job.video_id));
     if (!session) continue;
     const match = chooseSource(runChoices(session), job.video_id);

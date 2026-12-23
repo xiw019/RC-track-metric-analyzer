@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { api } from "../api";
 import { fetchReport } from "../library/recording";
 import type { Job, Result } from "../types";
+import { checkedJob } from "./trackingJob";
 
 type Handlers = {
   progress: (job?: Job) => void;
@@ -27,8 +28,9 @@ export function useTrackingJob(
     let timer = 0;
     async function poll() {
       try {
-        const update = await api<Job>("/jobs/" + id, { signal });
+        const response = await api<Job>("/jobs/" + id, { signal });
         if (signal.aborted) return;
+        const update = checkedJob(response, sourceId, id);
         switch (update.status) {
           case "done": {
             const data = await fetchReport(sourceId, signal);

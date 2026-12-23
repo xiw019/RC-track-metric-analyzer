@@ -95,6 +95,8 @@ The two report requests still use `/videos/{video_id}`. In Studio the parameter 
 
 Startup checks queued jobs in order and picks the first one with an available link. Both recovery and manual navigation validate the returned link ID and clip start before requesting results. The selected Session and the current report change only after a successful load. Returning home disposes the workbench and refreshes the catalogue.
 
+After submission, [the client](../frontend/src/analysis/trackingJob.ts) checks the returned job ID and source before displaying progress or offering cancellation. Every [poll](../frontend/src/analysis/useTrackingJob.ts) must match both the job ID requested and the selected link. On a mismatch the editor stops polling, retains the current report or selection, and displays a warning. It sends no cancellation request on its own. See the [tracking job checks](ReviewVerification.md#tracking-job-identity).
+
 Each video import uploads one asset before writing the catalogue. The destination determines which command follows.
 
 * On the empty workspace or the Session list, the client sends the local date, proposed Session name and asset ID to `POST /api/activities/import`. This creates a Session with Run 1 and its first source.
