@@ -42,6 +42,20 @@ class LiveReviewTests(VehicleLibraryCase):
         self.addCleanup(live.practice.disconnect, 'stopped')
         return live
 
+    def test_saved_timing_needs_no_recording_storage(self):
+        run, _, _ = self.add(0)
+        videos = self.workspace.home / 'videos'
+        if videos.exists():
+            videos.rmdir()
+        with self.catalogue.transaction(write=True) as db:
+            db.execute('DROP TABLE recording_views')
+        session, = self.client.get('/api/activities').json()
+        self.assertEqual(self.client.get('/api/activities/' + self.key).json(), session)
+        timed, = session['runs']
+        self.assertEqual((timed['id'], timed['timing'], timed['sources']), (run, True, []))
+        self.assertEqual(self.page()['laps'][0]['duration'], 3)
+        self.assertFalse(videos.exists())
+
     def test_empty_and_legacy_reads_do_not_migrate_or_reveal_other_sessions(self):
         self.assertEqual(self.page(), dict(laps=[], more=False))
         self.add(0)

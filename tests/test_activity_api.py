@@ -356,6 +356,49 @@ class ActivityApiTests(unittest.TestCase):
         original.unlink()
         self.assertFalse(self.client.get(self.url).json()['runs'][0]['sources'][0]['available'])
 
+    def test_mixed_catalogue_checks_only_linked_files_and_current_view_reports(self):
+        plain = self.setup_runs(1)
+        plain_url = self.url
+        original = self.recording()
+        self.setup_runs()
+        linked = self.post(self.links[0], asset_id=self.asset, version=3)
+        linked = self.post(self.links[1], asset_id=self.asset, version=linked['version'])
+        first, second = (run['sources'][0] for run in linked['runs'])
+        report = self.home / 'studio' / second['id'] / 'tracks.json'
+        report.write_text('{}')
+        db = self.home / 'activities.sqlite3'
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute('UPDATE recording_views SET size=size+1 WHERE id=?', (first['id'],))
+        first['available'] = False
+        second['tracked'] = True
+
+        unrelated = original.with_name('Unlinked.avi')
+        unrelated.touch()
+        stat = Path.stat
+
+        def checked_stat(path, *args, **kwargs):
+            self.assertNotEqual(path, unrelated)
+            return stat(path, *args, **kwargs)
+
+        with patch.object(Path, 'stat', checked_stat):
+            self.assertEqual(self.client.get('/api/activities').json(), [linked, plain])
+            report.unlink()
+            second['tracked'] = False
+            self.assertEqual(self.client.get(self.url).json(), linked)
+
+        # The binding remains visible when the media directory is offline.
+        original.parent.rename(self.home / 'offline')
+        original.parent.touch()
+        second['available'] = False
+        self.assertEqual(self.client.get(self.url).json(), linked)
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute('DELETE FROM recording_views WHERE id=?', (second['id'],))
+        for url in (self.url, '/api/activities'):
+            self.assertEqual(self.client.get(url).status_code, 503)
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute('DROP TABLE recording_views')
+        self.assertEqual(self.client.get(plain_url).json(), plain)
+
     def track(self, key, frame, **options):
         url = '/api/videos/' + key
         car = dict(id=1, name='Amber', bbox=[20 + frame, 40, 20, 15])

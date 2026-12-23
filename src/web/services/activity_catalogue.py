@@ -240,8 +240,17 @@ class ActivityCatalogue:
         return any(link.id == view.id and link.asset_id == view.asset_id and link.end_frame is None
                    for activity, _ in self.activities() for run in activity.runs for link in run.sources)
 
-    def views(self) -> dict[str, RecordingView]:
+    def run_details(self, session_ids: list[str], link_ids: list[str]) -> tuple[set[str], dict[str, RecordingView]]:
+        """Use the Session index for timing and read only the requested recording bindings."""
+        timing: set[str] = set()
+        views: dict[str, RecordingView] = {}
         with self.transaction() as db:
-            if db is None:
-                return {}
-            return {row['id']: RecordingView(**row) for row in db.execute('SELECT * FROM recording_views')}
+            if has_table(db, 'practice_runs'):
+                rows = db.execute('SELECT id FROM practice_runs WHERE session IN (SELECT value FROM json_each(?))',
+                                  (json.dumps(session_ids),))
+                timing = {row['id'] for row in rows}
+            if link_ids and db is not None:
+                rows = db.execute('SELECT * FROM recording_views WHERE id IN (SELECT value FROM json_each(?))',
+                                  (json.dumps(link_ids),))
+                views = {row['id']: RecordingView(**row) for row in rows}
+        return timing, views

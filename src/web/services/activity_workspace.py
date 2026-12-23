@@ -22,27 +22,27 @@ class ActivityWorkspace:
         self.catalogue = ActivityCatalogue(self.home)
 
     def present(self, records: list[tuple[ActivitySession, int]]) -> list[dict]:
-        if not records:
-            return []
-        views = self.catalogue.views()
-        files = self.store.listing(self.owner)
-        with self.catalogue.transaction() as db:
-            timing = {r[0] for r in db.execute('SELECT id FROM practice_runs')} if db and db.execute(
-                "SELECT 1 FROM sqlite_master WHERE name='practice_runs'").fetchone() else set()
-        items = []
-        for session, version in records:
-            item = dict(asdict(session), version=version)
-            for run in item['runs']:
-                if run['id'] in timing:
-                    run['timing'] = True
-                for link in run['sources']:
-                    view = views.get(link['id'])
-                    if view is None or view.asset_id != link['asset_id']:
-                        raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-                    link.update(name=view.name, available=view.available(files.get(view.asset_id)),
-                                tracked=(self.home / 'studio' / view.id / 'tracks.json').is_file())
-            items.append(item)
+        items = [dict(asdict(session), version=version) for session, version in records]
+        runs = [run for item in items for run in item['runs']]
+        if not runs:
+            return items
+        links = [link for run in runs for link in run['sources']]
+        timing, views = self.catalogue.run_details([item['id'] for item in items], [link['id'] for link in links])
+        for run in runs:
+            if run['id'] in timing:
+                run['timing'] = True
+        if links:
+            self._present_recordings(links, views)
         return items
+
+    def _present_recordings(self, links: list[dict], views: dict[str, RecordingView]) -> None:
+        files = self.store.listing(self.owner, names={view.name for view in views.values()})
+        for link in links:
+            view = views.get(link['id'])
+            if view is None or view.asset_id != link['asset_id']:
+                raise CatalogueUnavailable('Missing recording view. Check the activity library.')
+            link.update(name=view.name, available=view.available(files.get(view.asset_id)),
+                        tracked=(self.home / 'studio' / view.id / 'tracks.json').is_file())
 
     def import_session(self, name: str, day: date, asset_id: str) -> tuple[ActivitySession, int]:
         session = ActivitySession(secrets.token_hex(12), name, day)

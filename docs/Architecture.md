@@ -14,6 +14,10 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 The [Run list](../frontend/src/activity/RunList.tsx) offers the timing journal when the Run has timing data, and a recording report for each available source. A single Run can have both. They can describe the same driving, so the client keeps their totals separate.
 
+[Session list and detail reads](../src/web/services/activity_workspace.py) start with the requested Sessions and their ordered Runs. The [catalogue](../src/web/services/activity_catalogue.py) reads timing markers by Session using the existing `run_session` index. The same transaction reads recording views only for requested links. A timing-only Session needs neither the recording table nor a videos directory. An empty Session skips both lookups.
+
+For linked Runs, [RecordingStore](../src/web/services/recording_store.py) matches exact filenames against real directory entries. Only matching media files are assigned asset IDs. Each view still checks its own file stamp and report on every request. A missing or inaccessible media directory leaves those sources unavailable while saved timing remains readable. A missing binding or a binding to a different asset is a catalogue error. See the [media discovery checks](ReviewVerification.md#session-reads-and-media-discovery).
+
 | Input | Identity and clock | How the workbench reads it |
 | --- | --- | --- |
 | Linked recording | The link identifies one view and its inclusive frame bounds. Several links can share a media asset. A car index belongs to that analysis only. | The editor reads the view and its results. The [recording adapter](../frontend/src/analysis/workbench/session.ts) retains the source frame clock. Local traces use the measured lap start and end, including fractional seconds. |

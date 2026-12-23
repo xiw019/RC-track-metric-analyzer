@@ -22,6 +22,22 @@ class ServiceTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.store = RecordingStore(Path(temporary.name))
 
+    def test_linked_names_select_only_exact_media_entries(self):
+        folder = self.store.videos_dir('driver')
+        camera = folder / 'Camera.MP4'
+        camera.touch()
+        (folder / 'unrelated.avi').touch()
+        (folder / 'notes.txt').touch()
+        (folder / 'directory.mp4').mkdir()
+        (folder.parent / 'outside.mp4').touch()
+        names = {'camera.MP4', 'notes.txt', 'directory.mp4', '../outside.mp4'}
+        self.assertEqual(self.store.listing('driver', names=names), {})
+        key = self.store.asset_id(camera.name)
+        with patch.object(self.store, 'asset_id', wraps=self.store.asset_id) as identify:
+            self.assertEqual(self.store.listing('driver', names=names | {camera.name}), {key: camera})
+            identify.assert_called_once_with(camera.name)
+        self.assertEqual(len(self.store.listing('driver')), 2)
+
     def test_invalid_replacement_preserves_published_results(self):
         path = self.store.videos_dir('driver') / 'test.mp4'
         path.touch()

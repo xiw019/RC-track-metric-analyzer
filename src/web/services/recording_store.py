@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -29,9 +30,10 @@ class RecordingStore:
         self.projection_lock = threading.Lock()
         recover_publications(data_root)
 
-    def videos_dir(self, username):
+    def videos_dir(self, username, *, create=True):
         path = self.data_root / 'users' / username / 'videos'
-        path.mkdir(parents=True, exist_ok=True)
+        if create:
+            path.mkdir(parents=True, exist_ok=True)
         return path
 
     @staticmethod
@@ -39,12 +41,33 @@ class RecordingStore:
         # This key also addresses media imported by earlier desktop builds.
         return hashlib.sha256(name.encode()).hexdigest()[:24]
 
-    def listing(self, username):
-        return {
-            self.asset_id(p.name): p
-            for p in self.videos_dir(username).iterdir()
-            if p.is_file() and not p.is_symlink() and p.suffix.lower() in VIDEO_EXTENSIONS
-        }
+    def listing(self, username: str, *, names: set[str] | None = None) -> dict[str, Path]:
+        """Only explicit library discovery creates a missing media directory."""
+        if names is None:
+            return self._scan(self.videos_dir(username))
+        if not names:
+            return {}
+        folder = self.videos_dir(username, create=False)
+        try:
+            return {} if folder.is_symlink() else self._scan(folder, names)
+        except OSError:
+            # An offline media folder must not prevent reading the Run journal.
+            return {}
+
+    def _scan(self, folder: Path, names: set[str] | None = None) -> dict[str, Path]:
+        # Match actual directory entries exactly, even on case-insensitive disks.
+        files = {}
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if names is not None and entry.name not in names:
+                    continue
+                path = Path(entry.path)
+                if path.suffix.lower() not in VIDEO_EXTENSIONS or not entry.is_file(follow_symlinks=False):
+                    continue
+                files[self.asset_id(entry.name)] = path
+                if names is not None and len(files) == len(names):
+                    break
+        return files
 
     def _resolve(self, username: str, video_id: str) -> tuple[Path | None, RecordingView | None]:
         files = self.listing(username)

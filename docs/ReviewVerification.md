@@ -106,6 +106,29 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Session reads and media discovery
+
+At `6fea6d3`, opening a Session containing only saved timing read all recording views and inspected every file in the owner's videos directory. Removing the recording table broke both list and detail. The [journal check](../tests/test_live_review.py) now reads the Session, its Run and a three-second lap with no recording table or media directory. Independent SQL and filesystem tracing confirmed zero recording reads in both paths, including a timing-only detail with unrelated linked Sessions.
+
+The comparison used two versions in one process with the same disposable SQLite data and FastAPI test clients. Alternate order each round, discard two warm-ups, take the median of 14 pairs and assert the full JSON after every call. The small catalogue had one saved four-second lap. The mixed case added four links covering two independent reports on one asset, a changed timestamp and a missing file. The extra files were short generated AVIs.
+
+| Catalogue | Unrelated files | List before | List after | Detail before | Detail after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Timing only | 0 | 7.32 ms | 5.89 ms | 8.41 ms | 6.38 ms |
+| Mixed, linked Session detail | 0 | 9.82 ms | 8.36 ms | 9.86 ms | 7.79 ms |
+| Timing only | 1,000 | 186.55 ms | 6.16 ms | 186.03 ms | 6.04 ms |
+| Mixed, linked Session detail | 1,000 | 159.00 ms | 10.40 ms | 165.23 ms | 10.43 ms |
+
+The mixed case still enumerated 1,002 names to establish the missing file. It computed two media IDs, checked three file stamps and looked for four independent reports. All unrelated file stat and ID operations disappeared. File digests, journal, link IDs and flags matched. The [API tests](../tests/test_activity_api.py) also remove a report, put a file in place of the directory and delete a binding. The [store test](../tests/test_web_services.py) checks exact case, extensions, directories and traversal names. Filtered reads reject a symlinked media folder. Individual file symlinks were checked using simulated directory entries because Windows denied native symlink creation.
+
+For 500 and 2,000 Runs with no media, only the first lap was measured. The other timing markers were synthetic. A second 24-pair run measured list medians of 21.78 to 20.85 ms and 73.90 to 74.33 ms respectively. At 2,000 Runs the indexed timing lookup added about 0.9 ms. Skipping the view transaction and empty directory saved about 1.4 ms. Detail measurements varied in both directions. Large journals alone showed no consistent speed gain.
+
+The final `dev.py changed` run passed 139 Python checks. An earlier run stalled in the automatic calibration test at the invalid frame request and was stopped after repeated stack inspection. The cause remains unresolved. The Chrome activity exercise passed camera recovery, recording handoff, data-only Runs and interrupted close using a simulated device and real FFmpeg. In a separate browser check, an offline media folder left saved timing available. Restoring it and reloading recovered the original report links.
+
+Both [original recordings](#recording-checks) had a full and a bounded link to the same asset. Only the full link had a report. At 1366 × 980, all 36 canvas hashes matched across six positions and three views per recording, with no API writes. Canvas dimensions vary with viewport size, so compare at the same size. At 1366 × 768 both versions intermittently kept keyboard focus below the viewport after returning from timing. Holding the vehicle summary until after first paint reproduced a 188 px displacement on desktop and at 360 × 800. The summary inserts the vehicle controls above the Run list.
+
+To roll back, restore the workspace, catalogue and store together with their tests. No database migration or media rewrite is needed.
+
 ## Recording return and library validation
 
 Compared the production client at `7be3197` with the candidate on the same isolated server. Open a timed Run and a recording in turn. Wait for the journal or the recording preview request before activating **Back to runs**. Measure through focus on the original enabled action. Alternate the two Chrome pages, discard one warm-up per condition and take the median of ten visits per cell.
