@@ -381,6 +381,16 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Stable detection order
+
+On `cd41a80`, reversing each frame in [recording B](ReviewVerification.md#recording-checks) changed 30 Stints to 29. At frame 9 the same boxes received different temporary keys. At 797 only one of 24 slots was free. Reversal admitted a fragment of area 35.5 instead of a car of area 127.5. The visible box sets first differed at 826. Reversing 797 alone did not change the final count. Later admissions also competed. Restoring just frame 1292 in the reversed run put the total back at 30, without restoring all original identities.
+
+Discovery now retains contour area and breaks ties before the 12-car limit. Attendance applies the same priority before assigning indices, resolving equal scores, suppressing duplicate fragments or creating tracks. Observations without contours use box area. A box includes background and is not interchangeable with the measured foreground. No caller list, saved data or selection token is rewritten.
+
+On both raw recordings the original, reversed and seeded shuffled detections produced identical boards and saved results. A kept 11 Stints and 16 laps. B kept 30 Stints and zero laps. Rebuilding the three detection caches preserved every box and appearance sample. All 53 reversed replays and 42 shuffled shifted windows matched the prior normal order, including 171 lap events. Manual selection was checked separately using an in-memory store. See [order tests](../tests/test_practice.py). Revert the detector and matcher together after stopping capture to restore the previous priority.
+
+The dark car with twin lights in B still took the pink-tailed car's position at 1209 and switched back at 1260 in this baseline. Stable numbering alone cannot establish physical identity.
+
 #### Orange and white separate in recording B
 
 Replay [recording B](ReviewVerification.md#recording-checks) against `2286802` from frame zero. At 1052, automatic number 20 is on the orange car. One box covers orange and white at 1053–1055. At 1056 their centres are almost equally far from the prediction. Orange scores 0.049 and white 0.922, where lower is better. The protection for a missing car of similar colour discarded orange because its score was positive. The remaining box sent 20 after white.

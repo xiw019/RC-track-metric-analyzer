@@ -22,12 +22,26 @@ MAX_CARS = 12
 ROUTE_SAMPLES = 12
 
 
+def detection_order(box, contour_area):
+    """Prioritise measured foreground, then break ties by position and size."""
+    x, y, w, h = box
+    if contour_area is None:
+        # Other detectors supply only a box. Use raster order for equal areas.
+        return -w * h, 1, y, x, w, h
+    # Keep the native detector's bottom-to-top priority for equal contours.
+    return -contour_area, 0, -y, -x, w, h
+
+
 @dataclass(frozen=True)
 class Observation:
     box: tuple[float, float, float, float]
     palette: tuple[float, ...] = ()
     chroma: tuple[float, float] | None = None
     markings: tuple[float, float] | None = None
+    contour_area: float | None = None
+
+    def priority(self):
+        return detection_order(self.box, self.contour_area), self.palette, self.chroma or (), self.markings or ()
 
     @property
     def center(self):
@@ -1000,6 +1014,9 @@ class Attendance:
         if self.last is not None and at <= self.last:
             raise ValueError('Capture time must advance.')
         self.last = at
+        # Equal scores, overlapping fragments and the last free track all use
+        # candidate order. Assign indices once without changing the caller's list.
+        candidates = sorted(candidates, key=Observation.priority)
         for key, car in list(self.tracks.items()):
             age = at - car.seen
             if age >= ABSENCE or (not car.confirmed and (age > .25 or at - car.first > 3)):

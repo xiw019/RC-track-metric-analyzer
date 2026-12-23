@@ -1,7 +1,7 @@
 """Continuous timing with private temporary libraries and synthetic frames."""
 
 from datetime import date
-from itertools import product
+from itertools import permutations, product
 from pathlib import Path
 import tempfile
 import threading
@@ -14,7 +14,7 @@ import numpy as np
 
 from src.domain.activity import ActivitySession
 from src.domain.livery import AppearanceMemory, ReturnConfidence
-from src.domain.practice import Attendance, Observation, Gate, Track, resolve_returns
+from src.domain.practice import MAX_CARS, Attendance, Observation, Gate, Track, resolve_returns
 from src.live.practice import Practice, returning_vehicle
 from src.web.services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from src.web.services.practice_writer import Measurements
@@ -385,10 +385,12 @@ class PracticeTests(unittest.TestCase):
         self.assertGreater(board[0]['count'], 8)
         self.assertAlmostEqual(board[0]['best'], 2)
         rows = self.store.history()
-        self.assertEqual([row['reason'] for row in rows], [None, 'absent'])
-        self.assertEqual(rows[0]['run'], rows[1]['run'])
-        self.assertNotEqual(rows[0]['vehicle'], rows[1]['vehicle'])
-        self.assertEqual(len(rows[0]['laps']), board[0]['count'])
+        active, = [row for row in rows if row['vehicle'] == board[0]['id']]
+        departed, = [row for row in rows if row['vehicle'] != board[0]['id']]
+        self.assertIsNone(active['reason'])
+        self.assertEqual(departed['reason'], 'absent')
+        self.assertEqual(active['run'], departed['run'])
+        self.assertEqual(len(active['laps']), board[0]['count'])
         self.assertEqual(engine.step(51, []), [])
         self.assertIsNone(engine.run)
         engine.close('stopped')
@@ -1288,6 +1290,88 @@ class FastSegmentTests(unittest.TestCase):
         self.assertIsNone(gate.observe(2.25, (480, 100)))
         self.assertIsNone(gate.start)
 
+
+
+class DetectionOrderTests(unittest.TestCase):
+    def test_discovery_breaks_area_ties_before_the_car_limit(self):
+        blank = np.zeros((720, 1280, 3), np.uint8)
+        image = blank.copy()
+        for i in range(MAX_CARS + 1):
+            x = 20 + 60 * i
+            image[80:90, x:x + 20] = 255
+        find = cv2.findContours
+
+        def reversed_contours(*args):
+            contours, hierarchy = find(*args)
+            return contours[::-1], hierarchy
+
+        def scan():
+            detector = Discovery([])
+            for _ in range(9):
+                detector.detect(blank)
+            return detector.detect(image)
+
+        normal = scan()
+        with patch.object(cv2, 'findContours', reversed_contours):
+            reversed_scan = scan()
+        self.assertEqual(len(normal), MAX_CARS)
+        self.assertEqual(normal, reversed_scan)
+        self.assertEqual({o.contour_area for o in normal}, {19 * 9})
+
+    def test_new_numbers_and_fragment_suppression_ignore_input_order(self):
+        first = Observation((220, 40, 32, 20))
+        second = Observation((20, 40, 22, 12))
+        fragment = Observation((40, 42, 8, 7))
+        for order in permutations((first, second, fragment)):
+            with self.subTest(order=order):
+                field = Attendance()
+                inputs = list(order)
+                field.update(0., inputs)
+                self.assertEqual(tuple(inputs), order)
+                self.assertEqual({k: car.observation for k, car in field.tracks.items()},
+                                 {1: first, 2: second})
+
+    def test_equal_cost_matches_do_not_depend_on_the_candidate_index(self):
+        old = Observation((50, 60, 20, 10))
+        pairs = [
+            (Observation((48, 60, 20, 10)), Observation((52, 60, 20, 10))),
+            (old, Observation(old.box, chroma=(.3, .1))),
+            (Observation(old.box, markings=(.4, .3)), Observation(old.box, markings=(.4, .5))),
+        ]
+        for pair in pairs:
+            with self.subTest(pair=pair):
+                winners = []
+                for order in (pair, pair[::-1]):
+                    field = Attendance()
+                    car = Track(1, 0., 2., old, old.center, hits=40, confirmed=True)
+                    field.tracks[1] = car
+                    field.serial = 1
+                    field.update(2.02, list(order))
+                    self.assertEqual(car.seen, 2.02)
+                    self.assertIn(car.observation, pair)
+                    winners.append(car.observation)
+                self.assertEqual(*winners)
+
+    def test_contour_coverage_beats_a_larger_bounding_box(self):
+        dense = Observation((50, 30, 20, 12), contour_area=200)
+        sparse = Observation((55, 32, 24, 16), contour_area=80)
+        for order in ([dense, sparse], [sparse, dense]):
+            field = Attendance()
+            field.update(0., order)
+            car, = field.tracks.values()
+            self.assertIs(car.observation, dense)
+
+    def test_last_track_slot_goes_to_the_same_car_in_both_orders(self):
+        # Recording B had one slot left at frame 797. Both boxes are isolated.
+        car = Observation((823, 146, 19, 16))
+        speck = Observation((64, 148, 11, 9))
+        for order in ([car, speck], [speck, car]):
+            field = Attendance()
+            field.update(0., [Observation((50 * i, 620, 20, 10)) for i in range(MAX_CARS)])
+            field.update(.1, [Observation((50 * i, 400, 20, 10)) for i in range(MAX_CARS - 1)])
+            field.update(.2, order)
+            self.assertEqual(len(field.tracks), MAX_CARS * 2)
+            self.assertIs(field.tracks[field.serial].observation, car)
 
 
 class TrafficIdentityTests(unittest.TestCase):
