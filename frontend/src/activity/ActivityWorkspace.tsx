@@ -1,4 +1,12 @@
-import { useEffect, useState, useRef, useMemo, lazy, Suspense } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useRef,
+  useMemo,
+  lazy,
+  Suspense,
+} from "react";
 import {
   CalendarDays,
   Map as MapIcon,
@@ -25,6 +33,7 @@ import { SessionForm, EventForm } from "./ActivityForms";
 import TrackLibrary from "./TrackLibrary";
 import SessionView, { type Panel } from "./SessionView";
 import { SessionRail, Welcome } from "./SessionRail";
+import type { SessionSearch } from "./sessionSearch";
 import { cameraRead } from "../live/cameraRead";
 import ActivityTrash, {
   type TrashPanel,
@@ -43,6 +52,7 @@ type Props = {
   disabled: boolean;
   onSaving: (saving: boolean) => void;
   selected?: string;
+  search: SessionSearch;
   select: (id: string) => void;
   open: (id: string, session: Activity) => Promise<void>;
 };
@@ -54,13 +64,13 @@ export default function ActivityWorkspace({
   disabled,
   onSaving,
   selected,
+  search,
   select,
   open,
 }: Props) {
   const [items, setItems] = useState<Activity[]>([]);
   const [events, setEvents] = useState<RaceEvent[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
-  const [query, search] = useState("");
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
   const [view, setView] = useState<"live" | { sessionId: string; run: Run }>();
@@ -117,10 +127,18 @@ export default function ActivityWorkspace({
     );
   }, [desktop, live, select]);
 
-  function edit(next?: Panel) {
+  const edit = useCallback((next?: Panel) => {
     setPanel(next);
     setError("");
-  }
+  }, []);
+
+  const chooseSession = useCallback(
+    (id: string) => {
+      select(id);
+      edit();
+    },
+    [select, edit],
+  );
 
   const inFlight = useRef(false);
   async function act(job: () => Promise<void>) {
@@ -143,7 +161,7 @@ export default function ActivityWorkspace({
   function selectSaved(next: Activity) {
     setItems((prev) => updated(prev, next));
     select(next.id);
-    search("");
+    search.set("");
   }
 
   function save(path: string, body: object, method: "POST" | "PUT" = "POST") {
@@ -179,7 +197,7 @@ export default function ActivityWorkspace({
         const next = items.filter((item) => item.id !== target.id);
         setItems(next);
         select(next[0]?.id ?? "");
-        search("");
+        search.set("");
       }
       setUndo({ id, name: run?.name ?? target.name });
     });
@@ -369,13 +387,9 @@ export default function ActivityWorkspace({
             session={session}
             creating={panel?.kind === "new"}
             locked={!!panel}
-            query={query}
             search={search}
             create={create}
-            select={(id) => {
-              select(id);
-              edit();
-            }}
+            select={chooseSession}
           />
         )}
         <div className="actMain">{renderSession()}</div>

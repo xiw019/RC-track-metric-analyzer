@@ -406,6 +406,7 @@ try {
   assert.ok(race.runs[0].sources.every((s) => !s.tracked));
   await measure(race.runs[0].sources[0].id);
   await page.reload();
+  await search.fill("RaCE");
   await home.locator(".actPick").filter({ hasText: "Race" }).click();
   await button("Open report", run("Run 1")).click();
   await switcher.waitFor();
@@ -415,6 +416,9 @@ try {
   ]);
   await button("Back to runs", frame).click();
   await heading("Race").waitFor();
+  assert.equal(await search.inputValue(), "RaCE");
+  assert.equal(await home.locator(".actPick").count(), 1);
+  await search.fill("");
 
   // A drop inside the source form stays in the selected Run.
   await home

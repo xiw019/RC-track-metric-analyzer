@@ -93,6 +93,21 @@ In Chrome, a simulated live Run returned 1,500 laps across three full pages and 
 
 The [dashboard fixture](../frontend/tests/runDashboard.mjs) opens a saved Run before the camera check returns a different Session. Closing the recovered camera returns to the second Session without querying the first Run there. The production build, 152 frontend tests and all three Chrome fixtures passed. Revert the source adapters and all three callers together. No storage or server changes are required.
 
+## Session list and return navigation
+
+At `99d07d2`, opening a linked report and returning discarded the Session filter. Opening Run timing kept it. Both now use the same in-memory [filter](Architecture.md#returning-to-a-session). Returning from the editor still read activities, events, track library, camera status and the selected Session's identity summary in the desktop fixture. Typing made no requests.
+
+Two separate Chrome profiles measured input handling through a forced layout read. They exclude paint and network time.
+
+* **Many Sessions.** At 1366 × 768, 1,000 synthetic Sessions had names from `Morning 0001` to `Morning 1000` and alternating track names. The order was baseline, candidate, candidate, baseline. Typing `M`, `Mo`, `Mor`, `Morn`, `Morning` kept every row. Median time across ten inputs per build fell from 31 to 2 ms. Clearing `Morning 0999` rebuilt 999 rows and took 80 and 88 ms before, 59 and 58 ms after. Every desktop control stayed within half a CSS pixel of its original bounds. The list went from 7,006 descendant elements to 6,005 on desktop and 1,005 at 360 px. The phone still offers all 1,000 options.
+* **Many Runs.** With two Sessions, the selected Session had 1, 500 and then 1 Run. The additional Runs were empty. Median times over ten inputs per stage changed from 1.5, 17.1 and 1.15 ms to 1.0, 0.7 and 0.7 ms. Three inputs with 500 Runs still took 8.3 to 8.6 ms. The workspace rebound its drag handler ten times per stage before the change and zero times after.
+
+The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 681 px, draft focus, selection outside the filter and saving a renamed Session. The [activity exercise](../frontend/tests/runActivities.mjs) opens a report with two linked views and checks the filter on return. Separate Chrome checks covered Chinese labels, keyboard selection, the track library and switching simulated web accounts. On [recordings A and B](#recording-checks), both returns restored the selected Session and exact query. At six positions per recording, all 36 camera and car focus hashes matched the baseline using saved detections. The browser sent no writes.
+
+The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
+
+**Remaining navigation issue.** In a separate 1366 × 768 fixture with 34 empty Runs followed by a linked report, the report button was at y = 629 px before opening. On return the window had scrolled to the top and the button was at y = 4,592 px without focus. The Session and filter alone cannot locate the driver's previous Run. Check the same behavior for timing before changing the return path.
+
 ## Lap selection and language
 
 Chrome at 1366 × 768 ran the production builds in the order `a915b1f`, candidate, candidate, `a915b1f`. A simulated live car had 1,500 or 5,000 completed laps. Time includes script work through a forced layout read. The first-open column lists both observations. Other columns show median milliseconds across eight switches per language and ten changes in each direction at the selection limit. The test excludes painting, capture and network time.

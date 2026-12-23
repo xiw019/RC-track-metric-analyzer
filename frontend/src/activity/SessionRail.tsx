@@ -1,4 +1,6 @@
 import { CalendarDays, Plus } from "lucide-react";
+import { memo, useSyncExternalStore } from "react";
+import type { SessionSearch } from "./sessionSearch";
 import {
   matchingSessions,
   sessionKinds,
@@ -66,11 +68,39 @@ type Props = {
   session: Activity;
   creating: boolean;
   locked: boolean;
-  query: string;
-  search: (value: string) => void;
+  search: SessionSearch;
   select: (id: string) => void;
   create: () => void;
 };
+
+// Match the single-column layout in activities.css.
+const compactLayout = window.matchMedia("(max-width: 680px)");
+function subscribe(listener: () => void) {
+  compactLayout.addEventListener("change", listener);
+  return () => compactLayout.removeEventListener("change", listener);
+}
+
+const SessionButton = memo(function SessionButton({
+  session,
+  active,
+  locked,
+  select,
+}: Pick<Props, "session" | "locked" | "select"> & { active: boolean }) {
+  return (
+    <button
+      disabled={locked}
+      className="actPick"
+      aria-pressed={active}
+      onClick={() => select(session.id)}
+    >
+      <strong translate="no">{session.name}</strong>
+      <small>
+        <time>{session.date}</time> · <span>{sessionKinds[session.kind]}</span>
+      </small>
+      {session.track_name && <small translate="no">{session.track_name}</small>}
+    </button>
+  );
+});
 
 export function SessionRail({
   items,
@@ -78,56 +108,51 @@ export function SessionRail({
   session,
   creating,
   locked,
-  query,
   search,
   select,
   create,
 }: Props) {
-  const active = creating ? undefined : session.id;
-  const visible = matchingSessions(items, events, query);
+  const compact = useSyncExternalStore(subscribe, () => compactLayout.matches);
+  const query = useSyncExternalStore(search.subscribe, search.read);
+  const visible = compact ? null : matchingSessions(items, events, query);
   return (
     <div className="actRail sessionRail">
-      <select
-        className="actCompact"
-        aria-label="Choose a session"
-        disabled={locked}
-        value={session.id}
-        onChange={(e) => select(e.target.value)}
-      >
-        {items.map((item) => (
-          <option key={item.id} value={item.id} translate="no">
-            {item.name} · {item.date}
-          </option>
-        ))}
-      </select>
+      {compact && (
+        <select
+          aria-label="Choose a session"
+          disabled={locked}
+          value={session.id}
+          onChange={(e) => select(e.target.value)}
+        >
+          {items.map((item) => (
+            <option key={item.id} value={item.id} translate="no">
+              {item.name} · {item.date}
+            </option>
+          ))}
+        </select>
+      )}
       <button className="cta" disabled={locked} onClick={create}>
         <Plus size={16} />
         New session
       </button>
-      {items.length > 1 && (
+      {!compact && (items.length > 1 || query !== "") && (
         <input
           type="search"
           placeholder="Find a session or track"
           aria-label="Find a session or track"
           value={query}
-          onChange={(e) => search(e.target.value)}
+          onChange={(e) => search.set(e.target.value)}
         />
       )}
-      {!visible.length && <small>No matching sessions</small>}
-      {visible.map((s) => (
-        <button
+      {visible?.length === 0 && <small>No matching sessions</small>}
+      {visible?.map((s) => (
+        <SessionButton
           key={s.id}
-          disabled={locked}
-          className="actPick"
-          aria-pressed={s.id === active}
-          onClick={() => select(s.id)}
-        >
-          <strong translate="no">{s.name}</strong>
-          <small>
-            <time>{s.date}</time> · <span>{sessionKinds[s.kind]}</span>
-          </small>
-          {s.track_name && <small translate="no">{s.track_name}</small>}
-        </button>
+          session={s}
+          active={!creating && s.id === session.id}
+          locked={locked}
+          select={select}
+        />
       ))}
     </div>
   );

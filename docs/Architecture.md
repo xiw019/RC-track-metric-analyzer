@@ -33,6 +33,16 @@ The recording editor keeps a [frame index](../frontend/src/analysis/workbench/se
 
 Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Startup reads catalogue metadata and checks for active work. An active tracking job resumes in its editor. An idle launch leaves recording details and offline results unloaded. On desktop the selected Session can also load its saved practice history.
 
+### Returning to a Session
+
+The driver can inspect timing and a recording from the same Run. Timing and Live change the view inside ActivityWorkspace. Opening a recording replaces ActivityWorkspace with a separate editor. On return, Studio refreshes the catalogue and checks for a running camera. A report may have become available or a camera may still be running.
+
+Studio owns the selected Session and the in-memory [search filter](../frontend/src/activity/sessionSearch.ts) across both paths. Only [SessionRail](../frontend/src/activity/SessionRail.tsx) subscribes to typing. A desktop filter never limits the phone picker. Saving a Session or Run, importing a video, removing a Session, restoring an item and signing out clear the filter. Reloading starts a new in-memory search.
+
+For new navigation, identify the outing by Session ID and Run ID. Add a link ID when opening a specific camera or clip. The recording API accepts that link as a video ID. Keep this translation at the recording boundary. A missing recording must leave committed timing accessible. A second camera must keep its own calibration and report without adding a second copy of the same timed laps.
+
+### Opening a recording
+
 [Studio](../frontend/src/Studio.tsx) opens the editor with a selected source and the available sources in its Session. Each [choice](../frontend/src/activity/model.ts) carries the Session ID, Run ID, link ID and display name. Results and drafts use the link ID so two clips from the same file remain independent. The original filename stays on the video.
 
 Startup checks queued jobs in order and picks the first one with an available link. Both recovery and manual navigation validate the returned link ID and clip start before requesting results. The selected Session and the current report change only after a successful load. Returning home disposes the workbench and refreshes the catalogue.

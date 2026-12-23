@@ -31,6 +31,7 @@ import {
   type Activity,
 } from "./activity/model";
 import type { HomeTab } from "./activity/ActivityWorkspace";
+import { createSessionSearch } from "./activity/sessionSearch";
 
 const Workspace = lazy(() => import("./Workspace"));
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
@@ -58,6 +59,7 @@ const logo = (
 export default function App() {
   const [tab, setTab] = useState<HomeTab>("sessions");
   const [selected, select] = useState<string>();
+  const [sessionSearch] = useState(createSessionSearch);
   const [saving, setSaving] = useState(false);
   function showActivities() {
     if (pending.current) return;
@@ -287,6 +289,7 @@ export default function App() {
                 run(async () => {
                   await api("/logout", { method: "POST" });
                   drafts.clear();
+                  sessionSearch.set("");
                   guide.stop();
                   setUser(null);
                   setEditor(undefined);
@@ -331,6 +334,7 @@ export default function App() {
               tab={tab}
               changeTab={setTab}
               selected={selected}
+              search={sessionSearch}
               select={select}
               disabled={loading || settingsOpen}
               open={async (id, activity) => {

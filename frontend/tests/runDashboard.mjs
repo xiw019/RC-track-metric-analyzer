@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { checkLongLaps } from "./longLaps.browser.mjs";
 import { checkLiveReview } from "./liveReview.browser.mjs";
+import { checkSessionRail } from "./sessionRail.browser.mjs";
 import { chromium } from "playwright-core";
 
 const origin = process.argv[2];
@@ -158,16 +159,13 @@ try {
   await summaries.nth(2).waitFor();
   await expectTotals(0, ["2", "3", "2.000", "4.000"]);
   await checkLiveReview({ page, home, button });
-  const recovery = await browser.newPage();
-  recovery.setDefaultTimeout(8500);
-  recovery.on("pageerror", (e) => errors.push(e.message));
-  await checkLateCameraRecovery(recovery);
-  await recovery.close();
-  const endurance = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-  endurance.setDefaultTimeout(8500);
-  endurance.on("pageerror", (e) => errors.push(e.message));
-  await checkLongLaps(endurance, origin);
-  await endurance.close();
+  for (const check of [checkLateCameraRecovery, checkLongLaps, checkSessionRail]) {
+    const fresh = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    fresh.setDefaultTimeout(8500);
+    fresh.on("pageerror", (e) => errors.push(e.message));
+    await check(fresh, origin);
+    await fresh.close();
+  }
   assert.deepEqual(errors, []);
   console.log(
     "Session dashboard totals, corrections, filters, bilingual keyboard and rotated lap playback passed.",

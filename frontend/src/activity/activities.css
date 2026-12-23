@@ -244,8 +244,20 @@
 .actRail > * {
   flex-shrink: 0;
 }
-.actCompact {
-  display: none;
+/* Keep typing in the search field from resizing every row as a flex item. */
+@media (width > 680px) {
+  .sessionRail {
+    display: block;
+  }
+  .sessionRail > button {
+    width: 100%;
+  }
+  .sessionRail > :is(input, small) {
+    display: block;
+  }
+  .sessionRail > * + * {
+    margin-top: 8px;
+  }
 }
 .actBody:has(.sessionRail) {
   background: linear-gradient(
@@ -465,16 +477,8 @@ form.actBar {
   .actRun .actOpen {
     margin-left: auto;
   }
-  .actCompact {
-    display: block;
-  }
   .actBody:has(.sessionRail) {
     background: var(--panel);
-  }
-  .sessionRail input,
-  .sessionRail button.actPick,
-  .sessionRail small {
-    display: none;
   }
   .actBody .sessionRail {
     flex-direction: row;
