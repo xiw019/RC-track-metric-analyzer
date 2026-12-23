@@ -926,23 +926,57 @@ def _fast_return(car: Track, at: float, candidate: Observation, tracks) -> bool:
     return False
 
 
+def _passing_stationary(old: Track, new: Track, sample: Observation, at: float) -> bool:
+    """Keep the stationary centre while a moving car shares its contour."""
+    if (at - old.seen > .2 or new.shared_with not in (None, old.key)
+            or len(old.trail) < 4 or len(new.trail) < 2):
+        return False
+    parked = old.observation
+    x, y, w, h = sample.box
+    cx, cy = parked.center
+    if any(old.seen - t > .4 or dist(view.center, parked.center) > 2
+           for t, view in islice(reversed(old.trail), 4)):
+        return False
+    if not (x <= cx <= x + w and y <= cy <= y + h):
+        # The passing car can emerge first. Keep its disputed position out
+        # of both clocks until the stopped car has its own detection again.
+        offset = dist(sample.center, parked.center)
+        return (new.shared_with == old.key and offset > .5 * parked.size
+                and dist(sample.center, new.observation.center) < offset)
+    # Shared centres update motion only. Compare with the last separate views.
+    start, before = new.trail[-2]
+    end, approach = new.trail[-1]
+    if end - start > .15 or abs(old.seen - end) > .1:
+        return False
+    travel = dist(before.center, approach.center)
+    closing = dist(before.center, parked.center) - dist(approach.center, parked.center)
+    if travel < approach.size or closing < .8 * travel:
+        return False
+    if not all(view.contour_area and view.contour_area > 0 for view in (parked, approach, sample)):
+        return False
+    total = parked.contour_area + approach.contour_area
+    return abs(sample.contour_area - total) <= .15 * total
+
+
 def _merged_pair(pair, sample, index, choices, at):
     """Do not let confirmation priority take a box dominated by the newer car."""
     if len(pair) != 2 or pair[0].confirmed == pair[1].confirmed or len(sample.palette) != 11:
         return None
     old, new = pair if pair[0].confirmed else reversed(pair)
-    if any(len(car.trail) < 7 or len(car.signature) != 11 for car in pair):
-        return None
     a, b = old.observation, new.observation
     if new.shared_with != old.key:
         if old.seen != new.seen or at - old.seen > .2 or dist(a.center, b.center) > 2 * max(a.size, b.size):
             return None
+    if any(j != index and key in (old.key, new.key) and score < 1 for score, key, j in choices):
+        return None
+    if _passing_stationary(old, new, sample, at):
+        return old.key, new.key
+    if any(len(car.trail) < 7 or len(car.signature) != 11 for car in pair):
+        return None
     if sample.size < max(1.15 * a.size, .85 * b.size):
         return None
     dark = sample.palette[10]
     if abs(dark - new.signature[10]) > .15 or abs(dark - old.signature[10]) < .30:
-        return None
-    if any(j != index and key in (old.key, new.key) and score < 1 for score, key, j in choices):
         return None
     return (old.key, new.key) if _seen_apart(old, new) else None
 

@@ -381,6 +381,16 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Passing a stopped car
+
+In B on `dfa5ccc`, hiding 17 from 1230 through 1274, 1275 or 1276 left an unconfirmed car approaching a stationary white car. Both contours had area 129 at 1481 and merged into one of area 259 at 1482. The new track had six detections and only two samples in its trail. It could not pass the longer history check. White 23 took the combined box and followed the moving car for 77 frames including the merge. Clicking white in selected-only timing reproduced the error even on the original recording.
+
+The [stationary pass tests](../tests/test_practice.py) cover the shorter approach. Four recent samples must put the stopped car within two pixels of its last centre. The incoming car must close the gap by most of its travel. The combined contour must contain the stationary centre and agree with the sum of the separate foreground areas within 15%. The existing shared-box rule can then maintain motion without confirming the newcomer or recording the merged centre. If the moving car emerges first, a brief dispute still cannot move the stationary clock.
+
+In all three masks, 23 had no position updates at 1482–1485, resumed at 1486, and took zero of the 77 observations. Hiding white for another one to eight frames also gave zero transfers. In 48 manual replays, an earlier selection stayed with white. Clicking at 1481 expired without creating a Run or Stint. A fresh token after separation worked, including with four extra missing frames. SQLite positions matched the observed boxes after reopening. Reassignment and undo passed. These were service tests. The camera still lacks a notice when a pending click expires.
+
+The three longest masks still lost 17 and produced 29 Stints. The unassigned passing car occupied a slot at 1652, preventing a new arrival from starting there. Relative to the unmasked run, 26 missed one frame at 1596, 23 acquired another car at 1711, and 30 was absent. The original white car's identity after its later exit is unverified. Revert this matcher change after stopping capture to restore the old overlap handling. No stored position is rewritten.
+
 #### Split beside the pink tail
 
 On `e612e51` the [hidden bend](#twin-lights-after-the-hidden-bend) failed when the returning car was masked from 1230 through 1262–1265. At 1272 and 1273, measurements were close to the previous pass at 866. Both body errors (0.134 and 0.126) were within 0.17. Both box diagonals (67% and 69% of the old diagonal) failed the 70% scale check. At 1482 car 23 took over the missing car's path for 77 frames. Later numbers 26–30 also changed.

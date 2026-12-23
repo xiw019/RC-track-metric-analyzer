@@ -1226,6 +1226,85 @@ class PracticeTests(unittest.TestCase):
         self.assertLessEqual(len(incoming.trail), 360)
 
 
+class StationaryPassTests(unittest.TestCase):
+    @staticmethod
+    def box(x, y, w, h, area, white=.6):
+        return Observation((x, y, w, h), (0.,) * 9 + (white, 1 - white),
+                           (.04, .03), (.42, .55), area)
+
+    def approach(self):
+        field = Attendance()
+        # White stops after a second. The newcomer has only six detections.
+        for frame in range(81):
+            boxes = [self.box(47 + 2 * min(frame, 60), 71, 14, 22, 129., .75)]
+            if frame >= 75:
+                step = frame - 75
+                boxes.append(self.box(103 + 8 * step, 17 + 6 * step, 21, 17, 129., .41))
+            field.update(frame / 60, boxes)
+        stopped, passing = field.tracks.values()
+        self.assertTrue(stopped.confirmed)
+        self.assertEqual((passing.hits, len(passing.trail)), (6, 2))
+        return field, stopped, passing
+
+    def overlap(self):
+        field, stopped, passing = self.approach()
+        last = stopped.observation
+        evidence = passing.hits, passing.signature, list(passing.trail)
+        overlap = [(150, 53, 31, 40, 259.), (159, 61, 22, 32, 245.),
+                   (167, 67, 21, 26, 255.), (168, 72, 29, 22, 254.5)]
+        for frame, box in enumerate(overlap, 81):
+            merged = self.box(*box)
+            field.update(frame / 60, [merged])
+            self.assertIs(stopped.observation, last)
+            self.assertEqual(stopped.seen, 80 / 60)
+            self.assertIs(passing.observation, merged)
+            self.assertFalse(passing.confirmed)
+            self.assertEqual((passing.hits, passing.signature, list(passing.trail)), evidence)
+        return field, stopped, passing
+
+    def test_a_short_approach_can_pass_a_stopped_car_without_taking_its_identity(self):
+        field, stopped, passing = self.overlap()
+        white = self.box(168, 72, 13, 22, 121.5, .77)
+        moving = self.box(185, 79, 20, 18, 108.5)
+        field.update(85 / 60, [moving, white])
+        self.assertIs(stopped.observation, white)
+        self.assertIs(passing.observation, moving)
+        self.assertEqual(passing.hits, 7)
+
+    def test_the_moving_car_can_emerge_before_the_stopped_car(self):
+        field, stopped, passing = self.overlap()
+        field.update(85 / 60, [self.box(185, 79, 20, 18, 108.5)])
+        self.assertEqual(stopped.seen, 80 / 60)
+        self.assertEqual(passing.hits, 6)
+        white = self.box(168, 72, 13, 22, 121.5, .77)
+        moving = self.box(192, 85, 20, 20, 109.5)
+        field.update(86 / 60, [white, moving])
+        self.assertIs(stopped.observation, white)
+        self.assertIs(passing.observation, moving)
+
+    def test_the_stopped_car_can_reappear_alone(self):
+        field, stopped, passing = self.overlap()
+        white = self.box(168, 72, 13, 22, 121.5, .77)
+        field.update(85 / 60, [white])
+        self.assertIs(stopped.observation, white)
+        self.assertIsNot(passing.observation, white)
+
+    def test_weak_or_separate_detections_do_not_start_a_shared_pass(self):
+        for case in ('no area', 'single area', 'two boxes'):
+            with self.subTest(case=case):
+                field, stopped, passing = self.approach()
+                area = {'no area': None, 'single area': 128., 'two boxes': 259.}[case]
+                box = self.box(150, 64, 31, 29, area)
+                boxes = [box]
+                if case == 'two boxes':
+                    boxes.append(self.box(151, 45, 21, 17, 129., .41))
+                field.update(81 / 60, boxes)
+                self.assertIs(stopped.observation, box)
+                self.assertIsNone(passing.shared_with)
+                if case == 'two boxes':
+                    self.assertIs(passing.observation, boxes[1])
+
+
 class HiddenBendTests(unittest.TestCase):
     @staticmethod
     def lights(x, y, level=.92):
