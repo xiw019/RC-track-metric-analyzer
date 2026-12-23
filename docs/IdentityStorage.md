@@ -381,6 +381,16 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Clicking just before a merge
+
+On `986d24b`, both orange and white were selectable at 1052 in [recording B](ReviewVerification.md#recording-checks). The next three frames had a single box assigned to orange. A click on white expired before its separate box appeared at 1056.
+
+[CarChoices](../src/live/practice.py) invalidates the public token immediately when the box disappears. An accepted click can wait privately for up to 120 ms from the last measurement, only while one and the same larger confirmed track covers the old centre. Recovery requires the original unambiguous track, motion of at least one original box diagonal in the direction of travel and exactly one matching body among all detections. Closing capture, losing coverage or failing any check discards the click. No clock or sample starts for the hidden car until separation.
+
+In a raw replay with white, orange and pink clicked together at 1052, SQLite held 155, 185 and 214 measurements respectively after reopening. The white sequence matched the earlier click at 1051 from 1056 onward. Orange retained the three shared boxes, which cannot localize either car separately. Earlier clicks in A and B were unchanged. Nine cached click patterns matched in three detection orders. Another 72 replays combined four masks including the original, two lengths of missing observations, three click sequences and three orders. The stopped car kept its earlier selection, a click at 1481 expired and a fresh click after separation worked. These were capture service checks. A visible expiry notice remains open.
+
+Stop capture and revert this change to restore next-frame expiry. No saved data changes.
+
 #### Keeping a click with its car
 
 On `0941a90`, clicking orange at frame 900 in [recording B](ReviewVerification.md#recording-checks) saved 246 positions. Of these, 218 matched the twin lights after the contact at 931. The lights were unavailable for a separate click at 1151. At 1316 a white car and a pink car claimed different fragments of the same tail.

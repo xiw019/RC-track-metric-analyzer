@@ -122,6 +122,74 @@ class PracticeTests(unittest.TestCase):
             self.assertEqual([tuple(r) for r in db.execute('SELECT at,y FROM positions ORDER BY at')],
                              [(1.6, 50), (1.8, 50)])
 
+    def pending_click(self, *, both=False, moving=True):
+        engine = Practice(self.store, [], [(145, 0), (145, 300)], selected_only=True)
+        boxes = [_shell(120, 110, .2), _shell(120, 60, .7), _shell(500, 100, .4)]
+        tracks = {k: Track(k, 0., 1., box, box.center, (1000., 0.), confirmed=True, signature=box.palette)
+                  for k, box in enumerate(boxes, 1)}
+        if not moving:
+            tracks[1].velocity = (0., 0.)
+        engine._selected_step(1., tracks, boxes)
+        choices = engine.choices
+        token = choices.visible[0]['token']
+        choices.choose(token)
+        if both:
+            choices.choose(choices.visible[2]['token'])
+            tracks[3].update(1.03, _shell(530, 100, .4))
+        tracks[2].update(1.03, _shell(135, 100, .5, 50, 66))
+        observed = [t.observation for t in tracks.values() if t.seen == 1.03]
+        engine._selected_step(1.03, tracks, observed)
+        with self.assertRaises(ValueError):
+            choices.choose(token)
+        return engine, tracks
+
+    def test_a_covered_click_starts_only_after_the_same_car_separates(self):
+        engine, tracks = self.pending_click(both=True)
+        self.assertEqual(set(engine.stints), {3})
+        for at in (1.06, 1.09):
+            cover = _shell(136, 100, .5, 50, 66)
+            tracks[2].update(at, cover)
+            engine._selected_step(at, tracks, [cover])
+            self.assertEqual(set(engine.stints), {3})
+        white = _shell(170, 110, .2)
+        tracks[1].update(1.12, white)
+        engine._selected_step(1.12, tracks, [white])
+        self.assertEqual(set(engine.stints), {1, 3})
+        engine.close('stopped')
+        with self.ws.catalogue.transaction() as db:
+            self.assertEqual([tuple(r) for r in db.execute('SELECT at,x FROM positions ORDER BY at')],
+                             [(1.03, 513), (1.12, 153)])
+
+    def test_a_covered_click_cannot_survive_uncertainty_or_restart(self):
+        for case in ('expired', 'uncovered', 'new key', 'stationary', 'too close', 'reverse',
+                     'uncertain', 'other body', 'two boxes', 'new cover', 'two covers', 'restart'):
+            with self.subTest(case=case):
+                engine, tracks = self.pending_click(moving=case != 'stationary')
+                if case == 'uncovered':
+                    engine._selected_step(1.05, tracks, [])
+                if case in ('new cover', 'two covers'):
+                    cover = _shell(137, 102, .4, 50, 66)
+                    tracks[3].update(1.05, cover)
+                    boxes = [cover]
+                    if case == 'two covers':
+                        boxes.append(tracks[2].observation)
+                        tracks[2].update(1.05, boxes[-1])
+                    engine._selected_step(1.05, tracks, boxes)
+                if case == 'restart':
+                    engine.close('stopped')
+                at = 1.13 if case == 'expired' else 1.08
+                x = {'too close': 158, 'reverse': 70}.get(case, 170)
+                car = _shell(x, 110, .9 if case == 'other body' else .2)
+                tracks[1].update(at, car)
+                tracks[1].uncertain = case == 'uncertain'
+                if case == 'new key':
+                    del tracks[1]
+                    tracks[4] = Track(4, 0., at, car, car.center, confirmed=True)
+                boxes = [car, _shell(172, 109, .2)] if case == 'two boxes' else [car]
+                self.assertFalse(engine._selected_step(at, tracks, boxes))
+                engine.close('stopped')
+                self.assertFalse(self.store.history())
+
     def test_only_automatic_timing_can_rejoin_after_the_selection_deadline(self):
         lights = HiddenBendTests.lights
         finish = [(145, 0), (145, 700)]
@@ -132,7 +200,7 @@ class PracticeTests(unittest.TestCase):
                 engine.attendance.tracks = field.tracks
                 engine.attendance.serial = field.serial
                 if selected:
-                    engine.choices.update(engine.attendance.tracks)
+                    engine.choices.update(1156 / 60, engine.attendance.tracks)
                     engine.choices.choose(engine.choices.visible[0]['token'])
                 else:
                     engine.candidates[1] = Gate(finish)

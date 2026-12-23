@@ -4,9 +4,11 @@ from collections import deque
 import secrets
 import threading
 from dataclasses import dataclass, field
+from math import dist
 
-from ..domain.livery import AppearanceMemory
-from ..domain.practice import ABSENCE, Attendance, Gate, Observation, REJOIN, Track, resolve_returns
+from ..domain.livery import AppearanceMemory, matches_route_view
+from ..domain.practice import (ABSENCE, PREDICTION_HORIZON, REJOIN, Attendance, Gate,
+                               Observation, Track, resolve_returns)
 
 
 @dataclass
@@ -53,28 +55,79 @@ def returning_vehicle(profile, history, busy):
     return None
 
 
+@dataclass(frozen=True)
+class _CoveredClick:
+    seen: float
+    body: Observation
+    velocity: tuple[float, float]
+    cover: int
+
+    @classmethod
+    def hold(cls, car, at, current):
+        if at > car.seen + PREDICTION_HORIZON:
+            return None
+        cx, cy = car.observation.center
+        covers = []
+        for other in current.values():
+            if other.seen != at or other.observation.size <= car.observation.size:
+                continue
+            x, y, w, h = other.observation.box
+            if x <= cx <= x + w and y <= cy <= y + h:
+                covers.append(other.key)
+        if len(covers) != 1:
+            return None
+        return cls(car.seen, car.observation, car.velocity, covers[0])
+
+    def separated(self, car, observations):
+        """Require independent motion and just one compatible body, even among untracked boxes."""
+        old, new = self.body, car.observation
+        if car.shared_with is not None or dist(old.center, new.center) < old.size:
+            return False
+        if sum((b - a) * v for a, b, v in zip(old.center, new.center, self.velocity)) <= 0:
+            return False
+        return [o for o in observations if matches_route_view(old, o)] == [new]
+
+
 class CarChoices:
     """Expose temporary handles. Only the capture thread may start a clock."""
 
     def __init__(self):
         self._lock = threading.Lock()
         self._tokens = {}
-        self._pending = set()
+        self._pending: dict[int, _CoveredClick | None] = {}
         self.visible = []
 
     def choose(self, token):
         with self._lock:
-            if token not in self._tokens.values() or token in self._pending:
+            key = next((k for k, handle in self._tokens.items() if handle == token), None)
+            if key is None or key in self._pending:
                 raise ValueError('Car no longer available. Click a visible car.')
-            self._pending.add(token)
+            self._pending[key] = None
 
-    def update(self, visible):
+    def _resolve(self, at, current, observations):
+        selected, waiting = set(), {}
+        for key, click in self._pending.items():
+            car = current.get(key)
+            if car is None or (click and at > click.seen + PREDICTION_HORIZON):
+                continue
+            if car.seen == at:
+                if click is None or click.separated(car, observations):
+                    selected.add(key)
+                continue
+            # Keep the original key privately while a larger confirmed box covers it.
+            # The public token disappears immediately, even if the click later succeeds.
+            held = _CoveredClick.hold(car, at, current)
+            if held and (click is None or held == click):
+                waiting[key] = held
+        self._pending = waiting
+        return selected
+
+    def update(self, at, current, timed=(), observations=()):
         with self._lock:
-            selected = {k for k in visible if self._tokens.get(k) in self._pending}
-            self._pending.clear()
+            selected = self._resolve(at, current, observations)
             self._tokens = {k: self._tokens.get(k) or secrets.token_hex(12)
-                            for k in visible if k not in selected}
-            self.visible = [dict(token=token, bbox=visible[k].observation.box)
+                            for k, car in current.items() if car.seen == at and k not in timed and k not in selected}
+            self.visible = [dict(token=token, bbox=current[k].observation.box)
                             for k, token in self._tokens.items()]
             return selected
 
@@ -158,9 +211,7 @@ class Practice:
         current = {k: car for k, car in active.items()
                    if not car.uncertain and at - car.seen <= REJOIN}
         self._depart(self.stints.keys() - current.keys())
-        visible = {k: car for k, car in current.items()
-                   if k not in self.stints and car.seen == at}
-        for key in sorted(self.choices.update(visible)):
+        for key in sorted(self.choices.update(at, current, self.stints, observations)):
             self.candidates[key] = Gate(self.marks['finish'])
             self._admit(current[key], False, started=at)
         timed = {k: current[k] for k in self.stints}
@@ -316,5 +367,5 @@ class Practice:
         self.candidates.clear()
         self._identifying = ()
         if self.choices:
-            self.choices.update({})
+            self.choices.update(0., {})
         self.attendance = Attendance(selected_only=self.choices is not None)
