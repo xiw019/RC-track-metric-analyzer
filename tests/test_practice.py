@@ -1295,6 +1295,34 @@ class HiddenBendTests(unittest.TestCase):
         self.assertIs(field.tracks[2].observation, second)
         self.assertEqual(field.tracks[1].seen, 1156 / 60)
 
+    def test_smaller_return_requires_a_separate_coloured_neighbour_and_matching_contour(self):
+        for case in ('split', 'alone', 'overlap', 'same colour', 'distant', 'no area',
+                     'small area', 'narrow', 'two owners', 'confirmed rival'):
+            with self.subTest(case=case):
+                field = self.field(2 if case == 'two owners' else 1)
+                palette = (0.,) * 9 + (.5, .5)
+                old = Observation((315, 284, 32, 24), palette, (.03, .02), (.39, .55), 211.5)
+                for car in field.tracks.values():
+                    index = next(i for i, (t, _) in enumerate(car.trail) if t == 866 / 60)
+                    car.trail[index] = (866 / 60, old)
+                area = {'no area': None, 'small area': 75.}.get(case, 112.)
+                width = 14 if case == 'narrow' else 18
+                colour = (.05, .04) if case == 'same colour' else (.34, .11)
+                top = {'overlap': 248, 'distant': 210}.get(case, 240)
+                for frame, x in enumerate((294, 291), 1272):
+                    shell = Observation((x, 254, width, 20), palette, (.05, .04), (.40, .48), area)
+                    rival = Observation((x + 8, top, 10, 10), palette, colour, (.42, .49), 54.)
+                    field.update(frame / 60, [shell] if case == 'alone' else [shell, rival])
+                    if case == 'confirmed rival' and frame == 1272:
+                        self.assertIs(field.tracks[2].observation, rival)
+                        field.tracks[2].confirmed = True
+                    expected = frame if frame == 1273 and case == 'split' else 1156
+                    self.assertEqual(field.tracks[1].seen, expected / 60)
+                if case == 'split':
+                    self.assertIs(field.tracks[1].observation, shell)
+                if case in ('split', 'confirmed rival'):
+                    self.assertIs(field.tracks[2].observation, rival)
+
     def test_ambiguous_or_stationary_lights_do_not_recover_a_car(self):
         for case in ('two cars', 'two boxes', 'stationary', 'one bright sample', 'interrupted'):
             with self.subTest(case=case):

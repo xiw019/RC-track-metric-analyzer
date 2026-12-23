@@ -381,6 +381,16 @@ For a simultaneous short return, at least one car must follow its own route. The
 
 Stop capture and revert this change to require both prior paths again. Saved history is unchanged by rollback.
 
+#### Split beside the pink tail
+
+On `e612e51` the [hidden bend](#twin-lights-after-the-hidden-bend) failed when the returning car was masked from 1230 through 1262–1265. At 1272 and 1273, measurements were close to the previous pass at 866. Both body errors (0.134 and 0.126) were within 0.17. Both box diagonals (67% and 69% of the old diagonal) failed the 70% scale check. At 1482 car 23 took over the missing car's path for 77 frames. Later numbers 26–30 also changed.
+
+Only beside a smaller, clearly separated coloured car, a shorter box can now match if its short side and the square root of its measured foreground area both agree with the earlier scale. This keeps the original distance, body and timing checks. A provisional neighbour already matched to its own distinct box releases its unused alternative. A confirmed or unresolved claim still blocks that alternative. The [split test](../tests/test_practice.py) also checks a field with free slots, where the neighbour can acquire a track of its own.
+
+All four masks restored 17 at 1273. The other 29 cars and saved summaries matched the unmasked run. The 32 earlier endpoints were unchanged. Extending the sweep through 1276 gave 44 recoveries in 47 cases. The last three left fewer than two usable views. Removing the neighbour or contour measurements also prevented recovery. In those cases 23 still followed the wrong car.
+
+Both raw recordings, 53 fixed and 42 shifted controls matched the baseline. A reversed raw B run omitting the detections at 1230–1265 changed only 17 at 1233–1272. Reopening, moving and undoing 17, 23, 26 and 30 passed. Six manual click patterns with and without the mask were unchanged. Clicking the stationary white car at 1481 still recorded the passing car. Revert the two domain changes together after stopping capture. Saved records need no migration.
+
 #### Twin lights after the hidden bend
 
 On `97a0448`, automatic car 17 in [recording B](ReviewVerification.md#recording-checks) left at frame 1156. Its last box was a small fragment. The motion estimate admitted a pink tail at 1209. At 1233 it was still following the tail at (178, 376, 36, 10) while the twin lights were visible at (11, 306, 11, 16). The number switched back at 1260.

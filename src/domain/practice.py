@@ -11,7 +11,8 @@ from typing import Iterable
 
 from .crossing import FinishLine, passage
 from .livery import (AppearanceMemory, ReturnConfidence, body_match, livery_match,
-                     local_body_match, matches_route_view, near_route, paired_body_match, profile)
+                     local_body_match, matches_route_view, near_route, paired_body_match, profile,
+                     separate_neighbour)
 
 PREDICTION_HORIZON = .12
 MAX_PASSAGE_STEP = 380.
@@ -1041,14 +1042,20 @@ class Attendance:
         self.last = None
         self._pending_returns: dict[int, Observation] = {}
 
-    def _check_returns(self, at, anchors, visible, blocked):
+    def _check_returns(self, at, anchors, visible, blocked, choices):
         """Reserve one unclaimed view. Only a second moving view can restart a track."""
         previous, self._pending_returns = self._pending_returns, {}
+        # A provisional neighbour with its own distinct box no longer needs
+        # its fallback. Keep every unresolved or confirmed claim protected.
+        for _, key, i in choices:
+            rival = self.tracks[key]
+            if rival.confirmed or rival.seen != at or not separate_neighbour(visible[i], rival.observation):
+                blocked.add(i)
         reserved = set()
         options = [(key, i) for key, route in anchors.items()
                    for i, sample in enumerate(visible) if i not in blocked
                    and sample.chroma is not None and hypot(*sample.chroma) < .075
-                   and any(matches_route_view(old, sample) for old in route)]
+                   and any(matches_route_view(old, sample, visible) for old in route)]
         for key, i in _unique_links(options):
             sample = visible[i]
             prior = previous.get(key)
@@ -1132,8 +1139,7 @@ class Attendance:
             matched.add(key)
 
         if anchors or self._pending_returns:
-            blocked = protected | used | {i for _, _, i in choices}
-            used.update(self._check_returns(at, anchors, visible, blocked))
+            used.update(self._check_returns(at, anchors, visible, protected | used, choices))
 
         for i, candidate in enumerate(candidates):
             if i in used or len(self.tracks) >= MAX_CARS * 2:

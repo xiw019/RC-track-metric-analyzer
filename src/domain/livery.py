@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from math import dist, hypot
+from math import dist, hypot, sqrt
 from statistics import median
 from typing import TYPE_CHECKING
 
@@ -166,9 +166,29 @@ def body_view(obs: Observation) -> tuple[float, ...] | None:
             (whole + center) / 2, center - whole)
 
 
-def matches_route_view(old: Observation, sample: Observation) -> bool:
+def separate_neighbour(sample: Observation, other: Observation) -> bool:
+    """A smaller coloured car has a distinct box beside the returning shell."""
+    return (sample.chroma is not None and other.chroma is not None and hypot(*other.chroma) >= .25
+            and other.size < sample.size and dist(sample.center, other.center) <= sample.size
+            and _separated(sample, other))
+
+
+def _split_scale(old: Observation, sample: Observation, visible: tuple[Observation, ...]) -> bool:
+    """A short box beside a distinct car can still have the expected foreground scale."""
+    if (sample.size >= old.size or not sample.chroma or hypot(*sample.chroma) >= .075
+            or old.contour_area is None or old.contour_area <= 0
+            or sample.contour_area is None or sample.contour_area <= 0
+            or not comparable(min(old.box[2:]), min(sample.box[2:]))
+            or not comparable(sqrt(old.contour_area), sqrt(sample.contour_area))):
+        return False
+    return any(separate_neighbour(sample, other) for other in visible)
+
+
+def matches_route_view(old: Observation, sample: Observation, visible: tuple[Observation, ...] = ()) -> bool:
     """Compare body markings at the same scale and point on a previous pass."""
-    if not comparable(old.size, sample.size) or not near_route(old, sample):
+    if not near_route(old, sample):
+        return False
+    if not comparable(old.size, sample.size) and not _split_scale(old, sample, visible):
         return False
     prior, current = body_view(old), body_view(sample)
     return prior is not None and current is not None and dist(prior, current) <= _BODY_ERROR
