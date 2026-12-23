@@ -4,6 +4,7 @@ import { checkLongLaps } from "./longLaps.browser.mjs";
 import { checkLiveReview } from "./liveReview.browser.mjs";
 import { checkSessionRail } from "./sessionRail.browser.mjs";
 import { checkSavedTiming } from "./savedTiming.browser.mjs";
+import { checkSummaryReturn } from "./summaryReturn.browser.mjs";
 import { checkCameraSession } from "./cameraSession.browser.mjs";
 import { chromium } from "playwright-core";
 
@@ -168,6 +169,7 @@ try {
     checkSessionRail,
     checkCameraSession,
     checkSavedTiming,
+    checkSummaryReturn,
     checkLongRuns,
   ]) {
     const fresh = await browser.newPage({ viewport: { width: 1366, height: 768 } });

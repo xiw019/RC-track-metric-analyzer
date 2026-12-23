@@ -81,9 +81,11 @@ Only [SessionRail](../frontend/src/activity/SessionRail.tsx) subscribes to chang
 
 **Back to runs** records a [return target](../frontend/src/activity/runReturn.ts) with Session ID and Run ID. The editor adds the last successfully opened link ID. Saved timing and stopped Live timing return to **Run data**. After an interrupted stop, the client waits for the refreshed catalogue before looking up the Run.
 
-The read-only list can focus a timing action immediately. For a disabled recording it focuses the Run heading and keeps the loading notice or retry action visible while scrolling. When editing becomes available, focus transfers to the recording only if the heading still has focus. A missing link falls back to the Run heading and a missing Run to the Runs heading. The client leaves focus alone if the Session changed, the camera took over or the driver moved or cleared focus while waiting. The recording API still accepts a link as a video ID. Calibration and reports remain separate for each linked view.
+The read-only list can focus a timing action immediately. For a disabled recording it focuses the Run heading and keeps the loading notice or retry action visible while scrolling. When editing becomes available, focus transfers to the recording only if the heading still has focus and the driver has not interacted with the page. A missing link falls back to the Run heading and a missing Run to the Runs heading. Changing Session or rejoining the camera cancels the return. The recording API still accepts a link as a video ID. Calibration and reports remain separate for each linked view.
 
-For [long lists](ReviewVerification.md#long-run-list-layout), the browser may skip layout of distant Runs. Notes and the last 24 Runs keep their actual heights. The list retains all controls for keyboard navigation and browser search. On return the client checks the focused control once after paint, since newly measured neighbors can move it out of view. It never refocuses a control after the driver moves on.
+For [long lists](ReviewVerification.md#long-run-list-layout), the browser may skip layout of distant Runs. Notes and the last 24 Runs keep their actual heights. The list retains all controls for keyboard navigation and browser search.
+
+On return, an `IntersectionObserver` watches the single focused control. If layout changes such as a [late vehicle summary](ReviewVerification.md#return-after-a-late-vehicle-summary) move it outside the viewport, Studio scrolls it into view without moving focus. A key press, pointer press, wheel gesture, loss of focus or departure from the list ends observation. Browser scroll anchoring during layout can change the scroll offset without any driver input.
 
 ### Opening a recording
 

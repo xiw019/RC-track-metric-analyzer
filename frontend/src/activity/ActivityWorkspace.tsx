@@ -201,7 +201,7 @@ export default function ActivityWorkspace({
   const locked = disabled || saving || !homeReady || !!trash || !!view;
   const blocked = locked || !!panel;
   const main = useRef<HTMLDivElement>(null);
-  const provisionalFocus = useRef<HTMLElement | null>(null);
+  const provisionalFocus = useRef<(() => boolean) | null>(null);
   // A camera recovery or a different Session takes precedence over a return.
   useLayoutEffect(() => {
     const target = returnTo.current;
@@ -218,11 +218,12 @@ export default function ActivityWorkspace({
     }
     // A locked recording falls back to its heading. Upgrade it only if the
     // driver left focus there. Reload starts again with a fresh catalogue.
-    const canFocus = document.activeElement === (previous ?? document.body);
+    const canFocus = previous ? previous() : document.activeElement === document.body;
     if (homeReady || !canFocus) returnTo.current = null;
     if (!canFocus || !main.current) return;
     const focused = focusRun(main.current, target);
-    if (!homeReady) provisionalFocus.current = focused;
+    if (!homeReady) provisionalFocus.current = focused?.unchanged ?? null;
+    return focused?.stop;
   }, [returnTo, canBrowse, homeReady, saving, disabled, session, view, panel, trash]);
 
   const [drag, setDrag] = useState<"run" | "session">();

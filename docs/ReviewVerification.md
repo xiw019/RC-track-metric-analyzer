@@ -106,6 +106,23 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Return after a late vehicle summary
+
+On `8b4ad0a`, return from the second timed Run with the first Run linked to two clips. Hold the next vehicle summary until the timing button has focus and the initial layout has settled. The response adds three sections above the Runs, shifting the list down 187.5 px. The button kept keyboard focus below the window. The [Chrome exercise](../frontend/tests/summaryReturn.browser.mjs) now covers the late response with and without a second delay on Events. It also moves focus with Shift+Tab and scrolls away with the wheel.
+
+| Chrome viewport | Before summary | Original after summary | Updated after summary |
+| --- | ---: | ---: | ---: |
+| Desktop 1366 × 768 | 650–686 px | 838–873 px | 661–696 px |
+| Narrow 360 × 800 | 709–742 px | 896–930 px | 708–742 px |
+
+The values are the top and bottom of the second timing button. The first Run was already visible and kept its scroll position. Comparing scroll offsets alone failed because removing the read-only notice could adjust the page without user input. The final implementation follows the returned control until the first interaction. A wheel gesture ends assistance even at the page boundary. A script that moves the page without an input event can still trigger recentering.
+
+Separate checks exercised English and Chinese layouts, a delayed 503 with short and long messages, retry, blur, 30 and 200 px wheel movements, native scroll anchoring, keyboard paging and reopening with Enter. Clicking the native scrollbar released the observer. Seven visits to Run 9 of 17 showed one observed return control and none after opening timing again.
+
+Both [original recordings](#recording-checks) were replayed at 1366 × 768 using saved results and a separate 3.750 s journal. The summary was held on return from timing and from the recording. Both original timing buttons ended below the viewport. Both updated buttons stayed visible. Exact report links, the search filter and all 36 canvas hashes matched with no API writes.
+
+To roll back, restore `runReturn.ts`, the return effect in `ActivityWorkspace.tsx` and the dashboard exercise together. Storage and endpoints are unchanged.
+
 ## Session reads and media discovery
 
 At `6fea6d3`, opening a Session containing only saved timing read all recording views and inspected every file in the owner's videos directory. Removing the recording table broke both list and detail. The [journal check](../tests/test_live_review.py) now reads the Session, its Run and a three-second lap with no recording table or media directory. Independent SQL and filesystem tracing confirmed zero recording reads in both paths, including a timing-only detail with unrelated linked Sessions.

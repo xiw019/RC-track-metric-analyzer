@@ -15,17 +15,39 @@ export function focusRun(main: HTMLElement, { runId, linkId }: RunReturn) {
     ? run.querySelector<HTMLButtonElement>(`button${action}:enabled`) ??
       run.querySelector("h3")
     : main.querySelector<HTMLElement>("[data-runs-heading]");
-  if (!target || target === document.activeElement) return target;
-  target.focus({ preventScroll: true });
+  if (target) return focusAndKeepVisible(target);
+}
+
+// Rows and the vehicle summary can settle on different frames. A change in
+// scrollY alone can come from Chrome anchoring the list during that layout.
+function focusAndKeepVisible(target: HTMLElement) {
   const center = () =>
     target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-  center();
-  // Nearby Runs can replace estimated heights during the first paint.
-  const checkPosition = () => {
-    if (document.activeElement !== target) return;
+  if (target !== document.activeElement) {
+    target.focus({ preventScroll: true });
+    center();
+  }
+
+  const events = new AbortController();
+  let interrupted = false;
+  const unchanged = () => !interrupted && document.activeElement === target;
+  const observer = new IntersectionObserver(() => {
+    if (events.signal.aborted || !unchanged()) return;
     const { top, bottom } = target.getBoundingClientRect();
     if (top < 0 || bottom > innerHeight) center();
-  };
-  requestAnimationFrame(() => requestAnimationFrame(checkPosition));
-  return target;
+  }, { threshold: 1 });
+  function stop() {
+    events.abort();
+    observer.disconnect();
+  }
+  function interrupt() {
+    interrupted = true;
+    stop();
+  }
+  const options = { signal: events.signal, passive: true, capture: true };
+  target.addEventListener("blur", interrupt, options);
+  for (const event of ["wheel", "pointerdown", "keydown"])
+    window.addEventListener(event, interrupt, options);
+  observer.observe(target);
+  return { unchanged, stop };
 }
