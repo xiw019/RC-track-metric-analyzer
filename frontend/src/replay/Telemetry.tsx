@@ -22,7 +22,7 @@ export function TelemetryCar({ cars, car, onCar }: {
         value={car.id}
         onChange={(e) => onCar(+e.target.value)}
       >
-        {cars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        {cars.map((c) => <option translate="no" key={c.id} value={c.id}>{c.name}</option>)}
       </select>
       <ChevronDown size={14} />
     </div>

@@ -1,3 +1,4 @@
+import { vehicleLabel } from "../../VehicleOptions";
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, Activity } from "lucide-react";
 import { ApiError } from "../../api";
@@ -12,7 +13,6 @@ import {
   type Car,
   type Lap,
   type RunSource,
-  type Row,
   type Point,
 } from "./runData";
 import { LapPicker, colors } from "./LapPicker";
@@ -43,16 +43,15 @@ function line(points: Point[], xy: (p: Point) => number[] | null) {
 
 const Comparison = memo(function Comparison({
   chosen,
-  rows,
+  laps,
   unit,
   refresh,
 }: {
   chosen: Lap[];
-  rows: Row[];
+  laps: Lap[];
   unit: SpeedUnit;
   refresh?: () => void;
 }) {
-  const laps = useMemo(() => currentLaps(rows, chosen), [rows, chosen]);
   // Vehicle edits change the legend, never the selected observation or Stint.
   const { data, error, reload } = useTraces(chosen);
   if (!laps.length)
@@ -79,7 +78,7 @@ const Comparison = memo(function Comparison({
         {laps.map((lap, i) => (
           <div key={lap.id}>
             <i style={{ background: colors[i] }} />
-            <span translate="no">{lap.name} · {lap.number}</span>
+            <span translate="no">{vehicleLabel(lap.label)} · {lap.number}</span>
             <b>{time(lap.duration)} s</b>
             {lap.estimated && <small>Estimated</small>}
             {lap.duration === best ? (
@@ -216,6 +215,7 @@ function RunView({
   const { assigned, panel, editor, known, failed } = useRecordedVehicles(replay, readOnly, track);
   const { rows, error, ready, regroup } = useRows(source, !!cars, assigned);
   const showData = known && !setup && !focusCapture && (source.kind !== "report" || !!source.replay);
+  const laps = useMemo(() => currentLaps(rows, chosen), [rows, chosen]);
   const canCheck = !readOnly && detail && !!active && (source.kind === "timing" ? !!regroup : !!panel);
   const overview = showData && !detail ? rows : undefined;
   const summary = useMemo(
@@ -253,7 +253,7 @@ function RunView({
       </header>
       {children}
       {panel}
-      {review && canCheck && <LapIdentity lap={currentLaps(rows, [active])[0]} close={() => setReview(false)}>
+      {review && canCheck && <LapIdentity lap={laps[laps.length - 1]} close={() => setReview(false)}>
         {source.kind === "timing" && "stint" in active && regroup
           ? <StintReview {...source} stint={active.stint} regroup={regroup} />
           : editor}
@@ -293,7 +293,7 @@ function RunView({
                           setDetail(true);
                         }}
                       >
-                        <span translate="no">{row.name}</span>
+                        <span translate="no">{vehicleLabel(row.label)}</span>
                       </button>
                       {cars && !car && <small>Off track</small>}
                       {car?.review && <small>Check identity</small>}
@@ -318,7 +318,7 @@ function RunView({
       ) : (
         <div className="runDetails">
           <LapPicker rows={rows} chosen={chosen} select={select} />
-          <Comparison chosen={chosen} rows={rows} unit={unit} refresh={saving ? undefined : refresh} />
+          <Comparison chosen={chosen} laps={laps} unit={unit} refresh={saving ? undefined : refresh} />
           {sources && active && <RunReplay source={source} lap={active} sources={sources} />}
         </div>
       )}

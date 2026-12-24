@@ -1,5 +1,5 @@
 import type { SavedSummary } from "../../library/recording";
-import type { Sample } from "../../types";
+import type { Sample, Vehicle } from "../../types";
 import type { recordingSession } from "./session";
 import { lowerBound } from "../../replay/paths.ts";
 
@@ -10,9 +10,11 @@ export type Car = {
   speed?: number;
   review?: boolean;
 };
+// Numbers are anonymous Session cars. Strings are user names or recording aliases.
+type CarLabel = string | number;
 type LapFields = {
   id: string;
-  name: string;
+  label: CarLabel;
   number: number;
   duration: number;
   car: number;
@@ -21,8 +23,8 @@ type LapFields = {
 export type RecordedView = Replay | SavedSummary;
 type RecordedLap = LapFields & { replay: RecordedView; start: number; end: number; originalNumber: number };
 export type Lap = RecordedLap | (LapFields & { path: string; stint: string });
-export type Row = { id: number | string; name: string; laps: Lap[] };
-export type AssignedCars = ReadonlyMap<number, { id: string; name: string }>;
+export type Row = { id: number | string; label: CarLabel; laps: Lap[] };
+export type AssignedCars = ReadonlyMap<number, Vehicle>;
 
 // A stint can move between cars. Its lap key survives a name or number change.
 export function currentLaps(rows: Row[], selected: Lap[]): Lap[] {
@@ -67,16 +69,16 @@ export type Summary = {
 
 // A track ID is local to one generation of one source, never a library vehicle.
 export function recordedRows(replay: RecordedView, assigned?: AssignedCars): Row[] {
-  const rows = new Map<Row["id"], { id: Row["id"]; name: string; laps: RecordedLap[] }>();
+  const rows = new Map<Row["id"], { id: Row["id"]; label: CarLabel; laps: RecordedLap[] }>();
   for (const { id: car, name: alias, laps } of replay.cars) {
     const vehicle = assigned?.get(car);
     const id = vehicle?.id ?? car;
-    const name = vehicle?.name ?? alias;
-    const row = rows.get(id) ?? { id, name, laps: [] as RecordedLap[] };
+    const label = vehicle?.name || (vehicle?.number ?? alias);
+    const row = rows.get(id) ?? { id, label, laps: [] as RecordedLap[] };
     rows.set(id, row);
     for (const lap of laps) row.laps.push({
       id: [replay.key, replay.revision, car, lap.n].join("/"),
-      name,
+      label: row.label,
       number: lap.n,
       originalNumber: lap.n,
       duration: lap.total,
@@ -106,7 +108,7 @@ export function timingRows(base: string, data: Summary, prior: Row[] = []): Row[
   for (const entry of data.entries) {
     const id = entry.vehicle;
     if (!rows.has(id))
-      rows.set(id, { id, name: entry.name || "Car " + id, laps: [] });
+      rows.set(id, { id, label: entry.name || id, laps: [] });
     stints.set(entry.id, id);
   }
   for (const lap of data.laps) {
@@ -121,7 +123,7 @@ export function timingRows(base: string, data: Summary, prior: Row[] = []): Row[
     const id = lap.stint + "/" + lap.number;
     row.laps.push({
       id,
-      name: row.name,
+      label: row.label,
       number: row.laps.length + 1,
       duration: lap.duration,
       stint: lap.stint,

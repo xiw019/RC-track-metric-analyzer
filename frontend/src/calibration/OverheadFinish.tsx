@@ -12,6 +12,7 @@ import {
   Video,
   X,
 } from "lucide-react";
+import { vehicleLabel } from "../VehicleOptions";
 import type { BirdProjection, Point, ResultCar } from "../types";
 import { overheadPath } from "../replay/BirdView";
 import { lineLength, mapPoint, nearbyPass } from "./finishLine";
@@ -189,7 +190,7 @@ export default function OverheadFinish({
             onClick={() => setShowPath(!showPath)}
           >
             <Route size={15} />
-            <span>{car.name || "Car " + car.id} path</span>
+            <span><span translate="no">{vehicleLabel(car.name || car.id)}</span> path</span>
           </button>
         )}
         <div className="of-zoom">

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { tr } from "../locale/Language";
 import { colors, type Box } from "./cameraState";
 
 type FrameBox = [id: number, observed: boolean, ...bounds: Box];
@@ -11,7 +12,7 @@ function drawBoxes(ctx: CanvasRenderingContext2D, boxes: FrameBox[]) {
     ctx.strokeStyle = ctx.fillStyle = colors[i % colors.length];
     ctx.setLineDash(observed ? [] : [4, 4]);
     ctx.strokeRect(x - 4, y - 4, w + 8, h + 8);
-    ctx.fillText("Car " + id, x, Math.max(18, y - 10));
+    ctx.fillText(tr("Car") + " " + id, x, Math.max(18, y - 10));
   });
   ctx.restore();
 }

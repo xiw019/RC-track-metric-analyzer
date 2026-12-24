@@ -118,7 +118,7 @@ function Record({
           title={car.name}
         >
           <b>{number}</b>
-          <strong>{car.name}</strong>
+          <strong translate="no">{car.name}</strong>
         </button>
         <button
           type="button"

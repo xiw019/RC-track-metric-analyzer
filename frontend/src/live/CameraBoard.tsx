@@ -39,6 +39,7 @@ function ManualPicks({ status, picks, setPicks }: Props) {
           </option>
           {roster.map((c) => (
             <option
+              translate="no"
               key={c.id}
               value={c.id}
               disabled={picks.some((p, j) => j !== i && p.id === c.id)}

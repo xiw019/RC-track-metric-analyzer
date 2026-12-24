@@ -42,13 +42,14 @@ try {
   await toggle.click();
   await target.getByText("Indigo", { exact: true }).waitFor();
   await button("New identity").click();
-  await page.getByLabel("Car name", { exact: true }).fill("Mint");
+  await page.getByLabel("Car name", { exact: true }).fill("Track");
   await button("Save identity").click();
-  await target.getByText("Mint", { exact: true }).waitFor();
+  await target.getByText("Track", { exact: true }).waitFor();
   const summary = await (await page.request.get(directory + "/summary")).json();
   assert.deepEqual(summary, { cars: 2, stints: 0 });
   await page.setViewportSize({ width: 360, height: 800 });
   await button("简体中文").click();
+  await target.getByText("Track", { exact: true }).waitFor();
   await page.getByText("车辆身份库", { exact: true }).waitFor();
   assert.ok(await page.locator(".vlDirectory").evaluate((el) => el.scrollWidth <= el.clientWidth));
   assert.deepEqual(errors, []);

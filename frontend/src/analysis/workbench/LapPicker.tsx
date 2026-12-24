@@ -1,3 +1,4 @@
+import { vehicleLabel } from "../../VehicleOptions";
 import { memo, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { lapTime } from "../../lapStats";
 import type { Lap, Row } from "./runRows";
@@ -90,7 +91,7 @@ export const LapPicker = memo(function LapPicker({
       </div>
       {rows.map((row) => (
         <section key={row.id}>
-          <strong translate="no">{row.name}</strong>
+          <strong translate="no">{vehicleLabel(row.label)}</strong>
           {Array.from({ length: Math.ceil(row.laps.length / blockSize) }, (_, i) => {
             const start = i * blockSize;
             return (

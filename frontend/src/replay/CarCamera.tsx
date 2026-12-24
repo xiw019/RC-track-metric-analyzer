@@ -129,7 +129,7 @@ export default function CarCamera({
     >
       <span className="cc-content">
         <span className="cc-number">{number}</span>
-        <span className="cc-name">{car.name}</span>
+        <span className="cc-name" translate="no">{car.name}</span>
         <span className={tracked ? "cc-status" : "cc-status cc-gap"}>
           <span
             className={

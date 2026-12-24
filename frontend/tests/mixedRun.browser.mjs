@@ -60,9 +60,11 @@ try {
   const liveDirectory = origin + "/api/practice/" + owner.id + "/identities";
   const review = (page) => page.getByRole("dialog", { name: "Review identity" });
   const car = (page) => review(page).getByRole("combobox");
+  const journal = origin + "/api/practice/" + owner.id + "/runs/" + run.id;
   const liveReads = [];
   a.on("request", (r) => {
-    if (r.url().includes("/runs/" + run.id + "/laps/") && /\/\d+$/.test(r.url())) liveReads.push(r.url());
+    if (r.url().startsWith(journal + "?") ||
+        (r.url().startsWith(journal + "/laps/") && /\/\d+$/.test(r.url()))) liveReads.push(r.url());
   });
   for (const page of [a, b]) {
     await button(page, "Car 1").click();
@@ -91,6 +93,18 @@ try {
     await page.keyboard.press("Escape");
     await button(page, "Review identity").and(page.locator(":focus")).waitFor();
   }
+  const liveSelection = await selected(a).locator("b").allTextContents();
+  for (const [language, title, label] of [["简体中文", "核对归属", "车辆"], ["English", "Review identity", "Car"]]) {
+    await button(a, language).click();
+    await button(a, title).click();
+    const dialog = a.getByRole("dialog", { name: title });
+    assert.equal(await dialog.getByRole("combobox").locator(":checked").innerText(), label + " 2");
+    assert.equal(await dialog.locator("strong").innerText(), label + " 2 · 1 · 4.000 s");
+    assert.deepEqual(await a.locator(".runLegend span").allTextContents(), [label + " 1 · 1", label + " 2 · 1"]);
+    await a.keyboard.press("Escape");
+    assert.deepEqual(await selected(a).locator("b").allTextContents(), liveSelection);
+    assert.equal(liveReads.length, 2, "Language changes must reuse the journal and both Live traces");
+  }
   await button(b, "简体中文").click();
   await button(b, "核对归属").press("Enter");
   const narrow = b.getByRole("dialog", { name: "核对归属" });
@@ -112,7 +126,6 @@ try {
   assert.equal((await read()).adopted, "live");
   await picker(b).selectOption(side.id);
   await button(b, "Side").waitFor();
-  const journal = origin + "/api/practice/" + owner.id + "/runs/" + run.id;
   await b.route(journal + "?after=0", async (route) => {
     const rows = await (await route.fetch()).json();
     await route.fulfill({ json: { ...rows, reason: null } });
@@ -188,6 +201,14 @@ try {
   await panel(a).locator("summary").click();
   assert.ok(await panel(a).getByRole("checkbox").isChecked());
   assert.equal(await panel(a).getByRole("combobox").locator(":checked").innerText(), "Car 2");
+  const recordedSelection = await selected(a).locator("b").innerText();
+  for (const [language, label] of [["简体中文", "车辆"], ["English", "Car"]]) {
+    await button(a, language).click();
+    assert.equal(await a.locator(".runLegend span").innerText(), label + " 1 · 2");
+    assert.equal(await panel(a).locator("label b").innerText(), label + " 1");
+    assert.equal(await panel(a).getByRole("combobox").locator(":checked").innerText(), label + " 2");
+    assert.equal(await selected(a).locator("b").innerText(), recordedSelection);
+  }
   assert.equal(traceReads, 1, "Editing identity must reuse the selected lap");
   assert.equal(await selected(a).innerText(), lap);
   await button(a, "Overview").click();
@@ -197,6 +218,9 @@ try {
   await a.locator(".sessionDashboard > summary").click();
   const summary = a.locator(".dashCar > summary");
   await summary.getByText("Car 1", { exact: true }).waitFor();
+  await button(a, "简体中文").click();
+  await summary.getByText("车辆 1", { exact: true }).waitFor();
+  await button(a, "English").click();
   assert.equal(await summary.count(), 1, "The original Live stints must not be counted again");
   assert.equal(await summary.locator(".dashBest").evaluate((el) => el.lastChild.textContent), "8.001");
   await button(a, "Open run").click();

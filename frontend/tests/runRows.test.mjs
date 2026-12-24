@@ -73,12 +73,12 @@ test("A live delta preserves completed laps and copies only cars with new passag
   const merged = entries.map((entry) => ({ ...entry, vehicle: 9, name: "Mint" }));
   const rebuilt = timingRows(base, { entries: merged, laps });
   assert.equal(rebuilt.length, 1);
-  assert.equal(rebuilt[0].name, "Mint");
+  assert.equal(rebuilt[0].label, "Mint");
   const [selected] = currentLaps(rebuilt, [next[0].laps[2]]);
   assert.equal(selected, rebuilt[0].laps[3]);
-  assert.equal(selected.name, "Mint");
+  assert.equal(selected.label, "Mint");
   assert.equal(selected.car, 9);
-  assert.equal(next[0].laps[2].name, "Green");
+  assert.equal(next[0].laps[2].label, "Green");
 });
 
 test("Recording laps stay with their linked view, local car and fractional clock", () => {
@@ -126,10 +126,14 @@ test("A confirmed vehicle joins fragments by time without changing lap or trace 
   const replay = recordingSession({ id: "side", name: "Test", fps: 1, frames: 30 },
     { cars: [track(5, 10), track(9, 1)] }, "analysis:alias");
   const original = recordedRows(replay);
-  const car = { id: "vehicle", name: "Copper" };
+  const car = { id: "vehicle", name: "Copper", number: 3 };
+  const numbered = recordedRows(replay, new Map([[5, { ...car, name: "" }]]));
+  assert.equal(numbered[0].label, 3);
+  assert.equal(numbered[0].laps[0].label, 3);
+  assert.equal(numbered[1].label, "Observed 9");
   const joined = recordedRows(replay, new Map([[5, car], [9, car]]));
   assert.equal(joined.length, 1);
-  assert.equal(joined[0].name, "Copper");
+  assert.equal(joined[0].label, "Copper");
   assert.deepEqual(joined[0].laps.map((l) => [l.number, l.car, l.duration]), [[1, 9, 3], [2, 5, 3]]);
   const first = original[0].laps[0];
   assert.equal(currentLaps(joined, [first])[0], joined[0].laps[1]);

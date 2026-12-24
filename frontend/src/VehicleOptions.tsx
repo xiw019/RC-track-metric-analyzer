@@ -1,8 +1,15 @@
-import { tr } from "./locale/Language";
+import { useTranslation } from "./locale/Language";
 import type { Vehicle } from "./types";
 
-export function vehicleLabel(car?: Vehicle) {
-  return car?.name || tr("Car") + " " + (car?.number ?? "?");
+function CarNumber({ number }: { number?: number | null }) {
+  return useTranslation("Car") + " " + (number ?? "?");
+}
+
+// Literal names, including "Car 1", must survive a language switch verbatim.
+export function vehicleLabel(value: Vehicle | string | number | undefined) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return <CarNumber number={value} />;
+  return value?.name || <CarNumber number={value?.number} />;
 }
 
 export function VehicleOptions({ cars }: { cars: Vehicle[] }) {

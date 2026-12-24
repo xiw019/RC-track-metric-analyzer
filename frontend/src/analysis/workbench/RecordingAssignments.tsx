@@ -16,16 +16,16 @@ type Directory = {
 };
 
 function indexVehicles(data?: Directory, initial?: Record<string, Vehicle>) {
-  const rows = new Map<number, { id: string; name: string }>();
+  const rows = new Map<number, Vehicle>();
   if (!data) {
     for (const [track, car] of Object.entries(initial ?? {}))
-      rows.set(Number(track), { id: car.id, name: vehicleLabel(car) });
+      rows.set(Number(track), car);
     return rows;
   }
   const vehicles = new Map(data.identities.map((car) => [car.id, car]));
   for (const track of data.tracks) {
     const car = track.vehicle && vehicles.get(track.vehicle);
-    if (car) rows.set(track.id, { id: car.id, name: vehicleLabel(car) });
+    if (car) rows.set(track.id, car);
   }
   return rows;
 }
@@ -135,7 +135,7 @@ function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props
         {!single && <input type="checkbox" checked={picked.includes(id)}
           onChange={(e) => pick(e.target.checked ? [...picked, id] : picked.filter((key) => key !== id))} />}
         <span translate="no">#{id} · {aliases.get(id)}</span> →
-        {assigned.has(id) ? <b translate="no">{assigned.get(id)?.name}</b> : <span>Unassigned</span>}
+        {assigned.has(id) ? <b translate="no">{vehicleLabel(assigned.get(id))}</b> : <span>Unassigned</span>}
       </label>
     ))}
     <div className="actBar">

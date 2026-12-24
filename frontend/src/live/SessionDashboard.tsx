@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Play } from "lucide-react";
 import { lapStats, lapTime } from "../lapStats";
 import { api } from "../api";
-import { tr } from "../locale/Language";
+import { vehicleLabel } from "../VehicleOptions";
 import { compareStints, interrupted, type Stint } from "./vehicleChanges";
 import Disclosure from "./Disclosure";
 import LapVideo, { lapVideoPath } from "./LapVideo";
@@ -36,7 +36,7 @@ function StintLaps({
   ordinal: number;
   run: string;
   session: string;
-  name: string;
+  name: React.ReactNode;
 }) {
   const [number, select] = useState<number>();
   const lap = row.laps.find((l) => l.number === number);
@@ -133,7 +133,6 @@ function Standings({
 
 function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
   const comparison = useMemo(() => compareStints(entries), [entries]);
-  const groups = useMemo(() => new Map(entries.map((row) => [row.vehicle_id, row])), [entries]);
   const [run, setRun] = useState("");
   const [car, setCar] = useState("");
   const [review, setReview] = useState(false);
@@ -143,12 +142,10 @@ function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
     [comparison, entries, run, review],
   );
   const visible = car ? cars.filter((c) => c.id === car) : cars;
-  const name = (id: string) => {
-    const identity = groups.get(id);
-    if (!identity) return "";
-    if (!identity.vehicle) return identity.name;
-    return identity.name ? "#" + identity.vehicle + " · " + identity.name : tr("Car") + " " + identity.vehicle;
-  };
+  function name({ name, vehicle }: Entry) {
+    if (!vehicle) return name;
+    return name ? "#" + vehicle + " · " + name : vehicleLabel(vehicle);
+  }
   function reset() {
     setCar("");
     setRun("");
@@ -175,14 +172,14 @@ function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
           onChange={(e) => setCar(e.target.value)}
         >
           <option value="">All cars</option>
-          {car && !groups.has(car) && (
+          {car && !comparison.some((group) => group.id === car) && (
             <option disabled value={car}>
               No matching stints
             </option>
           )}
-          {comparison.map(({ id }) => (
+          {comparison.map(({ id, stints }) => (
             <option key={id} value={id} translate="no">
-              {name(id)}
+              {name(stints[0].row)}
             </option>
           ))}
         </select>
@@ -211,7 +208,7 @@ function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
             <>
               <b>
                 <ChevronRight size={16} aria-hidden />
-                <span translate="no">{name(id)}</span>
+                <span translate="no">{name(stints[0].row)}</span>
               </b>
               <span>
                 <small>Stints</small>
@@ -243,7 +240,7 @@ function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
               row={row}
               ordinal={ordinal}
               session={session}
-              name={name(id)}
+              name={name(stints[0].row)}
               run={runNames[row.run]}
             />
           ))}
