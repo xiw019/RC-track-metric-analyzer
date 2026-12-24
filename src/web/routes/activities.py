@@ -17,6 +17,7 @@ from ...domain.activity import ActivitySession, Event, Run
 from ..services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.recording_store import RecordingStore
+from ..services.run_results import run_results
 from ..services.track_library import TrackLibrary
 from ..services.tracking_jobs import TrackingJobs
 
@@ -33,6 +34,10 @@ class Revision(BaseModel):
 
 class EventUpdate(ActivityName, Revision):
     pass
+
+
+class AdoptResult(Revision):
+    adopted: str = Field(pattern='^(live|[a-f0-9]{24})$')
 
 
 class VideoImport(ActivityName):
@@ -214,6 +219,15 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         return save(ws, ordered, body.version)
+
+    @app.get('/api/activities/{key}/runs/{run_id}/results')
+    def results(key: str, run_id: str, response: Response, ws=current):
+        response.headers['Cache-Control'] = 'private, no-store'
+        return run_results(ws, key, run_id)
+
+    @app.put('/api/activities/{key}/runs/{run_id}/results')
+    def adopt_result(key: str, run_id: str, body: AdoptResult, ws=current):
+        return run_results(ws, key, run_id, change=body)
 
     @app.put('/api/activities/{key}/runs/{run_id}')
     def edit_run(key: str, run_id: str, body: RunDraft, ws=current):

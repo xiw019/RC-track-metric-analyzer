@@ -1,0 +1,230 @@
+"""One outing can have live timing and several analyses of the same driving."""
+
+from datetime import date
+import json
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from browser_fixture import seed
+from src.domain.activity import ActivitySession
+from src.web.api import create_api
+from src.web.services.activity_workspace import ActivityWorkspace
+from src.web.services.practice_store import PracticeStore
+from src.web.services.recording_store import RecordingStore
+
+
+class MixedRunTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.store = store = RecordingStore(self.root, require_run=True)
+        workspace = ActivityWorkspace(store, 'local')
+        session = ActivitySession('a' * 24, 'Morning', date(2026, 12, 17))
+        workspace.catalogue.save(session)
+        journal = PracticeStore(workspace, session.id)
+        journal.prepare()
+        run = None
+        # Two non-overlapping Stints can be corrected to the same car.
+        for start, duration in [(0, 3), (5, 4)]:
+            run, stint, _ = journal.admit(run, start, {})
+            journal.sample(stint, start, (0, 0, 10, 10))
+            journal.sample(stint, start + duration, (60, 0, 10, 10))
+            journal.flush(lap=(stint, 1, start + duration, duration),
+                          leaving=[stint], reason='absent')
+        journal.flush(run=run, reason='stopped')
+
+        asset, car, video = seed(self.root)
+        self.media = workspace.home / 'videos'
+        shutil.copyfile(self.media / 'Oval.avi', self.media / 'Second.avi')
+        _, version = workspace.catalogue.get(session.id)
+        for key in (asset, store.asset_id('Second.avi')):
+            session, version = workspace.attach(session.id, run, key, None, None, version)
+        self.a, self.b = [link.id for link in session.runs[0].sources]
+        self.tracks = workspace.home / 'studio' / self.a / 'tracks.json'
+        other, self.other_version = workspace.import_session('Evening', session.date, asset)
+        self.shared = other.runs[0].sources[0].id
+        self.owner = (session.id, run)
+        self.home = '/api/activities/' + session.id
+        self.run = self.home + '/runs/' + run
+        self.other = f'/api/activities/{other.id}/runs/{other.runs[0].id}'
+        self.wrong = f'/api/activities/{other.id}/runs/{run}'
+        self.practice = f'/api/practice/{session.id}'
+        self.live = self.practice + '/runs/' + run
+        self.library = self.practice + '/identities'
+        for link, name in [(self.a, 'Front'), (self.b, 'Side'), (self.shared, 'Evening')]:
+            folder = workspace.home / 'studio' / link
+            shutil.copyfile(workspace.home / 'studio' / asset / 'calibration.json', folder / 'calibration.json')
+            store.atomic_json(folder / 'tracks.json', dict(
+                video=dict(video, id=link), start_frame=0, end_frame=video['frames'] - 1,
+                cars=[dict(car, name=name)]))
+
+    def desktop(self):
+        with patch.dict('os.environ', RC_STUDIO_DATA=str(self.root)):
+            app = create_api(desktop=True, serve_frontend=False)
+        return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000))
+
+    def live_laps(self, client):
+        data = client.get(self.live).raise_for_status().json()
+        self.assertEqual([lap['duration'] for lap in data['laps']], [3, 4])
+        return data['laps']
+
+    def recording(self, client, run, link):
+        saved = client.get(f'{run}/sources/{link}/report').raise_for_status().json()
+        car, = saved['result']['cars']
+        self.assertEqual(len(car['laps']), 2)
+        return car['name'], car['laps']
+
+    def trash(self, client):
+        version = client.get(self.home).raise_for_status().json()['version']
+        entry = client.post(self.run + '/trash', json=dict(version=version)).raise_for_status().json()
+        return '/api/activity-trash/' + entry['id'] + '/restore'
+
+    def correction(self, client):
+        first, second = client.get(self.library).raise_for_status().json()['entries']
+        change = dict(stint=second['id'], previous=second['vehicle'], target=first['vehicle_id'], revision=0)
+        undo = dict(change, previous=first['vehicle'], target=second['vehicle_id'], revision=1, undo=True)
+        return change, undo
+
+    def test_correct_reopen_undo_and_restore_without_media(self):
+        with self.desktop() as client:
+            for link in (self.a, self.b, self.shared):
+                # Prepare durable camera geometry before disconnecting both cameras.
+                client.get('/api/videos/' + link + '/results').raise_for_status()
+            views = [(self.run, self.a), (self.run, self.b), (self.other, self.shared)]
+            reports = [self.recording(client, *view) for view in views]
+            self.assertEqual([r[0] for r in reports], ['Front', 'Side', 'Evening'])
+            laps = self.live_laps(client)
+            change, undo = self.correction(client)
+            client.patch(self.library, json=dict(changes=[change])).raise_for_status()
+
+        self.media.rename(self.root / 'disconnected')
+        with self.desktop() as client:
+            rows = client.get(self.library).raise_for_status().json()['entries']
+            self.assertEqual([row['vehicle_id'] for row in rows], [change['target']] * 2)
+            self.assertEqual(self.live_laps(client), laps)
+            client.patch(self.library, json=dict(changes=[undo])).raise_for_status()
+            self.assertEqual(client.patch(self.library, json=dict(changes=[change])).status_code, 409)
+            restore = self.trash(client)
+            self.assertEqual(client.get(self.live).status_code, 404)
+            self.assertEqual(client.get(f'{self.run}/sources/{self.a}/report').status_code, 404)
+            self.assertEqual(self.recording(client, *views[2]), reports[2])
+
+        with self.desktop() as client:
+            client.post(restore).raise_for_status()
+            rows = client.get(self.library).raise_for_status().json()['entries']
+            self.assertEqual([row['vehicle_id'] for row in rows], [change['target'], undo['target']])
+            self.assertEqual([len(row['corrections']) for row in rows], [0, 2])
+            self.assertEqual(self.live_laps(client), laps)
+            self.assertEqual([self.recording(client, *view) for view in views], reports)
+
+        (self.root / 'disconnected').rename(self.media)
+        with self.desktop() as client:
+            for (_, link), (name, measured) in zip(views, reports, strict=True):
+                car, = client.get(f'/api/videos/{link}/results').raise_for_status().json()['cars']
+                self.assertEqual((car['name'], car['laps']), (name, measured))
+
+    def test_no_unversioned_assignment_after_undo(self):
+        with self.desktop() as client:
+            change, undo = self.correction(client)
+            for action in (change, undo):
+                client.patch(self.library, json=dict(changes=[action])).raise_for_status()
+            rows = client.get(self.library).raise_for_status().json()['entries']
+            stale = client.put(self.practice + '/' + change['stint'],
+                               json=dict(previous=change['previous'], vehicle=undo['previous']))
+            self.assertIn(stale.status_code, (404, 405))
+            self.assertEqual(client.get(self.library).json()['entries'], rows)
+
+    def test_adopt_one_result_without_combining_clocks_or_leaking_across_runs(self):
+        url = self.run + '/results'
+        with self.desktop() as client:
+            response = client.get(url)
+            self.assertEqual(response.status_code, 200, response.text)
+            initial = response.json()
+            self.assertEqual((initial['session_id'], initial['run_id']), self.owner)
+            self.assertCountEqual([(r['id'], r['kind']) for r in initial['results']],
+                                  [('live', 'live'), (self.a, 'recording'), (self.b, 'recording')])
+            self.assertEqual(initial['adopted'], 'live')
+            laps = self.live_laps(client)
+            self.assertEqual(client.get(self.wrong + '/results').status_code, 404)
+            version = initial['version']
+            self.assertIs(type(version), int)
+            self.assertEqual(client.put(url, json=dict(adopted=self.shared, version=version)).status_code, 404)
+            self.assertEqual(client.get(url).json(), initial)
+            client.get('/api/videos/' + self.b + '/results').raise_for_status()
+            client.put(url, json=dict(adopted=self.b, version=version)).raise_for_status()
+            self.assertEqual(client.put(url, json=dict(adopted=self.a, version=version)).status_code, 409)
+
+        self.media.rename(self.root / 'disconnected')
+        with self.desktop() as client:
+            selected = client.get(url).raise_for_status().json()
+            self.assertEqual(selected['adopted'], self.b)
+            self.assertEqual(self.recording(client, self.run, selected['adopted'])[0], 'Side')
+            self.assertEqual(self.live_laps(client), laps)
+            self.assertEqual(client.get(self.other + '/results').json()['adopted'], self.shared)
+            restore = self.trash(client)
+            self.assertEqual(client.get(url).status_code, 404)
+            client.post(restore).raise_for_status()
+            self.assertEqual(client.get(url).json()['adopted'], self.b)
+
+    def test_reanalysis_requires_review_and_invalidates_a_pending_adoption(self):
+        url = self.run + '/results'
+        with self.desktop() as client:
+            initial = client.get(url).raise_for_status().json()
+            client.put(url, json=dict(adopted=self.a, version=initial['version'])).raise_for_status()
+            selected = client.get(url).raise_for_status().json()
+            self.assertEqual(selected['adopted'], self.a)
+            # Simulate publication of another analysis without changing the Run or link.
+            raw = json.loads(self.tracks.read_text(encoding='utf-8'))
+            raw['cars'].insert(0, dict(raw['cars'][0], id=42, name='New track'))
+            self.store.atomic_json(self.tracks, raw)
+            self.assertEqual(client.put(url, json=dict(adopted=self.a, version=selected['version'])).status_code, 409)
+
+        with self.desktop() as client:
+            changed = client.get(url).raise_for_status().json()
+            self.assertIsNone(changed['adopted'])
+            self.assertIs(changed['needs_review'], True)
+            self.assertNotEqual(changed['version'], selected['version'])
+            self.live_laps(client)
+            client.put(url, json=dict(adopted='live', version=changed['version'])).raise_for_status()
+            self.assertEqual(client.get(url).json()['adopted'], 'live')
+
+    def test_implicit_selection_counts_results_not_attached_cameras(self):
+        url = self.other + '/results'
+        with self.desktop() as client:
+            tracks = self.store.artifact('local', self.shared, 'tracks.json')
+            raw = json.loads(tracks.read_text(encoding='utf-8'))
+            tracks.unlink()
+            empty = client.get(url).raise_for_status().json()
+            self.assertIsNone(empty['adopted'])
+            self.assertEqual(empty['results'], [])
+
+            body = dict(asset_id=self.store.asset_id('Second.avi'), version=self.other_version)
+            session = client.post(self.other + '/sources', json=body).raise_for_status().json()
+            link = session['runs'][0]['sources'][1]['id']
+            self.store.atomic_json(tracks, raw)
+            self.assertEqual(client.get(url).json()['adopted'], self.shared)
+            raw['video']['id'] = link
+            self.store.atomic_json(self.store.artifact('local', link, 'tracks.json'), raw)
+            ambiguous = client.get(url).raise_for_status().json()
+            self.assertCountEqual([r['id'] for r in ambiguous['results']], [self.shared, link])
+            self.assertIsNone(ambiguous['adopted'])
+
+    def test_changed_finish_only_invalidates_the_adopted_camera_it_belongs_to(self):
+        url = self.run + '/results'
+        with self.desktop() as client:
+            initial = client.get(url).raise_for_status().json()
+            client.put(url, json=dict(adopted=self.a, version=initial['version'])).raise_for_status()
+            for link in (self.b, self.a):
+                editor = '/api/videos/' + link
+                info = client.get(editor).raise_for_status()
+                body = dict(info.json()['calibration'], finish=[[160, 110], [160, 165]])
+                client.put(editor + '/calibration', json=body,
+                           headers={'X-RC-Setup': info.headers['X-RC-Setup']}).raise_for_status()
+                state = client.get(url).raise_for_status().json()
+                self.assertEqual(state['adopted'], self.a if link == self.b else None)
+                self.assertEqual(state['needs_review'], link == self.a)
+            self.assertEqual(client.get(self.other + '/results').json()['adopted'], self.shared)

@@ -2,6 +2,21 @@
 
 ## Current client priorities
 
+### Application reorganization
+
+The coordinator owns integration. Start at `aa89613` with the verified boundary editor in `38e0ac2`. Use disposable libraries. Keep existing private recordings, installed versions and user data intact.
+
+* [x] **0 · QA and Architecture.** Reproduce stale assignment, report exports and lost job polling. Establish a two-camera, two-lap Live fixture with a second Session sharing a file. Record startup, report, memory and code baselines.
+* [ ] **1 · Core and Architecture.** Give each Run one adopted result, pin explicit choices to their source generation, preserve original clocks and make exports, identity changes, archive and recovery consistent. Retire empty catalogue participants and unversioned writes.
+* [ ] **2 · Client.** Limit navigation to identifiers. Separate draft, report, job and playback ownership. Preserve cancel and retry on disconnection, reject stale completions and recover after restart.
+* [ ] **3 · Product and Client.** Use one Run entry point, with source selection, identity review and synchronized replay controls. Replace iframe coordination while preserving charts, comparisons, focus and keyboard access.
+* [ ] **4 · Quality and Performance.** Remove obsolete snapshot APIs and duplicate paths, load summaries and details on demand, then repeat matched latency, memory and source-size measurements.
+* [ ] **5 · QA.** Check the entire branch, both real recordings, mixed Runs, offline media, multi-window conflicts, interrupted work, sustained Live operation, device and packaged application behavior. Distinguish simulations from hardware and record remaining gaps.
+
+**Baseline and evidence.** At `aa89613` an unversioned assignment after undo returned 200, four stale downloads returned 200 and a 503 stopped polling after one request. [Mixed Run coverage](../tests/test_run_reorganization.py) uses a 390-frame synthetic oval, two non-overlapping Live Stints, two recordings and one shared file in another Session. The first candidate passed all six mixed cases and 122 focused Python checks including pinned exports. This covers app reopen, not power loss. Revert the new endpoints and client requests together. Original media and clocks stay independent.
+
+At `38e0ac2`, 100 Sessions with 20 Runs each and a shared recording returned 590,092 bytes from the catalogue both at startup and on return. Chrome 159 on an i7-12700K at 1366 × 768 took a median 1,268.5 ms to enable the first Run, 482.8 ms to display the measured report, 850.2 ms to return and 76.8 ms to reopen it. Five browser contexts shared a server. Median sampled JS heap peak was 10.36 MiB. Device discovery was fixed. The source inventory before reorganization was 156 TS/TSX files (26,881 lines) and 105 Python files (18,561 lines), excluding tests, standalone JS and CSS.
+
 Design around the driver's workflow. Use the previous app to identify useful behavior and compare outcomes. Its screens, API paths and storage formats can change. Session and Run ownership take priority over further report performance work. Tracking and ReID experiments are on hold.
 
 * [x] **Coordinator** From `7f61efc`, establish [eight project roles](../AGENTS.md#project-agents) under the coordinator. Verified TOML fields, unique names and links, and checked the repository prompt with `codex debug prompt-input`. All eight roles completed read-only named-task drills using their TOML instructions. The media-switch scenario was hypothetical. Restore the role files and guidance together to roll back.

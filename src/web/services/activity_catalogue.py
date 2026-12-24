@@ -89,9 +89,6 @@ def _trashed_session(document: str) -> ActivitySession:
 def _snapshot(activity: ActivitySession) -> str:
     # Timing observations stay in versioned analysis artifacts.
     data = asdict(activity)
-    for run in data['runs']:
-        if run.pop('participants'):
-            raise ValueError('Keep measured participants in the analysis result.')
     data['date'] = activity.date.isoformat()
     return json.dumps(data, ensure_ascii=False, allow_nan=False)
 
@@ -121,6 +118,8 @@ class ActivityCatalogue:
                         yield None
                         return
                     activity_rows.install(db)
+                if write and not has_table(db, 'run_result_choices'):
+                    activity_rows.install_result_choices(db)
                 yield db
         except (sqlite3.Error, OSError, json.JSONDecodeError) as exc:
             raise CatalogueUnavailable('Could not access the activity library.') from exc
@@ -272,6 +271,18 @@ class ActivityCatalogue:
     def view(self, key: str) -> RecordingView | None:
         source = self.recording(key)
         return source.view if source else None
+
+    @staticmethod
+    def result_sources(db, session: str, run: str):
+        """The Run must be visible under this Session, including during a change of result."""
+        if db is None or not db.execute(
+                'SELECT 1 FROM runs u JOIN activities a ON a.id=u.session WHERE u.session=? AND u.id=?',
+                (session, run)).fetchone():
+            raise NotFound('Run not found.')
+        live = has_table(db, 'practice_runs') and db.execute(
+            'SELECT 1 FROM practice_runs WHERE session=? AND id=?', (session, run)).fetchone() is not None
+        rows = db.execute(_RECORDINGS + ' WHERE u.session=? AND u.id=? ORDER BY s.position', (session, run))
+        return live, [_recording(row) for row in rows]
 
     def run_details(self, session_ids: list[str], link_ids: list[str]):
         """Read only timing and recording bindings visible under the requested parents."""

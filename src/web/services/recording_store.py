@@ -262,6 +262,14 @@ class RecordingStore:
         source = ActivityCatalogue(owner_root).recording(link_id)
         if source is None or (source.session_id, source.run_id) != (session_id, run_id):
             raise HTTPException(404, 'Recording not found.')
+        return self.bound_report(owner_root, source)
+
+    @staticmethod
+    def bound_report(owner_root: Path, source: RunRecording) -> ReportSource:
+        """Use the verified link in the caller's catalogue snapshot, even with offline media."""
+        link_id = source.link.id
+        if not _VIDEO_ID.fullmatch(link_id):
+            raise HTTPException(404, 'Recording not found.')
         report = ReportSource(owner_root, link_id, source)
         inputs = ('tracks.json', 'calibration.json', 'timing.json', 'lens.json', 'floor.json', 'report-motion.npz')
         if (report.folder.resolve() != owner_root.resolve() / 'studio' / link_id

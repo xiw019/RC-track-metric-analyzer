@@ -77,12 +77,6 @@ class LiveCars(BaseModel):
     cars: list[Car] = Field(min_length=1, max_length=6)
 
 
-class Assignment(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    previous: int = Field(gt=0, strict=True, le=2147483647)
-    vehicle: int | None = Field(gt=0, strict=True, le=2147483647)
-
-
 class VehicleName(BaseModel):
     model_config = ConfigDict(extra='forbid')
     vehicle: str | None = Field(default=None, pattern='^[a-f0-9]{24}$')
@@ -520,10 +514,3 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore, camera:
     @app.get('/api/practice/{key}')
     def history(key: str, username=current_user):
         return journal_for(key, username).history()
-
-    @app.put('/api/practice/{key}/{stint}')
-    def assign(key: str, stint: str, body: Assignment, username=current_user):
-        with camera.editing_identities():
-            journal = journal_for(key, username)
-            journal.assign(stint, body.previous, body.vehicle)
-            return journal.history()

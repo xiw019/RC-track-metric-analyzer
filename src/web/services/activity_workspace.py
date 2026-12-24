@@ -33,7 +33,7 @@ class ActivityWorkspace:
         def present_run(session_id: str, run: Run) -> dict:
             links = tuple(self._present_link(session_id, run.id, link, sources.get(link.id), files)
                           for link in run.sources)
-            item = dict(id=run.id, name=run.name, notes=run.notes, sources=links, participants=run.participants)
+            item = dict(id=run.id, name=run.name, notes=run.notes, sources=links)
             if (session_id, run.id) in timing:
                 item['timing'] = True
             return item

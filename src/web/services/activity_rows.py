@@ -6,6 +6,13 @@ from datetime import date
 from ...domain.activity import ActivitySession, Run, SourceLink
 
 
+def install_result_choices(db):
+    # Like the live journal, a choice survives Trash but is accessible only via a visible Run.
+    db.execute('''CREATE TABLE run_result_choices (
+        session TEXT NOT NULL, run TEXT NOT NULL, source TEXT NOT NULL,
+        revision TEXT NOT NULL, generation INTEGER NOT NULL, PRIMARY KEY(session, run))''')
+
+
 def install(db):
     # executescript would commit the caller's transaction before creating the tables.
     db.execute('CREATE TABLE events (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, version INTEGER NOT NULL)')
@@ -92,8 +99,6 @@ def _sync_links(db, run, previous):
 
 
 def insert_run(db, session_id, position, run):
-    if run.participants:
-        raise ValueError('Keep measured participants in the analysis result.')
     db.execute('INSERT INTO runs (id,session,position,name,notes) VALUES (?,?,?,?,?)',
                (run.id, session_id, position, run.name, run.notes))
     if run.sources:
@@ -108,8 +113,6 @@ def sync_runs(db, session, previous=()):
         if before is None:
             insert_run(db, session.id, position, run)
             continue
-        if run.participants:
-            raise ValueError('Keep measured participants in the analysis result.')
         index, prior = before
         if (position, run.name, run.notes) != (index, prior.name, prior.notes):
             db.execute('UPDATE runs SET position=?,name=?,notes=? WHERE id=? AND session=?',
