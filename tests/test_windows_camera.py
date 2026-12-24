@@ -590,7 +590,7 @@ class CameraTests(unittest.TestCase):
         def write(at, *args, **kwargs):
             store.sample(key, at, (10, 10, 20, 20))
             if at:
-                store.photos[key] = bytes(128 * 1024)
+                store.capture_photo(key, bytes(128 * 1024))
             store.flush(lap=(key, int(at) + 1, at, 1.0))
 
         def cleanup(reason):

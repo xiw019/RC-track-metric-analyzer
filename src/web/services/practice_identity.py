@@ -78,27 +78,23 @@ def record_change(db, stint, previous, vehicle, *, learn, undo):
 def describe(db, rows):
     """Load the visible Stints in admission order within the caller's snapshot."""
     records = {row['id']: dict(row, tracks=[], corrections=[], review=False, laps=[]) for row in rows}
-    keys = list(records)
-    cursor = db.cursor()
-    cursor.row_factory = None
-    # Stay below the parameter limit even on older desktop SQLite builds.
-    for offset in range(0, len(keys), 500):
-        batch = keys[offset:offset + 500]
-        slots = ','.join('?' for _ in batch)
-        for stint, key, started, method in cursor.execute(f"""
-                SELECT stint, id, started, method FROM practice_tracks
-                WHERE stint IN ({slots}) ORDER BY stint, started""", batch):
-            record = records[stint]
-            record['tracks'].append(dict(id=key, started=started, method=method))
-            if method == 'review':
-                record['review'] = True
-        for change in db.execute(f"""
-                SELECT * FROM assignments WHERE stint IN ({slots}) ORDER BY stint, rowid""", batch):
-            record = records[change['stint']]
-            record['corrections'].append({k: change[k] for k in ('previous', 'vehicle', 'changed')})
-            record['review'] = bool(change['after_review'])
-        for stint, number, at, duration in cursor.execute(f"""
-                SELECT stint, number, at, duration FROM passages
-                WHERE stint IN ({slots}) ORDER BY stint, number""", batch):
-            records[stint]['laps'].append(dict(number=number, at=at, duration=duration))
+    if not records:
+        return []
+    keys = (json.dumps(list(records)),)
+    for stint, key, started, method in db.execute("""
+            SELECT stint, id, started, method FROM practice_tracks
+            WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, started""", keys):
+        record = records[stint]
+        record['tracks'].append(dict(id=key, started=started, method=method))
+        if method == 'review':
+            record['review'] = True
+    for change in db.execute("""
+            SELECT * FROM assignments WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, rowid""", keys):
+        record = records[change['stint']]
+        record['corrections'].append({k: change[k] for k in ('previous', 'vehicle', 'changed')})
+        record['review'] = bool(change['after_review'])
+    for stint, number, at, duration in db.execute("""
+            SELECT stint, number, at, duration FROM passages
+            WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, number""", keys):
+        records[stint]['laps'].append(dict(number=number, at=at, duration=duration))
     return list(records.values())

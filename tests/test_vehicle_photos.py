@@ -94,7 +94,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
         _, missing, _ = self.add(5, run)
         self.assertEqual(self.client.delete(self.photo(missing) + '?revision=0&shell_revision=1').status_code, 404)
         _, active, _ = self.store.admit(None, 10, {})
-        self.store.photos[active] = jpeg
+        self.store.capture_photo(active, jpeg)
         self.store.flush()
         self.assertEqual(self.client.delete(self.photo(active) + '?revision=0&shell_revision=1').status_code, 409)
         catalogue = self.workspace.catalogue
@@ -108,7 +108,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
         for i in range(MAX_VIEWS + 1):
             run = self.photo_stint(i * 5, GREEN, run)
         rows = self.store.history()
-        self.store.photos[rows[-1]['id']] = b'bad jpeg'
+        self.store.capture_photo(rows[-1]['id'], b'bad jpeg')
         self.store.flush()
         result = self.edit(*(self.change(row, rows[0]['vehicle_id']) for row in rows))
         entries = result['entries']

@@ -30,8 +30,7 @@ class PracticeStore:
         self.catalogue = workspace.catalogue
         self.session = session
         self.pending = []
-        self.photos = {}
-        self._photo_sources = {}
+        self._photos = {}
         self._photo_limit_reached = Event()
         self.unlinked_clips = []
         self.last_flush = None
@@ -189,9 +188,8 @@ class PracticeStore:
         if len(self.pending) >= 600:
             self.flush(wait=False)
 
-    def capture_photo(self, stint, jpeg, at, camera=None):
-        self.photos[stint] = jpeg
-        self._photo_sources[stint] = (jpeg, at, identity.photo_camera(camera))
+    def capture_photo(self, stint, jpeg, at=None, camera=None):
+        self._photos[stint] = (stint, jpeg, at, identity.photo_camera(camera))
 
     def checkpoint(self, at):
         if self.writer:
@@ -200,15 +198,12 @@ class PracticeStore:
             self.flush(wait=False)
 
     def flush(self, *, lap=None, leaving=(), reason=None, run=None, wait=True):
-        if not (self.pending or self.photos or lap or leaving or run):
+        if not (self.pending or self._photos or lap or leaving or run):
             if self.writer and wait:
                 self.writer.check(wait=True)
             return
-        # A legacy caller can overwrite a winning crop with raw bytes before flush.
-        sources = tuple((key, at, camera) for key, (jpeg, at, camera) in self._photo_sources.items()
-                        if self.photos.get(key) is jpeg)
         batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, None if self.run else run,
-                             tuple(self.photos.items()), sources)
+                             tuple(self._photos.values()))
         if self.writer:
             self.writer.submit(batch, wait=wait or bool(lap or leaving or run))
         else:
@@ -220,8 +215,7 @@ class PracticeStore:
         if self.pending:
             self.last_flush = self.pending[-1][1]
             self.pending.clear()
-        self.photos.clear()
-        self._photo_sources.clear()
+        self._photos.clear()
 
     def profiles(self):
         with self.catalogue.transaction() as db:

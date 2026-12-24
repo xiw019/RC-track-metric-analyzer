@@ -101,7 +101,7 @@ class PracticeStorageTests(unittest.TestCase):
         with patch.object(self.catalogue, 'transaction', side_effect=traced) as opened:
             initial, *rest = self.store.history()
         opened.assert_called_once_with()
-        self.assertLessEqual(len(statements), 10)
+        self.assertLessEqual(len(statements), 6)
         self.assertEqual([s['id'] for s in rest], ids)
         self.assertEqual([t['method'] for t in initial['tracks']], ['review', 'resume'])
         self.assertEqual([c['vehicle'] for c in initial['corrections']], [number, number + 1])

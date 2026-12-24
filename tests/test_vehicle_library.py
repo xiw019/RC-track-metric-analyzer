@@ -54,7 +54,7 @@ class VehicleLibraryCase(unittest.TestCase):
         run, key, _ = self.add(at, run, store, **admission)
         image = np.full((24, 36, 3), 40, np.uint8)
         image[4:-4, 4:-4] = color
-        store.photos[key] = cv2.imencode('.jpg', image)[1].tobytes()
+        store.capture_photo(key, cv2.imencode('.jpg', image)[1].tobytes())
         store.flush()
         return run
 
@@ -181,7 +181,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
         self.photo_stint(0, color, run)  # Corrupt image.
         self.photo_stint(0, color, run)  # Never confirmed.
         rows = self.store.history()
-        self.store.photos[rows[3]['id']] = b'broken jpeg'
+        self.store.capture_photo(rows[3]['id'], b'broken jpeg')
         self.store.flush()
         self.assert_pairs(self.client.get(self.url).json(), 0, 0)
 
@@ -436,8 +436,18 @@ class VehicleLibraryTests(VehicleLibraryCase):
         self.assertNotIn('suggestion', result['entries'][0])
         from dataclasses import replace
         activity, version = self.workspace.catalogue.get(self.store.session)
-        self.workspace.catalogue.save(replace(activity, runs=()), version)
+        with self.assertRaisesRegex(ValueError, 'Trash'):
+            self.workspace.catalogue.save(replace(activity, runs=()), version)
+        self.assertEqual(self.workspace.catalogue.get(activity.id), (activity, version))
+        hidden = []
+        for _ in activity.runs:
+            entry, _ = self.workspace.catalogue.move_to_trash(*self.workspace.catalogue.get(activity.id), 0)
+            hidden.append(entry)
+        self.assertEqual(self.workspace.catalogue.get(activity.id)[0].runs, ())
         self.assertEqual(sum(c['examples'] for c in self.client.get(url).json()['identities']), 0)
+        for entry in hidden:
+            self.workspace.catalogue.restore(entry)
+        self.assertEqual(sum(c['examples'] for c in self.client.get(url).json()['identities']), 2)
 
     def test_reassignment_replaces_the_label_and_bounds_the_training_window(self):
         from src.web.services.reid_feedback import MAX_VIEWS

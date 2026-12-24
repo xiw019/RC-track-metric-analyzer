@@ -59,7 +59,7 @@ class PhotoSourceTests(VehicleLibraryCase):
         url = self.assert_winner(row, 0, 1.25, 50)
         history = self.store.history()
         jpeg = cv2.imencode('.jpg', np.full((20, 40, 3), 80, np.uint8))[1].tobytes()
-        self.store.photos[row['id']] = jpeg
+        self.store.capture_photo(row['id'], jpeg)
         self.store.flush()
         self.assertEqual(self.client.get(url).content, jpeg)
         self.assertNotIn('photo_source', self.client.get(self.url).json()['entries'][0])
@@ -125,7 +125,7 @@ class PhotoSourceTests(VehicleLibraryCase):
         for i in range(3):
             self.photo_stint(i * 5, (40, 210, 80))
         a, b, broken = self.store.history()
-        self.store.photos[broken['id']] = b'bad jpeg'
+        self.store.capture_photo(broken['id'], b'bad jpeg')
         self.store.flush()
         car = a['vehicle_id']
         rows = self.edit(self.change(a, car), self.change(b, car), self.change(broken, broken['vehicle_id']))

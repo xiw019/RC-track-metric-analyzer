@@ -103,4 +103,5 @@ def sync_runs(db, session, previous=()):
                        (position, run.name, run.notes, run.id, session.id))
         if run.sources != prior.sources:
             _sync_links(db, run, prior.sources)
-    db.executemany('DELETE FROM runs WHERE id=? AND session=?', ((key, session.id) for key in old))
+    if old:
+        raise ValueError('Move Runs to Trash before removing them from a Session.')

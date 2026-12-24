@@ -57,7 +57,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
         _, c, _ = self.add(10, run)
         before = self.store.history()
         self.configure(2)
-        self.store.photos[b] = JPEG
+        self.store.capture_photo(b, JPEG)
         self.store.capture_photo(c, JPEG, 10, 'stream')
         self.store.capture_photo(a, JPEG, 0, 'stream')
         self.store.flush()
@@ -66,7 +66,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.assertEqual([r['id'] for r in rows if r.get('has_photo')], [b, c])
         self.assertEqual([r['id'] for r in rows if r.get('photo_source')], [c])
         self.configure(0, 1)
-        self.store.photos[a] = JPEG
+        self.store.capture_photo(a, JPEG)
         self.store.capture_photo(c, JPEG, 13, 'stream')
         self.store.flush()
         self.assert_archive(2, 0, 2)
@@ -74,7 +74,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
             sources = db.execute('SELECT stint, at FROM practice_photo_sources').fetchall()
         self.assertEqual([tuple(row) for row in sources], [(c, 13)])
         self.configure(None, 2)
-        self.store.photos[a] = JPEG
+        self.store.capture_photo(a, JPEG)
         self.store.flush()
         self.assert_archive(3, None, 3)
         self.assertEqual(self.store.history(), before)
@@ -100,7 +100,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
     def test_only_committed_skips_raise_the_capture_notice(self):
         self.configure(1)
         run, key, _ = self.add(0)
-        self.store.photos[key] = JPEG
+        self.store.capture_photo(key, JPEG)
         self.store.flush()
         self.assertFalse(self.store.photo_limit_reached)
         _, skipped, _ = self.add(5, run)

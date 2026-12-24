@@ -1,5 +1,7 @@
 """Owner-wide limits on saved practice photos, independent of Run visibility."""
 
+import json
+
 from .activity_catalogue import Conflict
 
 
@@ -28,21 +30,16 @@ def save(catalogue, limit, revision):
         return dict(count=_count(db), limit=limit, revision=revision + 1)
 
 
-def rejected(db, photos):
+def rejected(db, keys):
     """Reserve remaining slots in capture order under the batch's write lock."""
     limit, _ = _settings(db)
     if limit is None:
         return set()
     free = max(0, limit - _count(db)) if limit else 0
-    if len(photos) <= free:
+    if len(keys) <= free:
         return set()
     # A better shot of an existing Stint needs no new slot, even over the limit.
-    keys = list(dict.fromkeys(key for key, _ in photos))
-    existing = set()
-    for offset in range(0, len(keys), 500):
-        batch = keys[offset:offset + 500]
-        slots = ','.join('?' for _ in batch)
-        existing.update(key for key, in db.execute(
-            f'SELECT stint FROM practice_photos WHERE stint IN ({slots})', batch))
+    existing = {key for key, in db.execute(
+        'SELECT stint FROM practice_photos WHERE stint IN (SELECT value FROM json_each(?))', (json.dumps(keys),))}
     new = [key for key in keys if key not in existing]
     return set(new[free:])
