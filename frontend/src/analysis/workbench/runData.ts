@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { fetchLap, type SavedSummary } from "../../library/recording.ts";
 import { api } from "../../api";
+import { useSnapshot } from "../../useSnapshot";
 import { runPath } from "../../activity/model.ts";
 import type { Library } from "../../live/vehicleChanges";
 import {
@@ -133,23 +134,11 @@ function traceSelection() {
 
 export function useTraces(laps: Lap[]) {
   const [selection] = useState(traceSelection);
-  const [attempt, retry] = useState(0);
-  const [result, setResult] = useState<{ laps: Lap[]; data?: Trace[]; error?: Error }>();
   useEffect(() => () => selection.retain([]), [selection]);
-  useEffect(() => {
-    let current = true;
+  const { data, error, loading, retry } = useSnapshot(() => {
     selection.retain(laps);
-    Promise.all(laps.map(selection.read)).then(
-      (data) => { if (current) setResult({ laps, data }); },
-      (error) => { if (current) setResult({ laps, error }); },
-    );
-    return () => { current = false; };
-  }, [laps, selection, attempt]);
-
-  function reload() {
-    setResult(undefined);
-    retry((n) => n + 1);
-  }
-  const match = result?.laps === laps;
-  return { data: match ? result.data : undefined, error: match ? result.error : undefined, reload };
+    return Promise.all(laps.map(selection.read));
+  }, laps);
+  // A different selection must never display the previous comparison.
+  return { data: loading || error ? undefined : data, error: loading ? undefined : error, reload: retry };
 }

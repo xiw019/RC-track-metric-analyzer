@@ -96,13 +96,22 @@ export function undoChanges(
     if (!old || !moved.has(row.id)) continue;
     const photoOnly =
       old.vehicle_id === row.vehicle_id && old.review === row.review;
-    if (photoOnly && !!old.confirmed === !!row.confirmed) continue;
+    if (photoOnly && (row.photo === "deleted" || !!old.confirmed === !!row.confirmed)) continue;
     undo.push({
       change: { ...change(row, old.vehicle_id), undo: true },
       photoOnly,
     });
   }
   return undo;
+}
+
+// Removing a photo does not advance the assignment revision. A peer can
+// delete it between writes without invalidating a genuine vehicle move.
+export function remainingUndo(entries: Stint[], batch: ReturnType<typeof undoChanges>) {
+  if (!batch.length) return batch;
+  const current = new Map(entries.map((row) => [row.id, row]));
+  if (batch.some(({ change }) => current.get(change.stint)?.revision !== change.revision)) return [];
+  return batch.filter(({ change, photoOnly }) => !photoOnly || current.get(change.stint)?.photo === "saved");
 }
 
 export function interrupted(row: Pick<Stint, "reason">) {

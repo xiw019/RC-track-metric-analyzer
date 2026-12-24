@@ -6,6 +6,7 @@ import {
   feedbackChanges,
   matchesRevisions,
   undoChanges,
+  remainingUndo,
   indexLibrary,
   compareStints,
 } from "../src/live/vehicleChanges.ts";
@@ -71,6 +72,23 @@ test("feedback changes only eligible photos and undo follows the saved revision"
   assert.deepEqual(undoChanges(before, before, changes), []);
   const label = undoChanges([a], [{ ...a, confirmed: true }], changes);
   assert.equal(label[0].photoOnly, true);
+});
+
+test("a peer deleting a photo invalidates only the label undo", () => {
+  const a = stint("a", { photo: "saved" });
+  const b = stint("b", { photo: "saved" });
+  const saved = [
+    { ...a, confirmed: true, revision: 1 },
+    { ...b, vehicle_id: "mint", vehicle: 9, revision: 1 },
+  ];
+  const changes = [...feedbackChanges([{ ...a, can_learn: true }], true), ...assignments([b], "mint")];
+  const undo = undoChanges([a, b], saved, changes);
+  assert.equal(undo.length, 2);
+  assert.deepEqual(remainingUndo(saved, undo), undo);
+  const deleted = saved.map((row) => ({ ...row, photo: "deleted" }));
+  assert.deepEqual(remainingUndo(deleted, undo).map((u) => u.change.stint), ["b"]);
+  assert.deepEqual(remainingUndo([saved[0]], undo), []);
+  assert.deepEqual(remainingUndo([saved[0], { ...saved[1], revision: 2 }], undo), []);
 });
 
 test("an identity move can be undone by ID even when rows change order", () => {

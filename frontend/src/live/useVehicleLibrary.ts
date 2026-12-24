@@ -7,6 +7,7 @@ import {
   feedbackChanges,
   matchesRevisions,
   undoChanges,
+  remainingUndo,
   indexLibrary,
   type Change,
   type Stint,
@@ -110,8 +111,7 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
         body: JSON.stringify(body),
       });
       setResult(result);
-      if (method !== "PATCH" && !matchesRevisions(result.entries, undo.map(({ change }) => [change.stint, change.revision])))
-        setUndo([]);
+      if (method !== "PATCH") setUndo(remainingUndo(result.entries, undo));
       return result;
     } catch (e) {
       setError({ message: (e as Error).message, editing: method === "POST" });
@@ -137,9 +137,6 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
       "&shell_revision=" +
       shell;
     if (await write("DELETE", undefined, url)) {
-      setUndo((batch) =>
-        batch.filter((item) => !item.photoOnly || item.change.stint !== row.id),
-      );
       setNotice("Saved photo deleted. Assignments and laps are unchanged.");
       select(new Set());
     }
