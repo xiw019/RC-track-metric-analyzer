@@ -11,7 +11,7 @@ from ...core.bird import TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for
 from . import media
-from .recording_store import Recording, RecordingStore, ReportSource
+from .recording_store import Recording, RecordingStore, ReportSource, SetupChanged
 from .report_projection import ProjectionFiles, alignment_stamp, load_projection, projection_key, save_projection
 
 
@@ -40,20 +40,25 @@ class ResultService:
 
     def measure(self, recording: Recording, *, expected: str | None = None) -> tuple[dict, ProjectionFiles | None]:
         """Return measurements with the exact geometry used for their preview."""
-        raw = recording.read_tracks(guard=self.store.lock, expected=expected)
         cal, timing = recording.report_setup()
         if cal:
-            result, products = self._project(recording, raw, cal)
+            result, products = self._project(recording, cal, expected)
         else:
+            raw = recording.read_tracks(guard=self.store.lock, expected=expected)
             result = analyse(raw, None, timing=timing)
             products = None
         recording.verify_current()
         return result, products
 
-    def _project(self, recording: Recording, raw, cal) -> tuple[dict, ProjectionFiles | None]:
+    def _project(self, recording: Recording, cal, expected: str | None) -> tuple[dict, ProjectionFiles | None]:
         with self.store.projection_lock:
-            # The Run can be removed or its media replaced while projection is busy.
+            # A newer request may have prepared offline geometry while this one waited.
+            # Verify the camera and read the tracks only after taking the projection lock.
             recording.verify_current()
+            with self.store.lock:
+                if recording.source and recording.calibration() != cal:
+                    raise SetupChanged()
+            raw = recording.read_tracks(guard=self.store.lock, expected=expected)
             try:
                 key = projection_key(recording, raw, cal) if recording.source else None
                 plane = TrackPlane(

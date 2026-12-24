@@ -1448,6 +1448,7 @@ export const zh: Readonly<Record<string, string>> = {
   Edit: "编辑",
   "Open report": "打开报告",
   "Saved report": "查看已保存的报告",
+  "No finish line is set. Lap times are unavailable.": "未设置终点线，无法计算圈速。",
   "Original video unavailable. This report is read-only.": "原视频不可用。此报告仅供查看。",
   "Reconnect the original video and open its report to prepare offline analysis.":
     "请重新连接原视频并打开报告，以便离线分析。",

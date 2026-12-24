@@ -37,6 +37,29 @@ export async function checkSavedReport(page, origin) {
   await back.press("Enter");
   await page.locator("[data-link-id]:focus").waitFor();
 
+  // A peer cleared the finish, then disconnected before the editor could remeasure.
+  const editor = origin + "/api/videos/" + link.id;
+  const current = await page.request.get(editor);
+  const original = (await current.json()).calibration;
+  const update = (response, data) => page.request.put(editor + "/calibration", {
+    headers: { "x-rc-setup": response.headers()["x-rc-setup"] }, data,
+  });
+  const clear = await update(current, { ...original, finish: [] });
+  assert.ok(clear.ok());
+  try {
+    await saved.press("Enter");
+    await page.getByText("No finish line is set. Lap times are unavailable.").waitFor();
+    const [car, count, ...times] = await row.locator("td").allInnerTexts();
+    assert.deepEqual([car, count], ["Amber", "0"]);
+    assert.ok(times.every((value) => !/\d/.test(value)), "Old lap times survived a finish clear");
+    await back.press("Enter");
+    await saved.and(page.locator(":focus")).waitFor();
+  } finally {
+    const restore = await update(clear, original);
+    assert.ok(restore.ok());
+    assert.deepEqual(await restore.json(), original);
+  }
+
   // The source is still tracked, but its sibling has no saved measurements.
   run.sources.unshift({ ...link, id: link.asset_id, tracked: false });
   await page.setViewportSize({ width: 360, height: 800 });

@@ -153,6 +153,16 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Offline geometry after setup edits
+
+At `7c5d643`, prepare a calibrated report online, change the finish or the boundary and disconnect the recording before the next measurement. The [saved report](../tests/test_offline_report.py) returned 409 because its camera key included the entire calibration. In a second race at `f1f75c9`, a [queued reader](../tests/test_report_reopen.py) resumed after the new setup had already produced valid measurements. The response was rejected but the old projection replaced the current archive. The regression test now checks the saved bytes and the latest scale after disconnecting.
+
+The two-lap oval control initially measured about 8.00 and 8.75 seconds. Moving the gate to the opposite side produced one 8.375-second lap both online and after a restart without the camera or alignment cache. Clearing the line in [Chrome](../frontend/tests/savedReport.browser.mjs) showed zero laps, no old times, a missing-line explanation and a working keyboard return. A moving-camera control kept the missing position at frame 64 and missing speed at 65. A line on unprepared frame 380 outside frames 0–360 required the original. [Projection tests](../tests/test_bird.py) cover grid and manual references, invalid frame labels and fixed-camera behavior after dropping an extra transform.
+
+On temporary copies of A and B, two cars per recording used stored observations over 900 and 1,799 frames. Each recording used a test rectangle and gates for consistency testing. Clearing the line, moving it and changing the boundary gave six failures on the baseline and six successful offline reads after the fix. Camera decoding was forbidden during offline reads. Cars, samples, setup, timing summaries and ranges matched the corresponding online controls. The archive stayed unchanged through all three edits. Neither recording produced a complete lap with these test gates. The oval supplies the positive timing control. These checks do not establish physical scale or tracker accuracy.
+
+The archive format changed. Older experimental calibrated reports need one online open to prepare the new projection. To recover the previous format, revert this module to `f1f75c9` and reopen with the original media. No timing journal or tracked sample is converted.
+
 ## Consistent report reads
 
 At `7c5d643`, a peer cleared the finish after a Chrome editor received its metadata. The editor then accepted a report with zero endpoints alongside a setup with two. A second reproduction overwrote the finish during the read after a successful edit. The editor silently accepted the peer's measurements. [API checks](../tests/test_report_reopen.py) also reproduced the race during measurement and during serialization of a timing-only result with an unchanged file timestamp.

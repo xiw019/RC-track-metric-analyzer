@@ -13,7 +13,7 @@ import cv2
 from fastapi import HTTPException
 import numpy as np
 
-from ...core.bird import GroundMotion, atomic_bytes
+from ...core.bird import GroundMotion, atomic_bytes, extra_finish_frame
 from .media import tracked_range
 from .recording_store import ReportSource
 
@@ -43,16 +43,39 @@ def alignment_stamp(folder: Path):
     return digest, path.stat().st_mtime_ns if digest else None
 
 
-def projection_key(source: ReportSource, raw, cal) -> str:
-    # Car names and observations can change without changing camera geometry.
-    inputs = [1, source.owner, asdict(source.source), tracked_range(raw), raw['video'], cal.model_dump(mode='json')]
+class ProjectionKey(NamedTuple):
+    geometry: str
+    reference: int
+    extra: int | None
+
+    def archive_key(self, frame: int) -> str:
+        # The frame marker and its registration belong to the same archive.
+        return hashlib.sha256(f'{self.geometry}:{frame}'.encode()).hexdigest()
+
+
+def projection_key(source: ReportSource, raw, cal) -> ProjectionKey:
+    # The camera fit survives edits to a finish line or a driving boundary.
+    geometry = cal.model_dump(mode='json', exclude={
+        'finish', 'finish_reference', 'drive_mask', 'limits_checked',
+    })
+    interval = tracked_range(raw)
+    inputs = [2, source.owner, asdict(source.source), interval, raw['video'], geometry]
     digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode())
-    for name in ('lens.json', 'floor.json') if cal.use_grid else ('lens.json',):
-        path = source.folder / name
-        if path.is_file():
-            digest.update(name.encode())
-            digest.update(path.read_bytes())
-    return digest.hexdigest()
+    lens = file_digest(source.folder / 'lens.json')
+    if lens is not None:
+        digest.update(b'lens' + lens)
+
+    reference = cal.reference
+    grid_path = source.folder / 'floor.json'
+    if cal.use_grid and grid_path.is_file():
+        data = grid_path.read_bytes()
+        digest.update(b'grid' + data)
+        # Match FloorProjection against the catalogue stamp without opening the media.
+        grid = json.loads(data)
+        if grid and grid['file'] == [source.view.size, source.view.modified]:
+            reference = 0
+    extra = extra_finish_frame(reference, interval, cal.finish_reference if cal.finish else None)
+    return ProjectionKey(digest.hexdigest(), reference, extra)
 
 
 def save_projection(source, raw, cal, key, motion: GroundMotion) -> bytes | None:
@@ -60,8 +83,9 @@ def save_projection(source, raw, cal, key, motion: GroundMotion) -> bytes | None
         if key != projection_key(source, raw, cal):
             return None
         data = BytesIO()
-        np.savez(data, key=key, matrix=motion.matrix, lens=json.dumps(motion.lens),
-                 transforms=motion.transforms, ok=motion.ok)
+        extra = -1 if key.extra is None else key.extra
+        np.savez(data, key=key.archive_key(extra), extra=extra,
+                 matrix=motion.matrix, lens=json.dumps(motion.lens), transforms=motion.transforms, ok=motion.ok)
         path = source.folder / MOTION_FILE
         if not path.is_file() or path.read_bytes() != data.getvalue():
             atomic_bytes(path, data.getvalue())
@@ -77,15 +101,26 @@ def load_projection(source, raw, cal) -> GroundMotion:
         # Release the file before parsing. A damaged ZIP can fail before NumPy
         # creates its context manager, leaving Windows unable to replace it.
         with np.load(BytesIO((source.folder / MOTION_FILE).read_bytes()), allow_pickle=False) as saved:
-            if saved['key'].item() != projection_key(source, raw, cal):
+            key = projection_key(source, raw, cal)
+            extra = saved['extra'].item()
+            if saved['key'].item() != key.archive_key(extra) or (key.extra is not None and extra != key.extra):
                 raise ValueError('Stale report geometry')
             matrix, transforms, ok = saved['matrix'], saved['transforms'], saved['ok']
             lens = json.loads(saved['lens'].item())
-        if (ok.ndim != 1 or ok.dtype != bool or len(ok) <= tracked_range(raw)[1] or not ok.any()
+        interval = tracked_range(raw)
+        if (ok.ndim != 1 or ok.dtype != bool or len(ok) <= interval[1] or not ok[key.reference]
                 or transforms.shape != (len(ok), 3, 3) or matrix.shape != (3, 3)
                 or not np.isfinite(matrix).all() or not np.isfinite(transforms).all()
                 or np.linalg.matrix_rank(matrix) != 3):
             raise ValueError('Invalid report geometry')
+        if (type(extra) is not int or not -1 <= extra < len(ok)
+                or extra >= 0 and extra_finish_frame(key.reference, interval, extra) is None):
+            raise ValueError('Invalid finish frame')
+        if extra >= 0 and key.extra is None:
+            # align_frames registers the separate finish last. Discard only that
+            # registration so the fixed-camera test sees the same mask as a fresh fit.
+            ok[extra] = False
+            transforms[extra] = np.eye(3)
         return GroundMotion(matrix, lens, transforms, ok, cal)
     except (OSError, EOFError, BadZipFile, KeyError, ValueError, TypeError, IndexError, cv2.error) as exc:
         raise HTTPException(409, _RECONNECT) from exc

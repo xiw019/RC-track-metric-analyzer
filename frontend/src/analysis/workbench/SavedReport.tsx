@@ -45,6 +45,7 @@ export default function SavedReport({ source, back }: Props) {
       ) : (
         <p role="status">
           {replay ? "Original video unavailable. This report is read-only." : "Working…"}
+          {replay && !replay.hasFinish && <> <span>No finish line is set. Lap times are unavailable.</span></>}
         </p>
       )}
     </RunWorkbench>

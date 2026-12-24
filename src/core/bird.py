@@ -44,11 +44,15 @@ def atomic_bytes(path, data):
         tmp.unlink(missing_ok=True)
 
 
+def extra_finish_frame(reference, frame_range, finish_frame):
+    """Only a line marked outside the registered range can require extra alignment."""
+    if finish_frame is None or finish_frame == reference or frame_range is None:
+        return None
+    return None if frame_range[0] <= finish_frame <= frame_range[1] else finish_frame
+
+
 def motion(path, folder, reference, anchors, frame_range, finish_frame):
-    # Only an extra frame outside the registered interval changes the alignment.
-    if finish_frame is not None and (finish_frame == reference or frame_range is None
-                                     or frame_range[0] <= finish_frame <= frame_range[1]):
-        finish_frame = None
+    finish_frame = extra_finish_frame(reference, frame_range, finish_frame)
     tag = _key([CACHE_VERSION, file_key(path), reference, anchors, frame_range, finish_frame])
     cache = folder / 'alignment.npz'
     if cache.exists():

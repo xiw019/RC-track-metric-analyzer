@@ -1,9 +1,12 @@
 """A warm report must honor the same evidence and ownership checks as a cold read."""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -161,6 +164,36 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(fresh.json()['cars'][0]['laps'], [])
         self.video.unlink()
         self.assertEqual(self.read(self.saved)['cars'][0]['laps'], [])
+
+    def test_waiting_reader_cannot_replace_newer_offline_geometry(self):
+        original = self.client.get(self.editor).raise_for_status()
+        headers = {**self.headers, 'X-RC-Setup': original.headers['X-RC-Setup']}
+        queued, resume = Event(), Event()
+        lock = self.store.projection_lock
+
+        @contextmanager
+        def wait_for_newer_camera():
+            queued.set()
+            self.assertTrue(resume.wait(15))
+            with lock:
+                yield
+
+        with ThreadPoolExecutor(1) as pool:
+            try:
+                with patch.object(self.store, 'projection_lock', wait_for_newer_camera()):
+                    first = pool.submit(self.client.get, self.online, headers=headers)
+                    self.assertTrue(queued.wait(5))
+                updated = dict(original.json()['calibration'], width=7)
+                self.client.put(self.editor + '/calibration', headers=headers, json=updated).raise_for_status()
+                self.assertEqual(self.read(self.online)['calibration']['width'], 7)
+                archive = self.folder / 'report-motion.npz'
+                prepared = archive.read_bytes()
+            finally:
+                resume.set()
+            self.assert_setup_conflict(first.result(timeout=10))
+        self.assertTrue(archive.read_bytes() == prepared, 'An older reader replaced current camera geometry')
+        self.video.unlink()
+        self.assertEqual(self.read(self.saved)['calibration']['width'], 7)
 
     def test_timing_change_during_serialization_rejects_same_stamp_edit(self):
         (self.folder / 'calibration.json').unlink()

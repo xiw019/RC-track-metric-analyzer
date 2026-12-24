@@ -90,13 +90,16 @@ class OfflineReportTests(unittest.TestCase):
             row.pop('bev', None)
         self.assertEqual(saved['cars'], online['cars'])
 
-    def test_moving_camera_keeps_registration_gaps_and_fitted_coordinates(self):
+    def moving_camera_report(self):
         transforms = np.tile(np.eye(3), (390, 1, 1))
         transforms[:, 0, 2] = np.sin(np.arange(390) / 10)
         ok = np.ones(390, bool)
         ok[64] = False
         with patch('src.core.bird.align_frames', return_value=(transforms, ok)):
-            online = self.online()
+            return self.online()
+
+    def test_moving_camera_keeps_registration_gaps_and_fitted_coordinates(self):
+        online = self.moving_camera_report()
         self.video.unlink()
         saved = self.offline()
         samples = saved['cars'][0]['samples']
@@ -105,6 +108,55 @@ class OfflineReportTests(unittest.TestCase):
         for sample in online['cars'][0]['samples']:
             sample.pop('bev', None)
         self.assertEqual(saved['cars'], online['cars'])
+
+    def edit_then_disconnect(self, **changes):
+        metadata = self.client.get(self.editor).raise_for_status()
+        current = metadata.json()['calibration']
+        version = metadata.headers['X-RC-Setup']
+        saved = self.client.put(self.editor + '/calibration', json=current | changes,
+                                headers={'X-RC-Setup': version}).raise_for_status()
+        self.assertEqual(saved.json(), current | changes)
+        self.assertNotEqual(saved.headers['X-RC-Setup'], version)
+        # Disconnect before any new measurement. Only durable report geometry survives.
+        self.video.unlink()
+        (self.folder / 'alignment.npz').unlink()
+        self.client = self.desktop()
+        return saved.json()
+
+    def test_new_finish_retimes_saved_tracks_without_reopening_camera(self):
+        online = self.online()
+        # The opposite side of the oval is crossed at frames 92.5 and 260.
+        latest = self.edit_then_disconnect(finish=[[160, 110], [160, 165]], finish_reference=120)
+        saved = self.offline()
+        self.assertEqual(saved['calibration'], latest)
+        car, = saved['cars']
+        lap, = car['laps']
+        self.assertAlmostEqual(lap['lap_time'], 8.375, places=3)
+        self.assertAlmostEqual(car['stats']['best_lap_time'], 8.375, places=3)
+        self.assertEqual(car['stats']['measured_distance'], online['cars'][0]['stats']['measured_distance'])
+
+    def test_new_limits_preserve_moving_camera_measurements_and_gaps(self):
+        online = self.moving_camera_report()
+        mask = dict(outer=[[0, 0], [6, 0], [6, 3], [0, 3]], holes=[])
+        latest = self.edit_then_disconnect(drive_mask=mask)
+        saved = self.offline()
+        self.assertEqual(saved['calibration'], latest)
+        samples = saved['cars'][0]['samples']
+        self.assertIsNone(samples[64]['world'])
+        self.assertIsNone(samples[65]['speed'])
+        for sample in online['cars'][0]['samples']:
+            sample.pop('bev', None)
+        self.assertEqual(saved['cars'], online['cars'])
+
+    def test_new_finish_outside_prepared_frames_requires_original_camera(self):
+        path = self.folder / 'tracks.json'
+        raw = json.loads(path.read_text())
+        raw['end_frame'] = 360
+        raw['cars'][0]['samples'] = raw['cars'][0]['samples'][:361]
+        self.store.atomic_json(path, raw)
+        self.online()
+        self.edit_then_disconnect(finish=[[160, 110], [160, 165]], finish_reference=380)
+        self.offline(409)
 
     def test_stable_geometry_survives_renaming_and_same_name_media_replacement(self):
         self.online()
