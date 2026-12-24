@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useRef,
   useState,
   type ReactNode,
   type RefObject,
@@ -35,22 +34,8 @@ export function LapPlayer({
   independent?: boolean;
 }) {
   const { parts, complete } = data;
-  const el = useRef<HTMLVideoElement>(null);
   const [index, setIndex] = useState(0);
   const part = parts[index];
-  const attach = useCallback(
-    (video: HTMLVideoElement) => {
-      el.current = video;
-      video.src = "/api" + path + "/" + part.source;
-      return () => {
-        // Release even an unfinished range request before selecting another lap.
-        el.current = null;
-        video.removeAttribute("src");
-        video.load();
-      };
-    },
-    [path, part.source],
-  );
   const playFrom = firstFrame(part, fps);
   const playUntil = Math.max(playFrom, Math.ceil(part.end * fps - 1e-6) - 1);
   // Preserve the fractional gate crossing when another view starts partway through the lap.
@@ -79,8 +64,8 @@ export function LapPlayer({
     if (complete && index + 1 < parts.length) select(index + 1);
     else setPlaying(false);
   }, [complete, index, parts, select]);
-  usePlaybackClock({
-    el,
+  const { attach } = usePlaybackClock({
+    src: "/api" + path + "/" + part.source,
     previewState,
     setPreviewState,
     rate: 1,
@@ -164,7 +149,7 @@ export function Unavailable({ retry }: { retry: () => void }) {
 function LapPlayback({ path }: { path: string }) {
   const { data, error, retry } = useReplayRead((signal) =>
     api<Manifest>(path, { signal, cache: "no-store" }));
-  if (error) return <Unavailable retry={retry} />;
+  if (error || data === null) return <Unavailable retry={retry} />;
   if (!data) return <p role="status">Loading lap video…</p>;
   if (!data.parts.length)
     return <p role="status">No saved video for this lap.</p>;

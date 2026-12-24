@@ -1,10 +1,10 @@
-import { useEffect, type RefObject } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { clamp } from "./clamp";
 
 export type PreviewState = "loading" | "ready" | "failed";
 
 type Clock = {
-  el: RefObject<HTMLVideoElement | null>;
+  src: string;
   previewState: PreviewState;
   setPreviewState: (state: PreviewState) => void;
   stillReady?: boolean;
@@ -21,7 +21,7 @@ type Clock = {
   onLimit?: () => void;
 };
 export function usePlaybackClock({
-  el,
+  src,
   previewState,
   setPreviewState,
   stillReady,
@@ -37,6 +37,17 @@ export function usePlaybackClock({
   setPlaying,
   onLimit,
 }: Clock) {
+  const el = useRef<HTMLVideoElement>(null);
+  const attach = useCallback((video: HTMLVideoElement) => {
+    el.current = video;
+    video.src = src;
+    return () => {
+      // Also release paused videos and unfinished range requests on navigation.
+      el.current = null;
+      video.removeAttribute("src");
+      video.load();
+    };
+  }, [src]);
   const preview = previewState === "ready";
   useEffect(() => {
     const video = el.current;
@@ -128,4 +139,5 @@ export function usePlaybackClock({
     );
     return () => clearTimeout(wait);
   }, [stillReady, previewState, frame, playing, rate, loop, playFrom, playUntil, fps]);
+  return { el, attach };
 }

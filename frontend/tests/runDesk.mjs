@@ -1,3 +1,4 @@
+import { checkPreviewRelease } from "./previewRelease.browser.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { checkGridPreview } from "./gridPreview.browser.mjs";
@@ -277,6 +278,7 @@ try {
     await fresh.close();
   }
   await checkFresh(checkActivityIndex);
+  await checkFresh(checkPreviewRelease);
   await checkFresh(checkSavedReport);
   await checkFresh(checkGridPreview);
   await checkFresh(checkDialogSaves);

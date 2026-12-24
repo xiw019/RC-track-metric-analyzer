@@ -96,8 +96,7 @@ export default function RacePlayer({
   } = playback;
   const { root, theater, expanded, toggle } = useReplayScreen();
   const [viewport, displayWidth] = useViewWidth({ initial: 900, ignoreZero: true });
-  const el = useRef<HTMLVideoElement>(null),
-    still = useRef<HTMLImageElement>(null),
+  const still = useRef<HTMLImageElement>(null),
     canvas = useRef<HTMLCanvasElement>(null);
   const [previewState, setPreviewState] = useState<PreviewState>("loading");
   const [image, setImage] = useState<{ frame: number; status: "ready" | "failed" }>();
@@ -188,8 +187,9 @@ export default function RacePlayer({
   useEffect(() => {
     if (bounded && (frame < first || frame > last)) seek(first);
   }, [frame, first, last, bounded]);
-  usePlaybackClock({
-    el, previewState, setPreviewState, stillReady: stillState === "ready",
+  const { el, attach } = usePlaybackClock({
+    src: previewUrl ?? base + "/preview",
+    previewState, setPreviewState, stillReady: stillState === "ready",
     rate, frame, playing, fps: v.fps, playFrom, playUntil, limited, loop, setFrame, setPlaying,
   });
   const play = () => {
@@ -424,8 +424,7 @@ export default function RacePlayer({
           <div className="rp-scene" style={{ transform }}>
             {!fallback && (
               <video
-                ref={el}
-                src={previewUrl ?? base + "/preview"}
+                ref={attach}
                 preload="auto"
                 playsInline
                 muted
