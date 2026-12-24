@@ -4,18 +4,18 @@ import type {
   GridInspection,
   BirdProjection,
   Video,
-  Result,
 } from "../types";
 import { withoutLimits, type EditorState, type SavedSetup } from "../library/recording";
 import type { DriveMaskData } from "./DriveMask";
+import type { useReportRefresh } from "./useReportRefresh";
 import type { floorLine } from "./finishLine";
 import { useTrackGrid } from "./useTrackGrid";
 import type { Mode } from "../flow/navigation";
 
 export function useCalibration(
-  { draft, source: editor, setup: initial }: EditorState,
+  { draft, source: editor }: EditorState,
   v: Video,
-  result: Result | null,
+  { setup, result, refreshReport }: ReturnType<typeof useReportRefresh>,
   start: number,
   mode: Mode,
   mapping: boolean,
@@ -33,7 +33,6 @@ export function useCalibration(
           Number.isInteger(n * 2),
         )),
   );
-  const [setup, setSetup] = useState(initial);
   const saved = setup.data;
   const [cal, setCal] = useState(draft?.cal ?? saved);
   const calibrated = !!saved.points.length;
@@ -60,10 +59,10 @@ export function useCalibration(
     return () => controller.abort();
   }, [editor, saved, mapping, updated, result?.bird]);
 
-  function commitCalibration(next: SavedSetup) {
-    setSetup(next);
+  async function commitCalibration(next: SavedSetup) {
+    const refreshed = await refreshReport(next);
     setCal(next.data);
-    return next.data;
+    return { data: next.data, refreshed };
   }
 
   async function saveCalibration(path: string, body: unknown) {
@@ -80,18 +79,18 @@ export function useCalibration(
       method: "PUT",
       body: JSON.stringify({ finish, finish_reference }),
     });
-    commitCalibration({ data: { ...saved, ...timing }, version });
-    return timing;
+    return commitCalibration({ data: { ...saved, ...timing }, version });
   }
 
-  async function saveLens(file: File | null) {
+  async function saveLens(file: File | null, updating: () => void) {
     const body = new FormData();
     if (file) body.append("file", file);
     const { data: lens, version } = await editor.saveSetup<Video["lens"]>(setup, "/lens",
       file ? { method: "POST", body } : { method: "DELETE" },
     );
     const current = withoutLimits(saved);
-    setSetup({ data: current, version });
+    updating();
+    await refreshReport({ data: current, version });
     setCal(withoutLimits);
     return { ...v, lens, calibration: calibrated ? current : null };
   }
@@ -104,7 +103,7 @@ export function useCalibration(
     setTiles,
     setCal,
     setup,
-    setSetup,
+    refreshReport,
     trackGrid,
     autoScale,
     previewGrid,

@@ -28,17 +28,21 @@ test("Every editor read and write verifies the selected Session, Run and link", 
   let reply = { ...headers, "X-RC-Tracks": "original", "X-RC-Setup": "first" };
   const paths = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
-    assert.deepEqual(init.headers, init.body ? { ...headers, "X-RC-Setup": "first", "Content-Type": "application/json" } : headers);
+    assert.deepEqual(init.headers, {
+      ...headers,
+      ...((init.body || url.endsWith("/results")) && { "X-RC-Setup": "first" }),
+      ...(init.body && { "Content-Type": "application/json" }),
+    });
     paths.push(url);
     return Response.json({ id: "camera", source_start: 0, video: { id: "camera" } }, { headers: reply });
   });
   const { setup } = await source.metadata();
-  await source.report();
+  await source.report(setup);
   await source.saveSetup(setup, "/timing", { method: "PUT", body: "{}" });
   assert.deepEqual(paths, ["/videos/camera", "/videos/camera/results", "/videos/camera/timing"].map((s) => "/api" + s));
   for (const field of Object.keys(headers)) {
     reply = { ...headers, [field]: "different" };
-    await assert.rejects(source.report(), /does not match/);
+    await assert.rejects(source.report(snapshot(cal)), /does not match/);
     await assert.rejects(source.metadata(), /unavailable/);
   }
   reply = {};
@@ -58,13 +62,13 @@ test("Each edit uses its displayed report version after another read or a succes
     }
     return Response.json(report, { headers });
   });
-  const before = await source.report();
+  const before = await source.report(snapshot(cal));
   assert.deepEqual(JSON.parse(JSON.stringify(before)), report);
-  assert.equal((await source.refresh(before))[tracksVersion], "original");
+  assert.equal((await source.refresh(before, snapshot(cal)))[tracksVersion], "original");
   const draft = captureDraft(video, before, snapshot(cal), { ...initial, cars: [red] });
   version = "other";
-  const after = await source.report();
-  assert.equal(await source.refresh(before), "changed");
+  const after = await source.report(snapshot(cal));
+  assert.equal(await source.refresh(before, snapshot(cal)), "changed");
   assert.equal(restoreDraft(draft, video, after, snapshot(cal)), undefined);
   assert.deepEqual(restoreDraft(draft, video, before, snapshot(cal)).cars, [red]);
   await source.track(before, "/track", { keep_prefix: true });
@@ -87,12 +91,12 @@ test("A conflict during measurement requires reopening while a transient read re
   let status = 409;
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({ detail: "Localized server message" }, { status, headers }));
-  assert.equal(await source.refresh(current), "changed");
+  assert.equal(await source.refresh(current, snapshot(cal)), "changed");
   status = 503;
-  assert.equal(await source.refresh(current), null);
+  assert.equal(await source.refresh(current, snapshot(cal)), null);
   status = 409;
   headers = {};
-  assert.equal(await source.refresh(current), null);
+  assert.equal(await source.refresh(current, snapshot(cal)), null);
 });
 
 test("Missing or invalid track versions cannot authorize edits or silently refresh a report", async (t) => {
@@ -110,8 +114,8 @@ test("Missing or invalid track versions cannot authorize edits or silently refre
   const invalid = /Reopen this Run/;
   for (const version of [undefined, "none"]) {
     reply = version;
-    await assert.rejects(source.report(), invalid);
-    assert.equal(await source.refresh(current), null);
+    await assert.rejects(source.report(snapshot(cal)), invalid);
+    assert.equal(await source.refresh(current, snapshot(cal)), null);
     const report = { video, [tracksVersion]: version };
     await assert.rejects(source.rename(report, 1, "Blue"), invalid);
     await assert.rejects(source.track(report, "/track", {}), invalid);
@@ -122,9 +126,85 @@ test("Missing or invalid track versions cannot authorize edits or silently refre
   assert.equal(writes, 1);
   const controller = new AbortController();
   reply = "initial";
-  const pending = source.report(controller.signal);
+  const pending = source.report(snapshot(cal), controller.signal);
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
+});
+
+test("Opening reads a matching setup and report pair with at most one restart", async (t) => {
+  const source = { sessionId: "s", runId: "r", id: video.id };
+  const read = () => openRecording({ source, sources: [source] }, new Map(), new AbortController().signal);
+  const requests = [];
+  let version = 0;
+  let conflicts = 1;
+  t.mock.method(globalThis, "fetch", async (url, { headers }) => {
+    if (!url.endsWith("/results")) {
+      const next = String(++version);
+      requests.push("metadata " + next);
+      return Response.json({ ...video, tracked: true, source_start: 0, calibration: { ...cal, width: version } },
+        { headers: { ...headers, "X-RC-Setup": next } });
+    }
+    requests.push("report " + headers["X-RC-Setup"]);
+    if (conflicts-- > 0)
+      return Response.json({}, { status: 409, headers: { "X-RC-Conflict": "setup" } });
+    return Response.json({ video, cars: [], start_frame: version },
+      { headers: { ...headers, "X-RC-Tracks": "tracks" } });
+  });
+  const opened = await read();
+  assert.equal(opened.setup.version, "2");
+  assert.equal(opened.video.calibration.width, 2);
+  assert.equal(opened.result.start_frame, 2);
+  assert.deepEqual(requests, ["metadata 1", "report 1", "metadata 2", "report 2"]);
+  requests.length = 0;
+  conflicts = 2;
+  await assert.rejects(read(), /Calibration changed/);
+  assert.deepEqual(requests, ["metadata 3", "report 3", "metadata 4", "report 4"]);
+});
+
+test("An opening restart respects cancellation and never retries unrelated errors", async (t) => {
+  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
+  let reads = 0;
+  let status = 503;
+  let kind = "setup";
+  const controller = new AbortController();
+  t.mock.method(globalThis, "fetch", async (url, { headers }) => {
+    if (url.endsWith("/results")) {
+      if (status === 409 && kind === "setup") controller.abort();
+      return Response.json({ detail: "Read failed" }, { status, headers: { "X-RC-Conflict": kind } });
+    }
+    reads++;
+    return Response.json({ ...video, tracked: true, source_start: 0 },
+      { headers: { ...headers, "X-RC-Setup": "initial" } });
+  });
+  await assert.rejects(source.open(controller.signal), /Read failed/);
+  status = 409;
+  kind = "tracks";
+  await assert.rejects(source.open(controller.signal), /Read failed/);
+  kind = "setup";
+  await assert.rejects(source.open(controller.signal), { name: "AbortError" });
+  assert.equal(reads, 3);
+});
+
+test("Remeasurement and job completion pin only their own accepted setup", async (t) => {
+  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
+  const current = { video, [tracksVersion]: "old" };
+  let reply = "new";
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (_, { headers }) => {
+    sent.push(headers["X-RC-Setup"]);
+    if (reply === "conflict") return Response.json({}, { status: 409, headers: { "X-RC-Conflict": "setup" } });
+    const response = { ...headers, "X-RC-Tracks": "old" };
+    if (reply) response["X-RC-Setup"] = reply;
+    else delete response["X-RC-Setup"];
+    return Response.json({ video }, { headers: response });
+  });
+  const latest = snapshot(cal, "new");
+  assert.equal((await source.refresh(current, latest))[tracksVersion], "old");
+  for (reply of ["wrong", "", "conflict"]) {
+    assert.equal(await source.refresh(current, latest), "setup");
+    assert.equal(await source.refresh(null, latest), "setup");
+  }
+  assert.deepEqual(sent, Array(7).fill("new"));
 });
 
 test("A draft follows a renamed Run but cannot move with a reassigned link", async (t) => {

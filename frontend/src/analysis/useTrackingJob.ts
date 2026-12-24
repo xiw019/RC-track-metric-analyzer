@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { EditorReport, EditorState } from "../library/recording";
+import type { EditorReport, EditorState, ReportConflict, SavedSetup } from "../library/recording";
 import type { Job } from "../types";
 import { checkedJob } from "./trackingJob";
 import { trackingRequest, type TrackingAction } from "./trackingRequest";
@@ -12,10 +12,10 @@ type Handlers = {
 };
 
 // A change of recording or job invalidates every outstanding response.
-export function useTrackingJob(initial: EditorState, handlers: Handlers) {
+export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: boolean, handlers: Handlers) {
   const { source } = initial;
   const [job, setJob] = useState(initial.job);
-  const [pendingReport, setPendingReport] = useState(false);
+  const [pendingReport, setPendingReport] = useState<"failed" | ReportConflict | null>(null);
   const id = job?.id;
   const callbacks = useRef(handlers);
   useEffect(() => {
@@ -36,14 +36,20 @@ export function useTrackingJob(initial: EditorState, handlers: Handlers) {
 
   // Tracking is already committed. Retry only this read, even on a first run.
   async function loadCompleted(signal?: AbortSignal) {
-    const data = await source.report(signal).catch(() => null);
+    const data = await source.refresh(null, setup, signal);
     if (signal?.aborted) return;
-    setPendingReport(!data);
-    if (data) callbacks.current.complete(data);
+    if (!data || typeof data === "string") {
+      setPendingReport(data ?? "failed");
+      return;
+    }
+    setPendingReport(null);
+    callbacks.current.complete(data);
   }
 
   useEffect(() => {
-    if (!id) return;
+    // A finish saved while tracking replaces the setup used for completion.
+    // Abort older reads until the foreground task has accepted its new version.
+    if (!id || busy) return;
     const controller = new AbortController();
     const { signal } = controller;
     let timer = 0;
@@ -78,6 +84,6 @@ export function useTrackingJob(initial: EditorState, handlers: Handlers) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id, source]);
+  }, [id, source, setup, busy]);
   return { job, submit, cancel, pendingReport, retryReport: loadCompleted };
 }

@@ -14,7 +14,6 @@ type Input = {
   setNotice: (message: string) => void;
   setBusy: (value: boolean) => void;
   clearLap: () => void;
-  refreshReport: () => Promise<Result | null>;
   openAnalysis: () => void;
 };
 export function useFinishLine({
@@ -28,7 +27,6 @@ export function useFinishLine({
   setNotice,
   setBusy,
   clearLap,
-  refreshReport,
   openAnalysis,
 }: Input) {
   const { editor, calibrated, updated, saveFinish } = calibration;
@@ -60,10 +58,9 @@ export function useFinishLine({
     if (!finishView) return;
     setBusy(true);
     try {
-      await saveFinish(floorLine(finishView, points));
+      const { refreshed } = await saveFinish(floorLine(finishView, points));
       clearLap();
       if (result) {
-        const refreshed = await refreshReport();
         if (!job) openAnalysis();
         if (!refreshed) return;
       }

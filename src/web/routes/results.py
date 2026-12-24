@@ -4,11 +4,11 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import JSONResponse
 
 from ..schemas import CarName
-from ..services.recording_store import Recording, RecordingStore, ReportSource, TracksChanged
+from ..services.recording_store import Recording, RecordingStore, ReportSource
 from ..services.report_cache import ReportCache, revision
 from ..services.result_service import ResultService
 from ..services.tracking_jobs import TrackingJobs
-from .recordings import TRACKS_HEADER, edit_version, editor_recording
+from .recordings import SETUP_HEADER, TRACKS_HEADER, edit_version, editor_recording, setup_header
 
 
 def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs, service: ResultService):
@@ -16,28 +16,29 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
     selected = editor_recording(user, store)
     cache = ReportCache()
 
-    def report_response(source: ReportSource, headers=None):
-        # Use the same short file guard as car edits and track publication.
+    def report_response(source: ReportSource, headers=None, expected_setup=None):
+        # Share one snapshot between the read guard, response and cache key.
         with store.lock:
-            before = revision(source)
-            version = None
-            if isinstance(source, Recording) and source.source:
-                version = before.tracks if before else source.tracks_version()
-                headers[TRACKS_HEADER] = version
+            versions = source.report_versions(expected_setup)
+            before = revision(source, versions)
+        if versions and headers is not None:
+            headers[TRACKS_HEADER] = versions.tracks
+            headers[SETUP_HEADER] = versions.setup
         body = cache.get(source, before) if before else None
         if body is not None:
             source.verify_current()
             return Response(body, media_type='application/json', headers=headers)
 
         if isinstance(source, Recording):
-            report, products = service.measure(source, expected=version)
+            report, products = service.measure(source, expected=versions.tracks if versions else None)
         else:
             report, products = service.saved_report(source), None
         response = JSONResponse(report, headers=headers)
         with store.lock:
-            after = revision(source) if before else None
-            if version is not None and (after.tracks if after else source.tracks_version()) != version:
-                raise TracksChanged()
+            if versions:
+                source.verify_setup(versions.setup)
+                source.verify_tracks(versions.tracks)
+            after = revision(source, versions) if before else None
             cache.remember(source, before, after, products, report, response.body)
         return response
 
@@ -50,8 +51,8 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
 
     @app.get('/api/videos/{video_id}/results')
-    def results(response: Response, recording=selected):
-        return report_response(recording, response.headers)
+    def results(response: Response, recording=selected, setup: str | None = setup_header):
+        return report_response(recording, response.headers, setup)
 
     @app.patch('/api/videos/{video_id}/cars/{car_id}')
     def rename_car(car_id: int, body: CarName, response: Response, recording=selected,

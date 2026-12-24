@@ -81,7 +81,7 @@ import { usePreferences } from "./flow/preferences";
 import { CarPicker, FinishWhileTracking, TrackFromAbove } from "./flow/Flow";
 import { TimingActions } from "./replay/TimingActions";
 
-import { tracksChanged, type EditorState } from "./library/recording";
+import { setupChanged, tracksChanged, type EditorState } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
@@ -115,15 +115,16 @@ export default function Workspace({
   const rescan = useRef(false);
   const [v, setVideo] = useState(initial.video);
   const { draft, source, sources } = initial;
-  const {
-    result, revision, stale, acceptReport, refreshReport, renameResult, completeReport,
-  } = useReportRefresh(source, initial.result);
-  const { job, submit, cancel, pendingReport, retryReport } = useTrackingJob(initial, {
+  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const reports = useReportRefresh(initial);
+  const { setup, result, revision, stale, refreshReport, renameResult, completeReport } = reports;
+  const { job, submit, cancel, pendingReport, retryReport } = useTrackingJob(initial, setup, busy, {
     failed: (message) => setError(message),
     cancelled: () => setNotice("Canceled. Previous results were kept."),
     complete: showCompleted,
   });
-  const reportStale = !!stale || pendingReport;
+  const reportIssue = pendingReport ?? stale;
+  const reportStale = !!reportIssue;
   const { mode, returnTo, editing, edit, report, step } =
     useWorkspaceNavigation(initial, !!result);
   function openAnalysis(step?: "review") {
@@ -155,9 +156,8 @@ export default function Workspace({
     details: rangeDetails,
   } = useAnalysisRange(initial, v, result, frame, cars);
   const mapping = editing && mode === "scale" && !job && !external && !reportStale;
-  const calibration = useCalibration(initial, v, result, start, mode, mapping);
+  const calibration = useCalibration(initial, v, reports, start, mode, mapping);
   const {
-    setup,
     saved,
     cal,
     tiles,
@@ -211,8 +211,6 @@ export default function Workspace({
   const checking = !device && !probeError;
   const analysis = effectiveEngine(options, device);
   const canScan = !checking && (analysis.rf_detr || analysis.bidirectional);
-  const [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(
     initial.draftRejected ? draftWarning : draft ? "Restored your setup from this session." : "",
   );
@@ -449,10 +447,9 @@ export default function Workspace({
       result, cars, start, end, savedEnd, correcting,
     }, confirmAction));
   const applyCalibration = async (candidate: Cal, stay = false) => {
-    const value = await storeCalibration(candidate);
+    const { data: value, refreshed } = await storeCalibration(candidate);
     trackGrid.manual();
     clearScan();
-    const refreshed = await refreshReport();
     if (
       refreshed &&
       !refreshed.cars
@@ -471,8 +468,7 @@ export default function Workspace({
   const save = () =>
     task(async () => {
       if (!lineOnly) return applyCalibration(cal);
-      const { finish } = await calibration.saveTiming();
-      await refreshReport();
+      const { data: { finish } } = await calibration.saveTiming();
       leaveCalibration();
       setNotice(finish.length ? "Finish line saved." : "Finish line cleared.");
     });
@@ -506,18 +502,17 @@ export default function Workspace({
       : fit?.method === "board"
         ? "Grid + checkerboard"
         : "Tile grid";
-  async function applyLens(video: Video) {
+  function applyLens(video: Video) {
     setVideo(video);
     trackGrid.manual();
     clearScan();
-    await refreshReport();
   }
   async function saveLimits(mask: DriveMaskData | null) {
     setBusy(true);
     try {
-      await calibration.saveLimits(mask);
+      const { refreshed } = await calibration.saveLimits(mask);
       clearScan();
-      if (result && !(await refreshReport())) return;
+      if (result && !refreshed) return;
       setNotice(
         mask
           ? "Track limits saved. Start tracking to use them."
@@ -543,14 +538,11 @@ export default function Workspace({
       setNotice,
       setBusy,
       clearLap,
-      refreshReport,
       openAnalysis,
     });
   useBackfillLimits(
     v,
     calibration,
-    result,
-    acceptReport,
     !!job || external || busy || !!nameTarget || !!limitsView || !!finishView || reportStale,
   );
   const sessionData = useMemo(() => {
@@ -575,10 +567,9 @@ export default function Workspace({
     autoMapped.current = true;
     rescan.current = false;
     void task(async () => {
-      const value = await storeCalibration(proposal);
+      const { data: value } = await storeCalibration(proposal);
       setTiles(true);
       trackGrid.manual();
-      await refreshReport();
       if (mode === "scale") seek(value.reference ?? 0);
       setNotice(mappingNotice(value));
     });
@@ -636,7 +627,12 @@ export default function Workspace({
   const overhead =
     calibrated && !searching ? (result?.bird ?? trackBird) : null;
   const backToRuns = (
-    <button className="backToRuns" disabled={locked} onClick={showActivities}>
+    <button
+      className="backToRuns"
+      disabled={locked}
+      autoFocus={reportIssue === "setup" || reportIssue === "changed"}
+      onClick={showActivities}
+    >
       <ArrowLeft size={18} strokeWidth={2.4} aria-hidden="true" />
       Back to runs
     </button>
@@ -648,7 +644,9 @@ export default function Workspace({
       <>
         {reportStale && (
           <section className="banner warn report-refresh" role="alert">
-            {stale === "changed" ? <span>{tracksChanged}</span> : (
+            {reportIssue !== "failed" ? (
+              <span>{reportIssue === "setup" ? setupChanged : tracksChanged}</span>
+            ) : (
               <>
                 <span>{pendingReport
                   ? "Tracking finished. The report could not be opened."
@@ -877,6 +875,8 @@ export default function Workspace({
   }
 
   function renderDesk() {
+    // Keep progress and cancellation available while the job replaces a stale preview.
+    if (job && reportStale) return null;
     if (job)
       return (
         <div className="desk">

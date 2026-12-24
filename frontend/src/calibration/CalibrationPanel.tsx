@@ -34,7 +34,7 @@ type Props = {
   applyTiles: (value: Cal) => Promise<void>;
   openFinish: () => void;
   task: (fn: () => Promise<void>) => Promise<void>;
-  applyLens: (video: Video) => Promise<void>;
+  applyLens: (video: Video) => void;
   save: () => void;
 };
 export default function CalibrationPanel({

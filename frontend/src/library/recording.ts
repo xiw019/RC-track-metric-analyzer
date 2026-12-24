@@ -7,12 +7,22 @@ import type { restoreDraft } from "./drafts";
 const versionHeader = "X-RC-Tracks";
 export const tracksVersion = Symbol(versionHeader);
 export type EditorReport = Result & { [tracksVersion]: string };
-export type ReportRefresh = EditorReport | "changed" | null;
+export type ReportConflict = "changed" | "setup";
+export type ReportRefresh = EditorReport | ReportConflict | null;
 export const tracksChanged = "The saved tracks changed. Reopen this Run before editing.";
 
 const setupHeader = "X-RC-Setup";
-const setupChanged = "Calibration changed. Reopen this Run before editing.";
+export const setupChanged = "Calibration changed. Reopen this Run before editing.";
 export type SavedSetup = { data: Cal; version: string };
+
+class SetupChanged extends Error {
+  constructor() { super(setupChanged); }
+}
+
+function conflict(error: unknown, kind: "tracks" | "setup") {
+  return error instanceof ApiError && error.response.status === 409 &&
+    error.response.headers.get("X-RC-Conflict") === kind;
+}
 
 function requireVersion(value?: string | null, message = tracksChanged) {
   if (!value || value === "none") throw new Error(message);
@@ -50,84 +60,105 @@ export function editorSource(choice: AnalysisChoice) {
     "X-RC-Source": id,
   };
   async function exchange<T>(
-    suffix: string, init?: RequestInit, version?: string, header = versionHeader,
+    suffix: string, init?: RequestInit, precondition?: Record<string, string>,
   ) {
     const signal = init?.signal;
     signal?.throwIfAborted();
-    const headers = version ? { ...owner, [header]: version } : owner;
+    const headers = { ...owner, ...precondition };
     const response = await apiResponse(base + suffix, { ...init, headers });
     signal?.throwIfAborted();
     for (const [name, value] of Object.entries(owner)) {
       if (response.headers.get(name) !== value)
         throw new Error(suffix === "/results" ? mismatchedReport : "Run source unavailable.");
     }
+    if (suffix === "/results" && response.headers.get(setupHeader) !== precondition?.[setupHeader])
+      throw new SetupChanged();
     const data = await response.json();
     signal?.throwIfAborted();
-    return { data: data as T, version: response.headers.get(header) };
+    return { data: data as T, headers: response.headers };
   }
   async function request<T>(suffix: string, init?: RequestInit): Promise<T> {
     return (await exchange<T>(suffix, init)).data;
   }
   async function metadata(signal?: AbortSignal) {
-    const { data: video, version } = await exchange<Video>("", { signal }, undefined, setupHeader);
+    const { data: video, headers } = await exchange<Video>("", { signal });
     if (video?.id !== id || video.source_start == null)
       throw new Error("Run source unavailable.");
     return {
       video,
-      setup: { data: recordingCal(video), version: requireVersion(version, setupChanged) },
+      setup: { data: recordingCal(video), version: requireVersion(headers.get(setupHeader), setupChanged) },
     };
   }
   // Bind each write to the displayed calibration, even if a newer read has finished.
   function writeSetup<T>(current: SavedSetup, suffix: string, init: RequestInit) {
-    return exchange<T>(suffix, init, requireVersion(current.version, setupChanged), setupHeader);
+    return exchange<T>(suffix, init, { [setupHeader]: requireVersion(current.version, setupChanged) });
   }
   async function saveSetup<T>(current: SavedSetup, suffix: string, init: RequestInit) {
-    const { data, version } = await writeSetup<T>(current, suffix, init);
-    return { data, version: requireVersion(version, setupChanged) };
+    const { data, headers } = await writeSetup<T>(current, suffix, init);
+    return { data, version: requireVersion(headers.get(setupHeader), setupChanged) };
   }
   async function checkLimits(video: Video, current: SavedSetup, signal: AbortSignal) {
-    const { data, version } = await writeSetup<Cal | null>(current, "/calibration/backfill-limits", {
+    const { data, headers } = await writeSetup<Cal | null>(current, "/calibration/backfill-limits", {
       method: "POST",
       body: JSON.stringify(current.data),
       signal,
     });
-    if (data) return { data, version: requireVersion(version, setupChanged) };
+    if (data) return { data, version: requireVersion(headers.get(setupHeader), setupChanged) };
     // Another window may have completed the first check. Only accept its matching outline.
     const latest = await metadata(signal);
     return completedLimits(video, current.data, latest.video) ? latest.setup : null;
   }
-  async function report(signal?: AbortSignal): Promise<EditorReport> {
-    const { data, version } = await exchange<Result>("/results", { signal });
-    return { ...checkedReport(data, id), [tracksVersion]: requireVersion(version) };
-  }
-  async function refresh(current: EditorReport, signal?: AbortSignal): Promise<ReportRefresh> {
-    // Calibration can replace measurements, but only a new job can replace tracks.
+  async function report(setup: SavedSetup, signal?: AbortSignal): Promise<EditorReport> {
+    const expected = requireVersion(setup.version, setupChanged);
     try {
-      const next = await report(signal);
-      return next[tracksVersion] === current[tracksVersion] ? next : "changed";
+      const { data, headers } = await exchange<Result>("/results", { signal }, { [setupHeader]: expected });
+      return { ...checkedReport(data, id), [tracksVersion]: requireVersion(headers.get(versionHeader)) };
     } catch (error) {
-      if (error instanceof ApiError && error.response.status === 409 &&
-          error.response.headers.get("X-RC-Conflict") === "tracks")
-        return "changed";
+      if (conflict(error, "setup")) throw new SetupChanged();
+      throw error;
+    }
+  }
+  async function open(signal: AbortSignal) {
+    async function read() {
+      const { video, setup } = await metadata(signal);
+      const result = video.tracked ? await report(setup, signal) : null;
+      return { video, setup, result };
+    }
+    // Nothing is on screen yet. Restart the pair once if a peer saved between reads.
+    try {
+      return await read();
+    } catch (error) {
+      if (!(error instanceof SetupChanged)) throw error;
+      return read();
+    }
+  }
+  async function refresh(current: EditorReport | null, setup: SavedSetup, signal?: AbortSignal): Promise<ReportRefresh> {
+    // Only job completion passes null to accept a new track publication.
+    try {
+      const next = await report(setup, signal);
+      return !current || next[tracksVersion] === current[tracksVersion] ? next : "changed";
+    } catch (error) {
+      if (error instanceof SetupChanged) return "setup";
+      if (conflict(error, "tracks")) return "changed";
       return null;
     }
   }
   async function rename(current: EditorReport, car: number, name: string) {
-    const { version } = await exchange("/cars/" + car, {
+    const { headers } = await exchange("/cars/" + car, {
       method: "PATCH",
       body: JSON.stringify({ name }),
-    }, requireVersion(current[tracksVersion]));
-    return requireVersion(version);
+    }, { [versionHeader]: requireVersion(current[tracksVersion]) });
+    return requireVersion(headers.get(versionHeader));
   }
   async function track(current: EditorReport | null, path: string, body: unknown) {
     const version = current === null && path === "/track"
       ? "none"
       : requireVersion(current?.[tracksVersion]);
-    return (await exchange<Job>(path, { method: "POST", body: JSON.stringify(body) }, version)).data;
+    return (await exchange<Job>(path, { method: "POST", body: JSON.stringify(body) }, { [versionHeader]: version })).data;
   }
   return {
     ...choice, base, key: JSON.stringify([sessionId, runId, id]),
-    request, metadata, saveSetup, checkLimits, report, refresh, rename, track,
+    request, metadata, open, saveSetup, checkLimits, report, refresh, rename, track,
   };
 }
 

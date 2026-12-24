@@ -153,6 +153,16 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Consistent report reads
+
+At `7c5d643`, a peer cleared the finish after a Chrome editor received its metadata. The editor then accepted a report with zero endpoints alongside a setup with two. A second reproduction overwrote the finish during the read after a successful edit. The editor silently accepted the peer's measurements. [API checks](../tests/test_report_reopen.py) also reproduced the race during measurement and during serialization of a timing-only result with an unchanged file timestamp.
+
+The [Chrome checks](../frontend/tests/setupRead.browser.mjs) change the finish through the real API. The first open now receives a 409, reads both resources once more and shows the cleared line. After a save, a new conflict instead focuses **Back to runs**. Enter returns to the Run list without another write. A simulated tracking job completed during a real line edit, used the saved setup and rejected a peer's later change. An [empty outline check](../frontend/tests/reportConflict.browser.mjs) verifies that even a first limits check without a mask must refresh against its own setup.
+
+On copies of A and B with existing detections, both initial editor reads and reopens sent the reviewed setup. A new timing line invalidated old reads before and after warming the cache. A matching read showed the correct line and reused the same track version. The two accepted responses were byte-identical on each recording. Before editing, all 36 replay hashes, report bodies and CSV and JSON exports matched controls. Saved review also worked after removing the disposable media. These checks reuse existing tracks and do not evaluate identity accuracy.
+
+Revert the editor and API together to `7c5d643` to restore the previous behavior. This change introduces no new persisted report fields.
+
 ## Concurrent setup edits
 
 At `af94b77`, open the same Run in two Chrome windows. Clear the finish in the first dialog without saving. Move it on the same overhead map in the second and save. The first window could then erase the new line with HTTP 200. In a separate API reproduction, a slow first calibration hid a timing line saved while its automatic limits check was running.
@@ -161,7 +171,7 @@ The [two-window check](../frontend/tests/setupConflict.browser.mjs) now expects 
 
 On temporary copies of recordings A and B with saved detections, both stale timing clears returned 409. A fresh open showed the new line and allowed a clear without changing the track version. Results, CSV, JSON and 36 replay image hashes matched the prior controls before the edit. Both cars' boxes and selected telemetry matched at nine source frames per recording. Removing the original from each disposable catalogue still allowed saved review. This checks editing and playback with existing tracks. It provides no new detection accuracy measurement.
 
-The write guard coordinates one Studio process. A further check opened the measured Run, cleared the finish in a second request, then loaded the first window's report. The initial metadata contained two endpoints and the report contained zero. Both reads succeeded. The stale write returned 409, but the client can still display mixed inputs until it reopens. Revert the client and server together to `af94b77` to recover the previous behavior. There is no catalogue conversion.
+The write guard coordinates one Studio process. A further check opened the measured Run, cleared the finish in a second request, then loaded the first window's report. The initial metadata contained two endpoints and the report contained zero. Both reads succeeded. The stale write returned 409. [Consistent report reads](#consistent-report-reads) address that separate display issue. Revert the client and server together to `af94b77` to recover the previous behavior. There is no catalogue conversion.
 
 ## Concurrent report edits
 

@@ -41,6 +41,12 @@ def _invalid_number(value):
 
 
 @dataclass(frozen=True, slots=True)
+class ReportVersions:
+    tracks: str
+    setup: str
+
+
+@dataclass(frozen=True, slots=True)
 class ReportSource:
     """Saved evidence belongs to a Run source even while its media is offline."""
 
@@ -69,21 +75,21 @@ class ReportSource:
         digest.update(f'{self.video_id}:{stamp.st_ino}:{stamp.st_mtime_ns}'.encode())
         return digest.hexdigest()
 
-    def _file_version(self, path: Path) -> str:
+    def artifact_version(self, name: str) -> str:
         try:
-            with path.open('rb') as stream:
+            with (self.folder / name).open('rb') as stream:
                 return self._version(os.fstat(stream.fileno()), hashlib.file_digest(stream, 'sha256'))
         except FileNotFoundError:
             return 'none'
 
     def tracks_version(self) -> str:
-        return self._file_version(self.tracks_path)
+        return self.artifact_version('tracks.json')
 
     def setup_version(self) -> str:
         """Pin the editable inputs, independently of tracks and derived projections."""
         digest = hashlib.sha256(self.video_id.encode())
         for name in ('calibration.json', 'timing.json', 'lens.json', 'floor.json'):
-            digest.update(self._file_version(self.folder / name).encode())
+            digest.update(self.artifact_version(name).encode())
         return digest.hexdigest()
 
     def verify_setup(self, expected: str | None) -> str:
@@ -91,6 +97,13 @@ class ReportSource:
         if (self.source or expected is not None) and expected != version:
             raise SetupChanged()
         return version
+
+    def report_versions(self, expected_setup: str | None = None) -> ReportVersions | None:
+        if not self.source:
+            return None
+        # Reject a stale editor before reading a potentially long tracking file.
+        setup = self.setup_version() if expected_setup is None else self.verify_setup(expected_setup)
+        return ReportVersions(self.tracks_version(), setup)
 
     def verify_tracks(self, expected: str) -> None:
         if expected != self.tracks_version():

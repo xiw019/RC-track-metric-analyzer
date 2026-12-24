@@ -10,8 +10,7 @@ export async function openRecording(
   signal.throwIfAborted();
   if (!choice) throw new Error("Run source unavailable.");
   const source = editorSource(choice.source);
-  const { video, setup } = await source.metadata(signal);
-  const result = video.tracked ? await source.report(signal) : null;
+  const { video, setup, result } = await source.open(signal);
   signal.throwIfAborted();
   const previous = choice.job ? undefined : drafts.get(source.key);
   const draft = restoreDraft(previous, video, result, setup);

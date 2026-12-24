@@ -53,6 +53,12 @@ Read `X-RC-Setup` with the video metadata. Send it when saving calibration, a ca
 
 [CalibrationEdits](../src/web/services/calibration_edits.py) coordinates detection for one Studio process. Two background readers of the same setup can share the work. Detection and lens fitting run outside the write lock. Before publishing, check that the reviewed inputs still own the result. The [editor](../frontend/src/library/recording.ts) holds a version alongside its saved calibration. A delayed response or a separate metadata read cannot advance it on its own. Drafts can follow a first completed limits check only when the other saved inputs agree. See [concurrent setup checks](ReviewVerification.md#concurrent-setup-edits).
 
+### Opening a consistent editor
+
+The editor sends the setup version from metadata on `GET /api/videos/{id}/results` and checks the returned `X-RC-Setup` before showing measurements. The [report route](../src/web/routes/results.py) rejects a mismatch before reading tracks or consulting the cache. On a miss it rechecks both saved inputs after rendering the response. The [cache](../src/web/services/report_cache.py) uses those same versions and additionally checks any geometry it needs. Saved reports resolve their own inputs without a video path.
+
+[Opening a Run](../frontend/src/library/recording.ts) retries the metadata and report together once when the setup changes between requests. A later conflict in an active editor asks the driver to reopen. A transient failure offers a read-only retry with the version returned by the successful save. [Report state](../frontend/src/calibration/useReportRefresh.ts) publishes the setup and measurements together, including the first automatic limits check. [Job polling](../frontend/src/analysis/useTrackingJob.ts) suspends while a foreground edit is busy and resumes with the accepted setup. See [report read checks](ReviewVerification.md#consistent-report-reads).
+
 ### Editing a saved track
 
 The Session, Run and source identify the recording. A separate publication version identifies the tracks the driver actually reviewed. [Report reads and renames](../src/web/routes/results.py) return this opaque value in `X-RC-Tracks`. Send it with `PATCH /cars/{id}`, `POST /track` and `POST /recover` under the same recording. The first analysis sends `none` to assert that no result exists. Every linked write requires a version, including requests without editor headers. A conflict returns HTTP 409 with `X-RC-Conflict: tracks`. Reopen the Run and review the current cars before making another change.

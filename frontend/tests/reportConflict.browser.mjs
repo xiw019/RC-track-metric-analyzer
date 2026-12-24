@@ -32,18 +32,24 @@ async function rename(page, name) {
 
 export async function checkRefreshConflict(page, origin) {
   // Simulate replacement during measurement and just before the refresh request.
-  for (const status of [409, 200]) {
+  for (const status of [409, 200, "empty outline"]) {
+    const empty = status === "empty outline";
     await page.goto(origin);
     await page.route("**/api/videos/*", uncheckedRecording, { times: 1 });
     await page.route("**/api/videos/*/calibration/backfill-limits", (route) =>
       route.fulfill({
-        headers: editorHeaders(route),
+        headers: { ...editorHeaders(route), ...(empty && { "x-rc-setup": "checked-empty" }) },
         json: { ...route.request().postDataJSON(), limits_checked: true,
-          drive_mask: { outer: [[0, 0], [6, 0], [6, 3], [0, 3]], holes: [] } },
+          drive_mask: empty ? null : { outer: [[0, 0], [6, 0], [6, 3], [0, 3]], holes: [] } },
       }), { times: 1 });
     let reads = 0;
     await page.route("**/api/videos/*/results", async (route) => {
       if (++reads === 1) return route.continue();
+      if (empty) {
+        // The simulated check completed with no mask. The real server has a different setup.
+        assert.equal(route.request().headers()["x-rc-setup"], "checked-empty");
+        return route.continue();
+      }
       if (status === 409) return route.fulfill({
         status, headers: { "X-RC-Conflict": "tracks" }, json: { detail: "Changed during measurement" },
       });
@@ -52,7 +58,8 @@ export async function checkRefreshConflict(page, origin) {
     }, { times: 2 });
     await page.locator(".actRun .actOpen").first().click();
     const alert = page.locator(".report-refresh");
-    await alert.getByText(conflict, { exact: true }).waitFor();
+    const message = empty ? "Calibration changed. Reopen this Run before editing." : conflict;
+    await alert.getByText(message, { exact: true }).waitFor();
     assert.equal(await button(alert, "Refresh report").count(), 0);
     await button(alert, "Back to runs").click();
     await page.locator(".actRun .actOpen").first().waitFor();

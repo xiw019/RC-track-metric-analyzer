@@ -5,43 +5,28 @@ from pathlib import Path
 from threading import Lock
 from typing import NamedTuple
 
-from .recording_store import Recording, ReportSource
+from .recording_store import Recording, ReportSource, ReportVersions
 from .report_projection import MOTION_FILE, ProjectionFiles, alignment_stamp, file_digest
 
 
 class Revision(NamedTuple):
-    tracks: str
-    inputs: tuple
+    versions: ReportVersions
     products: ProjectionFiles | None = None
+    saved_motion: str | None = None
 
 
-def _input(path: Path):
-    # An edit followed by Undo may restore the original bytes while the
-    # measurement has read the intervening version. Studio replaces files.
-    try:
-        stat = path.stat()
-    except FileNotFoundError:
-        return None
-    return stat.st_ino, stat.st_mtime_ns, file_digest(path)
-
-
-def revision(source: ReportSource) -> Revision | None:
-    """Fingerprint the selected Run's evidence without decoding tracks or opening media."""
-    if not source.source:
+def revision(source: ReportSource, versions: ReportVersions | None) -> Revision | None:
+    """Only probe derived geometry here. The reader already pinned the inputs."""
+    if not versions or versions.tracks == 'none':
         return None
     folder = source.folder
     try:
-        tracks = source.tracks_version()
-        if tracks == 'none':
-            return None
-        calibration = _input(folder / 'calibration.json')
-        if calibration is None:
-            return Revision(tracks, (None, _input(folder / 'timing.json')))
-        inputs = calibration, _input(folder / 'lens.json'), _input(folder / 'floor.json')
+        if not (folder / 'calibration.json').is_file():
+            return Revision(versions)
         if not isinstance(source, Recording):
-            return Revision(tracks, (*inputs, _input(folder / MOTION_FILE)))
+            return Revision(versions, saved_motion=source.artifact_version(MOTION_FILE))
         motion = file_digest(folder / MOTION_FILE)
-        return Revision(tracks, inputs, ProjectionFiles(motion, *alignment_stamp(folder)))
+        return Revision(versions, ProjectionFiles(motion, *alignment_stamp(folder)))
     except OSError:
         # A cache probe must never replace normal errors or prevent a repair.
         return None
@@ -78,7 +63,7 @@ class ReportCache:
             return
         # Match the files actually published, not arbitrary replacements
         # written between projection and JSON serialization.
-        expected = Revision(before.tracks, before.inputs, products)
+        expected = before._replace(products=products)
         if after != expected:
             return
         preview = None

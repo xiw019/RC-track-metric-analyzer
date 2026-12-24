@@ -114,6 +114,70 @@ class ReportReopenTests(unittest.TestCase):
             worker.assert_not_called()
         self.assertEqual(path.read_bytes(), saved)
 
+    def setup_headers(self):
+        opened = self.client.get(self.editor, headers=self.headers).raise_for_status()
+        return {**self.headers, 'X-RC-Setup': opened.headers['X-RC-Setup']}
+
+    def assert_setup_conflict(self, response):
+        self.assertEqual(response.status_code, 409, response.text[:200])
+        self.assertEqual(response.headers['X-RC-Conflict'], 'setup')
+        self.assertNotIn('cars', response.json())
+
+    def test_peer_finish_change_between_metadata_and_report_rejects_even_a_warm_hit(self):
+        previous = self.setup_headers()
+        before = self.client.get(self.online, headers=previous).raise_for_status()
+        body = dict(before.json()['calibration'], finish=[])
+        saved = self.client.put(self.editor + '/calibration', headers=previous, json=body).raise_for_status()
+        current = self.setup_headers()
+        self.assertEqual(current['X-RC-Setup'], saved.headers['X-RC-Setup'])
+        with patch.object(result_service, 'analyse', wraps=result_service.analyse) as measure:
+            self.assert_setup_conflict(self.client.get(self.online, headers=previous))
+            measure.assert_not_called()
+            fresh = self.client.get(self.online, headers=current).raise_for_status()
+            self.assertEqual(fresh.headers['X-RC-Setup'], current['X-RC-Setup'])
+            self.assertEqual(fresh.headers['X-RC-Tracks'], before.headers['X-RC-Tracks'])
+            self.assertEqual(fresh.json()['calibration']['finish'], [])
+            self.assertEqual(fresh.json()['cars'][0]['laps'], [])
+            measure.reset_mock()
+            self.assert_setup_conflict(self.client.get(self.online, headers=previous))
+            cached = self.client.get(self.online, headers=current).raise_for_status()
+            self.assertEqual(cached.content, fresh.content)
+            self.assertEqual(cached.headers['X-RC-Setup'], current['X-RC-Setup'])
+            measure.assert_not_called()
+
+    def test_finish_change_during_cold_measurement_cannot_publish_a_mixed_report(self):
+        previous = self.setup_headers()
+        path = self.folder / 'calibration.json'
+        measure = result_service.analyse
+
+        def change_finish(*args, **kwargs):
+            self.store.atomic_json(path, dict(json.loads(path.read_bytes()), finish=[]))
+            return measure(*args, **kwargs)
+
+        with patch.object(result_service, 'analyse', side_effect=change_finish):
+            self.assert_setup_conflict(self.client.get(self.online, headers=previous))
+        fresh = self.client.get(self.online, headers=self.setup_headers()).raise_for_status()
+        self.assertEqual(fresh.json()['calibration']['finish'], [])
+        self.assertEqual(fresh.json()['cars'][0]['laps'], [])
+        self.video.unlink()
+        self.assertEqual(self.read(self.saved)['cars'][0]['laps'], [])
+
+    def test_timing_change_during_serialization_rejects_same_stamp_edit(self):
+        (self.folder / 'calibration.json').unlink()
+        self.store.atomic_json(self.folder / 'timing.json', dict(finish=[[160, 10], [160, 60]]))
+        previous = self.setup_headers()
+        render = JSONResponse.render
+
+        def replace_line(response, content):
+            body = render(response, content)
+            if 'cars' in content:
+                self.replace_bytes('timing.json', b'160', b'300')
+            return body
+
+        with patch.object(JSONResponse, 'render', replace_line):
+            self.assert_setup_conflict(self.client.get(self.online, headers=previous))
+        self.assertEqual(self.read(self.online)['cars'][0]['laps'], [])
+
     def test_editor_rejects_a_report_changed_during_measurement(self):
         measure = result_service.analyse
 

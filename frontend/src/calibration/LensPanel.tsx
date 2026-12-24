@@ -12,10 +12,10 @@ import type { Video } from "../types";
 import "./lens.css";
 
 type Props = {
-  saveLens: (file: File | null) => Promise<Video>;
+  saveLens: (file: File | null, updating: () => void) => Promise<Video>;
   video: Video;
   task: (fn: () => Promise<void>) => Promise<void>;
-  onSaved: (video: Video) => Promise<void>;
+  onSaved: (video: Video) => void;
 };
 
 export default function LensPanel({ saveLens, video, task, onSaved }: Props) {
@@ -36,9 +36,8 @@ export default function LensPanel({ saveLens, video, task, onSaved }: Props) {
     setPending(file ? "Calibrating…" : "Removing…");
     try {
       await task(async () => {
-        const next = await saveLens(file);
-        setPending("Updating…");
-        await onSaved(next);
+        const next = await saveLens(file, () => setPending("Updating…"));
+        onSaved(next);
       });
     } finally {
       setPending("");
