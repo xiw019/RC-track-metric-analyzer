@@ -185,11 +185,14 @@ export default function LiveCamera(props: CameraProps) {
   }
 
   function choose(bbox: Box) {
-    if (draft?.mode !== "cars") return;
-    const remaining = picks.filter((pick) => pick.bbox.join() !== bbox.join());
-    if (remaining.length < picks.length) setDraft({ ...draft, picks: remaining });
-    else if (picks.length < maxCars)
-      setDraft({ ...draft, picks: [...picks, pickCar(bbox, status?.roster, picks)] });
+    setDraft((current) => {
+      if (current?.mode !== "cars") return current;
+      const { picks } = current;
+      const remaining = picks.filter((pick) => pick.bbox.join() !== bbox.join());
+      if (remaining.length < picks.length) return { ...current, picks: remaining };
+      if (picks.length >= maxCars) return current;
+      return { ...current, picks: [...picks, pickCar(bbox, status?.roster, picks)] };
+    });
   }
 
   if (status === null)

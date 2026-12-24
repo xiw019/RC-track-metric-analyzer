@@ -115,7 +115,7 @@ export default function Workspace({
   const autoMap = useRef<"initial" | "rescan" | null>("initial");
   const { source, sources } = initial;
   const feedback = useEditorFeedback(initial);
-  const { busy, exclusive } = useExclusive();
+  const { busy, pending, exclusive } = useExclusive();
   const reports = useReportRefresh(initial, setReport);
   const { setup, result, revision, stale, refreshReport, renameResult, invalidate } = reports;
   const { job, submit, cancel } = useTrackingJob(initial, setup, busy, {
@@ -281,7 +281,11 @@ export default function Workspace({
     playback.reviewCompleted(res);
     feedback.notify(trackingNotice(res));
   }
-  // Dialogs call exclusive directly so failed saves stay open for retry.
+  // A skipped write must never be mistaken for a successful dialog save.
+  async function saveDialog(action: () => Promise<void>) {
+    if (pending.current) throw new Error("Another operation is in progress. Try again.");
+    await exclusive(action);
+  }
   function task(action: () => Promise<unknown>) {
     feedback.clear();
     setPlaying(false);
@@ -453,7 +457,7 @@ export default function Workspace({
   const inspect = (candidate: Cal) =>
     task(async () => setDialog({ kind: "inspect", data: await inspectGrid(source, candidate) }));
   const applyTiles = (candidate: Cal) =>
-    exclusive(async () => {
+    saveDialog(async () => {
       setPlaying(false);
       await applyCalibration(candidate);
       setTiles(true);
@@ -472,7 +476,7 @@ export default function Workspace({
         ? "Grid + checkerboard"
         : "Tile grid";
   const saveLimits = (mask: DriveMaskData | null) =>
-    exclusive(async () => {
+    saveDialog(async () => {
       const { refreshed } = await calibration.saveLimits(mask);
       if (result && !refreshed) return;
       feedback.notify(
@@ -610,7 +614,7 @@ export default function Workspace({
         closeDialog();
         switchMode("finish");
       }}
-      onSave={(points) => exclusive(() => saveOverheadFinish(points))}
+      onSave={(points) => saveDialog(() => saveOverheadFinish(points))}
     />
   );
   if (sessionData) {
@@ -962,7 +966,7 @@ export default function Workspace({
           job={job}
           cars={cars.length ? cars : (result?.cars ?? [])}
           technical={prefs.technical}
-          cancel={() => task(cancel)}
+          cancel={waiting ? undefined : () => task(cancel)}
         />
       )}
       {needsMap && !calibrated && !result?.bird_error && !job && (

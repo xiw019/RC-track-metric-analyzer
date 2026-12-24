@@ -403,6 +403,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Save your calibration before editing limits": "请先保存校准，再编辑边界",
   "Detect or edit the track boundary and exclude obstacles":
     "自动检测或编辑赛道边界，并排除障碍物",
+  "Another operation is in progress. Try again.": "当前操作尚未完成，请稍后重试。",
   "Working…": "正在处理…",
   Following: "正在追踪",
   Cancel: "取消",

@@ -90,7 +90,7 @@ export function TrackingProgress({
   job: TrackingProgressJob;
   cars: Pick<Car, "name">[];
   technical: boolean;
-  cancel: () => void;
+  cancel?: () => void;
 }) {
   const percent = Math.round(job.progress * 100);
   const detail = technical && job.message ? " " + job.message : "";
@@ -104,7 +104,7 @@ export function TrackingProgress({
           percent + "% done. Run analysis opens here when it finishes." + detail
       }
     >
-      <button type="button" className="text-btn" onClick={cancel}>
+      <button type="button" className="text-btn" disabled={!cancel} onClick={cancel}>
         Cancel
       </button>
       <div
