@@ -22,8 +22,7 @@ class VehicleLibrary:
 
     def editable_stint(self, db, stint, revision):
         row = visible_stint(db, self.session, stint)
-        if row['reason'] is None or db.execute(
-                'SELECT count(*) FROM assignments WHERE stint=?', (stint,)).fetchone()[0] != revision:
+        if row['reason'] is None or row['revision'] != revision:
             raise Conflict('Refresh the vehicle library and try again.')
         return row
 
@@ -81,7 +80,7 @@ class VehicleLibrary:
                         AND started<=? AND seen>=?""",
                         (row['run'], number, change.stint, row['seen'], row['started'])).fetchone():
                     raise Conflict('This car was already on track at that time.')
-                record_change(db, change.stint, change.previous, number, learn=change.learn, undo=change.undo)
+                record_change(db, row, number, learn=change.learn, undo=change.undo)
 
     def delete_photo(self, stint, revision, shell_revision):
         with self.assignment_batch() as db:

@@ -13,8 +13,14 @@ from .vehicle_shells import CURRENT_SHELL
 VISIBLE_STINTS = f"{VISIBLE_RUNS} JOIN stints s ON s.run=r.id"
 
 
+# The audit log stays in SQLite. Readers need only the version and current decision.
+REVISION = '(SELECT count(*) FROM assignments WHERE stint=s.id)'
+REVIEW = """COALESCE((SELECT after_review FROM assignments WHERE stint=s.id ORDER BY rowid DESC LIMIT 1),
+                         EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review'))"""
+
+
 def visible_stint(db, session, stint):
-    row = db.execute(f"""SELECT s.* FROM {VISIBLE_STINTS}
+    row = db.execute(f"""SELECT s.*, {REVISION} AS revision, {REVIEW} AS review FROM {VISIBLE_STINTS}
         WHERE s.id=? AND r.session=?""", (stint, session)).fetchone()
     if not row:
         raise NotFound('Stint not found.')
@@ -31,8 +37,7 @@ def recall_profiles(db, session):
         {CURRENT_SHELL}
         AND s.vehicle=COALESCE((SELECT previous FROM assignments WHERE stint=s.id ORDER BY rowid LIMIT 1),
                                s.vehicle)
-        AND NOT COALESCE((SELECT after_review FROM assignments WHERE stint=s.id ORDER BY rowid DESC LIMIT 1),
-                         EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review'))
+        AND NOT {REVIEW}
         ORDER BY s.rowid DESC LIMIT 100""", (session,))]
 
 
@@ -48,15 +53,14 @@ def add_track(db, stint, at, method, profile):
                (secrets.token_hex(12), stint, at, method, json.dumps(profile, allow_nan=False)))
 
 
-def record_change(db, stint, previous, vehicle, *, learn, undo):
+def record_change(db, row, vehicle, *, learn, undo):
     """Append an audit record and restore prior review and feedback on explicit undo."""
-    last = db.execute("""SELECT previous, before_review, after_review, before_example
-                         FROM assignments WHERE stint=? ORDER BY rowid DESC LIMIT 1""", (stint,)).fetchone()
-    review = bool(last['after_review']) if last else bool(db.execute(
-        "SELECT 1 FROM practice_tracks WHERE stint=? AND method='review'", (stint,)).fetchone())
+    stint, previous, review = row['id'], row['vehicle'], row['review']
     example = db.execute('SELECT rowid FROM practice_feedback WHERE stint=?', (stint,)).fetchone()
     rank = example[0] if example else None
     if undo:
+        last = db.execute("""SELECT previous, before_review, before_example
+                             FROM assignments WHERE stint=? ORDER BY rowid DESC LIMIT 1""", (stint,)).fetchone()
         if not last or last['previous'] != vehicle:
             raise Conflict('Reopen the completed Stint before assigning a car.')
         after = last['before_review']
@@ -109,26 +113,19 @@ def history(db, session, runs=None):
     if runs == []:
         return []
     rows = db.execute(f"""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
-        e.id AS entry_id, e.vehicle_id FROM {VISIBLE_STINTS}
+        e.id AS entry_id, e.vehicle_id, {REVISION} AS revision, {REVIEW} AS review
+        FROM {VISIBLE_STINTS}
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
         WHERE r.session=:session AND (:runs IS NULL OR s.run IN (SELECT value FROM json_each(:runs)))
         ORDER BY s.rowid""", dict(session=session, runs=None if runs is None else json.dumps(runs)))
-    records = {row['id']: dict(row, tracks=[], corrections=[], review=False, laps=[]) for row in rows}
+    records = {row['id']: dict(row, tracks=[], review=bool(row['review']), laps=[]) for row in rows}
     if not records:
         return []
     keys = (json.dumps(list(records)),)
     for stint, key, started, method in db.execute("""
             SELECT stint, id, started, method FROM practice_tracks
             WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, started""", keys):
-        record = records[stint]
-        record['tracks'].append(dict(id=key, started=started, method=method))
-        if method == 'review':
-            record['review'] = True
-    for change in db.execute("""
-            SELECT * FROM assignments WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, rowid""", keys):
-        record = records[change['stint']]
-        record['corrections'].append({k: change[k] for k in ('previous', 'vehicle', 'changed')})
-        record['review'] = bool(change['after_review'])
+        records[stint]['tracks'].append(dict(id=key, started=started, method=method))
     for stint, number, at, duration in db.execute("""
             SELECT stint, number, at, duration FROM passages
             WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, number""", keys):

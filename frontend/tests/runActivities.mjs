@@ -1149,6 +1149,8 @@ try {
     .filter({ hasText: "驾驶段" })
     .first()
     .click();
+  const [beforeAssignment] = await readStints();
+  assert.equal(beforeAssignment.vehicle, 1);
   const assigned = page.waitForResponse(
     (r) => r.url().endsWith("/identities") && r.request().method() === "PATCH",
   );
@@ -1158,7 +1160,9 @@ try {
   const [assignedStint] = updatedStints;
   assert.ok(assignedStint.entry_id && assignedStint.vehicle_id);
   assert.ok(assignedStint.tracks[0].id);
-  assert.equal(assignedStint.corrections[0].previous, 1);
+  assert.equal(assignedStint.id, beforeAssignment.id);
+  assert.equal(assignedStint.revision, beforeAssignment.revision + 1);
+  assert.ok(!("corrections" in assignedStint));
   const reopened = await readStints();
   assert.deepEqual(reopened[0], assignedStint);
   const photoResponse = (id) =>

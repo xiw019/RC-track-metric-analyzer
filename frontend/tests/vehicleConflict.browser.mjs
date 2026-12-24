@@ -14,7 +14,7 @@ export async function checkVehicleConflict(page, origin) {
   }
   async function move(row, target) {
     const response = await page.request.patch(url, { data: { changes: [{
-      stint: row.id, previous: row.vehicle, revision: row.corrections.length, target,
+      stint: row.id, previous: row.vehicle, revision: row.revision, target,
     }] } });
     assert.equal(response.status(), 200);
     return response;
@@ -49,7 +49,7 @@ export async function checkVehicleConflict(page, origin) {
   assert.equal(await button("Undo assignment").count(), 0);
   const [latest] = (await (await page.request.get(url)).json()).entries;
   assert.equal(latest.vehicle_id, first.vehicle_id);
-  assert.equal(latest.corrections.length, first.corrections.length + 3);
+  assert.equal(latest.revision, first.revision + 3);
 
   // A named car can have exactly the same label as this Session's generated number.
   await page.getByText("Practice history", { exact: true }).click();

@@ -148,7 +148,7 @@ def exercise(runs, cars):
         recovery = (perf_counter() - begin) * 1000
         reopened = path.stat().st_size
         history = store.history()
-        if len(history) != runs * cars or sum(len(r['corrections']) for r in history) != runs:
+        if len(history) != runs * cars or sum(r['revision'] for r in history) != runs:
             raise AssertionError('Incomplete history after recovery.')
         for row in history:
             if row['tracks'][0]['method'] not in ('new', 'recall') or len(row['laps']) != SECONDS // 10:

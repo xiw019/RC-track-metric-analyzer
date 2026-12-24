@@ -18,7 +18,7 @@ export type Stint = {
   vehicle: number;
   vehicle_id: string;
   tracks: { id: string; method: string }[];
-  corrections: { previous: number; vehicle: number }[];
+  revision: number;
   review: boolean;
   previous_shell?: boolean;
   can_learn?: boolean;
@@ -51,7 +51,7 @@ function change(row: Stint, target: string | null): Change {
   return {
     stint: row.id,
     previous: row.vehicle,
-    revision: row.corrections.length,
+    revision: row.revision,
     target,
   };
 }
@@ -78,7 +78,7 @@ export function matchesRevisions(entries: Stint[], expected: [string, number][])
   if (!expected.length) return true;
   const pending = new Map(expected);
   for (const row of entries)
-    if (pending.get(row.id) === row.corrections.length) pending.delete(row.id);
+    if (pending.get(row.id) === row.revision) pending.delete(row.id);
   return pending.size === 0;
 }
 

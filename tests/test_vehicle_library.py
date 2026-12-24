@@ -47,7 +47,7 @@ class VehicleLibraryCase(unittest.TestCase):
     @staticmethod
     def change(row, target):
         return dict(stint=row['id'], previous=row['vehicle'], target=target,
-                    revision=len(row['corrections']))
+                    revision=row['revision'])
 
     def photo_stint(self, at, color, run=None, store=None, **admission):
         store = store or self.store
@@ -90,14 +90,16 @@ class VehicleLibraryTests(VehicleLibraryCase):
         self.assertEqual(self.client.patch(self.url, json=dict(changes=moves)).status_code, 409)
 
     def test_directory_sees_split_and_name_inside_the_same_transaction(self):
-        from src.web.services.practice_identity import record_change
+        from src.web.services.practice_identity import record_change, visible_stint
         from src.web.services.vehicle_directory import VehicleDirectory
 
         _, stint, previous = self.add(0)
         with self.workspace.catalogue.transaction(write=True) as db:
             directory = VehicleDirectory(db, self.workspace, self.store.session)
             number = directory.ensure_number(None)
-            record_change(db, stint, previous, number, learn=False, undo=False)
+            row = visible_stint(db, self.store.session, stint)
+            self.assertEqual(row['vehicle'], previous)
+            record_change(db, row, number, learn=False, undo=False)
             [car] = directory.identities()
             self.assertEqual(car['number'], number)
             self.assertTrue(car['id'])

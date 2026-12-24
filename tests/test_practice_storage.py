@@ -104,13 +104,17 @@ class PracticeStorageTests(unittest.TestCase):
         self.assertLessEqual(len(statements), 6)
         self.assertEqual([s['id'] for s in rest], ids)
         self.assertEqual([t['method'] for t in initial['tracks']], ['review', 'resume'])
-        self.assertEqual([c['vehicle'] for c in initial['corrections']], [number, number + 1])
+        self.assertEqual(initial['revision'], 2)
+        self.assertNotIn('corrections', initial)
+        with transaction() as db:
+            audit = db.execute('SELECT vehicle FROM assignments WHERE stint=? ORDER BY rowid', (first,))
+            self.assertEqual([c['vehicle'] for c in audit], [number, number + 1])
         self.assertFalse(initial['review'])
         self.assertFalse(initial['laps'])
         for row in rest:
             self.assertEqual([lap['number'] for lap in row['laps']], [1, 2])
             self.assertEqual(row['tracks'][0]['method'], 'recall')
-            self.assertFalse(row['corrections'])
+            self.assertEqual(row['revision'], 0)
 
     def test_trashed_run_cannot_be_assigned(self):
         self.store.prepare()
@@ -122,4 +126,4 @@ class PracticeStorageTests(unittest.TestCase):
             VehicleLibrary(self.workspace, self.key).move([StintMove(stint=stint, previous=car, target=None, revision=0)])
         self.assertEqual(self.store.history(), [])
         self.catalogue.restore(item)
-        self.assertEqual(self.store.history()[0]['corrections'], [])
+        self.assertEqual(self.store.history()[0]['revision'], 0)

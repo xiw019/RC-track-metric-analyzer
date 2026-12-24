@@ -133,7 +133,7 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
     const url =
       photoPath(row.id) +
       "?revision=" +
-      row.corrections.length +
+      row.revision +
       "&shell_revision=" +
       shell;
     if (await write("DELETE", undefined, url)) {
@@ -193,7 +193,7 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
     });
     if (!saved) return;
     setDraft(undefined);
-    if (matchesRevisions(saved.entries, chosen.map((row) => [row.id, row.corrections.length]))) {
+    if (matchesRevisions(saved.entries, chosen.map((row) => [row.id, row.revision]))) {
       setNotice("Identity saved.");
     } else {
       filterBy("");

@@ -476,7 +476,7 @@ class CameraTests(unittest.TestCase):
         saved, = self.client.get(path).raise_for_status().json()['entries']
         self.assertEqual(saved['reason'], 'stopped')
         change = dict(stint=saved['id'], previous=saved['vehicle'], target=None,
-                      revision=len(saved['corrections']))
+                      revision=saved['revision'])
         edit = dict(changes=[change])
         updated, = self.client.patch(path, json=edit).raise_for_status().json()['entries']
         self.assertNotEqual(updated['vehicle'], saved['vehicle'])

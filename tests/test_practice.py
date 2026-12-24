@@ -1213,8 +1213,9 @@ class PracticeTests(unittest.TestCase):
         self.assertNotEqual(revised['vehicle_id'], original['vehicle_id'])
         self.assertEqual(revised['tracks'], original['tracks'])
         self.assertEqual(revised['laps'], original['laps'])
-        self.assertEqual(revised['corrections'][0]['previous'], car)
+        self.assertEqual(revised['revision'], 1)
         with self.ws.catalogue.transaction() as db:
+            self.assertEqual(db.execute('SELECT previous FROM assignments WHERE stint=?', (stint,)).fetchone()[0], car)
             self.assertEqual(tuple(db.execute('SELECT * FROM positions').fetchone()), (stint, 3, 12, 13, 20, 20))
 
     def test_entries_are_isolated_and_survive_trash_and_restore(self):

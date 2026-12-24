@@ -14,7 +14,7 @@ const stint = (id, changes = {}) => ({
   id,
   vehicle_id: "blue",
   vehicle: 2,
-  corrections: [],
+  revision: 0,
   reason: "absent",
   review: false,
   laps: [],
@@ -41,12 +41,12 @@ test("batch moves skip active and already assigned cars and keep fresh identitie
 });
 
 test("one missing or superseded stint invalidates the whole selection or undo", () => {
-  const a = stint("a", { corrections: [{}] });
+  const a = stint("a", { revision: 1 });
   const b = stint("b");
   const expected = [["a", 1], ["b", 0]];
   assert.ok(matchesRevisions([b, a], expected));
   assert.ok(!matchesRevisions([a], expected));
-  assert.ok(!matchesRevisions([a, { ...b, corrections: [{}, {}] }], expected));
+  assert.ok(!matchesRevisions([a, { ...b, revision: 2 }], expected));
 });
 
 test("feedback changes only eligible photos and undo follows the saved revision", () => {
@@ -63,7 +63,7 @@ test("feedback changes only eligible photos and undo follows the saved revision"
   );
   const after = [
     { ...b, confirmed: false },
-    { ...a, confirmed: true, review: false, corrections: [{}] },
+    { ...a, confirmed: true, review: false, revision: 1 },
   ];
   assert.deepEqual(undoChanges(before, after, changes), [
     { change: { stint: "a", previous: 2, revision: 1, target: "blue", undo: true }, photoOnly: false },
@@ -78,7 +78,7 @@ test("an identity move can be undone by ID even when rows change order", () => {
     moved = stint("a", {
       vehicle_id: "mint",
       vehicle: 9,
-      corrections: [{}, {}],
+      revision: 2,
     });
   assert.deepEqual(
     undoChanges(before, [before[1], moved], assignments(before, "mint")),

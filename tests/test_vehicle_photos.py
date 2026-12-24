@@ -18,7 +18,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
         return response.json()
 
     def remove(self, row, shell=1):
-        params = {'revision': len(row['corrections']), 'shell_revision': shell}
+        params = {'revision': row['revision'], 'shell_revision': shell}
         response = self.client.delete(self.photo(row['id']), params=params)
         response.raise_for_status()
         data = response.json()

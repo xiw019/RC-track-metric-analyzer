@@ -93,7 +93,7 @@ class MixedRunTests(unittest.TestCase):
             client.post(restore).raise_for_status()
             rows = client.get(self.library).raise_for_status().json()['entries']
             self.assertEqual([row['vehicle_id'] for row in rows], [change['target'], undo['target']])
-            self.assertEqual([len(row['corrections']) for row in rows], [0, 2])
+            self.assertEqual([row['revision'] for row in rows], [0, 2])
             self.assertEqual(self.live_laps(client), laps)
             self.assertEqual([self.recording(client, *view) for view in views], reports)
 
