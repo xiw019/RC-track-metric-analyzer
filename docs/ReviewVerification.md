@@ -15,6 +15,16 @@ The architecture, product and code quality reviews used the same local commit. T
 | Split the side recording into two non-overlapping fragments at frame 185 and assign both to Five. Switch to Live, return to the side view and return 503 for the assignment read. | Chrome showed one car on success and two raw fragments during the outage. The warning was hidden inside the closed assignment panel. Adoption remained enabled. | Display unknown identity state explicitly. Avoid splitting confirmed vehicles during a temporary outage. |
 | Change the calibration width from a second client and request the report, limits and overhead with the earlier setup token. | The report and a stale save returned 409. Both projection endpoints returned 200 without a setup token. | Apply the same revision guard before and after slow rendering. Reject stale previews before display. |
 
+### Recovery and client checks
+
+Through `4a0dacb`, the [mixed fixture](../tests/test_run_reorganization.py) verifies publication recovery on a warm cache hit and after reopening without the media. The adopted source and Session standings share readiness. A damaged alias preserves lap totals. A changed calibration cannot republish an old display name. [Recording assignments](../tests/test_recording_assignments.py) cover the directory without Live timing. The focused backend run covered 88 cases across six modules.
+
+The full Chrome exercise at `77e0d9e` passed, including two windows, delayed adoption, conflicting assignments, pending publication, stale previews and recording-only identities. The production build and 221 frontend tests passed after removing 205 net lines of unused styles. The [two-window exercise](../frontend/tests/mixedRun.browser.mjs) also passed with an expired setup on the first summary read. Reload reads a new Run index. Retrying a transient failure keeps the same revision.
+
+On the 390-frame mixed fixture, the original full saved report was 167,814 bytes. The initial two-lap summary was 415 bytes with no assignments. The first selected lap added 16,262 bytes. Opening the assignment editor separately requested 388 bytes. These are uncompressed HTTP bodies for one fixture. The server still decodes the saved result to extract a lap. The smaller response does not establish a server CPU improvement.
+
+At `77e0d9e`, Python, TypeScript, TSX and standalone JavaScript under the two production trees totaled 49,626 lines versus 47,605 at `38e0ac2`. This is a net increase of 2,021 lines. CSS is tracked separately. The retired iframe, duplicate write guards and full saved-report client no longer run. The complete offline result is still exercised by recovery and export tests.
+
 ### Client measurements
 
 The [baseline](ProjectChecklist.md#application-reorganization) and candidate used 100 Sessions with 20 Runs each, the same measured oval and a fixed device response. Five Chrome 159 contexts at 1366 by 768 shared a local server. The candidate used the mounted analysis root for the same two visible lap controls. The catalogue response was 24,952 bytes on entry and return. Machine load varied between runs. These measurements describe the synthetic fixture only.
