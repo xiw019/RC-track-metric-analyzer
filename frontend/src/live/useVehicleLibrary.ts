@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { api } from "../api";
+import { useMemo, useState } from "react";
+import { matchesRevisions, useAssignmentSelection } from "../vehicleSelection";
+import { useVehicleDirectory } from "../useVehicleDirectory";
 import { vehicleLabel } from "../VehicleOptions";
-import type { useRunWrite } from "../analysis/workbench/runWrite";
 import {
   assignments,
   feedbackChanges,
-  matchesRevisions,
   undoChanges,
   remainingUndo,
   indexLibrary,
@@ -24,101 +23,48 @@ type IdentityDraft = {
 };
 
 const empty: Library = { entries: [], identities: [] };
-type RunReview = Pick<ReturnType<typeof useRunWrite>, "write"> & {
-  regroup: (data: Library) => void;
-};
 export type VehicleLibrary = ReturnType<typeof useVehicleLibrary>;
-export function useVehicleLibrary(session: string, run?: RunReview) {
+export function useVehicleLibrary(session: string, regroup?: (data: Library) => void) {
   const path = "/practice/" + session;
-  const [result, setResult] = useState<Library | Summary>();
-  const ready = !!result && "entries" in result;
-  const data = ready ? result : empty;
-  const { entries, identities } = data;
-  const [requested, requestDetails] = useState(!!run);
-  const [error, setError] = useState<{ message: string; editing?: boolean }>();
-  const [busy, setBusy] = useState(false);
-  const [selected, select] = useState(new Set<string>());
+  const [requested, requestDetails] = useState(!!regroup);
   const [undo, setUndo] = useState<ReturnType<typeof undoChanges>>([]);
   const [filter, setFilter] = useState("");
-  const [revision, reload] = useState(0);
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<IdentityDraft>();
 
   function filterBy(id: string) {
     setNotice("");
     setFilter(id);
-    select(new Set());
+    pick([]);
   }
 
-  useEffect(() => {
-    const c = new AbortController();
-    async function load() {
-      setBusy(true);
-      try {
-        const url = path + "/identities" + (requested ? "" : "/summary");
-        const result = await api<Library | Summary>(url, { signal: c.signal });
-        if (c.signal.aborted) return;
-        setError(undefined);
-        setResult(result);
-        if ("stints" in result) return;
-        run?.regroup(result);
+  const { data: result, save, busy, error, refresh, clearNameError } = useVehicleDirectory<Library, Summary>(
+    path + "/identities" + (requested ? "" : "/summary"),
+    (next, method) => {
+      if ("stints" in next) return;
+      if (method === "GET" || method === "PATCH") {
+        regroup?.(next);
         filterBy("");
-        setUndo([]);
-      } catch (e) {
-        if (!c.signal.aborted) setError({ message: (e as Error).message });
-      } finally {
-        if (!c.signal.aborted) setBusy(false);
+        if (method === "GET") setUndo([]);
+      } else {
+        setUndo(remainingUndo(next.entries, undo));
       }
-    }
-    void load();
-    return () => c.abort();
-  }, [path, revision, requested]);
-
+    },
+  );
+  const ready = !!result && "entries" in result;
+  const data = ready ? result : empty;
+  const { entries, identities } = data;
   const { groups, byId } = useMemo(
     () => indexLibrary(data),
     [data],
   );
-  const chosen = useMemo(
-    () => entries.filter((row) => selected.has(row.id)),
-    [entries, selected],
-  );
+  const { selected, chosen, toggle, pick } = useAssignmentSelection(entries);
   const counts = ready
     ? { cars: identities.length, stints: entries.length }
     : result;
   const label = (id: string) => vehicleLabel(byId.get(id));
-  function toggle(id: string) {
-    setNotice("");
-    select((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  }
-
   const photoPath = (id: string) => path + "/photos/" + id;
 
-  async function write(
-    method: string,
-    body?: unknown,
-    url = path + "/identities",
-  ) {
-    setBusy(true);
-    setError(undefined);
-    setNotice("");
-    try {
-      const result = await api<Library>(url, {
-        method,
-        body: JSON.stringify(body),
-      });
-      setResult(result);
-      if (method !== "PATCH") setUndo(remainingUndo(result.entries, undo));
-      return result;
-    } catch (e) {
-      setError({ message: (e as Error).message, editing: method === "POST" });
-    } finally {
-      setBusy(false);
-    }
-  }
   async function deletePhoto(row: Stint) {
     if (
       busy ||
@@ -136,23 +82,18 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
       row.revision +
       "&shell_revision=" +
       shell;
-    if (await write("DELETE", undefined, url)) {
+    setNotice("");
+    if (await save("DELETE", undefined, url)) {
       setNotice("Saved photo deleted. Assignments and laps are unchanged.");
-      select(new Set());
+      pick([]);
     }
   }
 
   async function move(changes: Change[], restore = false) {
     if (busy || !changes.length) return;
-    if (run) return run.write(() => apply(changes, restore));
-    return apply(changes, restore);
-  }
-
-  async function apply(changes: Change[], restore: boolean) {
-    const result = await write("PATCH", { changes });
+    setNotice("");
+    const result = await save("PATCH", { changes });
     if (!result) return;
-    run?.regroup(result);
-    filterBy("");
     if (!matchesRevisions(result.entries, changes.map((c) => [c.stint, c.revision + 1]))) {
       setUndo([]);
       setNotice("Assignments changed again. Review the latest stints.");
@@ -165,7 +106,7 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
   }
 
   function edit(car?: Identity | null, name = car?.name ?? "") {
-    if (error?.editing) setError(undefined);
+    clearNameError();
     setNotice("");
     if (car === undefined) return setDraft(undefined);
     setDraft({
@@ -179,7 +120,8 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
   async function saveIdentity() {
     if (busy || !draft?.name.trim()) return;
     const { car, name, crossSession } = draft;
-    const saved = await write("POST", {
+    setNotice("");
+    const saved = await save("POST", {
       vehicle: car?.id ?? null,
       previous: car?.name ?? "",
       previous_cross_session: car?.cross_session,
@@ -190,7 +132,7 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
     });
     if (!saved) return;
     setDraft(undefined);
-    if (matchesRevisions(saved.entries, chosen.map((row) => [row.id, row.revision]))) {
+    if (matchesRevisions(saved.entries, selected)) {
       setNotice("Identity saved.");
     } else {
       filterBy("");
@@ -207,23 +149,26 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
     counts,
     ready,
     notice,
-    error: error?.message,
+    error,
     busy,
     selected,
     chosen,
     filter,
     filterBy,
-    toggle,
+    toggle(row: Stint) {
+      setNotice("");
+      toggle(row);
+    },
     draft,
     current: draft?.car && byId.get(draft.car.id),
     edit,
     setDraft,
     saveIdentity,
     load: () => requestDetails(true),
-    refresh: () => reload((n) => n + 1),
+    refresh,
     photo: (id: string) => "/api" + photoPath(id),
     deletePhoto,
-    clear: () => select(new Set()),
+    clear: () => pick([]),
     assign: (items: Stint[], target: string | null, confirm = false) =>
       move(assignments(items, target, confirm)),
     feedback: (learn: boolean) => move(feedbackChanges(chosen, learn)),

@@ -72,16 +72,6 @@ export function feedbackChanges(rows: Stint[], learn: boolean) {
     .map((row) => ({ ...change(row, row.vehicle_id), learn }));
 }
 
-// A write and its directory read can straddle another window's edit.
-// Each assignment appends exactly one correction, even on undo.
-export function matchesRevisions(entries: Stint[], expected: [string, number][]) {
-  if (!expected.length) return true;
-  const pending = new Map(expected);
-  for (const row of entries)
-    if (pending.get(row.id) === row.revision) pending.delete(row.id);
-  return pending.size === 0;
-}
-
 // Undo uses the revision after the write. The server owns the review and label snapshots.
 export function undoChanges(
   before: Stint[],

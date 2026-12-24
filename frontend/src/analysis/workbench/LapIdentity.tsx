@@ -41,8 +41,7 @@ export function StintReview({ sessionId, runId, stint, regroup }: {
   stint: string;
   regroup: (data: Library) => void;
 }) {
-  const { write } = useRunWrite();
-  const library = useVehicleLibrary(sessionId, { write, regroup });
+  const library = useVehicleLibrary(sessionId, regroup);
   const { entries, busy, error, refresh, ready, undo, notice } = library;
   if (error) return <div role="alert">
     <span>{error}</span> <button autoFocus disabled={busy} onClick={refresh}>Refresh library</button>

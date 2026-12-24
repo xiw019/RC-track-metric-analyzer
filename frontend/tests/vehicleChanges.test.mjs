@@ -1,10 +1,10 @@
+import { matchesRevisions } from "../src/vehicleSelection.ts";
 import { seconds } from "../src/lapStats.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assignments,
   feedbackChanges,
-  matchesRevisions,
   undoChanges,
   remainingUndo,
   indexLibrary,
@@ -48,6 +48,15 @@ test("one missing or superseded stint invalidates the whole selection or undo", 
   assert.ok(matchesRevisions([b, a], expected));
   assert.ok(!matchesRevisions([a], expected));
   assert.ok(!matchesRevisions([a, { ...b, revision: 2 }], expected));
+});
+
+test("recording revisions distinguish track numbers from Live keys and ignore unselected rows", () => {
+  const picked = new Map([[7, 1], [9, 0]]);
+  const rows = [{ id: 7, revision: 1 }, { id: 9, revision: 0 }, { id: 1, revision: 2 }];
+  assert.ok(matchesRevisions(rows, picked));
+  assert.ok(!matchesRevisions([rows[0], { id: "9", revision: 0 }], picked));
+  assert.ok(!matchesRevisions([rows[0], { id: 9, revision: 1 }], picked));
+  assert.deepEqual([...picked], [[7, 1], [9, 0]]);
 });
 
 test("feedback changes only eligible photos and undo follows the saved revision", () => {

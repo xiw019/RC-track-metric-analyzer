@@ -1,4 +1,4 @@
-import { VehicleOptions } from "../VehicleOptions";
+import { VehiclePicker } from "../VehicleOptions";
 import { Plus, Undo2 } from "lucide-react";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 
@@ -19,20 +19,14 @@ export function VehicleControls({ library }: Props) {
   return (
     <div className="vlBar">
       {!!groups.size && (
-        <select
-          aria-label="Filter by car"
-          value={filter}
-          onChange={(e) => filterBy(e.target.value)}
-        >
-          <option value="">All cars</option>
-          <VehicleOptions cars={identities.filter((car) => groups.has(car.id))} />
-        </select>
-      )}
-      {!!groups.size && (
-        <span>
-          {chosen.length} <span>selected</span> ·{" "}
-          {chosen.reduce((n, e) => n + e.laps.length, 0)} <span>laps</span>
-        </span>
+        <>
+          <VehiclePicker mode="filter" value={filter} select={filterBy}
+            cars={identities.filter((car) => groups.has(car.id))} />
+          <span>
+            {chosen.length} <span>selected</span> ·{" "}
+            {chosen.reduce((n, e) => n + e.laps.length, 0)} <span>laps</span>
+          </span>
+        </>
       )}
       {!!chosen.length && <button onClick={clear}>Clear selection</button>}
       {undo && (

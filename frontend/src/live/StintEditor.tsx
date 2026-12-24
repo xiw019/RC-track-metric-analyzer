@@ -1,5 +1,5 @@
 import { seconds } from "../lapStats";
-import { VehicleOptions } from "../VehicleOptions";
+import { VehiclePicker } from "../VehicleOptions";
 import type { Stint } from "./vehicleChanges";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 
@@ -17,16 +17,9 @@ export default function StintEditor({
     <div className="actBar">
       <label>
         <span>Assign car</span>{" "}
-        <select
-          autoFocus={compact}
-          aria-label="Assign car"
-          disabled={busy || !e.reason}
-          value={e.vehicle_id}
-          onChange={(ev) => assign([e], ev.target.value || null)}
-        >
-          <VehicleOptions cars={identities} />
-          <option value="">New car identity</option>
-        </select>
+        <VehiclePicker mode="assign" cars={identities} value={e.vehicle_id}
+          autoFocus={compact} disabled={busy || !e.reason}
+          select={(id) => assign([e], id || null)} />
       </label>
       {e.review && (
         <button

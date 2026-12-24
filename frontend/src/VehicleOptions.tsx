@@ -14,13 +14,32 @@ export function vehicleLabel(value: Vehicle | string | number | undefined) {
   return value?.name || <CarNumber number={value?.number} />;
 }
 
-export function VehicleOptions({ cars }: { cars: Vehicle[] }) {
+type PickerProps = {
+  cars: Vehicle[];
+  mode: "assign" | "choose" | "filter";
+  value: string;
+  select: (id: string) => void;
+  autoFocus?: boolean;
+  disabled?: boolean;
+};
+
+const labels = { assign: "Assign car", choose: "Vehicle identity", filter: "Filter by car" };
+
+export function VehiclePicker({ cars, mode, value, select, ...props }: PickerProps) {
   const prefix = useTranslation("Car");
   const library = useTranslation("Vehicle library");
   const numbers = new Set(cars.filter((car) => !car.name).map((car) => prefix + " " + car.number));
-  return cars.map((car) => (
-    <option key={car.id} value={car.id} translate="no">
-      {numbers.has(car.name) ? car.name + " · " + library : vehicleLabel(car)}
-    </option>
-  ));
+  return (
+    <select {...props} aria-label={labels[mode]} value={value} onChange={(e) => select(e.target.value)}>
+      {mode === "filter" && <option value="">All cars</option>}
+      {mode === "choose" && <option value="">Choose a vehicle</option>}
+      {cars.map((car) => (
+        <option key={car.id} value={car.id} translate="no">
+          {numbers.has(car.name) ? car.name + " · " + library : vehicleLabel(car)}
+        </option>
+      ))}
+      {mode === "assign" && <option value="">New car identity</option>}
+      {mode === "choose" && <option value="new">New identity</option>}
+    </select>
+  );
 }

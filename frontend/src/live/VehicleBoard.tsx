@@ -71,7 +71,7 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
         aria-pressed={active}
         disabled={busy || !e.reason}
         draggable={!busy && !!e.reason}
-        onClick={() => toggle(e.id)}
+        onClick={() => toggle(e)}
         onDragStart={(event) => startDrag(event, e)}
         onDragEnd={endDrag}
       >
