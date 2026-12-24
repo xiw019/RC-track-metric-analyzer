@@ -10,17 +10,22 @@ export function bySamples<T>(build: (samples: Sample[]) => T) {
   };
 }
 
-// A portable review may omit missing frames. Search ordered frame numbers
-// instead of assuming that array offsets always equal elapsed frames.
-export function lowerBound(rows: Sample[], frame: number) {
+// The first row outside the ordered prefix, or rows.length when all qualify.
+export function partitionPoint<T>(rows: readonly T[], frame: number, before: (row: T, frame: number) => boolean) {
   let lo = 0,
     hi = rows.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    if (rows[mid].frame < frame) lo = mid + 1;
+    if (before(rows[mid], frame)) lo = mid + 1;
     else hi = mid;
   }
   return lo;
+}
+
+// Portable reviews may omit frames, so array offsets need not equal elapsed frames.
+const beforeFrame = (row: Sample, frame: number) => row.frame < frame;
+export function lowerBound(rows: Sample[], frame: number) {
+  return partitionPoint(rows, frame, beforeFrame);
 }
 
 // Keep the first exact match, including an unobserved row used for estimates.

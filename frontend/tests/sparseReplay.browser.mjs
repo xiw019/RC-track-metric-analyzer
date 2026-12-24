@@ -7,6 +7,7 @@ export async function checkSparseReplay(page, origin) {
     const json = await response.json();
     const [car] = json.cars;
     car.samples = car.samples.filter(({ frame }) => frame < 20 || frame >= 25);
+    for (const frame of [0, 25]) car.samples.find((row) => row.frame === frame).reidentified = true;
     // After the gap, array slots 20 and 25 hold positions on opposite sides of the image.
     Object.assign(car.samples.find((row) => row.frame === 25), {
       x: 250, y: 86, bbox: [240, 80, 20, 12],
@@ -46,5 +47,17 @@ export async function checkSparseReplay(page, origin) {
   assert.equal(await slider.inputValue(), "19");
   await page.getByRole("button", { name: "View gap", exact: true }).click();
   assert.equal(await slider.inputValue(), "20");
-  console.log("Sparse replay shows boxes and frame data only for the requested frame.");
+  const jump = async (name, frame) => {
+    const button = page.getByRole("button", { name, exact: true });
+    await button.press("Enter");
+    await details.getByText("F" + frame, { exact: true }).waitFor();
+    assert.equal(await slider.inputValue(), String(frame));
+  };
+  await jump("Last frame before gap", 19);
+  await jump("Next gap", 20);
+  await jump("Review ReID match", 25);
+  await jump("Review ReID match", 0);
+  await jump("Review ReID match", 25);
+  await jump("Previous gap", 20);
+  console.log("Sparse replay keeps frame data, gap navigation and wrapping ReID jumps aligned.");
 }

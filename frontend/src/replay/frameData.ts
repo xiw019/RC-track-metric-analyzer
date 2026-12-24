@@ -1,5 +1,5 @@
 import type { Sample } from "../types";
-import { lowerBound } from "./paths.ts";
+import { lowerBound, partitionPoint } from "./paths.ts";
 
 // The playhead spans every frame. Recovery can only scan recorded rows.
 export function summarizeFrames(rows: Sample[], first: number, last: number) {
@@ -25,6 +25,22 @@ export function summarizeFrames(rows: Sample[], first: number, last: number) {
   }
   if (cursor <= last) gaps.push({ from: cursor, to: last });
   return { gaps, missing, omitted, candidates, matches };
+}
+
+type Summary = ReturnType<typeof summarizeFrames>;
+type Gap = Summary["gaps"][number];
+const ended = (gap: Gap, frame: number) => gap.to < frame;
+const visited = (match: number, frame: number) => match <= frame;
+
+export function frameNavigation({ gaps, matches }: Summary, frame: number, firstLongGap: Gap | undefined) {
+  const index = partitionPoint(gaps, frame, ended);
+  const gap = gaps[index];
+  const inside = gap && gap.from <= frame;
+  const previousFrame = inside ? gap.from - 1 : gaps[index - 1]?.from;
+  const after = inside ? gaps[index + 1] : gap;
+  const target = inside || gap?.from === frame + 1 ? gap : (firstLongGap ?? gaps[0]);
+  const nextMatch = matches[partitionPoint(matches, frame, visited)] ?? matches[0];
+  return { inside, previousFrame, after, target, nextMatch };
 }
 
 // Bound the table by video time even when hours of rows are absent.

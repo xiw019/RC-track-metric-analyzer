@@ -4,14 +4,14 @@ import { displaySpeed } from "./replay/speedColors";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
-  ChevronDown,
   Download,
   Film,
   ScanSearch,
 } from "lucide-react";
 import type { Video, Result, Lap } from "./types";
 import CarRecords from "./replay/CarRecords";
-import { carColor, sampleAtFrame } from "./replay/paths";
+import { reading, TelemetryCar, TelemetryMetrics, TrackingCoverage } from "./replay/Telemetry";
+import { sampleAtFrame } from "./replay/paths";
 import RacePlayer from "./replay/RacePlayer";
 import RaceCharts from "./replay/RaceCharts";
 import BirdView from "./replay/BirdView";
@@ -96,13 +96,6 @@ function Review() {
     setPlaying(false);
     setFrame(Math.max(0, Math.min(n, video.frames - 1)));
   }
-  const metrics = car.stats;
-  const entry = (label: string, value: string, unit: string) => (
-    <div>
-      <span>{label}</span>
-      <strong>{value}</strong> <small>{unit}</small>
-    </div>
-  );
   return (
     <>
       <header className="mast">
@@ -172,21 +165,7 @@ function Review() {
               <h2>
                 <Activity size={18} /> Telemetry
               </h2>
-              <div className="car-choose">
-                <i style={{ background: carColor(car.id) }} />
-                <select
-                  aria-label="Select car for telemetry"
-                  value={active}
-                  onChange={(e) => focusCar(+e.target.value)}
-                >
-                  {result.cars.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={14} />
-              </div>
+              <TelemetryCar cars={result.cars} car={car} onCar={focusCar} />
             </div>
             {!result.calibration ? (
               records
@@ -195,42 +174,18 @@ function Review() {
                 <div className="readout">
                   <p>Current speed</p>
                   <div className="speed">
-                    <strong>
-                      {sample?.observed
-                        ? (displaySpeed(sample.speed, unit)?.toFixed(1) ?? "—")
-                        : "—"}
-                    </strong>
+                    <strong>{reading(displaySpeed(sample?.observed ? sample.speed : null, unit))}</strong>
                     <em>{unit}</em>
                   </div>
                 </div>
                 {overhead && (
                   <GMeter samples={car.samples} frame={frame} fps={fps} />
                 )}
-                <div className="metrics">
-                  {entry(
-                    "Distance",
-                    metrics.measured_distance?.toFixed(2) ?? "—",
-                    "m",
-                  )}
-                  {entry(
-                    "Avg. speed",
-                    displaySpeed(metrics.average_speed, unit)?.toFixed(1) ?? "—",
-                    unit,
-                  )}
-                  {entry(
-                    "Top speed",
-                    displaySpeed(metrics.top_speed, unit)?.toFixed(1) ?? "—",
-                    unit,
-                  )}
-                  {entry("Full laps", String(car.laps.length), "")}
-                </div>
+                <TelemetryMetrics car={car} offline />
               </>
             )}
             <div className="quality">
-              <div className="line">
-                <b>Tracking coverage</b>
-                <strong>{(100 * metrics.observed_fraction).toFixed(1)}%</strong>
-              </div>
+              <TrackingCoverage car={car} />
               {overhead?.fit && (
                 <p>
                   {overhead.fit.used} seam intersections ·{" "}

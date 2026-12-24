@@ -153,6 +153,18 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Telemetry and frame navigation
+
+Starting at `d1ca9b0`, the editor and offline player each built their own car picker and lap, distance, speed and coverage readouts. [Shared telemetry](../frontend/src/replay/Telemetry.tsx) keeps the offline distance-first order and the editor's speed-first order. The editor shows frame detail, uncalibrated records or calibrated readings. Changing the car or the speed unit refreshes the totals independently of the playhead. Counting the shared component, the affected production code shrank from 873 to 842 lines. A TypeScript syntax tree walk counting conditional expressions and their conditional ancestors found 45 ternaries before and 38 after. Maximum ternary nesting fell from five levels to two.
+
+[Frame navigation](../frontend/src/replay/frameData.ts) uses the ordered search in [paths](../frontend/src/replay/paths.ts). It finds the first gap whose last frame is at or after the playhead, and the first identity match strictly ahead. Only identity navigation wraps. The panel finds the first gap lasting at least half a second once for a given gap list and frame rate. [Boundary tests](../frontend/tests/paths.test.mjs) include leading, trailing and absent gaps. A late seek through 8,192 gaps and 8,192 matches dropped from 16,386 indexed reads to 29. [Chrome](../frontend/tests/sparseReplay.browser.mjs) exercises gap navigation with Enter and wraps a simulated identity match to frame zero.
+
+* The same temporary Runs and calibration as the [analysis readiness exercise](#analysis-readiness) used a completed outline check. Chrome loaded A and B in both the editor and locally exported HTML. All 24 snapshots of selected car, playhead and panel text matched the baseline, including keyboard jumps from frame 39 on A and frame 622 on B. The four cars covered 5,398 frame positions with identical navigation. These fixtures contained sparse observations and no completed laps. Identity events for the comparison were simulated after holes.
+* Portable reviews made no network requests. Eight unit changes across the two files at 1,366 and 940 pixels matched the previous build and source speed, distance and lap values. The car selector now shows the selected name as a tooltip offline as well. A separate two-lap editor fixture retained two completed laps and the same three readings after switching English to Chinese, visiting Frame data and returning to English.
+* Repeating the [lookup measurement](#analysis-readiness) with alternating builds on Node 24.22.3 took less than 0.001 ms per visit on A and B in both builds. On the synthetic 180,000-frame case, the median fell from 1.253 ms to 0.00058 ms, with one 0.57 ms scan for the first long gap. These numbers exclude decoding, rendering and inference.
+
+Revert the client change to restore the previous panel and standalone exporter. Existing exports and stored Runs need no changes.
+
 ## Analysis readiness
 
 At `390399e`, Frame data enabled Track again and Scan gaps while the first outline response was held. With an unsaved grid draft, switching to Cars also enabled Find cars and Follow before the first outline was accepted. The same scenario on the candidate offers a direct return to the calibration draft, preserves its corners and allows manual selection.
