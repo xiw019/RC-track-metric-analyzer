@@ -6,10 +6,12 @@ export type Detection = Pick<Cal, "points" | "width" | "height"> & {
   inspection: GridInspection;
 };
 
+export type GridDialog = "review" | "edit";
+
 export type GridSearch =
   | { kind: "manual"; message?: string; discarded?: boolean }
   | { kind: "searching"; frame: number; dotted?: boolean }
-  | { kind: "ready"; found: Detection };
+  | { kind: "ready"; found: Detection; dialog?: GridDialog };
 
 export function initialGridSearch(
   video: Video,

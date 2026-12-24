@@ -6,6 +6,7 @@ import {
   initialGridSearch,
   gridProposal,
   type Detection,
+  type GridDialog,
   type GridSearch,
 } from "./gridSearch";
 
@@ -22,7 +23,6 @@ export function useTrackGrid(
   const [state, setState] = useState<GridSearch>(() =>
     initialGridSearch(video, cal, tiles, start),
   );
-  const [reviewing, setReviewing] = useState(false);
   const found = state.kind === "ready" ? state.found : undefined;
   const edits = useGridEdits(
     editor,
@@ -56,21 +56,12 @@ export function useTrackGrid(
     };
   }, [editor, state, paused]);
 
-  function manual(discarded = false) {
-    setReviewing(false);
-    setState({ kind: "manual", discarded });
-  }
-
   return {
     state,
     edits,
-    reviewing,
-    manual,
-    review: () => setReviewing(true),
-    closeReview: () => setReviewing(false),
-    scan: (frame: number, dotted = false) => {
-      setReviewing(false);
-      setState({ kind: "searching", frame, dotted });
-    },
+    manual: (discarded = false) => setState({ kind: "manual", discarded }),
+    scan: (frame: number, dotted = false) => setState({ kind: "searching", frame, dotted }),
+    show: (dialog?: GridDialog) =>
+      setState((current) => current === state && current.kind === "ready" ? { ...current, dialog } : current),
   };
 }

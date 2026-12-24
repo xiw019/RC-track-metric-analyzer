@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { api, ApiError } from "../api";
 import {
   reportConflict, requestConflict,
-  type EditorState, type ReportConflict, type SavedSetup,
+  type EditorState, type ReportConflict,
 } from "../library/recording";
 import type { Job } from "../types";
 import { checkedJob, trackPending, type TrackingProgressJob } from "./trackingJob";
@@ -23,8 +23,8 @@ function interrupted(error: unknown) {
 }
 
 // A change of recording or job invalidates every outstanding response.
-export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: boolean, handlers: Handlers) {
-  const { source } = initial;
+export function useTrackingJob(initial: EditorState, busy: boolean, handlers: Handlers) {
+  const { source, setup } = initial;
   const [job, setJob] = useState<TrackingProgressJob | undefined>(initial.job);
   const id = job?.id;
   const callbacks = useEffectEvent(() => handlers);

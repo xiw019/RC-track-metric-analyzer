@@ -7,7 +7,7 @@ import {
 } from "../library/recording";
 
 export function useReportRefresh(editor: OpenEditor, setReport: (update: ReportUpdate) => void) {
-  const { source, setup, result, stale, revision } = editor;
+  const { source, setup, result } = editor;
 
   // Publish a saved setup and its measurements together. Keep the saved version
   // on a transient failure so retry never repeats the write.
@@ -40,5 +40,5 @@ export function useReportRefresh(editor: OpenEditor, setReport: (update: ReportU
     setReport((prior) => prior.setup === setup ? { ...prior, stale: issue } : prior);
   }, [setReport, setup]);
 
-  return { setup, result, stale, revision, refreshReport, renameResult, invalidate };
+  return { refreshReport, renameResult, invalidate };
 }

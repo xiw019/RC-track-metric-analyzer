@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { enterEditor, initialNavigation, showAnalysis, type Mode } from "./navigation";
 import type { EditorState } from "../library/recording";
 
-export function useWorkspaceNavigation(initial: EditorState, hasReport: boolean) {
+export function useWorkspaceNavigation(initial: EditorState) {
   const [state, setState] = useState(() => initialNavigation(initial));
   const editing = state.surface === "editor";
   const step = useRef<HTMLButtonElement>(null);
@@ -18,7 +18,7 @@ export function useWorkspaceNavigation(initial: EditorState, hasReport: boolean)
     returnTo: state.returnTo,
     editing,
     step,
-    edit: (mode: Mode) => setState((prior) => enterEditor(prior, mode, hasReport)),
+    edit: (mode: Mode) => setState((prior) => enterEditor(prior, mode, !!initial.result)),
     report: (step?: "review") => setState((prior) => showAnalysis(prior, step)),
   };
 }

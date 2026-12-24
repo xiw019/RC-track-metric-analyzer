@@ -16,8 +16,8 @@ import type { Mode } from "../flow/navigation";
 // A saved report already owns its projection. Otherwise wait for the first
 // outline check to finish, then render the setup that it actually published.
 export function useTrackPreview(
-  editor: EditorState["source"],
-  { setup, result, invalidate }: ReturnType<typeof useReportRefresh>,
+  { source, setup, result }: EditorState,
+  invalidate: ReturnType<typeof useReportRefresh>["invalidate"],
   enabled: boolean,
 ) {
   const [preview, setPreview] = useState<{ setup: SavedSetup; view: BirdProjection | null }>();
@@ -25,7 +25,7 @@ export function useTrackPreview(
     if (!enabled || result?.bird) return;
     const controller = new AbortController();
     const { signal } = controller;
-    editor.projection(setup, "/overhead", signal)
+    source.projection(setup, "/overhead", signal)
       .then((view) => !signal.aborted && setPreview({ setup, view }))
       .catch((error) => {
         if (signal.aborted) return;
@@ -33,13 +33,13 @@ export function useTrackPreview(
         else setPreview({ setup, view: null });
       });
     return () => controller.abort();
-  }, [editor, setup, enabled, result?.bird, invalidate]);
+  }, [source, setup, enabled, result?.bird, invalidate]);
   return result?.bird ?? (preview?.setup === setup ? preview.view : undefined);
 }
 
 export function useCalibration(
-  { draft, source: editor, video: original }: EditorState,
-  { setup, refreshReport }: ReturnType<typeof useReportRefresh>,
+  { draft, source: editor, video: original, setup }: EditorState,
+  refreshReport: ReturnType<typeof useReportRefresh>["refreshReport"],
   start: number,
   mode: Mode,
   mapping: boolean,

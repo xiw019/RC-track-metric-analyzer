@@ -111,12 +111,11 @@ export default function Workspace({
 }) {
   const prefs = usePreferences();
   const autoMap = useRef<"initial" | "rescan" | null>("initial");
-  const { source, sources } = initial;
+  const { source, sources, setup, result, revision, stale } = initial;
   const feedback = useEditorFeedback(initial);
   const { busy, pending, exclusive } = useExclusive();
-  const reports = useReportRefresh(initial, setReport);
-  const { setup, result, revision, stale, refreshReport, renameResult, invalidate } = reports;
-  const { job, submit, cancel } = useTrackingJob(initial, setup, busy, {
+  const { refreshReport, renameResult, invalidate } = useReportRefresh(initial, setReport);
+  const { job, submit, cancel } = useTrackingJob(initial, busy, {
     failed: feedback.fail,
     cancelled: () => feedback.notify("Canceled. Previous results were kept."),
     complete: showCompleted,
@@ -130,7 +129,7 @@ export default function Workspace({
   const waiting = busy || external;
   const blocked = waiting || !!job;
   const { mode, returnTo, editing, edit, report, step } =
-    useWorkspaceNavigation(initial, !!result);
+    useWorkspaceNavigation(initial);
   function openAnalysis(step?: "review") {
     cancelScan();
     cancelBox();
@@ -152,7 +151,7 @@ export default function Workspace({
   } = draft;
   const { cars, active, start, end, correcting } = draft.inputs;
   const mapping = editing && mode === "scale" && !job && !external && !reportStale;
-  const calibration = useCalibration(initial, reports, start, mode, mapping);
+  const calibration = useCalibration(initial, refreshReport, start, mode, mapping);
   const {
     video: v,
     saved,
@@ -200,9 +199,8 @@ export default function Workspace({
     });
   }
 
-  async function saveOverheadFinish(points: Point[]) {
-    if (!finishView) return;
-    const { refreshed } = await calibration.saveFinish(finishView, points);
+  async function saveOverheadFinish(view: BirdProjection, points: Point[]) {
+    const { refreshed } = await calibration.saveFinish(view, points);
     clearLap();
     if (result && !job) openAnalysis();
     if (result && !refreshed) return;
@@ -215,23 +213,10 @@ export default function Workspace({
     blocked || !!dialog || reportStale,
   );
   const controls = analysisControls(settings, limits);
-  const trackBird = useTrackPreview(source, reports, mapping && canUseMap && !busy && limits === "ready");
+  const trackBird = useTrackPreview(initial, invalidate, mapping && canUseMap && !busy && limits === "ready");
   const detection = useCarDetection({
-    source,
-    setup,
-    invalidateSetup: () => invalidate("setup"),
-    frame,
-    inputs: draft.inputs,
-    scanFrame,
-    result,
-    editing: editing && !reportStale,
-    mode,
-    playing,
-    controls,
-    blocked,
-    drawing: !!boxTool,
-    seek,
-    feedback,
+    editor: initial, draft, playback, invalidate, controls, feedback,
+    mode, blocked, editing: editing && !reportStale,
   });
   const { picker, locked, cancelScan, clearScan } = detection;
   const { finding, pending: selecting } = picker;
@@ -247,11 +232,9 @@ export default function Workspace({
     setPlaying(false);
     if (focus) setDialog({ kind: "name", car: focus });
   }
-  async function saveName(name: string) {
-    if (dialog?.kind !== "name") return;
-    const { car: nameTarget } = dialog;
-    await renameResult(nameTarget.id, name);
-    renameSelected(nameTarget.id, name, nameTarget.name);
+  async function saveName(car: Car, name: string) {
+    await renameResult(car.id, name);
+    renameSelected(car.id, name, car.name);
   }
   useEffect(() => {
     if (external || guide.open) setPlaying(false);
@@ -305,7 +288,7 @@ export default function Workspace({
   }
   function openGridSetup() {
     switchMode("scale");
-    if (previewGrid && cal.finish.length !== 1) trackGrid.review();
+    if (previewGrid && cal.finish.length !== 1) trackGrid.show("review");
     else if (trackGrid.state.kind === "searching") trackGrid.manual();
   }
   function changeRange(first: number, last: number, seekTo: number) {
@@ -413,9 +396,14 @@ export default function Workspace({
       ...draft.inputs, result, savedEnd,
     }, confirmAction));
   }
-  const applyCalibration = async (candidate: Cal, stay = false) => {
+  async function applyCalibration(candidate: Cal, action: "save" | "adjust" | "auto" = "save") {
     const { data: value, refreshed } = await storeCalibration(candidate);
     trackGrid.manual();
+    if (action === "auto") {
+      setTiles(true);
+      seek(value.reference ?? 0);
+      return feedback.notify(mappingNotice(value));
+    }
     if (
       refreshed &&
       !refreshed.cars
@@ -424,11 +412,9 @@ export default function Workspace({
     )
       seek(reviewFrame(refreshed, v.fps));
     setAdjusting(false);
-    if (!stay) leaveCalibration();
-    feedback.notify(
-      saved.points.length ? "Calibration saved." : mappingNotice(value),
-    );
-  };
+    if (action === "save") leaveCalibration();
+    feedback.notify(calibrated ? "Calibration saved." : mappingNotice(value));
+  }
   const save = () =>
     task(async () => {
       if (!calibration.lineOnly) return applyCalibration(cal);
@@ -481,19 +467,12 @@ export default function Workspace({
     );
   }, [editing, reportStale, v, result, source]);
   // Map the track as soon as the floor tiles are found, so the driver sees it happen.
-  const proposal =
-    trackGrid.state.kind === "ready" ? trackGrid.edits?.cal : undefined;
+  const proposal = trackGrid.edits?.cal;
   useEffect(() => {
     if (!mapping || busy || dialog || !proposal || proposal.finish.length === 1 || !autoMap.current) return;
     if (calibrated && autoMap.current === "initial") return;
     autoMap.current = null;
-    void task(async () => {
-      const { data: value } = await storeCalibration(proposal);
-      setTiles(true);
-      trackGrid.manual();
-      seek(value.reference ?? 0);
-      feedback.notify(mappingNotice(value));
-    });
+    void task(() => applyCalibration(proposal, "auto"));
   }, [proposal, mapping, busy, dialog]);
   function scanAgain() {
     setShowGrid(true);
@@ -508,7 +487,7 @@ export default function Workspace({
   const replayPane = useRef<HTMLDivElement>(null);
   const showFrame = useCallback(() => {
     replayPane.current?.scrollIntoView({ block: "center" });
-  }, [result]);
+  }, []);
   const trackSettings: TrackSettings = {
     grid: calibrated
       ? saved.tile_points?.length
@@ -596,7 +575,7 @@ export default function Workspace({
         closeDialog();
         switchMode("finish");
       }}
-      onSave={(points) => saveDialog(() => saveOverheadFinish(points))}
+      onSave={(points) => saveDialog(() => saveOverheadFinish(finishView, points))}
     />
   );
   if (sessionData) {
@@ -650,6 +629,14 @@ export default function Workspace({
     <CarRecords video={v} result={result} playback={playback} onFinish={locked ? undefined : openFinish} />
   );
   function renderPanel() {
+    if (job)
+      return (
+        <FinishWhileTracking
+          hasLine={hasLine}
+          canPlace={canUseMap && !waiting}
+          onPlace={openFinish}
+        />
+      );
     if (reviewing)
       return (
         <MonitorPanel
@@ -720,25 +707,6 @@ export default function Workspace({
   function renderDesk() {
     // Keep progress and cancellation available while the job replaces a stale preview.
     if (job && reportStale) return null;
-    if (job)
-      return (
-        <div className="desk">
-          {trackBird ? (
-            <TrackFromAbove
-              view={trackBird}
-              waiting=""
-              note="Lap times appear when tracking finishes"
-            />
-          ) : (
-            player
-          )}
-          <FinishWhileTracking
-            hasLine={hasLine}
-            canPlace={canUseMap && !waiting}
-            onPlace={openFinish}
-          />
-        </div>
-      );
     if (trackGuided)
       return (
         <GuidedGrid
@@ -755,7 +723,7 @@ export default function Workspace({
             adjustGrid,
           }}
           saveGrid={(candidate) =>
-            task(() => applyCalibration(candidate, true))
+            task(() => applyCalibration(candidate, "adjust"))
           }
           returnToReport={returnTo === "review"}
           proceed={leaveCalibration}
@@ -769,8 +737,13 @@ export default function Workspace({
         className="desk"
         data-scanning={mode === "select" && finding}
       >
-        {player}
-
+        {job && trackBird ? (
+          <TrackFromAbove
+            view={trackBird}
+            waiting=""
+            note="Lap times appear when tracking finishes"
+          />
+        ) : player}
         {renderPanel()}
       </div>
     );
@@ -782,7 +755,7 @@ export default function Workspace({
         {dialog?.kind === "name" && (
           <CarNameDialog
             car={dialog.car}
-            save={saveName}
+            save={(name) => saveName(dialog.car, name)}
             close={closeDialog}
           />
         )}

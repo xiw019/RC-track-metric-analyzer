@@ -68,11 +68,23 @@ export default function CalibrationPanel({
   const tool = mode === "finish" ? "finish" : "scale";
   const { key: k, names: calNames } = markTools[tool];
   const grid = !!v.grid && cal.use_grid !== false;
-  const full = cal[k].length === calNames.length;
+  const marks = cal[k];
+  const full = marks.length === calNames.length;
+  const scaleReady = mode === "scale" && full;
   const labels = tiles
     ? { width: "Columns", height: "Rows" }
     : { width: "Width", height: "Height" };
   const factor = tiles ? 2 : 1;
+  const tileFit = scaleReady && (grid || tiles) && (
+    <TileFit
+      editor={editor}
+      fromGrid={grid}
+      video={v}
+      cal={cal}
+      onApply={applyTiles}
+      locked={locked || cal.finish.length === 1}
+    />
+  );
   function instructions() {
     if (tool === "finish")
       return "Mark a line across one lane. Two passes in the same direction define a lap. With a fixed camera you can save this line without setting a scale.";
@@ -161,30 +173,30 @@ export default function CalibrationPanel({
               <div
                 key={name}
                 data-step={
-                  i < cal[k].length
+                  i < marks.length
                     ? "done"
-                    : i === cal[k].length
+                    : i === marks.length
                       ? "target"
                       : "wait"
                 }
               >
-                <b>{i < cal[k].length ? <Check size={14} /> : i + 1}</b>
+                <b>{i < marks.length ? <Check size={14} /> : i + 1}</b>
                 {name}
               </div>
             ))}
           </div>
           <div className="actions">
             <button
-              disabled={!cal[k].length}
+              disabled={!marks.length}
               onClick={() =>
-                setCal(replaceMarks(cal, tool, cal[k].slice(0, -1)))
+                setCal(replaceMarks(cal, tool, marks.slice(0, -1)))
               }
             >
               <Undo2 size={14} />
               Undo
             </button>
             <button
-              disabled={!cal[k].length}
+              disabled={!marks.length}
               onClick={() => setCal(replaceMarks(cal, tool, []))}
             >
               <Trash2 size={14} />
@@ -246,7 +258,7 @@ export default function CalibrationPanel({
               </button>
             )
           )}
-          {mode === "scale" && (grid || cal.tile_points?.length) && full && (
+          {scaleReady && (grid || !!cal.tile_points?.length) && (
             <button
               type="button"
               className="tf-open"
@@ -257,16 +269,7 @@ export default function CalibrationPanel({
               <ChevronRight size={15} />
             </button>
           )}
-          {mode === "scale" && grid && full && (
-            <TileFit
-              editor={editor}
-              fromGrid
-              video={v}
-              cal={cal}
-              onApply={applyTiles}
-              locked={locked || cal.finish.length === 1}
-            />
-          )}
+          {grid && tileFit}
           {mode === "scale" && fit && !updated && (
             <div className="fit-report">
               <div className="line">
@@ -296,25 +299,15 @@ export default function CalibrationPanel({
               </small>
             </div>
           )}
-          {mode === "scale" && tiles && !grid && full && (
-            <>
-              <TileFit
-                editor={editor}
-                video={v}
-                cal={cal}
-                onApply={applyTiles}
-                locked={locked || cal.finish.length === 1}
-              />
-              {cal.tile_points && (
-                <button
-                  className="text-btn"
-                  onClick={() => setCal({ ...cal, tile_points: null })}
-                >
-                  <RotateCcw size={14} />
-                  Use four corners only
-                </button>
-              )}
-            </>
+          {!grid && tileFit}
+          {scaleReady && tiles && !grid && cal.tile_points && (
+            <button
+              className="text-btn"
+              onClick={() => setCal({ ...cal, tile_points: null })}
+            >
+              <RotateCcw size={14} />
+              Use four corners only
+            </button>
           )}
           {full && !grid && !cal.tile_points && (
             <p>

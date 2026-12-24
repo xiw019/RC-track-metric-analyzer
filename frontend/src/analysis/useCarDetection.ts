@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
-import { requestConflict, type EditorSource, type SavedSetup } from "../library/recording";
+import { requestConflict, type EditorState, type ReportConflict, type SavedSetup } from "../library/recording";
 import { scanAtFrame, selectionTarget, visibleScan, type Suggestion } from "./selection";
-import type { AnalysisInputs } from "../library/drafts";
-import type { Result } from "../types";
+import type { useAnalysisDraft } from "./useAnalysisDraft";
+import type { RecordingPlayback } from "../replay/useRecordingPlayback";
 import type { AnalysisControls } from "./engine";
 import type { Mode } from "../flow/navigation";
 
@@ -10,33 +10,29 @@ type Search = { frame: number; setup: SavedSetup; candidates: Suggestion[] };
 type Pending = { kind: "find" | "pick"; controller: AbortController };
 
 type Input = {
-  source: EditorSource;
-  setup: SavedSetup;
-  invalidateSetup: () => void;
-  frame: number;
-  inputs: AnalysisInputs;
-  scanFrame: number;
-  result: Result | null;
+  editor: Pick<EditorState, "source" | "setup" | "result">;
+  draft: Pick<ReturnType<typeof useAnalysisDraft>, "inputs" | "scanFrame" | "boxTool">;
+  playback: Pick<RecordingPlayback, "frame" | "playing" | "seek">;
+  invalidate: (issue: ReportConflict) => void;
   editing: boolean;
   mode: Mode;
-  playing: boolean;
   controls: AnalysisControls;
   blocked: boolean;
-  drawing: boolean;
-  seek: (frame: number) => void;
   feedback: { clear: () => void; fail: (message: string) => void };
 };
 
-export function useCarDetection(input: Input) {
-  const { source, setup, controls, feedback, scanFrame } = input;
-  const { start, end, cars } = input.inputs;
-  const { editing, mode, playing, blocked, drawing } = input;
+export function useCarDetection({
+  editor: { source, setup, result },
+  draft: { inputs: { start, end, cars }, scanFrame, boxTool },
+  playback: { frame, playing, seek },
+  invalidate, editing, mode, controls, blocked, feedback,
+}: Input) {
   const autoFound = useRef(false);
   const [search, setSearch] = useState<Search | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const locked = blocked || !!pending;
   const current = search?.setup === setup ? search : null;
-  const visible = visibleScan(current, input.frame, scanFrame, mode, playing, drawing);
+  const visible = visibleScan(current, frame, scanFrame, mode, playing, !!boxTool);
   // A first automatic outline may arrive during a scan. A pick also depends on
   // the exact visible cards and the draft it would update.
   useLayoutEffect(() => pending ? () => pending.controller.abort() : undefined,
@@ -48,7 +44,7 @@ export function useCarDetection(input: Input) {
   function retainScanAt(frame: number) {
     setSearch((current) => scanAtFrame(current, frame));
   }
-  const canFind = editing && mode === "select" && !playing && !drawing &&
+  const canFind = editing && mode === "select" && !playing && !boxTool &&
     !locked && controls.canFind && scanFrame < end;
   async function run(kind: Pending["kind"], action: (signal: AbortSignal) => Promise<void>) {
     feedback.clear();
@@ -58,7 +54,7 @@ export function useCarDetection(input: Input) {
       await action(controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (requestConflict(error) === "setup") input.invalidateSetup();
+      if (requestConflict(error) === "setup") invalidate("setup");
       else feedback.fail((error as Error).message);
     } finally {
       setPending((prior) => prior?.controller === controller ? null : prior);
@@ -67,7 +63,7 @@ export function useCarDetection(input: Input) {
   function findCars() {
     if (!canFind) return;
     autoFound.current = true;
-    input.seek(scanFrame);
+    seek(scanFrame);
     setSearch(null);
     const params = new URLSearchParams({
       frame: String(scanFrame), start_frame: String(start), end_frame: String(end), device: controls.engine.device,
@@ -86,7 +82,7 @@ export function useCarDetection(input: Input) {
   }
   // Look for cars as soon as a new video reaches the Cars step.
   useEffect(() => {
-    if (!canFind || autoFound.current || input.result || cars.length || search) return;
+    if (!canFind || autoFound.current || result || cars.length || search) return;
     void findCars();
   }, [canFind]);
 
