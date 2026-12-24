@@ -75,8 +75,21 @@ def record_change(db, stint, previous, vehicle, *, learn, undo):
                    (restore if undo else change.lastrowid, stint))
 
 
-def describe(db, rows):
-    """Load the visible Stints in admission order within the caller's snapshot."""
+def require_session(db, session):
+    if db is None or not db.execute('SELECT 1 FROM visible_activities WHERE id=?', (session,)).fetchone():
+        raise NotFound('Session not found.')
+
+
+def history(db, session, runs=None):
+    """Load visible Stints in admission order, optionally for adopted Live clocks only."""
+    require_session(db, session)
+    if runs == []:
+        return []
+    rows = db.execute(f"""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
+        e.id AS entry_id, e.vehicle_id FROM {VISIBLE_STINTS}
+        JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+        WHERE r.session=:session AND (:runs IS NULL OR s.run IN (SELECT value FROM json_each(:runs)))
+        ORDER BY s.rowid""", dict(session=session, runs=None if runs is None else json.dumps(runs)))
     records = {row['id']: dict(row, tracks=[], corrections=[], review=False, laps=[]) for row in rows}
     if not records:
         return []

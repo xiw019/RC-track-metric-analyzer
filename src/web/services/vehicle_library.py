@@ -4,7 +4,7 @@ import re
 import cv2
 
 from .activity_catalogue import Conflict, NotFound
-from .practice_identity import record_change, visible_stint
+from .practice_identity import history, record_change, require_session, visible_stint
 from . import reid_feedback, vehicle_shells
 from .vehicle_directory import VehicleDirectory
 
@@ -16,7 +16,7 @@ class VehicleLibrary:
     def summary(self):
         """The closed library needs no photos, lap details or model fit."""
         with self.store.catalogue.transaction() as db:
-            self.store._session(db)
+            require_session(db, self.store.session)
             stints, cars = VehicleDirectory(db, self.store.workspace, self.store.session).visible()
             return dict(stints=stints, cars=len(cars))
 
@@ -30,7 +30,7 @@ class VehicleLibrary:
         return reid_feedback.recommend(data, *training, shells=shells)
 
     def _snapshot(self, db, shells):
-        rows = self.store._history(db)
+        rows = history(db, self.store.session)
         directory = VehicleDirectory(db, self.store.workspace, self.store.session)
         identities = directory.identities(rows)
         for row in rows:

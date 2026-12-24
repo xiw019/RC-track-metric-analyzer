@@ -15,7 +15,7 @@ from src.web.services.activity_catalogue import ActivityCatalogue
 
 
 class StandingsScaleTests(unittest.TestCase):
-    def read_board(self):
+    def read_board(self, *, recorded_only=False):
         queries = []
         transaction = ActivityCatalogue.transaction
 
@@ -27,6 +27,9 @@ class StandingsScaleTests(unittest.TestCase):
 
         with patch.object(ActivityCatalogue, 'transaction', trace):
             board = self.client.get(self.home + '/standings').raise_for_status().json()
+        if recorded_only:
+            for sql in queries:
+                self.assertNotRegex(sql.lower(), r"\b(stints|passages|practice_tracks|assignments)\b")
         reads = sum(sql.lstrip().upper().startswith(('SELECT', 'WITH')) for sql in queries)
         self.assertGreater(reads, 0)
         self.assertEqual(board['pending'], [])
@@ -87,6 +90,17 @@ class StandingsScaleTests(unittest.TestCase):
         self.assertEqual(len({r['id'] for r in recorded}), len(recorded))
         for row in recorded:
             self.assertEqual(row['vehicle_id'], row['id'] if row['review'] else target['vehicle_id'])
+        self.client.get('/api/videos/' + session.runs[0].sources[0].id + '/results').raise_for_status()
         (workspace.home / 'videos').rename(root / 'offline')
         self.assertEqual(self.read_board()[0], entries)
         self.assertLessEqual(large, small)
+
+        # The only Live Run now uses its adopted camera, even with the video offline.
+        mixed = session.runs[0]
+        url = f'{self.home}/runs/{mixed.id}/results'
+        version = self.client.get(url).raise_for_status().json()['version']
+        link = mixed.sources[0].id
+        self.client.put(url, json=dict(adopted=link, version=version)).raise_for_status()
+        camera, *others = self.read_board(recorded_only=True)[0]
+        self.assertEqual(camera['link'], link)
+        self.assertEqual(others, recorded)

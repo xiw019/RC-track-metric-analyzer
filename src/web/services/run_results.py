@@ -5,7 +5,7 @@ import json
 
 from . import measurement_index
 from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound
-from .practice_store import PracticeStore
+from .practice_identity import history
 from .recording_assignments import assigned_vehicles
 from .vehicle_directory import VehicleDirectory
 from .vehicle_shells import Shells
@@ -109,9 +109,6 @@ def standings(workspace, session):
     """Read one clock per Run. Never fetch alternate cameras for an explicit or Live choice."""
     entries, pending, damaged = [], [], []
     with workspace.catalogue.transaction() as db:
-        journal = {}
-        for row in PracticeStore(workspace, session)._history(db):
-            journal.setdefault(row['run'], []).append(row)
         inputs = workspace.catalogue.result_inputs(db, session)
         links = []
         for item in inputs.values():
@@ -132,6 +129,10 @@ def standings(workspace, session):
         scopes = [(run, result['id'], index[result['id']]['analysis'])
                   for run, result in selected.items() if result['kind'] == 'recording']
         assignments = assigned_vehicles(db, session, scopes)
+        live = [run for run, result in selected.items() if result['kind'] == 'live']
+        journal = {}
+        for row in history(db, session, live):
+            journal.setdefault(row['run'], []).append(row)
         if journal:
             directory = VehicleDirectory(db, workspace, session)
             shells = Shells(db, session)

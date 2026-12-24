@@ -92,7 +92,7 @@ class PracticeStore:
         """Call under the camera lease before starting a new writer."""
         with self.catalogue.transaction(write=True) as db:
             if not recover_hidden:
-                self._session(db)
+                identity.require_session(db, self.session)
             db.execute("""UPDATE stints SET reason='interrupted' WHERE reason IS NULL
                 AND run IN (SELECT id FROM practice_runs WHERE session=?)""", (self.session,))
             db.execute("UPDATE practice_runs SET reason='interrupted' WHERE session=? AND reason IS NULL",
@@ -114,10 +114,6 @@ class PracticeStore:
         with self.catalogue.transaction() as db:
             self.unlinked_clips = [row[0] for row in db.execute("""SELECT name FROM practice_clips
                 WHERE session=? AND state IN ('unreadable','writing') ORDER BY name""", (self.session,))]
-
-    def _session(self, db):
-        if db is None or not db.execute('SELECT 1 FROM visible_activities WHERE id=?', (self.session,)).fetchone():
-            raise NotFound('Session not found.')
 
     def _start_run(self, db, at, marks, name=''):
         name = name.strip() or self.catalogue.session(db, self.session).next_run_name()
@@ -224,7 +220,7 @@ class PracticeStore:
     @contextmanager
     def assignment_batch(self):
         with self.catalogue.transaction(write=True) as db:
-            self._session(db)
+            identity.require_session(db, self.session)
             yield db
 
     def editable_stint(self, db, stint, revision):
@@ -236,12 +232,12 @@ class PracticeStore:
 
     def history(self):
         with self.catalogue.transaction() as db:
-            return self._history(db)
+            return identity.history(db, self.session)
 
     def laps(self, before=None, limit=25):
         """Page committed passages, including open Stints, in one read snapshot."""
         with self.catalogue.transaction() as db:
-            self._session(db)
+            identity.require_session(db, self.session)
             visible = f'SELECT r.id, u.name FROM {VISIBLE_RUNS} WHERE r.session=:session'
             if not db.execute(visible + ' LIMIT 1', dict(session=self.session)).fetchone():
                 return dict(laps=[], more=False)
@@ -259,14 +255,6 @@ class PracticeStore:
                 dict(last=before-1 if before is not None else 2**63-1,
                      session=self.session, size=limit+1)).fetchall()
         return dict(laps=[dict(row) for row in rows[:limit]], more=len(rows) > limit)
-
-    def _history(self, db):
-        self._session(db)
-        rows = db.execute(f"""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
-            e.id AS entry_id, e.vehicle_id FROM {identity.VISIBLE_STINTS}
-            JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
-            WHERE r.session=? ORDER BY s.rowid""", (self.session,))
-        return identity.describe(db, rows)
 
     def target(self, name) -> Path:
         if Path(name).name != name:
