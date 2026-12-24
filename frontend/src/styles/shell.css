@@ -78,7 +78,6 @@ h2 > svg {
   color: var(--accent);
 }
 small,
-.sub,
 p {
   color: var(--muted);
   font-size: 12px;

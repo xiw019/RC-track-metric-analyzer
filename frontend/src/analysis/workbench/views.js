@@ -20,19 +20,19 @@ import { num, sg } from "./measurements.js";
 export function createViews(desk) {
   const { state } = desk;
   const lapLabel = (lap) => "L" + lap.n + (lap.est ? " ≈" : lap.miss ? " *" : "");
-  function standings({ order, ideal, minimum }) {
+  function standings({ order, best, ideal, minimum }) {
     return tab(
       ["Car", "Laps", "Best lap", "Gap", "Ideal", "Max " + state.unit],
       order.map((i, n) => {
-        let t = desk.carAt(i).stats;
+        const car = desk.carAt(i);
         return row(
           [
             desk.label(i),
-            desk.lapsFor(i).length,
-            desk.tint(num(t.best_lap_time), n ? desk.W : desk.G),
-            n ? sg(t.best_lap_time - minimum) : "—",
+            car.laps.length,
+            desk.tint(num(best[i]), n ? desk.W : desk.G),
+            n ? sg(best[i] - minimum) : "—",
             num(ideal[i]),
-            num(desk.speed(t.top_speed), 1),
+            num(desk.speed(car.peak), 1),
           ],
           ["selectCar", i],
           state.activeCar === i,
@@ -90,9 +90,9 @@ export function createViews(desk) {
       "quickCompare",
     );
   // Lap and speed metrics for one car, in the order the summary shows them.
-  function carMetrics(i, { order, ideal }) {
+  function carMetrics(i, { order, best, ideal }) {
     const car = desk.carAt(i);
-    const top = desk.raceBest(i).total;
+    const top = best[i];
     const length = state.data.length;
     return {
       laps: [
@@ -205,14 +205,15 @@ export function createViews(desk) {
     const splits = cars.map(({ laps }) =>
       [0, 1, 2].map((k) => Math.min(...laps.map((l) => l.sec[k]))),
     );
+    const best = cars.map((_, i) => desk.raceBest(i).total);
+    const order = cars.map((_, i) => i).sort((i, j) => best[i] - best[j]);
     const stats = {
       rows: desk.lapRows(),
       splits,
       ideal: splits.map((times) => times.reduce((sum, t) => sum + t, 0)),
-      order: cars.map((_, i) => i).sort((i, j) =>
-        cars[i].stats.best_lap_time - cars[j].stats.best_lap_time,
-      ),
-      minimum: Math.min(...cars.map((_, i) => desk.raceBest(i).total)),
+      best,
+      order,
+      minimum: best[order[0]],
     };
     const metrics = summary(stats);
     // Compact rows for every car, then a live G circle for the selected car.

@@ -39,7 +39,7 @@ export function createTimeline(desk) {
     ]);
     return band([
       ["Speed", "—", state.unit, desk.cols[i], "speed"],
-      ["Peak", hasSpeed ? num(desk.speed(car.stats.top_speed), 1) : "—", state.unit],
+      ["Peak", hasSpeed ? num(desk.speed(car.peak), 1) : "—", state.unit],
       ["Lap", "—", "", desk.W, "nowLap"],
       ["Best lap", num(desk.raceBest(i)?.total), "s"],
       ["Observed", observed(car), "%"],
@@ -62,14 +62,10 @@ export function createTimeline(desk) {
       )),
       "tight",
     ) : add("No complete laps");
-    const setup = cars.length ? "" : add(
-      btn("Choose cars", ["leave", "select"]) + " " + btn("Track setup", ["leave", "scale"]),
-      "detail",
-    );
     return block(
       head("Run report") + summary +
       head("Lap times", laps.length ? "Select a lap to jump" : "") +
-      add(times, "block") + setup,
+      add(times, "block"),
     );
   }
   // Incomplete sessions still have a time axis. Never manufacture distance traces.

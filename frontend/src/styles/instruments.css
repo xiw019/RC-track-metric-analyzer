@@ -196,12 +196,6 @@ button.tr[aria-current="true"] {
 .tools {
   gap: 16px;
 }
-.slot {
-  border-block: 1px solid var(--line);
-  padding-block: 16px;
-  display: grid;
-  gap: 15px;
-}
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;

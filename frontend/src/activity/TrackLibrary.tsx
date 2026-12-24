@@ -4,7 +4,6 @@ import { useTrackRead } from "./useTrackRead";
 import { viewName, type Track } from "./model";
 
 import LayoutEditor from "./LayoutEditor";
-export { TrackMap } from "./MetricMap";
 
 type Props = {
   tracks: Track[];

@@ -380,6 +380,7 @@ test("Incomplete reports explain the missing data and offer the next available e
   ]) {
     const { nodes } = desk(recordingSession(video, { cars: lineup, calibration, start_frame: 0 }));
     assert.ok(nodes.get("main").innerHTML.includes(reason), reason);
+    if (!lineup.length) assert.doesNotMatch(nodes.get("main").innerHTML, /data-action="leave"/);
     assert.ok(nodes.get("ctx").innerHTML.includes(`data-action="leave" data-args='["${mode}"]'>${button}</button>`), button);
   }
 });
@@ -390,6 +391,34 @@ test("full and partial reports return to Runs without archive controls", () => {
     assert.doesNotMatch(nodes.get("ctx").innerHTML, /Save report|Save session/);
     ui.commands.home();
     assert.deepEqual(events, ["home"]);
+  }
+});
+
+test("Classification and fastest car use the shown laps and the same held peak", () => {
+  const data = fixture();
+  data.cars[0].stats.best_lap_time = 3.123;
+  delete data.cars[1].stats.best_lap_time;
+  data.cars[1].laps[0].lap_time = 3.5;
+  data.chrono.cars[8].top_speed = 32.18688;
+  const { nodes } = desk(recordingSession(video, data));
+  const html = nodes.get("main").innerHTML;
+  const summary = html.split("</table>")[0];
+  assert.match(summary, /Car 1.*3\.500.*20\.0/);
+  assert.doesNotMatch(summary, /Car 0/);
+  const ranking = html.split("Ranked by best lap")[1].split("</table>")[0];
+  assert.match(ranking, /Car 1.*3\.500.*20\.0.*Car 0.*4\.000.*\+0\.500.*10\.6/);
+  assert.doesNotMatch(ranking, /3\.123|NaN|undefined/);
+});
+
+test("Partial reports use held peaks, then raw speed, and show a dash for missing values", () => {
+  const data = fixture();
+  data.cars.length = 1;
+  for (const [held, raw, expected] of [[32.18688, 17, "20.0"], [null, 17, "10.6"], [null, null, "—"]]) {
+    data.chrono.cars[7].top_speed = held;
+    data.cars[0].stats.top_speed = raw;
+    const { nodes } = desk(recordingSession(video, data));
+    const peak = nodes.get("main").innerHTML.split("<small>Peak</small>")[1].split("</strong>")[0];
+    assert.ok(peak.endsWith(">" + expected), peak);
   }
 });
 
