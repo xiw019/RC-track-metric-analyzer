@@ -63,6 +63,10 @@ Follow an outing across the following boundaries. Entries in the last column are
 
 ### Shared vehicle directory and report recovery
 
+A VehicleDirectory lives for one SQLite transaction. It reads names and photo sharing together and loads Session numbers on first use. Recompute visibility from current assignments after a write. A Live split issues one number per batch and indexes it by the new vehicle ID. The same directory can read that car before commit.
+
+Live and recorded video share pointer ownership, coordinate conversion, cancellation and rectangle construction in useBoxDrag and dragBox. Live permits image edges and can snap to detected boxes. Recording selection clamps to pixels, checks the current frame and rounds at commit. The time field consumes Escape only while it has a draft. The player owns the next Escape and Workspace owns the decision to leave manual selection.
+
 Keep generated Session numbers numeric until display. Preserve user names and recording aliases verbatim. Run review resolves the current label from the selected lap ID while trace reads stay pinned to the original observation. Session totals group by vehicle ID across Runs. Only confirmed assignments merge recording fragments.
 
 A saved car has an owner-local ID, a library name and a number issued separately in each Session. Live and recording editors share [identifier and name validation](../src/web/schemas.py), [creation, numbering and directory projection](../src/web/services/vehicle_directory.py) and [option labels](../frontend/src/VehicleOptions.tsx). Both show named vehicles first, then visible anonymous numbers. A reserved number alone does not prove visibility. Live can reuse the Stints already read in its transaction. A recording-only Session needs no camera to manage the directory.

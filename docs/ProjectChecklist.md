@@ -2,7 +2,7 @@
 
 ## System review from 84b3b26
 
-Coordinator owns the contracts, evidence and integration below. Keep original media, weights and earlier databases. Use disposable libraries. Algorithm research, camera hardware, installation and publication are out of scope.
+Coordinator owns the contracts, evidence and integration below. Keep original media, weights and earlier databases. Use disposable libraries. Algorithm research and physical camera work remain paused. Installation and publication follow the Windows delivery gate below.
 
 | ID and owner | Evidence and cause | Change and retirement | Acceptance and risk |
 | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ The coordinator integrated three batches after e8535eb. The user moved large com
 | Priority and owner | Evidence and completed retirement | Remaining work and gate |
 | --- | --- | --- |
 | 1 · R7 Client, Architecture and QA | Workspace mirrored edits to Studio and held a second video. d2c3320 captures on navigation, derives video and invalidates scans by setup. Five dialogs share one guarded save. | Trace the remaining job, report and calibration transitions in Workspace. Retire one owner only when cancel, stale-window, failed switch and retry keep the right draft and never issue a second write. |
-| 2 · R10 Client, Core, Product, Research and Quality | 8272717 retires parallel player flags and render-time listener registration. 00405e0 removes duplicate setup actions, obsolete selectors and cached ranking decisions. a5034a6 and 7242a95 share ranking, sort and scan results. | RacePlayer still coordinates drawing, camera overlays and playback. Inspect the gesture cancellation paths and preserve keyboard precedence, failed-frame retry and offline access. The large component count has not fallen. |
+| 2 · R10 Client, Core, Product, Research and Quality | 8272717 retires parallel player flags and render-time listener registration. 00405e0 removes duplicate setup actions, obsolete selectors and cached ranking decisions. a5034a6 and 7242a95 share ranking, sort and scan results. | b50a39b shares gesture handling with Live and removes the second Workspace key listener. Keep camera overlays independent of editing. Preserve retry, offline access and keyboard precedence. |
 | 3 · R8 Performance and Core | 97679b8 replaces sequential detail and report opens with a versioned snapshot. Preserve the separate metadata and pinned refresh callers. | Verify actual latency on a quiet machine. Request count fell, elapsed time varied. Retain the peer-write check before considering any fast path. |
 | 4 · R9 QA and Core | ff7a844 adds fixture-only diagnostics for catalogue errors. An exclusive lock explains a controlled 503. Normal overlap preserved both laps. | Keep the summary assertion. Record the cause if the original contention returns during mixed activity. No production retry or locking change without a reproduction. |
 
@@ -38,6 +38,9 @@ Favor a single business rule over small latency improvements. Use focused checks
 * [x] R7 · 8a5be08 and d4e8260 consolidate editor publication and remove the job hook's separate report failure, completion ref and callback synchronization effect. Cover cancellation, changed calibration, a replacement on retry and a terminal conflict.
 * [x] R11 · b4223df and 2275570 share vehicle input rules, creation, directory rows and options across both workflows. Verify the same identity, new Session numbering, anonymous visibility, name conflicts, failed creation and undo. A successful creation selects the returned ID.
 * [x] R12 · 1388941 keeps literal names and anonymous numbers distinct in Live, recordings and standings. The legend and review dialog share current lap resolution. Group only by the appropriate stable key within each scope.
+* [x] R10 · b50a39b retires independent drag state in both camera views. Cover Escape in a time draft, manual entry, an unrelated pointer cancellation and selection after retry.
+* [x] R13 · 1052a9d replaces repeated directory arguments and a separate photo scope query. Check split, rename, undo, stale writes, current visibility and name-only edits across Sessions.
+* [ ] Check the remaining handoff between the vehicle library and a mounted Run after changes from a second window. Preserve unsaved input and avoid overwriting a newer revision.
 
 ### Windows delivery after the refactor
 
