@@ -7,7 +7,7 @@ import subprocess
 import threading
 import time
 
-from ..web.preview import encoder
+from ..core.encoding import encoder
 
 
 class Clips:
@@ -22,7 +22,7 @@ class Clips:
         self.saved = 0
 
     def frame(self, at, jpeg, run):
-        if self.policy == 'data':
+        if self.policy in ('data', 'photos'):
             return
         if self.writer and (self.run != run or at - self.start >= self.seconds):
             self.close()

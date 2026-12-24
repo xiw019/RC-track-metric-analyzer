@@ -53,6 +53,41 @@ def wait(condition, seconds=15):
     raise AssertionError('Timed out.')
 
 
+class ReceiverWatchdogTests(unittest.TestCase):
+    def test_watchdog_ignores_long_callback_then_detects_a_real_stall(self):
+        from unittest.mock import patch
+        from src.live.receiver import HEIGHT, WIDTH, STALL_SECONDS, Receiver
+
+        def tick(at):
+            clock.monotonic.return_value = at
+            with patch.object(receiver._closed, 'wait', side_effect=[False, True]):
+                receiver._watch()
+
+        def on_frame(index, at, image):
+            tick(STALL_SECONDS + 1)
+            process.kill.assert_not_called()
+
+        def read(size):
+            if not receiver.connected:
+                return bytes(WIDTH * HEIGHT * 3)
+            tick(STALL_SECONDS + 2)
+            process.kill.assert_not_called()
+            tick(2 * STALL_SECONDS + 2)
+            process.kill.assert_called_once()
+            return b''
+
+        with patch('src.live.receiver.time') as clock, patch('src.live.receiver.encoder'), \
+                patch('src.live.receiver.subprocess.Popen') as open_process:
+            clock.monotonic.return_value = 0
+            process = open_process.return_value
+            process.poll.return_value = process.stdin = None
+            process.stdout.read.side_effect = read
+            with patch('src.live.receiver.threading.Thread'):
+                receiver = Receiver(0, 'test', None, on_frame)
+            receiver.times.append(0)
+            receiver.run()
+
+
 class LiveCameraTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -79,7 +114,9 @@ class LiveCameraTests(unittest.TestCase):
     def start(self):
         reply = self.client.post('/api/live/start', json={'activity_id': self.activity['id']})
         self.assertEqual(reply.status_code, 201, reply.text)
-        return reply.json()
+        status = reply.json()
+        self.client.headers['X-RC-Capture'] = status['capture_id']
+        return status
 
     def stream(self, info, key=None):
         url = f"rtmp://127.0.0.1:{info['port']}/live/{key or info['key']}"
@@ -200,6 +237,26 @@ class LapClockTests(unittest.TestCase):
 
 
 class RejoinTests(unittest.TestCase):
+    def test_missing_cars_share_one_comparison_per_body_and_frame(self):
+        from src.live.rejoin import Rejoin, _Body
+
+        image = np.full((120, 200, 3), 45, np.uint8)
+        tracker = Rejoin(image, [(20, 20, 12, 8), (35, 20, 12, 8)], image, 30)
+        body = _Body(path=[(k, (20 + 5*k, 20), (20 + 5*k, 20, 12, 8)) for k in range(1, 7)],
+                     looks=[(12, tracker.views[0][0])])
+        tracker._follow = unittest.mock.Mock(return_value=[body])
+        tracker._similarity = unittest.mock.Mock(side_effect=[.95, .94, .95, .7])
+        cars = [[dict(frame=0, observed=True, x=x, y=20), dict(frame=6, observed=False)]
+                for x in (20, 35)]
+        self.assertEqual(tracker.update(image, 6, cars), {})
+        self.assertEqual(tracker._similarity.call_count, 2)
+        body.path.append((7, (55, 20), (55, 20, 12, 8)))
+        for samples in cars:
+            samples.append(dict(frame=7, observed=False))
+        self.assertEqual(tracker.update(image, 7, cars), {0: body})
+        self.assertEqual(tracker._similarity.call_count, 4)
+
+
     def follow(self, rejoin):
         """Two equal white cars pass behind a screen, one after the other."""
         fps, lap = 60, 4.

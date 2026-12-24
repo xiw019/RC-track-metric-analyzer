@@ -2,12 +2,13 @@
 
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...core.drivable import DriveMask, Point
 from ...domain.registration import Alignment, Landmark, Registration
 from ...domain.track_library import DigitalTrack
+from ..services.activity_workspace import ActivityWorkspace
 from ..services.recording_store import RecordingStore
 from ..services.registrations import RegistrationService
 from ..services.track_library import TrackLibrary
@@ -94,6 +95,13 @@ def register_track_library(app: FastAPI, user, store: RecordingStore):
         service = TrackRecognition(store, username, session_id, video_id)
         return service.review_recording(body.token, body.action)
 
+    @app.get('/api/track-library/sources')
+    def references(username=current):
+        sources = ActivityWorkspace(store, username).catalogue.map_sources()
+        files = store.listing(username, names={view.name for _, _, view in sources})
+        return [dict(id=view.id, session=session, run=run, name=view.name)
+                for session, run, view in sources if view.available(files.get(view.asset_id))]
+
     @app.get('/api/track-library/sources/{video_id}')
     def review(video_id: str, username=current):
         with store.lock:
@@ -103,8 +111,11 @@ def register_track_library(app: FastAPI, user, store: RecordingStore):
         return dict(video_id=video_id, source_key=source.source_key, **source.mask.model_dump())
 
     @app.get('/api/track-library')
-    def tracks(username=current) -> list[DigitalTrack]:
-        return library.list_tracks(username)
+    def tracks(response: Response, username=current) -> list[DigitalTrack]:
+        items, version = library.versioned_tracks(username)
+        response.headers['X-Tracks-Version'] = version
+        response.headers['Cache-Control'] = 'private, no-store'
+        return items
 
     @app.post('/api/track-library', status_code=201)
     def create_track(body: TrackName, username=current) -> DigitalTrack:

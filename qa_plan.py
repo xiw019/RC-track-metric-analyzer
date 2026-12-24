@@ -8,6 +8,10 @@ from pathlib import Path
 import subprocess
 
 
+BROWSER_FIXTURES = ("tests/browser_fixture.py", "tests/activity_browser_fixture.py",
+                    "tests/dashboard_browser_fixture.py")
+
+
 def changed_files(root: Path, base: str | None = None) -> set[str]:
     """Include both sides of renames and changes hidden by later worktree edits."""
     def git(*args):
@@ -52,7 +56,7 @@ class Plan:
         if self.build:
             steps.append("TypeScript and production build")
         if self.browser:
-            steps.append("both Chrome exercises")
+            steps.append("all Chrome exercises")
         return " | ".join(steps)
 
 
@@ -65,10 +69,10 @@ RELEASE = Plan(all_python=True, web=True, build=True, browser=True)
 
 GROUPS = {
     "tracking": "acceleration appearance bidirectional car_search hybrid_tracker joint_tracker mot "
-                "motion_lock ort_detector reacquire rf_recovery tracking_engine traffic",
+                "motion_lock ort_detector reacquire rf_recovery tracker_adapters tracking_engine traffic",
     "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment track_limits",
     "metrics": "bird chrono frame_reader g_meter session_laps",
-    "api": "studio_api activity activity_api track_library registration analysis_contract race_domain "
+    "api": "accounts studio_api activity activity_api track_library registration analysis_contract race_domain "
            "web_services track_publication export_session",
     "windows": "ai_install payload release windows_upgrade",
 }
@@ -77,27 +81,65 @@ GROUPS = {
 ACTIVITY = "activity activity_api track_library"
 RESULTS = GROUPS["metrics"] + " analysis_contract race_domain export_session"
 RULES = (
+    ("src/core/tracker_factory.py src/core/tracking_samples.py src/core/foreground.py",
+     "live frame_reader web_services studio_api " + GROUPS["tracking"]),
+    ("src/web/services/tracking_jobs.py", "frame_reader"),
+    ("src/live/timing.py src/live/rejoin.py", "tracker_adapters"),
+    ("src/live/session.py src/live/continuous.py src/live/track.py", "live_track"),
+    ("src/core/encoding.py", "live windows_camera studio_api"),
+    ("src/domain/crossing.py src/core/lap_detector.py src/domain/practice.py",
+     "session_laps review_boundaries practice live"),
+    ("src/web/services/vehicle_library.py src/web/services/vehicle_shells.py src/web/services/reid_feedback.py "
+     "src/web/services/practice_*.py src/web/routes/live.py",
+     "review_boundaries vehicle_library vehicle_shells vehicle_photos photo_sources"),
+    ("src/web/services/vehicle_shells.py", "practice practice_storage"),
+    ("src/web/services/tracking_jobs.py src/web/services/result_service.py", "review_boundaries vehicle_library"),
+    ("src/core/reid.py", "vehicle_library vehicle_shells live photo_sources"),
+    ("src/live/continuous.py", "photo_sources"),
+    ("src/live/session.py src/live/continuous.py src/live/practice.py src/web/services/practice_store.py "
+     "src/web/services/practice_writer.py", "timing_health"),
+    ("src/live/clips.py src/web/routes/live.py src/web/services/practice_*.py "
+     "src/web/services/recording_store.py src/web/services/run_analysis.py src/core/video_frames.py",
+     "practice_video"),
+    ("src/web/services/run_analysis.py", "practice live_track review_boundaries"),
+    ("src/live/session.py src/live/continuous.py src/web/routes/live.py src/web/routes/activities.py "
+     "src/web/services/practice_*.py src/web/services/activity_catalogue.py src/web/services/vehicle_library.py",
+     "live_review"),
+    ("src/live/session.py src/web/routes/live.py src/web/services/practice_*.py "
+     "src/web/services/activity_catalogue.py src/web/services/vehicle_library.py", "photo_archive"),
     ("src/domain/layout_match.py src/core/track_features.py src/web/services/track_recognition.py "
      "src/web/services/track_observation.py experiments/track_benchmark.py",
      "track_recognition activity_api windows_camera track_library"),
     ("src/domain/registration.py src/web/services/registrations.py src/web/services/overhead.py "
      "src/web/routes/track_library.py src/web/services/track_library.py", "registration activity_api track_library track_recognition"),
     ("src/web/services/overhead.py", "studio_api bird drivable"),
+    ("src/web/services/calibration_edits.py src/web/routes/calibration.py src/web/routes/recordings.py "
+     "src/web/services/recording_store.py", "run_source_ownership session_laps studio_api track_limits"),
     ("src/domain/activity.py src/domain/track_library.py src/web/routes/activities.py "
      "src/web/services/activity_catalogue.py src/web/services/activity_workspace.py "
      "src/web/routes/track_library.py src/web/services/track_library.py", ACTIVITY),
     ("src/analysis/*.py src/domain/race.py src/web/measurements.py src/web/services/result_service.py "
      "src/web/routes/exports.py src/web/routes/results.py src/core/bird.py src/core/chrono.py "
-     "src/core/lap_detector.py", RESULTS),
+     "src/core/lap_detector.py src/web/services/report_projection.py src/web/services/report_cache.py",
+     RESULTS + " offline_report report_cache report_reopen"),
+    ("src/web/services/recording_store.py src/web/routes/calibration.py src/web/routes/recordings.py",
+     "report_reopen"),
+    ("src/web/services/recording_store.py src/web/services/activity_catalogue.py "
+     "src/web/routes/calibration.py src/core/track_alignment.py", "offline_report"),
     ("src/domain/race.py", "activity"),
     ("src/web/routes/tracking.py src/web/services/tracking_jobs.py",
      "studio_api.StudioTests.test_job_visibility_and_cancellation_before_publication "
      "studio_api.StudioTests.test_worker_failure_reaches_the_owner"),
-    ("src/core/bird.py src/core/homography.py", "bird drivable track_alignment track_limits session_laps"),
+    ("src/core/bird.py src/web/measurements.py", "bird drivable track_alignment track_limits session_laps"),
     ("src/core/frame_reader.py src/web/services/media.py", "frame_reader bird web_services activity_api"),
+    ("src/core/video_frames.py src/web/services/media.py src/web/preview.py src/web/routes/recordings.py "
+     "src/web/services/tracking_samples.py src/web/routes/tracking.py src/core/bidirectional.py "
+     "src/core/rf_recovery/__init__.py", "video_frames"),
+    ("src/core/video_frames.py", "frame_reader activity_api studio_api bidirectional rf_recovery live windows_camera"),
     ("src/core/grid_detection.py src/core/seam_detection.py src/web/routes/calibration.py", GROUPS["grid"]),
     ("src/core/drivable.py src/core/track_limits.py src/core/tile_fit.py src/core/track_alignment.py "
      "src/core/lens_calibration.py", "drivable track_limits tile_fit track_alignment lens_calibration bird"),
+    ("experiments/mot.py experiments/fixed_camera_mot.py", "mot"),
     ("src/core/acceleration.py src/core/appearance.py src/core/bidirectional.py "
      "src/core/hybrid_tracker.py src/core/joint_tracker.py "
      "src/core/mot.py src/core/motion_lock.py src/core/refinement.py src/core/reid.py "
@@ -105,11 +147,15 @@ RULES = (
     ("src/web/services/tracking_jobs.py src/web/services/tracking_samples.py "
      "src/web/services/track_publication.py src/web/routes/tracking.py",
      "web_services track_publication activity_api " + GROUPS["tracking"]),
-    ("src/web/services/recording_store.py src/web/routes/recordings.py src/web/saved_sessions.py "
-     "src/web/camera.py src/web/preview.py src/web/routes/calibration.py src/auth/*.py", GROUPS["api"]),
+    ("src/web/services/recording_store.py src/web/routes/recordings.py "
+     "src/web/camera.py src/web/preview.py src/web/routes/calibration.py src/auth.py", GROUPS["api"]),
     ("src/live/*.py src/web/routes/live.py src/web/services/practice_*.py src/domain/practice.py src/domain/livery.py",
      "live windows_camera practice"),
     ("src/web/services/practice_*.py src/web/routes/live.py tests/practice_benchmark.py", "practice_storage"),
+    ("tests/practice_pressure.py tests/pressure_trace.py src/web/services/practice_writer.py "
+     "src/web/services/practice_store.py src/live/receiver.py src/live/continuous.py", "pressure_trace practice_pressure"),
+    ("tests/run_fixture.py", "studio_api session_laps video_frames analysis_contract track_library "
+     "track_publication review_boundaries web_services"),
     ("export_session.py", "export_session analysis_contract"),
     ("apps/windows/* apps/macos/* apps/common.py apps/set_version.py VERSION tests/*.cs", GROUPS["windows"]),
 )
@@ -119,7 +165,10 @@ def incremental(paths: set[str], root: Path) -> Plan:
     modules = set()
     web = build = browser = full = False
     for path in paths:
-        if path in ("tests/activity_browser_fixture.py", "tests/browser_fixture.py") or (
+        if path == "tests/practice_clips.py":
+            modules.update(("practice_video", "live_review"))
+            web = build = browser = True
+        elif path in BROWSER_FIXTURES or (
             path.startswith("frontend/tests/") and not path.endswith(".test.mjs")
         ):
             web = build = browser = True

@@ -1,11 +1,52 @@
 import type { Result } from "../types";
 
+export type DeviceInfo = {
+  gpu_name: string | null;
+  memory_mib: number | null;
+  cuda_available: boolean;
+  rf_detr: boolean;
+  recommended: "cpu" | "cuda";
+  reason: string;
+  accelerator?: "cuda" | "coreml" | null;
+};
+
 export type EngineOptions = {
   device: "auto" | "cuda" | "cpu";
   rf_detr: boolean;
   bidirectional: boolean;
   learn_appearance: boolean;
 };
+
+// Keep preferences intact while a device is unavailable or still being probed.
+export function effectiveEngine(
+  options: EngineOptions,
+  info: DeviceInfo | null,
+): Omit<EngineOptions, "learn_appearance"> {
+  const { device, bidirectional, rf_detr } = options;
+  return {
+    device: device === "cuda" && !info?.cuda_available ? "auto" : device,
+    bidirectional,
+    rf_detr: rf_detr && !!info?.rf_detr,
+  };
+}
+
+export type LimitsStatus = "ready" | "checking" | "draft";
+export type AnalysisControls = ReturnType<typeof analysisControls>;
+
+// Manual selection and playback do not depend on the computer or outline check.
+export function analysisControls(
+  { options, info, error }: { options: EngineOptions; info: DeviceInfo | null; error: string },
+  limits: LimitsStatus,
+) {
+  const engine = effectiveEngine(options, info);
+  const ready = limits === "ready" && !!(info || error);
+  return {
+    engine, ready,
+    // Explicit car search remains available when automatic recovery is off.
+    canFind: ready && !!info?.rf_detr,
+    canRecover: ready && (engine.rf_detr || engine.bidirectional),
+  };
+}
 
 const engineKey = "studio.engine.3";
 

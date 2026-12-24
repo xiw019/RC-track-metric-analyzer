@@ -1,49 +1,50 @@
-import {
-  speedCeiling,
-  speedColor,
-  speedFraction,
-  trendFor,
-} from "../../replay/speedColors.ts";
-import type { Result, Video } from "../../types";
+import { overheadOrigin } from "../../replay/chrono.ts";
+import { bySamples, sampleAtFrame, samplesBetween } from "../../replay/paths.ts";
+import { speedCeiling } from "../../replay/speedColors.ts";
+import { clipRange } from "../../activity/model.ts";
+import type { Result, Sample, Video } from "../../types";
+import type { ReportOwner } from "../../library/recording";
 
-type FrameSample = [
-  x: number,
-  y: number,
-  worldX: number | null,
-  worldY: number | null,
-  speed: number | null,
-  acceleration: number | null,
-  longitudinalG: number | null,
-  lateralG: number | null,
-  speedColor: string,
-  trendColor: string,
-  box: number[],
-];
-
-function frameSamples(v: Video, car: Result["cars"][number], ceiling: number) {
-  const samples = new Array<FrameSample | null>(v.frames).fill(null);
-  for (const s of car.samples) {
-    if (!s.observed) continue;
-    samples[s.frame] = [
-      s.x,
-      s.y,
-      s.world?.[0] ?? null,
-      s.world?.[1] ?? null,
-      s.speed,
-      s.accel ?? null,
-      s.g_long ?? null,
-      s.g_lat ?? null,
-      speedColor(speedFraction(s.speed, ceiling)),
-      trendFor(s).color,
-      s.bbox,
-    ];
+// Source frame numbers belong to the observations, independent of video
+// duration or playback rate. A correction replaces the sample array.
+export const frameIndex = bySamples((rows) => {
+  let ordered = true;
+  let complete = true;
+  let hasSpeed = false;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (i && row.frame <= rows[i - 1].frame) ordered = false;
+    if (!row.observed) complete = false;
+    else hasSpeed ||= Number.isFinite(row.speed);
   }
-  return samples;
-}
+
+  let observed = complete ? rows : rows.filter((row) => row.observed);
+  if (!ordered) {
+    // Preserve the last observed value at a repeated frame without editing the report.
+    const latest = new Map<number, Sample>();
+    for (const row of observed) latest.set(row.frame, row);
+    observed = [...latest.values()].sort((a, b) => a.frame - b.frame);
+  }
+  // Retain direct lookup on dense timelines even when a car was temporarily lost.
+  const timeline = ordered ? rows : observed;
+  const first = timeline[0]?.frame ?? 0;
+  const dense = timeline.at(-1)?.frame === first + timeline.length - 1;
+  return {
+    observed,
+    contiguous: dense && observed === timeline,
+    hasSpeed,
+    atFrame(frame: number) {
+      const row = dense ? timeline[frame - first] : sampleAtFrame(timeline, frame);
+      return row?.observed ? row : null;
+    },
+    range: (first: number, endExclusive: number) =>
+      samplesBetween(observed, first, endExclusive),
+  };
+});
 
 // All recordings share one timeline. Aligned traces unlock comparison only
 // when every recorded lap is represented, including laps from slower cars.
-export function recordingSession(v: Video, r: Result | null) {
+export function recordingSession(v: Video, r: Result | null, tracks?: string, owner?: ReportOwner) {
   const chrono = r?.chrono,
     bird = r?.bird,
     calibration = r?.calibration ?? v.calibration;
@@ -53,11 +54,8 @@ export function recordingSession(v: Video, r: Result | null) {
     hasSpeed = false;
   const cars = (r?.cars ?? []).map((car) => {
     const measured = chrono?.cars?.[String(car.id)];
-    const samples = frameSamples(v, car, ceiling);
-    if (!hasSpeed)
-      hasSpeed = car.samples.some(
-        (s) => s.observed && Number.isFinite(s.speed),
-      );
+    const samples = frameIndex(car.samples);
+    hasSpeed ||= samples.hasSpeed;
     if (!car.laps.length) complete = false;
     const laps = car.laps.map((l) => {
       count++;
@@ -86,6 +84,7 @@ export function recordingSession(v: Video, r: Result | null) {
       };
     });
     return {
+      id: car.id,
       name: car.name,
       stats: car.stats,
       samples,
@@ -109,11 +108,13 @@ export function recordingSession(v: Video, r: Result | null) {
   return {
     basic: !aligned,
     key: v.id,
+    revision: tracks?.split(":", 1)[0],
+    tracks,
+    owner,
     title: v.name.replace(/^[a-f0-9]{8}_/i, ""),
     fps: v.fps,
     frames: v.frames,
-    first: r?.start_frame ?? v.source_start ?? 0,
-    last: r?.end_frame ?? v.source_end ?? v.frames - 1,
+    ...clipRange(v, r),
     duration: v.duration,
     width: v.width,
     height: v.height,
@@ -128,7 +129,7 @@ export function recordingSession(v: Video, r: Result | null) {
     // The virtual circuit needs the projection and track limits.
     bird,
     limits: calibration?.drive_mask?.outer,
-    origin: bird?.gridOrigin,
+    origin: bird && overheadOrigin(bird),
     ppm: bird?.ppm,
     finish: bird?.finish ?? [],
     turns: chrono?.corners ?? [],

@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from collections import deque
+import errno
 import logging
 import math
 from pathlib import Path
 import secrets
+import sqlite3
 import threading
 import time
 
@@ -20,11 +22,26 @@ from .track import TrackMap, scan_track
 
 BUFFER_SECONDS = 30
 MINIMUM_SECONDS = 2
+TIMING_STOPPED = 'Timing stopped. Check storage and restart automatic timing.'
+CAPTURE_CHANGED = 'The camera changed. Check the current view and try again.'
 log = logging.getLogger(__name__)
 
 
 def _decode(data: bytes):
     return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+
+
+def storage_full(error):
+    """Follow explicit storage wrappers only, never text or incidental cleanup context."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, OSError) and error.errno == errno.ENOSPC:
+            return True
+        if isinstance(error, sqlite3.Error) and getattr(error, 'sqlite_errorcode', None) == sqlite3.SQLITE_FULL:
+            return True
+        error = error.__cause__
+    return False
 
 
 class LiveSession:
@@ -41,6 +58,7 @@ class LiveSession:
         self.folder = folder
         self.activity_id = activity_id
         self.practice = practice
+        self.timing_failure = None
         self.run = practice.store.run if practice and practice.store.scope in ('all', 'selected') else None
         self.finish_scope = finish_scope
         self._prior = {}
@@ -52,8 +70,10 @@ class LiveSession:
         self._clock = deque(maxlen=60)
         self._boxes = ()
         self._elapsed = self._offset = 0.
+        self.recording_id = secrets.token_hex(12)
         self._preview_id = secrets.token_hex(12) if preview else None
         self._switching = False
+        self._retrying_camera = False
         self._first = None
         self._cancel = threading.Event()
         self.host = host
@@ -75,6 +95,7 @@ class LiveSession:
         self._tracker: LiveTracker | None = None
         self._next = 0
         self._cars: list[dict] = []
+        self._roster: dict[int, dict] = {}
         self._receiver: Receiver | None = None
         self._stopping = False
         self._map: TrackMap | None = None
@@ -88,6 +109,17 @@ class LiveSession:
 
     # Connection -----------------------------------------------------------
 
+    @property
+    def timing_failed(self):
+        return bool(self.practice and self.practice.failed)
+
+    def _fail_timing(self, error):
+        with self._change:
+            self.practice.failed = True
+            # Retain only a reason code. A later cleanup failure must not overwrite it.
+            if storage_full(error):
+                self.timing_failure = 'storage_full'
+
     def _receive(self):
         preferred = True
         while not self._stopping:
@@ -99,75 +131,88 @@ class LiveSession:
                 else:
                     receiver = Receiver(self.port, self.key, target, self._arrived, host=self.host)
             except OSError:
-                self.error = 'The video receiver could not start.'
+                with self._change:
+                    self._retrying_camera = False
+                    self.error = 'The video receiver could not start.'
                 return
+            self._run_receiver(receiver)
             with self._change:
-                self._receiver = receiver
-                stopping = self._stopping
-            if stopping:
-                receiver.stop()
-            try:
-                receiver.run()
-            except Exception:
-                log.exception('Live video capture stopped')
-                self.error = 'Video capture stopped unexpectedly.'
-            if self.practice:
-                try:
-                    self.practice.disconnect('stopped' if self._stopping else 'disconnected')
-                except Exception:
-                    log.exception('Could not close practice records')
-                    self.practice.failed = True
-            with self._change:
-                self._receiver = None
-                if not self._switching:
-                    self._invalidate_map()
-                    if self.run:
-                        self.practice.marks = None
-                        self.area, self.finish = [], []
-                        self._track_state = 'lost' if self._serial else None
-                        self._clock.clear()
-                times, self._times = self._times, []
-                if self.practice or self._preview_id:
-                    self._first = None
-                elif len(times) > 1 and times[-1] - times[0] >= MINIMUM_SECONDS:
-                    self.parts.append((part, times))
-                else:
-                    part.unlink(missing_ok=True)
-                self._frames.clear()
-                # A new connection starts a new clock, so cars are selected again.
-                self._tracker = None
-                for car in self._cars:
-                    car['position'] = None
-                    car['lap_start'] = None
-                self._change.notify_all()
+                had_frames = bool(self._times)
+                self._finish_connection(part)
                 if self._switching:
-                    # The old FFmpeg process has released DirectShow. Reopen the
-                    # same input with an output file and a fresh recording clock.
+                    # DirectShow is free. Keep the marks and start a new recording clock.
                     self._preview_id = None
                     self._switching = False
                     continue
-            if self.practice and self.practice.failed:
-                self.error = 'Timing stopped. Check storage and restart automatic timing.'
-                return
-            if self.device:
+                if self.timing_failed:
+                    self._retrying_camera = False
+                    self.error = TIMING_STOPPED
+                    return
                 if self._stopping:
                     return
-                if preferred and not times:
-                    # Older cameras may only support their default mode.
+                if self.device and preferred and not had_frames:
+                    # Try the camera's default mode before reporting a disconnection.
                     preferred = False
                     continue
-                if self.practice or self._preview_id:
-                    self.error = 'Camera disconnected. Retrying…'
-                    self._cancel.wait(3)
-                    continue
-                self.error = ('Camera disconnected. Save the recording or close the camera.' if times else
-                              'Cannot open this camera. Close other camera apps and check Windows privacy settings.')
+                delay = self._retry_delay(receiver, had_frames)
+            if delay is None or (delay and self._cancel.wait(delay)):
                 return
+
+    def _run_receiver(self, receiver):
+        with self._change:
+            self._receiver = receiver
+            stopping = self._stopping
+        if stopping:
+            receiver.stop()
+        try:
+            receiver.run()
+        except Exception:
+            log.exception('Live video capture stopped')
+            self.error = 'Video capture stopped unexpectedly.'
+        if self.practice:
+            try:
+                self.practice.disconnect('stopped' if self._stopping else 'disconnected')
+            except Exception as exc:
+                self._fail_timing(exc)
+                log.exception('Could not close practice records')
+
+    def _finish_connection(self, part):
+        """Clear the old view and detach its timestamps under the frame lock."""
+        self._receiver = None
+        times, self._times = self._times, []
+        if self.practice or self._preview_id:
+            self._first = None
+        elif len(times) > 1 and times[-1] - times[0] >= MINIMUM_SECONDS:
+            self.parts.append((part, times))
+        else:
+            part.unlink(missing_ok=True)
+        self._frames.clear()
+        self._clock.clear()
+        if not self._switching:
+            self._invalidate_map()
+            if self.run:
+                self.practice.marks = None
+                self.area, self.finish = [], []
+                self._track_state = 'lost' if self._serial else None
+        self._change.notify_all()
+
+    def _retry_delay(self, receiver, had_frames):
+        """Return seconds until the next connection, or None to stop receiving."""
+        if not self.device:
             if receiver.rejected:
                 self.refused += 1
-            elif not receiver.connected and not self._stopping:
-                # Do not spin when the port is unavailable.
-                threading.Event().wait(1)
+                return 0
+            return 0 if receiver.connected else 1
+        if not self.practice and not self._preview_id:
+            self.error = ('Camera disconnected. Save the recording or close the camera.' if had_frames else
+                          'Cannot open this camera. Close other camera apps and check Windows privacy settings.')
+            return None
+        if self._preview_id and had_frames:
+            self._preview_id = secrets.token_hex(12)
+            self.area, self.finish = [], []
+        self._retrying_camera = True
+        self.error = 'Camera disconnected. Retrying…'
+        return 3
 
     def _arrived(self, index: int, seconds: float, image):
         if self.run:
@@ -179,25 +224,23 @@ class LiveSession:
             raise ValueError('Cannot encode a live frame.')
         jpeg = data.tobytes()
         track = self._map
-        if track and track.check.lost(seconds, image, guided=bool(self.run)):
+        lost = track and track.check.lost(seconds, image, guided=bool(self.run))
+        if lost:
             with self._change:
                 self._invalidate_map()
-            if self.practice:
-                try:
-                    self.practice.disconnect('track_lost')
-                except Exception:
-                    self.practice.failed = True
-                    raise
         if self.practice:
             try:
+                if lost:
+                    self.practice.disconnect('track_lost')
                 obscured = bool(self.run and track and track.check.misses)
                 self.practice.frame(seconds, image, jpeg, obscured=obscured)
-            except Exception:
-                self.practice.failed = True
+            except Exception as exc:
+                self._fail_timing(exc)
                 raise
         with self._change:
             if index == 0:
                 self._first = seconds
+                self._retrying_camera = False
                 self.error = ''
                 self._serial += 1
             self._times.append(seconds)
@@ -205,6 +248,7 @@ class LiveSession:
                 self._boxes = tuple((c['id'], c['position']['observed'], *map(round, c['position']['bbox']))
                                     for c in self.practice.board if c['position'])
                 self._elapsed = seconds
+            if self.practice:
                 self._clock.append(time.monotonic())
             self._frames.append((index, jpeg))
             if self.practice or self._preview_id:
@@ -264,20 +308,36 @@ class LiveSession:
     # Requests -------------------------------------------------------------
 
     def _invalidate_map(self):
+        # A new view or connection invalidates tracking even without a detected map.
+        self._tracker = None
+        for car in self._cars:
+            car['position'] = car['lap_start'] = None
         if self._track_state not in ('ready', 'scanning'):
             return
         self._scan_cancel.set()
         self._track_state = 'lost'
         self._map = None
         self.area, self.finish = [], []
-        self._tracker = None
-        for car in self._cars:
-            car['position'] = car['lap_start'] = None
         if self.practice:
             self.practice.marks = None
 
-    def detect_track(self, *, reuse_finish=True):
+    def require_capture(self, capture_id):
+        """A preview Close must expire as soon as recording is requested."""
         with self._change:
+            if self._switching or capture_id != (self._preview_id or self.recording_id):
+                raise ValueError(CAPTURE_CHANGED)
+            return self._preview_id
+
+    def _require_preview(self, preview_id):
+        """Check the displayed view under the same lock as the requested change."""
+        if (not self._preview_id or preview_id != self._preview_id or self._switching
+                or self._stopping or not self._frames or not self._receiver):
+            raise ValueError('Wait for a live camera picture.')
+
+    def detect_track(self, *, reuse_finish=True, capture_id=None):
+        with self._change:
+            if self._preview_id:
+                self._require_preview(capture_id)
             if (not self._frames or self._stopping or self._switching or self._tracker
                     or (self.practice and self.practice.marks)
                     or (self._scan and self._scan.is_alive())):
@@ -361,9 +421,8 @@ class LiveSession:
     def record(self, preview_id: str):
         """Only the current manual preview can transition to recording."""
         with self._change:
-            if (self._track_state == 'scanning' or not self._preview_id
-                    or self._preview_id != preview_id or self._switching
-                    or not self._frames or not self._receiver or self._stopping):
+            self._require_preview(preview_id)
+            if self._track_state == 'scanning':
                 raise ValueError('Wait for a live camera picture.')
             self._switching = True
             receiver = self._receiver
@@ -391,8 +450,10 @@ class LiveSession:
                 raise ValueError('Car no longer available. Click a visible car.')
             engine.choices.choose(token)
 
-    def set_marks(self, area, finish, *, track_id=None, begin=False):
+    def set_marks(self, area, finish, *, track_id=None, begin=False, capture_id=None):
         with self._change:
+            if self._preview_id:
+                self._require_preview(capture_id)
             if self.run and self._map and track_id != self._map.id:
                 raise ValueError('Track lost or changed. Detect the track again.')
             if track_id and (not self._map or self._map.id != track_id):
@@ -406,6 +467,7 @@ class LiveSession:
             self.area, self.finish = area, finish
             self._tracker = None
             self._cars = []
+            self._roster.clear()
             if self.run and begin:
                 return self.arm()
 
@@ -437,11 +499,12 @@ class LiveSession:
             if (serial != self._serial or not self._frames or self._track_state == 'scanning'
                     or self.finish != finish or self.area != area):
                 raise ValueError('The camera disconnected. Select the cars again.')
-            previous = {car['name']: car['laps'] for car in self._cars}
+            self._roster.update((c['id'], c) for c in self._cars)
             self._tracker, self._next, self.error = tracker, index + 1, ''
             # Keep earlier laps when a car is selected again after a lost connection.
-            self._cars = [dict(id=car['id'], name=car['name'], laps=previous.get(car['name'], []),
+            self._cars = [dict(id=car['id'], name=car['name'], laps=list(self._roster.get(car['id'], {}).get('laps', ())),
                                position=None, lap_start=None) for car in cars]
+            self._roster.update((c['id'], c) for c in self._cars)
             self._change.notify_all()
 
     def picture(self, serial: int, after: int, timeout: float = 1.) -> tuple[int, int, bytes] | None:
@@ -456,11 +519,13 @@ class LiveSession:
             if not self._change.wait_for(fresh, timeout) or not self._frames:
                 return None
             index, data = self._frames[-1]
-            return self._serial, index, data, self._boxes
+            return self._serial, index, data, self._boxes, self._preview_id
 
     def status(self) -> dict:
+        free_bytes = self.practice.store.free_bytes() if self.practice else None
         with self._change:
-            live = bool(self._frames) and not self._switching
+            failed = self.timing_failed
+            live = bool(self._frames) and not self._switching and not failed
             now = self._times[-1] if live else None
             cars = []
             for car in self._cars:
@@ -473,6 +538,7 @@ class LiveSession:
             rate = frame_rate(self._times) if live else None
             result = dict(
                 state='live' if live else 'waiting', activity_id=self.activity_id,
+                capture_id=self._preview_id or self.recording_id,
                 device=self.device.name if self.device else None,
                 addresses=[] if self.device else lan_addresses(), port=self.port, key=self.key, refused=self.refused,
                 can_save=bool(self.parts) or (live and now - self._times[0] >= MINIMUM_SECONDS),
@@ -481,25 +547,45 @@ class LiveSession:
                 engine=self._tracker.engine if self._tracker else None,
                 behind=behind / rate if rate else 0, error=self.error, recordings=len(self.parts))
 
+            if self._roster:
+                result['roster'] = [dict(id=c['id'], name=c['name'], count=len(c['laps']))
+                                    for c in self._roster.values()]
             if self._preview_id:
                 result.update(preview_id=self._preview_id, can_save=False)
+            if self._retrying_camera and not failed:
+                result['retrying_camera'] = True
             if self.practice:
                 p = self.practice
                 engine = p.engine
                 if p.selected_only:
                     hidden = self.run and self._map and self._map.check.misses
                     result.update(selected_only=True, choices=engine.choices.visible if engine and not hidden else [])
-                result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in p.board],
-                              tracking=bool(p.marks) and not p.failed, can_save=True,
-                              error=self.error or p.warning, recordings=p.clips.saved)
+                board, identifying = p.timing
+                result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in board],
+                              tracking=bool(p.marks) and not failed, can_save=True,
+                              error=TIMING_STOPPED if failed else self.error or p.warning, recordings=p.clips.saved)
+                result['timing_health'] = dict(saved_at=p.store.saved_at, free_bytes=free_bytes,
+                                               exits=[dict(item) for item in p.exits])
+                if live and self._clock:
+                    result['delay'] = time.monotonic() - self._clock[-1]
+                    if (identifying and result['tracking'] and not p.selected_only and result['delay'] <= 1
+                            and not self._retrying_camera and not self._stopping):
+                        result['identifying'] = identifying
+                    if len(self._clock) >= 5:
+                        span = self._clock[-1] - self._clock[0]
+                        result['processed_fps'] = round((len(self._clock)-1) / max(.001, span), 1)
+                if failed:
+                    result['timing_failed'] = True
+                    if self.timing_failure:
+                        result['timing_failure'] = self.timing_failure
+                if getattr(p.store, 'photo_limit_reached', False):
+                    result['photo_limit_reached'] = True
+                if getattr(p.store, 'unlinked_clips', None):
+                    result['unlinked_clips'] = p.store.unlinked_clips
             if self.run:
                 result.update(has_saved_finish=bool(self._prior.get('finish')),
                               run_id=self.run.id, run_name=self.run.name, scope=p.store.scope,
                               engine='CPU', seconds=self._elapsed)
-                if len(self._clock) >= 5:
-                    span = self._clock[-1] - self._clock[0]
-                    result['processed_fps'] = round((len(self._clock)-1) / max(.001, span), 1)
-                    result['delay'] = time.monotonic() - self._clock[-1]
             if self._track_state:
                 result['track'] = self._map.describe(result) if self._map else dict(state=self._track_state)
             for car in result['cars']:
@@ -509,6 +595,7 @@ class LiveSession:
     def stop(self) -> list[tuple[Path, list[float]]]:
         with self._change:
             self._stopping = True
+            self._retrying_camera = False
             self._cancel.set()
             self._scan_cancel.set()
             receiver = self._receiver
@@ -520,5 +607,10 @@ class LiveSession:
         if self._scan:
             self._scan.join(3)
         if self.run:
-            self.practice.store.end_run('interrupted' if self.practice.failed else 'stopped')
+            try:
+                self.practice.store.end_run('interrupted' if self.practice.failed else 'stopped')
+            except Exception as exc:
+                self._fail_timing(exc)
+                log.exception('Could not close the live Run')
+                raise
         return self.parts

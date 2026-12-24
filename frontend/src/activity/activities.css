@@ -1,3 +1,6 @@
+.activities {
+  --rail-width: clamp(230px, 23vw, 340px);
+}
 .activities > header,
 .activities :where(button),
 .actBar,
@@ -135,6 +138,7 @@
 .actSource strong {
   color: var(--subtle);
   font-weight: 400;
+  overflow-wrap: anywhere;
 }
 .actEdit {
   max-width: 800px;
@@ -155,6 +159,22 @@
 }
 .activities .actStatus {
   padding: 8px 18px;
+}
+/* Keep the reason and retry action visible when returning deep in the list. */
+.activities[data-read-only] > :is(.actStatus, .banner) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+.activities[data-read-only] > .actStatus {
+  background: var(--panel);
+}
+@media (width > 680px) {
+  .activities[data-read-only]:has(.sessionRail) > :is(.actStatus, .banner) {
+    margin-left: calc(var(--rail-width) + 14px);
+  }
 }
 .activities .trashDelete {
   padding-inline: 9px;
@@ -224,7 +244,7 @@
 }
 .actBody {
   display: grid;
-  grid-template-columns: clamp(230px, 23vw, 340px) minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
   min-height: max(500px, calc(100dvh - 174px));
   margin: 0 0 24px;
 }
@@ -244,13 +264,25 @@
 .actRail > * {
   flex-shrink: 0;
 }
-.actCompact {
-  display: none;
+/* Keep typing in the search field from resizing every row as a flex item. */
+@media (width > 680px) {
+  .sessionRail {
+    display: block;
+  }
+  .sessionRail > button {
+    width: 100%;
+  }
+  .sessionRail > :is(input, small) {
+    display: block;
+  }
+  .sessionRail > * + * {
+    margin-top: 8px;
+  }
 }
 .actBody:has(.sessionRail) {
   background: linear-gradient(
     to right,
-    var(--inset) clamp(230px, 23vw, 340px),
+    var(--inset) var(--rail-width),
     var(--panel) 0
   );
 }
@@ -336,6 +368,17 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--control-radius);
 }
+.activities label.actCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.activities .actCheck input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--amber);
+}
 .activities textarea {
   resize: vertical;
   min-height: 64px;
@@ -365,6 +408,26 @@ form.actBar {
   border: 1px solid var(--line);
   background: var(--raised);
   border-radius: var(--panel-radius);
+}
+/* Estimate offscreen Runs only. Keep the Session grid free of size
+   containment so resizing the rail cannot collapse the active editor. */
+.actRun[data-defer-layout] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 100px;
+}
+.actRun[data-defer-layout]:has(> details[open]) {
+  contain-intrinsic-block-size: auto 324px;
+}
+@media (min-width: 960px) {
+  .actRun[data-defer-layout] {
+    contain-intrinsic-block-size: auto 71px;
+  }
+  .actRun[data-defer-layout]:has(> .actBar:only-child) {
+    contain-intrinsic-block-size: auto 36px;
+  }
+  .actRun[data-defer-layout]:has(> details[open]) {
+    contain-intrinsic-block-size: auto 212px;
+  }
 }
 .actNotes {
   white-space: pre-wrap;
@@ -454,16 +517,8 @@ form.actBar {
   .actRun .actOpen {
     margin-left: auto;
   }
-  .actCompact {
-    display: block;
-  }
   .actBody:has(.sessionRail) {
     background: var(--panel);
-  }
-  .sessionRail input,
-  .sessionRail button.actPick,
-  .sessionRail small {
-    display: none;
   }
   .actBody .sessionRail {
     flex-direction: row;

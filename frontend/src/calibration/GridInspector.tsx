@@ -1,13 +1,15 @@
+import { ReferenceFrame, useReferenceFrame } from "./ReferenceFrame";
 import ZoomControls from "./ZoomControls";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
+import { useSaveDialog } from "../useSaveDialog";
 import {
   ChevronLeft,
   ChevronRight,
   Grid3X3,
-  LoaderCircle,
   X,
 } from "lucide-react";
+import type { EditorSource } from "../library/recording";
 import type { Cal, GridInspection, Video } from "../types";
 import { useGridEdits, type GridEdits } from "./useGridEdits";
 import { usePointDrag } from "./usePointDrag";
@@ -15,6 +17,7 @@ import GridMoves from "./GridMoves";
 import "./grid-inspector.css";
 
 type Props = {
+  editor: EditorSource;
   video: Video;
   data: GridInspection;
   onClose: () => void;
@@ -39,17 +42,17 @@ const methods = {
 };
 
 export default function GridInspector({
+  editor,
   video,
   data: original,
   onClose,
   proposal,
   correction,
 }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const viewport = useRef<HTMLDivElement>(null);
-  const image = useRef<HTMLDivElement>(null);
-  const local = useGridEdits(video, correction?.cal, correction && original);
+  const { dialog, saving, error, setError, save } = useSaveDialog(onClose);
+  const local = useGridEdits(editor, correction?.cal, correction && original);
   const edits = proposal?.edits ?? local;
+  const action = proposal ?? correction;
   const data = edits?.data ?? original;
   const { points, fit, error_cm, projected } = data;
   const excluded = new Set(data.rejected ?? fit.rejected ?? []);
@@ -59,55 +62,29 @@ export default function GridInspector({
       worst = i;
   });
   const [selected, select] = useState(Math.max(worst, 0));
-  const [zoom, setZoom] = useState(1);
+  const frame = useReferenceFrame(video, data.reference, points[selected]);
+  const { zoom, setZoom } = frame;
   const [grid, setGrid] = useState(true);
   const [marks, setMarks] = useState(true);
   const [offsets, setOffsets] = useState(false);
-  const [status, setStatus] = useState("loading");
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState("");
   const { drag, bind } = usePointDrag(
     video,
     edits && !saving && !edits.pending
       ? (index, position) => {
           select(index);
-          setProblem("");
+          setError("");
           void edits.move(index, position);
         }
       : undefined,
   );
   const [u, v, col, row] = points[selected] ?? [];
   const projection = projected[selected];
-  const ratio = video.width / video.height;
-  const frameUrl = "/api/videos/" + video.id + "/frames/" + data.reference;
   const method = methods[fit.method];
-
-  useEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    return () => modal.close();
-  }, []);
-  function center(i: number) {
-    const view = viewport.current,
-      plane = image.current;
-    if (!view || !plane || !points[i]) return;
-    const [x, y] = points[i];
-    view.scrollTo(
-      plane.offsetLeft +
-        (x / video.width) * plane.clientWidth -
-        view.clientWidth / 2,
-      plane.offsetTop +
-        (y / video.height) * plane.clientHeight -
-        view.clientHeight / 2,
-    );
-  }
-  // Keep the viewport still while dragging a mark or receiving a new fit.
-  useEffect(() => center(selected), [zoom]);
 
   function inspect(i: number) {
     setMarks(true);
     select(i);
-    center(i);
+    frame.center(points[i]);
   }
   const toggle = (
     label: string,
@@ -132,6 +109,8 @@ export default function GridInspector({
       aria-labelledby="gi-title"
       onCancel={(e) => {
         e.preventDefault();
+        // A preview lives inside TileEditor even when rendered through a portal.
+        e.stopPropagation();
         if (!saving) onClose();
       }}
       onClick={(e) => {
@@ -172,136 +151,101 @@ export default function GridInspector({
               <ZoomControls zoom={zoom} setZoom={setZoom} fitLabel="Fit whole frame" title="Fit whole frame"/>
             </div>
           </div>
-          <div
-            className="gi-viewport"
-            ref={viewport}
-            style={{ aspectRatio: ratio }}
-          >
-            <div
-              ref={image}
-              className="gi-image"
-              style={{
-                width: "calc(min(100%, " + ratio * 67 + "svh) * " + zoom + ")",
-                aspectRatio: ratio,
-              }}
+          <ReferenceFrame view={frame}>
+            <svg
+              aria-hidden="true"
+              viewBox={"0 0 " + video.width + " " + video.height}
+              fill="none"
             >
-              <img
-                src={frameUrl}
-                alt="Track as seen by the camera on the calibration frame"
-                draggable={false}
-                onLoad={() => setStatus("ready")}
-                onError={() => setStatus("error")}
-              />
-              {status !== "ready" ? (
-                <div className="gi-message">
-                  {status === "loading" ? (
-                    <>
-                      <LoaderCircle size={17} className="spin" /> Loading
-                      reference frame…
-                    </>
-                  ) : (
-                    "Reference frame unavailable. Close and reopen to retry."
-                  )}
-                </div>
-              ) : (
-                <>
-                  <svg
-                    aria-hidden="true"
-                    viewBox={"0 0 " + video.width + " " + video.height}
-                    fill="none"
-                  >
-                    {grid &&
-                      data.lines.map((line, i) => (
-                        <polyline
-                          key={i}
-                          stroke="var(--cyan)"
-                          strokeOpacity=".76"
-                          strokeWidth="1.25"
-                          vectorEffect="non-scaling-stroke"
-                          points={line.map(([x, y]) => x + "," + y).join(" ")}
-                        />
-                      ))}
-                    {offsets &&
-                      points.map(
-                        ([x, y], i) =>
-                          projected[i] && (
-                            <line
-                              key={i}
-                              x1={x}
-                              y1={y}
-                              x2={projected[i][0]}
-                              y2={projected[i][1]}
-                              stroke="var(--amber)"
-                              strokeWidth="2"
-                              vectorEffect="non-scaling-stroke"
-                            />
-                          ),
-                      )}
-                  </svg>
-                  {offsets &&
-                    projected.map(
-                      (p, i) =>
-                        p && (
-                          <span
-                            key={i}
-                            className="gi-fitted"
-                            style={{
-                              left: (100 * p[0]) / video.width + "%",
-                              top: (100 * p[1]) / video.height + "%",
-                            }}
-                          />
-                        ),
-                    )}
-                  {marks &&
-                    points.map(([px, py, c, r], i) => {
-                      const active = drag?.index === i;
-                      const [x, y] = active ? drag.point : [px, py];
-                      const tip =
-                        "Point " +
-                        (i + 1) +
-                        " · Column " +
-                        c +
-                        ", row " +
-                        r +
-                        " · " +
-                        cm(error_cm[i]) +
-                        (excluded.has(i) ? " · Excluded" : "");
-                      return (
-                        <button
-                          key={i}
-                          type="button"
-                          title={tip}
-                          aria-label={tip}
-                          aria-pressed={selected === i}
-                          data-draggable={!!edits && !edits.pending && !saving}
-                          data-dragging={active}
-                          {...bind(i, px, py)}
-                          className={
-                            "gi-mark" + (excluded.has(i) ? " gi-excluded" : "")
-                          }
-                          style={{
-                            left: (100 * x) / video.width + "%",
-                            top: (100 * y) / video.height + "%",
-                          }}
-                          onClick={() => select(i)}
-                        >
-                          {selected === i && (
-                            <span
-                              style={{
-                                top: y / video.height < 0.12 ? 20 : -19,
-                                left: x / video.width > 0.9 ? -25 : 12,
-                              }}
-                            >
-                              {i + 1}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                </>
+              {grid &&
+                data.lines.map((line, i) => (
+                  <polyline
+                    key={i}
+                    stroke="var(--cyan)"
+                    strokeOpacity=".76"
+                    strokeWidth="1.25"
+                    vectorEffect="non-scaling-stroke"
+                    points={line.map(([x, y]) => x + "," + y).join(" ")}
+                  />
+                ))}
+              {offsets &&
+                points.map(
+                  ([x, y], i) =>
+                    projected[i] && (
+                      <line
+                        key={i}
+                        x1={x}
+                        y1={y}
+                        x2={projected[i][0]}
+                        y2={projected[i][1]}
+                        stroke="var(--amber)"
+                        strokeWidth="2"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    ),
+                )}
+            </svg>
+            {offsets &&
+              projected.map(
+                (p, i) =>
+                  p && (
+                    <span
+                      key={i}
+                      className="gi-fitted"
+                      style={{
+                        left: (100 * p[0]) / video.width + "%",
+                        top: (100 * p[1]) / video.height + "%",
+                      }}
+                    />
+                  ),
               )}
-            </div>
-          </div>
+            {marks &&
+              points.map(([px, py, c, r], i) => {
+                const active = drag?.index === i;
+                const [x, y] = active ? drag.point : [px, py];
+                const tip =
+                  "Point " +
+                  (i + 1) +
+                  " · Column " +
+                  c +
+                  ", row " +
+                  r +
+                  " · " +
+                  cm(error_cm[i]) +
+                  (excluded.has(i) ? " · Excluded" : "");
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    title={tip}
+                    aria-label={tip}
+                    aria-pressed={selected === i}
+                    data-draggable={!!edits && !edits.pending && !saving}
+                    data-dragging={active}
+                    {...bind(i, px, py)}
+                    className={
+                      "gi-mark" + (excluded.has(i) ? " gi-excluded" : "")
+                    }
+                    style={{
+                      left: (100 * x) / video.width + "%",
+                      top: (100 * y) / video.height + "%",
+                    }}
+                    onClick={() => select(i)}
+                  >
+                    {selected === i && (
+                      <span
+                        style={{
+                          top: y / video.height < 0.12 ? 20 : -19,
+                          left: x / video.width > 0.9 ? -25 : 12,
+                        }}
+                      >
+                        {i + 1}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+          </ReferenceFrame>
           <div className="gi-key">
             <span>
               <i />
@@ -445,7 +389,7 @@ export default function GridInspector({
           )}
         </aside>
       </div>
-      {edits && (proposal || correction) && (
+      {edits && action && (
         <footer className="gi-decision">
           <div>
             <strong>
@@ -457,7 +401,7 @@ export default function GridInspector({
             {edits.cal.drive_mask && (
               <p>Changing the scale clears saved track limits.</p>
             )}
-            {problem && <p role="alert">{problem}</p>}
+            {error && <p role="alert">{error}</p>}
           </div>
           <div className="gi-buttons">
             <button
@@ -483,20 +427,10 @@ export default function GridInspector({
                 saving ||
                 edits.pending ||
                 !!drag ||
-                status !== "ready" ||
+                !frame.ready ||
                 (!proposal && !edits.changed)
               }
-              onClick={async () => {
-                setSaving(true);
-                setProblem("");
-                try {
-                  await (proposal ?? correction)?.apply(edits.cal);
-                  onClose();
-                } catch (err) {
-                  setProblem((err as Error).message);
-                  setSaving(false);
-                }
-              }}
+              onClick={() => save(action.apply, edits.cal)}
             >
               {saving ? "Saving…" : (correction?.label ?? "Save calibration")}
             </button>

@@ -1,32 +1,66 @@
-import type { Sample } from "../types";
+import type { Point, Sample } from "../types";
 
 // Results replace their sample arrays on a new analysis or a calibration edit.
 // Weak keys let the previous recording go when the workspace moves on.
-export function bySamples<T>(build: (samples: Sample[]) => T) {
-  const cache = new WeakMap<Sample[], T>();
-  return (samples: Sample[]) => {
+export function bySamples<T, S extends Sample = Sample>(build: (samples: S[]) => T) {
+  const cache = new WeakMap<S[], T>();
+  return (samples: S[]) => {
     if (!cache.has(samples)) cache.set(samples, build(samples));
     return cache.get(samples)!;
   };
 }
 
-// A portable review may omit missing frames. Search ordered frame numbers
-// instead of assuming that array offsets always equal elapsed frames.
-function lowerBound(rows: Sample[], frame: number) {
+// The first row outside the ordered prefix, or rows.length when all qualify.
+export function partitionPoint<T>(rows: readonly T[], frame: number, before: (row: T, frame: number) => boolean) {
   let lo = 0,
     hi = rows.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    if (rows[mid].frame < frame) lo = mid + 1;
+    if (before(rows[mid], frame)) lo = mid + 1;
     else hi = mid;
   }
   return lo;
 }
 
-export function frameRange(rows: Sample[], first: number, last: number) {
+// Portable reviews may omit frames, so array offsets need not equal elapsed frames.
+const beforeFrame = (row: Pick<Sample, "frame">, frame: number) => row.frame < frame;
+export function lowerBound(rows: Pick<Sample, "frame">[], frame: number) {
+  return partitionPoint(rows, frame, beforeFrame);
+}
+
+// Keep the first exact match, including an unobserved row used for estimates.
+export function sampleAtFrame<T extends Sample>(rows: T[], frame: number) {
+  const row = rows[lowerBound(rows, frame)];
+  return row?.frame === frame ? row : null;
+}
+
+function* partialRange(rows: Sample[], first: number, end: number) {
+  for (let i = lowerBound(rows, first); i < rows.length && rows[i].frame < end; i++)
+    yield rows[i];
+}
+
+// A whole timeline can iterate its array directly. A moving trail can visit
+// just its own interval without slicing another array for every video frame.
+export function samplesBetween(rows: Sample[], first: number, end: number) {
+  if (!rows.length || (first <= rows[0].frame && end > rows.at(-1)!.frame))
+    return rows;
+  return partialRange(rows, first, end);
+}
+
+export function frameRange<T extends Sample>(rows: T[], first: number, last: number) {
   if (!rows.length || (first <= rows[0].frame && last >= rows.at(-1)!.frame))
     return rows;
   return rows.slice(lowerBound(rows, first), lowerBound(rows, last + 1));
+}
+
+export type Located = Sample & { bev: Point };
+
+export const overheadSamples = bySamples((samples) =>
+  samples.filter((s): s is Located => !!s.observed && !!s.bev?.every(Number.isFinite)),
+);
+
+export function connected(previousFrame: number | undefined, sample: Sample) {
+  return previousFrame === sample.frame - 1 && sample.state !== "corrected";
 }
 
 const shades = [
@@ -37,15 +71,14 @@ const shades = [
   "#8db9ff",
   "#e99dc5",
 ];
-export function traces(samples: Sample[]) {
+function traces(samples: Sample[]) {
   const segments: string[] = [],
-    dots: string[] = [],
-    holes: { start: number; end: number }[] = [];
+    dots: string[] = [];
   let previous = -2;
   for (const s of samples) {
     if (s.observed) {
       segments.push(
-        (previous === s.frame - 1 && s.state !== "corrected" ? "L" : "M") +
+        (connected(previous, s) ? "L" : "M") +
           s.x.toFixed(1) +
           " " +
           s.y.toFixed(1),
@@ -60,12 +93,9 @@ export function traces(samples: Sample[]) {
             s.recovery.y.toFixed(1) +
             "l.01 0",
         );
-      const tail = holes.at(-1);
-      if (tail?.end === s.frame - 1) tail.end = s.frame;
-      else holes.push({ start: s.frame, end: s.frame });
     }
   }
-  return { d: segments.join(" "), dots: dots.join(" "), holes };
+  return { d: segments.join(" "), dots: dots.join(" ") };
 }
 // Preserve identity when focus changes or a different car is removed.
 export function carColor(id: number) {
@@ -101,8 +131,7 @@ export function cameraTrail(
     const join =
       from?.observed &&
       row.observed &&
-      from.frame + 1 === row.frame &&
-      row.state !== "corrected";
+      connected(from.frame, row);
     if (!join && !hit) continue;
     const age = (frame - row.frame) / span;
     if (age >= 1) continue;

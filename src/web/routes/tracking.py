@@ -4,9 +4,8 @@ import math
 from typing import Literal
 
 import cv2
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 
-from ...core.bird import read_optional
 from ...core.refinement import find_cars
 from ...core.rf_recovery import available
 from ...core.rf_recovery.search import reference_frames
@@ -17,59 +16,69 @@ from ..schemas import (
 from ..services import media
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
+from .recordings import SETUP_HEADER, TRACKS_HEADER, edit_version, editor_recording, setup_header
 
 
 def register_tracking(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs):
     current_user = Depends(user)
+    selected = editor_recording(user, store)
 
     @app.post('/api/videos/{video_id}/find')
     def suggest(
-        video_id: str,
+        response: Response,
         frame: int,
         device: Literal['auto', 'cpu', 'cuda'] = 'auto',
-        start_frame: int = 0,
+        start_frame: int | None = None,
         end_frame: int | None = None,
-        username=current_user,
+        recording=selected,
+        setup: str | None = setup_header,
     ):
-        path = store.video(username, video_id)
         if not available():
             raise HTTPException(422, 'RF-DETR is unavailable.')
-        meta = media.video_metadata(path)
-        last = meta['frames'] - 1 if end_frame is None else end_frame
-        if not 0 <= start_frame <= frame < last < meta['frames']:
+        path, view, meta = recording.analysis_source(default_end=end_frame is None)
+        first, limit = view.first, view.last
+        start = first if start_frame is None else start_frame
+        last = limit if end_frame is None else end_frame
+        if not first <= start <= frame < last <= limit:
             raise HTTPException(422, 'Choose a frame before the end of the analysis range.')
 
-        def locate():
+        def locate(allowed):
             image = media.read_frame(path, frame)
-            indices = reference_frames(frame, start_frame, last, meta['fps'])
+            indices = reference_frames(frame, start, last, meta['fps'])
             backgrounds = [cv2.cvtColor(media.read_frame(path, idx), cv2.COLOR_BGR2GRAY) for idx in indices]
-            allowed = queue.tracking_guard(username, video_id, path, (frame, frame))
-            return find_cars(
-                image, backgrounds, device, (lambda point: allowed(point, frame)) if allowed else None
-            )
+            return find_cars(image, backgrounds, device, allowed)
 
         try:
-            return queue.detect(locate)
+            result = queue.detect_frame(recording, frame, setup, locate)
+            if setup is not None:
+                response.headers[SETUP_HEADER] = setup
+            return result
         except (RuntimeError, ImportError, ValueError, OSError, cv2.error) as exc:
             raise HTTPException(422, 'RF-DETR could not scan this frame. Try a manual box.') from exc
 
     @app.post('/api/videos/{video_id}/track')
-    def track(video_id: str, body: TrackRequest, username=current_user):
-        path, view = store.recording(username, video_id)
-        meta = media.video_metadata(path)
+    def track(body: TrackRequest, recording=selected,
+              version: str | None = Header(None, alias=TRACKS_HEADER), setup: str | None = setup_header):
+        _, view, meta = recording.analysis_source(
+            default_end=body.end_frame is None and not body.keep_prefix,
+        )
         if body.frame >= meta['frames'] - 1:
             raise HTTPException(
                 422,
                 'Choose an earlier frame and select the car again. Tracking needs at least two frames; the final frame cannot be a starting point.',
             )
-        last = view.last if view else meta['frames'] - 1
-        if view and (body.frame < view.first or body.frame >= last or
-                     (body.end_frame is not None and body.end_frame > last)):
+        last = view.last
+        if (not view.first <= body.frame < last or
+                (body.end_frame is not None and body.end_frame > last)):
             raise HTTPException(422, 'Keep tracking within the selected Run interval.')
+        expected = edit_version(version)
         if body.keep_prefix:
-            saved = read_optional(store.artifact(username, video_id, 'tracks.json'))
+            saved = (recording.read_tracks(guard=store.lock, expected=expected)
+                     if recording.tracks_path.is_file() else None)
             if not saved or len(body.cars) != 1 or len(saved['cars']) != 1:
                 raise HTTPException(422, 'Save a track for a single car before resuming.')
+            if body.cars[0].id != saved['cars'][0]['id']:
+                raise HTTPException(422, 'Select the same car to resume tracking.')
             first, last = media.tracked_range(saved)
             if not first < body.frame < last or body.end_frame not in (None, last):
                 raise HTTPException(422, 'Resume within the saved range or start a new analysis.')
@@ -93,20 +102,27 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
                     422, 'Select each car only once. Choose a frame where the cars are separate.'
                 )
             centers.append(center)
-        return queue.enqueue(username, video_id, body)
+        return queue.enqueue(recording, body, expected=expected, setup=setup)
 
     @app.post('/api/videos/{video_id}/recover')
-    def detect_gaps(video_id: str, body: AnalysisOptions | None = None, username=current_user):
-        if not store.artifact(username, video_id, 'tracks.json').exists():
+    def detect_gaps(body: AnalysisOptions | None = None, recording=selected,
+                    version: str | None = Header(None, alias=TRACKS_HEADER), setup: str | None = setup_header):
+        if not recording.tracks_path.is_file():
             raise HTTPException(404, 'Track the recording first.')
         options = body or AnalysisOptions()
         if not options.rf_detr and not options.bidirectional:
             raise HTTPException(422, 'Enable RF-DETR or bidirectional tracking first.')
-        return queue.enqueue(username, video_id, options)
+        return queue.enqueue(recording, options, expected=edit_version(version), setup=setup)
 
     @app.get('/api/jobs')
     def active_jobs(username=current_user):
         return queue.active(username)
+
+    @app.get('/api/videos/{video_id}/last-job')
+    def last_job(response: Response, recording=selected):
+        """An interrupted job has no confirmed publication and is never resubmitted automatically."""
+        response.headers['Cache-Control'] = 'private, no-store'
+        return queue.last(recording)
 
     @app.get('/api/jobs/{jid}')
     def job_status(jid: str, username=current_user):

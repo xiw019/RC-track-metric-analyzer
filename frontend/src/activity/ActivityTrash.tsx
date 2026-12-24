@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
 import { RotateCcw, Trash2, X } from "lucide-react";
+import { useModalDialog } from "../useModalDialog";
 import type { Activity, Run } from "./model";
 
 export type TrashEntry = {
@@ -18,7 +18,7 @@ export type TrashPanel =
 
 type Props = {
   panel: TrashPanel;
-  sessions: Activity[];
+  sessions: Pick<Activity, "id" | "date" | "name">[];
   close: () => void;
   move: (session: Activity, run?: Run) => void;
   restore: (id: string) => void;
@@ -31,12 +31,7 @@ export default function ActivityTrash({
   move,
   restore,
 }: Props) {
-  const modal = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = modal.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
+  const modal = useModalDialog();
   const title =
     panel.kind === "list"
       ? "Trash"

@@ -5,8 +5,10 @@ import hashlib
 import json
 import math
 import os
+from dataclasses import dataclass
 from pathlib import Path
 import tempfile
+from zipfile import BadZipFile
 
 import cv2
 import numpy as np
@@ -43,19 +45,23 @@ def atomic_bytes(path, data):
         tmp.unlink(missing_ok=True)
 
 
+def extra_finish_frame(reference, frame_range, finish_frame):
+    """Only a line marked outside the registered range can require extra alignment."""
+    if finish_frame is None or finish_frame == reference or frame_range is None:
+        return None
+    return None if frame_range[0] <= finish_frame <= frame_range[1] else finish_frame
+
+
 def motion(path, folder, reference, anchors, frame_range, finish_frame):
-    # Only an extra frame outside the registered interval changes the alignment.
-    if finish_frame is not None and (finish_frame == reference or frame_range is None
-                                     or frame_range[0] <= finish_frame <= frame_range[1]):
-        finish_frame = None
+    finish_frame = extra_finish_frame(reference, frame_range, finish_frame)
     tag = _key([CACHE_VERSION, file_key(path), reference, anchors, frame_range, finish_frame])
     cache = folder / 'alignment.npz'
     if cache.exists():
         try:
-            with np.load(cache, allow_pickle=False) as f:
+            with cache.open('rb') as handle, np.load(handle, allow_pickle=False) as f:
                 if f['key'].item() == tag:
                     return f['matrices'], f['ok']
-        except (OSError, KeyError, ValueError):
+        except (OSError, EOFError, BadZipFile, KeyError, ValueError, TypeError):
             pass
     matrices, ok = align_frames(path, reference, anchors, frame_range=frame_range, finish_frame=finish_frame)
     with tempfile.NamedTemporaryFile(dir=folder, delete=False) as handle:
@@ -80,13 +86,27 @@ def _rectify(points, lens):
     return cv2.undistortPoints(pts[:, None, :], k, d, P=k).reshape(-1, 2)
 
 
+@dataclass(frozen=True, slots=True)
+class ProjectionInputs:
+    """The lens and matching floor grid used by one camera projection."""
+
+    lens: dict | None
+    grid: dict | None
+
+    @classmethod
+    def read(cls, video, folder, use_grid):
+        lens = read_optional(folder / 'lens.json')
+        grid = read_optional(folder / 'floor.json') if use_grid else None
+        return cls(lens, grid if grid and grid['file'] == file_key(video) else None)
+
+
 class FloorProjection:
     """Reference image geometry, independent of the replay crop and camera motion."""
-    def __init__(self, video, folder, cal, manual_matrix):
+    def __init__(self, video, folder, cal, manual_matrix, *, inputs: ProjectionInputs | None = None):
         self.video, self.folder = video, folder
-        self.lens = read_optional(folder / 'lens.json')
-        grid = read_optional(folder / 'floor.json') if cal.use_grid else None
-        self.grid = grid if grid and grid['file'] == file_key(video) else None
+        if inputs is None:
+            inputs = ProjectionInputs.read(video, folder, cal.use_grid)
+        self.lens, self.grid = inputs.lens, inputs.grid
         self.reference = 0 if self.grid else cal.reference
         self.fit = None
         marks = self.grid.get('intersections') if self.grid else cal.tile_points
@@ -138,13 +158,12 @@ class FloorProjection:
         return pixels.tolist()
 
 
-class TrackPlane(FloorProjection):
-    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None):
-        super().__init__(video, folder, cal, manual_matrix)
-        self.transforms, self.ok = motion(video, folder, self.reference, cal.points, frame_range,
-                                          cal.finish_reference if cal.finish else None)
-        self.first, self.last = frame_range or (0, len(self.ok)-1)
-        self.in_range = self.ok[self.first:self.last+1]
+class GroundMotion:
+    """Map observations into metres without opening or rendering a video."""
+
+    def __init__(self, matrix, lens, transforms, ok, cal):
+        self.matrix, self.lens = matrix, lens
+        self.transforms, self.ok = transforms, ok
         # In a textureless, fixed-camera clip only the original calibration is available.
         # Never replace isolated registration failures with identity transforms.
         self.fixed = len(self.ok) > 1 and int(self.ok.sum()) == 1
@@ -162,6 +181,20 @@ class TrackPlane(FloorProjection):
         if pos is None or max(map(abs, pos)) > 1e5:
             return None
         return pos
+
+
+class TrackPlane(FloorProjection):
+    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None, inputs=None):
+        super().__init__(video, folder, cal, manual_matrix, inputs=inputs)
+        transforms, ok = motion(video, folder, self.reference, cal.points, frame_range,
+                                cal.finish_reference if cal.finish else None)
+        self.first, self.last = frame_range or (0, len(ok)-1)
+        self.in_range = ok[self.first:self.last+1]
+        self.ground = GroundMotion(self.matrix, self.lens, transforms, ok, cal)
+        self.finish = self.ground.finish
+
+    def world(self, point, frame):
+        return self.ground.world(point, frame)
 
     def _viewport(self, cars, boundary=()):
         if self.bounds is not None:
@@ -211,10 +244,10 @@ class TrackPlane(FloorProjection):
                     h, w = image.shape[:2]
                     if (w,h) != (self.lens['width'],self.lens['height']):
                         raise ValueError('The calibration and track videos must have the same resolution.')
-                    image = cv2.warpPerspective(image, self.transforms[i], (w,h))
+                    image = cv2.warpPerspective(image, self.ground.transforms[i], (w,h))
                     image = cv2.undistort(image, np.array(self.lens['K'], float),
                                           np.array(self.lens['D'], float))
-                stack.append(cv2.warpPerspective(image, warp if self.lens else warp @ self.transforms[i],
+                stack.append(cv2.warpPerspective(image, warp if self.lens else warp @ self.ground.transforms[i],
                                                  dims, borderValue=(26, 21, 16)))
         finally:
             cap.release()
@@ -257,7 +290,7 @@ class TrackPlane(FloorProjection):
                               gridOrigin=px([0., 0.] if self.grid or self.fit else self.corners[0]),
                               fit=self.fit,
                               ppm=ppm, finish=[px(p) for p in self.finish], reference=self.reference,
-                              aligned=int(self.in_range.sum()), total=len(self.in_range), source=source, fixed=self.fixed,
+                              aligned=int(self.in_range.sum()), total=len(self.in_range), source=source, fixed=self.ground.fixed,
                               rectified=bool(self.lens), threshold=THRESHOLD)
 
 

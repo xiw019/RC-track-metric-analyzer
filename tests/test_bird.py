@@ -1,14 +1,92 @@
-import unittest
-import tempfile
 import json
+import tempfile
+import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import cv2
 import numpy as np
+from fastapi import HTTPException
 
 from src.core.bird import TrackPlane, acceleration, file_key
-from src.web.api import Calibration, matrix_for, analyse
+from src.domain.activity import SourceLink
+from src.web.services.activity_catalogue import RecordingView, RunRecording
+from src.web.services.recording_store import ReportSource
+from src.web.services.report_projection import load_projection, projection_key, save_projection
+from src.web.measurements import analyse, matrix_for
+from src.web.schemas import Calibration
+
+
+class ProjectionCoverageTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.video = root / 'oval.avi'
+        self.video.touch()
+        view = RecordingView('link', 'asset', self.video.name, *file_key(self.video), 0, 11)
+        owner = RunRecording('session', 'run', SourceLink(view.id, view.asset_id), view)
+        self.source = ReportSource(root, view.id, owner)
+        self.source.folder.mkdir(parents=True)
+        self.raw = dict(video=dict(frames=12), start_frame=4, end_frame=7)
+        self.cal = Calibration(points=[[0, 0], [200, 0], [200, 100], [0, 100]], width=2, height=1,
+                               reference=2, finish=[[100, 0], [100, 100]], finish_reference=10)
+
+    def align(self, cal):
+        def register(path, reference, anchors, *, frame_range, finish_frame):
+            transforms = np.tile(np.eye(3), (12, 1, 1))
+            ok = np.zeros(12, bool)
+            ok[reference] = True
+            if finish_frame is not None:
+                transforms[finish_frame, 0, 2] = 12
+                ok[finish_frame] = True
+            return transforms, ok
+
+        with patch('src.core.bird.align_frames', side_effect=register):
+            return TrackPlane(self.video, self.source.folder, cal, matrix_for(cal), frame_range=(4, 7)).ground
+
+    def test_clearing_an_extra_finish_matches_fresh_fixed_camera_registration(self):
+        motion = self.align(self.cal)
+        key = projection_key(self.source, self.raw, self.cal)
+        self.assertFalse(motion.fixed)
+        self.assertTrue(save_projection(self.source, self.raw, self.cal, key, motion))
+        for line in (dict(finish=[]), dict(finish_reference=2), dict(finish_reference=4), dict(finish_reference=7)):
+            cal = self.cal.model_copy(update=line)
+            fresh = self.align(cal)
+            offline = load_projection(self.source, self.raw, cal)
+            self.assertTrue(offline.fixed)
+            np.testing.assert_array_equal(offline.ok, fresh.ok)
+            np.testing.assert_array_equal(offline.transforms, fresh.transforms)
+            self.assertEqual(offline.finish, fresh.finish)
+        newer = self.cal.model_copy(update={'finish_reference': 9})
+        with self.assertRaises(HTTPException) as error:
+            load_projection(self.source, self.raw, newer)
+        self.assertEqual(error.exception.status_code, 409)
+
+    def test_relabelled_finish_frame_cannot_supply_a_different_registration(self):
+        motion = self.align(self.cal)
+        key = projection_key(self.source, self.raw, self.cal)
+        self.assertTrue(save_projection(self.source, self.raw, self.cal, key, motion))
+        archive = self.source.folder / 'report-motion.npz'
+        with np.load(archive, allow_pickle=False) as stored:
+            fields = dict(stored)
+        np.savez(archive, **(fields | {'extra': 9}))
+        with self.assertRaises(HTTPException) as error:
+            load_projection(self.source, self.raw, self.cal.model_copy(update={'finish_reference': 9}))
+        self.assertEqual(error.exception.status_code, 409)
+
+    def test_grid_reference_and_manual_reference_require_different_finish_frames(self):
+        grid = dict(file=file_key(self.video), pixels=self.cal.points, shape=[4, 2],
+                    tiles=[[0, 0], [4, 0], [4, 2], [0, 2]])
+        (self.source.folder / 'floor.json').write_text(json.dumps(grid))
+        for use_grid, reference, other in [(True, 0, 2), (False, 2, 0)]:
+            cal = self.cal.model_copy(update=dict(use_grid=use_grid, finish_reference=reference))
+            motion = self.align(cal)
+            self.assertTrue(motion.fixed)
+            key = projection_key(self.source, self.raw, cal)
+            self.assertTrue(save_projection(self.source, self.raw, cal, key, motion))
+            self.assertEqual(load_projection(self.source, self.raw, cal).finish, motion.finish)
+            with self.assertRaises(HTTPException) as error:
+                load_projection(self.source, self.raw, cal.model_copy(update=dict(finish_reference=other)))
+            self.assertEqual(error.exception.status_code, 409)
 
 
 class BirdTests(unittest.TestCase):
@@ -51,7 +129,7 @@ class BirdTests(unittest.TestCase):
             ok[7] = False
             with patch('src.core.bird.align_frames', return_value=(matrices, ok)):
                 plane = TrackPlane(video,folder,cal,matrix_for(cal))
-            raw = dict(video=dict(fps=30),cars=[dict(samples=[
+            raw = dict(video=dict(fps=30),cars=[dict(id=8, samples=[
                 dict(x=150+i,y=90,observed=True,frame=i) for i in range(15)])])
             result = analyse(raw,cal,plane)
             plane.render(result, 'v')

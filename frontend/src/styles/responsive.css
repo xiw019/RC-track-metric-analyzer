@@ -24,13 +24,6 @@
   .command {
     min-height: 70px;
   }
-  .slot {
-    padding-block: 11px;
-    gap: 10px;
-  }
-  .empty-selection {
-    padding: 17px 6px;
-  }
   .frame-details {
     gap: 6px;
   }
@@ -68,10 +61,6 @@
   }
   .desk:has(.analysis-range) .flex-end {
     gap: 6px;
-  }
-  .desk:has(.analysis-range) .slot {
-    gap: 7px;
-    padding-block: 8px;
   }
 }
 @media (min-width: 961px) and (max-width: 1450px),
@@ -146,15 +135,6 @@
   }
   .monitor-actions button {
     white-space: nowrap;
-  }
-  .slot {
-    padding-block: 14px;
-  }
-  .empty-selection {
-    padding: 15px;
-  }
-  .empty-selection svg {
-    display: none;
   }
 }
 @media (max-width: 700px) {

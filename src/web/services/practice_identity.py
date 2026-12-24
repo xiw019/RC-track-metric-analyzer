@@ -1,36 +1,51 @@
 """Durable car numbers, owner identities and observation track boundaries."""
 
 import json
+import re
 import secrets
 
-
-def install(db):
-    """Backfill existing Stints once without rewriting their measurements."""
-    db.execute("""CREATE TABLE IF NOT EXISTS practice_vehicles (
-        id TEXT PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS practice_entries (
-        id TEXT PRIMARY KEY, session TEXT NOT NULL, number INTEGER NOT NULL,
-        vehicle_id TEXT NOT NULL REFERENCES practice_vehicles(id),
-        UNIQUE(session, number), UNIQUE(session, vehicle_id))""")
-    db.execute("""CREATE TABLE IF NOT EXISTS practice_tracks (
-        id TEXT PRIMARY KEY, stint TEXT NOT NULL REFERENCES stints(id),
-        started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,
-        UNIQUE(stint, started))""")
-    db.execute("CREATE INDEX IF NOT EXISTS assignment_stint ON assignments(stint)")
-    db.execute("""CREATE INDEX IF NOT EXISTS stint_vehicle ON stints(run, vehicle, started)""")
-    for session, number in db.execute("""SELECT DISTINCT r.session, s.vehicle FROM stints s
-            JOIN practice_runs r ON r.id=s.run LEFT JOIN practice_entries e
-            ON e.session=r.session AND e.number=s.vehicle WHERE e.id IS NULL""").fetchall():
-        add_entry(db, session, number)
-    db.execute("""INSERT INTO practice_tracks(id, stint, started, method, profile)
-        SELECT lower(hex(randomblob(12))), id, started, 'legacy', profile FROM stints s
-        WHERE NOT EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id)""")
+from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound
+from .vehicle_shells import CURRENT_SHELL
 
 
-def add_entry(db, session, number):
-    vehicle = secrets.token_hex(12)
-    db.execute('INSERT INTO practice_vehicles(id) VALUES(?)', (vehicle,))
-    db.execute('INSERT INTO practice_entries VALUES(?,?,?,?)', (secrets.token_hex(12), session, number, vehicle))
+# These aliases are shared by history, car photos, labels and live recall.
+# Keep visibility inside the caller's transaction and ahead of any ranking limit.
+VISIBLE_STINTS = f"{VISIBLE_RUNS} JOIN stints s ON s.run=r.id"
+
+
+# The audit log stays in SQLite. Readers need only the version and current decision.
+REVISION = '(SELECT count(*) FROM assignments WHERE stint=s.id)'
+REVIEW = """COALESCE((SELECT after_review FROM assignments WHERE stint=s.id ORDER BY rowid DESC LIMIT 1),
+                         EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review'))"""
+
+
+def visible_stint(db, session, stint):
+    row = db.execute(f"""SELECT s.*, {REVISION} AS revision, {REVIEW} AS review FROM {VISIBLE_STINTS}
+        WHERE s.id=? AND r.session=?""", (stint, session)).fetchone()
+    if not row:
+        raise NotFound('Stint not found.')
+    return row
+
+
+def recall_profiles(db, session):
+    # A corrected number cannot inherit the previous car's visual evidence.
+    # Explicit confirmation may clear a review flag. Undo must restore it.
+    return [(r['vehicle'], json.loads(r['profile'])) for r in db.execute(f"""
+        SELECT s.vehicle, s.profile FROM {VISIBLE_STINTS}
+        JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+        WHERE r.session=? AND s.reason IS NOT NULL AND s.profile!='null'
+        {CURRENT_SHELL}
+        AND s.vehicle=COALESCE((SELECT previous FROM assignments WHERE stint=s.id ORDER BY rowid LIMIT 1),
+                               s.vehicle)
+        AND NOT {REVIEW}
+        ORDER BY s.rowid DESC LIMIT 100""", (session,))]
+
+
+def photo_camera(value):
+    """Never put device names, addresses or paths in photo metadata."""
+    if isinstance(value, str) and re.fullmatch(r'stream|[a-f0-9]{64}', value):
+        return value
+    return None
 
 
 def add_track(db, stint, at, method, profile):
@@ -38,31 +53,77 @@ def add_track(db, stint, at, method, profile):
                (secrets.token_hex(12), stint, at, method, json.dumps(profile, allow_nan=False)))
 
 
-def describe(db, rows):
-    """Load the visible Stints in admission order within the caller's snapshot."""
-    records = {row['id']: dict(row, tracks=[], corrections=[], review=False, laps=[]) for row in rows}
-    keys = list(records)
-    cursor = db.cursor()
-    cursor.row_factory = None
-    # Stay below the parameter limit even on older desktop SQLite builds.
-    for offset in range(0, len(keys), 500):
-        batch = keys[offset:offset + 500]
-        slots = ','.join('?' for _ in batch)
-        for stint, key, started, method in cursor.execute(f"""
-                SELECT stint, id, started, method FROM practice_tracks
-                WHERE stint IN ({slots}) ORDER BY stint, started""", batch):
-            record = records[stint]
-            record['tracks'].append(dict(id=key, started=started, method=method))
-            if method == 'review':
-                record['review'] = True
-        for stint, previous, vehicle, changed in cursor.execute(f"""
-                SELECT stint, previous, vehicle, changed FROM assignments
-                WHERE stint IN ({slots}) ORDER BY stint, rowid""", batch):
-            record = records[stint]
-            record['corrections'].append(dict(previous=previous, vehicle=vehicle, changed=changed))
-            record['review'] = False
-        for stint, number, at, duration in cursor.execute(f"""
-                SELECT stint, number, at, duration FROM passages
-                WHERE stint IN ({slots}) ORDER BY stint, number""", batch):
-            records[stint]['laps'].append(dict(number=number, at=at, duration=duration))
+def record_change(db, row, vehicle, *, learn, undo):
+    """Append an audit record and restore prior review and feedback on explicit undo."""
+    stint, previous, review = row['id'], row['vehicle'], row['review']
+    example = db.execute('SELECT rowid FROM practice_feedback WHERE stint=?', (stint,)).fetchone()
+    rank = example[0] if example else None
+    if undo:
+        last = db.execute("""SELECT previous, before_review, before_example
+                             FROM assignments WHERE stint=? ORDER BY rowid DESC LIMIT 1""", (stint,)).fetchone()
+        if not last or last['previous'] != vehicle:
+            raise Conflict('Reopen the completed Stint before assigning a car.')
+        after = last['before_review']
+        restore = last['before_example']
+    else:
+        after = review if not learn and vehicle == previous else False
+        restore = None
+    change = db.execute("""INSERT INTO assignments
+        (stint,previous,vehicle,before_review,after_review,before_example) VALUES(?,?,?,?,?,?)""",
+                        (stint, previous, vehicle, review, after, rank))
+    db.execute('UPDATE stints SET vehicle=? WHERE id=?', (vehicle, stint))
+    db.execute('DELETE FROM practice_feedback WHERE stint=?', (stint,))
+    if restore is not None or (not undo and learn):
+        # Preserve the old rank on undo, but never revive feedback for a deleted photo.
+        db.execute('INSERT INTO practice_feedback(rowid,stint) SELECT ?,stint FROM practice_photos WHERE stint=?',
+                   (restore if undo else change.lastrowid, stint))
+
+
+def require_session(db, session):
+    if db is None or not db.execute('SELECT 1 FROM visible_activities WHERE id=?', (session,)).fetchone():
+        raise NotFound('Session not found.')
+
+
+def recent_laps(catalogue, session, before, limit):
+    """Page committed passages, including open Stints, in one read snapshot."""
+    with catalogue.transaction() as db:
+        require_session(db, session)
+        visible = f'SELECT r.id, u.name FROM {VISIBLE_RUNS} WHERE r.session=:session'
+        if not db.execute(visible + ' LIMIT 1', dict(session=session)).fetchone():
+            return dict(laps=[], more=False)
+        # Keep the reverse rowid seek outermost. Starting at Stints would
+        # collect and sort the entire session before returning the first page.
+        rows = db.execute(f"""WITH visible AS ({visible})
+            SELECT p.rowid AS cursor, s.run, visible.name AS run_name, p.stint, s.started,
+                s.vehicle, (SELECT v.name FROM practice_entries e JOIN practice_vehicles v
+                    ON v.id=e.vehicle_id WHERE e.session=:session AND e.number=s.vehicle) AS name,
+                p.number, p.duration
+            FROM passages p CROSS JOIN stints s ON s.id=p.stint
+            CROSS JOIN visible ON visible.id=s.run
+            WHERE p.rowid<=:last
+            ORDER BY p.rowid DESC LIMIT :size""",
+            dict(last=before-1 if before is not None else 2**63-1,
+                 session=session, size=limit+1)).fetchall()
+    return dict(laps=[dict(row) for row in rows[:limit]], more=len(rows) > limit)
+
+
+def history(db, session, runs=None):
+    """Load visible Stints in admission order, optionally for adopted Live clocks only."""
+    require_session(db, session)
+    if runs == []:
+        return []
+    rows = db.execute(f"""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
+        e.id AS entry_id, e.vehicle_id, {REVISION} AS revision, {REVIEW} AS review
+        FROM {VISIBLE_STINTS}
+        JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+        WHERE r.session=:session AND (:runs IS NULL OR s.run IN (SELECT value FROM json_each(:runs)))
+        ORDER BY s.rowid""", dict(session=session, runs=None if runs is None else json.dumps(runs)))
+    records = {row['id']: dict(row, review=bool(row['review']), laps=[]) for row in rows}
+    if not records:
+        return []
+    keys = (json.dumps(list(records)),)
+    for stint, number, at, duration in db.execute("""
+            SELECT stint, number, at, duration FROM passages
+            WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, number""", keys):
+        records[stint]['laps'].append(dict(number=number, at=at, duration=duration))
     return list(records.values())

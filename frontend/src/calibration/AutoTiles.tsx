@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ChevronRight,
@@ -7,6 +6,7 @@ import {
   MousePointer2,
   ScanSearch,
 } from "lucide-react";
+import type { EditorSource } from "../library/recording";
 import type { Cal, Video } from "../types";
 import GridInspector from "./GridInspector";
 import { TileEditor } from "./TileFit";
@@ -16,6 +16,7 @@ import type { useTrackGrid } from "./useTrackGrid";
 import "./auto-tiles.css";
 
 type Props = {
+  editor: EditorSource;
   video: Video;
   cal: Cal;
   frame: number;
@@ -85,6 +86,7 @@ export function GridShortcut({
 }
 
 export default function AutoTiles({
+  editor,
   video,
   cal,
   frame,
@@ -93,7 +95,6 @@ export default function AutoTiles({
   seek,
   onApply,
 }: Props) {
-  const [editing, setEditing] = useState(false);
   const { state } = search;
   const partialLine = cal.finish.length === 1;
   function retry(dotted = false) {
@@ -131,12 +132,12 @@ export default function AutoTiles({
       </div>
     );
   }
-  const found = state.kind === "ready" ? state.found : undefined;
-  const edits = search.edits;
-  const proposal = search.reviewing && edits?.cal;
+  const ready = state.kind === "ready";
+  const { edits } = search;
+  const dialog = ready && state.dialog;
+  const proposal = dialog && edits?.cal;
   const map = proposal && tileMap(proposal, video);
-  const reference =
-    state.kind === "ready" ? state.found.reference : state.frame;
+  const reference = ready ? state.found.reference : state.frame;
   return (
     <div className="auto-tiles grid-first">
       <div role="status">
@@ -170,18 +171,18 @@ export default function AutoTiles({
           </>
         )}
       </div>
-      {edits && !search.reviewing && <GridMoves edits={edits} />}
+      {edits && !proposal && <GridMoves edits={edits} />}
       {partialLine && (
         <small>Complete or clear the finish line before saving a grid.</small>
       )}
-      {found && (
+      {ready && (
         <button
           type="button"
           className="cta fill"
           disabled={partialLine}
           onClick={() => {
             seek(reference);
-            search.review();
+            search.show("review");
           }}
         >
           Review grid <ChevronRight size={16} />
@@ -202,34 +203,36 @@ export default function AutoTiles({
         type="button"
         onClick={() => {
           pause();
-          search.manual(!!found);
+          search.manual(ready);
         }}
       >
         <MousePointer2 size={15} /> Mark corners instead
       </button>
       {edits &&
         proposal &&
-        (editing && map ? (
+        (dialog === "edit" && map ? (
           createPortal(
             <TileEditor
+              editor={editor}
               video={video}
               cal={proposal}
               map={map}
               locked={false}
               onApply={onApply}
-              close={() => setEditing(false)}
+              close={() => search.show("review")}
             />,
             document.body,
           )
         ) : (
           <GridInspector
+            editor={editor}
             video={video}
             data={edits.data}
-            onClose={search.closeReview}
+            onClose={() => search.show()}
             proposal={{
               edits,
               discard: () => search.manual(true),
-              edit: map ? () => setEditing(true) : undefined,
+              edit: map ? () => search.show("edit") : undefined,
               apply: onApply,
             }}
           />

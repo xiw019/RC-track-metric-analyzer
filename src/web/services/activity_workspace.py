@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import secrets
-import shutil
-from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
 from ...domain.activity import ActivitySession, Run, SourceLink
 from . import media
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Conflict, NotFound, RecordingView
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Conflict, NotFound, RecordingView, RunRecording
 from .recording_store import RecordingStore
 
 
@@ -21,28 +19,47 @@ class ActivityWorkspace:
         self.home = store.data_root / 'users' / owner
         self.catalogue = ActivityCatalogue(self.home)
 
+    def clip_path(self, name) -> Path:
+        if Path(name).name != name:
+            raise ValueError('Invalid clip name.')
+        return self.store.videos_dir(self.owner) / name
+
+    def read(self, key=None, *, index=False) -> list[dict]:
+        summaries, records, timing, sources = self.catalogue.snapshot(key, index=index)
+        items = self._present(records, timing, sources)
+        if not index:
+            return items
+        for item in items:
+            summaries[item['id']]['runs'] = item['runs']
+        return list(summaries.values())
+
     def present(self, records: list[tuple[ActivitySession, int]]) -> list[dict]:
-        if not records:
-            return []
-        views = self.catalogue.views()
-        files = self.store.listing(self.owner)
         with self.catalogue.transaction() as db:
-            timing = {r[0] for r in db.execute('SELECT id FROM practice_runs')} if db and db.execute(
-                "SELECT 1 FROM sqlite_master WHERE name='practice_runs'").fetchone() else set()
-        items = []
-        for session, version in records:
-            item = dict(asdict(session), version=version)
-            for run in item['runs']:
-                if run['id'] in timing:
-                    run['timing'] = True
-                for link in run['sources']:
-                    view = views.get(link['id'])
-                    if view is None or view.asset_id != link['asset_id']:
-                        raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-                    link.update(name=view.name, available=view.available(files.get(view.asset_id)),
-                                tracked=(self.home / 'studio' / view.id / 'tracks.json').is_file())
-            items.append(item)
-        return items
+            timing, sources = self.catalogue.run_details(db, records)
+        return self._present(records, timing, sources)
+
+    def _present(self, records, timing, sources):
+        names = {source.view.name for source in sources.values()}
+        files = self.store.listing(self.owner, names=names) if names else {}
+
+        def present_run(session_id: str, run: Run) -> dict:
+            links = tuple(self._present_link(session_id, run.id, link, sources.get(link.id), files)
+                          for link in run.sources)
+            return dict(id=run.id, name=run.name, notes=run.notes, sources=links,
+                        **timing.get((session_id, run.id), {}))
+
+        # Build the public shape once. Never copy the whole tree and reconstruct links to check ownership.
+        return [dict(id=s.id, name=s.name, date=s.date, kind=s.kind, event_id=s.event_id, track_name=s.track_name,
+                     notes=s.notes, runs=tuple(present_run(s.id, run) for run in s.runs),
+                     track_revision_id=s.track_revision_id, version=version) for s, version in records]
+
+    def _present_link(self, session_id: str, run_id: str, link: SourceLink,
+                      source: RunRecording | None, files: dict[str, Path]) -> dict:
+        if not source or (source.session_id, source.run_id, source.link) != (session_id, run_id, link):
+            raise CatalogueUnavailable('Missing recording view. Check the activity library.')
+        view = source.view
+        return dict(source.camera(), available=view.available(files.get(view.asset_id)),
+                    tracked=(self.home / 'studio' / view.id / 'tracks.json').is_file())
 
     def import_session(self, name: str, day: date, asset_id: str) -> tuple[ActivitySession, int]:
         session = ActivitySession(secrets.token_hex(12), name, day)
@@ -79,7 +96,8 @@ class ActivityWorkspace:
                 bound = self.catalogue.view(existing.id)
                 if bound is None:
                     raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-                if current is not None and (bound.first, bound.last) == (first, last) and bound.available(path):
+                bound_last = bound.last if existing.end_frame is not None else min(bound.last, frames - 1)
+                if current is not None and (bound.first, bound_last) == (first, last) and bound.available(path):
                     return session, current
         if current != version:
             raise Conflict('This session changed. Reopen it before attaching a recording.')
@@ -87,33 +105,14 @@ class ActivityWorkspace:
         link = SourceLink(link_id, asset_id, start_frame=start, end_frame=end)
         updated = session.link_source(run.id, link)
         view = RecordingView(link_id, asset_id, path.name, stat.st_size, stat.st_mtime_ns, first, last)
+        # Asset IDs identify filenames. Only a SourceLink owns setup and derived files.
         folder = self.home / 'studio' / link_id
         folder.mkdir(parents=True)
         try:
-            self._copy_setup(view, folder, first == 0 and last == frames - 1)
             if not view.available(path):
                 raise Conflict('The recording changed. Reopen it before attaching.')
             return updated, self.catalogue.save(updated, version, view)
         except Exception:
             # This fresh directory has never been exposed by a committed link.
-            for child in folder.iterdir():
-                child.unlink()
             folder.rmdir()
             raise
-
-    def _copy_setup(self, view: RecordingView, folder: Path, whole: bool) -> None:
-        origin = folder.parent / view.asset_id
-        # Copy camera setup only. Each Run owns its measurements.
-        with self.store.lock:
-            for name in ('calibration.json', 'floor.json', 'timing.json', 'lens.json'):
-                source = origin / name
-                if source.is_file() and not source.is_symlink():
-                    (folder / name).write_bytes(source.read_bytes())
-        # Projection keys verify the asset, anchors and interval before reuse.
-        cache = origin / 'alignment.npz'
-        if whole and cache.is_file() and not cache.is_symlink():
-            destination = folder / cache.name
-            try:
-                shutil.copyfile(cache, destination)
-            except OSError:
-                destination.unlink(missing_ok=True)

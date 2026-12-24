@@ -1,13 +1,13 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
-import type { Result } from "../types";
+import type { RecordingPlayback } from "./useRecordingPlayback";
+import type { Result, ResultCar } from "../types";
+import { fastest } from "./records";
 import RaceCharts from "./RaceCharts";
 import BirdView from "./BirdView";
 import LapTiming from "./LapTiming";
-import type { Lap, ResultCar } from "../types";
 
 import {
-  bestLap,
   defaultComparison,
   floorToOverhead,
   gainColors,
@@ -48,58 +48,45 @@ function SessionDetails({
 type Props = {
   result: Result;
   focus: ResultCar;
-  selectedLap?: Lap;
-  frame: number;
+  playback: Pick<RecordingPlayback,
+    "frame" | "seek" | "selectedLap" | "selectLap" | "focusCar" | "showLap" | "inspectLap"
+  >;
   fps: number;
   locked: boolean;
-  seek: (n: number) => void;
   openFinish: () => void;
-  selectLap: (lap?: Lap) => void;
-  focusCar: (id: number) => void;
-  showLap: (car: number, lap?: Lap) => void;
-  inspectLap: (lap: Lap, elapsed: number) => void;
   showFrame: () => void;
   onCalibrate: () => void;
 };
 export default function ReviewDetails({
   result,
   focus,
-  selectedLap,
-  frame,
+  playback,
   fps,
   locked,
-  seek,
   openFinish,
-  selectLap,
-  focusCar,
-  showLap,
-  inspectLap,
   showFrame,
   onCalibrate,
 }: Props) {
-  const fastestLap = useMemo(() => focus && bestLap(focus), [focus]);
+  const { frame, seek, selectedLap, selectLap, focusCar, showLap, inspectLap } = playback;
+  const fastestLap = useMemo(() => fastest(focus), [focus]);
   const shownLap = selectedLap ?? fastestLap;
-  const shownRef =
-    focus && shownLap ? { car: focus.id, lap: shownLap.lap_number } : undefined;
+  const shownRef = shownLap ? { car: focus.id, lap: shownLap.lap_number } : undefined;
   const compare = useMemo(
-    () => (result ? defaultComparison(result.cars, shownRef) : undefined),
-    [result, shownRef?.car, shownRef?.lap],
-  );
-  const toOverhead = useMemo(
-    () => (result?.bird ? floorToOverhead(result.cars) : undefined),
-    [result],
+    () => defaultComparison(result.cars, shownRef),
+    [result.cars, shownRef?.car, shownRef?.lap],
   );
   const marks = useMemo<Marks | undefined>(() => {
-    const chrono = result?.chrono;
+    const { bird, chrono } = result;
     const a = trace(chrono, shownRef),
       b = trace(chrono, compare);
-    if (!toOverhead || !chrono?.path || !a || !b) return undefined;
+    if (!bird || !chrono?.path || !a || !b) return undefined;
+    const toOverhead = floorToOverhead(bird);
     return {
-      line: chrono.path.map((p) => toOverhead(p)),
+      line: chrono.path.map(toOverhead),
       colors: gainColors(a, b),
       dots: a.brakes.map((x) => toOverhead(x.world)),
     };
-  }, [toOverhead, result, shownRef?.car, shownRef?.lap, compare]);
+  }, [result, shownRef?.car, shownRef?.lap, compare]);
   return (
     <>
       <SessionDetails
@@ -121,6 +108,7 @@ export default function ReviewDetails({
           onShowFrame={showFrame}
           result={result}
           focus={focus}
+          personalBest={fastestLap}
           shown={shownLap}
           compare={compare}
           onCar={focusCar}

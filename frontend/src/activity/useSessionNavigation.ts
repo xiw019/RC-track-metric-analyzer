@@ -1,0 +1,62 @@
+import { useCallback, useRef, useState } from "react";
+import type { ReportOwner } from "../library/recording";
+import { viewName, type Activity, type Run, type RunReview } from "./model";
+import type { RunReturn } from "./runReturn";
+import { createSessionSearch } from "./sessionSearch";
+
+type HomeTab = "sessions" | "tracks";
+type View =
+  | { kind: "results"; sessionId: string; runId: string; title: string }
+  | ({ kind: "report"; title: string } & ReportOwner)
+  | { kind: "live"; sessionId: string };
+
+export function useSessionNavigation() {
+  const [tab, changeTab] = useState<HomeTab>("sessions");
+  const [selected, select] = useState<string>();
+  const [search] = useState(createSessionSearch);
+  const [view, setView] = useState<View>();
+  const returnTo = useRef<RunReturn | null>(null);
+
+  // Discovery can lose the camera before its Session is confirmed. Keep the
+  // previous home selection until the driver actually leaves the Live view.
+  const showLive = useCallback((sessionId?: string) => {
+    returnTo.current = null;
+    setView(sessionId ? { kind: "live", sessionId } : undefined);
+  }, []);
+
+  function review(session: Activity, run: Run, target: RunReview) {
+    const owner = { sessionId: session.id, runId: run.id };
+    setView(typeof target === "string"
+      ? { kind: target, ...owner, title: run.name }
+      : { kind: "report", ...owner, linkId: target.id, title: viewName(session.name, run.name, target.name) });
+  }
+
+  function returnToRun(sessionId: string, runId?: string, linkId?: string) {
+    returnTo.current = runId ? { sessionId, runId, linkId } : null;
+    changeTab("sessions");
+    select(sessionId);
+    setView(undefined);
+  }
+
+  function backToRuns(liveRunId?: string) {
+    if (!view) return;
+    returnToRun(view.sessionId, "runId" in view ? view.runId : liveRunId,
+      "linkId" in view ? view.linkId : undefined);
+  }
+
+  function reset() {
+    search.set("");
+    returnTo.current = null;
+    changeTab("sessions");
+    select(undefined);
+    setView(undefined);
+  }
+
+  return {
+    tab: view ? "sessions" as const : tab,
+    changeTab, selected, select, search, returnTo,
+    view, review, showLive, returnToRun, backToRuns, reset,
+  };
+}
+
+export type SessionNavigation = ReturnType<typeof useSessionNavigation>;

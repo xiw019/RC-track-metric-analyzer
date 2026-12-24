@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Camera, RefreshCw, Smartphone, X } from "lucide-react";
+import PhotoArchive from "./PhotoArchive";
+import { policies } from "./cameraState";
 import { cameraRead } from "./cameraRead";
 
 type Device = { id: string; name: string };
@@ -83,9 +85,11 @@ export default function CameraPicker({ start, close, busy }: Props) {
           onChange={(e) => setPolicy(e.target.value)}
         >
           <option value="">Manual recording</option>
-          <option value="data">Automatic · data only</option>
-          <option value="activity">Automatic · driving clips</option>
-          <option value="continuous">Automatic · all video</option>
+          {Object.entries(policies).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
         </select>
         {policy && (
           <>
@@ -111,6 +115,7 @@ export default function CameraPicker({ start, close, busy }: Props) {
           </>
         )}
       </div>
+      {policy && policy !== "data" && <PhotoArchive disabled={busy} />}
       {policy && !confirmed && (
         <section className="liveNotice">
           <strong>Experimental live timing</strong>

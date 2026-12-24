@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { ArrowLeftToLine, ArrowRightToLine, Pause, Play, RotateCcw, Scissors } from "lucide-react";
+import type { Video } from "../types";
+import { durationEnd, durationFrames, validRange, type rangeDetails } from "./range";
 import "./analysis-range.css";
 
 export type RangeEditor = {
+  details: ReturnType<typeof rangeDetails>;
   start: number;
   end: number;
   change: (first: number, last: number, seekTo: number) => void;
@@ -23,17 +26,16 @@ function parseFrame(text: string, fps: number) {
   return Math.round(seconds * fps);
 }
 
-function TimeField({ label, value, fps, min, max, commit }: {
+function TimeField({ label, value, fps, accepts, commit }: {
   label: string;
   value: number;
   fps: number;
-  min: number;
-  max: number;
+  accepts: (frame: number) => boolean;
   commit: (frame: number) => void;
 }) {
   const [draft, setDraft] = useState<string>();
   const parsed = draft === undefined ? value : parseFrame(draft, fps);
-  const valid = parsed >= min && parsed <= max;
+  const valid = accepts(parsed);
   return (
     <input
       aria-label={"Analysis " + label + " time"}
@@ -48,7 +50,7 @@ function TimeField({ label, value, fps, min, max, commit }: {
         setDraft(undefined);
       }}
       onKeyDown={e => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && draft !== undefined) {
           setDraft(undefined);
           e.preventDefault();
         } else if (e.key === "Enter") {
@@ -61,68 +63,74 @@ function TimeField({ label, value, fps, min, max, commit }: {
 }
 
 export default function AnalysisRange({
-  range: { start, end, change }, frame, fps, frames, disabled, previewing, onPreview,
+  range: { start, end, change, details }, frame, video, disabled, previewing, onPreview,
 }: {
   range: RangeEditor;
   frame: number;
-  fps: number;
-  frames: number;
+  video: Video;
   disabled: boolean;
   previewing: boolean;
   onPreview?: () => void;
 }) {
+  const { fps } = video;
+  const { first, last, clipped, kind } = details;
   const count = end - start + 1;
+  const canStart = (n: number) => validRange(video, n, end);
+  const canEnd = (n: number) => validRange(video, start, n);
   const setStart = (n: number) => change(n, end, n);
   const setEnd = (n: number) => change(start, n, n);
-  const full = start === 0 && end === frames - 1;
+  const full = kind === "whole";
   return (
-    <fieldset className="analysis-range" aria-label="Analysis range" disabled={disabled || frames < 2}>
+    <fieldset className="analysis-range" aria-label="Analysis range" disabled={disabled || first >= last}>
       <div className="ar-summary">
         <Scissors size={15} />
         <strong>Analysis range</strong>
         <span>{stamp(count / fps)} · {count.toLocaleString("en-US")} frames</span>
-        {!full && (
+        {(!full || clipped) && (
           <button type="button" className="ar-preview" disabled={!onPreview} onClick={onPreview}
             title={onPreview ? `Play F${start} to F${end}` : "Preparing playback…"}>
             {previewing ? <><Pause size={13} /> Pause preview</> : <><Play size={13} /> Preview range</>}
           </button>
         )}
-        <button type="button" disabled={full} onClick={() => change(0, frames - 1, 0)}
+        <button type="button" disabled={full} onClick={() => change(first, last, first)}
           title="Reset the analysis range">
-          <RotateCcw size={13} /> Full video
+          <RotateCcw size={13} /> {clipped ? "Full clip" : "Full video"}
         </button>
       </div>
       <div className="ar-controls">
         <div className="ar-bound">
-          <button type="button" onClick={() => setStart(frame)} disabled={frame >= end}
+          <button type="button" onClick={() => setStart(frame)} disabled={!canStart(frame)}
             title="Start at the playhead (I)">
             <ArrowLeftToLine size={14} /> Set start
           </button>
-          <TimeField label="start" value={start} fps={fps} min={0} max={end-1} commit={setStart} />
+          <TimeField label="start" value={start} fps={fps} accepts={canStart} commit={setStart} />
         </div>
         <div className="ar-bound">
-          <button type="button" onClick={() => setEnd(frame)} disabled={frame <= start}
+          <button type="button" onClick={() => setEnd(frame)} disabled={!canEnd(frame)}
             title="Include the current frame and stop here (O)">
             <ArrowRightToLine size={14} /> Set end
           </button>
-          <TimeField label="end" value={end} fps={fps} min={start+1} max={frames-1} commit={setEnd} />
+          <TimeField label="end" value={end} fps={fps} accepts={canEnd} commit={setEnd} />
         </div>
         <div className="ar-presets" role="group" aria-label="Duration from the playhead">
           {[10, 30, 60].map(seconds => {
-            const length = Math.max(2, Math.round(seconds * fps));
-            const last = Math.min(frames - 1, frame + length - 1);
+            const stop = durationEnd(video, frame, seconds);
             return (
-              <button key={seconds} type="button" disabled={frame >= frames - 1}
-                title={`Select ${seconds} seconds from the playhead, up to the end of the video`}
-                aria-pressed={count === length && !full}
-                onClick={() => change(frame, last, frame)}>
+              <button key={seconds} type="button" disabled={stop === undefined}
+                title={`Select ${seconds} seconds from the playhead, up to the end of the ${clipped ? "clip" : "video"}`}
+                aria-pressed={!full && frame === start && count === durationFrames(fps, seconds)}
+                onClick={() => stop !== undefined && change(frame, stop, frame)}>
                 {seconds === 60 ? "1 min" : seconds + " s"}
               </button>
             );
           })}
         </div>
       </div>
-      <span className="ar-error" role="alert">Enter a time such as 01:15.500 or a frame such as F120. The end must follow the start and stay within the video.</span>
+      <span className="ar-error" role="alert">
+        {clipped
+          ? "Enter a time such as 01:15.500 or a frame such as F120. The end must follow the start and stay within the clip."
+          : "Enter a time such as 01:15.500 or a frame such as F120. The end must follow the start and stay within the video."}
+      </span>
     </fieldset>
   );
 }

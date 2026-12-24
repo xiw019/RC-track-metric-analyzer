@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useModalDialog } from "../useModalDialog";
 import {
   ArrowRight,
   BookOpen,
@@ -133,7 +134,7 @@ export function QuickGuide({
   initial: Step;
   choose?: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModalDialog();
   const page = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(initial);
 
@@ -141,12 +142,7 @@ export function QuickGuide({
     const section = page.current!.children[steps.indexOf(step)] as HTMLElement;
     page.current!.scrollTo({ top: section.offsetTop, behavior });
   }
-  useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    go(initial, "instant");
-    return () => el.close();
-  }, []);
+  useEffect(() => go(initial, "instant"), []);
 
   // Highlight the step being read. The last one may be too short to reach the top.
   function follow() {

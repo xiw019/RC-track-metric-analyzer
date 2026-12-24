@@ -25,16 +25,25 @@ export function promote(current: LapKey[], key: LapKey, slot: 0 | 1) {
   return next;
 }
 
-export function fastest(cars: Cars) {
-  const best = cars
-    .flatMap(({ laps }, car) => {
-      const times = laps
-        .map(({ total }, lap) => ({ total, lap, car }))
-        .sort((a, b) => a.total - b.total);
-      return times.slice(0, cars.length === 1 ? 3 : 1);
-    })
-    .sort((a, b) => a.total - b.total)
-    .map(({ car, lap }) => ({ car, lap }));
-  // Keep the fastest lap as the reference when comparing several laps.
-  return best.length > 1 ? promote(best, best[0], 1) : best;
+// The report owns the order. Selection must never sort its rows in place.
+export function rankLaps<T extends Cars[number]["laps"][number]>(cars: readonly { laps: readonly T[] }[]) {
+  const rows = cars.flatMap(({ laps }, i) => laps.map((l, j) => ({ i, j, l })));
+  const indices = cars.map(({ laps }) => laps.reduce(
+    (best, lap, i) => lap.total < laps[best].total ? i : best, 0,
+  ));
+  const best = cars.map(({ laps }, i) => laps[indices[i]]?.total);
+  const order = cars.map((_, i) => i)
+    .filter((i) => cars[i].laps.length)
+    .sort((a, b) => best[a] - best[b]);
+  let sorted: typeof rows | undefined;
+  const byTime = () => sorted ??= [...rows].sort((a, b) => a.l.total - b.l.total);
+  return { rows, byTime, indices, best, order, minimum: best[order[0]] };
+}
+
+export function fastest({ byTime, indices, order }: ReturnType<typeof rankLaps>) {
+  const picks = indices.length === 1
+    ? byTime().slice(0, 3).map(({ i, j }) => ({ car: i, lap: j }))
+    : order.map((car) => ({ car, lap: indices[car] }));
+  // Slot one supplies the reference for every delta.
+  return picks.length > 1 ? promote(picks, picks[0], 1) : picks;
 }

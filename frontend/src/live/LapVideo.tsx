@@ -1,0 +1,177 @@
+import { seconds as formatSeconds } from "../lapStats";
+import {
+  useEffect,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { api } from "../api";
+import { useSnapshot } from "../useSnapshot";
+import { useModalDialog } from "../useModalDialog";
+import { runPath } from "../activity/model";
+import { usePlaybackClock } from "../replay/usePlaybackClock";
+import { clamp } from "../replay/clamp";
+
+type Part = { source: string; start: number; end: number; offset: number };
+type Manifest = { parts: Part[]; complete: boolean };
+const firstFrame = (part: Part, fps: number) => Math.floor(part.start * fps + 1e-6);
+
+export type LapPosition = { seconds: number; playing: boolean };
+
+export function LapPlayer({
+  path,
+  data,
+  retry,
+  fps = 30, // The practice writer resamples camera timestamps at 30 Hz.
+  position,
+  independent,
+}: {
+  path: string;
+  data: Manifest;
+  retry: () => void;
+  fps?: number;
+  position?: RefObject<LapPosition | null>;
+  independent?: boolean;
+}) {
+  const { parts, complete } = data;
+  const [index, setIndex] = useState(0);
+  const part = parts[index];
+  const playFrom = firstFrame(part, fps);
+  const playUntil = Math.max(playFrom, Math.ceil(part.end * fps - 1e-6) - 1);
+  // Preserve the fractional gate crossing when another view starts partway through the lap.
+  const origin = part.start - part.offset;
+  const [frame, setFrame] = useState(() => position?.current
+    ? clamp(Math.round((origin + position.current.seconds) * fps), playFrom, playUntil)
+    : playFrom);
+  const [playing, setPlaying] = useState(() => position?.current?.playing ?? true);
+  const seconds = frame / fps - origin;
+  const elapsed = formatSeconds(Math.max(part.offset, seconds), 2) + " s";
+  function select(i: number) {
+    setIndex(i);
+    setFrame(firstFrame(parts[i], fps));
+    setPlaying(true);
+  }
+  const { video, ready, failed, loaded } = usePlaybackClock({
+    src: "/api" + path + "/" + part.source,
+    rate: 1,
+    frame,
+    playing,
+    fps,
+    playFrom,
+    playUntil,
+    limited: true,
+    loop: false,
+    setFrame,
+    setPlaying,
+    nextPart: complete && index + 1 < parts.length ? () => select(index + 1) : undefined,
+  });
+  useEffect(() => {
+    if (position && ready) position.current = { seconds, playing };
+  }, [position, seconds, playing, ready]);
+  if (failed) return <Unavailable retry={retry} />;
+  function toggle() {
+    if (!playing && frame >= playUntil) select(complete ? 0 : index);
+    else setPlaying(!playing);
+  }
+  return (
+    <>
+      {!complete && (
+        <p role="status" className="dashWarning">
+          Only part of this lap is available.
+        </p>
+      )}
+      {parts.length > 1 && (
+        <div className="vlBar">
+          <span>Choose part</span>
+          {parts.map(({ source, offset }, i) => (
+            <button
+              key={source}
+              aria-pressed={index === i}
+              onClick={() => select(i)}
+            >
+              <span>Part</span> {i + 1} · {formatSeconds(offset, 2)} s
+            </button>
+          ))}
+        </div>
+      )}
+      {!ready && <p role="status">Loading lap video…</p>}
+      <video key={part.source} {...video} aria-label="Lap video" onLoadedMetadata={loaded} />
+      <div className="vlBar">
+        <button onClick={toggle}>{playing ? "Pause" : "Play"}</button>
+        <input
+          type="range"
+          aria-label={independent ? "Time in clip" : "Elapsed time in lap"}
+          aria-valuetext={elapsed}
+          min={playFrom}
+          max={playUntil}
+          value={frame}
+          onChange={(e) => {
+            setPlaying(false);
+            setFrame(Number(e.target.value));
+          }}
+        />
+        <span>{elapsed}</span>
+      </div>
+    </>
+  );
+}
+
+export function Unavailable({ retry }: { retry: () => void }) {
+  return (
+    <div className="vlBar">
+      <span role="alert">Video unavailable</span>
+      <button onClick={retry}>Retry</button>
+    </div>
+  );
+}
+
+function LapPlayback({ path }: { path: string }) {
+  const { data, error, retry } = useSnapshot((signal) =>
+    api<Manifest>(path, { signal, cache: "no-store" }));
+  if (error || data === null) return <Unavailable retry={retry} />;
+  if (!data) return <p role="status">Loading lap video…</p>;
+  if (!data.parts.length)
+    return <p role="status">No saved video for this lap.</p>;
+  return <LapPlayer path={path} data={data} retry={retry} />;
+}
+
+export function lapVideoPath(
+  session: string,
+  run: string,
+  stint: string,
+  number: number,
+) {
+  return `${runPath(session, run)}/laps/${stint}/${number}/video`;
+}
+
+export function SavedLap({ path }: { path: string }) {
+  return <LapPlayback key={path} path={path} />;
+}
+
+export default function LapVideo({
+  path,
+  close,
+  children,
+}: {
+  path: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useModalDialog();
+  return (
+    <dialog
+      className="guide lapVideo"
+      aria-labelledby="lapVideoTitle"
+      ref={dialog}
+      onClose={(event) => {
+        if (!event.currentTarget.open) close();
+      }}
+    >
+      <header>
+        <h2 id="lapVideoTitle">{children}</h2>
+        <button onClick={() => dialog.current?.close()}>Close</button>
+      </header>
+      <SavedLap path={path} />
+    </dialog>
+  );
+}

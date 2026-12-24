@@ -1,98 +1,141 @@
 import { useState, useMemo, useEffect } from "react";
 import type {
   Cal,
-  GridInspection,
+  Point,
   BirdProjection,
   Video,
-  Result,
 } from "../types";
-import { recordingCal, type EditorState } from "../library/recording";
+import { requestConflict, withoutLimits, type EditorState, type SavedSetup } from "../library/recording";
+import { calibrationDraft } from "../library/drafts";
+import type { DriveMaskData } from "./maskGeometry";
+import type { useReportRefresh } from "./useReportRefresh";
+import { floorLine } from "./finishLine";
 import { useTrackGrid } from "./useTrackGrid";
-import type { Mode } from "../replay/RacePlayer";
-import { api } from "../api";
+import type { Mode } from "../flow/navigation";
+
+// A saved report already owns its projection. Otherwise wait for the first
+// outline check to finish, then render the setup that it actually published.
+export function useTrackPreview(
+  { source, setup, result }: EditorState,
+  invalidate: ReturnType<typeof useReportRefresh>["invalidate"],
+  enabled: boolean,
+) {
+  const [preview, setPreview] = useState<{ setup: SavedSetup; view: BirdProjection | null }>();
+  useEffect(() => {
+    if (!enabled || result?.bird) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    source.projection(setup, "/overhead", signal)
+      .then((view) => !signal.aborted && setPreview({ setup, view }))
+      .catch((error) => {
+        if (signal.aborted) return;
+        if (requestConflict(error) === "setup") invalidate("setup");
+        else setPreview({ setup, view: null });
+      });
+    return () => controller.abort();
+  }, [source, setup, enabled, result?.bird, invalidate]);
+  return result?.bird ?? (preview?.setup === setup ? preview.view : undefined);
+}
 
 export function useCalibration(
-  { draft }: EditorState,
-  v: Video,
-  result: Result | null,
+  { draft, source: editor, video: original, setup }: EditorState,
+  refreshReport: ReturnType<typeof useReportRefresh>["refreshReport"],
   start: number,
   mode: Mode,
   mapping: boolean,
 ) {
-  const base = "/videos/" + v.id;
   const [adjusting, setAdjusting] = useState(false);
-  const [trackBird, setTrackBird] = useState<BirdProjection | null>(null);
-  const [mapFailed, setMapFailed] = useState(false);
 
-  const [inspection, setInspection] = useState<GridInspection | null>(null);
   const [tiles, setTiles] = useState(
     () =>
       draft?.tiles ??
-      (!v.calibration ||
-        [v.calibration.width, v.calibration.height].every((n) =>
+      (!original.calibration ||
+        [original.calibration.width, original.calibration.height].every((n) =>
           Number.isInteger(n * 2),
         )),
   );
-  const [saved, setSaved] = useState(() => recordingCal(v)),
-    [cal, setCal] = useState(draft?.cal ?? saved);
+  const saved = setup.data;
+  // Only unsaved changes override the setup published with the report.
+  const [edits, setEdits] = useState(() => calibrationDraft(draft?.cal, saved));
+  const cal = edits ?? saved;
   const calibrated = !!saved.points.length;
-  const trackGrid = useTrackGrid(v, cal, tiles, start, !mapping);
+  const [lens, setLens] = useState(original.lens);
+  const video = useMemo(() => ({
+    ...original, lens, calibration: calibrated ? saved : null,
+    timing: calibrated ? null : { finish: saved.finish, finish_reference: saved.finish_reference },
+  }), [original, lens, calibrated, saved]);
+  const trackGrid = useTrackGrid(editor, video, cal, tiles, start, !mapping);
   const autoScale = mode === "scale" && trackGrid.state.kind !== "manual";
   const previewGrid = trackGrid.edits?.data;
-  const updated = useMemo(
-    () => JSON.stringify(cal) !== JSON.stringify(saved),
-    [cal, saved],
-  );
-  const storeCalibration = (candidate: Cal) =>
-    api<Cal>(
-      // The engine detects limits once and keeps limits that were drawn or cleared.
-      base + "/calibration?auto_limits=true",
-      {
-        method: "PUT",
-        body: JSON.stringify(candidate),
-      },
-    );
+  const updated = !!edits;
   const mappingNotice = (value: Cal) =>
     value.drive_mask?.outer.length
       ? "Track mapped. Check the outline in Track limits."
       : "Track mapped without limits. Draw a boundary in Track limits if needed.";
-  useEffect(() => {
-    if (!mapping || !calibrated || updated || result?.bird) return;
-    let live = true;
-    setTrackBird(null);
-    setMapFailed(false);
-    api<BirdProjection>(base + "/overhead")
-      .then((view) => live && setTrackBird(view))
-      .catch(() => live && setMapFailed(true));
-    return () => {
-      live = false;
-    };
-  }, [saved, mapping, updated, result?.bird]);
 
-  function commitCalibration(value: Cal) {
-    setSaved(value);
-    setCal(value);
+  async function commitCalibration(next: SavedSetup) {
+    const refreshed = await refreshReport(next);
+    setEdits(undefined);
+    return { data: next.data, refreshed };
   }
+
+  async function saveCalibration(path: string, body: object) {
+    const next = await editor.saveSetup<Cal>(setup, path, {
+      method: "PUT",
+      body,
+    });
+    return commitCalibration(next);
+  }
+
+  async function saveTiming() {
+    const { finish, finish_reference } = cal;
+    const { data: timing, version } = await editor.saveSetup<NonNullable<Video["timing"]>>(setup, "/timing", {
+      method: "PUT",
+      body: { finish, finish_reference },
+    });
+    return commitCalibration({ data: { ...saved, ...timing }, version });
+  }
+
+  async function saveLens(file: File | null, updating: () => void) {
+    const body = new FormData();
+    if (file) body.append("file", file);
+    const { data: lens, version } = await editor.saveSetup<Video["lens"]>(setup, "/lens",
+      file ? { method: "POST", body } : { method: "DELETE" },
+    );
+    const current = withoutLimits(saved);
+    updating();
+    await refreshReport({ data: current, version });
+    setLens(lens);
+    if (edits) setEdits(calibrationDraft(withoutLimits(edits), current));
+    trackGrid.manual();
+  }
+
   return {
+    editor,
+    video,
     saved,
     cal,
     tiles,
     setTiles,
-    setCal,
-    setSaved,
+    setCal: (next: Cal) => setEdits(calibrationDraft(next, saved)),
+    setup,
+    refreshReport,
     trackGrid,
     autoScale,
     previewGrid,
     calibrated,
     updated,
+    canUseMap: calibrated && !updated,
+    lineOnly: mode === "finish" && !calibrated && !cal.points.length,
+    hasLine: saved.finish.length === 2,
     adjusting,
     setAdjusting,
-    trackBird,
-    mapFailed,
-    inspection,
-    setInspection,
-    storeCalibration,
-    commitCalibration,
+    storeCalibration: (candidate: Cal) => saveCalibration("/calibration?auto_limits=true", candidate),
+    saveLimits: (mask: DriveMaskData | null) => saveCalibration("/calibration", { ...saved, drive_mask: mask }),
+    saveFinish: (view: BirdProjection, points: Point[]) =>
+      saveCalibration("/calibration/finish", floorLine(view, points)),
+    saveTiming,
+    saveLens,
     mappingNotice,
   };
 }

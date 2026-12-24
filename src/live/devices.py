@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-from ..web.preview import encoder
+from ..core.encoding import encoder
 
 
 @dataclass(frozen=True)

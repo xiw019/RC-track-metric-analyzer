@@ -1,7 +1,10 @@
 import { useEffect, type ReactNode } from "react";
 import { Car, FlaskConical, Map as TrackMap } from "lucide-react";
-import type { DeviceInfo } from "../analysis/EnginePanel";
-import type { EngineOptions } from "../analysis/engine";
+import {
+  type DeviceInfo,
+  type EngineOptions,
+  effectiveEngine,
+} from "../analysis/engine";
 import { FlowHead } from "./Flow";
 import { setPreferences, useStoredPreferences } from "./preferences";
 
@@ -52,6 +55,14 @@ function Row({ title, sub, off, children }: { title: string; sub: string; off?: 
   );
 }
 
+export type StudioSettings = {
+  close: () => void;
+  info: DeviceInfo | null;
+  error: string;
+  options: EngineOptions;
+  onOptions: (next: EngineOptions) => void;
+};
+
 export default function Settings({
   close,
   track,
@@ -60,21 +71,14 @@ export default function Settings({
   options,
   onOptions,
   locked,
-}: {
-  close: () => void;
-  track?: TrackSettings;
-  info: DeviceInfo | null;
-  error: string;
-  options: EngineOptions;
-  onOptions: (next: EngineOptions) => void;
-  locked: boolean;
-}) {
+}: StudioSettings & { track?: TrackSettings; locked: boolean }) {
   const prefs = useStoredPreferences();
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, [close]);
+  const engine = effectiveEngine(options, info);
   const ready = !!info?.rf_detr;
   const gpu = !!info?.cuda_available;
   const chip = info?.accelerator === "coreml" ? "Mac's GPU" : "graphics card";
@@ -138,8 +142,8 @@ export default function Settings({
             >
               <select
                 aria-label="Processing"
-                value={options.device === "cuda" && !gpu ? "auto" : options.device}
-                disabled={locked || !ready || !options.rf_detr}
+                value={engine.device}
+                disabled={locked || !engine.rf_detr}
                 onChange={(e) => onOptions({ ...options, device: e.target.value as EngineOptions["device"] })}
               >
                 <option value="auto">Automatic</option>
@@ -154,7 +158,7 @@ export default function Settings({
             >
               <Switch
                 label="Find cars again after a gap"
-                on={ready && options.rf_detr}
+                on={engine.rf_detr}
                 disabled={locked || !ready}
                 set={(on) => onOptions({ ...options, rf_detr: on })}
               />

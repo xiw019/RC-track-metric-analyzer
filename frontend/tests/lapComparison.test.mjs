@@ -1,28 +1,38 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createReport } from "../src/analysis/workbench/report.ts";
+import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+
+// Node strips TypeScript but does not parse JSX. Compile only this presentation module.
+const loader = registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith("/ReportView.tsx")) return next(url, context);
+    const { outputText } = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext, jsx: ts.JsxEmit.ReactJSX },
+    });
+    return { format: "module", shortCircuit: true, source: outputText };
+  },
+});
+const { default: ReportView } = await import("../src/analysis/workbench/ReportView.tsx");
+loader.deregister();
+
+function editorButton(node, text, scope) {
+  if (Array.isArray(node)) return node.flatMap((child) => editorButton(child, text, scope));
+  if (!node?.props) return [];
+  if (node.props.id === scope) scope = undefined;
+  if (!scope && node.type === "button" && node.props.children === text) return [node.props.onClick];
+  if (typeof node.type === "function") return editorButton(node.type(node.props), text, scope);
+  return editorButton(node.props.children, text, scope);
+}
 import * as selection from "../src/analysis/workbench/selection.ts";
 import * as alignment from "../src/analysis/workbench/alignment.ts";
 import { recordingSession } from "../src/analysis/workbench/session.ts";
 
-// Exercise the same scripts that the desktop embeds. Layout and media decoding
-// belong to browser tests, but routing and alignment need no device or video.
-const source = [
-  "controls",
-  "visuals",
-  "channels",
-  "views",
-  "timeline",
-  "playback",
-]
-  .map((name) =>
-    readFileSync(
-      new URL("../src/analysis/workbench/" + name + ".js", import.meta.url),
-      "utf8",
-    ),
-  )
-  .join("\n");
+// Exercise the production controller with a small DOM and a controllable clock.
+// Layout and media decoding are checked in the browser.
 function desk(input) {
   const canvas = () => {
     const ctx = new Proxy({}, { get: (obj, k) => obj[k] ?? (() => {}) });
@@ -33,59 +43,52 @@ function desk(input) {
     calls = [],
     nodes = new Map();
   const context = {
+    paints: [],
     devicePixelRatio: 1,
-    Image: class {},
-    window: { addEventListener() {} },
+    Image: class { removeAttribute() {} },
+    window: new EventTarget(),
     getComputedStyle: () => ({ getPropertyValue: () => "#aaaaaa" }),
     cancelAnimationFrame() {},
     document: {
       createElement(tag) {
         if (tag === "canvas") return canvas();
-        return {
-          get innerHTML() {
-            return this.textContent;
-          },
+        if (tag === "video") return {
+          removeAttribute(name) { delete this[name]; },
+          load() {},
+          remove() {},
         };
+        throw new Error("Unexpected element " + tag);
       },
-      body: { appendChild() {} },
-      documentElement: {},
-      querySelector() {
-        return null;
-      },
+      host: {},
+      appendChild() {},
+      querySelector() { return null; },
       getElementById(id) {
         return nodes.get(id) ?? null;
       },
     },
   };
-  for (const id of ["main", "ctx", "tools", "primary", "foot"])
-    nodes.set(id, { style: {} });
-  const ui = runInNewContext(
-    '(()=>{"use strict";' +
-      source +
-      '\npaint=()=>{};return ({draw:(x)=>{q=x;chart("chart",[4,5,7,0])},mount:window.mountDesk,go,openRow,channelAt,loc,elapsed,page:()=>page,unavailable});})()',
-    context,
-  );
-  ui.mount({
+  const library = [{ id: "test", name: "Demo" }, { id: "next", name: "Other" }];
+  const ui = createReport(context.document, {
     data: input,
-    library: [
-      { id: "test", name: "Demo" },
-      { id: "next", name: "Other" },
-    ],
     choose: (id) => calls.push(id),
     onActivities: () => events.push("home"),
-    exit: (mode) => events.push(mode),
+    exit: (mode, frame) => events.push([mode, frame]),
     display: {
-      alignment,
-      selection,
+      remember() {},
       tr: (x) => x,
       toggleLanguage: () => languageChanges++,
       setUnit() {},
       unit: "mph",
     },
-  });
+  }, () => {}, context);
+  ui.paint = () => context.paints.push(ui.state.page === 3 ? ui.state.q : ui.state.frame);
+  const view = () => ReportView({ desk: ui, library });
+  const html = () => renderToStaticMarkup(view());
+  nodes.set("main", { get innerHTML() { return html().split("<main")[1].split("</main>")[0]; } });
+  nodes.set("ctx", { get innerHTML() { return html().split("</header>")[1].split("<main")[0]; } });
   if (!input.basic) {
-    context.window.desk.toggleLap(0, 0);
-    context.window.desk.toggleLap(1, 0);
+    ui.toggleLap(0, 0);
+    ui.toggleLap(1, 0);
   }
   nodes.set("chart", canvas());
   return {
@@ -95,6 +98,7 @@ function desk(input) {
     nodes,
     context,
     languageChanges: () => languageChanges,
+    view,
   };
 }
 const video = {
@@ -145,6 +149,138 @@ function fixture() {
   };
 }
 
+test("G direction uses absolute camera frame steps and the lap excludes its finish", () => {
+  const result = fixture();
+  result.start_frame = 397;
+  const car = result.cars[0];
+  car.samples = [397, 400, 402, 404, 405, 406, 439, 440].map((frame) => ({
+    frame, observed: frame !== 405, x: frame, y: frame === 406 ? 1 : 0,
+    // Encode the frame in the vertical coordinate, keeping the lap under 1g.
+    g_lat: frame === 404 ? -0.8 : 0, g_long: frame === 440 ? 20 : (frame - 400) / 100,
+  }));
+  const { ui, nodes, context } = desk(recordingSession(video, result));
+  // At 10 FPS the old stride starts at frame 2 and votes every third frame.
+  assert.equal(ui.turnSign(0), -1);
+  nodes.set("meter", nodes.get("chart"));
+  // Observe the frames drawn on the static layer, including the 1g scale.
+  const plotted = [];
+  const layer = context.document.createElement("canvas");
+  layer.getContext().fillRect = (x, y) => plotted.push([x, y]);
+  context.document.createElement = () => layer;
+  ui.meter();
+  const radius = 360 * 0.41;
+  const frames = plotted.map(([, y]) => Math.round(400 + (y - 180) * 100 / radius));
+  assert.deepEqual(frames, [400, 402, 404, 406, 439]);
+  assert.equal(plotted[2][0], 250 - radius * 0.8);
+  ui.state.q = 100;
+  ui.meter();
+  assert.equal(plotted.length, 5, "moving the cursor does not redraw the lap");
+});
+
+test("A dense clip keeps the G sampling phase for every possible start offset", () => {
+  for (const start of [396, 397, 398]) {
+    const result = fixture();
+    result.start_frame = start;
+    result.cars[0].samples = Array.from({ length: 20 }, (_, i) => ({
+      frame: start + i, observed: true, x: i, y: i * i,
+      g_lat: (start + i - 2) % 3 === 0 ? -1 : 1,
+    }));
+    const { ui } = desk(recordingSession(video, result));
+    assert.equal(ui.turnSign(0), -1);
+  }
+});
+
+test("The speed chart breaks at missing frames and absent speeds", () => {
+  const result = fixture();
+  result.start_frame = 400;
+  result.end_frame = 411;
+  result.cars[0].samples = [399, 400, 401, 403, 404, 405, 406, 407, 411, 412].map(
+    (frame) => ({ frame, speed: frame === 405 ? null : 1, observed: frame !== 407 }),
+  );
+  const { ui, nodes } = desk(recordingSession(video, result));
+  const ctx = nodes.get("chart").getContext("2d");
+  const strokes = [];
+  ctx.moveTo = () => strokes.push("start");
+  ctx.lineTo = () => strokes.push("join");
+  ui.drawTimeline({}, ctx, 500, 360);
+  // Ignore the four horizontal grid lines.
+  assert.deepEqual(strokes.slice(8), ["start", "join", "start", "join", "start", "start"]);
+});
+
+function slowPlayback(result) {
+  const { ui, context, nodes } = desk(recordingSession(video, result));
+  nodes.set("map", {});
+  let next;
+  context.performance = { now: () => 0 };
+  context.requestAnimationFrame = (callback) => {
+    next = callback;
+    return 1;
+  };
+  context.cancelAnimationFrame = () => {
+    next = undefined;
+  };
+  function tick(ms) {
+    const callback = next;
+    next = undefined;
+    callback(ms);
+  }
+  const controls = ui;
+  controls.changeRate(0.25);
+  return { ui, context, controls, paints: context.paints, tick, pending: () => !!next };
+}
+
+test("Disposing a playing desk cancels its clock, media callbacks and resize listener", () => {
+  const { ui, context, controls, paints, pending } = slowPlayback(fixture());
+  controls.go(3);
+  controls.play();
+  assert.ok(pending());
+  paints.length = 0;
+  context.window.dispatchEvent(new Event("resize"));
+  assert.equal(paints.length, 1);
+  ui.dispose();
+  ui.dispose();
+  assert.equal(pending(), false);
+  paints.length = 0;
+  context.window.dispatchEvent(new Event("resize"));
+  assert.deepEqual(paints, []);
+  for (const video of ui.videos) {
+    assert.equal(video.src, undefined);
+    assert.equal(video.onloadeddata, null);
+    assert.equal(video.onseeked, null);
+    assert.equal(video.onerror, null);
+  }
+});
+
+test("Quarter speed paints each changed frame once and stops on the last picture", () => {
+  const { controls, paints, tick, pending } = slowPlayback(null);
+  controls.seek(1497);
+  paints.length = 0;
+  controls.play();
+  for (let ms = 0; ms <= 700 && pending(); ms += 100) tick(ms);
+  assert.deepEqual(paints, [1497, 1498, 1499]);
+  assert.equal(pending(), false);
+  controls.step(-1);
+  controls.seek(1498);
+  assert.deepEqual(paints.slice(-2), [1498, 1498]);
+  controls.play();
+  assert.equal(pending(), true);
+  controls.play();
+  assert.equal(pending(), false);
+});
+
+test("Comparison still paints progress between video frames", () => {
+  const { controls, paints, tick } = slowPlayback(fixture());
+  controls.go(3);
+  controls.seek(0);
+  paints.length = 0;
+  controls.play();
+  // At 10 fps both positions round to the same video frame.
+  tick(10);
+  tick(110);
+  assert.equal(paints.length, 2);
+  assert.ok(paints[0] > 0 && paints[1] > paints[0]);
+});
+
 test("Same lap numbers on different cars preserve frame origin and finish precision", () => {
   const { ui } = desk(recordingSession(video, fixture()));
   assert.equal(ui.loc(0, 0), 400);
@@ -163,41 +299,155 @@ test("A reversed time axis leaves all cars in the workspace", () => {
   const data = fixture();
   data.chrono.cars[7].laps[1].time[10] = 0;
   const { ui, nodes } = desk(recordingSession(video, data));
-  assert.equal(ui.page(), 1);
+  assert.equal(ui.state.page, 1);
   assert.match(nodes.get("main").innerHTML, /Car 1/);
-  assert.ok(ui.unavailable(3));
+  ui.go(3);
+  assert.equal(ui.state.page, 1);
 });
 test("Opening another recording never exits into the editor", () => {
   for (const data of [null, fixture(), { ...fixture(), chrono: null }]) {
-    const { ui, events, calls } = desk(recordingSession(video, data));
-    ui.openRow(1);
+    const { ui, events, calls, view } = desk(recordingSession(video, data));
+    ui.openRow("next");
     assert.deepEqual(calls, ["next"]);
     assert.deepEqual(events, []);
-    ui.openRow(0);
-    assert.equal(ui.page(), 1);
-    ui.go(0);
+    ui.openRow("test");
+    assert.equal(ui.state.page, 1);
+    ui.home();
     assert.deepEqual(events, ["home"]);
-    ui.go(5);
-    ui.go(6);
-    assert.deepEqual(events, ["home", "scale", "select"]);
+    // Invoke the actual React handlers to verify the editor destinations.
+    for (const name of ["Track setup", "Tracking"]) editorButton(view(), name)[0]();
+    assert.deepEqual(events, ["home", ["scale", ui.state.frame], ["select", ui.state.frame]]);
   }
+});
+test("Leaving comparison pauses once and bookmarks the editor's camera frame", () => {
+  const { ui, context, events, nodes } = desk(recordingSession(video, fixture()));
+  nodes.set("map", {});
+  let stops = 0, bookmark;
+  context.cancelAnimationFrame = () => stops++;
+  ui.state.settings.remember = (value) => { bookmark = value; };
+  ui.go(3);
+  ui.seek(100);
+  stops = 0;
+  ui.leave("review");
+  assert.equal(stops, 1);
+  assert.equal(bookmark.position, 100);
+  assert.equal(bookmark.frame, 420);
+  assert.deepEqual(events, [["review", 420]]);
+});
+test("A partial report only reads the cars whose speeds it displays", () => {
+  const { ui, nodes } = desk(recordingSession(video, { ...fixture(), chrono: null }));
+  const reads = [];
+  const sample = ui.currentSample;
+  ui.currentSample = (i) => {
+    reads.push(i);
+    return sample(i);
+  };
+  nodes.delete("chart");
+  for (const id of ["slider", "speed", "rfocus0", "rfocus1"]) nodes.set(id, {});
+  ui.seek(400);
+  ui.paintTimeline();
+  assert.deepEqual(reads, [0]);
+  assert.equal(nodes.get("speed").textContent, "10.0");
+  reads.length = 0;
+  ui.go(2);
+  ui.paintTimeline();
+  assert.deepEqual(reads, [0, 1]);
+  assert.equal(nodes.get("rfocus0").textContent, "10.0 mph");
+  assert.equal(nodes.get("rfocus1").textContent, "— mph");
 });
 test("Untracked clips allow replay while comparison and telemetry remain disabled", () => {
   const { ui, nodes } = desk(recordingSession(video, null));
   ui.go(2);
   ui.go(3);
   ui.go(4);
-  assert.equal(ui.page(), 2);
+  assert.equal(ui.state.page, 2);
   assert.match(nodes.get("main").innerHTML, /id="cam"/);
   assert.doesNotMatch(nodes.get("main").innerHTML, /id="bird"/);
+});
+test("The pace graph reads each lap a bounded number of times and keeps the first tied best", () => {
+  const data = recordingSession(video, fixture());
+  let reads = 0;
+  for (const car of data.cars) {
+    const [sample] = car.laps;
+    car.laps = Array.from({ length: 100 }, (_, i) => ({
+      ...sample,
+      n: i + 1,
+      get total() {
+        reads++;
+        return i === 17 || i === 21 ? 3.1 : 4 + i / 1000;
+      },
+    }));
+  }
+  const { ui, nodes } = desk(data);
+  nodes.set("pacegraph", nodes.get("chart"));
+  ui.toggle("sorted");
+  reads = 0;
+  ui.paceGraph();
+  assert.ok(reads <= 6 * 200, `Read lap times ${reads} times for 200 points`);
+  assert.equal(ui.fastestIndex(0), 17);
+  assert.equal(ui.fastestIndex(1), 17);
+  const ranked = ui.state.laps;
+  renderToStaticMarkup(ReportView({ desk: ui, library: [] }));
+  assert.equal(ui.state.laps, ranked);
+  assert.equal(ranked.rows[0].j, 0, "Sorting the report must not reorder replay laps");
+});
+
+test("Incomplete reports explain the missing data and offer the next available editor", () => {
+  const { cars } = fixture();
+  const points = [[0, 0], [10, 0], [10, 5], [0, 5]];
+  const track = { points, finish: [] };
+  const timed = { points, finish: [[2, 0], [2, 2]] };
+  for (const [lineup, calibration, reason, button, mode] of [
+    [[], null, "Choose the track and cars", "Track setup", "scale"],
+    [[], track, "Choose the track and cars", "Choose cars", "select"],
+    [cars, null, "Calibrate the track", "Track setup", "scale"],
+    [cars, track, "Set a finish line", "Place the line", "finish"],
+    [cars.slice(0, 1), timed, "Two complete laps", "Review tracking", "select"],
+    [cars, timed, "incomplete distance data", "Review tracking", "select"],
+  ]) {
+    const { nodes, view, events, ui } = desk(recordingSession(video, { cars: lineup, calibration, start_frame: 0 }));
+    assert.ok(nodes.get("main").innerHTML.includes(reason), reason);
+    if (!lineup.length) assert.doesNotMatch(nodes.get("main").innerHTML, /<button/);
+    assert.ok(nodes.get("ctx").innerHTML.includes(">" + button + "</button>"), button);
+    editorButton(view(), button, "ctx")[0]();
+    assert.deepEqual(events, [[mode, ui.state.frame]]);
+  }
 });
 test("full and partial reports return to Runs without archive controls", () => {
   for (const result of [fixture(), { ...fixture(), chrono: null }]) {
     const { ui, nodes, events } = desk(recordingSession(video, result));
     assert.match(nodes.get("ctx").innerHTML, /aria-label="Run"/);
     assert.doesNotMatch(nodes.get("ctx").innerHTML, /Save report|Save session/);
-    ui.go(0);
+    ui.home();
     assert.deepEqual(events, ["home"]);
+  }
+});
+
+test("Classification and fastest car use the shown laps and the same held peak", () => {
+  const data = fixture();
+  data.cars[0].stats.best_lap_time = 3.123;
+  delete data.cars[1].stats.best_lap_time;
+  data.cars[1].laps[0].lap_time = 3.5;
+  data.chrono.cars[8].top_speed = 32.18688;
+  const { nodes } = desk(recordingSession(video, data));
+  const html = nodes.get("main").innerHTML;
+  const summary = html.split("</table>")[0];
+  assert.match(summary, /Car 1.*3\.500.*20\.0/);
+  assert.doesNotMatch(summary, /Car 0/);
+  const ranking = html.split("Ranked by best lap")[1].split("</table>")[0];
+  assert.match(ranking, /Car 1.*3\.500.*20\.0.*Car 0.*4\.000.*\+0\.500.*10\.6/);
+  assert.doesNotMatch(ranking, /3\.123|NaN|undefined/);
+});
+
+test("Partial reports use held peaks, then raw speed, and show a dash for missing values", () => {
+  const data = fixture();
+  data.cars.length = 1;
+  for (const [held, raw, expected] of [[32.18688, 17, "20.0"], [null, 17, "10.6"], [null, null, "—"]]) {
+    data.chrono.cars[7].top_speed = held;
+    data.cars[0].stats.top_speed = raw;
+    const { nodes } = desk(recordingSession(video, data));
+    const peak = nodes.get("main").innerHTML.split("<small>Peak</small>")[1].split("</strong>")[0];
+    assert.ok(peak.endsWith(">" + expected), peak);
   }
 });
 
@@ -211,20 +461,44 @@ test("A partial session uses only the laps shown for the selected car", () => {
   assert.equal(html.match(/4\.000/g).length, 3);
 });
 
+test("A retained map redraws its lines when switching car or reference lap", () => {
+  const data = recordingSession(video, fixture());
+  data.cars.forEach(Object.freeze);
+  const { ui, nodes } = desk(data);
+  const canvas = nodes.get("chart");
+  nodes.set("map", canvas);
+  const layer = (mode) => {
+    ui.course("map", mode);
+    return canvas.background.layer;
+  };
+  ui.setLayer(2);
+  const first = layer("accel");
+  assert.equal(layer("accel"), first);
+  ui.selectCar(1);
+  assert.notEqual(layer("accel"), first);
+  ui.go(3);
+  const comparison = layer("compare");
+  ui.promote(ui.state.selection[0], 1);
+  assert.notEqual(layer("compare"), comparison);
+  ui.turnSign(0);
+});
+
 test("Telemetry reuses only the current sector and display settings", () => {
   const { ui, context, nodes, languageChanges } = desk(
     recordingSession(video, fixture()),
   );
   const canvas = nodes.get("chart");
   const layer = (x) => {
-    ui.draw(x);
-    return canvas.background.layer;
+    ui.state.q = x;
+    ui.chart("chart", [4, 5, 7, 0]);
+    return canvas.background?.layer;
   };
   canvas.clientWidth = 0;
-  ui.draw(0);
+  layer(0);
   assert.equal(canvas.background, undefined);
   canvas.clientWidth = 500;
   const first = layer(0);
+  assert.ok(first);
   assert.equal(layer(12), first);
   const second = layer(70);
   assert.notEqual(second, first);
@@ -234,11 +508,11 @@ test("Telemetry reuses only the current sector and display settings", () => {
   context.devicePixelRatio = 2;
   assert.notEqual(layer(73), larger);
   const scaled = layer(74);
-  context.window.desk.changeLanguage();
+  ui.changeLanguage();
   assert.equal(languageChanges(), 1);
-  context.document.documentElement.lang = "zh";
+  context.document.host.lang = "zh";
   const translated = layer(75);
   assert.notEqual(translated, scaled);
-  context.window.desk.setUnits(0);
+  ui.setUnits(0);
   assert.notEqual(layer(75), translated);
 });

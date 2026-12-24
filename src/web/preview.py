@@ -1,26 +1,14 @@
 """One decoded frame per preview frame, including on variable-rate phone recordings."""
-import os
+from fractions import Fraction
 from pathlib import Path
-import shutil
 import subprocess
 from threading import Event, Lock
 
 import cv2
 
+from ..core.encoding import encoder
+
 _build = Lock()
-
-
-def encoder():
-    executable = os.getenv('RC_FFMPEG') or shutil.which('ffmpeg')
-    if executable:
-        return executable
-    try:
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except (ImportError, RuntimeError):
-        # Also support a base Anaconda installation alongside a tracking environment.
-        folder = Path.home() / 'anaconda3/Lib/site-packages/imageio_ffmpeg/binaries'
-        return str(next(folder.glob('ffmpeg-*.exe'), 'ffmpeg'))
 
 
 def frames_match(path: Path, tail: int = 120) -> bool:
@@ -43,7 +31,16 @@ def frames_match(path: Path, tail: int = 120) -> bool:
         cap.release()
 
 
-def normalise_video(source: Path) -> Path:
+def _frame_clock(fps, filters=''):
+    # Index each visible picture exactly once, regardless of the source timestamps.
+    period = str(1 / Fraction(fps).limit_denominator(1_000_000))
+    # FFmpeg 7 can omit the final duration. Each packet lasts one encoder tick.
+    # Preserve both timestamps explicitly so reordered B-frames remain visible.
+    return ['-vf', f'{filters}settb={period},setpts=N', '-enc_time_base', period,
+            '-fps_mode', 'passthrough', '-bsf:v', 'setts=pts=PTS:dts=DTS:duration=1']
+
+
+def normalise_video(source: Path, fps: float) -> Path:
     """Re-encode every shown frame at a constant rate, keeping the full size.
 
     Returns the new MP4, which replaces the source. Raises ValueError and
@@ -51,9 +48,9 @@ def normalise_video(source: Path) -> Path:
     """
     out = source.with_suffix('.mp4')
     part = source.with_name(source.stem + '.converting.mp4')
-    args = [encoder(), '-loglevel', 'error', '-nostdin', '-y', '-i', str(source),
-            '-map', '0:v:0', '-map_metadata', '-1', '-an', '-c:v', 'libx264', '-crf', '17',
-            '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-fps_mode', 'cfr',
+    args = [encoder(), '-loglevel', 'error', '-nostdin', '-y', '-xerror', '-err_detect', 'explode',
+            '-i', str(source), '-map', '0:v:0', '-map_metadata', '-1', '-an', '-c:v', 'libx264', '-crf', '17',
+            '-preset', 'veryfast', '-pix_fmt', 'yuv420p', *_frame_clock(fps),
             '-movflags', '+faststart', str(part)]
     try:
         run = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
@@ -82,11 +79,11 @@ def make_preview(source: Path, out: Path, meta: dict, stop: Event | None = None)
         fps = meta['fps']
         try:
             # Discard audio/metadata. Each frame is indexed by the tracker, not by phone PTS.
-            filters = f"scale='min(1920,iw)':-2:force_divisible_by=2,setsar=1,settb=AVTB,setpts=N/({fps}*TB)"
+            filters = "scale='min(1920,iw)':-2:force_divisible_by=2,setsar=1,"
             args = [encoder(), '-loglevel', 'error', '-nostdin', '-y', '-i', str(source),
-                    '-map', '0:v:0', '-map_metadata', '-1', '-an', '-vf', filters,
+                    '-map', '0:v:0', '-map_metadata', '-1', '-an', *_frame_clock(fps, filters),
                     '-c:v', 'libx264', '-threads', '4', '-pix_fmt', 'yuv420p', '-crf', '17',
-                    '-preset', 'veryfast', '-g', '15', '-r', str(fps), '-fps_mode', 'cfr',
+                    '-preset', 'veryfast', '-g', '15',
                     '-movflags', '+faststart', str(part)]
             # The desktop window can close before a long encode finishes.
             # Reap the encoder before removing its partial file on Windows.

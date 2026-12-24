@@ -3,7 +3,8 @@ import unittest
 import cv2
 import numpy as np
 
-from src.core.traffic import TrafficTracker, _Foreground, _Region
+from src.core.foreground import Foreground, Region
+from src.core.traffic import TrafficTracker
 
 
 class TrafficTests(unittest.TestCase):
@@ -30,7 +31,7 @@ class TrafficTests(unittest.TestCase):
     def test_reused_images_match_fresh_masks_including_empty_frames(self):
         self.road[67:75, 96:101] = 250
         road = cv2.cvtColor(self.road, cv2.COLOR_BGR2GRAY)
-        foreground = _Foreground(self.road)
+        foreground = Foreground(self.road)
         kernel = np.ones((3, 3), np.uint8)
         for image in (self.frame((100, 70, self.green)), self.road, self.frame((0, 90, self.red))):
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -43,7 +44,7 @@ class TrafficTests(unittest.TestCase):
             np.testing.assert_array_equal(foreground.road, road)
 
     def test_preparation_retains_only_the_gain_of_each_individual_frame(self):
-        foreground = _Foreground(self.road)
+        foreground = Foreground(self.road)
         first = self.frame((80, 80, self.green))
         gain, regions = foreground.prepare(first)
         blank, other = foreground.prepare(self.road)
@@ -58,8 +59,8 @@ class TrafficTests(unittest.TestCase):
                                 (125, 140, self.white)], [0])
         car = tracker.cars[0]
         car.project(1)
-        near = _Region((91, 80), self.box(91, 80), 180, car.contrast, (0., 50.))
-        far = _Region((320, 80), self.box(320, 80), 180, car.contrast, car.anchor)
+        near = Region((91, 80), self.box(91, 80), 180, car.contrast, (0., 50.))
+        far = Region((320, 80), self.box(320, 80), 180, car.contrast, car.anchor)
         for _ in range(4):
             costs = np.array([[.25, 12.]])
             tracker._doubt_after_split(costs, [near, far], None, None)
@@ -87,7 +88,7 @@ class TrafficTests(unittest.TestCase):
         car.streak = 4
         for t, paint in enumerate([(-20., -35.), (-21., -38.), (-23., -41.)], 1):
             car.project(t)
-            region = _Region(car.last, car.box, car.area, car.contrast, paint)
+            region = Region(car.last, car.box, car.area, car.contrast, paint)
             self.assertLess(car.cost(region), 1.)
             car.accept(t, region, isolated=False)
         self.assertLess(abs(car.paint[1] - car.anchor[1]), 3.)

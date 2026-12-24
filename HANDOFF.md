@@ -1,5 +1,23 @@
 # RC Track Studio engineering handoff
 
+**Workspace and import cleanup through 4d3ec94.** See [ownership](docs/Architecture.md#workspace-ownership) and [checks](docs/ReviewVerification.md#workspace-and-import-cleanup-from-488ce18). Use the matching engine and client. Startup recovery requires active jobs to carry their Session and Run IDs. Previously saved receipts still use the original binding checks. No schema change. Return both components to 488ce18 for rollback. Windows release verification remains open.
+
+**Shared vehicle assignments and React analysis through fd4b90b.** See [ownership](docs/Architecture.md#vehicle-assignment-and-analysis-reports) and [R43-R47 evidence](docs/ReviewVerification.md#replacement-from-5d6b4cd). Deploy the client and engine together. Rebuild experimental tracking results without explicit bounds or car IDs. The catalogue schema did not change. Roll back both components to 5d6b4cd if needed. The older Windows candidate excludes this replacement. Full discovery had one blocked upgrade test (WinError 4551) and 781 passes. The Windows delivery gate remains open.
+
+**Workspace consolidation through b21dd70.** See [R38-R42](docs/ProjectChecklist.md#workspace-consolidation-from-feeb978) and [checks](docs/ReviewVerification.md#workspace-consolidation-from-feeb978). Frontend only. Rebuild the client from feeb978 to roll back this group. The Windows release gate remains open.
+
+**Retirement after c2095b4.** See [R26-R37](docs/ProjectChecklist.md#retirement-from-c2095b4) and [evidence](docs/ReviewVerification.md#retirement-from-c2095b4). Use the client and engine together. Roll back both to c2095b4 if needed. The catalogue schema did not change. The older 0.4.19 local build excludes this work and must not be shipped. Regenerate the build and rerun release checks on the integration source before publication.
+
+**Windows 0.4.19 candidate**. See [preflight evidence](docs/ReviewVerification.md#windows-0419-candidate) and [delivery checklist](docs/ProjectChecklist.md#windows-delivery-after-the-refactor). The local 7593568 candidate passed automation and isolated package checks. Keep 0.4.18 installed pending reference verification and publication. Local release notes are in `local_data/release-inputs/notes-0.4.19.md`. Keep README download links on the published version until the new assets are available.
+
+**System review from `84b3b26`.** Start with the [decisions](docs/Architecture.md#system-review-from-84b3b26), [delivery register](docs/ProjectChecklist.md#system-review-from-84b3b26) and [measured checks](docs/ReviewVerification.md#system-review-from-84b3b26). This branch now creates `run-library-v4.sqlite3` in one transaction. Keep all older libraries intact. Use a fresh folder for a development build before `341cf86` that used an intermediate v4 checksum. There is no migration. Use the matching old checkout and library together for rollback. No release or installed copy has changed.
+
+**Shared vehicle editing, clocks and reads through 9048214.** Run results include stable replay links. A single-source Run is checked again before opening. See the latest verification notes for offline retry, vehicle picker collisions and temporary package calibration limits. Online and offline Car records share selection with the comparison table. The shared playback clock owns media readiness and clip completion. Only a complete lap can advance automatically to another part. Newly created named cars default to local photos in both workflows. Updating an existing ID without a scope keeps its current flag. The recording rename dialog explains why an alias leaves the vehicle library unchanged. Start with the [current rules](docs/Architecture.md#shared-vehicle-directory-and-report-recovery), [remaining work](docs/ProjectChecklist.md#shared-business-rules) and [focused checks](docs/ReviewVerification.md#shared-vehicle-directory-and-report-recovery). Prioritize shared business logic and clarity over small performance differences. Keep development tests focused. Windows delivery stays pending until the system goal and release checks are complete.
+
+**Editor and replay review from e8535eb.** The tested source is 7242a95. See [editor ownership](docs/Architecture.md#editor-and-replay-lifetimes), [priorities](docs/ProjectChecklist.md#editor-and-replay-priorities) and [verification](docs/ReviewVerification.md#editor-and-replay-review). Use the client and server together. The new initial read requires the selected Run headers. Return to e8535eb as a pair for rollback. The catalogue did not change.
+
+Concurrent edits are checked on read and save. There is no background synchronization between windows. Keep vehicle input and naming shared while preserving separate clocks and undo histories. Profile editor opens against a contemporaneous control before claiming a latency gain. The isolated Live lock control identifies a busy database but does not explain the historical 503. Physical camera work, tracking research and model training remain paused. The notes below describe earlier milestones.
+
 **Track recognition** · D3 and reviewed D4 build on `2df2d8c`. See `b0222e6` for controls, `3005e73` for matching, `941ba12` for decisions and `2cac68e` for review. Read the [plan](docs/DigitalTrack.md) and [checklist](docs/ProjectChecklist.md#assisted-track-recognition). Never treat matching grid indices as common landmarks. Keep review separate from identification, preserve map history and recheck every input before writing. Test the two calibrated private camera views as well as the three recording regressions. Keep all media outside Git.
 
 **Live Run** · Start with the [delivery plan](docs/LiveRun.md) and [checklist](docs/ProjectChecklist.md#live-run-and-shared-analysis). Baseline `5a1a6d4` creates Runs on admission and closes them when the track empties. Preserve this contract for existing clients. A Live Run owns its recording policy and timing scope separately. Keep measurements in the local catalogue. The optional scope in `6a0140a` reserves a Run before calibration. Omitting it preserves automatic grouping. `RunWorkbench` reads committed passages independently of capture and adapts recorded results in memory. The Windows camera reuses a confirmed finish only in a matching view. The owner catalogue stores one default per camera and pinned revision, or per camera and Session when unpinned. Read older camera marks only for their original Live Run Session. Keep automatic reuse separate from an explicit redraw. Live detection uses CPU. Verify scope, loss, timing continuity and review against the [practice guide](docs/Practice.md#automatic-practice-timing).
@@ -24,7 +42,7 @@
 
 **Race data.** Commit `81f18f2` completes the P0.3 read path on the development branch. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
 
-**Run analysis · 0.4.9.** Baseline `389fc05`. Drop a video on Sessions to create a dated Session and Run 1. Link video adds a source to a chosen Run. All Studio analysis, report navigation and exports require a source link. Keep the compatibility API disabled in Studio. Released 0.4.8 builds retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation) and [verification](docs/ActivityWorkspace.md#run-import-verification).
+**Run analysis · 0.4.9.** Baseline `389fc05`. Drop a video on Sessions to create a dated Session and Run 1. Link video adds a source to a chosen Run. All Studio analysis, report navigation and exports require a source link. Historical snapshot endpoints have been removed. Released 0.4.8 builds retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation) and [verification](docs/ActivityWorkspace.md#run-import-verification).
 
 **Activity workspace · 18 December 2026.** Windows 0.4.15 adds metric map editing and manual camera registration. Read the [workflow](docs/ActivityWorkspace.md) and [evidence](docs/ProjectChecklist.md#map-review-and-registration). Windows 0.4.14 predates these changes. Combined analysis remains future work.
 
@@ -46,7 +64,7 @@ git show HEAD:VERSION
 
 Read [Development](docs/Development.md) for setup, [frontend notes](frontend/README.md) for module ownership and [Releasing](RELEASING.md) before release work. Keep the tracking lab separate.
 
-## Next task for an agent
+## Deferred research from the earlier handoff
 
 **P0.5e and P0.5f · Continuous learning.** Read the [learning plan](docs/IdentityStorage.md#continuous-learning-plan), [verification and rollback](docs/IdentityStorage.md#live-learning-verification) and [checklist](docs/ProjectChecklist.md). From `7705bdd`, `e1119bb` keeps bounded appearance evidence in each open Stint. Commit `fcf6c8a` confirms staggered arrivals and freezes learning after a gap. Tracks 45 and 54 in the Hong Kong window starting at second 10 now resume numbers 1 and 5. Both individual and simultaneous reference masks retained 28 of 28 dominant numbers. This is one camera with controlled gaps. Durable recognition, correction examples and model training remain separate stages.
 
@@ -106,7 +124,7 @@ The Windows installer was refreshed under the existing v0.4.6 tag by explicit re
 ### Existing uses of Session
 
 * [EditorState](frontend/src/library/recording.ts) contains a video, optional result, job and draft. This is transient UI state.
-* In the optional compatibility API, [saved reports](src/web/saved_sessions.py) store a version 1 ZIP containing `metadata.json`, `results.json` and an optional `bird.jpg`. The source video stays in the library. Opening a snapshot reads its stored results and checks source size and modification time for playback availability. Saving verifies the recording revision before and after creating the result.
+* Studio leaves historical ZIP archives and folder labels untouched. The API imports media into a Run before calibration, analysis or export. A raw asset ID only identifies an import candidate.
 * [The workbench session](frontend/src/analysis/workbench/session.ts) converts results into display data. Observed samples supply measured telemetry. Incomplete distance traces fall back to the timeline. Distance comparison requires complete profiles, at least two laps, a usable projection and a valid reference path of 201 points.
 * [The domain Session](src/domain/race.py) describes measured race data. It borrows channels through the recording adapter. It has no activity editing or persistence lifecycle.
 
@@ -118,7 +136,7 @@ The priority groups describe impact. Use each numbered item as a review boundary
 
 ### P0.1 · Encapsulate the job queue
 
-**Integrated in v0.4.7.** [Tracking routes](src/web/routes/tracking.py) now request public snapshots and detection through [TrackingJobs](src/web/services/tracking_jobs.py). [Car renaming](src/web/routes/results.py) and [snapshot saving](src/web/saved_sessions.py) use the same recording guard. The original review sequence follows for comparison with the baseline.
+**Integrated in v0.4.7.** [Tracking routes](src/web/routes/tracking.py) request public snapshots and detection through [TrackingJobs](src/web/services/tracking_jobs.py). [Car renaming](src/web/routes/results.py) uses the same recording guard. The original review sequence follows for comparison with the baseline.
 
 1. Characterize status lookup, cancellation and listing with two owners. Then move these three operations into `TrackingJobs`. Candidate methods are `status(owner, job_id)`, `cancel(owner, job_id)` and `active(owner)`. Return public snapshots without the owner, event or other private fields.
 2. Move detection submission behind a queue method. Keep frame searches and tracking on the same worker. Preserve the distinction between global worker occupancy and access to one user's recording.
@@ -128,15 +146,15 @@ The priority groups describe impact. Use each numbered item as a review boundary
 
 ### P0.2 · Give trackers a common contract
 
-The task runner currently selects concrete classes, examines their types and knows how to handle each result. Introduce a small Python `Protocol`, a factory and adapters around existing trackers. Keep numerical routines as functions where state adds no value. Use composition for differences in capabilities. A tracker that cannot prepare frames ahead of time should not need to implement a fake preparation method.
+The [shared factory](src/core/tracker_factory.py) returns an initialized adapter to [the worker](src/web/services/tracking_jobs.py) and [live timing](src/live/timing.py). The Tracker protocol exposes ordered initial samples, frame updates and final association statistics. Optional preparation and rejoin callbacks bind once during selection. The worker may prefetch only when preparation is available. The live caller fills gaps while the adapter owns the engine's motion reset.
 
-Preserve the selection order in [the worker](src/web/services/tracking_jobs.py).
+Preserve the selection order.
 
 1. Try [TrafficTracker](src/core/traffic.py) first, including for a single selection.
 2. If that fails with multiple selections, use [JointTracker](src/core/joint_tracker.py).
 3. For a single selection without a traffic tracker, try [MotionLock](src/core/motion_lock.py), then [HybridSingleObjectTracker](src/core/hybrid_tracker.py).
 
-Have the factory return an initialized adapter. Define how it exposes initial samples, frame updates, optional preparation, earlier frame corrections and final statistics. Normalize one car and multiple cars to ordered samples without losing IDs. Keep source frame numbers distinct from elapsed tracker indices.
+Keep source frame numbers distinct from elapsed tracker indices. [Late corrections](src/core/tracking_samples.py) preserve measured observations and the prefix of a resumed track. Both motion resets require four path points. [Live rejoin](src/live/rejoin.py) checks this minimum alongside the existing time requirement. See [the two-recording comparison](docs/ReviewVerification.md#tracker-adapters).
 
 **Acceptance.** Exercise each engine, including fallback paths. Compare engine labels, boxes, states, observed flags, ReID hits, merge counts and recovered samples. Verify a resumed track keeps its prefix and that delayed revisions never overwrite measured observations. Preserve decode prefetch and cancellation. Benchmark before adding allocations in the frame loop.
 
@@ -164,9 +182,7 @@ Decide which values are required at each level. A transponder could supply cross
 
 ### P1.2 · Type the analysis workbench incrementally
 
-[AnalysisDesk](frontend/src/analysis/workbench/AnalysisDesk.tsx) assembles raw scripts inside an iframe. [Controls](frontend/src/analysis/workbench/controls.js) expose `window.mountDesk` and `window.desk`, while playback and renderers share mutable variables. The parent TypeScript compiler cannot type check these script strings.
-
-Define the mount data and callbacks first. Move pure transformations into typed modules, following [alignment](frontend/src/analysis/workbench/alignment.ts). Then isolate playback state and extract the camera, map, telemetry and lap comparison renderers one at a time. Keep the iframe until a tested replacement can preserve focus, keyboard routing, layout and isolation. Keep user supplied names and recording data out of script source.
+[AnalysisDesk](frontend/src/analysis/workbench/AnalysisDesk.tsx) owns a scoped shadow root. [ReportView](frontend/src/analysis/workbench/ReportView.tsx) binds React controls to [report commands](frontend/src/analysis/workbench/report.ts). The host disposes both players and the resize listener on exit. Keep computed charts, timing and keyboard behavior covered by the production module tests and browser fixtures.
 
 **Acceptance.** Compare the same positions in both speed units. Verify language and unit changes preserve the playhead. Check the [chart cache](frontend/src/analysis/workbench/channels.js) after resizing, changing pixel ratio, changing the active car or reference lap, crossing sectors and switching recordings. Keep animation callbacks and translation observers scoped to the current document.
 

@@ -1,8 +1,8 @@
 # Race data and recorded analysis
 
-**Terminology.** This guide describes the measured Session. The [activity workspace](ActivityWorkspace.md) stores the visit and its Runs. See the [architecture guide](Architecture.md#identity-and-ownership) for the distinction between a measured Track, a published layout revision and the camera calibration.
+**Terminology.** This guide describes one measured report. The [activity workspace](ActivityWorkspace.md) stores the visit and its Runs. See the [architecture guide](Architecture.md#identity-and-ownership) for the distinction between a measured Track, a published layout revision and the camera calibration.
 
-[ResultService](../src/web/services/result_service.py) finishes measurement and projection before handing its result to [RecordedAnalysis](../src/analysis/recorded.py). Use `analysis.session` for lap and telemetry logic. Accessing it builds a [Session](../src/domain/race.py) once for that result. There is no cache across requests.
+[ResultService](../src/web/services/result_service.py) finishes measurement and projection before handing its result to [RecordedAnalysis](../src/analysis/recorded.py). Use `analysis.report` for lap and telemetry logic. Accessing it builds a [MeasuredReport](../src/domain/race.py) once for that result. There is no cache across requests.
 
 The adapter borrows sample rows, distance channels and the reference path. Treat both the payload and these sequences as read only. Frozen data classes protect field assignment, while nested arrays remain shared. Each pass over vehicle telemetry produces fresh typed samples. Reading lap counts never walks the frames.
 
@@ -12,19 +12,22 @@ The adapter borrows sample rows, distance channels and the reference path. Treat
 * A timed lap only needs a number and duration. Crossing times retain their original precision. Frame indices stay relative to the source recording. Missing geometry, measurements and distance channels remain absent. A candidate alone cannot supply a measured position.
 * A source without video can construct domain values directly. It can omit frames, geometry and telemetry. Keep source specific diagnostics in the adapter.
 * The [CSV writer](../src/analysis/trajectory_csv.py) reads original pixel coordinates and recovery fields. For ordered frames it assigns each lap from its first frame up to the next crossing, excluding the end frame. Frames outside completed laps keep empty timing cells. This convention applies to CSV. The measurement engine retains its own sampling rules.
-* JSON responses and version 1 archives keep the original payload, including unfamiliar fields. A snapshot owns its image URL. Saving copies only the result and image dictionaries when changing that URL. Revision checks, source stamps and atomic publication stay with [saved sessions](../src/web/saved_sessions.py).
+* JSON responses and exports preserve the measured payload, including unfamiliar fields. Historical version 1 archives are left untouched. The [result routes](../src/web/routes/results.py) check the selected recording and versions.
 
-Opening an archive still reads stored JSON directly. To analyze the same data in Python, pass the snapshot ID separately. The recording ID continues to identify the source when present.
+For a measured JSON export, pass the selected link ID separately. Studio no longer registers an archive reader or writer.
 
 ```python
 from src.analysis.recorded import RecordedAnalysis
 
-analysis = RecordedAnalysis(snapshot["result"], session_id=snapshot["metadata"]["id"])
-session = analysis.session
-for vehicle in session.vehicles:
+analysis = RecordedAnalysis(result, report_id=link_id)
+for vehicle in analysis.report.vehicles:
     for lap in vehicle.laps:
         print(vehicle.id, lap.number, lap.duration_s)
 ```
+
+For an open Studio report, `report.id` is the verified link ID and `report.recording_id` comes from `video.id` in the payload. Older results may have no source ID. Leave it absent. Resolve the owning visit and outing from the activity catalogue.
+
+Use `report_id` and `analysis.report` for measured data. A Session identifies the visit in the activity catalogue. The former snapshot aliases have been removed.
 
 ## Regression procedure
 
@@ -46,6 +49,6 @@ On the white car result, 30 alternating calls per CSV implementation gave median
 
 This pass used existing calibration data and isolated local libraries. It did not cover CUDA, macOS, native installers or prolonged use.
 
-## Rollback
+## Historical rollback for the original adapter
 
 Revert the consumer change first. This restores the original routes and snapshot writer while keeping the domain and characterization tests available. Revert the model change next if needed. Neither step requires a data migration.

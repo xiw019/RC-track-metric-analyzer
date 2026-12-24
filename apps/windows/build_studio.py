@@ -23,7 +23,6 @@ SDK_SHA256 = 'ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b'
 VERSION = common.version()
 NAME = f'RC-Track-Studio-{VERSION}-Windows-x64'
 OUTPUT = BUILD.parent / 'builds' / f'v{VERSION}'
-AI_PACK = BUILD.parent / 'RC-Track-Studio-0.3.0-AI.zip'
 ASSEMBLIES = ['Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll']
 DLLS = ['WebView2Loader.dll', *ASSEMBLIES]
 TOP = ['RCTrackStudio.exe', *DLLS, 'LICENSE', 'WebView2-LICENSE.txt', 'WebView2-NOTICE.txt', 'Getting started.txt']
@@ -74,11 +73,6 @@ def build_app(pkg):
     return files
 
 
-def hash_pack():
-    with AI_PACK.open('rb') as handle:
-        (BUILD/'ai.sha256').write_text(hashlib.file_digest(handle, 'sha256').hexdigest(), encoding='ascii')
-
-
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sdk',type=Path,default=Path.home()/'Downloads'/SDK)
@@ -90,15 +84,12 @@ def main():
     opts=parser.parse_args()
     common.check_versions()
     BUILD.mkdir(exist_ok=True,parents=True)
-    with_ai = AI_PACK.is_file()
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         steps = []
         if not opts.skip_runtime:
             steps.append(pool.submit(subprocess.run, [sys.executable,'-I','-B',str(HERE/'package_runtime.py')], check=True))
         if not opts.skip_web:
             steps.append(pool.submit(subprocess.run, ['npm.cmd','run','build'], cwd=ROOT/'frontend', check=True))
-        if not opts.stage_only and with_ai:
-            steps.append(pool.submit(hash_pack))
         for step in steps:
             step.result()
     sys.path.insert(0,str(HERE))
@@ -116,9 +107,6 @@ def main():
     write_payload(BUILD, files, package, BUILD/'runtime.zip' if opts.cache_runtime else None)
     installer=output/(NAME+'-Setup.exe')
     resources = ['/resource:'+str(package)+',studio.zip']
-    if with_ai:
-        checksum = BUILD / 'ai.sha256'
-        resources.append('/resource:'+str(checksum)+',ai.sha256')
     compile_exe('Setup.cs',installer,['System.IO.Compression.dll'],resources)
     print('Windows setup', installer, installer.stat().st_size, 'bytes')
 

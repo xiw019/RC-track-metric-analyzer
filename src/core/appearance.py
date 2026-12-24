@@ -26,6 +26,15 @@ MIN_PAIRS = 20
 MAX_TRACKLETS = 256
 
 
+def _overlap(spans):
+    """Pairs of distinct tracklets visible together, including shared endpoints."""
+    start, end = np.asarray(spans).T
+    visible = start[:, None] <= end[None, :]
+    pairs = visible & visible.T
+    np.fill_diagonal(pairs, False)
+    return pairs
+
+
 class AppearanceHead:
     """Two-layer network from a describe() vector to a unit embedding."""
 
@@ -63,7 +72,7 @@ class AppearanceHead:
         starts = lengths.cumsum() - lengths
         n = len(X)
         s = np.asarray(spans)
-        overlap = (s[:, None, 0] <= s[None, :, 1]) & (s[None, :, 0] <= s[:, None, 1]) & ~np.eye(n, dtype=bool)
+        overlap = _overlap(s)
         params = [self.W1, self.b1, self.W2, self.b2]
         m1 = [np.zeros_like(p) for p in params]
         m2 = [np.zeros_like(p) for p in params]
@@ -218,8 +227,7 @@ class Learner:
         if len(keep) < MIN_TRACKLETS:
             return None
         spans = np.array([(c.start, c.end) for c in keep]).reshape(-1, 2)
-        pairs = int(((spans[:, None, 0] <= spans[None, :, 1]) &
-                     (spans[None, :, 0] <= spans[:, None, 1])).sum() - len(keep)) // 2
+        pairs = np.count_nonzero(_overlap(spans)) // 2
         if pairs < MIN_PAIRS:
             return None
         X = [np.stack([describe(*c.views[i]) for i in
@@ -236,17 +244,20 @@ def trustworthy(head, X, spans, floor=.75):
     The two halves of one tracklet must match above the floor. Tracklets in
     the same frame, which are different cars, must stay below it.
     """
-    halves = [(x[:len(x)//2], x[len(x)//2:]) for x in X if len(x) >= 4]
-    same = [float(_mean_unit(head(a)) @ _mean_unit(head(b))) for a, b in halves]
-    means = np.stack([_mean_unit(head(x)) for x in X])
-    s = np.asarray(spans)
-    overlap = np.triu((s[:, None, 0] <= s[None, :, 1]) & (s[None, :, 0] <= s[:, None, 1]), 1)
+    # Each view contributes to both checks. Encode it once with this head.
+    if not any(len(x) >= 4 for x in X):
+        return False
+    embeddings = [head(x) for x in X]
+    same = [float(mean_unit(e[:len(e)//2]) @ mean_unit(e[len(e)//2:]))
+            for e in embeddings if len(e) >= 4]
+    means = np.stack([mean_unit(e) for e in embeddings])
+    overlap = np.triu(_overlap(spans), 1)
     diff = (means @ means.T)[overlap]
-    if not same or not len(diff):
+    if not len(diff):
         return False
     return float(np.mean(np.asarray(same) >= floor)) >= .9 and float(np.mean(diff >= floor)) <= .02
 
 
-def _mean_unit(e):
+def mean_unit(e):
     m = e.mean(0)
     return m / max(1e-8, float(np.linalg.norm(m)))

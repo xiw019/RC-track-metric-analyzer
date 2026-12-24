@@ -15,16 +15,15 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("RC Track Studio")]
 [assembly: AssemblyDescription("Mini-Z video and lap telemetry")]
 [assembly: AssemblyProduct("RC Track Studio")]
-[assembly: AssemblyVersion("0.4.18.0")]
-[assembly: AssemblyFileVersion("0.4.18.0")]
+[assembly: AssemblyVersion("0.4.19.0")]
+[assembly: AssemblyFileVersion("0.4.19.0")]
 
 internal sealed class StudioWindow : Form {
     const string AppName = "RC Track Studio";
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
-    static readonly string State = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
-    static readonly string Library = File.Exists(Path.Combine(Root, "portable.flag")) ?
-        Path.Combine(Root,"Library") : Path.Combine(State,"Library");
+    static readonly string State = File.Exists(Path.Combine(Root, "portable.flag")) ? Root :
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
+    static readonly string Library = Path.Combine(State, "Library");
     readonly Label status = new Label();
     readonly WebView2 web = new WebView2();
     readonly object logLock = new object();
@@ -57,7 +56,6 @@ internal sealed class StudioWindow : Form {
                 try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch(EntryPointNotFoundException) {}
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Directory.CreateDirectory(State);
                 Directory.CreateDirectory(Library);
                 using(var form = new StudioWindow()) Application.Run(form);
             } catch(Exception ex) {

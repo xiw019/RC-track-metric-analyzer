@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import type { EditorSource } from "../library/recording";
 import { useGridEdits } from "./useGridEdits";
 import type { Cal, Video } from "../types";
 import {
   initialGridSearch,
   gridProposal,
   type Detection,
+  type GridDialog,
   type GridSearch,
 } from "./gridSearch";
 
 // Workspace is keyed by recording. Scrubbing, selecting cars and changing
 // tabs must not trigger another scan or move its reference frame.
 export function useTrackGrid(
+  editor: EditorSource,
   video: Video,
   cal: Cal,
   tiles: boolean,
@@ -21,10 +23,9 @@ export function useTrackGrid(
   const [state, setState] = useState<GridSearch>(() =>
     initialGridSearch(video, cal, tiles, start),
   );
-  const [reviewing, setReviewing] = useState(false);
   const found = state.kind === "ready" ? state.found : undefined;
   const edits = useGridEdits(
-    video,
+    editor,
     found && gridProposal(cal, found),
     found?.inspection,
   );
@@ -40,8 +41,8 @@ export function useTrackGrid(
     // Avoid opening the decoder for recordings passed over in the library.
     const timer = window.setTimeout(async () => {
       try {
-        const found = await api<Detection>(
-          `/videos/${video.id}/calibration/auto?${query}`,
+        const found = await editor.request<Detection>(
+          `/calibration/auto?${query}`,
           { method: "POST", signal: controller.signal },
         );
         finish({ kind: "ready", found });
@@ -53,23 +54,14 @@ export function useTrackGrid(
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [video.id, state, paused]);
-
-  function manual(discarded = false) {
-    setReviewing(false);
-    setState({ kind: "manual", discarded });
-  }
+  }, [editor, state, paused]);
 
   return {
     state,
     edits,
-    reviewing,
-    manual,
-    review: () => setReviewing(true),
-    closeReview: () => setReviewing(false),
-    scan: (frame: number, dotted = false) => {
-      setReviewing(false);
-      setState({ kind: "searching", frame, dotted });
-    },
+    manual: (discarded = false) => setState({ kind: "manual", discarded }),
+    scan: (frame: number, dotted = false) => setState({ kind: "searching", frame, dotted }),
+    show: (dialog?: GridDialog) =>
+      setState((current) => current === state && current.kind === "ready" ? { ...current, dialog } : current),
   };
 }

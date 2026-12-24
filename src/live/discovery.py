@@ -3,7 +3,14 @@
 import cv2
 import numpy as np
 
-from ..domain.practice import MAX_CARS, Observation
+from ..domain.practice import MAX_CARS, Observation, detection_order
+
+
+def body_light(patch):
+    """Retain overall and central brightness, including dark windows between stripes."""
+    h, w = patch.shape[:2]
+    center = patch[h//4:h-h//4, w//4:w-w//4]
+    return tuple(sum(cv2.mean(region)[:3]) / 765 for region in (patch, center))
 
 
 class Discovery:
@@ -34,10 +41,12 @@ class Discovery:
         motion = cv2.bitwise_and(cv2.bitwise_not(stable), self.mask)
         motion = cv2.morphologyEx(motion, cv2.MORPH_CLOSE, self.kernel)
         contours, _ = cv2.findContours(motion, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        regions = [(cv2.boundingRect(c), area) for c in contours if (area := cv2.contourArea(c)) >= 6]
+        regions.sort(key=lambda region: detection_order(*region))
         found = []
-        for contour in sorted(contours, key=cv2.contourArea, reverse=True):
-            x, y, w, h = cv2.boundingRect(contour)
-            if min(w, h) < 3 or max(w, h) > 125 or cv2.contourArea(contour) < max(6, .15 * w * h):
+        for box, area in regions:
+            x, y, w, h = box
+            if min(w, h) < 3 or max(w, h) > 125 or area < .15 * w * h:
                 continue
             if max(w, h) > 4 * min(w, h) or not self.mask[y + h // 2, x + w // 2]:
                 continue
@@ -54,7 +63,7 @@ class Discovery:
             b, g, r, _ = cv2.mean(patch, mask=body.astype(np.uint8))
             peak = max(1., b, g, r)
             chroma = ((r - g) / peak, (b - g) / peak)
-            found.append(Observation((x, y, w, h), palette, chroma))
+            found.append(Observation(box, palette, chroma, body_light(patch), area))
             if len(found) == MAX_CARS:
                 break
         return found

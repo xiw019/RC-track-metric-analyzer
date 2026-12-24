@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useLibraryRead } from "./useLibraryRead";
 import { api } from "../api";
 import type { BirdProjection } from "../types";
 import { Boundary, extent, metricPoint, type Revision } from "./MetricMap";
-import { runChoices, type Activity } from "./model";
 
 type Pair = { local: number[]; target: number[] };
 type Fit = {
@@ -26,71 +26,25 @@ type View = {
   previous_id: string | null;
   saved: RecordData | null;
 };
-type Props = {
-  session: Activity;
+type CameraProps = {
+  url: string;
   revision: Revision;
   act: (job: () => Promise<void>) => Promise<void>;
 };
 
-export default function CameraAlignment({ session, revision, act }: Props) {
-  const choices = runChoices(session);
-  const [video, setVideo] = useState("");
-  if (!choices.length) return null;
-  if (!video)
-    return (
-      <div>
-        <button onClick={() => setVideo(choices[0].id)}>Align camera</button>
-      </div>
-    );
-  const url =
-    "/track-library/registrations/" +
-    [session.id, revision.id, video].join("/");
-  return (
-    <section className="actRun">
-      <div className="actBar">
-        <label>
-          Camera source
-          <select value={video} onChange={(e) => setVideo(e.target.value)}>
-            {choices.map((choice) => (
-              <option key={choice.id} value={choice.id} translate="no">
-                {choice.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button onClick={() => setVideo("")}>Close alignment</button>
-      </div>
-      <CameraView key={url} url={url} revision={revision} act={act} />
-    </section>
-  );
-}
-
-type CameraProps = Pick<Props, "act" | "revision"> & { url: string };
-function CameraView({ url, ...props }: CameraProps) {
-  const [view, setView] = useState<View>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    api<View>(url, { signal: controller.signal })
-      .then((data) => {
-        if (!controller.signal.aborted) setView(data);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
-      });
-    return () => controller.abort();
-  }, [url]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!view) return <p>Loading camera view…</p>;
-  return <AlignmentReview {...props} url={url} view={view} />;
+export default function CameraView(props: CameraProps) {
+  const { result, warning, fail } = useLibraryRead<View>(props.url);
+  if (!result) return warning || <p role="status">Loading camera view…</p>;
+  return <AlignmentReview {...props} view={result.data} fail={fail} />;
 }
 
 function AlignmentReview({
   url,
   view,
+  fail,
   revision,
   act,
-}: CameraProps & { view: View }) {
+}: CameraProps & { view: View; fail: (error: string) => void }) {
   const [record, setRecord] = useState(view.saved);
   const [anchors, setAnchors] = useState(record?.anchors ?? []);
   const [checks, setChecks] = useState(record?.checks ?? []);
@@ -99,7 +53,6 @@ function AlignmentReview({
   const [preview, setPreview] = useState(record?.alignment);
   const [confirmed, setConfirmed] = useState(!!record);
   const [ready, setReady] = useState(false);
-  const [failed, setFailed] = useState(false);
   const { bird } = view;
   const [x, y] = bird.maskOrigin;
   const width = bird.width / bird.ppm,
@@ -128,13 +81,13 @@ function AlignmentReview({
     void act(async () => {
       const init = {
         method: "POST",
-        body: JSON.stringify({
+        body: {
           anchors,
           checks,
           previous_id: record?.id ?? view.previous_id,
           source_key: view.source_key,
           plane_key: bird.planeKey,
-        }),
+        },
       };
       if (confirm) {
         const saved = await api<RecordData>(url, init);
@@ -195,7 +148,6 @@ function AlignmentReview({
           the fit.
         </p>
       )}
-      {failed && <p role="alert">Could not load the camera image.</p>}
       <div className="alignmentViews">
         <div>
           <strong>Calibrated camera</strong>
@@ -220,7 +172,7 @@ function AlignmentReview({
               width={width}
               height={height}
               onLoad={() => setReady(true)}
-              onError={() => setFailed(true)}
+              onError={() => fail("Could not load the camera image.")}
             />
             {preview && (
               <g className="alignmentOverlay" transform={transform}>

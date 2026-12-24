@@ -1,32 +1,20 @@
+import { seconds } from "../lapStats";
 import { memo, useMemo } from "react";
 import type { CSSProperties } from "react";
 import { Download, Flag, Play, Trophy } from "lucide-react";
 import type { Result, ResultCar, Video, Lap } from "../types";
-import { carColor, frameRange, sessionTrace } from "./paths";
+import { carColor, frameRange, sampleAtFrame, sessionTrace } from "./paths";
+import type { RecordingPlayback } from "./useRecordingPlayback";
+import { saveCsv } from "./download";
 import { carPathTable, lapTable, fastest, lapAt } from "./records";
 import "./car-records.css";
 
 type Props = {
   result: Result;
   video: Video;
-  frame: number;
-  focus: ResultCar;
-  selected?: Lap;
-  onCar: (id: number) => void;
-  onLap: (lap?: Lap) => void;
+  playback: Pick<RecordingPlayback, "frame" | "focus" | "selectedLap" | "focusCar" | "showLap" | "selectLap">;
   onFinish?: () => void;
 };
-
-function download(file: string, csv: string) {
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(
-    new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
-  );
-  link.href = url;
-  link.download = file + ".csv";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
-}
 
 const LapRows = memo(function LapRows({
   car,
@@ -34,9 +22,9 @@ const LapRows = memo(function LapRows({
   lap,
   file,
   fps,
-  onCar,
-  onLap,
-}: Pick<Props, "onCar" | "onLap"> & {
+  showLap,
+}: {
+  showLap: RecordingPlayback["showLap"];
   car: ResultCar;
   current?: Lap;
   lap?: Lap;
@@ -57,14 +45,11 @@ const LapRows = memo(function LapRows({
               type="button"
               aria-label={"Replay " + name}
               aria-pressed={l === lap}
-              onClick={() => {
-                onCar(car.id);
-                onLap(l);
-              }}
+              onClick={() => showLap(car.id, l)}
               title={name + " · F" + l.start_frame + " to F" + l.end_frame}
             >
               <Play size={12} fill="currentColor" /> L{l.lap_number}
-              <strong>{l.lap_time.toFixed(3)} s</strong>
+              <strong>{seconds(l.lap_time)} s</strong>
               {l.estimated ? (
                 <small>Est.</small>
               ) : l.has_gaps ? (
@@ -76,7 +61,7 @@ const LapRows = memo(function LapRows({
               aria-label={"Download " + name + " trajectory CSV"}
               title="Download this lap as CSV"
               onClick={() =>
-                download(file + "_L" + l.lap_number, carPathTable(car, fps, l))
+                saveCsv(file + "_L" + l.lap_number, carPathTable(car, fps, l))
               }
             >
               <Download size={13} />
@@ -88,18 +73,11 @@ const LapRows = memo(function LapRows({
   );
 });
 
-function Record({
-  car,
-  video,
-  frame,
-  selected,
-  onCar,
-  onLap,
-  focus,
-}: Omit<Props, "result"> & { car: ResultCar }) {
-  const active = focus.id === car.id;
-  const lap = active ? selected : undefined;
-  const row = car.samples[frame - (car.samples[0]?.frame ?? 0)];
+function Record({ car, video, playback }: Pick<Props, "video" | "playback"> & { car: ResultCar }) {
+  const { frame, focus, selectedLap, focusCar, showLap } = playback;
+  const active = focus?.id === car.id;
+  const lap = active ? selectedLap : undefined;
+  const row = sampleAtFrame(car.samples, frame);
   const best = useMemo(() => fastest(car), [car]);
   const current = lapAt(car, frame, lap);
   const full = sessionTrace(car.samples).d;
@@ -124,18 +102,18 @@ function Record({
         <button
           className="cr-driver"
           type="button"
-          onClick={() => onCar(car.id)}
+          onClick={() => focusCar(car.id)}
           title={car.name}
         >
           <b>{number}</b>
-          <strong>{car.name}</strong>
+          <strong translate="no">{car.name}</strong>
         </button>
         <button
           type="button"
           className="cr-download"
           title={"Download all frames for " + car.name}
           aria-label={"Download " + car.name + " trajectory CSV"}
-          onClick={() => download(file, carPathTable(car, video.fps))}
+          onClick={() => saveCsv(file, carPathTable(car, video.fps))}
         >
           <Download size={13} /> Path
         </button>
@@ -182,13 +160,10 @@ function Record({
             <button
               type="button"
               className="cr-fast"
-              onClick={() => {
-                onCar(car.id);
-                onLap(best);
-              }}
+              onClick={() => showLap(car.id, best)}
               title={"Replay fastest lap for " + car.name}
             >
-              <Trophy size={13} /> Best {best.lap_time.toFixed(3)} s
+              <Trophy size={13} /> Best {seconds(best.lap_time)} s
               {best.estimated ? " Est." : ""}
             </button>
           ) : (
@@ -203,8 +178,7 @@ function Record({
           lap={lap}
           file={file}
           fps={video.fps}
-          onCar={onCar}
-          onLap={onLap}
+          showLap={showLap}
         />
       )}
     </article>
@@ -218,8 +192,8 @@ export default function CarRecords({ result, onFinish, ...props }: Props) {
     <section className="car-records" aria-label="Car records">
       <div className="cr-title">
         <strong>Car records</strong>
-        {props.selected && (
-          <button type="button" onClick={() => props.onLap()}>
+        {props.playback.selectedLap && (
+          <button type="button" onClick={() => props.playback.selectLap()}>
             Full session
           </button>
         )}
@@ -227,7 +201,7 @@ export default function CarRecords({ result, onFinish, ...props }: Props) {
           <button
             type="button"
             onClick={() =>
-              download("Lap_times", lapTable(result.cars, props.video.fps))
+              saveCsv("Lap_times", lapTable(result.cars, props.video.fps))
             }
           >
             <Download size={14} /> Laps CSV

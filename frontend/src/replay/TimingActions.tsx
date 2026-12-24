@@ -4,43 +4,42 @@ import {
   FileSpreadsheet,
   Flag,
   Grid3X3,
-  Pentagon,
   Route,
 } from "lucide-react";
 import Popup from "../Popup";
-import type { ResultCar } from "../types";
+import type { EditorReport, EditorSource } from "../library/recording";
+import { saveFile, saveCsv } from "./download";
 import { lapTable } from "./records";
 import "./review-tools.css";
 
 type Props = {
-  cars: ResultCar[];
+  report: EditorReport;
   fps: number;
-  base: string;
+  source: EditorSource;
+  task: (action: () => Promise<void>) => void;
   locked: boolean;
-  onFinish?: () => void;
-  onLimits?: () => void;
-  onGrid?: () => void;
+  onFinish: () => void;
+  onGrid: () => void;
 };
 
-function exportLaps(cars: ResultCar[], fps: number) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(
-    new Blob([lapTable(cars, fps)], { type: "text/csv;charset=utf-8" }),
-  );
-  a.download = "laps.csv";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-}
-
 export function TimingActions({
-  cars,
+  report,
   fps,
-  base,
+  source,
+  task,
   locked,
   onFinish,
-  onLimits,
   onGrid,
 }: Props) {
+  function exportLaps() {
+    saveCsv("laps", lapTable(report.cars, fps));
+  }
+  function download(format: "csv" | "json") {
+    task(async () => {
+      const file = await source.download(report, format);
+      saveFile(file, format === "json" ? "session.json" : "trajectory.csv");
+    });
+  }
   return (
     <div className="td-actions">
       <Popup
@@ -52,21 +51,14 @@ export function TimingActions({
           </>
         }
       >
-        <button type="button" disabled={locked || !onFinish} onClick={onFinish}>
+        <button type="button" disabled={locked} onClick={onFinish}>
           <Flag size={17} />
           <span>
             Move the finish line
             <small>Lap times update at once</small>
           </span>
         </button>
-        <button type="button" disabled={locked || !onLimits} onClick={onLimits}>
-          <Pentagon size={17} />
-          <span>
-            Track limits
-            <small>Mark where cars can drive</small>
-          </span>
-        </button>
-        <button type="button" disabled={locked || !onGrid} onClick={onGrid}>
+        <button type="button" disabled={locked} onClick={onGrid}>
           <Grid3X3 size={17} />
           <span>
             Adjust the grid
@@ -76,6 +68,7 @@ export function TimingActions({
       </Popup>
       <Popup
         name="downloads"
+        disabled={locked}
         label={
           <>
             <Download size={16} />
@@ -83,17 +76,17 @@ export function TimingActions({
           </>
         }
       >
-        <button type="button" onClick={() => exportLaps(cars, fps)}>
+        <button type="button" disabled={!report.cars.some((car) => car.laps.length)} onClick={exportLaps}>
           <FileSpreadsheet size={17} /> Lap times <small>CSV</small>
         </button>
-        <a href={"/api" + base + "/export/csv"} download>
+        <button type="button" onClick={() => download("csv")}>
           <FileSpreadsheet size={17} />
           Frame data <small>CSV</small>
-        </a>
-        <a href={"/api" + base + "/export/json"} download>
+        </button>
+        <button type="button" onClick={() => download("json")}>
           <Braces size={17} />
           Full analysis <small>JSON</small>
-        </a>
+        </button>
       </Popup>
     </div>
   );

@@ -1,4 +1,4 @@
-"""Run a disposable practice migration and online backup with real SQLite files."""
+"""Exercise a practice journal and online backup with real SQLite files."""
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -12,15 +12,18 @@ import sys
 import tempfile
 from threading import Event
 from time import perf_counter, sleep
-from unittest.mock import patch
 
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.domain.activity import ActivitySession, Run
+from practice_journal import read_history
+from src.domain.activity import ActivitySession
+from src.web.routes.live import StintMove
+from src.web.services.vehicle_directory import VehicleDirectory
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+from src.web.services.vehicle_library import VehicleLibrary
 
 
 SESSION = 'a' * 24
@@ -29,33 +32,32 @@ HZ = 20
 COMMITS = 30
 
 
-def legacy_fixture(workspace, runs, cars):
-    """Model an older catalogue with a rowid position table and no identity tables."""
+def practice_fixture(workspace, runs, cars):
+    """Seed a disposable journal through the regular admission and correction paths."""
     if workspace.catalogue.path.exists():
         raise FileExistsError('Use a fresh disposable library.')
-    items = tuple(Run(f'{n:024x}', f'Run {n + 1}') for n in range(runs))
-    workspace.catalogue.save(ActivitySession(SESSION, 'Practice', date(2026, 1, 1), runs=items))
+    workspace.catalogue.save(ActivitySession(SESSION, 'Practice', date(2026, 1, 1)))
     store = PracticeStore(workspace, SESSION)
+    store.prepare()
     with workspace.catalogue.transaction(write=True) as db:
-        db.execute("""CREATE TABLE positions (stint TEXT, at REAL, x REAL, y REAL,
-                   width REAL, height REAL, PRIMARY KEY(stint, at))""")
-    with patch('src.web.services.practice_identity.install'):
-        store.prepare()
-    with workspace.catalogue.transaction(write=True) as db:
-        for n, run in enumerate(items):
-            db.execute("""INSERT INTO practice_runs(id,session,started,marks,reason)
-                       VALUES(?,?,0,'{}','stopped')""", (run.id, SESSION))
-            for car in range(cars):
-                stint = f'{n * cars + car:024x}'
-                db.execute("INSERT INTO stints VALUES(?,?,?,0,?,'null','stopped')",
-                           (stint, run.id, car + 1, SECONDS))
+        directory = VehicleDirectory(db, workspace, SESSION)
+        target = directory.save_name(None, 'Reference car')
+        directory.ensure_number(target)
+    for n in range(runs):
+        run, stints = None, []
+        for car in range(cars):
+            run, stint, _ = store.admit(run, 0, {}, vehicle=car + 2 if n else None)
+            stints.append(stint)
+        with workspace.catalogue.transaction(write=True) as db:
+            for car, stint in enumerate(stints):
                 db.executemany('INSERT INTO positions VALUES(?,?,?,?,?,?)',
                                ((stint, i / HZ, (i + car) % 1100 + .52, (i + car) % 600 + .78, 21.7, 13.2)
                                 for i in range(SECONDS * HZ)))
                 db.executemany('INSERT INTO passages VALUES(?,?,?,10)',
                                ((stint, lap, lap * 10) for lap in range(1, SECONDS // 10 + 1)))
-                if car == 0:
-                    db.execute('INSERT INTO assignments(stint,previous,vehicle) VALUES(?,?,1)', (stint, cars + 1))
+            db.execute('UPDATE stints SET seen=? WHERE run=?', (SECONDS, run))
+        store.flush(leaving=stints, run=run, reason='stopped')
+        VehicleLibrary(workspace, SESSION).move([StintMove(stint=stints[0], previous=2, target=target, revision=0)])
     return store
 
 
@@ -74,7 +76,7 @@ def digest(catalogue):
     return result.digest()
 
 
-def replay(store, count, start):
+def replay(store, keys, start):
     if not start.wait(10):
         raise TimeoutError('Snapshot did not start.')
     times = []
@@ -84,12 +86,12 @@ def replay(store, count, start):
         with store.catalogue.transaction() as db:
             rows = db.execute("""SELECT at, x, y, width, height FROM positions
                                WHERE stint=? AND at>=? AND at<? ORDER BY at""",
-                              (f'{i % count:024x}', lo, lo + 60)).fetchall()
+                              (keys[i % len(keys)], lo, lo + 60)).fetchall()
         times.append((perf_counter() - begin) * 1000)
         if len(rows) != 60 * HZ or rows[0][0] != lo or rows[-1][0] != lo + 60 - 1 / HZ:
             raise AssertionError('Incomplete range.')
         if i % 10 == 0:
-            latest = store.history()[-1]
+            latest = read_history(store)[-1]
             if len(latest['laps']) != latest['seen']:
                 raise AssertionError('History mixed two commits.')
     return times
@@ -138,22 +140,22 @@ def exercise(runs, cars):
         root = Path(folder)
         source = ActivityWorkspace(RecordingStore(root / 'source'), 'local')
         restored = ActivityWorkspace(RecordingStore(root / 'restored'), 'local')
-        store = legacy_fixture(source, runs, cars)
+        store = practice_fixture(source, runs, cars)
         path = source.catalogue.path
         size = path.stat().st_size
         evidence = digest(source.catalogue)
         begin = perf_counter()
         PracticeStore.recover_library(source)
-        migration = (perf_counter() - begin) * 1000
-        migrated = path.stat().st_size
-        history = store.history()
-        if len(history) != runs * cars or sum(len(r['corrections']) for r in history) != runs:
-            raise AssertionError('Incomplete history after migration.')
+        recovery = (perf_counter() - begin) * 1000
+        reopened = path.stat().st_size
+        history = read_history(store)
+        if len(history) != runs * cars or sum(r['revision'] for r in history) != runs:
+            raise AssertionError('Incomplete history after recovery.')
         for row in history:
-            if row['tracks'][0]['method'] != 'legacy' or len(row['laps']) != SECONDS // 10:
+            if row['tracks'][0]['method'] not in ('new', 'recall') or len(row['laps']) != SECONDS // 10:
                 raise AssertionError('Lost track or laps.')
         store.prepare()
-        if store.history() != history:
+        if read_history(store) != history:
             raise AssertionError('Identity changed on second open.')
 
         run, stint, number = store.admit(None, 0, {})
@@ -163,7 +165,7 @@ def exercise(runs, cars):
         store.start_stream()
         try:
             with ThreadPoolExecutor(max_workers=2) as pool:
-                ranges = pool.submit(replay, store, runs * cars, start)
+                ranges = pool.submit(replay, store, [r['id'] for r in history], start)
                 writes = pool.submit(write, store, stint, start, first)
                 elapsed = snapshot(path, restored.catalogue.path, start, first)
                 reads, commits = ranges.result(), writes.result()
@@ -173,9 +175,9 @@ def exercise(runs, cars):
 
         copy = PracticeStore(restored, SESSION)
         PracticeStore.recover_library(restored)
-        saved = copy.history()
+        saved = read_history(copy)
         PracticeStore.recover_library(restored)
-        if saved[:-1] != history or copy.history() != saved:
+        if saved[:-1] != history or read_history(copy) != saved:
             raise AssertionError('Recovery changed historical records.')
         latest = saved[-1]
         laps = len(latest['laps'])
@@ -187,7 +189,7 @@ def exercise(runs, cars):
             positions = db.execute('SELECT count(*) FROM positions WHERE stint=?', (stint,)).fetchone()[0]
         if positions != laps * HZ or digest(restored.catalogue) != evidence:
             raise AssertionError('Position mismatch.')
-        finished = store.history()[-1]
+        finished = read_history(store)[-1]
         if finished['reason'] != 'stopped' or len(finished['laps']) != COMMITS:
             raise AssertionError('Live capture lost laps.')
         if (latest['laps'] != finished['laps'][:laps] or latest['tracks'] != finished['tracks']
@@ -195,7 +197,7 @@ def exercise(runs, cars):
                 or restored.catalogue.get(SESSION) != source.catalogue.get(SESSION)):
             raise AssertionError('Backup disagrees with the original Session.')
         return dict(cars=cars, runs=runs, positions=runs * cars * SECONDS * HZ, bytes_before=size,
-                    bytes_after=migrated, migration_ms=round(migration, 2), snapshot_s=round(elapsed, 3),
+                    bytes_after=reopened, recovery_ms=round(recovery, 2), snapshot_s=round(elapsed, 3),
                     saved_laps=laps, median_read_ms=round(median(reads), 2), p95_read_ms=round(sorted(reads)[94], 2),
                     median_commit_ms=round(median(commits), 2), max_commit_ms=round(max(commits), 2))
 

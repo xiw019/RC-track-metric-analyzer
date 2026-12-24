@@ -75,7 +75,7 @@ class TrackLibrary:
         self.store = store
 
     @contextmanager
-    def _open(self, owner: str, *, write=False):
+    def _open(self, owner: str, *, write=False, timeout=5):
         path = self.store.data_root / 'users' / owner / 'tracks.sqlite3'
         try:
             if path.is_symlink():
@@ -84,7 +84,7 @@ class TrackLibrary:
                 yield None
                 return
             path.parent.mkdir(parents=True, exist_ok=True)
-            with closing(sqlite3.connect(path)) as db, db:
+            with closing(sqlite3.connect(path, timeout=timeout)) as db, db:
                 db.execute('PRAGMA foreign_keys = ON')
                 if write:
                     # Reserve the writer before assigning the next layout revision.
@@ -116,9 +116,29 @@ class TrackLibrary:
             )
         ]
 
-    def list_tracks(self, owner: str) -> list[DigitalTrack]:
+    @staticmethod
+    def _version(owner: str, db: sqlite3.Connection | None) -> str:
+        # Hash the stored rows without parsing geometry or touching registrations.
+        digest = hashlib.sha256(json.dumps(owner).encode())
+        if db is not None:
+            for query in (
+                'SELECT id, name FROM tracks ORDER BY rowid',
+                'SELECT id, name, track FROM layouts ORDER BY rowid',
+                'SELECT id, layout, number, body FROM revisions ORDER BY rowid',
+            ):
+                for row in db.execute(query):
+                    digest.update(json.dumps(row, ensure_ascii=False).encode())
+        return digest.hexdigest()
+
+    def versioned_tracks(self, owner: str) -> tuple[list[DigitalTrack], str]:
+        # Both values must describe the same SQLite snapshot.
         with self._open(owner) as db:
-            return self._tracks(db) if db else []
+            items = self._tracks(db) if db else []
+            return items, self._version(owner, db)
+
+    def tracks_version(self, owner: str) -> str:
+        with self._open(owner, timeout=0) as db:
+            return self._version(owner, db)
 
     def live_finish(self, owner: str, scope: str, device: str) -> dict | None:
         with self._open(owner) as db:
@@ -182,19 +202,19 @@ class TrackLibrary:
     def snapshot(self, owner: str, video_id: str) -> MapSource:
         """Read under the recording lock. Keep nanosecond timestamps out of JS comparisons."""
         try:
-            video, view = self.store.recording(owner, video_id)
-            cal = self.store.calibration(owner, video_id)
+            recording = self.store.recording(owner, video_id)
+            view = recording.view
+            cal = recording.calibration()
             if not cal:
                 raise HTTPException(422, 'Calibrate the track first.')
-            stat = video.stat()
+            stat = recording.path.stat()
             stamp = (stat.st_size, stat.st_mtime_ns)
             digest = hashlib.sha256(cal.model_dump_json().encode()).hexdigest()
             interval = (view.first, view.last) if view else None
             asset = view.asset_id if view else video_id
             key = hashlib.sha256(repr((video_id, asset, interval, stamp, digest)).encode())
-            folder = self.store.data_root / 'users' / owner / 'studio' / video_id
             for name in ('lens.json', 'floor.json'):
-                path = folder / name
+                path = recording.folder / name
                 if path.exists() and (name != 'floor.json' or cal.use_grid):
                     key.update(name.encode() + hashlib.sha256(path.read_bytes()).digest())
             return MapSource(video_id, key.hexdigest(), digest, stamp, cal.drive_mask, asset, interval)

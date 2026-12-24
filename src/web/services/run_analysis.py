@@ -6,54 +6,71 @@ import math
 import cv2
 import numpy as np
 
-from .activity_catalogue import NotFound
+from . import practice_video
+from .activity_catalogue import VISIBLE_RUNS, NotFound
 
 
 class RunAnalysis:
     def __init__(self, workspace, session, run):
+        self.workspace = workspace
         self.catalogue = workspace.catalogue
         self.session = session
         self.run = run
 
     def _check(self, db):
-        if db and db.execute("SELECT 1 FROM sqlite_master WHERE name='practice_runs'").fetchone():
-            row = db.execute("""SELECT a.body, r.reason FROM activities a
-                JOIN practice_runs r ON r.session=a.id WHERE a.id=? AND r.id=?""",
+        if db is not None:
+            row = db.execute(f"""SELECT u.name, r.reason FROM {VISIBLE_RUNS}
+                WHERE r.session=? AND r.id=?""",
                              (self.session, self.run)).fetchone()
             if row:
-                for run in json.loads(row['body'])['runs']:
-                    if run['id'] == self.run:
-                        return run['name'], row['reason']
+                return row
         raise NotFound('Run not found.')
 
     def summary(self, after=0):
         with self.catalogue.transaction() as db:
-            name, reason = self._check(db)
-            entries = db.execute("""SELECT id, vehicle, reason FROM stints
-                WHERE run=? ORDER BY rowid""", (self.run,)).fetchall()
+            run = self._check(db)
+            entries = db.execute("""SELECT s.id, s.vehicle, s.reason, v.name FROM stints s
+                LEFT JOIN practice_entries e ON e.session=? AND e.number=s.vehicle
+                LEFT JOIN practice_vehicles v ON v.id=e.vehicle_id
+                WHERE s.run=? ORDER BY s.rowid""", (self.session, self.run)).fetchall()
             laps = db.execute("""SELECT p.rowid AS cursor, p.stint, p.number, p.duration
                 FROM passages p JOIN stints s ON s.id=p.stint
                 WHERE s.run=? AND p.rowid>? ORDER BY p.rowid LIMIT 500""",
                               (self.run, after)).fetchall()
-        return dict(name=name, reason=reason, entries=[dict(s) for s in entries],
+        vehicles = []
+        for stint, number, reason, name in entries:
+            entry = dict(id=stint, vehicle=number, reason=reason)
+            if name is not None:
+                entry['name'] = name
+            vehicles.append(entry)
+        return dict(name=run['name'], reason=run['reason'], entries=vehicles,
                     laps=[dict(lap) for lap in laps], more=len(laps) == 500)
+
+    def _lap(self, db, stint, number):
+        self._check(db)
+        if not 1 <= number < 2**63:
+            raise NotFound('Lap not found.')
+        lap = db.execute("""SELECT p.at, p.duration FROM passages p JOIN stints s ON s.id=p.stint
+            WHERE s.run=? AND s.id=? AND p.number=?""", (self.run, stint, number)).fetchone()
+        if not lap:
+            raise NotFound('Lap not found.')
+        return lap['at'] - lap['duration'], lap['at']
+
+    def video(self, stint, number, source=None):
+        with self.catalogue.transaction() as db:
+            start, end = self._lap(db, stint, number)
+            clips = practice_video.linked(db, self.workspace, self.session, self.run, start, end)
+        # File verification and media probes must not hold the catalogue transaction.
+        return practice_video.playback(self.workspace.home, clips, start, end, source)
 
     def trace(self, stint, number):
         with self.catalogue.transaction() as db:
-            self._check(db)
-            lap = db.execute("""SELECT p.at, p.duration FROM passages p JOIN stints s ON s.id=p.stint
-                WHERE s.run=? AND s.id=? AND p.number=?""", (self.run, stint, number)).fetchone()
-            if not lap:
-                raise NotFound('Lap not found.')
-            geometry = None
-            if db.execute("SELECT 1 FROM sqlite_master WHERE name='live_geometry'").fetchone():
-                row = db.execute('SELECT projection FROM live_geometry WHERE stint=?', (stint,)).fetchone()
-                if row:
-                    geometry = json.loads(row[0])
-            start = lap['at'] - lap['duration']
+            start, end = self._lap(db, stint, number)
+            row = db.execute('SELECT projection FROM live_geometry WHERE stint=?', (stint,)).fetchone()
+            geometry = json.loads(row[0]) if row else None
             rows = db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
                 WHERE stint=? AND at BETWEEN ? AND ? ORDER BY at LIMIT 36001""",
-                              (stint, start, lap['at'])).fetchall()
+                              (stint, start, end)).fetchall()
         if len(rows) > 36000:
             return dict(points=[], limited=True)
         return lap_trace(rows, start, geometry)

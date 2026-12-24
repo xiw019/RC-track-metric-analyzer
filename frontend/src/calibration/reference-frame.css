@@ -1,0 +1,34 @@
+.cal-viewport {
+  position: relative;
+  overflow: auto;
+  display: flex;
+  align-items: safe center;
+  overscroll-behavior: contain;
+}
+.cal-plane {
+  width: calc(min(100%, var(--frame-ratio) * var(--frame-height)) * var(--frame-zoom));
+  aspect-ratio: var(--frame-ratio);
+  flex: none;
+  position: relative;
+  margin-inline: auto;
+  overflow: hidden;
+  user-select: none;
+}
+.cal-plane img,
+.cal-plane > svg,
+.cal-loading {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.cal-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted);
+  background: var(--surface-deep);
+  text-align: center;
+}

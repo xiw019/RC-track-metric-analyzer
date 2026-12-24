@@ -1,5 +1,5 @@
 import type { Lap, Point, ResultCar, Sample } from "../types";
-import { frameRange } from "./paths.ts";
+import { connected, frameRange, overheadSamples } from "./paths.ts";
 import { lapAt } from "./records.ts";
 
 export type TracePoint = {
@@ -33,11 +33,8 @@ export function metricTrace(samples: Sample[], bounds?: Bounds) {
     : samples;
   const points: TracePoint[] = [];
   // Average positions only within an uninterrupted observation run.
-  for (const sample of rows) {
-    if (!sample.observed || !sample.bev?.every(Number.isFinite)) continue;
-    const join =
-      sample.state !== "corrected" &&
-      points.at(-1)?.sample.frame === sample.frame - 1;
+  for (const sample of overheadSamples(rows)) {
+    const join = connected(points.at(-1)?.sample.frame, sample);
     points.push({
       sample,
       xy: sample.bev,

@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed } from "./speedColors";
 import { useLayoutEffect, useMemo, useRef } from "react";
@@ -5,6 +6,7 @@ import type { CSSProperties, RefObject } from "react";
 import { EyeOff } from "lucide-react";
 import type { Lap, ResultCar, Video } from "../types";
 import { fastest, lapAt, lapElapsed } from "./records";
+import { sampleAtFrame } from "./paths";
 import { cameraCrop, trackingStatus } from "./tracking";
 import "./car-camera.css";
 
@@ -38,8 +40,8 @@ export default function CarCamera({
   lap,
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const row = car.samples[frame - (car.samples[0]?.frame ?? 0)];
-  const tracked = row?.frame === frame && row.observed;
+  const row = sampleAtFrame(car.samples, frame);
+  const tracked = !!row?.observed;
   const { unit } = useReplayDisplay();
   const speed = tracked && showSpeed ? displaySpeed(row.speed, unit) : null;
   const current = lapAt(car, frame, lap);
@@ -50,9 +52,9 @@ export default function CarCamera({
     ? "L" +
       current.lap_number +
       "  " +
-      lapElapsed(current, frame, video.fps).toFixed(3)
+      seconds(lapElapsed(current, frame, video.fps))
     : last
-      ? "Last  " + last.lap_time.toFixed(3)
+      ? "Last  " + seconds(last.lap_time)
       : "Lap  —";
   const status = !tracked
     ? "Gap"
@@ -128,7 +130,7 @@ export default function CarCamera({
     >
       <span className="cc-content">
         <span className="cc-number">{number}</span>
-        <span className="cc-name">{car.name}</span>
+        <span className="cc-name" translate="no">{car.name}</span>
         <span className={tracked ? "cc-status" : "cc-status cc-gap"}>
           <span
             className={
@@ -156,7 +158,7 @@ export default function CarCamera({
           </b>
           {best && (
             <span>
-              Best {best.lap_time.toFixed(3)}
+              Best {seconds(best.lap_time)}
               {best.estimated ? " Est." : ""}
             </span>
           )}

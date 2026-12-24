@@ -10,11 +10,14 @@ import {
   Minimize,
   Route,
 } from "lucide-react";
-import type { BirdProjection, Point, ResultCar, Sample, Lap } from "../types";
-import { bySamples, frameRange } from "./paths";
+import type { BirdProjection, Point, ResultCar, Lap } from "../types";
+import { saveFile } from "./download";
+import { stamp } from "../analysis/AnalysisRange";
+import { useReplayScreen, useViewWidth } from "./useReplayScreen";
+import { bySamples, connected, frameRange, overheadSamples, sampleAtFrame, type Located } from "./paths";
 import { drawEstimates, estimateGaps, between, type Estimate } from "./estimatedPath";
 import {
-  accelerationText, displaySpeed, speedCeiling, speedColor, speedFraction,
+  accelerationText, displaySpeed, measuredSpeedColor, speedCeiling, speedColor, speedFraction,
   speedLabel, speedStops, trendFor, trends, unknownSpeed,
   type DisplaySettings, type PathMode,
 } from "./speedColors";
@@ -23,8 +26,7 @@ import { PathLegend, paintLegend } from "./PathLegend";
 import "./bird-view.css";
 import { GAIN, LOSS } from "./chrono";
 
-const sessionPaths = bySamples(buildPaths);
-export const overheadPath = (car: ResultCar) => sessionPaths(car.samples).outline;
+export const overheadPath = (car: ResultCar) => outline(overheadSamples(car.samples));
 
 type Props = {
   lap?: Lap;
@@ -71,19 +73,6 @@ function paintMarks(ctx: CanvasRenderingContext2D, marks: Marks, unit: number) {
   }
   ctx.restore();
 }
-type Located = Sample & { bev: Point };
-const located = (s?: Sample): s is Located =>
-  !!(s?.observed && s.bev && s.bev.every(Number.isFinite));
-const clock = (time: number) => {
-  const ms = Math.round(time * 1000);
-  return (
-    String(Math.floor(ms / 60000)).padStart(2, "0") +
-    ":" +
-    String(Math.floor(ms / 1000) % 60).padStart(2, "0") +
-    "." +
-    String(ms % 1000).padStart(3, "0")
-  );
-};
 function scaleBar(ppm: number, target: number) {
   if (!(ppm > 0)) return null;
   const metres = target / ppm,
@@ -92,57 +81,51 @@ function scaleBar(ppm: number, target: number) {
   const value = Number((step * decade).toPrecision(3));
   return { length: value * ppm, label: value + " m" };
 }
-const connected = (a: Located, b: Located) =>
-  a.frame + 1 === b.frame && b.state !== "corrected";
-
-function buildPaths(data: Sample[]) {
-  const outline = new Path2D();
-  const positions = new Map<number, Located>();
+const outline = bySamples((samples: Located[]) => {
+  const path = new Path2D();
   let previous: Located | undefined;
-  for (const sample of data) {
-    if (!located(sample)) {
-      previous = undefined;
-      continue;
-    }
-    positions.set(sample.frame, sample);
-    if (previous && connected(previous, sample)) {
-      outline.moveTo(...previous.bev);
-      outline.lineTo(...sample.bev);
+  for (const sample of samples) {
+    if (previous && connected(previous.frame, sample)) {
+      path.moveTo(...previous.bev);
+      path.lineTo(...sample.bev);
     }
     previous = sample;
   }
-  return { outline, positions };
+  return path;
+});
+
+function speedStroke(
+  ctx: CanvasRenderingContext2D, start: Point, end: Point,
+  from: number | null, to: number | null,
+) {
+  if (from == null || to == null) return unknownSpeed;
+  // Tiny changes need no individual canvas gradient.
+  if (Math.abs(to - from) < 1 / 60) return speedColor((from + to) / 2);
+  const gradient = ctx.createLinearGradient(...start, ...end);
+  gradient.addColorStop(0, speedColor(from));
+  for (let i = 1; i < speedStops.length - 1; i++) {
+    const t = (i / (speedStops.length - 1) - from) / (to - from);
+    if (t > 0 && t < 1) gradient.addColorStop(t, speedStops[i]);
+  }
+  gradient.addColorStop(1, speedColor(to));
+  return gradient;
 }
 
 // Stroke in time order so the most recent lap stays on top at crossings.
 function paintTrack(
   ctx: CanvasRenderingContext2D,
-  positions: Map<number, Located>,
+  positions: Located[],
   max: number | null,
   mode: PathMode,
 ) {
   let previous: Located | undefined;
   let from: number | null = null;
-  for (const sample of positions.values()) {
+  for (const sample of positions) {
     const to = mode === "speed" ? speedFraction(sample.speed, max) : null;
-    if (previous && connected(previous, sample)) {
-      if (mode === "trend") {
-        ctx.strokeStyle = trendFor(sample).color;
-      } else if (from == null || to == null) {
-        ctx.strokeStyle = unknownSpeed;
-      } else if (Math.abs(to - from) < 1 / 60) {
-        // Tiny changes need no individual canvas gradient.
-        ctx.strokeStyle = speedColor((from + to) / 2);
-      } else {
-        const gradient = ctx.createLinearGradient(...previous.bev, ...sample.bev);
-        gradient.addColorStop(0, speedColor(from));
-        for (let i = 1; i < speedStops.length - 1; i++) {
-          const t = (i / (speedStops.length - 1) - from) / (to - from);
-          if (t > 0 && t < 1) gradient.addColorStop(t, speedStops[i]);
-        }
-        gradient.addColorStop(1, speedColor(to));
-        ctx.strokeStyle = gradient;
-      }
+    if (previous && connected(previous.frame, sample)) {
+      ctx.strokeStyle = mode === "trend"
+        ? trendFor(sample).color
+        : speedStroke(ctx, previous.bev, sample.bev, from, to);
       ctx.beginPath();
       ctx.moveTo(...previous.bev);
       ctx.lineTo(...sample.bev);
@@ -183,7 +166,7 @@ function drawGrid(
 function paint(
   ctx: CanvasRenderingContext2D,
   view: BirdProjection,
-  paths: ReturnType<typeof buildPaths> | null,
+  paths: Located[] | null,
   max: number | null,
   mode: PathMode,
   unit: number,
@@ -195,9 +178,9 @@ function paint(
   if (paths) {
     ctx.strokeStyle = "rgba(5,9,14,.85)";
     ctx.lineWidth = 6 * unit;
-    ctx.stroke(paths.outline);
+    ctx.stroke(outline(paths));
     ctx.lineWidth = 3.1 * unit;
-    paintTrack(ctx, paths.positions, max, mode);
+    paintTrack(ctx, paths, max, mode);
     drawEstimates(ctx, estimates, 2.5 * unit);
   }
   // A saved timing line stays visible when the driver hides the racing path.
@@ -220,7 +203,7 @@ function savePng(
   image: HTMLImageElement,
   view: BirdProjection,
   car: ResultCar,
-  paths: ReturnType<typeof buildPaths>,
+  paths: Located[],
   max: number | null,
   display: DisplaySettings,
   grid: boolean,
@@ -291,46 +274,28 @@ function savePng(
       failed();
       return;
     }
-    const a = document.createElement("a"),
-      url = URL.createObjectURL(blob);
-    a.href = url;
-    a.download = "RC-Track-BEV-Car-" + car.id + ".png";
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    saveFile(blob, "RC-Track-BEV-Car-" + car.id + ".png");
   }, "image/png");
 }
 
 export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFinish, marks }: Props) {
-  const root = useRef<HTMLElement>(null),
-    image = useRef<HTMLImageElement>(null),
-    overlay = useRef<HTMLCanvasElement>(null);
-  const [loaded, setLoaded] = useState(""),
-    [broken, setBroken] = useState(""),
-    [exportError, setExportError] = useState(false);
-  const [full, setFull] = useState(false),
-    [theater, setTheater] = useState(false),
-    [grid, setGrid] = useState(false),
+  const { root, theater, expanded, toggle } = useReplayScreen();
+  const [overlay, width] = useViewWidth<HTMLCanvasElement>();
+  const image = useRef<HTMLImageElement>(null);
+  const [photo, setPhoto] = useState<{ src: string; ready: boolean }>();
+  const [exportError, setExportError] = useState(false);
+  const [grid, setGrid] = useState(false),
     [recent, setRecent] = useState(false),
     [show, setShow] = useState(true);
-  const [width, setWidth] = useState(0);
   const [cursor, setCursor] = useState<Located>();
   const { mode, unit } = useReplayDisplay();
   const max = speedCeiling(cars);
-  const paths = useMemo(
-    () => sessionPaths(lap ? frameRange(car.samples, lap.start_frame, lap.end_frame) : car.samples),
-    [car.samples, lap],
-  );
   const end = recent ? frame : null;
   const start = end === null ? lap?.start_frame ?? 0 : Math.max(lap?.start_frame ?? 0, end - Math.floor(5 * fps));
   const visible = useMemo(() => {
-    if (end === null) return paths;
-    const subset = [];
-    for (let i = start; i <= end; i++) {
-      const found = paths.positions.get(i);
-      if (found) subset.push(found);
-    }
-    return buildPaths(subset);
-  }, [paths, start, end]);
+    const positions = overheadSamples(car.samples);
+    return frameRange(positions, start, Math.min(end ?? Infinity, lap?.end_frame ?? Infinity));
+  }, [car.samples, start, end, lap]);
   const gaps = useMemo(
     () => estimateGaps(car.samples, fps, car.stats.top_speed, view.ppm),
     [car, fps, view.ppm],
@@ -342,52 +307,37 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
   const gridAvailable =
     !!view.gridOrigin?.every(Number.isFinite) &&
     (view.ppm * width) / view.width >= 10;
-  const sample = paths.positions.get(frame);
-  const valid = sample !== undefined;
+  const sample = sampleAtFrame(visible, frame) ?? undefined;
   const fraction = speedFraction(sample?.speed, max);
-  const speed = displaySpeed(sample?.speed, unit);
   const trend = trendFor(sample);
   const ink = mode === "trend" ? trend.color : speedColor(fraction);
-  const reading = (point: Located) => {
+  function readout() {
+    if (!sample) return <span>No position</span>;
+    if (mode === "speed") {
+      const speed = displaySpeed(sample.speed, unit);
+      if (speed == null) return <span>No speed</span>;
+      return <strong>{speed.toFixed(1)} <small>{unit}</small></strong>;
+    }
+    if (trend === trends.unknown) return <span>No trend</span>;
+    return <>
+      <span className="bv-phase">{trend.label}</span>
+      <strong>{accelerationText(sample.accel)} <small>m/s²</small></strong>
+    </>;
+  }
+  const reading = (point?: Located) => {
+    if (!point) return "No position";
     if (mode === "speed") return speedLabel(point.speed, unit);
     const status = trendFor(point);
     return status === trends.unknown
       ? "No trend data"
       : status.label + " · " + accelerationText(point.accel) + " m/s²";
   };
-  const ready = loaded === view.image,
-    failed = broken === view.image;
+  const ready = photo?.src === view.image && photo.ready;
+  const failed = photo?.src === view.image && !photo.ready;
   const scale = scaleBar(
     (view.ppm * width) / view.width,
     Math.min(78, width * 0.145),
   );
-  useEffect(() => {
-    const ro = new ResizeObserver(([entry]) =>
-      setWidth(entry.contentRect.width),
-    );
-    ro.observe(overlay.current!);
-    const change = () => setFull(document.fullscreenElement === root.current);
-    document.addEventListener("fullscreenchange", change);
-    return () => {
-      ro.disconnect();
-      document.removeEventListener("fullscreenchange", change);
-    };
-  }, []);
-  const enlarge = async () => {
-    if (theater) {
-      setTheater(false);
-      return;
-    }
-    if (full) {
-      await document.exitFullscreen();
-      return;
-    }
-    try {
-      await root.current?.requestFullscreen();
-    } catch {
-      setTheater(true);
-    }
-  };
   useEffect(() => {
     if (!width) return;
     const canvas = overlay.current!,
@@ -409,7 +359,7 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
       y = ((e.clientY - rect.top) * view.height) / rect.height;
     let best: Located | undefined,
       limit = ((24 * view.width) / rect.width) ** 2;
-    for (const s of visible.positions.values()) {
+    for (const s of visible) {
       const d = (s.bev[0] - x) ** 2 + (s.bev[1] - y) ** 2;
       if (d < limit) {
         limit = d;
@@ -426,7 +376,7 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
     setExportError(false);
     try {
       const interval = (lap ? "   ·   Lap "+lap.lap_number : "") + (recent
-        ? "   ·   " + clock(start / fps) + " – " + clock(frame / fps)
+        ? "   ·   " + stamp(start / fps) + " – " + stamp(frame / fps)
         : "");
       savePng(image.current!, view, car, visible, max, { mode, unit }, grid, interval, estimates, () =>
         setExportError(true),
@@ -435,34 +385,21 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
       setExportError(true);
     }
   };
-  const screenLabel = full || theater ? "Exit full screen" : "Full screen";
+  const screenLabel = expanded ? "Exit full screen" : "Full screen";
   return (
     <section
       ref={root}
       className={"bird-player" + (theater ? " bv-theater" : "")}
       aria-label="Overhead track view"
       onKeyDown={(e) => {
-        if (theater && e.key === "Escape") setTheater(false);
+        if (theater && e.key === "Escape") void toggle();
       }}
     >
       <div className="bv-top">
         <h3>Overhead</h3>
-        <div className="bv-reading" title={valid ? reading(sample) : "No position"}>
+        <div className="bv-reading" title={reading(sample)}>
           <i style={{ background: ink }} />
-          {!valid ? (
-            <span>No position</span>
-          ) : mode === "trend" ? (
-            trend === trends.unknown ? <span>No trend</span> : (
-              <>
-                <span className="bv-phase">{trend.label}</span>
-                <strong>{accelerationText(sample.accel)} <small>m/s²</small></strong>
-              </>
-            )
-          ) : speed != null ? (
-            <strong>{speed.toFixed(1)} <small>{unit}</small></strong>
-          ) : (
-            <span>No speed</span>
-          )}
+          {readout()}
         </div>
         <div className="bv-actions">
           <button
@@ -490,9 +427,9 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
             type="button"
             aria-label={screenLabel}
             title={screenLabel}
-            onClick={enlarge}
+            onClick={toggle}
           >
-            {full || theater ? <Minimize size={17} /> : <Maximize size={17} />}
+            {expanded ? <Minimize size={17} /> : <Maximize size={17} />}
           </button>
         </div>
       </div>
@@ -510,14 +447,8 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
             draggable={false}
             src={view.image}
             alt="Track seen from above"
-            onLoad={() => {
-              setLoaded(view.image);
-              setBroken("");
-            }}
-            onError={() => {
-              setBroken(view.image);
-              setLoaded("");
-            }}
+            onLoad={() => setPhoto({ src: view.image, ready: true })}
+            onError={() => setPhoto({ src: view.image, ready: false })}
           />
           <canvas
             ref={overlay}
@@ -537,14 +468,14 @@ export default function BirdView({ car, cars, view, frame, fps, seek, lap, onFin
               }
             }}
           />
-          {valid && (
+          {sample && (
             <div
               className="bv-pin"
               style={{ ...pos(sample.bev), background: ink }}
             />
           )}
-          {show && cursor && visible.positions.has(cursor.frame) && (
-            <div className="bv-hover" style={{ ...pos(cursor.bev), background: mode === "trend" ? trendFor(cursor).color : speedColor(speedFraction(cursor.speed, max)) }}>
+          {show && cursor && sampleAtFrame(visible, cursor.frame) === cursor && (
+            <div className="bv-hover" style={{ ...pos(cursor.bev), background: mode === "trend" ? trendFor(cursor).color : measuredSpeedColor(cursor.speed, max) }}>
               <span
                 style={{
                   transform:

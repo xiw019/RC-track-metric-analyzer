@@ -12,8 +12,9 @@ import math
 
 import numpy as np
 
-from ..core.reid import describe
-from ..core.traffic import _Foreground
+from ..core.foreground import Foreground
+from ..core.reid import describe_box
+from ..core.tracker_factory import REJOIN_POINTS
 
 CONFIRM_SECONDS = .15   # a body must move this long before it can be a car
 MISSING_SECONDS = .12   # the trackers handle shorter gaps themselves
@@ -52,7 +53,7 @@ class _Body:
 
 class Rejoin:
     def __init__(self, image, boxes, background, fps, allowed=None):
-        self.foreground = _Foreground(background)
+        self.foreground = Foreground(background)
         self.fps = fps
         self.allowed = allowed
         self.scale = background.shape[1] / 1280
@@ -63,9 +64,7 @@ class Rejoin:
         self.views = [[self._look(image, tuple(map(int, box)))] for box in boxes]
 
     def _look(self, image, box):
-        x, y, w, h = box
-        roi = np.s_[max(0, y):y + h, max(0, x):x + w]
-        return describe(image[roi], self.foreground.gain[roi] > 20)
+        return describe_box(image, self.foreground.gain, box)
 
     def _follow(self, image, index, regions):
         """Extend each body by its one plausible region. End it when unsure."""
@@ -138,13 +137,15 @@ class Rejoin:
         if not missing:
             return found
         scores = {}
+        minimum = max(REJOIN_POINTS, CONFIRM_SECONDS * self.fps)
         for body in bodies:
-            if body in owned or len(body.path) < CONFIRM_SECONDS * self.fps or not body.looks:
+            if body in owned or len(body.path) < minimum or not body.looks:
                 continue
             start, first, box = body.path[0]
             size = max(b[2] if b[2] > b[3] else b[3] for _, _, b in body.path)
             if math.dist(first, body.last[1]) < max(size, 8 * self.scale):
                 continue
+            looks = None
             for i, seen in missing.items():
                 before = [p for t, p, _ in body.path if t <= seen['frame']]
                 # A body that was apart from the car while the car was seen is another body.
@@ -154,7 +155,8 @@ class Rejoin:
                 gap = later[0] - seen['frame']
                 if math.dist(later[1], (seen['x'], seen['y'])) > 3 * size + gap * self.stride:
                     continue
-                looks = [self._similarity(k, body) for k in range(len(cars))]
+                if looks is None:
+                    looks = [self._similarity(k, body) for k in range(len(cars))]
                 if looks[i] >= SIMILAR and looks[i] > max(looks) - FOREIGN:
                     scores[i, body] = looks[i]
         for (i, body), score in scores.items():

@@ -1,5 +1,7 @@
 # Build and test Studio
 
+Routine account logins are read-only. Registration and first-login credential upgrades reserve users.json.tmp beside users.json. If a write is interrupted, stop account writers and inspect both files before moving aside a stale temporary file. Preserve the original credentials.
+
 Read the [system architecture](Architecture.md) for runtime and data ownership. The [engineering handoff](../HANDOFF.md) covers the shipped baseline, open work and checks for each change.
 
 See the [module guide and regression checks](Refactoring.md) for the editor, analysis renderer, API and tracking worker.
@@ -26,7 +28,7 @@ Run `python dev.py changed` while editing. Aim for feedback within 30 seconds on
 1. **L1 · Quick**. Run `python dev.py quick` for domain, service, version and Run API smoke checks alongside all Node tests. This skips the production build and Chrome.
 2. **L2 · Incremental**. Run `python dev.py changed` to select checks from the current Git changes. Python and frontend work run concurrently when both apply.
 3. **L3 · Integration**. Run `python dev.py check` before integration. It discovers the entire Python suite, runs all Node tests and builds the production frontend with TypeScript.
-4. **L4 · Release**. Run `python dev.py release` on the exact release source. It includes L3 and then both Chrome exercises using the build from that invocation. Complete the [private recording and platform checklist](../RELEASING.md#release-verification) separately. The command uses disposable libraries and leaves packaging, publication and installation to the release process.
+4. **L4 · Release**. Run `python dev.py release` on the exact release source. It includes L3 and then the replay, activity and Session dashboard Chrome exercises using the build from that invocation. Complete the [private recording and platform checklist](../RELEASING.md#release-verification) separately. The command uses disposable libraries and leaves packaging, publication and installation to the release process.
 
 ### Inspect the selection
 
@@ -64,16 +66,28 @@ Grid detection, broad API changes, dependency installation and full verification
 
 ### Practice storage checks
 
-For a change to live storage, use `python dev.py changed`. The storage tests cover a small migration, rollback, history batching, concurrent reading and recovery of a SQLite snapshot. They need no recording. The larger benchmark runs separately to keep the daily loop short.
+For a change to live storage, use `python dev.py changed`. The storage tests cover atomic journal setup, repeated preparation, rollback, history batching, concurrent reading and recovery of a SQLite snapshot. They need no recording. The larger benchmark runs separately to keep the daily loop short.
+
+Run `python tests/standings_benchmark.py` for the [standings comparison](ReviewVerification.md#session-scale). Use the same harness in both checkouts. It creates a new temporary owner for each size and reports statement counts separately from warmed read times. Keep the browser and other benchmark suites idle when comparing elapsed time.
 
 Run `python tests/practice_benchmark.py` from the project root using the Python environment with the engine dependencies installed. The [benchmark](../tests/practice_benchmark.py) creates temporary catalogues for two and six cars, each with ten hours of synthetic timestamps. Allow several GB of free space in the temporary directory. It copies only test databases and verifies historical samples, identities, corrections and laps after two recovery passes. Read the [measurement notes](IdentityStorage.md#historical-storage-verification) before interpreting timings. The benchmark never opens the installed library.
+
+### Capture under storage pressure
+
+Run `python tests/practice_pressure.py path/to/video.mp4 path/to/marks.json --at 15` on a local recording with visible traffic. Supply a JSON object with `area` (a polygon of pixel pairs) and `finish` (two pixel pairs) in the 1280 × 720 receiver image. Choose a time after the first committed positions and before the last batch. Keep recordings, marks and reports outside Git.
+
+The [probe](../tests/practice_pressure.py) creates three temporary libraries. Each pass runs FFmpeg at source pace through the normal receiver, automatic timing and continuous MP4 writer. Just before the first batch at or beyond the chosen time it drains prior writes and hashes the checkpoint. The second and third passes hold a competing SQLite write lock for 1.5 and 4.5 seconds respectively. Allow temporary disk space for a full recording. No camera, network listener or installed library is needed.
+
+Each successful pass prints one JSON line. Require all three and a zero exit status. Compare the input clock digest, measurement digest and decoded frame counts across the first two passes. The last pass must fail a write, reopen as interrupted and match the first pass at the checkpoint. A partial clip is expected there. Read the [limits of these measurements](IdentityStorage.md#capture-under-storage-pressure) before interpreting the results. Run `python -m unittest discover -s tests -p "test_*pressure*.py"` for the synthetic controls.
+
+For a database size limit, add \`--full\` to the same replay command. It uses two disposable libraries and emits the clean control first, then the interrupted trial with \`sqlite_error\` set to \`SQLITE_FULL\`. The writer connection cannot allocate new pages once the selected batch starts. SQLite can still use room in existing pages. The probe records the number of successfully committed batches and checks the same boundary in a fresh unrestricted replay. Choose an earlier time if the remaining writes fit. This exercises SQLite allocation failure without filling the drive or constraining the video directory.
 
 ### Focused commands
 
 | Command | What it runs |
 | --- | --- |
 | `python dev.py web` | Frontend tests, TypeScript and a production build |
-| `python dev.py browser` | Production build and two Chrome exercises in isolated libraries |
+| `python dev.py browser` | Production build and three Chrome exercises in isolated libraries |
 | `python dev.py tracking` | Car search, identity, tracking and recovery |
 | `python dev.py grid` | Tile detection, lens and calibration |
 | `python dev.py metrics` | Projection, lap timing and telemetry |
@@ -106,7 +120,7 @@ python desktop.py --open
 | `python desktop.py --open` | [Local Studio](http://127.0.0.1:8787/) | `local_data/users/local/` |
 | `python studio.py` | [Studio with accounts](http://127.0.0.1:8000/) | `data/users/<username>/` |
 
-Both servers listen on localhost. Account mode uses `data/users.json` and each account's video library. Create an account with `python -c "from src.auth.users import UserManager; print(UserManager('data/users.json').register('name', 'password'))"`. After a successful rerun Studio keeps the prior result as `previous.json`.
+Both servers listen on localhost. Account mode uses `data/users.json` and each account's video library. Create an account with `python -c "from src.auth import UserManager; print(UserManager('data/users.json').register('name', 'password'))"`. After a successful rerun Studio keeps the prior result as `previous.json`.
 
 Git excludes recordings, model checkpoints, installed runtimes and binaries. To enable CPU detection from source, install `onnxruntime` and supply `models/rf-detr-small/mini-z.onnx`. The build steps below cover exporting this model. CUDA requires compatible PyTorch, Torchvision, Transformers and Safetensors packages and the RF-DETR Small checkpoint. OpenCV tracking works without the model.
 
@@ -137,10 +151,10 @@ On the configured Windows development machine install the frontend dependencies 
 ```powershell
 python -I -B apps/windows/package_runtime.py
 python -I -B apps/export_onnx.py
-# Optional NVIDIA pack. Build it first so setup can verify the matching ZIP.
-python -I -B apps/windows/package_ai.py
 python -I -B apps/windows/build_studio.py --skip-runtime
 ```
+
+Setup verifies the optional NVIDIA pack against the published v0.3.0 part sizes and SHA-256 values in `Setup.cs`. No local GPU archive is needed to build Studio. Use `apps/windows/package_ai.py` only when preparing a new pack. Update the pack version, sizes and digests together.
 
 The final build stages ONNX automatically. The script reads the pinned Microsoft.Web.WebView2 1.0.4402.50 NuGet package from Downloads or `--sdk`, and uses the .NET Framework C# compiler. See `apps/windows/package_runtime.py` for native dependencies, FFmpeg and license file inputs. Find the installer and portable ZIP under `local_data/builds/v<version>`. For local validation, run the installer with `/extract "C:\path\to\new-folder"` to unpack without installing.
 

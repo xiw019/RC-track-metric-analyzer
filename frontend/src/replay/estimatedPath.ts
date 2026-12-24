@@ -1,9 +1,10 @@
+import { partitionPoint } from "./paths.ts";
 import type { Point, Sample } from "../types";
 
 // These segments belong only to the display. Never add points to the recorded samples.
 export type Estimate = { start: number; end: number; from: Point; to: Point };
 const maxSeconds = 0.5;
-export const estimatedInk = "#edf3ff";
+const estimatedInk = "#edf3ff";
 
 export function estimateGaps(
   samples: Sample[],
@@ -54,13 +55,7 @@ export function atFrame(gap: Estimate, frame: number): Point {
 
 // Return only intervals intersecting the requested time window.
 export function between(gaps: Estimate[], first: number, last: number) {
-  let lo = 0,
-    hi = gaps.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (gaps[mid].end <= first) lo = mid + 1;
-    else hi = mid;
-  }
+  const lo = partitionPoint(gaps, first, (gap, frame) => gap.end <= frame);
   let end = lo;
   while (end < gaps.length && gaps[end].start < last) end++;
   return gaps.slice(lo, end);

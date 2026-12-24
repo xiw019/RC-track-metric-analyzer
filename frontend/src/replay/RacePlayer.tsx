@@ -1,9 +1,15 @@
+import { dragBox } from "../box";
+import { useBoxDrag } from "../useBoxDrag";
+import type { Mode } from "../flow/navigation";
+import { clipRange } from "../activity/model";
 import {clamp} from "./clamp";
-import {usePlaybackClock} from "./usePlaybackClock";
+import type { RecordingPlayback } from "./useRecordingPlayback";
+import { usePlaybackClock } from "./usePlaybackClock";
+import { useReplayScreen, useViewWidth } from "./useReplayScreen";
 import TrackingBox from "./TrackingBox";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed } from "./speedColors";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointer } from "react";
 import {
   ChevronDown,
@@ -23,13 +29,12 @@ import {
 import type {
   Car,
   Cal,
-  Lap,
   Point,
   Result,
-  ResultCar,
   Video,
 } from "../types";
-import { carColor, frameRange, sessionTrace } from "./paths";
+import { carColor, frameRange, sampleAtFrame } from "./paths";
+import { summarizeFrames } from "./frameData";
 import GridOverlay from "../calibration/GridOverlay";
 import type { GridEdits } from "../calibration/useGridEdits";
 import "./race-player.css";
@@ -44,103 +49,61 @@ import {
   useCameraOverlays,
 } from "./CameraOverlays";
 
-export type Mode = "review" | "select" | "scale" | "finish";
 type Props = {
-  playbackRate?: number;
-  onRate?: (rate: number) => void;
+  playback: Pick<RecordingPlayback,
+    "frame" | "setFrame" | "playing" | "setPlaying" | "rate" | "setRate" | "seek" |
+    "focus" | "focusCar" | "selectedLap" | "selectLap"
+  >;
   previewUrl?: string;
   video: Video;
-  frame: number;
-  playing: boolean;
-  setFrame: (n: number) => void;
-  setPlaying: (p: boolean) => void;
-  seek: (n: number) => void;
   mode: Mode;
   result: Result | null;
-  focus?: ResultCar;
-  onCar: (id: number) => void;
-  lap?: Lap;
-  onExitLap?: () => void;
   cars: Car[];
   finding?: boolean;
-  suggestions?: (Car["bbox"] | null)[];
-  start: number;
+  suggestions?: (Pick<Car, "bbox"> | null)[];
   range?: RangeEditor;
   cal: Cal;
   gridPreview?: GridEdits;
   click: (p: Point) => void;
+  cancelDrawing?: () => void;
   onBox?: (bbox: Car["bbox"]) => void;
   active: number;
   disabled: boolean;
 };
 const pad = (n: number, size = 2) => String(n).padStart(size, "0");
-function boxBetween(a: Point, b: Point): Car["bbox"] {
-  return [
-    Math.min(a[0], b[0]),
-    Math.min(a[1], b[1]),
-    Math.abs(a[0] - b[0]),
-    Math.abs(a[1] - b[1]),
-  ].map(Math.round) as Car["bbox"];
-}
-type Selection = {
-  origin: Point;
-  cursor: Point;
-  id: number;
-  frame: number;
-  mode: Mode;
-};
 type Stroke = ReactPointer<SVGSVGElement>;
 export default function RacePlayer({
-  playbackRate,
-  onRate,
+  playback,
   previewUrl,
   video: v,
-  frame,
-  playing,
-  setPlaying,
-  setFrame,
-  seek,
   mode,
   result,
-  focus,
-  onCar,
-  lap,
-  onExitLap,
   cars,
   finding = false,
   suggestions,
-  start,
   range,
   cal,
   gridPreview,
   click,
   onBox,
+  cancelDrawing,
   active,
   disabled,
 }: Props) {
-  const root = useRef<HTMLElement>(null),
-    el = useRef<HTMLVideoElement>(null),
-    still = useRef<HTMLImageElement>(null),
-    canvas = useRef<HTMLCanvasElement>(null),
-    viewport = useRef<HTMLDivElement>(null);
-  const [ready, setReady] = useState(false),
-    [fallback, setFallback] = useState(false),
-    [loaded, setLoaded] = useState(-1),
-    [failed, setFailed] = useState(-1);
+  const {
+    frame, setFrame, playing, setPlaying, rate, setRate, seek,
+    focus, focusCar, selectedLap: lap, selectLap,
+  } = playback;
+  const { root, theater, expanded, toggle } = useReplayScreen();
+  const [viewport, displayWidth] = useViewWidth({ initial: 900, ignoreZero: true });
+  const still = useRef<HTMLImageElement>(null),
+    canvas = useRef<HTMLCanvasElement>(null);
+  const [image, setImage] = useState<{ frame: number; status: "ready" | "failed" }>();
   const [layers, changeLayers] = useCameraOverlays();
   const { unit: speedUnit } = useReplayDisplay();
-  const [localRate, setLocalRate] = useState(0.5),
-    [zoom, setZoom] = useState(false),
+  const [zoom, setZoom] = useState(false),
     [loop, setLoop] = useState(false);
-  const rate = playbackRate ?? localRate;
-  const setRate = onRate ?? setLocalRate;
-  const [full, setFull] = useState(false),
-    [theater, setTheater] = useState(false);
-  const [lens, setLens] = useState(false),
-    [drag, setDrag] = useState<Selection | null>(null);
-  // Pointer events can arrive before React has rendered the canceled preview.
-  const stroke = useRef<Selection | null>(null);
-  const [displayWidth, setDisplayWidth] = useState(900);
+  const [lens, setLens] = useState(false);
   const [previewRange, setPreviewRange] = useState(false);
   const interval = previewRange && playing ? range : undefined;
   useEffect(() => {
@@ -156,34 +119,34 @@ export default function RacePlayer({
       lap.end_frame > lap.start_frame
         ? lap
         : undefined,
-    first = clip?.start_frame ?? (review ? result?.start_frame ?? 0 : 0),
-    last = clip?.end_frame ?? (review ? result?.end_frame ?? v.frames - 1 : v.frames - 1),
+    { first, last } = review
+      ? clipRange(v, clip ?? result)
+      : { first: 0, last: v.frames - 1 },
     bounded = !!clip || first > 0 || last < v.frames - 1,
     frameCount = last - first + 1;
   // Limit playback only. The full timeline stays available for trimming.
   const playFrom = interval?.start ?? first;
   const playUntil = interval?.end ?? last;
   const limited = !!interval || bounded;
-  const rows = focus?.samples;
+  const rows = review ? focus?.samples : undefined;
   const samples = useMemo(
     () => rows ? frameRange(rows, first, last) : [],
     [rows, first, last],
   );
-  const { holes } = sessionTrace(samples);
   const gapMarkers = useMemo(
     () =>
-      holes.map((g) => (
+      rows && summarizeFrames(samples, first, last).gaps.map((g) => (
         <i
-          key={g.start}
+          key={g.from}
           style={{
-            left: (100 * (g.start - first)) / frameCount + "%",
-            width: (100 * (g.end - g.start + 1)) / frameCount + "%",
+            left: (100 * (g.from - first)) / frameCount + "%",
+            width: (100 * (g.to - g.from + 1)) / frameCount + "%",
           }}
         />
       )),
-    [holes, first, frameCount],
+    [rows, samples, first, last, frameCount],
   );
-  const sample = focus?.samples[frame - (focus.samples[0]?.frame ?? 0)];
+  const sample = sampleAtFrame(samples, frame) ?? undefined;
   const center =
     sample?.observed ? sample : sample?.recovery ?? (sample?.state === "lost" ? undefined : sample);
   const scale = zoom && review && center ? 2.4 : 1;
@@ -192,16 +155,7 @@ export default function RacePlayer({
     clamp(50 - ((scale * value) / size) * 100, 100 - 100 * scale, 0);
   const panX = center && scale > 1 ? pan(center.x, v.width) : 0;
   const panY = center && scale > 1 ? pan(center.y, v.height) : 0;
-  const transform =
-    center && scale > 1
-      ? "translate(" +
-        panX +
-        "%," +
-        panY +
-        "%) scale(" +
-        scale +
-        ")"
-      : "none";
+  const transform = scale > 1 ? `translate(${panX}%,${panY}%) scale(${scale})` : "none";
   const cameras = review && layers.cameras && result;
   const timed = !!result?.cars.some((car) => car.laps.length > 0);
   const gate = result?.timing?.finish ??
@@ -214,55 +168,27 @@ export default function RacePlayer({
         bottom: ((100 - panY) * v.height) / (100 * scale),
       })
     : undefined;
-  const preview = ready && !fallback,
-    canPlay = preview || (fallback && !previewUrl && failed !== frame);
-  const draft =
-    drag &&
-    drag.frame === frame &&
-    drag.mode === mode &&
-    mode === "select" &&
-    onBox
-      ? boxBetween(drag.origin, drag.cursor)
-      : null;
+  const stillState = image?.frame === frame ? image.status : "loading";
+  // Keep the original timebase, even when replay is limited to a range or lap.
+  useEffect(() => {
+    if (bounded && (frame < first || frame > last)) seek(first);
+  }, [frame, first, last, bounded]);
+  const { el, video, ready: preview, failed: fallback, loaded } = usePlaybackClock({
+    src: previewUrl ?? base + "/preview",
+    stillReady: stillState === "ready",
+    rate, frame, playing, fps: v.fps, playFrom, playUntil, limited, loop, setFrame, setPlaying,
+  });
+  const canPlay = preview || (fallback && !previewUrl && stillState !== "failed");
   const editable = !review && !disabled && !playing;
+  const scope = editable ? [v.id, mode, frame].join("/") : undefined;
+  const { point, drag, begin, move, end, cancel, interrupted } = useBoxDrag(scope, v, "pixel");
+  const draft = drag && mode === "select" && onBox ? dragBox(...drag) : null;
   const inFrame = () =>
     preview
       ? !!el.current &&
         !el.current.seeking &&
         Math.floor(el.current.currentTime * v.fps) === frame
-      : loaded === frame;
-  // Keep the original timebase, even when replay is limited to a range or lap.
-  useEffect(() => {
-    if (bounded && (frame < first || frame > last)) seek(first);
-  }, [frame, first, last, bounded]);
-  useEffect(() => {
-    const resize = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width) setDisplayWidth(entry.contentRect.width);
-    });
-    resize.observe(viewport.current!);
-    const update = () => setFull(document.fullscreenElement === root.current);
-    document.addEventListener("fullscreenchange", update);
-    return () => {
-      resize.disconnect();
-      document.removeEventListener("fullscreenchange", update);
-    };
-  }, []);
-  const fullscreen = async () => {
-    if (theater) {
-      setTheater(false);
-      return;
-    }
-    if (full) {
-      await document.exitFullscreen();
-      return;
-    }
-    try {
-      await root.current!.requestFullscreen();
-    } catch {
-      setTheater(true);
-    }
-  };
-  usePlaybackClock({el, preview, rate, frame, playing, fps:v.fps, playFrom, playUntil, limited, loop, loaded, fallback, setFallback, setFrame, setPlaying});
+      : stillState === "ready";
   const play = () => {
     if (!canPlay) return;
     if (!playing && (frame >= last || frame < first)) {
@@ -271,74 +197,61 @@ export default function RacePlayer({
     }
     setPlaying(!playing);
   };
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (theater && e.key === "Escape") {
-        setTheater(false);
-        return;
+  const shortcut = useEffectEvent((e: KeyboardEvent) => {
+    if (e.defaultPrevented || document.querySelector("dialog[open],[aria-modal=true]")) return;
+    if (e.key === "Escape") {
+      if (drag) {
+        cancel();
+        hideLens();
       }
-      if (
-        finding ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.metaKey ||
-        e.shiftKey ||
-        e.defaultPrevented ||
-        drag ||
-        (e.target as HTMLElement)?.closest(
-          "input:not([type=range]),select,textarea,a,[contenteditable=true],[role=dialog]",
-        ) ||
-        document.querySelector("dialog[open],[aria-modal=true]")
+      if (cancelDrawing) cancelDrawing();
+      else if (!drag && theater) void toggle();
+      return;
+    }
+    const target = e.target instanceof Element ? e.target : null;
+    if (
+      finding ||
+      e.ctrlKey ||
+      e.altKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      drag ||
+      target?.closest(
+        "input:not([type=range]),select,textarea,a,[contenteditable=true],[role=dialog]",
       )
-        return;
-      if (range && !disabled && !e.repeat) {
-        if (e.key.toLowerCase() === "i" && frame < range.end)
-          range.change(frame, range.end, frame);
-        if (e.key.toLowerCase() === "o" && frame > range.start)
-          range.change(range.start, frame, frame);
-      }
-      if ((e.target as HTMLElement)?.closest("input[type=range]")) return;
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        e.preventDefault();
-        seek(clamp(frame + (e.key === "ArrowRight" ? 1 : -1), first, last));
-      }
-      if (
-        e.code === "Space" &&
-        canPlay &&
-        !(e.target as HTMLElement)?.closest("button")
-      ) {
-        e.preventDefault();
-        if (!e.repeat) play();
-      }
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    )
+      return;
+    if (range && !disabled && !e.repeat) {
+      const key = e.key.toLowerCase();
+      if (key === "i") range.change(frame, range.end, frame);
+      if (key === "o") range.change(range.start, frame, frame);
+    }
+    if (target?.closest("input[type=range]")) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      seek(clamp(frame + (e.key === "ArrowRight" ? 1 : -1), first, last));
+    }
+    if (
+      e.code === "Space" &&
+      canPlay &&
+      !target?.closest("button")
+    ) {
+      e.preventDefault();
+      if (!e.repeat) play();
+    }
   });
-  function point(e: Stroke): Point {
-    const r = e.currentTarget.getBoundingClientRect();
-    return [
-      clamp(((e.clientX - r.left) * v.width) / r.width, 0, v.width - 1),
-      clamp(((e.clientY - r.top) * v.height) / r.height, 0, v.height - 1),
-    ];
+  function interrupt(e: Stroke) {
+    if (interrupted(e)) hideLens();
   }
   function hideLens() {
     if (canvas.current) canvas.current.hidden = true;
   }
-  function cancelStroke() {
-    stroke.current = null;
-    setDrag(null);
-    hideLens();
-  }
   useEffect(() => {
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && stroke.current) cancelStroke();
-    };
-    window.addEventListener("keydown", escape, true);
-    window.addEventListener("blur", cancelStroke);
-    return () => {
-      window.removeEventListener("keydown", escape, true);
-      window.removeEventListener("blur", cancelStroke);
-    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    window.addEventListener("keydown", shortcut, { signal });
+    window.addEventListener("blur", hideLens, { signal });
+    return () => controller.abort();
   }, []);
   function showLens(e: Stroke) {
     const source = preview ? el.current : still.current,
@@ -395,23 +308,10 @@ export default function RacePlayer({
     }
     glass.hidden = false;
   }
-  function down(e: Stroke) {
-    if (!e.isPrimary || e.button !== 0 || !editable || !inFrame()) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const origin = point(e);
-    stroke.current = { origin, cursor: origin, frame, id: e.pointerId, mode };
-    setDrag(stroke.current);
-    showLens(e);
-  }
   function complete(e: Stroke) {
-    const start = stroke.current;
-    if (!start || e.pointerId !== start.id) return;
-    stroke.current = null;
-    setDrag(null);
-    if (!editable || !inFrame() || start.frame !== frame || start.mode !== mode)
-      return;
-    const end = point(e),
-      bbox = boxBetween(start.origin, end);
+    const selection = end(e);
+    if (!selection || !editable || !inFrame()) return;
+    const bbox = dragBox(...selection).map(Math.round) as Car["bbox"];
     if (
       mode === "select" &&
       onBox &&
@@ -420,13 +320,13 @@ export default function RacePlayer({
       Math.max(bbox[2], bbox[3]) > 3 * unit
     )
       onBox(bbox);
-    else click(end);
+    else click(selection[1]);
   }
-  const error = (!preview && failed === frame) || (previewUrl && fallback);
+  const error = (!preview && stillState === "failed") || (previewUrl && fallback);
   const indexLength = Math.max(3, String(v.frames - 1).length);
   const played = clip ? lapElapsed(clip, frame, v.fps) : frame / v.fps;
   const duration = clip?.lap_time ?? (bounded ? last / v.fps : v.duration);
-  const toggleFullscreen = full || theater ? "Exit fullscreen" : "Fullscreen";
+  const screenLabel = expanded ? "Exit fullscreen camera" : "Fullscreen camera";
   return (
     <section
       className={"race-player" + (theater ? " rp-theater" : "")}
@@ -446,7 +346,7 @@ export default function RacePlayer({
             )}
           </div>
           <div className="rp-camera-tools">
-            {clip && onExitLap && (
+            {clip && (
               <button
                 type="button"
                 aria-label={
@@ -459,10 +359,7 @@ export default function RacePlayer({
                   " · Return to the full replay"
                 }
                 className="rp-exit-lap"
-                onClick={() => {
-                  setPlaying(false);
-                  onExitLap();
-                }}
+                onClick={() => selectLap()}
               >
                 Lap {clip.lap_number}
                 {clip.estimated && <span className="rp-estimate">Est.</span>}
@@ -499,11 +396,11 @@ export default function RacePlayer({
               car={car}
               color={carColor(car.id)}
               selected={car.id === focus?.id}
-              onCar={onCar}
+              onCar={focusCar}
               video={v}
               frame={frame}
               playing={playing}
-              source={preview ? el : loaded === frame && failed !== frame ? still : null}
+              source={preview ? el : stillState === "ready" ? still : null}
               showSpeed={layers.speed && !!result.calibration}
               showClock={layers.clock && timed}
               showBest={layers.best}
@@ -524,26 +421,11 @@ export default function RacePlayer({
           <div className="rp-scene" style={{ transform }}>
             {!fallback && (
               <video
-                ref={el}
-                src={previewUrl ?? base + "/preview"}
+                {...video}
                 preload="auto"
-                playsInline
-                muted
-              loop={loop && !limited}
-                onLoadedData={() => setReady(true)}
-                onEnded={() => {
-                  if (limited && loop && el.current && playing) {
-                    el.current.currentTime = (playFrom + 0.2) / v.fps;
-                    setFrame(playFrom);
-                    el.current.play().catch(() => setPlaying(false));
-                  } else {
-                    setPlaying(false);
-                    setFrame(playUntil);
-                  }
-                }}
-                onError={() => {
-                  setFallback(true);
-                  setPlaying(false);
+                onLoadedData={() => {
+                  loaded();
+                  setImage(undefined);
                 }}
               />
             )}
@@ -553,12 +435,9 @@ export default function RacePlayer({
                 src={base + "/frames/" + frame}
                 alt="Original video frame"
                 draggable={false}
-                onLoad={() => {
-                  setFailed(-1);
-                  setLoaded(frame);
-                }}
+                onLoad={() => setImage({ frame, status: "ready" })}
                 onError={() => {
-                  setFailed(frame);
+                  setImage({ frame, status: "failed" });
                   setPlaying(false);
                 }}
               />
@@ -575,22 +454,17 @@ export default function RacePlayer({
                     : "default",
                 touchAction: editable ? "none" : "auto",
               }}
-              onPointerDown={down}
+              onPointerDown={(e) => {
+                if (editable && inFrame()) begin(e);
+                showLens(e);
+              }}
               onPointerMove={(e) => {
                 showLens(e);
-                if (
-                  e.pointerId === stroke.current?.id &&
-                  onBox &&
-                  mode === "select"
-                ) {
-                  setDrag({ ...stroke.current, cursor: point(e) });
-                }
+                if (onBox && mode === "select") move(e);
               }}
               onPointerLeave={hideLens}
-              onPointerCancel={cancelStroke}
-              onLostPointerCapture={(e) => {
-                if (stroke.current?.id === e.pointerId) cancelStroke();
-              }}
+              onPointerCancel={interrupt}
+              onLostPointerCapture={interrupt}
               onPointerUp={complete}
               onClick={() => {
                 if (review || playing) play();
@@ -618,7 +492,7 @@ export default function RacePlayer({
               {review &&
                 layers.boxes &&
                 result?.cars.map((car) => {
-                  const row = car.samples[frame - result.start_frame];
+                  const row = sampleAtFrame(car.samples, frame);
                   if (!row || (row.state === "lost" && !row.recovery))
                     return null;
                   const hit = row.observed ? undefined : row.recovery,
@@ -648,11 +522,11 @@ export default function RacePlayer({
                     />
                   );
                 })}
-              {mode === "select" && !playing && suggestions?.map((box, i) =>
-                box && <TrackingBox key={i} unit={unit} width={v.width} box={box} dashed
+              {mode === "select" && !playing && suggestions?.map((suggestion, i) =>
+                suggestion && <TrackingBox key={i} unit={unit} width={v.width} box={suggestion.bbox} dashed
                   color="var(--cyan)" name={"#" + (i + 1)} />)}
               {mode === "select" &&
-                frame === start &&
+                frame === range?.start &&
                 cars.map((car) => (
                   <TrackingBox
                     key={car.id}
@@ -742,7 +616,7 @@ export default function RacePlayer({
           </div>
         ) : (
           !preview &&
-          loaded !== frame && (
+          stillState === "loading" && (
             <div className="rp-message">
               <LoaderCircle size={17} className="rp-spinner" />
               Loading frame…
@@ -779,7 +653,7 @@ export default function RacePlayer({
                   "%",
               }}
             />
-            {review && gapMarkers}
+            {gapMarkers}
           </div>
           {range && v.frames > 1 && (
             <div className="ar-window" aria-hidden="true" style={{
@@ -903,20 +777,16 @@ export default function RacePlayer({
             </div>
             <button
               type="button"
-              aria-label={toggleFullscreen + " camera"}
-              title={toggleFullscreen + " camera"}
-              onClick={fullscreen}
+              aria-label={screenLabel}
+              title={screenLabel}
+              onClick={toggle}
             >
-              {full || theater ? (
-                <Minimize size={18} />
-              ) : (
-                <Maximize size={18} />
-              )}
+              {expanded ? <Minimize size={18} /> : <Maximize size={18} />}
             </button>
           </div>
         </div>
-        {range && <AnalysisRange range={range} frame={frame} frames={v.frames}
-          fps={v.fps} disabled={disabled} previewing={!!interval}
+        {range && <AnalysisRange range={range} frame={frame} video={v}
+          disabled={disabled} previewing={!!interval}
           onPreview={!canPlay ? undefined : () => {
             if (interval) setPlaying(false);
             else {

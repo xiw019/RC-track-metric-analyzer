@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
@@ -12,6 +13,7 @@ import {
   Trophy,
 } from "lucide-react";
 import type { Lap, ResultCar } from "../types";
+import { crossingElapsed, fastest, lapAt } from "./records";
 import "./lap-timing.css";
 
 type Props = {
@@ -25,7 +27,6 @@ type Props = {
   locked?: boolean;
 };
 
-const seconds = (time: number) => time.toFixed(3);
 const isEstimated = (lap: Lap) =>
   lap.estimated || lap.start_estimated || lap.end_estimated;
 
@@ -163,22 +164,15 @@ const LapPicker = memo(function LapPicker({
       <div className="lt-rail" ref={rail}>
         {laps.map((lap) => {
           const n = lap.lap_number;
-          const fastest = lap.lap_time === best.lap_time;
+          const tied = lap.lap_time === best.lap_time;
           const diff = lap.lap_time - best.lap_time;
           const delta = diff < 0.001 ? "<0.001 s" : "+" + seconds(diff);
-          const detail = fastest
+          const detail = tied
             ? "Fastest lap"
             : diff < 0.001
               ? "Less than 0.001 s behind fastest"
               : seconds(diff) + " s behind fastest";
-          const label =
-            "Replay lap " +
-            n +
-            " · " +
-            seconds(lap.lap_time) +
-            " s · " +
-            detail +
-            gapNote(lap);
+          const label = `Replay lap ${n} · ${seconds(lap.lap_time)} s · ${detail}${gapNote(lap)}`;
           return (
             <button
               key={n}
@@ -194,8 +188,8 @@ const LapPicker = memo(function LapPicker({
               <span className="lt-lap-label">
                 <span>Lap {n}</span>
                 <TimingMark lap={lap} />
-                <span className={fastest ? "lt-fastest" : "lt-delta"}>
-                  {fastest ? "Best" : delta}
+                <span className={tied ? "lt-fastest" : "lt-delta"}>
+                  {tied ? "Best" : delta}
                 </span>
               </span>
               <strong>
@@ -240,15 +234,7 @@ export default function LapTiming({
       ),
     [car.laps],
   );
-  const best = useMemo(
-    () =>
-      laps.reduce<Lap | undefined>(
-        (winner, lap) =>
-          !winner || lap.lap_time < winner.lap_time ? lap : winner,
-        undefined,
-      ),
-    [laps],
-  );
+  const best = useMemo(() => fastest({ laps }), [laps]);
   const finish = <FinishButton {...{ hasFinish, onFinish, locked }} />;
   if (!best) {
     return (
@@ -271,36 +257,11 @@ export default function LapTiming({
     );
   }
 
-  const picked = laps.find((lap) => lap.lap_number === selected?.lap_number);
-  // At a shared crossing frame, show the new lap unless replaying the
-  // previous one in isolation. Include interpolated crossings in both modes.
-  const timed = (lap: Lap) =>
-    frame >= lap.start_frame && frame <= lap.end_frame;
-  const active = picked
-    ? timed(picked)
-      ? picked
-      : undefined
-    : (laps.find((lap) => timed(lap) && frame < lap.end_frame) ??
-      laps.find(timed));
-  const elapsed =
-    active && fps > 0
-      ? frame === active.end_frame
-        ? active.lap_time
-        : Math.min(
-            active.lap_time,
-            Math.max(
-              0,
-              frame / fps - (active.start_time ?? active.start_frame / fps),
-            ),
-          )
-      : null;
-  const jump =
-    "Replay fastest lap " +
-    best.lap_number +
-    " · " +
-    seconds(best.lap_time) +
-    " s" +
-    gapNote(best);
+  const picked = selected && laps.find((lap) => lap.lap_number === selected.lap_number);
+  const current = lapAt({ laps }, frame, picked);
+  const active = current && frame >= current.start_frame && frame <= current.end_frame ? current : undefined;
+  const elapsed = active && fps > 0 ? crossingElapsed(active, frame, fps) : null;
+  const jump = `Replay fastest lap ${best.lap_number} · ${seconds(best.lap_time)} s${gapNote(best)}`;
 
   return (
     <section className="lap-timing" aria-label="Lap timing">
@@ -332,7 +293,7 @@ export default function LapTiming({
             )}
           </span>
           <strong>
-            {elapsed == null ? "—" : seconds(elapsed)} <small>s</small>
+            {seconds(elapsed)} <small>s</small>
           </strong>
           <div className="lt-progress" aria-hidden="true">
             <i

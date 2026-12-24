@@ -123,8 +123,7 @@
   gap: 9px;
 }
 .monitor-actions button,
-.actions button,
-.chips button {
+.actions button {
   flex: 1;
   font-size: 13px;
   background: var(--raised);
@@ -137,8 +136,7 @@
 }
 .monitor-actions button:hover:not(:disabled),
 .gap-info button:hover:not(:disabled),
-.actions button:hover:not(:disabled),
-.chips button:hover:not(:disabled) {
+.actions button:hover:not(:disabled) {
   background: var(--hover);
   color: white;
 }
@@ -198,64 +196,6 @@ button.tr[aria-current="true"] {
 .tools {
   gap: 16px;
 }
-.slot {
-  border-block: 1px solid var(--line);
-  padding-block: 16px;
-  display: grid;
-  gap: 15px;
-}
-.frame-link {
-  font: 13px var(--mono);
-  color: var(--text);
-}
-.frame-link svg {
-  color: var(--muted);
-}
-.empty-selection {
-  display: grid;
-  justify-items: center;
-  gap: 11px;
-  padding: 26px 10px;
-  border: 1px dashed var(--border-strong);
-  border-radius: 12px;
-  color: var(--muted);
-  font-size: 13px;
-  background: var(--inset);
-}
-.empty-selection svg {
-  color: var(--muted);
-}
-.chips {
-  display: flex;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-.chips button {
-  flex: 0 0 auto;
-  max-width: 100%;
-  padding: 6px 10px;
-  font-size: 12px;
-}
-.chips button span {
-  white-space: nowrap;
-  max-width: 19ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.chips button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: var(--accent-ring);
-  color: var(--accent);
-}
-.chips i {
-  height: 6px;
-  width: 6px;
-}
-.chips button:last-child {
-  background: transparent;
-  border-style: dashed;
-  border-color: var(--border-strong);
-}
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -287,17 +227,12 @@ button.tr[aria-current="true"] {
 .pair label > div:focus-within {
   border-color: var(--accent);
 }
-.text-btn,
-.set-scale,
-.cal-state {
+.text-btn {
   font-size: 13px;
   gap: 6px;
   color: var(--muted);
 }
-.text-btn:hover:not(:disabled),
-.frame-link:hover:not(:disabled),
-.cal-state:hover:not(:disabled),
-.set-scale {
+.text-btn:hover:not(:disabled) {
   color: var(--accent);
 }
 .remove:hover:not(:disabled) {
@@ -359,58 +294,6 @@ h2 .text-btn {
   width: 100%;
   margin-top: 5px;
   height: 42px;
-}
-.cal-state {
-  justify-content: center;
-  font-size: 12px;
-  padding: 3px;
-}
-.cal-state svg:first-child {
-  color: var(--accent);
-}
-.rf-find {
-  display: grid;
-  gap: 8px;
-}
-.rf-find > button {
-  width: 100%;
-  min-height: 37px;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-}
-.rf-find small {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 11px;
-}
-.tools:has(.rf-picker) {
-  gap: 10px;
-}
-.tools:has(.rf-picker) .slot {
-  padding-block: 10px;
-  gap: 9px;
-}
-.tools:has(.rf-picker) .empty-selection {
-  padding: 10px 6px;
-}
-.tools:has(.rf-picker) .empty-selection > svg {
-  display: none;
-}
-.setup-links {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
-}
-.setup-links button {
-  min-height: 32px;
-  border-radius: 7px;
-  background: var(--raised);
 }
 .tools summary {
   cursor: pointer;

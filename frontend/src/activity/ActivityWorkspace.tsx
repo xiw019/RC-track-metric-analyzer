@@ -1,182 +1,173 @@
-import { useEffect, useState, useRef, lazy, Suspense } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useState,
+  useRef,
+  lazy,
+  Suspense,
+} from "react";
 import {
   CalendarDays,
-  Flag,
   Map as MapIcon,
-  Plus,
   Radio,
   Upload,
-  MapPin,
-  Trophy,
   Trash2,
   Undo2,
   X,
 } from "lucide-react";
+import VideoPicker from "../library/VideoPicker";
+import { uploadVideo } from "../library/videoUpload";
 import { api } from "../api";
+import { useRunWrite } from "../analysis/workbench/runWrite";
 import {
-  mapSources,
+  hasRuns,
+  type ActiveJob,
+  type Recovery,
   localDate,
   nextSessionName,
-  sessionKinds,
-  updated,
-  revisions,
+  runTarget,
+  type RunReview,
   type Activity,
   type RaceEvent,
   type Run,
   type Track,
 } from "./model";
-import {
-  SessionForm,
-  RunForm,
-  LinkForm,
-  type UploadVideo,
-} from "./ActivityForms";
-import TrackLibrary, { TrackMap } from "./TrackLibrary";
-import { RecordingMatch } from "./TrackMatch";
-import CameraAlignment from "./CameraAlignment";
-import PracticeHistory from "../live/PracticeHistory";
-import { cameraRead } from "../live/cameraRead";
-import RunList from "./RunList";
+import { SessionForm, EventForm, type VideoUpload } from "./ActivityForms";
+import TrackLibrary from "./TrackLibrary";
+import SessionView, { type Panel } from "./SessionView";
+import { SessionRail, Welcome } from "./SessionRail";
+import { readSession, useActivityCatalogue, type LibraryCache } from "./useActivityCatalogue";
+import type { SessionNavigation } from "./useSessionNavigation";
+import { focusRun } from "./runReturn";
+import CameraSessionRecovery from "./CameraSessionRecovery";
 import ActivityTrash, {
   type TrashPanel,
   type TrashEntry,
 } from "./ActivityTrash";
 import "./activities.css";
 
-const RunWorkbench = lazy(() => import("../analysis/workbench/RunWorkbench"));
+const SavedReport = lazy(() => import("../analysis/workbench/SavedReport"));
+const RunResults = lazy(() => import("../analysis/workbench/RunResults"));
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
-type Panel =
-  | { kind: "new"; camera?: boolean }
-  | { kind: "edit" }
-  | { kind: "event"; event: RaceEvent }
-  | { kind: "run"; run?: Run }
-  | { kind: "link"; run: Run };
-
-export type HomeTab = "sessions" | "tracks";
 type Props = {
   desktop: boolean;
-  tab: HomeTab;
-  changeTab: (tab: HomeTab) => void;
+  navigation: SessionNavigation;
+  libraryCache: LibraryCache;
+  jobs: ActiveJob[];
   disabled: boolean;
-  onSaving: (saving: boolean) => void;
-  selected?: string;
-  select: (id: string) => void;
-  upload: UploadVideo;
+  recover?: (match?: Recovery) => void;
+  cancelRecovery: () => void;
   open: (id: string, session: Activity) => Promise<void>;
 };
 
+function writeSession(owner: Activity | undefined, path: string, body: object, method: "POST" | "PUT" = "POST") {
+  const base = owner ? "/activities/" + owner.id : "/activities";
+  return api<Activity>(base + path, { method, body: { ...body, version: owner?.version } });
+}
+
 export default function ActivityWorkspace({
   desktop,
-  upload,
-  tab,
-  changeTab,
+  navigation,
+  libraryCache,
+  jobs,
   disabled,
-  onSaving,
-  selected,
-  select,
+  recover,
+  cancelRecovery,
   open,
 }: Props) {
-  const [items, setItems] = useState<Activity[]>([]);
-  const [events, setEvents] = useState<RaceEvent[]>([]);
-  const [tracks, setTracks] = useState<Track[]>([]);
-  const [query, search] = useState("");
-  const [panel, setPanel] = useState<Panel>();
-  const [trash, setTrash] = useState<TrashPanel>();
-  const [review, setReview] = useState<Run>();
-  const [live, setLive] = useState(false);
-  const [retryingCamera, setRetryingCamera] = useState(false);
+  const {
+    tab, changeTab, selected, select, search, returnTo,
+    view, review, showLive, backToRuns,
+  } = navigation;
+  const {
+    catalogue, item, session, recovery, updateSession, replaceSession, removeSession,
+    events, eventsById, tracks, updateEvent, updateTrack,
+    homeReady, loadError, refreshCatalogue,
+  } = useActivityCatalogue(libraryCache, selected, jobs, !view && tab === "sessions");
+  const items = catalogue ?? [];
+  const [active, setActive] = useState<Panel | TrashPanel>();
+  const inTrash = active?.kind === "confirm" || active?.kind === "list";
+  const panel = inTrash ? undefined : active;
+  const live = view?.kind === "live";
+  const { saving, write } = useRunWrite();
   const [undo, setUndo] = useState<{ id: string; name: string }>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(true);
-  const [attempt, reload] = useState(0);
-  const [ready, setReady] = useState(false);
-  const session = items.find((item) => item.id === selected) ?? items[0];
+  const [actionError, setActionError] = useState("");
+  const canBrowse = tab === "sessions" && catalogue !== undefined;
+  const readOnly = canBrowse && !homeReady;
+  const error = loadError || actionError;
+  const awaitingDetail = canBrowse && !!item && !session;
+  // Live can resolve its exact owner once the catalogue arrives, even if empty.
+  const cameraReady = live && catalogue !== undefined;
+  const cameraSession = live && items.find((item) => item.id === view.sessionId);
+  const owner = cameraSession && hasRuns(cameraSession) ? cameraSession : undefined;
+  const missing = cameraReady && !owner ? view.sessionId : undefined;
 
   useEffect(() => {
-    const controller = new AbortController();
-    const signal = controller.signal;
-    setBusy(true);
-    setError("");
-    setReady(false);
-    Promise.all([
-      api<Activity[]>("/activities", { signal }),
-      api<RaceEvent[]>("/events", { signal }),
-      api<Track[]>("/track-library", { signal }),
-    ])
-      .then(([activities, events, tracks]) => {
-        if (signal.aborted) return;
-        setItems(activities);
-        setEvents(events);
-        setTracks(tracks);
-        setReady(true);
-      })
-      .catch((e) => {
-        if (!signal.aborted) setError(e.message);
-      })
-      .finally(() => {
-        if (!signal.aborted) setBusy(false);
-      });
-    return () => controller.abort();
-  }, [attempt]);
+    if (!catalogue || live || (recovery && "detailId" in recovery)) return;
+    recover?.(recovery);
+  }, [catalogue, recovery, live, recover]);
 
-  // Only the desktop app has a live camera. Return to one that is still on,
-  // for example after a reload, so that it never runs out of sight.
-  useEffect(() => {
-    if (!desktop || live) return;
-    return cameraRead<{ activity_id?: string }>(
-      "/live",
-      (camera) => {
-        setRetryingCamera(false);
-        if (camera.activity_id) {
-          select(camera.activity_id);
-          setLive(true);
-        }
-      },
-      () => setRetryingCamera(true),
-    );
-  }, [desktop, live, select]);
+  const rejoin = useCallback((sessionId?: string) => {
+    if (!sessionId) return showLive();
+    cancelRecovery();
+    setActive(undefined);
+    showLive(sessionId);
+  }, [cancelRecovery, showLive]);
 
-  function edit(next?: Panel) {
-    setPanel(next);
-    setError("");
-  }
+  const edit = useCallback((next?: Panel) => {
+    setActive(next);
+    setActionError("");
+  }, []);
 
-  const inFlight = useRef(false);
+  const chooseSession = useCallback(
+    (id: string) => {
+      select(id);
+      edit();
+    },
+    [select, edit],
+  );
+
   async function act(job: () => Promise<void>) {
-    if (busy || disabled || inFlight.current) return;
-    inFlight.current = true;
-    onSaving(true);
-    setBusy(true);
-    setError("");
+    if (!homeReady || disabled || saving) return;
+    setActionError("");
     try {
-      await job();
+      await write(job);
     } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      inFlight.current = false;
-      onSaving(false);
-      setBusy(false);
+      setActionError((e as Error).message);
     }
   }
 
-  function save(path: string, body: object, method: "POST" | "PUT" = "POST") {
+  function selectSaved(next: Activity) {
+    updateSession(next);
+    select(next.id);
+    search.set("");
+  }
+
+  function saveEvent(name: string, done: (id: string) => void, event?: RaceEvent) {
     void act(async () => {
-      const data = path ? { ...body, version: session!.version } : body;
-      const next = await api<Activity>("/activities" + path, {
-        method,
-        body: JSON.stringify(data),
+      const saved = await api<RaceEvent>(event ? "/events/" + event.id : "/events", {
+        method: event ? "PUT" : "POST",
+        body: { name, version: event?.version },
       });
-      setItems((prev) => updated(prev, next));
-      select(next.id);
-      search("");
-      if (panel?.kind === "new" && panel.camera) setLive(true);
+      updateEvent(saved);
+      done(saved.id);
+    });
+  }
+
+  function save(owner: Activity | undefined, path: string, body: object, method?: "POST" | "PUT") {
+    void act(async () => {
+      const next = await writeSession(owner, path, body, method);
+      selectSaved(next);
+      if (panel?.kind === "new" && panel.camera) showLive(next.id);
       edit();
     });
   }
 
   function moveToTrash(target: Activity, run?: Run) {
-    setTrash(undefined);
+    setActive(undefined);
     void act(async () => {
       const path =
         "/activities/" + target.id + (run ? "/runs/" + run.id : "") + "/trash";
@@ -185,142 +176,225 @@ export default function ActivityWorkspace({
         session: Activity | null;
       }>(path, {
         method: "POST",
-        body: JSON.stringify({ version: target.version }),
+        body: { version: target.version },
       });
-      if (remaining) {
-        setItems((prev) =>
-          prev.map((item) => (item.id === target.id ? remaining : item)),
-        );
-      } else {
-        const next = items.filter((item) => item.id !== target.id);
-        setItems(next);
-        select(next[0]?.id ?? "");
-        search("");
+      if (remaining) replaceSession(remaining);
+      else {
+        removeSession(target.id);
+        select(items.find((item) => item.id !== target.id)?.id ?? "");
+        search.set("");
       }
       setUndo({ id, name: run?.name ?? target.name });
     });
   }
 
   function restore(id: string) {
-    setTrash(undefined);
+    setActive(undefined);
     void act(async () => {
       const restored = await api<Activity>(
         "/activity-trash/" + id + "/restore",
         { method: "POST" },
       );
       setUndo(undefined);
-      setItems((prev) => updated(prev, restored));
-      select(restored.id);
-      search("");
+      selectSaved(restored);
     });
   }
 
-  const event = events.find((e) => e.id === session?.event_id);
-  const map = revisions(tracks).find(
-    (r) => r.id === session?.track_revision_id,
-  );
-  const needle = query.trim().toLowerCase();
-  const visible = !needle
-    ? items
-    : items.filter((item) =>
-        [
-          item.name,
-          item.track_name,
-          item.date,
-          events.find((e) => e.id === item.event_id)?.name,
-        ].some((value) => value?.toLowerCase().includes(needle)),
-      );
-  const welcome = !items.length && !panel;
-  const locked = disabled || busy || !ready || !!trash || live || !!review;
-  const blocked = locked || !!panel;
-  const file = useRef<HTMLInputElement>(null);
-  const runFile = useRef<HTMLInputElement>(null);
+  const locked = disabled || saving || !homeReady || inTrash || !!view;
+  const blocked = locked || !!active || awaitingDetail;
+  const main = useRef<HTMLDivElement>(null);
+  const provisionalFocus = useRef<(() => boolean) | null>(null);
+  // A camera recovery or a different Session takes precedence over a return.
+  useLayoutEffect(() => {
+    const target = returnTo.current;
+    if (!target || !canBrowse) {
+      provisionalFocus.current = null;
+      return;
+    }
+    if (saving || disabled || awaitingDetail) return;
+    const previous = provisionalFocus.current;
+    provisionalFocus.current = null;
+    if (view || active || session?.id !== target.sessionId) {
+      returnTo.current = null;
+      return;
+    }
+    // A locked recording falls back to its heading. Upgrade it only if the
+    // driver left focus there. Reload starts again with a fresh catalogue.
+    const canFocus = previous ? previous() : document.activeElement === document.body;
+    if (homeReady || !canFocus) returnTo.current = null;
+    if (!canFocus || !main.current) return;
+    const focused = focusRun(main.current, target);
+    if (!homeReady) provisionalFocus.current = focused?.unchanged ?? null;
+    return focused?.stop;
+  }, [returnTo, canBrowse, homeReady, saving, disabled, awaitingDetail, session, view, active]);
+
   const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
-  function importVideo(files: FileList, into?: Activity) {
-    if (
-      locked ||
-      !files.length ||
-      (panel && (panel.kind !== "run" || panel.run))
-    )
-      return;
-    if (files.length !== 1) return setError("Import one video at a time.");
-    const video = files[0];
-    const path = into
-      ? "/activities/" + into.id + "/runs/import"
-      : "/activities/import";
-    const draft = into
-      ? { version: into.version }
-      : { name: nextSessionName(items), date: localDate() };
+  const upload: VideoUpload = (files, receive) => {
+    if (locked) return;
+    const [file, extra] = files instanceof File ? [files] : files;
+    if (!file) return;
+    if (extra) return setActionError("Import one video at a time.");
     void act(async () => {
       progress(0);
       try {
-        const asset = await upload(video, progress);
-        const saved = await api<Activity>(path, {
-          method: "POST",
-          body: JSON.stringify({ ...draft, asset_id: asset.id }),
-        });
-        // Both import endpoints append one complete Run to the submitted version.
-        const source = saved.runs[into?.runs.length ?? 0]?.sources[0];
-        if (!source || source.asset_id !== asset.id)
-          throw new Error("The new run could not be found.");
-        setItems((prev) => updated(prev, saved));
-        select(saved.id);
-        changeTab("sessions");
-        search("");
-        await open(source.id, saved);
+        const asset = await uploadVideo(file, progress);
+        await receive(asset);
       } finally {
         progress(undefined);
       }
     });
+  };
+
+  function importVideo(files: File | FileList, into?: Activity) {
+    const draft = into ? {} : { name: nextSessionName(items), date: localDate() };
+    upload(files, async (asset) => {
+      const saved = await writeSession(into, into ? "/runs/import" : "/import", { ...draft, asset_id: asset.id });
+      // Both endpoints append a single Run to the submitted revision.
+      const source = saved.runs[into?.runs.length ?? 0]?.sources[0];
+      if (!source || source.asset_id !== asset.id) throw new Error("The new run could not be found.");
+      selectSaved(saved);
+      await open(source.id, saved);
+    });
   }
-  const target = (e: DragEvent) =>
-    session && e.target instanceof Element && e.target.closest(".actMain")
-      ? "run"
-      : "session";
-  useEffect(() => {
-    const over = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes("Files")) return;
-      e.preventDefault();
-      if (
-        !blocked &&
-        tab === "sessions" &&
-        !document.querySelector("dialog[open]")
-      )
-        setDrag(target(e));
-    };
-    const leave = (e: DragEvent) => {
-      if (!e.relatedTarget) setDrag(undefined);
-    };
-    const drop = (e: DragEvent) => {
-      e.preventDefault();
-      setDrag(undefined);
-      if (
-        tab !== "sessions" ||
-        !e.dataTransfer ||
-        document.querySelector("dialog[open]")
-      )
-        return;
-      importVideo(
-        e.dataTransfer.files,
-        target(e) === "run" ? session : undefined,
-      );
-    };
-    window.addEventListener("dragover", over);
-    window.addEventListener("dragleave", leave);
-    window.addEventListener("drop", drop);
-    return () => {
-      window.removeEventListener("dragover", over);
-      window.removeEventListener("dragleave", leave);
-      window.removeEventListener("drop", drop);
-    };
+  const dragFile = useEffectEvent((e: DragEvent) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    const allowed = !blocked && tab === "sessions" && !document.querySelector("dialog[open]");
+    const intoRun = session && e.target instanceof Element && e.target.closest(".actMain");
+    if (e.type === "dragover" && allowed) {
+      setDrag(intoRun ? "run" : "session");
+      return;
+    }
+    setDrag(undefined);
+    if (allowed && e.type === "drop") importVideo(e.dataTransfer.files, intoRun ? session : undefined);
   });
+  useEffect(() => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    window.addEventListener("dragover", dragFile, options);
+    window.addEventListener("drop", dragFile, options);
+    window.addEventListener("dragleave", (e) => {
+      if (!e.relatedTarget) setDrag(undefined);
+    }, options);
+    return () => controller.abort();
+  }, []);
+  function openCamera() {
+    if (!session) return edit({ kind: "new", camera: true });
+    edit();
+    showLive(session.id);
+  }
+
+  function openRun(session: Activity, run: Run, target: RunReview | "open") {
+    if (target === "results" || (target !== "open" && !target.available))
+      return review(session, run, target);
+
+    void act(async () => {
+      // Revalidate an implicit choice. Explicit links keep the driver's camera.
+      if (target !== "open") return open(target.id, session);
+      const current = await readSession(session.id, AbortSignal.timeout(10000));
+      updateSession(current);
+      const latest = current.runs.find((item) => item.id === run.id);
+      const next = latest && runTarget(latest);
+      if (!latest || !next) throw new Error("Run source unavailable.");
+      if (next !== "results") {
+        if (next.available) return open(next.id, current);
+        if (!next.tracked) throw new Error("Video unavailable");
+      }
+      review(current, latest, next);
+    });
+  }
+
+  function renderSession() {
+    const close = () => edit();
+    if (panel?.kind === "event") {
+      const { event } = panel;
+      return <EventForm event={event} close={close} save={(name) => saveEvent(name, close, event)} />;
+    }
+    if (panel?.kind === "new" || panel?.kind === "edit") {
+      const current = panel.kind === "edit" ? session : undefined;
+      return (
+        <SessionForm
+          current={current}
+          close={close}
+          tracks={tracks}
+          events={events}
+          createEvent={saveEvent}
+          save={(body) => save(current, "", body, current ? "PUT" : "POST")}
+        />
+      );
+    }
+    if (!session) return error ? null : <p role="status">Loading session…</p>;
+    return (
+      <SessionView
+        key={session.id}
+        readOnly={readOnly}
+        session={session}
+        tracks={tracks}
+        event={session.event_id ? eventsById.get(session.event_id) : undefined}
+        panel={panel}
+        edit={edit}
+        act={act}
+        upload={upload}
+        save={(path, body, method) => save(session, path, body, method)}
+        remove={(run) => setActive({ kind: "confirm", session, run })}
+        camera={desktop ? openCamera : undefined}
+        importRun={(file) => {
+          close();
+          importVideo(file, session);
+        }}
+        review={(run, target) => openRun(session, run, target)}
+      />
+    );
+  }
+
+  function renderHome() {
+    if (tab === "tracks")
+      return (
+        <TrackLibrary
+          tracks={tracks}
+          publish={(path, body, done) =>
+            void act(async () => {
+              const track = await api<Track>("/track-library" + path, {
+                method: "POST",
+                body,
+              });
+              updateTrack(track);
+              done?.();
+            })
+          }
+        />
+      );
+    const create = () => edit({ kind: "new" });
+    if (!item && !panel) return <Welcome create={create} readOnly={readOnly} />;
+    return (
+      <>
+        {item && (
+          <SessionRail
+            readOnly={readOnly || awaitingDetail}
+            items={items}
+            events={eventsById}
+            session={item}
+            creating={panel?.kind === "new"}
+            locked={!!panel}
+            search={search}
+            create={create}
+            select={chooseSession}
+          />
+        )}
+        <div className="actMain" ref={main}>{renderSession()}</div>
+      </>
+    );
+  }
+
+  const showHomeStatus = !view || (live && !cameraReady);
   return (
     <section
       className="activities"
+      data-read-only={readOnly ? "" : undefined}
       aria-label="Sessions and runs"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && panel && !busy) edit();
+        if (e.key === "Escape" && panel && !saving) edit();
       }}
     >
       <header>
@@ -345,10 +419,7 @@ export default function ActivityWorkspace({
               <button
                 className="cameraEntry"
                 disabled={blocked}
-                onClick={() => {
-                  if (session) setLive(true);
-                  else edit({ kind: "new", camera: true });
-                }}
+                onClick={openCamera}
                 title={
                   session
                     ? "Preview a camera for this session."
@@ -358,31 +429,21 @@ export default function ActivityWorkspace({
                 <Radio size={16} /> Live camera
               </button>
             )}
-            <input
-              type="file"
-              hidden
-              ref={file}
-              accept=".mp4,.mov,.avi,.webm,.mkv"
-              onChange={(e) => {
-                if (e.target.files) importVideo(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            <button
+            <VideoPicker
               className="actImport"
               disabled={blocked}
-              onClick={() => file.current?.click()}
+              onPick={(file) => importVideo(file)}
               title="Drop a video to create a new session and Run 1."
             >
-              <Upload size={16} /> New session from video
-            </button>
+              New session from video
+            </VideoPicker>
             <button
               className="trashOpen"
               disabled={blocked}
               onClick={() =>
                 void act(async () => {
                   const entries = await api<TrashEntry[]>("/activity-trash");
-                  setTrash({ kind: "list", entries });
+                  setActive({ kind: "list", entries });
                 })
               }
             >
@@ -391,16 +452,20 @@ export default function ActivityWorkspace({
           </>
         )}
       </header>
-      {desktop && !live && retryingCamera && tab === "sessions" && (
-        <p role="status" className="actStatus">
-          Camera service unavailable. Retrying…
-        </p>
+      {desktop && !(view && saving) && (!live || missing) && (
+        <CameraSessionRecovery
+          key={missing}
+          sessionId={missing}
+          showStatus={tab === "sessions"}
+          rejoin={rejoin}
+          onLoaded={updateSession}
+        />
       )}
-      {trash && (
+      {inTrash && (
         <ActivityTrash
-          panel={trash}
+          panel={active}
           sessions={items}
-          close={() => setTrash(undefined)}
+          close={() => setActive(undefined)}
           move={moveToTrash}
           restore={restore}
         />
@@ -432,456 +497,65 @@ export default function ActivityWorkspace({
             : "Drop a video to create a new session and Run 1."}
         </div>
       )}
-      {transfer != null && <progress max={1} value={transfer} />}
-      {error && (
+      {transfer != null && <progress aria-label="Upload video" max={1} value={transfer} />}
+      {showHomeStatus && error && (
         <div className="banner warn" role="alert">
           <span>{error}</span>
+          {readOnly && <span>Sessions are read-only.</span>}
           <button
             onClick={() => {
               edit();
-              reload((n) => n + 1);
+              refreshCatalogue();
             }}
           >
             Reload
           </button>
         </div>
       )}
-      {busy && (
+      {showHomeStatus && !error && (saving || !homeReady) && (
         <p className="actStatus" role="status">
-          Working…
+          {readOnly ? "Loading events and tracks. Sessions are read-only." : "Working…"}
         </p>
       )}
-      {ready && live && session && (
+      {owner && (
         <Suspense fallback={<p role="status">Working…</p>}>
           <LiveCamera
-            session={session}
-            rejoin={select}
-            done={(next) => {
-              setLive(false);
-              if (next) {
-                setItems((prev) => updated(prev, next));
-                select(next.id);
+            key={owner.id}
+            session={owner}
+            rejoin={rejoin}
+            done={(next, runId) => {
+              backToRuns(runId);
+              if (next === "refresh") {
+                refreshCatalogue();
+              } else if (next) {
+                updateSession(next);
               }
             }}
           />
         </Suspense>
       )}
-      {ready && !live && review && session && (
-        <Suspense fallback={<p>Working…</p>}>
-          <RunWorkbench
-            title={review.name}
-            base={`/practice/${session.id}/runs/${review.id}`}
-            back={() => setReview(undefined)}
-          />
+      {(view?.kind === "results" || view?.kind === "report") && (
+        <Suspense fallback={<p role="status">Working…</p>}>
+          {view.kind === "results" ? (
+            <RunResults key={view.runId} owner={view} readOnly={readOnly} back={() => backToRuns()} />
+          ) : (
+            <SavedReport
+              key={view.linkId}
+              source={view}
+              readOnly={readOnly}
+              sources={session?.id === view.sessionId
+                ? session.runs.find((run) => run.id === view.runId)?.sources : undefined}
+              back={(refresh) => {
+                backToRuns();
+                if (refresh) refreshCatalogue();
+              }}
+            />
+          )}
         </Suspense>
       )}
-      {ready && !live && !review && (
-        <fieldset className="actBody" disabled={busy || disabled}>
-          {tab === "tracks" ? (
-            <TrackLibrary
-              tracks={tracks}
-              library={mapSources(items)}
-              publish={(path, body, done) =>
-                void act(async () => {
-                  const track = await api<Track>("/track-library" + path, {
-                    method: "POST",
-                    body: JSON.stringify(body),
-                  });
-                  setTracks((prev) => updated(prev, track));
-                  done?.();
-                })
-              }
-            />
-          ) : welcome ? (
-            <div className="actWelcome">
-              <div>
-                <CalendarDays size={30} />
-                <h1>Start your first session</h1>
-                <p>
-                  One practice or race day is a session. Add a run each time you
-                  drive. You can link recordings later.
-                </p>
-                <button className="cta" onClick={() => edit({ kind: "new" })}>
-                  <Plus size={18} /> New session
-                </button>
-              </div>
-              <svg viewBox="0 0 460 300" aria-hidden="true">
-                <defs>
-                  <path
-                    id="circuit"
-                    d="M95 245 H350 Q410 245 410 185 V95 Q410 50 365 50 H330 Q280 50 280 100 V125 C280 185 200 185 200 125 V105 Q200 55 150 55 H100 Q50 55 50 105 V200 Q50 245 95 245 Z"
-                  />
-                </defs>
-                <g fill="none">
-                  <use href="#circuit" stroke="var(--line)" strokeWidth="54" />
-                  <use href="#circuit" stroke="var(--inset)" strokeWidth="51" />
-                  <use
-                    href="#circuit"
-                    stroke="var(--border-strong)"
-                    strokeDasharray="4 6"
-                    strokeWidth="2"
-                  />
-                  <path
-                    d="M105 227 C225 227 262 262 342 249 S390 190 415 109 S269 42 291 105 S188 211 186 121 S95 68 71 93 S0 227 105 227"
-                    stroke="var(--grid-mark)"
-                    strokeWidth="3"
-                  />
-                </g>
-                <path
-                  d="M146 217 l25 11 -26 9 5 -10Z"
-                  fill="var(--grid-mark)"
-                />
-                <path
-                  d="M214 220v50 M224 220v50"
-                  stroke="var(--text)"
-                  strokeWidth="5"
-                  strokeDasharray="5 5"
-                />
-                <path
-                  d="M219 225v45"
-                  stroke="var(--text)"
-                  strokeWidth="5"
-                  strokeDasharray="5 5"
-                />
-              </svg>
-            </div>
-          ) : (
-            <>
-              {items.length > 0 && (
-                <div className="actRail sessionRail">
-                  <select
-                    className="actCompact"
-                    aria-label="Choose a session"
-                    disabled={!!panel}
-                    value={session?.id}
-                    onChange={(e) => select(e.target.value)}
-                  >
-                    {items.map((item) => (
-                      <option key={item.id} value={item.id} translate="no">
-                        {item.name} · {item.date}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    className="cta"
-                    disabled={!!panel}
-                    onClick={() => edit({ kind: "new" })}
-                  >
-                    <Plus size={16} />
-                    New session
-                  </button>
-                  {items.length > 1 && (
-                    <input
-                      type="search"
-                      placeholder="Find a session or track"
-                      aria-label="Find a session or track"
-                      value={query}
-                      onChange={(e) => search(e.target.value)}
-                    />
-                  )}
-                  {!visible.length && items.length > 0 && (
-                    <small>No matching sessions</small>
-                  )}
-                  {visible.map((s) => (
-                    <button
-                      key={s.id}
-                      disabled={!!panel}
-                      className="actPick"
-                      aria-pressed={s === session && panel?.kind !== "new"}
-                      onClick={() => {
-                        select(s.id);
-                        edit();
-                      }}
-                    >
-                      <strong translate="no">{s.name}</strong>
-                      <small>
-                        <time>{s.date}</time> ·{" "}
-                        <span>{sessionKinds[s.kind]}</span>
-                      </small>
-                      {s.track_name && (
-                        <small translate="no">{s.track_name}</small>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="actMain">
-                {panel?.kind === "event" ? (
-                  <form
-                    className="actEdit"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const name = String(
-                        new FormData(e.currentTarget).get("name"),
-                      ).trim();
-                      if (!name) return;
-                      void act(async () => {
-                        const next = await api<RaceEvent>(
-                          "/events/" + panel.event.id,
-                          {
-                            method: "PUT",
-                            body: JSON.stringify({
-                              name,
-                              version: panel.event.version,
-                            }),
-                          },
-                        );
-                        setEvents((prev) => updated(prev, next));
-                        edit();
-                      });
-                    }}
-                  >
-                    <h2>Rename event</h2>
-                    <p>This name applies to every session in the event.</p>
-                    <label>
-                      Event name
-                      <input
-                        name="name"
-                        required
-                        maxLength={120}
-                        defaultValue={panel.event.name}
-                      />
-                    </label>
-                    <div className="actActions">
-                      <button type="button" onClick={() => edit()}>
-                        Cancel
-                      </button>
-                      <button className="cta">Save changes</button>
-                    </div>
-                  </form>
-                ) : panel?.kind === "new" || panel?.kind === "edit" ? (
-                  <SessionForm
-                    current={panel.kind === "edit" ? session : undefined}
-                    close={() => edit()}
-                    tracks={tracks}
-                    events={events}
-                    act={act}
-                    addEvent={(item) =>
-                      setEvents((prev) => updated(prev, item))
-                    }
-                    save={(body) =>
-                      panel.kind === "new"
-                        ? save("", body)
-                        : save("/" + session!.id, body, "PUT")
-                    }
-                  />
-                ) : (
-                  <>
-                    <div className="actBar actOverview">
-                      <div>
-                        <small>
-                          <time>{session.date}</time> ·{" "}
-                          <span>{sessionKinds[session.kind]}</span>
-                        </small>
-                        <h2 translate="no">{session.name}</h2>
-                        <div className="actMeta">
-                          {(map || session.track_name) && (
-                            <span translate="no">
-                              <MapPin size={15} />
-                              {map?.label || session.track_name}
-                            </span>
-                          )}
-                          {event && (
-                            <span translate="no">
-                              <Trophy size={15} />
-                              {event.name}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      {map && <TrackMap revision={map.revision} />}
-                      {event && !panel && (
-                        <button onClick={() => edit({ kind: "event", event })}>
-                          Rename event
-                        </button>
-                      )}
-                      {!panel && (
-                        <>
-                          <button onClick={() => edit({ kind: "edit" })}>
-                            Edit session
-                          </button>
-                          <button
-                            className="trashDelete"
-                            title="Delete session"
-                            aria-label="Delete session"
-                            onClick={() =>
-                              setTrash({ kind: "confirm", session })
-                            }
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    {!panel && (
-                      <RecordingMatch
-                        key={"identify/" + session.id + "/" + session.version}
-                        session={session}
-                      />
-                    )}
-                    {map && !panel && (
-                      <CameraAlignment
-                        key={session.id + "/" + session.version}
-                        session={session}
-                        revision={map.revision}
-                        act={act}
-                      />
-                    )}
-                    {session.notes && (
-                      <p className="actNotes" translate="no">
-                        {session.notes}
-                      </p>
-                    )}
-                    {panel?.kind === "run" ? (
-                      <>
-                        {desktop && !panel.run && (
-                          <div className="actBar">
-                            <button
-                              onClick={() => {
-                                edit();
-                                setLive(true);
-                              }}
-                            >
-                              <Radio size={16} />
-                              Live run
-                            </button>
-                            <button onClick={() => runFile.current?.click()}>
-                              <Upload size={16} />
-                              Add run from video
-                            </button>
-                            <input
-                              hidden
-                              ref={runFile}
-                              type="file"
-                              accept=".mp4,.mov,.avi,.webm,.mkv"
-                              onChange={(e) => {
-                                if (e.target.files?.length) {
-                                  edit();
-                                  importVideo(e.target.files, session);
-                                }
-                              }}
-                            />
-                          </div>
-                        )}
-                        <RunForm
-                          run={panel.run}
-                          close={() => edit()}
-                          save={(body) =>
-                            save(
-                              "/" +
-                                session.id +
-                                "/runs" +
-                                (panel.run ? "/" + panel.run.id : ""),
-                              body,
-                              panel.run ? "PUT" : "POST",
-                            )
-                          }
-                        />
-                      </>
-                    ) : panel?.kind === "link" ? (
-                      <>
-                        <h3 translate="no">{panel.run.name}</h3>
-                        <LinkForm
-                          upload={upload}
-                          act={act}
-                          close={() => edit()}
-                          save={(body) =>
-                            save(
-                              "/" +
-                                session.id +
-                                "/runs/" +
-                                panel.run.id +
-                                "/sources",
-                              body,
-                            )
-                          }
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <div className="actBar">
-                          <h2>
-                            <Flag size={16} />
-                            <span>Runs</span>{" "}
-                            <small>{session.runs.length}</small>
-                          </h2>
-                          <input
-                            type="file"
-                            hidden
-                            ref={runFile}
-                            accept=".mp4,.mov,.avi,.webm,.mkv"
-                            onChange={(e) => {
-                              if (e.target.files)
-                                importVideo(e.target.files, session);
-                              e.target.value = "";
-                            }}
-                          />
-                          {desktop && (
-                            <button
-                              className="cameraEntry"
-                              onClick={() => setLive(true)}
-                            >
-                              <Radio size={16} />
-                              Live run
-                            </button>
-                          )}
-                          <button
-                            onClick={() => runFile.current?.click()}
-                            title="Drop a video on this session to add a new run."
-                          >
-                            <Upload size={16} />
-                            Add run from video
-                          </button>
-                          <button
-                            className="cta"
-                            onClick={() => edit({ kind: "run" })}
-                          >
-                            <Plus size={16} />
-                            New run
-                          </button>
-                        </div>
-                        {!session.runs.length && (
-                          <p className="actHint">
-                            Add one run for each outing. Link clips or cameras
-                            to the same run.
-                          </p>
-                        )}
-                        {desktop && session.runs.length > 0 && (
-                          <PracticeHistory
-                            key={session.id + "/" + session.version}
-                            session={session.id}
-                            runNames={Object.fromEntries(
-                              session.runs.map((run) => [run.id, run.name]),
-                            )}
-                          />
-                        )}
-                        <RunList
-                          timing={desktop ? setReview : undefined}
-                          runs={session.runs}
-                          move={(index) => {
-                            const ids = session.runs.map((item) => item.id);
-                            ids.splice(
-                              index - 1,
-                              2,
-                              ids[index],
-                              ids[index - 1],
-                            );
-                            save("/" + session.id + "/order", { ids }, "PUT");
-                          }}
-                          edit={(run) => edit({ kind: "run", run })}
-                          trash={(run) =>
-                            setTrash({ kind: "confirm", session, run })
-                          }
-                          linkVideo={(run) => edit({ kind: "link", run })}
-                          open={(id) => void act(() => open(id, session))}
-                        />
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
-            </>
-          )}
+      {(homeReady || canBrowse) && !view && (
+        <fieldset className="actBody" disabled={saving || disabled}>
+          {renderHome()}
         </fieldset>
       )}
     </section>

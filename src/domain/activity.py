@@ -7,8 +7,6 @@ from dataclasses import dataclass, replace
 from datetime import date
 from math import isfinite
 
-from .race import Lap
-
 
 def _required(value: str, field: str) -> None:
     if not isinstance(value, str) or not value.strip():
@@ -63,30 +61,6 @@ class SourceLink:
         ):
             raise ValueError("The clock offset must be finite.")
 
-    def contains_frame(self, frame: int) -> bool:
-        return (
-            self.kind == "video"
-            and frame >= (self.start_frame or 0)
-            and (self.end_frame is None or frame <= self.end_frame)
-        )
-
-    def run_time_s(self, source_time_s: float) -> float | None:
-        """An unknown offset leaves the source unsynchronized."""
-        return None if self.offset_s is None else source_time_s + self.offset_s
-
-
-@dataclass(frozen=True, slots=True)
-class Participant:
-    """One selected timing result for this entry in a Run."""
-
-    id: str
-    name: str
-    laps: tuple[Lap, ...] = ()
-
-    def __post_init__(self) -> None:
-        _required(self.id, "Participant ID")
-        _unique((lap.number for lap in self.laps), "lap number for this participant")
-
 
 @dataclass(frozen=True, slots=True)
 class Run:
@@ -94,20 +68,14 @@ class Run:
     name: str
     notes: str = ""
     sources: tuple[SourceLink, ...] = ()
-    participants: tuple[Participant, ...] = ()
 
     def __post_init__(self) -> None:
         _required(self.id, "Run ID")
         _required(self.name, "Run name")
         _unique((source.id for source in self.sources), "source link ID")
-        _unique((entry.id for entry in self.participants), "participant ID")
 
     def link_source(self, source: SourceLink) -> Run:
         return replace(self, sources=(*self.sources, source))
-
-    @property
-    def lap_count(self) -> int:
-        return sum(len(entry.laps) for entry in self.participants)
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,7 +129,3 @@ class ActivitySession:
                 linked = run.link_source(source)
                 return replace(self, runs=(*self.runs[:i], linked, *self.runs[i + 1:]))
         raise ValueError("Unknown Run ID.")
-
-    @property
-    def lap_count(self) -> int:
-        return sum(run.lap_count for run in self.runs)

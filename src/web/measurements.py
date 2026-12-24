@@ -8,11 +8,12 @@ from dataclasses import asdict
 import cv2
 import numpy as np
 
-from ..core.bird import TrackPlane, acceleration
+from ..core.bird import GroundMotion, TrackPlane, acceleration
 from ..core.chrono import analyse_race
-from ..core.homography import HomographyTransform, RectangleSpec
 from ..core.lap_detector import LapDetector
 from .schemas import Calibration, TimingLine
+
+PIXELS_PER_METRE = 100
 
 
 def _measure(samples, fps, project, calibrated):
@@ -43,25 +44,29 @@ def _measure(samples, fps, project, calibrated):
 
 
 def matrix_for(cal: Calibration) -> np.ndarray:
+    """Center the reference rectangle on the 20 × 30 metre overhead canvas."""
     points = np.array(cal.points, dtype=np.float32)
     if not cv2.isContourConvex(points) or abs(cv2.contourArea(points)) < 4:
         raise ValueError('Select four distinct corners around a rectangle, in order.')
-    transform = HomographyTransform(resolution=100)
-    transform.image_points = cal.points
-    ok, message = transform.compute(RectangleSpec(cal.width, cal.height))
-    if not ok:
-        raise ValueError(message)
-    return transform.matrix
+    width, height = cal.width * PIXELS_PER_METRE, cal.height * PIXELS_PER_METRE
+    x, y = (20 * PIXELS_PER_METRE - width) / 2, (30 * PIXELS_PER_METRE - height) / 2
+    corners = np.float32([(x, y), (x + width, y), (x + width, y + height), (x, y + height)])
+    matrix = cv2.getPerspectiveTransform(points, corners)
+    try:
+        np.linalg.inv(matrix)
+    except np.linalg.LinAlgError:
+        raise ValueError('Homography matrix is singular. Check that points are not collinear.') from None
+    return matrix
 
 
-def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = None,
+def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | GroundMotion | None = None,
             *, timing: TimingLine | None = None) -> dict:
     """Compute speed and distance from contiguous observations only."""
     # Copy the records we annotate. A failed projection can retry on the raw samples.
     output = dict(result, cars=[dict(car, samples=[row.copy() for row in car['samples']])
                                 for car in result['cars']])
     fps = result['video']['fps']
-    matrix = matrix_for(cal) if cal else None
+    matrix = matrix_for(cal) if cal and plane is None else None
     line = cal or timing
     finish = plane.finish if plane else line.finish if line else []
     if timing and not cal:
@@ -74,7 +79,7 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | None = No
         vec = matrix @ np.array([row['x'], row['y'], 1.0])
         if abs(vec[2]) < 1e-9:
             return None
-        point = vec[:2] / vec[2] / 100  # Homography uses 100 pixels per metre.
+        point = vec[:2] / vec[2] / PIXELS_PER_METRE
         return point.tolist() if np.all(np.isfinite(point)) else None
     for car in output['cars']:
         speeds, distance = _measure(car['samples'], fps, project, cal is not None)

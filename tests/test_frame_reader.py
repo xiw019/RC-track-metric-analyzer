@@ -42,6 +42,18 @@ class FrameReaderTests(unittest.TestCase):
             return True, dst
         self.cap.read.side_effect = read
 
+    def test_single_frame_seeks_directly_and_always_releases(self):
+        from src.web.services.media import read_frame
+
+        self.assertEqual(read_frame(self.path, 80)[0, 0, 0], 1)
+        self.cap.set.assert_called_once_with(cv2.CAP_PROP_POS_FRAMES, 80)
+        self.cap.grab.assert_not_called()
+        self.cap.release.assert_called_once()
+        self.cap.set.return_value = False
+        with self.assertRaisesRegex(ValueError, 'seek'):
+            read_frame(self.path, 1)
+        self.assertEqual(self.cap.release.call_count, 2)
+
     def test_background_sampling_skips_near_frames_and_seeks_over_long_gaps(self):
         images = read_frames(self.path, [0, 3, 400])
         self.assertEqual([image[0, 0, 0] for image in images], [1, 2, 3])

@@ -1,7 +1,12 @@
 * {
   box-sizing: border-box;
 }
-body {
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: 2400;
+  overflow: auto;
+  outline: none;
   margin: 0;
   background: var(--bg);
   color: var(--text);
@@ -38,9 +43,6 @@ button:disabled {
   opacity: 0.35;
   cursor: default;
 }
-a {
-  color: inherit;
-}
 button {
   padding: 6px 11px;
   white-space: nowrap;
@@ -72,15 +74,12 @@ header,
 .brand,
 nav,
 .line,
-.bar,
 footer,
 .tools,
 .head,
 .pace,
 .switch,
-.cell,
-.detail,
-.pills {
+.detail {
   display: flex;
   align-items: center;
 }
@@ -149,8 +148,7 @@ nav.secondary button.on {
 .sp {
   flex: 1;
 }
-small,
-.muted {
+small {
   color: var(--muted);
   font-size: 12px;
 }
@@ -158,15 +156,6 @@ small,
   font-size: 12px;
   color: #bdbdbd;
   padding: 10px 15px;
-}
-.g {
-  color: var(--positive);
-}
-.r {
-  color: var(--negative);
-}
-.gold {
-  color: var(--focus);
 }
 .chip {
   display: inline-block;
@@ -269,8 +258,7 @@ small,
 .stack > .block {
   flex: 1;
 }
-.head,
-.bar {
+.head {
   background: var(--raised);
   height: 36px;
   flex: none;
@@ -333,11 +321,6 @@ footer button {
 footer .action {
   min-width: 75px;
 }
-footer.small {
-  height: 32px;
-  font-size: 12px;
-  color: var(--muted);
-}
 table {
   width: 100%;
   border-collapse: collapse;
@@ -361,6 +344,9 @@ td:first-child {
   text-align: left;
   padding-left: 16px;
 }
+tbody tr.selectable button {
+  padding: 0;
+}
 tbody tr.selectable {
   cursor: pointer;
 }
@@ -370,11 +356,6 @@ tr.sel {
 }
 td b {
   font-weight: 600;
-}
-tfoot td {
-  font-weight: 600;
-  color: white;
-  background: #242424;
 }
 table.tight {
   font-size: 13px;
@@ -390,17 +371,9 @@ table.tight :is(td, th):first-child {
 table.tight :is(td, th):last-child {
   padding-right: 12px;
 }
-strong,
-.num,
-.big {
+strong {
   font-family: Bahnschrift, "Segoe UI", sans-serif;
   font-weight: 500;
-}
-.num {
-  font-size: 20px;
-}
-.big {
-  font-size: clamp(25px, 2.1vw, 38px);
 }
 .pace {
   background: var(--panel);
@@ -521,22 +494,6 @@ strong,
     sans-serif;
   color: white;
 }
-.quick {
-  padding: 18px 19px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 9px;
-}
-.quick strong {
-  font-size: 22px;
-}
-.quick .action {
-  padding: 8px 15px;
-}
-.flag {
-  color: var(--amber);
-}
 .rowpick {
   display: flex;
   border-bottom: 1px solid var(--line);
@@ -554,33 +511,11 @@ strong,
   box-shadow: inset 3px 0 var(--c);
   background: var(--hover);
 }
-.summary {
-  padding: 16px 18px;
-  font-size: 14px;
-  color: #ccc;
-  line-height: 1.55;
-}
-.summary strong {
-  font-size: 19px;
-  display: block;
-  margin-bottom: 6px;
-  color: var(--text);
-}
-.cell {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--line);
-  gap: 9px;
-  justify-content: space-between;
-}
 .detail {
   gap: 14px;
   justify-content: space-between;
   background: var(--panel);
   padding: 12px 17px;
-}
-.fluid {
-  flex: 1;
-  min-height: 0;
 }
 .detail .switch button {
   padding: 4px 10px;
@@ -589,11 +524,6 @@ strong,
   height: 17px;
   width: 1px;
   background: var(--border-strong);
-}
-#picker {
-  position: absolute;
-  bottom: 8px;
-  right: 8px;
 }
 @media (max-width: 1200px) {
   header {
@@ -625,14 +555,8 @@ strong,
   th {
     padding: 0 8px;
   }
-  .listing {
-    gap: 7px;
-  }
   .detail {
     padding: 9px 12px;
-  }
-  .compact {
-    display: none;
   }
   .rowpick {
     padding: 5px 10px;
@@ -651,17 +575,11 @@ strong,
   header {
     height: 48px;
   }
-  .summary {
-    padding: 9px 14px;
-  }
   .detail {
     padding: 8px 12px;
   }
   .note {
     padding: 7px 12px;
-  }
-  .quick {
-    padding: 12px 15px;
   }
   footer {
     height: 41px;
@@ -697,20 +615,6 @@ strong,
   button.flat {
     padding: 5px 8px;
   }
-  .listing strong {
-    font-size: 15px;
-  }
-  #library {
-    padding: 0 10px;
-  }
-}
-.cornerList {
-  display: flex;
-  gap: 6px;
-  overflow: auto;
-}
-.cornerList button {
-  padding: 5px 8px;
 }
 .block {
   scrollbar-color: #666 var(--raised);
@@ -778,7 +682,7 @@ td:first-child {
   }
 }
 @media (max-width: 1100px) {
-  #ctx select[aria-label="Session"] {
+  #ctx > select {
     max-width: 155px !important;
   }
   .detail {
@@ -855,7 +759,7 @@ td:first-child {
   #ctx > small {
     display: none;
   }
-  #ctx select[aria-label="Session"] {
+  #ctx > select {
     max-width: 175px !important;
   }
 }

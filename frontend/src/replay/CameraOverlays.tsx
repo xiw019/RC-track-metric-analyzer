@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { useReplayDisplay, PathModes, SpeedUnits } from "./ReplayDisplay";
 import { displaySpeed, accelerationText, displaySettings } from "./speedColors";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -5,7 +6,7 @@ import { ChevronDown, Layers, RotateCcw, X } from "lucide-react";
 import type { BirdProjection, Lap, ResultCar, Sample } from "../types";
 import GMeter from "./GMeter";
 import { fastest, lapAt, lapElapsed } from "./records";
-import { bySamples, cameraTrail, carColor, trailSeconds } from "./paths";
+import { bySamples, cameraTrail, carColor, connected, overheadSamples, trailSeconds } from "./paths";
 import { estimateGaps, atFrame, between, dashSize, estimatedPosition } from "./estimatedPath";
 import "./camera-overlays.css";
 
@@ -262,9 +263,8 @@ export const CameraTrail = memo(function CameraTrail({
 const miniMapPath = bySamples((samples) => {
   const coords: string[] = [];
   let previous = -2;
-  for (const s of samples) {
-    if (!s.observed || !s.bev) continue;
-    const join = previous + 1 === s.frame && s.state !== "corrected";
+  for (const s of overheadSamples(samples)) {
+    const join = connected(previous, s);
     coords.push(
       (join ? "L" : "M") + Math.round(s.bev[0]) + " " + Math.round(s.bev[1]),
     );
@@ -389,7 +389,7 @@ export function CameraHud({
               </span>
               <b>
                 {current
-                  ? lapElapsed(current, frame, fps).toFixed(3) + " s"
+                  ? seconds(lapElapsed(current, frame, fps)) + " s"
                   : "—"}
               </b>
             </div>
@@ -399,7 +399,7 @@ export function CameraHud({
               <span>
                 Best L{best.lap_number} {timingNote(best)}
               </span>
-              <b>{best.lap_time.toFixed(3)} s</b>
+              <b>{seconds(best.lap_time)} s</b>
             </div>
           )}
         </div>

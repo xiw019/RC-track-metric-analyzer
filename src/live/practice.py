@@ -4,9 +4,11 @@ from collections import deque
 import secrets
 import threading
 from dataclasses import dataclass, field
+from math import dist
 
-from ..domain.livery import AppearanceMemory
-from ..domain.practice import ABSENCE, Attendance, Gate, Observation, REJOIN, Track, resolve_returns
+from ..domain.livery import AppearanceMemory, matches_route_view
+from ..domain.practice import (ABSENCE, PREDICTION_HORIZON, REJOIN, Attendance, Gate,
+                               Observation, Track, resolve_returns)
 
 
 @dataclass
@@ -53,67 +55,163 @@ def returning_vehicle(profile, history, busy):
     return None
 
 
+@dataclass(frozen=True)
+class _CoveredClick:
+    seen: float
+    body: Observation
+    velocity: tuple[float, float]
+    cover: int
+
+    @classmethod
+    def hold(cls, car, at, current):
+        if at > car.seen + PREDICTION_HORIZON:
+            return None
+        cx, cy = car.observation.center
+        covers = []
+        for other in current.values():
+            if other.seen != at or other.observation.size <= car.observation.size:
+                continue
+            x, y, w, h = other.observation.box
+            if x <= cx <= x + w and y <= cy <= y + h:
+                covers.append(other.key)
+        if len(covers) != 1:
+            return None
+        return cls(car.seen, car.observation, car.velocity, covers[0])
+
+    def separated(self, car, observations):
+        """Require independent motion and just one compatible body, even among untracked boxes."""
+        old, new = self.body, car.observation
+        if car.shared_with is not None or dist(old.center, new.center) < old.size:
+            return False
+        if sum((b - a) * v for a, b, v in zip(old.center, new.center, self.velocity)) <= 0:
+            return False
+        return [o for o in observations if matches_route_view(old, o)] == [new]
+
+
 class CarChoices:
     """Expose temporary handles. Only the capture thread may start a clock."""
 
     def __init__(self):
         self._lock = threading.Lock()
         self._tokens = {}
-        self._pending = set()
+        self._pending: dict[int, _CoveredClick | None] = {}
         self.visible = []
 
     def choose(self, token):
         with self._lock:
-            if token not in self._tokens.values() or token in self._pending:
+            key = next((k for k, handle in self._tokens.items() if handle == token), None)
+            if key is None or key in self._pending:
                 raise ValueError('Car no longer available. Click a visible car.')
-            self._pending.add(token)
+            self._pending[key] = None
 
-    def update(self, visible):
+    def _resolve(self, at, current, observations):
+        selected, waiting = set(), {}
+        for key, click in self._pending.items():
+            car = current.get(key)
+            if car is None or (click and at > click.seen + PREDICTION_HORIZON):
+                continue
+            if car.seen == at:
+                if click is None or click.separated(car, observations):
+                    selected.add(key)
+                continue
+            # Keep the original key privately while a larger confirmed box covers it.
+            # The public token disappears immediately, even if the click later succeeds.
+            held = _CoveredClick.hold(car, at, current)
+            if held and (click is None or held == click):
+                waiting[key] = held
+        self._pending = waiting
+        return selected
+
+    def update(self, at, current, timed=(), observations=()):
         with self._lock:
-            selected = {k for k in visible if self._tokens.get(k) in self._pending}
-            self._pending.clear()
+            selected = self._resolve(at, current, observations)
             self._tokens = {k: self._tokens.get(k) or secrets.token_hex(12)
-                            for k in visible if k not in selected}
-            self.visible = [dict(token=token, bbox=visible[k].observation.box)
+                            for k, car in current.items() if car.seen == at and k not in timed and k not in selected}
+            self.visible = [dict(token=token, bbox=current[k].observation.box)
                             for k, token in self._tokens.items()]
             return selected
 
 
+# One final appearance sample, measured from the earlier car's admission deadline.
+FINAL_VOTE_WINDOW = .12
+
+
+def _final_votes(at, arrivals, links, review):
+    """Keep a pair together only if both earned two independent votes on time."""
+    waiting = set()
+    for key, car in arrivals.items():
+        other = arrivals.get(car.partner)
+        if other is None or other.partner != key or key > other.key:
+            continue
+        deadline = min(car.first, other.first) + REJOIN
+        if at < deadline:
+            continue
+        a, b = car.confidence, other.confidence
+        if (car.seen == other.seen == at and at <= deadline + FINAL_VOTE_WINDOW
+                and a.second_at is not None and a.second_at <= deadline
+                and b.second_at is not None and b.second_at <= deadline and a.winner != b.winner):
+            if key in review and other.key in review:
+                waiting.update((key, other.key))
+            continue
+        # A skipped frame can deliver a third vote after the deadline. Reject
+        # both links before either Stint is resumed, even if both boxes vanished.
+        for track in (car, other):
+            links.pop(track.key, None)
+            review.add(track.key)
+            track.confidence.confirm(at, None)
+    return waiting
+
+
 class Practice:
-    def __init__(self, store, area, finish, *, selected_only=False):
+    def __init__(self, store, area, finish, *, selected_only=False, on_depart=None):
         self.choices = CarChoices() if selected_only else None
         self.store = store
+        self._on_depart = on_depart
         self.marks = dict(area=area, finish=finish)
-        self.attendance = Attendance()
+        self.attendance = Attendance(selected_only=selected_only)
         self.run = None
         self.candidates = {}
+        self._identifying: tuple[Track, ...] = ()
+        self._held: dict[int, tuple[Track, list[tuple[float, Observation]]]] = {}
         self.stints: dict[int, Stint] = {}
 
+    @property
+    def identifying(self) -> int:
+        return len(self._identifying)
+
     def step(self, at: float, observations: list[Observation]):
-        active = {car.key: car for car in self.attendance.update(at, observations)}
+        rivals = tuple(s.track for s in self.stints.values() if s.review or s.memory.resumed)
+        reviewed = frozenset(k for k, s in self.stints.items() if s.review)
+        pending = frozenset(self.candidates.keys() - self._held.keys())
+        present = self.attendance.update(at, observations, rivals=rivals, reviewed=reviewed,
+                                         pending=pending, timed=self.stints.keys())
+        active = {car.key: car for car in present}
         if self.choices:
             return self._selected_step(at, active, observations)
         # A first crossing can occur during admission. Keep only a provisional
         # clock until motion confirms the car. Noise never creates a Run.
         tracks = self.attendance.tracks
-        for key in self.candidates.keys() - tracks.keys():
+        for key in self.candidates.keys() - tracks.keys() - self._held.keys():
             del self.candidates[key]
         for key, car in tracks.items():
-            if not car.confirmed and car.seen == at:
+            if not car.confirmed and car.seen == at and car.shared_with is None:
                 if key not in self.candidates:
                     self.candidates[key] = Gate(self.marks['finish'])
                 self.candidates[key].observe(at, car.observation.center)
         review = self._reassociate(at, active, tracks)
-        return self._board(at, active, observations, review)
+        board = self._board(at, active, observations, review)
+        # Admission consumes a provisional clock. Only confirmed cars still
+        # visible with one of those clocks are waiting for an identity.
+        self._identifying = tuple(car for car in present if car.seen == at and not car.uncertain
+                                  and car.key in self.candidates)
+        return board
 
     def _selected_step(self, at, active, observations):
         # Never transfer consent to a different observation track by appearance.
         current = {k: car for k, car in active.items()
                    if not car.uncertain and at - car.seen <= REJOIN}
         self._depart(self.stints.keys() - current.keys())
-        visible = {k: car for k, car in current.items()
-                   if k not in self.stints and car.seen == at}
-        for key in sorted(self.choices.update(visible)):
+        for key in sorted(self.choices.update(at, current, self.stints, observations)):
             self.candidates[key] = Gate(self.marks['finish'])
             self._admit(current[key], False, started=at)
         timed = {k: current[k] for k in self.stints}
@@ -150,6 +248,44 @@ class Practice:
             self.run, car.first if started is None else started, self.marks, vehicle, profile, review=review)
         self.stints[car.key] = Stint(stint, vehicle, self.candidates.pop(car.key), car, review)
 
+    def _pending_returns(self, at, active, arrivals, previous, links, review):
+        """Advance each provisional clock once while waiting for visual evidence."""
+        awaiting = set()
+        for key, car in arrivals.items():
+            if key in links or key in self._held:
+                continue
+            pending = key in review and (car.confidence is not None or car.body_confidence is not None)
+            for old, prior in previous.items():
+                if (prior.uncertain or len(prior.trail) < 30
+                        or not REJOIN < car.first - prior.seen < ABSENCE):
+                    continue
+                if len(previous) > 1 and (prior.pigment[1] < .1 or (
+                        car.pigment[1] > .1 and prior.pigment[0] != car.pigment[0])):
+                    continue
+                # A fast car may have emerged on another part of the circuit.
+                if at < car.first + REJOIN:
+                    awaiting.add(old)
+                    pending = True
+                else:
+                    review.add(key)
+            if pending and key in active and at < car.first + REJOIN:
+                self.candidates[key].observe(at, car.observation.center)
+                del active[key]
+        return awaiting
+
+    def _hold_returns(self, at, active, arrivals, links, review):
+        """Buffer confirmed observations until we can save them under one owner."""
+        waiting = _final_votes(at, arrivals, links, review)
+        for key in review:
+            car = arrivals[key]
+            if car.body_candidates and car.confirmed and at < car.first + REJOIN:
+                waiting.add(key)
+        for key in waiting:
+            car = active.pop(key, None)
+            if car is not None:
+                self._held.setdefault(key, (car, []))[1].append((at, car.observation))
+        return waiting
+
     def _reassociate(self, at, active, tracks):
         """Retain completed laps, but never time across a period without observations."""
         arrivals = {key: car for key, car in tracks.items() if key not in self.stints}
@@ -159,33 +295,13 @@ class Practice:
         arrivals = {k: v for k, v in arrivals.items() if at - v.seen <= .25}
         review = set()
         awaiting = set()
+        finishing = set()
         if arrivals and self.stints:
             previous = {key: record.track for key, record in self.stints.items()}
             memories = {key: s.memory for key, s in self.stints.items() if not s.review}
             links, review = resolve_returns(previous, arrivals, memories=memories)
-            # Pending evidence uses the same admission budget as a long loss.
-            for key in review:
-                car = arrivals[key]
-                if key in active and car.confidence is not None and at < car.first + REJOIN:
-                    self.candidates[key].observe(at, car.observation.center)
-                    del active[key]
-            # A fast car may have emerged on another part of the circuit.
-            # Gather more evidence before issuing a provisional number.
-            for old, prior in previous.items():
-                for key, car in arrivals.items():
-                    if (key in links or prior.uncertain or len(prior.trail) < 30
-                            or not REJOIN < car.first - prior.seen < ABSENCE):
-                        continue
-                    if len(previous) > 1 and (prior.pigment[1] < .1 or (
-                            car.pigment[1] > .1 and prior.pigment[0] != car.pigment[0])):
-                        continue
-                    if at - car.first < 2:
-                        awaiting.add(old)
-                        if key in active:
-                            self.candidates[key].observe(at, car.observation.center)
-                            del active[key]
-                    else:
-                        review.add(key)
+            finishing = self._hold_returns(at, active, arrivals, links, review)
+            awaiting = self._pending_returns(at, active, arrivals, previous, links, review)
             for key, old in links.items():
                 if key not in active:
                     awaiting.add(old)
@@ -201,24 +317,55 @@ class Practice:
                 tracks.pop(old, None)
                 active.pop(old, None)
 
+        for key in self._held.keys() - finishing:
+            self._release(key)
+            if key in tracks:
+                awaiting.add(key)
         self._depart(self.stints.keys() - active.keys() - awaiting)
         return review
+
+    def _release(self, key):
+        car, samples = self._held.pop(key)
+        if key not in self.stints:
+            self._admit(car, True)
+        for at, observation in samples:
+            self.stints[key].observe(self.store, at, observation)
 
     def _depart(self, left):
         if left:
             closing = len(left) == len(self.stints)
-            self.store.flush(leaving=[self.stints[k].id for k in left], reason='absent',
+            records = sorted((self.stints[k] for k in left), key=lambda s: (s.track.seen, s.vehicle), reverse=True)
+            self.store.flush(leaving=[s.id for s in records], reason='absent',
                              run=self.run if closing else None)
             if closing:
                 self.run = None
             for key in left:
                 del self.stints[key]
+            if self._on_depart:
+                self._on_depart(records)
+
+    def _save_pending(self):
+        """Save the last visible returns without advancing their clocks a second time."""
+        for key in list(self._held):
+            self._release(key)
+        for car in self._identifying:
+            # Releasing a buffered return already consumed its provisional clock.
+            if car.key not in self.candidates:
+                continue
+            self._admit(car, True)
+            stint = self.stints[car.key].id
+            for at, obs in car.trail:
+                self.store.sample(stint, at, obs.box)
+            if car.seen > car.trail[-1][0]:
+                self.store.sample(stint, car.seen, car.observation.box)
 
     def close(self, reason):
+        self._save_pending()
         self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason, run=self.run)
         self.run = None
         self.stints.clear()
         self.candidates.clear()
+        self._identifying = ()
         if self.choices:
-            self.choices.update({})
-        self.attendance = Attendance()
+            self.choices.update(0., {})
+        self.attendance = Attendance(selected_only=self.choices is not None)

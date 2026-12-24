@@ -1,7 +1,6 @@
-import { useEffect, useState, useRef } from "react";
-import { ScanSearch } from "lucide-react";
+import { useState } from "react";
+import { useLibraryRead } from "./useLibraryRead";
 import { api } from "../api";
-import { runChoices, type Activity } from "./model";
 import "./trackMatch.css";
 
 type Point = [number, number];
@@ -39,97 +38,43 @@ type Result = {
 type Action = "confirm" | "decline" | "remember";
 type Props = {
   url: string;
-  live?: boolean;
+  live?: { "X-RC-Capture": string };
   disabled?: boolean;
 };
 
-export function RecordingMatch({ session }: { session: Activity }) {
-  const choices = runChoices(session);
-  const [video, select] = useState("");
-  if (!choices.length) return null;
-  if (!video)
-    return (
-      <button onClick={() => select(choices[0].id)}>
-        <ScanSearch size={15} />
-        Identify track
-      </button>
-    );
-  return (
-    <section className="actRun">
-      <div className="actBar">
-        <label>
-          Recording to identify
-          <select value={video} onChange={(e) => select(e.target.value)}>
-            {choices.map((c) => (
-              <option key={c.id} translate="no" value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button onClick={() => select("")}>Close matching</button>
-      </div>
-      <TrackMatch
-        key={video}
-        url={`/track-library/matches/${session.id}/${video}`}
-      />
-    </section>
-  );
+export function TrackMatch(props: Props) {
+  const { result, warning, fail } = useLibraryRead<Result>(props.url);
+  if (!result) return warning || <p role="status">Checking known layouts…</p>;
+  if (props.live && !result.data.total) return null;
+  return <MatchReview {...props} result={result.data} signal={result.signal} fail={fail} />;
 }
 
-export function TrackMatch({ url, live, disabled }: Props) {
-  const [result, setResult] = useState<Result>();
-  const [error, setError] = useState("");
+function MatchReview({
+  url, live, disabled, result, signal, fail,
+}: Props & { result: Result; signal: AbortSignal; fail: (error: string) => void }) {
   const [written, setWritten] = useState<Action>();
   const [saving, setSaving] = useState(false);
-  const [attempt, refresh] = useState(0);
   const [index, choose] = useState(0);
   const [loaded, ready] = useState(false);
-  const controller = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const c = new AbortController();
-    controller.current = c;
-    setError("");
-    setResult(undefined);
-    choose(0);
-    ready(false);
-    setSaving(false);
-    setWritten(undefined);
-    api<Result>(url, { signal: c.signal, cache: "no-store" })
-      .then((data) => {
-        if (!c.signal.aborted) setResult(data);
-      })
-      .catch((e) => {
-        if (!c.signal.aborted) setError(e.message);
-      });
-    return () => c.abort();
-  }, [url, attempt]);
   async function decide(action: Action) {
-    const signal = controller.current?.signal;
-    if (!result || !signal || signal.aborted || saving) return;
+    if (signal.aborted || saving) return;
     setSaving(true);
     try {
       await api(url, {
         method: "POST",
-        body: JSON.stringify({ action, token: result.token }),
+        headers: live,
+        body: { action, token: result.token },
         signal,
       });
       if (!signal.aborted) {
         setWritten(action);
       }
     } catch (e) {
-      if (!signal.aborted) setError((e as Error).message);
+      if (!signal.aborted) fail((e as Error).message);
     } finally {
       if (!signal.aborted) setSaving(false);
     }
   }
-  if (error)
-    return (
-      <p role="alert">
-        <span>{error}</span>{" "}
-        <button onClick={() => refresh((x) => x + 1)}>Retry</button>
-      </p>
-    );
   if (written)
     return (
       <strong role="status">
@@ -140,8 +85,6 @@ export function TrackMatch({ url, live, disabled }: Props) {
             : "Match declined"}
       </strong>
     );
-  if (!result) return <p role="status">Checking known layouts…</p>;
-  if (live && !result.total) return null;
   const { bird, status, candidates } = result;
   const candidate = candidates[index];
   const [x, y] = bird.maskOrigin,
@@ -164,7 +107,7 @@ export function TrackMatch({ url, live, disabled }: Props) {
             width={w}
             height={h}
             onLoad={() => ready(true)}
-            onError={() => setError("Could not load the camera image.")}
+            onError={() => fail("Could not load the camera image.")}
           />
           {candidate?.rings.map((ring, i) => (
             <polygon key={i} points={ring.join(" ")} stroke="#4cf0a2" />

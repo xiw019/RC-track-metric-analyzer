@@ -1,5 +1,4 @@
 .tour-link,
-.tour-start,
 .tour nav button,
 .tour-step,
 .tour-action {
@@ -24,13 +23,6 @@
 .tour-action:hover {
   background: var(--hover);
   color: white;
-}
-.tour-start {
-  margin-top: 12px;
-  color: var(--accent);
-}
-.tour-start:hover {
-  text-decoration: underline;
 }
 .guide.tour {
   width: min(94vw, 1060px);
@@ -282,10 +274,6 @@
 @media (max-width: 510px) {
   .tour footer .cta {
     width: 100%;
-  }
-  .tour-start {
-    white-space: normal;
-    font-size: 12px;
   }
   .tour-hint {
     padding: 6px;

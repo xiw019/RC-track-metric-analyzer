@@ -1,17 +1,18 @@
 import { ReplayDisplay, useReplayDisplay } from "./replay/ReplayDisplay";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useRecordingPlayback } from "./replay/useRecordingPlayback";
 import { displaySpeed } from "./replay/speedColors";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
-  ChevronDown,
   Download,
   Film,
   ScanSearch,
 } from "lucide-react";
-import type { Video, Result, Lap } from "./types";
+import type { Video, Result } from "./types";
 import CarRecords from "./replay/CarRecords";
-import { carColor } from "./replay/paths";
+import { reading, TelemetryCar, TelemetryMetrics, TrackingCoverage } from "./replay/Telemetry";
+import { sampleAtFrame } from "./replay/paths";
 import RacePlayer from "./replay/RacePlayer";
 import RaceCharts from "./replay/RaceCharts";
 import BirdView from "./replay/BirdView";
@@ -57,51 +58,15 @@ const fps = video.fps;
 
 function Review() {
   const { unit } = useReplayDisplay();
-  const [frame, setFrame] = useState(
-      () => result.cars[0].samples.find((s) => s.g_total != null)?.frame ??
-        result.start_frame,
-    ),
-    [playing, setPlaying] = useState(false),
-    [active, setActive] = useState(result.cars[0].id);
-  const car = result.cars.find((c) => c.id === active) ?? result.cars[0];
-  const [lap, setLap] = useState<Lap>();
-  const focusCar = useCallback((id: number) => {
-    if (id === active) return;
-    setLap(undefined);
-    setActive(id);
-  }, [active]);
-  const selectLap = useCallback((next?: Lap) => {
-    setLap(next);
-    if (next) setFrame(next.start_frame);
-    setPlaying(!!next);
-  }, []);
-  const records = (
-    <CarRecords
-      video={video}
-      result={result}
-      frame={frame}
-      focus={car}
-      selected={lap}
-      onCar={focusCar}
-      onLap={selectLap}
-    />
+  const playback = useRecordingPlayback(video, result, () =>
+    result.cars[0].samples.find((s) => s.g_total != null)?.frame ?? result.start_frame,
   );
-  const sample = car.samples[frame - result.start_frame];
+  const { frame, seek, focus: car = result.cars[0], focusCar, selectedLap: lap, selectLap } = playback;
+  const records = <CarRecords video={video} result={result} playback={playback} />;
+  const sample = sampleAtFrame(car.samples, frame);
   const candidate = useMemo(
     () => car.samples.find((s) => s.recovery),
     [car.samples],
-  );
-  function seek(n: number) {
-    if (lap && (n < lap.start_frame || n > lap.end_frame)) setLap(undefined);
-    setPlaying(false);
-    setFrame(Math.max(0, Math.min(n, video.frames - 1)));
-  }
-  const metrics = car.stats;
-  const entry = (label: string, value: string, unit: string) => (
-    <div>
-      <span>{label}</span>
-      <strong>{value}</strong> <small>{unit}</small>
-    </div>
   );
   return (
     <>
@@ -143,15 +108,12 @@ function Review() {
         </div>
         <div className={overhead ? "desk dual-review" : "desk"}>
           <RacePlayer
-            {...{ video, frame, setFrame, playing, setPlaying, seek, result }}
-            focus={car}
-            onCar={focusCar}
-            lap={lap}
-            onExitLap={() => selectLap()}
+            video={video}
+            result={result}
+            playback={playback}
             mode="review"
             previewUrl={media}
             cars={result.cars}
-            start={result.start_frame}
             cal={
               result.calibration ?? {
                 points: [],
@@ -161,7 +123,7 @@ function Review() {
               }
             }
             click={() => {}}
-            active={active}
+            active={car.id}
             disabled={false}
           />
           {overhead && (
@@ -172,21 +134,7 @@ function Review() {
               <h2>
                 <Activity size={18} /> Telemetry
               </h2>
-              <div className="car-choose">
-                <i style={{ background: carColor(car.id) }} />
-                <select
-                  aria-label="Select car for telemetry"
-                  value={active}
-                  onChange={(e) => focusCar(+e.target.value)}
-                >
-                  {result.cars.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={14} />
-              </div>
+              <TelemetryCar cars={result.cars} car={car} onCar={focusCar} />
             </div>
             {!result.calibration ? (
               records
@@ -195,42 +143,18 @@ function Review() {
                 <div className="readout">
                   <p>Current speed</p>
                   <div className="speed">
-                    <strong>
-                      {sample?.observed
-                        ? (displaySpeed(sample.speed, unit)?.toFixed(1) ?? "—")
-                        : "—"}
-                    </strong>
+                    <strong>{reading(displaySpeed(sample?.observed ? sample.speed : null, unit))}</strong>
                     <em>{unit}</em>
                   </div>
                 </div>
                 {overhead && (
                   <GMeter samples={car.samples} frame={frame} fps={fps} />
                 )}
-                <div className="metrics">
-                  {entry(
-                    "Distance",
-                    metrics.measured_distance?.toFixed(2) ?? "—",
-                    "m",
-                  )}
-                  {entry(
-                    "Avg. speed",
-                    displaySpeed(metrics.average_speed, unit)?.toFixed(1) ?? "—",
-                    unit,
-                  )}
-                  {entry(
-                    "Top speed",
-                    displaySpeed(metrics.top_speed, unit)?.toFixed(1) ?? "—",
-                    unit,
-                  )}
-                  {entry("Full laps", String(car.laps.length), "")}
-                </div>
+                <TelemetryMetrics car={car} offline />
               </>
             )}
             <div className="quality">
-              <div className="line">
-                <b>Tracking coverage</b>
-                <strong>{(100 * metrics.observed_fraction).toFixed(1)}%</strong>
-              </div>
+              <TrackingCoverage car={car} />
               {overhead?.fit && (
                 <p>
                   {overhead.fit.used} seam intersections ·{" "}

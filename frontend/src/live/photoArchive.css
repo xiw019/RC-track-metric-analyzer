@@ -1,0 +1,29 @@
+.photoArchive {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.photoArchive :is(h2, p) {
+  margin: 0;
+}
+.photoArchive form {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.photoArchive select {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
+.photoArchive small,
+.photoArchive strong {
+  display: block;
+  font-size: 13px;
+}
+.photoArchive strong {
+  color: var(--amber);
+}

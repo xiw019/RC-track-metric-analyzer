@@ -1,6 +1,6 @@
 # Multi-car tracking experiments
 
-This directory keeps experimental tracking pipelines separate from Studio.  The shared association layer lives in `src/core/mot.py` and accepts
+This directory keeps experimental tracking pipelines separate from Studio.  The experimental tracker lives in `experiments/mot.py`, shares only the assignment solver with Studio and accepts
 observations from background subtraction, a learned detector, a keypoint model,
 ReID embeddings, or fiducial markers.
 

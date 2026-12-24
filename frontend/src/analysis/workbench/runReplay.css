@@ -1,0 +1,29 @@
+.runReplay {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.runReplay label,
+.runReplay .vlBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.runReplay select {
+  min-width: 0;
+  max-width: min(100%, 420px);
+}
+.runReplay p {
+  color: var(--muted);
+}
+.runReplay video {
+  display: block;
+  width: 100%;
+  max-height: 40svh;
+  background: black;
+}
+.runReplay input[type="range"] {
+  min-width: 60px;
+  flex: 1;
+}

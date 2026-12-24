@@ -48,6 +48,20 @@
   justify-content: center;
   margin-left: auto;
 }
+.report-refresh {
+  flex-wrap: wrap;
+}
+.report-refresh > span {
+  flex: 1 1 18rem;
+}
+.report-refresh button {
+  margin-left: 0;
+}
+@media (max-width: 420px) {
+  .report-refresh button {
+    flex: 1 1 100%;
+  }
+}
 .shell > .banner:first-child {
   margin: 18px 0 0;
 }

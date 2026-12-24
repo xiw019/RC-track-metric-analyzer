@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   lapAt,
   lapElapsed,
+  crossingElapsed,
   fastest,
   lapTable,
   carPathTable,
@@ -47,8 +48,22 @@ test("Each clock honors its own lap boundaries and a selected finish", () => {
   assert.equal(lapAt(car, 47), undefined);
   assert.equal(lapElapsed(first, 44, 10), 0.31);
   assert.equal(lapElapsed(next, 44, 10), 0);
+  assert.equal(crossingElapsed(first, 44, 10), first.lap_time);
+  assert.ok(Math.abs(crossingElapsed(next, 44, 10) - 0.01) < 1e-9);
   assert.ok(Math.abs(lapElapsed(next, 45, 10) - 0.11) < 1e-9);
   assert.equal(fastest(car), next);
+});
+test("Fastest keeps the first tied lap object and marks only that row in the CSV", () => {
+  const zero = { ...next, lap_number: 0 };
+  const tied = { ...next, estimated: false };
+  const entry = { ...car, laps: Object.freeze([first, zero, tied]) };
+  assert.equal(fastest(entry), zero);
+  assert.equal(fastest({ ...car, laps: [] }), undefined);
+  const flags = lapTable([entry], 10).trim().split("\r\n").slice(1)
+    .map((line) => line.split(",").slice(8, 10));
+  assert.deepEqual(flags, [["0", "0"], ["1", "1"], ["0", "0"]]);
+  assert.equal(fastest(entry, 0), tied);
+  assert.equal(fastest({ ...car, laps: [zero] }, 0), undefined);
 });
 test("Trajectory exports retain original frames, blank missed samples and include the selected finish", () => {
   const rows = carPathTable(car, 10)

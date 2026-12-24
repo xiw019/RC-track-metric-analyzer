@@ -18,7 +18,7 @@ export type BirdProjection = {
   threshold: number;
   fixed?: boolean;
 };
-export type TileFitStats = {
+type TileFitStats = {
   rejected?: number[];
   points: number;
   used: number;
@@ -123,7 +123,7 @@ export type ResultCar = Car & {
     observed_fraction: number;
   };
 };
-export type LapStats = {
+type LapStats = {
   best: number;
   average: number | null;
   best5: number | null;
@@ -154,6 +154,7 @@ export type Chrono = {
   corners?: { name: string; distance: number; start: number; world: Point }[];
 };
 export type Result = {
+  video: { id: string };
   chrono?: Chrono;
   timing?: Pick<Cal, "finish" | "finish_reference"> | null;
   bird?: BirdProjection;
@@ -182,8 +183,13 @@ export type Result = {
   end_frame?: number;
   calibration: Cal | null;
 };
+export type Vehicle = { id: string; name: string; number: number | null };
+
 export type Job = {
   id: string;
+  tracks_version?: string;
+  interrupted?: boolean;
+  conflict?: "setup" | "tracks";
   video_id: string;
   status: string;
   progress: number;

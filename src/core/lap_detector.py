@@ -3,9 +3,11 @@
 from bisect import bisect_left
 from dataclasses import dataclass
 import math
-from typing import Dict, List, Tuple
+from typing import List, Tuple
 
 import numpy as np
+
+from ..domain.crossing import FinishLine, passage
 
 
 @dataclass
@@ -55,50 +57,35 @@ class LapDetector:
         No extrapolation at either end, no shared segment across a manual reset,
         and no assumption that a car completed an invisible extra lap.
         """
-        ax, ay = self.line_pt1.tolist()
-        dx, dy = (self.line_pt2 - self.line_pt1).tolist()
-        length2 = dx*dx + dy*dy
-        if not math.isfinite(length2) or length2 <= 1e-16:
-            return
+        line = FinishLine(self.line_pt1.tolist(), self.line_pt2.tolist())
         previous = None
         prior_side = 0.
         missed = 0
         for index, frame, point, restart in observations:
-            x, y = point[0] - ax, point[1] - ay
-            if not (math.isfinite(x) and math.isfinite(y)):
+            current = line.coordinates(point)
+            if current is None or restart or (previous is not None and frame <= previous[1]):
                 previous = None
                 yield None
-                continue
-            # u runs from 0 to 1 along the finite gate. v changes sign across it.
-            u, v = (dx*x + dy*y) / length2, (dx*y - dy*x) / length2
-            if abs(v) < 1e-10:
-                v = 0.
-            if restart or (previous is not None and frame <= previous[1]):
-                previous = None
-                yield None
+                if current is None:
+                    continue
             if previous is None:
                 prior_side = 0.
             else:
-                prev_i, prev_frame, pu, pv = previous
+                prev_i, prev_frame, old = previous
                 span = frame - prev_frame
-                if pv * v < 0:
-                    fraction = pv / (pv - v)
-                    if -1e-10 <= pu + fraction * (u - pu) <= 1 + 1e-10:
-                        at = prev_frame + fraction * span
-                        # Symmetric brackets can land an epsilon past an integer.
-                        crossing = max(prev_frame + 1, math.ceil(at - 1e-10))
-                        before = missed + crossing - prev_frame - 1
-                        yield _Crossing(index, crossing, at, v > 0, before, span > 1)
-                elif pv == 0:
-                    # A sample exactly on the line needs observations on opposite
-                    # sides. A touch or lengthwise slide is not a gate passage.
-                    if prior_side * v < 0 and -1e-10 <= pu <= 1 + 1e-10:
-                        yield _Crossing(prev_i, prev_frame, float(prev_frame), v > 0, missed, False)
-                    elif v == 0 and max(pu, u) >= 0 and min(pu, u) <= 1:
-                        yield None
-                prior_side = pv
+                fraction, slide = passage(prior_side, old, current)
+                if slide:
+                    yield None
+                elif fraction == 0:
+                    yield _Crossing(prev_i, prev_frame, float(prev_frame), current[1] > 0, missed, False)
+                elif fraction is not None:
+                    at = prev_frame + fraction * span
+                    crossing = max(prev_frame + 1, math.ceil(at - 1e-10))
+                    before = missed + crossing - prev_frame - 1
+                    yield _Crossing(index, crossing, at, current[1] > 0, before, span > 1)
+                prior_side = old[1]
                 missed += span - 1
-            previous = index, frame, u, v
+            previous = index, frame, current
 
     def _time(self, observations, fps, min_frames):
         if not (math.isfinite(fps) and fps > 0):
@@ -152,54 +139,3 @@ class LapDetector:
             if lap.end_estimated:
                 lap.traj_end_idx = bisect_left(samples, lap.end_frame, key=lambda r: r['frame'])
         return laps
-
-    def detect_crossings(
-        self,
-        trajectory: List[Tuple[int, float, float]],
-    ) -> List[Tuple[int, int, float]]:
-        """Return the original trajectory index, crossing frame and direction sign."""
-        data = ((i, f, (x, y), False) for i, (f, x, y) in enumerate(trajectory))
-        return [(c.index, c.frame, 1. if c.positive else -1.)
-                for c in self._events(data) if c is not None]
-
-    def detect_laps(
-        self,
-        trajectory: List[Tuple[int, float, float]],
-        video_fps: float = 30.0,
-        min_lap_frames: int = 30,
-    ) -> List[Lap]:
-        """Time a raw trajectory of (frame, x, y) observations."""
-        data = ((i, f, (x, y), False) for i, (f, x, y) in enumerate(trajectory))
-        return self._time(data, video_fps, min_lap_frames)
-
-    # ── Formatting ───────────────────────────────────────────────────────
-
-    @staticmethod
-    def get_lap_summary(laps: List[Lap]) -> str:
-        """Human-readable lap summary."""
-        if not laps:
-            return "No laps detected"
-
-        best = min(laps, key=lambda l: l.lap_time)
-
-        lines = [f"Laps detected: {len(laps)}", ""]
-        for lap in laps:
-            marker = "  (estimated)" if lap.estimated else ""
-            if lap is best:
-                marker += "  ★ BEST"
-            lines.append(
-                f"  Lap {lap.lap_number}: {lap.lap_time:.3f}s "
-                f"(frames {lap.start_frame}–{lap.end_frame}){marker}"
-            )
-
-        suffix = " (estimated)" if best.estimated else ""
-        lines.append(f"\nBest Lap: #{best.lap_number} — {best.lap_time:.3f}s{suffix}")
-
-        if len(laps) > 1:
-            avg = sum(l.lap_time for l in laps) / len(laps)
-            lines.append(f"Average:  {avg:.3f}s")
-            worst = max(laps, key=lambda l: l.lap_time)
-            delta = worst.lap_time - best.lap_time
-            lines.append(f"Spread:   {delta:.3f}s")
-
-        return "\n".join(lines)

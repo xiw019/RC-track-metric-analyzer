@@ -1,4 +1,4 @@
-import type { Mode } from "../replay/RacePlayer";
+import type { Mode } from "../flow/navigation";
 import type { GridSearch } from "../calibration/gridSearch";
 
 export const steps = ["Video", "Scale", "Cars", "Finish", "Run analysis"] as const;
@@ -7,8 +7,9 @@ export type Step = (typeof steps)[number];
 export type Progress = {
   mode: Mode;
   longVideo: boolean;
+  clipped: boolean;
   trackGuided: boolean;
-  hasReplay: boolean;
+  returnToReport: boolean;
   ranged: boolean;
   grid: GridSearch["kind"];
   corners: number;
@@ -92,7 +93,7 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
         step: "Scale",
         text: "Check one tile near the camera and another at the far end. If each fills one square, continue.",
         action: "track",
-        label: p.hasReplay ? "Back to Run analysis" : "Choose cars",
+        label: p.returnToReport ? "Back to Run analysis" : "Choose cars",
       };
     if (p.trackGuided && p.grid === "ready")
       return { step: "Scale", text: "Studio is building the overhead view. Check the grid when the map appears." };
@@ -115,7 +116,7 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
       step: "Cars",
       text: "Choose First 30 s for a quick test or press I and O to mark a section before picking cars.",
       action: "range",
-      label: "Keep full video",
+      label: p.clipped ? "Keep full clip" : "Keep full video",
     };
   return {
     step: "Cars",

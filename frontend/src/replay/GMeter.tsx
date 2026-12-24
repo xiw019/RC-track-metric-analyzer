@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { bySamples } from "./paths";
 import type { Sample } from "../types";
 import "./g-meter.css";
 
@@ -30,11 +30,10 @@ function indexSamples(samples: Sample[]) {
   return { readings, limit, rings };
 }
 
+const meterIndex = bySamples(indexSamples);
+
 export default function GMeter({ samples, frame, fps, inset = false }: Props) {
-  const { readings, limit, rings } = useMemo(
-    () => indexSamples(samples),
-    [samples],
-  );
+  const { readings, limit, rings } = meterIndex(samples);
   const current = readings.get(frame);
   const scale = radius / limit;
   // Plotted as the driver feels it: right in a left turn, up under braking.

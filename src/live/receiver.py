@@ -16,7 +16,7 @@ import time
 
 import numpy as np
 
-from ..web.preview import encoder
+from ..core.encoding import encoder
 from .devices import CameraDevice
 
 WIDTH, HEIGHT = 1280, 720
@@ -111,9 +111,12 @@ class Receiver:
             self._ready.notify_all()
 
     def _watch(self):
-        """A phone that walks out of range never closes its connection."""
+        """Time a blocked input, excluding the work done by the frame callback."""
         while not self._closed.wait(.5) and self.process.poll() is None:
-            if (self.connected or self.local) and time.monotonic() - self._last > STALL_SECONDS:
+            with self._ready:
+                stalled = (self.connected or self.local) and self._last is not None and (
+                    time.monotonic() - self._last > STALL_SECONDS)
+            if stalled:
                 self.stop()
                 return
 
@@ -131,9 +134,14 @@ class Receiver:
                 seconds = self._time()
                 if self.rejected or seconds is None:
                     break
-                self.connected = True
-                self._last = time.monotonic()
-                self._on_frame(index, seconds, np.frombuffer(data, np.uint8).reshape(HEIGHT, WIDTH, 3))
+                with self._ready:
+                    self.connected = True
+                    self._last = None
+                try:
+                    self._on_frame(index, seconds, np.frombuffer(data, np.uint8).reshape(HEIGHT, WIDTH, 3))
+                finally:
+                    with self._ready:
+                        self._last = time.monotonic()
                 index += 1
         finally:
             self.stop()

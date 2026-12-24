@@ -106,15 +106,54 @@ class PlanTests(unittest.TestCase):
     def test_focused_rules_and_module_inventory(self):
         for path, name in [
             ("src/core/rf_recovery/search.py", "car_search"),
+            ("src/core/tracker_factory.py", "tracker_adapters"),
+            ("src/core/video_frames.py", "video_frames"),
+            ("src/web/services/media.py", "video_frames"),
+            ("src/core/rf_recovery/__init__.py", "video_frames"),
+            ("src/core/tracking_samples.py", "tracker_adapters"),
+            ("src/web/services/tracking_jobs.py", "frame_reader"),
+            ("src/live/timing.py", "tracker_adapters"),
+            ("src/live/rejoin.py", "tracker_adapters"),
+            ("src/live/session.py", "live_track"),
+            ("src/live/session.py", "timing_health"),
+            ("src/web/services/practice_store.py", "live_review"),
+            ("src/web/routes/activities.py", "live_review"),
+            ("src/live/clips.py", "practice_video"),
+            ("src/web/services/run_analysis.py", "practice_video"),
+            ("src/live/track.py", "live_track"),
+            ("src/live/continuous.py", "live_track"),
             ("src/core/grid_detection.py", "grid_detection"),
             ("src/web/services/tracking_jobs.py", "web_services"),
             ("src/web/services/practice_store.py", "practice_storage"),
+            ("src/web/services/vehicle_shells.py", "practice_storage"),
+            ("src/web/services/vehicle_shells.py", "vehicle_shells"),
+            ("src/web/services/practice_identity.py", "vehicle_shells"),
+            ("src/web/services/reid_feedback.py", "vehicle_shells"),
+            ("src/web/services/practice_identity.py", "vehicle_photos"),
+            ("src/web/services/reid_feedback.py", "vehicle_photos"),
+            ("src/web/services/practice_writer.py", "photo_sources"),
+            ("src/web/services/practice_writer.py", "photo_archive"),
+            ("src/web/services/practice_archive.py", "photo_archive"),
+            ("src/live/session.py", "photo_archive"),
+            ("src/web/services/reid_feedback.py", "photo_sources"),
+            ("src/live/continuous.py", "photo_sources"),
+            ("src/core/reid.py", "photo_sources"),
             ("src/domain/livery.py", "practice"),
             ("src/domain/registration.py", "registration"),
             ("src/web/services/registrations.py", "activity_api"),
             ("src/web/services/overhead.py", "studio_api"),
             ("tests/practice_benchmark.py", "practice_storage"),
+            ("tests/practice_pressure.py", "practice_pressure"),
+            ("tests/pressure_trace.py", "pressure_trace"),
+            ("src/live/receiver.py", "practice_pressure"),
+            ("src/web/services/practice_writer.py", "pressure_trace"),
             ("src/web/measurements.py", "session_laps"),
+            ("src/web/measurements.py", "drivable"),
+            ("src/web/measurements.py", "track_alignment"),
+            ("src/web/measurements.py", "track_limits"),
+            ("src/web/services/report_cache.py", "report_cache"),
+            ("src/web/services/report_projection.py", "report_reopen"),
+            ("src/web/routes/results.py", "report_reopen"),
             ("apps/windows/Upgrade.cs", "windows_upgrade"),
             ("export_session.py", "export_session"),
         ]:
@@ -129,11 +168,11 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(self.select(path), FULL, path)
         self.assertEqual(self.select("dev.py", "tests/browser_fixture.py"), RELEASE)
         self.assertEqual(self.select("frontend/package-lock.json"), RELEASE)
-        for path in ("frontend/tests/runDesk.mjs", "tests/activity_browser_fixture.py"):
+        for path in ("frontend/tests/runDesk.mjs", "tests/activity_browser_fixture.py", "tests/dashboard_browser_fixture.py"):
             plan = self.select(path)
             self.assertTrue(plan.build and plan.web and plan.browser)
 
-    def test_release_builds_once_and_runs_both_exercises(self):
+    def test_release_builds_once_and_runs_all_exercises(self):
         with patch.object(dev, "dependencies"), patch.object(dev, "run") as run, \
                 patch.object(dev, "interpreter", return_value="python"), \
                 patch.object(subprocess, "run") as runner:
@@ -143,7 +182,7 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(any("discover" in args for args in calls))
         self.assertTrue(any("test" in args for args in calls))
         self.assertEqual([call.args[0][-1] for call in runner.call_args_list],
-                         ["tests/browser_fixture.py", "tests/activity_browser_fixture.py"])
+                         ["tests/browser_fixture.py", "tests/activity_browser_fixture.py", "tests/dashboard_browser_fixture.py"])
 
     def test_failed_build_never_exercises_stale_assets(self):
         with patch.object(dev, "engine"), patch.object(dev, "browser_tests") as browser, \

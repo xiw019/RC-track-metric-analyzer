@@ -1,143 +1,180 @@
 /// <reference types="vite/client" />
+import { Component, type SyntheticEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft } from "lucide-react";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
-import { speedTicks, speedStops, trends } from "../../replay/speedColors";
 import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
 import { attachLanguage, toggleLanguage, tr } from "../../locale/Language";
-import { useRef, useEffect, useState } from "react";
-import type { AnalysisChoice } from "../../library/recording";
-import type { recordingSession } from "./session";
 import RunWorkbench from "./RunWorkbench";
-import theme from "../../theme.css?raw";
-import layout from "./desk.html?raw";
-import styles from "./desk.css?raw";
+import styles from "./desk.css?inline";
 import { replayHistory } from "./history";
-import * as selection from "./selection";
-import * as alignment from "./alignment";
-import channels from "./channels.js?raw";
-import controls from "./controls.js?raw";
-import visuals from "./visuals.js?raw";
-import views from "./views.js?raw";
-import timeline from "./timeline.js?raw";
-import playback from "./playback.js?raw";
-
-// Only static bundled source enters srcDoc. All recording data crosses the
-// mountDesk boundary as values after the isolated layout has loaded.
-const documentSource = layout
-  .replace("<!-- styles -->", () => "<style>" + theme + styles + "</style>")
-  .replace(
-    "<!-- scripts -->",
-    () =>
-      '<script>(()=>{"use strict";' +
-      [controls, visuals, channels, views, timeline, playback].join("\n") +
-      "})()</script>",
-  );
+import { createReport, type DeskInput, type Report } from "./report";
+import type { AnalysisChoice } from "../../activity/model";
+import ReportView from "./ReportView";
 
 const historyFor = replayHistory();
 
-type Props = {
-  onActivities: () => void;
-  data: ReturnType<typeof recordingSession>;
+type Props = Omit<DeskInput, "display" | "onRunData"> & {
   library: AnalysisChoice[];
-  choose: (id: string) => void;
-  exit: (mode: "scale" | "select" | "review" | "finish", frame: number) => void;
-};
-type Desk = Window & {
-  mountDesk: (
-    props: Props & { display: object; onRunData: () => void },
-  ) => void;
+  historyKey: string;
+  blocked: boolean;
 };
 
-export default function AnalysisDesk(props: Props) {
-  const { mode, unit, changeDisplay } = useReplayDisplay();
+// A failed report must leave the Session and the editor draft reachable.
+export default class AnalysisDesk extends Component<Props> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return <ReportHost {...this.props} />;
+    return (
+      <section className="banner warn" role="alert">
+        <span>Could not open analysis.</span>
+        <button onClick={() => this.setState({ failed: false })}>Retry</button>
+        <button className="backToRuns" onClick={this.props.onActivities}>
+          <ArrowLeft size={18} strokeWidth={2.4} aria-hidden="true" />
+          Back to runs
+        </button>
+      </section>
+    );
+  }
+}
+
+function ReportHost(props: Props) {
+  const { data, historyKey, blocked, library } = props;
+  const display = useReplayDisplay();
   const [insights, setInsights] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [attempt, retry] = useState(0);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const disconnect = useRef<() => void>(() => {});
-  useEffect(() => () => disconnect.current(), []);
-  return failed ? (
-    <section className="banner warn" role="alert">
-      <span>Could not open analysis.</span>
-      <button
-        onClick={() => {
-          retry((n) => n + 1);
-          setFailed(false);
+  const [root, setRoot] = useState<ShadowRoot | null>(null);
+  const attach = useCallback((host: HTMLElement | null) => {
+    setRoot(
+      host ? (host.shadowRoot ?? host.attachShadow({ mode: "open" })) : null,
+    );
+  }, []);
+  const [view, setView] = useState<{ desk: Report }>();
+  const trigger = useRef<HTMLElement | null>(null);
+  const latest = useRef({ props, display });
+  useLayoutEffect(() => {
+    latest.current = { props, display };
+  });
+
+  // React owns the shell. Only a new recording replaces the media, playback
+  // clock and chart caches. A modal or a display preference keeps them alive.
+  useLayoutEffect(() => {
+    if (!root) return;
+    const rememberFocus = () => {
+      trigger.current = root.activeElement as HTMLElement | null;
+    };
+    const desk = createReport(root, {
+      data,
+      choose(id) {
+        // Only a failed switch returns to this instance.
+        rememberFocus();
+        latest.current.props.choose(id);
+      },
+      onActivities: () => latest.current.props.onActivities(),
+      exit(mode, position) {
+        if (mode === "finish") rememberFocus();
+        latest.current.props.exit(mode, position);
+      },
+      onRunData() {
+        rememberFocus();
+        setInsights(true);
+      },
+      display: {
+        ...historyFor(data, historyKey),
+        unit: latest.current.display.unit,
+        toggleLanguage,
+        tr,
+        generateCircuit,
+        drawCircuit,
+        setUnit(unit) {
+          const { mode, changeDisplay } = latest.current.display;
+          changeDisplay({ mode, unit });
+        },
+      },
+    }, () => {
+      setView({ desk });
+    });
+    setView({ desk });
+    (root.host as HTMLElement).focus({ preventScroll: true });
+    return () => {
+      desk.dispose();
+      trigger.current = null;
+    };
+  }, [root, data, historyKey]);
+
+  const desk = view?.desk;
+  const page = desk?.state.page;
+  useLayoutEffect(() => {
+    if (root && desk) return attachLanguage(root, desk.state.data.cars.map((car) => car.name));
+  }, [root, desk]);
+  useLayoutEffect(() => {
+    desk?.setUnit(display.unit);
+  }, [desk, display.unit]);
+  useLayoutEffect(() => {
+    if (page === 3) root?.querySelector(".rowpick.sel")?.scrollIntoView({ block: "nearest" });
+  }, [page, root]);
+  useLayoutEffect(() => {
+    if (!view || !root) return;
+    view.desk.paint();
+    if (!blocked && !insights && document.activeElement === document.body)
+      (root.host as HTMLElement).focus({ preventScroll: true });
+  }, [view, root]);
+  useLayoutEffect(() => {
+    if (blocked || insights || !trigger.current) return;
+    trigger.current.focus({ preventScroll: true });
+    trigger.current = null;
+  }, [blocked, insights]);
+
+  // Inert blocks user input but a control can still receive a queued click during a Run switch.
+  const inactive = insights || blocked;
+  const guard = inactive ? (event: SyntheticEvent) => event.stopPropagation() : undefined;
+  return (
+    <>
+      <section
+        data-analysis-desk=""
+        aria-label="Run analysis"
+        ref={attach}
+        tabIndex={-1}
+        inert={inactive}
+        onClickCapture={guard}
+        onChangeCapture={guard}
+        onInputCapture={guard}
+        onPointerDownCapture={guard}
+        onPointerMoveCapture={guard}
+        onKeyDown={(e) => {
+          if (!desk || inactive || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+          const tag = (e.nativeEvent.composedPath()[0] as Element).tagName;
+          if (e.key === "Escape" && !document.fullscreenElement && tag !== "SELECT") {
+            e.preventDefault();
+            desk.home();
+          } else if (tag !== "INPUT" && tag !== "SELECT") {
+            if (e.code === "Space" && tag !== "BUTTON") {
+              e.preventDefault();
+              desk.play();
+            } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              desk.step(e.key === "ArrowLeft" ? -1 : 1);
+            }
+          }
         }}
       >
-        Retry
-      </button>
-      <button className="backToRuns" onClick={props.onActivities}>
-        <ArrowLeft size={18} strokeWidth={2.4} aria-hidden="true" />
-        Back to runs
-      </button>
-    </section>
-  ) : (
-    <>
-      <iframe
-        inert={insights}
-        key={attempt}
-        ref={frame}
-        title="Run analysis"
-        allowFullScreen
-        srcDoc={documentSource}
-        style={{
-          position: "fixed",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-          border: 0,
-          zIndex: 2400,
-          background: "var(--bg)",
-        }}
-        onLoad={() => {
-          const child = frame.current?.contentWindow as Desk | null;
-          if (!child?.mountDesk) {
-            setFailed(true);
-            return;
-          }
-          try {
-            child.mountDesk({
-              ...props,
-              onRunData: () => setInsights(true),
-              display: {
-                ...historyFor(props.data),
-                alignment,
-                selection,
-                unit,
-                toggleLanguage,
-                tr,
-                speedTicks,
-                speedStops,
-                trends,
-                generateCircuit,
-                drawCircuit,
-                setUnit: (next: typeof unit) =>
-                  changeDisplay({ mode, unit: next }),
-              },
-            });
-            disconnect.current();
-            disconnect.current = attachLanguage(
-              child.document,
-              props.data.cars.map((c) => c.name),
-            );
-            child.focus();
-          } catch (error) {
-            console.error("Analysis initialization failed", error);
-            setFailed(true);
-          }
-        }}
-      />
+        {root &&
+          createPortal(
+            <>
+              <style>{styles}</style>
+              {desk && <ReportView desk={desk} library={library} />}
+            </>,
+            root,
+          )}
+      </section>
       {insights && (
         <div className="replayInsights">
           <RunWorkbench
-            title={props.data.title}
-            base={props.data.key}
-            replay={props.data}
-            back={() => {
-              setInsights(false);
-              frame.current?.focus();
-            }}
+            title={data.title}
+            source={{ kind: "recording", replay: data }}
+            back={() => setInsights(false)}
           />
         </div>
       )}

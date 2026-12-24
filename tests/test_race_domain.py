@@ -3,25 +3,46 @@
 import copy
 import unittest
 
-from src.analysis.recorded import RecordedAnalysis, recorded_session
-from src.domain.race import Lap, Session, Vehicle
+from src.analysis.recorded import RecordedAnalysis, recorded_report
+from src.domain.race import Lap, MeasuredReport, Vehicle
 
 
 class RaceTests(unittest.TestCase):
     def test_passthrough_does_not_project_unrecognized_archive_data(self):
         legacy = {'extension': {'precision': 1.23456789}}
-        self.assertIs(RecordedAnalysis(legacy, session_id='saved').payload, legacy)
+        self.assertIs(RecordedAnalysis(legacy, report_id='saved').payload, legacy)
+
+    def test_report_identity_and_lazy_projection_are_local_to_each_analysis(self):
+        payload = dict(video=dict(id='source', fps=30), cars=[])
+        analysis = RecordedAnalysis(payload, report_id='link')
+        self.assertEqual((analysis.report.id, analysis.report.recording_id), ('link', 'source'))
+        self.assertIs(analysis.report, analysis.report)
+        self.assertIsInstance(analysis.report, MeasuredReport)
+        saved = RecordedAnalysis(payload, report_id='snapshot')
+        self.assertIs(saved.report, saved.report)
+        self.assertEqual(saved.report, recorded_report(payload, report_id='snapshot'))
+        self.assertEqual(saved.report.recording_id, 'source')
+        self.assertIsNot(saved.report, analysis.report)
+        self.assertNotEqual(saved.report, analysis.report)
+        self.assertEqual(RecordedAnalysis(payload, 'link').report, analysis.report)
+
+    def test_missing_source_id_stays_absent_when_report_id_is_supplied(self):
+        payload = dict(video=dict(fps=30), cars=[])
+        report = RecordedAnalysis(payload, report_id='snapshot').report
+        self.assertEqual(report.id, 'snapshot')
+        self.assertIsNone(report.recording_id)
+        self.assertNotIn('id', payload['video'])
 
     def test_timing_without_recording_or_geometry(self):
         lap = Lap(number=1, duration_s=9.000004)
-        session = Session('practice', (Vehicle(7, 'Red', (lap,)),))
-        self.assertEqual(session.lap_count, 1)
-        self.assertIsNone(session.track)
-        self.assertIsNone(session.recording_id)
-        self.assertIsNone(session.fps)
+        report = MeasuredReport('practice', (Vehicle(7, 'Red', (lap,)),))
+        self.assertEqual(report.lap_count, 1)
+        self.assertIsNone(report.track)
+        self.assertIsNone(report.recording_id)
+        self.assertIsNone(report.fps)
         self.assertIsNone(lap.trace)
-        self.assertEqual(list(session.vehicles[0].telemetry), [])
-        self.assertEqual(list(session.vehicles[0].laps_at_frames([0, 1])), [None, None])
+        self.assertEqual(list(report.vehicles[0].telemetry), [])
+        self.assertEqual(list(report.vehicles[0].laps_at_frames([0, 1])), [None, None])
 
     def test_frame_ownership_at_shared_crossings_and_after_skipped_frames(self):
         laps = tuple(Lap(i, 1.0, start_frame=i * 10, end_frame=i * 10 + 10) for i in range(1, 5))
@@ -44,10 +65,10 @@ class RaceTests(unittest.TestCase):
             bird=dict(finish=[[10, 20], [30, 40]]),
         )
         original = copy.deepcopy(result)
-        session = recorded_session(result, session_id='saved')
-        self.assertEqual((session.id, session.recording_id, session.lap_count), ('saved', 'source', 2))
-        self.assertEqual([v.id for v in session.vehicles], [9, 2])
-        first, second = (v.laps[0] for v in session.vehicles)
+        report = recorded_report(result, report_id='saved')
+        self.assertEqual((report.id, report.recording_id, report.lap_count), ('saved', 'source', 2))
+        self.assertEqual([v.id for v in report.vehicles], [9, 2])
+        first, second = (v.laps[0] for v in report.vehicles)
         self.assertEqual((first.start_s, first.end_s, first.duration_s),
                          (1.000001, 13.123457789, 12.123456789))
         self.assertTrue(first.has_gaps and first.estimated and first.start_estimated)
@@ -57,15 +78,15 @@ class RaceTests(unittest.TestCase):
         self.assertIs(second.trace.elapsed_s, profile['time'])
         self.assertIs(second.trace.speed_kmh, profile['speed'])
         self.assertIsNone(second.trace.sectors_s)
-        self.assertIs(session.track.reference_path_m, result['chrono']['path'])
-        self.assertIs(session.track.distance_m, result['chrono']['distance'])
-        self.assertIsNone(session.track.sector_boundaries_m)
-        self.assertEqual(session.track.reference_length_m, 23.987654321)
-        self.assertEqual(session.track.finish_px, ((1, 2), (3, 4)))
-        self.assertEqual(session.track.finish_reference_frame, 8)
+        self.assertIs(report.track.reference_path_m, result['chrono']['path'])
+        self.assertIs(report.track.distance_m, result['chrono']['distance'])
+        self.assertIsNone(report.track.sector_boundaries_m)
+        self.assertEqual(report.track.reference_length_m, 23.987654321)
+        self.assertEqual(report.track.finish_px, ((1, 2), (3, 4)))
+        self.assertEqual(report.track.finish_reference_frame, 8)
         self.assertEqual(result, original)
 
-    def test_uncalibrated_session_and_lazy_sample_evidence(self):
+    def test_uncalibrated_report_and_lazy_sample_evidence(self):
         class Rows(list):
             reads = 0
 
@@ -82,15 +103,15 @@ class RaceTests(unittest.TestCase):
             dict(frame=26, state='bidirectional', observed=True),
             dict(frame=27, state='corrected', observed=True),
         ])
-        session = recorded_session(dict(video=dict(id='movie', fps=20),
-                                        timing=dict(finish=[[1, 3], [2, 4]]),
-                                        cars=[dict(id=7, laps=[], samples=rows)]))
-        self.assertEqual(session.id, 'movie')
-        self.assertEqual(session.lap_count, 0)
-        self.assertIsNone(session.track.reference_length_m)
-        self.assertEqual(session.track.finish_px, ((1, 3), (2, 4)))
+        report = recorded_report(dict(video=dict(id='movie', fps=20),
+                                      timing=dict(finish=[[1, 3], [2, 4]]),
+                                      cars=[dict(id=7, laps=[], samples=rows)]))
+        self.assertEqual(report.id, 'movie')
+        self.assertEqual(report.lap_count, 0)
+        self.assertIsNone(report.track.reference_length_m)
+        self.assertEqual(report.track.finish_px, ((1, 3), (2, 4)))
         self.assertEqual(rows.reads, 0)
-        samples = session.vehicles[0].telemetry
+        samples = report.vehicles[0].telemetry
         values = list(samples)
         self.assertEqual(values, list(samples))
         self.assertEqual(values[0].time_s, 21 / 20)
@@ -106,7 +127,7 @@ class RaceTests(unittest.TestCase):
                    speed=8.25, accel=-1.5, g_lat=0.0, g_long=-.12, turn_rate_dps=3.5)
         result = dict(video=dict(id='movie', fps=30),
                       cars=[dict(id=2, laps=[], samples=[row])])
-        sample, = recorded_session(result).vehicles[0].telemetry
+        sample, = recorded_report(result).vehicles[0].telemetry
         self.assertEqual((sample.position_m, sample.speed_kmh, sample.acceleration_m_s2),
                          ((1.1, 2.0), 8.25, -1.5))
         self.assertEqual((sample.g_lat, sample.g_long, sample.g_total, sample.turn_rate_dps),

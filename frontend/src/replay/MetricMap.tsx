@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import {
   drawEstimates,
   estimatedPosition,
@@ -20,16 +21,15 @@ import {
 } from "./metricTrace";
 import {
   accelerationText,
-  speedColor,
-  speedFraction,
+  measuredSpeedColor,
   speedLabel,
   speedRamp,
   trendFor,
   trends,
 } from "./speedColors";
 import { useReplayDisplay } from "./ReplayDisplay";
-import { carColor, frameRange } from "./paths";
-import { traceSeconds, seconds } from "./chrono";
+import { carColor, sampleAtFrame } from "./paths";
+import { traceSeconds } from "./chrono";
 import type { Circuit } from "./circuit";
 import { drawCircuit } from "./circuitLayer";
 
@@ -163,7 +163,7 @@ export default function MetricMap({
         const color = !pass
           ? photo || backdrop ? "#101925" : "#263344"
           : photo
-            ? speedColor(speedFraction(b.sample.speed, max))
+            ? measuredSpeedColor(b.sample.speed, max)
             : trendFor(b.sample).color;
         stroke(a.xy, b.xy, color, weight * (pass ? 1 : photo ? 1.85 : 2.5));
       }
@@ -323,7 +323,7 @@ export default function MetricMap({
           )}
           <canvas ref={canvas} />
           {(photo ? cars : [car]).map((other) => {
-            const row = frameRange(other.samples, frame, frame)[0];
+            const row = sampleAtFrame(other.samples, frame);
             const estimated = !row?.observed;
             const where = estimated
               ? estimatedPosition(estimates.get(other.id) ?? [], frame)

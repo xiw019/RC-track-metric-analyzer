@@ -1,9 +1,9 @@
-import { useEffect, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { clamp } from "./clamp";
 
 type Clock = {
-  el: RefObject<HTMLVideoElement | null>;
-  preview: boolean;
+  src: string;
+  stillReady?: boolean;
   rate: number;
   frame: number;
   playing: boolean;
@@ -12,15 +12,13 @@ type Clock = {
   playUntil: number;
   limited: boolean;
   loop: boolean;
-  loaded: number;
-  fallback: boolean;
-  setFallback: (value: boolean) => void;
   setFrame: (value: number) => void;
   setPlaying: (value: boolean) => void;
+  nextPart?: () => void;
 };
 export function usePlaybackClock({
-  el,
-  preview,
+  src,
+  stillReady,
   rate,
   frame,
   playing,
@@ -29,12 +27,35 @@ export function usePlaybackClock({
   playUntil,
   limited,
   loop,
-  loaded,
-  fallback,
-  setFallback,
   setFrame,
   setPlaying,
+  nextPart,
 }: Clock) {
+  const el = useRef<HTMLVideoElement>(null);
+  const attach = useCallback((video: HTMLVideoElement) => {
+    el.current = video;
+    video.src = src;
+    return () => {
+      // Also release paused videos and unfinished range requests on navigation.
+      el.current = null;
+      video.removeAttribute("src");
+      video.load();
+    };
+  }, [src]);
+  const [media, setMedia] = useState<{ src: string; failed: boolean }>();
+  if (media && media.src !== src) setMedia(undefined);
+  const preview = media?.failed === false;
+  const failed = media?.failed === true;
+  const loaded = () => setMedia({ src, failed: false });
+  function fail() {
+    setPlaying(false);
+    setMedia({ src, failed: true });
+  }
+  const finish = useEffectEvent(() => {
+    if (nextPart) return nextPart();
+    setFrame(playUntil);
+    setPlaying(false);
+  });
   useEffect(() => {
     const video = el.current;
     if (preview && video && video.playbackRate !== rate)
@@ -70,20 +91,28 @@ export function usePlaybackClock({
       video.currentTime = (resume + 0.2) / fps;
       setFrame(resume);
     }
-    const report = (index: number) => {
-      if (stopped || video.seeking) return;
-      if (limited && index >= playUntil) {
-        if (loop) {
-          video.currentTime = (playFrom + 0.2) / fps;
-          setFrame(playFrom);
-        } else {
-          video.pause();
-          setFrame(playUntil);
-          setPlaying(false);
-        }
+    const active = () => !stopped && el.current === video;
+    const play = () => video.play().catch((e) => {
+      if (active() && e.name !== "AbortError") fail();
+    });
+    // A clip can end before the browser reports its final frame.
+    const end = () => {
+      if (!active()) return;
+      if (limited && loop) {
+        video.currentTime = (playFrom + 0.2) / fps;
+        setFrame(playFrom);
+        if (video.paused) play();
       } else {
-        setFrame(clamp(index, playFrom, playUntil));
+        stopped = true;
+        video.pause();
+        finish();
       }
+    };
+    video.addEventListener("ended", end);
+    const report = (index: number) => {
+      if (!active() || video.seeking) return;
+      if (limited && index >= playUntil) end();
+      else setFrame(clamp(index, playFrom, playUntil));
     };
     const tick = (_: number, info: VideoFrameCallbackMetadata) => {
       if (stopped) return;
@@ -98,21 +127,17 @@ export function usePlaybackClock({
             25,
           );
     if (!timer) handle = video.requestVideoFrameCallback(tick);
-    video.play().catch((e) => {
-      if (!stopped && e.name !== "AbortError") {
-        setPlaying(false);
-        setFallback(true);
-      }
-    });
+    play();
     return () => {
       stopped = true;
+      video.removeEventListener("ended", end);
       video.pause();
       if (timer) clearInterval(timer);
       else video.cancelVideoFrameCallback(handle);
     };
   }, [preview, playing, fps, playFrom, playUntil, limited, loop]);
   useEffect(() => {
-    if (!fallback || !playing || loaded !== frame) return;
+    if (!failed || !playing || !stillReady) return;
     const step = Math.max(1, Math.round((fps * rate) / 12));
     const wait = window.setTimeout(
       () => {
@@ -123,5 +148,7 @@ export function usePlaybackClock({
       (1000 * step) / (fps * rate),
     );
     return () => clearTimeout(wait);
-  }, [loaded, fallback, frame, playing, rate, loop, playFrom, playUntil, fps]);
+  }, [stillReady, failed, frame, playing, rate, loop, playFrom, playUntil, fps]);
+  const video = { ref: attach, muted: true, playsInline: true, loop: loop && !limited, onError: fail };
+  return { el, video, loaded, ready: preview, failed };
 }

@@ -1,0 +1,113 @@
+.sessionDashboard {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.dashBody,
+.dashStint,
+.dashCar > summary {
+  display: grid;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.dashBody,
+.dashStint {
+  margin-top: 12px;
+}
+.dashBody > .vlBar > span:last-child {
+  margin-left: auto;
+}
+.dashCar {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--panel);
+}
+.dashCar > summary {
+  grid-template-columns: minmax(120px, 2fr) repeat(4, minmax(80px, 1fr));
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+.dashCar > summary b,
+.lapVideo header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.dashCar > summary svg {
+  flex: none;
+}
+.dashCar[open] > summary svg {
+  transform: rotate(90deg);
+}
+.dashCar > summary > span {
+  text-align: right;
+  font-size: 18px;
+}
+.dashCar > summary small {
+  display: block;
+  margin-bottom: 4px;
+}
+.dashStint {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  overflow-wrap: anywhere;
+}
+.dashStint .vlBar:empty {
+  display: none;
+}
+.dashStint strong,
+.dashWarning {
+  color: var(--amber);
+}
+.dashCar .dashBest {
+  color: var(--positive);
+}
+.guide.lapVideo {
+  width: min(92vw, 950px);
+  padding: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.lapVideo header {
+  justify-content: space-between;
+}
+.lapVideo header h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.lapVideo .vlBar {
+  margin-top: 12px;
+}
+.lapVideo video {
+  width: 100%;
+  display: block;
+  max-height: 58svh;
+  margin-top: 12px;
+  background: #000;
+}
+.lapVideo input[type="range"] {
+  flex: 1;
+  min-width: 65px;
+}
+.lapVideo button[aria-pressed="true"] {
+  border-color: var(--grid-mark);
+}
+@container (max-width: 570px) {
+  .dashCar > summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashCar > summary b {
+    grid-column: 1/-1;
+  }
+  .dashCar > summary > span {
+    text-align: left;
+  }
+  .dashBody .actCheck {
+    white-space: normal;
+  }
+  .dashBody > .vlBar > span:last-child {
+    margin-left: 0;
+  }
+}

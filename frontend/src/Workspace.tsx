@@ -1,17 +1,27 @@
+import { useExclusive } from "./useExclusive";
+import { useEditorFeedback } from "./flow/Feedback";
 import { reviewFrame, trackingNotice } from "./analysis/outcome";
-import { useCarName } from "./analysis/useCarName";
+import { analysisControls } from "./analysis/engine";
+import { useRecordingPlayback } from "./replay/useRecordingPlayback";
 import TechnicalFooter from "./flow/TechnicalFooter";
-import RangePresets from "./analysis/RangePresets";
+import { calibrationFrame, type Mode } from "./flow/navigation";
 import { useCarDetection } from "./analysis/useCarDetection";
-import { useCarSelection } from "./analysis/useCarSelection";
-import { useAnalysisRange } from "./analysis/useAnalysisRange";
+import { useAnalysisDraft } from "./analysis/useAnalysisDraft";
 import { useWorkspaceNavigation } from "./flow/useWorkspaceNavigation";
 import { useTrackingJob } from "./analysis/useTrackingJob";
+import type { TrackingAction } from "./analysis/trackingRequest";
+import {
+  AnalysisStatus,
+  SelectionActions,
+  TrackingProgress,
+} from "./analysis/TrackingControls";
 
 import { recordingSession } from "./analysis/workbench/session";
 import { tr } from "./locale/Language";
-import { FloorGrid, useVerifiedGrid } from "./calibration/VerifiedGrid";
-import CalibrationStatus from "./calibration/CalibrationStatus";
+import { inspectGrid } from "./calibration/useGridEdits";
+import { useVerifiedGrid } from "./calibration/VerifiedGrid";
+import GuidedGrid from "./calibration/GuidedGrid";
+import { ManualCalibration } from "./calibration/CalibrationStatus";
 import {
   lazy,
   Suspense,
@@ -23,494 +33,330 @@ import {
 } from "react";
 import {
   ArrowLeft,
-  RotateCcw,
   Pentagon,
   Check,
   LoaderCircle,
-  X,
-  MousePointerSquareDashed,
   Monitor,
-  Play,
-  CheckCircle2,
   ChevronRight,
-  AlertCircle,
   Map as TrackMap,
 } from "lucide-react";
-import { api } from "./api";
-import { captureDraft, savedBoxes, type Draft } from "./library/drafts";
+import {
+  captureDraft,
+  selectionChanged,
+  type Draft,
+} from "./library/drafts";
 import type {
-  Video,
-  Cal,
-  Result,
-  Job,
-  Car,
-  Point,
+  BirdProjection,
   GridInspection,
+  Cal,
+  Car,
+  Job,
+  Point,
 } from "./types";
-import RacePlayer, { type Mode } from "./replay/RacePlayer";
-import { maxCars, placeCar, type Suggestion } from "./analysis/selection";
-import type { DeviceInfo } from "./analysis/EnginePanel";
-import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
-import DriveMask, { LimitsOutline } from "./calibration/DriveMask";
+import RacePlayer from "./replay/RacePlayer";
+import { placeSelection, type Suggestion } from "./analysis/selection";
+import DriveMask from "./calibration/DriveMask";
+import type { DriveMaskData } from "./calibration/maskGeometry";
+import { useReportRefresh } from "./calibration/useReportRefresh";
+import type { OpenEditor, ReportUpdate } from "./library/openRecording";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
-import { useCalibration } from "./calibration/useCalibration";
-import { useFinishLine } from "./calibration/useFinishLine";
-import type { BirdProjection } from "./types";
+import { useCalibration, useTrackPreview } from "./calibration/useCalibration";
+import { useBackfillLimits } from "./calibration/useBackfillLimits";
+import { addMark } from "./calibration/marks";
 import { GridShortcut } from "./calibration/AutoTiles";
 
-const GridInspector = lazy(() => import("./calibration/GridInspector"));
+import GridInspector from "./calibration/GridInspector";
 import MonitorPanel from "./replay/MonitorPanel";
 const CarNameDialog = lazy(() => import("./analysis/CarNameDialog"));
 import CarRecords from "./replay/CarRecords";
-import type { Lap } from "./types";
 
-import { SessionGuide, useGuide } from "./guide/QuickGuide";
-import Settings, { type TrackSettings } from "./flow/Settings";
+import { QuickGuide, SessionGuide, useGuide } from "./guide/QuickGuide";
+import Settings, {
+  type StudioSettings,
+  type TrackSettings,
+} from "./flow/Settings";
 import { usePreferences } from "./flow/preferences";
-import {
-  CarPicker,
-  FinishWhileTracking,
-  FlowHead,
-  TrackFromAbove,
-} from "./flow/Flow";
+import { CarPicker, FinishWhileTracking, TrackFromAbove } from "./flow/Flow";
 import { TimingActions } from "./replay/TimingActions";
-import { traceFrame } from "./replay/chrono";
 
-import { recordingCal, type EditorState, type AnalysisChoice } from "./library/recording";
+import { requestConflict, setupChanged, tracksChanged, tracksVersion } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
-const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
+import { AnalysisDesk } from "./editorViews";
 const confirmAction = (message: string) => window.confirm(tr(message));
 
+type EditorDialog =
+  | { kind: "name"; car: Car }
+  | { kind: "inspect"; data: GridInspection }
+  | { kind: "finish" | "limits"; view: BirdProjection };
+
 export default function Workspace({
-  showActivities,
-  library,
-  openRecording,
+  leave,
   initial,
+  setReport,
   guide,
-  drafts,
-  device,
-  probeError,
+  settings,
   onLock,
   external,
   settingsOpen,
-  closeSettings,
 }: {
-  initial: EditorState;
-  showActivities: () => void;
-  library: AnalysisChoice[];
-  openRecording: (id: string) => void;
+  initial: OpenEditor;
+  setReport: (update: ReportUpdate) => void;
+  leave: (draft: Draft | undefined, nextId?: string) => void;
   guide: ReturnType<typeof useGuide>;
-  drafts: Map<string, Draft>;
-  device: DeviceInfo | null;
-  probeError: string;
+  settings: StudioSettings;
   onLock: (busy: boolean) => void;
   external: boolean;
   settingsOpen: boolean;
-  closeSettings: () => void;
 }) {
   const prefs = usePreferences();
-  const autoMapped = useRef(false);
-  const rescan = useRef(false);
-  const [v, setVideo] = useState(initial.video);
-  const { draft } = initial;
-  const base = "/videos/" + v.id;
-  const [job, setJob] = useState(initial.job),
-    [result, setResult] = useState(initial.result);
-  const { mode, calibrationReturn, setMode, editing, setSurface } =
+  const autoMap = useRef<"initial" | "rescan" | null>("initial");
+  const { source, sources, setup, result, revision, stale } = initial;
+  const feedback = useEditorFeedback(initial);
+  const { busy, pending, exclusive } = useExclusive();
+  const { refreshReport, renameResult, invalidate } = useReportRefresh(initial, setReport);
+  const { job, submit, cancel } = useTrackingJob(initial, busy, {
+    failed: feedback.fail,
+    cancelled: () => feedback.notify("Canceled. Previous results were kept."),
+    complete: showCompleted,
+    conflict: invalidate,
+  });
+  const receipt = typeof stale === "object" ? stale : null;
+  const reportIssue = typeof stale === "string" ? stale : receipt && "failed";
+  const reportStale = !!reportIssue;
+  // A source handoff and a foreground save both suspend the current view.
+  // Tracking still allows the finish dialog, but blocks other tools.
+  const waiting = busy || external;
+  const blocked = waiting || !!job;
+  const { mode, returnTo, editing, edit, report, step } =
     useWorkspaceNavigation(initial);
-  function openAnalysis() {
+  function openAnalysis(step?: "review") {
     cancelScan();
-    setBoxTool(null);
+    cancelBox();
     setPlaying(false);
-    setSurface("analysis");
+    report(step);
   }
-  const [frame, setFrame] = useState(
-    () =>
-      draft?.frame ??
-      (result ? reviewFrame(result, v.fps) : (v.source_start ?? 0)),
+  const playback = useRecordingPlayback(
+    initial.video,
+    result,
+    () => initial.draft?.frame ??
+      (result ? reviewFrame(result, initial.video.fps) : initial.video.source_start ?? 0),
+    mode === "review",
   );
-  const [playing, setPlaying] = useState(false);
-  const [rate, setRate] = useState(0.5);
+  const { frame, playing, setPlaying, seek, focus, focusCar, clearLap } = playback;
+  const draft = useAnalysisDraft(initial, frame);
   const {
-    cars,
-    setCars,
-    active,
-    setActive,
-    boxTool,
-    setBoxTool,
-    redraw,
-    focus,
-    removeCar,
-    renameSelected,
-    restoreCars,
-  } = useCarSelection(initial, result);
+    boxTool, redraw, cancelBox, renameSelected, focusSelection,
+    savedEnd, scanFrame, awayFromStart,
+  } = draft;
+  const { cars, active, start, end, correcting } = draft.inputs;
+  const mapping = editing && mode === "scale" && !job && !external && !reportStale;
+  const calibration = useCalibration(initial, refreshReport, start, mode, mapping);
   const {
-    start,
-    end,
-    correcting,
-    setStart,
-    setCorrecting,
-    resetRange,
-    savedEnd,
-    ranged,
-    awayFromStart,
-    resume,
-    firstEnd,
-    rangeKind,
-  } = useAnalysisRange(initial, v, result, frame, cars.length);
-  const mapping = editing && mode === "scale" && !job && !external;
-  const calibration = useCalibration(initial, v, result, start, mode, mapping);
-  const {
+    video: v,
     saved,
     cal,
     tiles,
     setTiles,
-    setCal,
-    setSaved,
     trackGrid,
     autoScale,
     previewGrid,
     calibrated,
+    canUseMap,
+    hasLine,
     updated,
     adjusting,
     setAdjusting,
-    trackBird,
-    mapFailed,
-    inspection,
-    setInspection,
     storeCalibration,
-    commitCalibration,
     mappingNotice,
   } = calibration;
-  useEffect(() => {
-    const next = captureDraft(v, result, saved, {
-      start,
-      end,
-      cars,
-      active,
-      correcting,
-      tiles,
-      cal,
-      mode,
-      returnTo: calibrationReturn.current,
-    });
-    if (next) drafts.set(v.id, next);
-    else drafts.delete(v.id);
-  }, [
-    drafts,
-    v,
-    result,
-    saved,
-    start,
-    end,
-    cars,
-    active,
-    correcting,
-    tiles,
-    cal,
-    mode,
-  ]);
-  // Recordings calibrated before automatic track limits existed get one
-  // detection when opened. The engine marks the calibration as checked, so
-  // limits drawn or cleared by the driver are never replaced.
-  const backfilled = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (
-      !calibrated || updated || saved.limits_checked || saved.drive_mask ||
-      job || external
-    )
-      return;
-    if (backfilled.current === v.id) return;
-    const id = (backfilled.current = v.id);
-    storeCalibration(saved)
-      .then(async (value) => {
-        if (current.current !== id) return;
-        commitCalibration(value);
-        if (!value.drive_mask?.outer.length || !result) return;
-        const refreshed = await api<Result>(base + "/results");
-        if (current.current === id) setResult(refreshed);
-      })
-      .catch(() => {});
-  }, [v.id, calibrated, saved.limits_checked, saved.drive_mask, !!job, external]);
-  // The recording on screen, for requests that finish after a switch.
-  const current = useRef<string | undefined>(v.id);
-  useEffect(() => {
-    current.current = v.id;
-    return () => {
-      current.current = undefined;
-    };
-  }, [v.id]);
-  const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
-  const [options, setOptions] = useState(enginePreferences);
-  const checking = !device && !probeError;
-  const analysis = {
-    bidirectional: options.bidirectional,
-    device:
-      options.device === "cuda" && !device?.cuda_available
-        ? "auto"
-        : options.device,
-    rf_detr: options.rf_detr && !!device?.rf_detr,
-  };
-  const canScan = !checking && (analysis.rf_detr || analysis.bidirectional);
-  const [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState(
-    draft ? "Restored your setup from this session." : "",
-  );
-  const {
-    scanned,
-    suggestions,
-    matches,
-    scanFrame,
-    finding,
-    findCars,
-    locked,
-    cancelScan,
-    setSearch,
-  } = useCarDetection({
-    base,
-    frame,
-    start,
-    end,
-    ranged,
-    cars,
-    result,
-    editing,
-    mode,
-    playing,
-    checking,
-    device,
-    engine: analysis.device,
-    blocked: !!job || busy || external,
-    drawing: !!boxTool,
-    seek,
-    setBoxTool,
-    setError,
-    setNotice,
-  });
-  useEffect(() => {
-    if (!boxTool) return;
-    if (mode !== "select" || playing || locked || frame !== boxTool.frame) {
-      setBoxTool(null);
+  // Only navigation needs a restorable snapshot. A failed switch keeps this editor mounted.
+  function leaveEditor(nextId?: string) {
+    const snapshot = captureDraft(v, result, setup, { ...draft.inputs, tiles, cal, mode, returnTo });
+    leave(snapshot, nextId);
+  }
+  const showActivities = () => leaveEditor();
+  const [dialog, setDialog] = useState<EditorDialog>();
+  const closeDialog = () => setDialog(undefined);
+  const finishView = dialog?.kind === "finish" ? dialog.view : undefined;
+
+  function openFinish() {
+    if (waiting) return;
+    if (!canUseMap) {
+      switchMode("finish");
+      if (calibrated) feedback.notify("Save or reset the current draft before using the overhead view.");
       return;
     }
-    const cancel = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
-        setBoxTool(null);
-        setError("");
+    void task(async () => {
+      try {
+        const view = result?.bird ?? await source.projection(setup, "/overhead");
+        setDialog({ kind: "finish", view });
+      } catch (error) {
+        if (requestConflict(error) === "setup") throw error;
+        switchMode("finish");
+        feedback.notify("Overhead view unavailable. Mark the line on the camera image.");
       }
-    };
-    window.addEventListener("keydown", cancel);
-    return () => window.removeEventListener("keydown", cancel);
-  }, [boxTool, mode, frame, playing, locked]);
-  const [lap, setLap] = useState<Lap | undefined>(undefined);
-  const selectedLap =
-    mode === "review" && lap && focus?.laps.includes(lap) ? lap : undefined;
-  const focusCar = useCallback(
-    (id: number) => {
-      if (id === focus?.id) return;
-      setLap(undefined);
-      setActive(id);
-    },
-    [focus?.id],
-  );
-  const selectLap = useCallback((next?: Lap) => {
-    setLap(next);
-    if (next) {
-      setFrame(next.start_frame);
-      setPlaying(true);
-    } else {
-      setPlaying(false);
-    }
-  }, []);
-  const { renaming, setRenaming, nameTarget, savedName, openName, saveName } =
-    useCarName({
-      base,
-      mode,
-      result,
-      setResult,
-      cars,
-      active,
-      focus,
-      start,
-      correcting,
-      renameSelected,
-      setPlaying,
     });
-  function seek(n: number) {
-    if (
-      selectedLap &&
-      (n < selectedLap.start_frame || n > selectedLap.end_frame)
-    )
-      setLap(undefined);
-    setPlaying(false);
-    setFrame(Math.max(0, Math.min(v.frames - 1, n)));
+  }
+
+  async function saveOverheadFinish(view: BirdProjection, points: Point[]) {
+    const { refreshed } = await calibration.saveFinish(view, points);
+    clearLap();
+    if (result && !job) openAnalysis();
+    if (result && !refreshed) return;
+    if (!points.length) return feedback.notify("Finish line cleared.");
+    feedback.notify(result ? "Finish line saved. Lap times updated for all cars." : "Finish line saved.");
+  }
+
+  const limits = useBackfillLimits(
+    calibration,
+    blocked || !!dialog || reportStale,
+  );
+  const controls = analysisControls(settings, limits);
+  const trackBird = useTrackPreview(initial, invalidate, mapping && canUseMap && !busy && limits === "ready");
+  const detection = useCarDetection({
+    editor: initial, draft, playback, invalidate, controls, feedback,
+    mode, blocked, editing: editing && !reportStale,
+  });
+  const { picker, locked, cancelScan, clearScan } = detection;
+  const { finding, pending: selecting } = picker;
+  function cancelDrawing() {
+    cancelBox();
+    feedback.clearError();
   }
   useEffect(() => {
-    if (!notice) return;
-    const tid = setTimeout(() => setNotice(""), 4700);
-    return () => clearTimeout(tid);
-  }, [notice]);
+    if (boxTool && (mode !== "select" || playing || locked || frame !== boxTool.frame))
+      cancelBox();
+  }, [boxTool, mode, frame, playing, locked]);
+  function openName() {
+    setPlaying(false);
+    if (focus) setDialog({ kind: "name", car: focus });
+  }
+  async function saveName(car: Car, name: string) {
+    await renameResult(car.id, name);
+    renameSelected(car.id, name, car.name);
+  }
   useEffect(() => {
     if (external || guide.open) setPlaying(false);
   }, [external, guide.open]);
-  useEffect(() => {
-    onLock(!!job || busy || finding);
-  }, [job, busy, finding]);
-  useTrackingJob(job?.id, base, {
-    progress: setJob,
-    failed: setError,
-    cancelled: () => setNotice("Canceled. Previous results were kept."),
-    complete(res) {
-      setResult(res);
-      openAnalysis();
-      setMode("review");
-      restoreCars(res);
-      resetRange(res.start_frame, res.end_frame ?? v.frames - 1);
-      setSearch(null);
-      setLap(undefined);
-      setNotice(trackingNotice(res));
-      seek(res.corrected_frame ?? reviewFrame(res, v.fps));
-    },
-  });
-  const task = async (fn: () => Promise<void>) => {
-    setError("");
-    setBusy(true);
-    setNotice("");
+  const editorBusy = !!job || busy || selecting;
+  useEffect(() => onLock(editorBusy), [editorBusy, onLock]);
+  async function showCompleted(receipt: Job, signal?: AbortSignal) {
+    const res = await refreshReport(setup, signal, receipt);
+    if (!res) return;
+    openAnalysis("review");
+    draft.restore(res);
+    clearScan();
+    playback.reviewCompleted(res);
+    feedback.notify(trackingNotice(res));
+  }
+  // A skipped write must never be mistaken for a successful dialog save.
+  async function saveDialog(action: () => Promise<void>) {
+    if (pending.current) throw new Error("Another operation is in progress. Try again.");
+    await exclusive(action);
+  }
+  function task(action: () => Promise<unknown>) {
+    feedback.clear();
     setPlaying(false);
-    try {
-      await fn();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
+    return exclusive(action).catch((error: Error) => {
+      if (requestConflict(error) === "setup") invalidate("setup");
+      else feedback.fail(error.message);
+    });
+  }
+  function switchMode(next: Exclude<Mode, "review">) {
+    clearLap();
+    feedback.clear();
+    edit(next);
+    const target = next === "select" ? scanFrame : calibrationFrame(next, cal, previewGrid?.reference);
+    if (target === undefined) setPlaying(false);
+    else seek(target);
+  }
+  function leaveCalibration() {
+    if (returnTo === "select") return switchMode("select");
+    openAnalysis("review");
+  }
+  function leaveReport(next: Mode, position: number) {
+    setAdjusting(false);
+    if (next === "finish") {
+      seek(position);
+      return openFinish();
     }
-  };
-  function switchMode(next: Mode) {
-    if (next !== "review") setLap(undefined);
-    setError("");
-    setNotice("");
-    setPlaying(false);
-    setMode(next);
-    if (next === "scale" && previewGrid) seek(previewGrid.reference);
-    else if (next === "scale" && cal.points.length) seek(cal.reference ?? 0);
-    if (next === "finish" && cal.finish.length) seek(cal.finish_reference ?? 0);
-    if (next === "select") {
-      if (cars.length || ranged) seek(start);
-      setActive(cars.find((c) => c.id === active)?.id ?? cars[0]?.id ?? 0);
-    }
-    if (next === "review") {
-      openAnalysis();
-      setActive(focus?.id ?? 0);
-      if (result && (frame < result.start_frame || frame > savedEnd))
-        seek(result.start_frame);
-    }
+    if (next !== "review") return switchMode(next);
+    if (!result) return switchMode(calibrated ? "select" : "scale");
+    edit("review");
+    seek(position);
   }
   function openGridSetup() {
     switchMode("scale");
-    if (previewGrid && cal.finish.length !== 1) trackGrid.review();
+    if (previewGrid && cal.finish.length !== 1) trackGrid.show("review");
     else if (trackGrid.state.kind === "searching") trackGrid.manual();
   }
   function changeRange(first: number, last: number, seekTo: number) {
-    if (v.source_start != null && v.source_end != null) {
-      first = Math.max(first, v.source_start);
-      last = Math.min(last, v.source_end);
-      seekTo = Math.max(first, Math.min(last, seekTo));
-    }
-    if (locked || first < 0 || first >= last || last >= v.frames) return;
-    if (first !== start && cars.length) {
-      if (
-        !confirmAction(
-          "Moving the start clears the current car boxes. Select cars again on the new start frame? Saved results will stay intact.",
-        )
-      )
-        return;
-      setCars([]);
-      setActive(0);
-    }
-    setError("");
-    setNotice("");
-    setBoxTool(null);
-    if (first !== start || last !== end) {
-      setSearch(null);
-      resetRange(first, last);
-    }
+    if (locked) return;
+    const status = draft.changeRange(first, last, () => confirmAction(
+      "Moving the start clears the current car boxes. Select cars again on the new start frame? Saved results will stay intact.",
+    ));
+    if (status === "rejected") return;
+    feedback.clear();
+    if (status !== "unchanged") clearScan();
     seek(seekTo);
   }
   function drawCar(id?: number) {
-    if (job || busy || external) return;
+    if (blocked) return;
     // The worker may finish its current scan. Ignore its answer once the
     // driver has switched to manual selection.
     cancelScan(true);
-    setError("");
-    setNotice("");
+    feedback.clear();
     seek(scanFrame);
-    if (id !== undefined) setActive(id);
-    setBoxTool({ frame: scanFrame, id });
+    draft.beginBox(id);
     replayPane.current
       ?.querySelector(".rp-view")
       ?.scrollIntoView({ block: "nearest" });
   }
   function click([x, y]: Point) {
     if (autoScale) return;
-    setError("");
-    setNotice("");
+    feedback.clear();
     if (mode === "scale" || mode === "finish") {
-      const key = mode === "scale" ? "points" : "finish",
-        items = cal[key];
-      const next: Point[] = [
-        ...(items.length === (mode === "scale" ? 4 : 2) ? [] : items),
-        [x, y],
-      ];
-      const refKey = mode === "scale" ? "reference" : "finish_reference";
-      if (next.length > 1 && frame !== (cal[refKey] ?? 0)) {
-        seek(cal[refKey] ?? 0);
-        setNotice(
+      const next = addMark(cal, mode, frame, [x, y]);
+      if (next.value) calibration.setCal(next.value);
+      else {
+        seek(next.seek);
+        feedback.notify(
           "Back on the first calibration frame. Mark the remaining points here.",
         );
-        return;
       }
-      setCal({
-        ...cal,
-        [key]: next,
-        [refKey]: frame,
-        ...(mode === "scale" ? { use_grid: false, tile_points: null } : {}),
-      });
       return;
     }
     const contains = ({ bbox: [a, b, w, h] }: Pick<Car, "bbox">) =>
       x >= a && x <= a + w && y >= b && y <= b + h;
     const selected = frame === start && cars.find(contains);
     if (selected && !redraw) {
-      setActive(selected.id);
-      setBoxTool(null);
+      focusSelection(selected.id);
       return;
     }
-    const match = !boxTool && suggestions.find(contains);
+    const match = picker.available.find((candidate) => candidate && contains(candidate));
     if (match) return pickSuggestion(match);
     place(x, y);
   }
   function pickSuggestion(suggestion: Suggestion) {
-    place(suggestion.x, suggestion.y, suggestion.bbox, true);
+    void detection.checkSuggestion(suggestion, () => place(suggestion.x, suggestion.y, suggestion.bbox, true));
   }
   function place(x: number, y: number, box?: Car["bbox"], detected = false) {
     if (mode !== "select" || locked || playing) return;
-    setError("");
-    setNotice("");
-    if (frame < (v.source_start ?? 0)) {
-      setError("Choose a frame within this run.");
+    feedback.clear();
+    if (frame < draft.details.first || frame > draft.details.last) {
+      feedback.fail("Choose a frame within this run.");
       return;
     }
     if (frame >= end) {
-      setError(
+      feedback.fail(
         "Choose a frame before the end of the range or extend the range.",
       );
       return;
     }
+    const sameFrame = start === frame;
     if (
-      start !== frame &&
-      (cars.length > 0 || ranged) &&
+      awayFromStart &&
       !confirmAction(
         cars.length
           ? "Changing the start frame clears your selection. Select cars on this frame instead?"
@@ -519,154 +365,77 @@ export default function Workspace({
     )
       return;
 
-    const existing = start === frame ? cars : [];
-    const picked = !detected && start === frame ? redraw : undefined;
-    const prior =
-      correcting && start === frame && !existing.length
-        ? result?.cars[0]
-        : undefined;
-    const w = Math.min(picked?.bbox[2] ?? 40, v.width),
-      h = Math.min(picked?.bbox[3] ?? 28, v.height);
-    const bbox: Car["bbox"] = box ?? [
-      Math.max(0, Math.min(x - w / 2, v.width - w)),
-      Math.max(0, Math.min(y - h / 2, v.height - h)),
-      w,
-      h,
-    ];
-    const next = placeCar(existing, bbox, picked?.id, prior);
-    if (!next.cars) return setError(next.error);
-    setBoxTool(null);
-    setCars(next.cars);
-    if (start !== frame) setCorrecting(false);
-    setStart(frame);
-    setActive(next.active);
+    const next = placeSelection({
+      video: v, cars, sameFrame, redraw, x, y, box, detected,
+      prior: correcting ? result?.cars[0] : undefined,
+    });
+    if (!next.cars) return feedback.fail(next.error);
+    draft.acceptSelection(next);
+    if (!sameFrame) detection.retainScanAt(frame);
   }
   function reselect() {
     if (!result || locked || frame >= savedEnd) return;
-    const edited =
-      cars.length &&
-      (start !== result.start_frame ||
-        end !== savedEnd ||
-        JSON.stringify(cars) !== JSON.stringify(savedBoxes(result)));
     if (
-      edited &&
+      selectionChanged(v, result, draft.inputs) &&
       !confirmAction(
         "Discard pending selections and reselect the car on this frame? Saved tracks will stay intact.",
       )
     )
       return;
     setPlaying(false);
-    setError("");
-    setNotice("");
-    resetRange(frame, savedEnd, result.cars.length === 1);
-    setSearch(null);
-    setCars([]);
-    setActive(0);
-    setMode("select");
+    feedback.clear();
+    draft.reselect();
+    clearScan();
+    clearLap();
+    edit("select");
   }
-  const startJob = (action: "track" | "retry" | "recover") =>
-    task(async () => {
-      const gaps = action === "recover";
-      const retry = action === "retry" && result;
-      const selected = retry ? savedBoxes(retry) : cars;
-      const first = retry ? retry.start_frame : start;
-      const last = retry ? savedEnd : end;
-      // Only an explicit correction from Replay may prepend existing samples.
-      const keep = action === "track" && resume;
-      if (
-        !gaps &&
-        result &&
-        !confirmAction(
-          keep
-            ? `Resume from F${first} through F${last}? This keeps earlier frames in the saved range.`
-            : `Track ${selected.length} ${selected.length === 1 ? "car" : "cars"} from F${first} through F${last} using ${retry ? "the saved boxes" : "your selection"}? This replaces the saved tracks for this video. The video and calibration will stay intact.`,
-        )
-      )
-        return;
-      setJob(
-        await api<Job>(base + (gaps ? "/recover" : "/track"), {
-          method: "POST",
-          body: gaps
-            ? JSON.stringify(analysis)
-            : JSON.stringify({
-                frame: first,
-                end_frame: last,
-                cars: selected,
-                ...analysis,
-                learn_appearance:
-                  selected.length > 1 && options.learn_appearance,
-                keep_prefix: keep,
-              }),
-        }),
-      );
-    });
-  const applyCalibration = async (candidate: Cal, stay = false) => {
-    const value = await storeCalibration(candidate);
-    commitCalibration(value);
+  function startJob(action: TrackingAction) {
+    if (locked || !controls.ready || (action === "recover" && !controls.canRecover)) return;
+    return task(() => submit(action, {
+      analysis: controls.engine, learnAppearance: settings.options.learn_appearance,
+      ...draft.inputs, result, savedEnd,
+    }, confirmAction));
+  }
+  async function applyCalibration(candidate: Cal, action: "save" | "adjust" | "auto" = "save") {
+    const { data: value, refreshed } = await storeCalibration(candidate);
     trackGrid.manual();
-    setSearch(null);
-    if (result) {
-      const refreshed = await api<Result>(base + "/results");
-      setResult(refreshed);
-      if (
-        !refreshed.cars
-          .find((c) => c.id === active)
-          ?.samples.some((s) => s.frame === frame && s.g_total != null)
-      )
-        seek(reviewFrame(refreshed, v.fps));
+    if (action === "auto") {
+      setTiles(true);
+      seek(value.reference ?? 0);
+      return feedback.notify(mappingNotice(value));
     }
+    if (
+      refreshed &&
+      !refreshed.cars
+        .find((c) => c.id === focus?.id)
+        ?.samples.some((s) => s.frame === frame && s.g_total != null)
+    )
+      seek(reviewFrame(refreshed, v.fps));
     setAdjusting(false);
-    if (!stay) switchMode(calibrationReturn.current);
-    setNotice(
-      saved.points.length ? "Calibration saved." : mappingNotice(value),
-    );
-  };
-  const lineOnly =
-    mode === "finish" && !saved.points.length && !cal.points.length;
+    if (action === "save") leaveCalibration();
+    feedback.notify(calibrated ? "Calibration saved." : mappingNotice(value));
+  }
   const save = () =>
     task(async () => {
-      if (!lineOnly) return applyCalibration(cal);
-      const { finish, finish_reference } = cal;
-      const timing = await api<NonNullable<Video["timing"]>>(base + "/timing", {
-        method: "PUT",
-        body: JSON.stringify({ finish, finish_reference }),
-      });
-      const value = { ...saved, ...timing };
-      commitCalibration(value);
-      if (result) setResult(await api<Result>(base + "/results"));
-      switchMode(calibrationReturn.current);
-      setNotice(finish.length ? "Finish line saved." : "Finish line cleared.");
+      if (!calibration.lineOnly) return applyCalibration(cal);
+      const { data: { finish } } = await calibration.saveTiming();
+      leaveCalibration();
+      feedback.notify(finish.length ? "Finish line saved." : "Finish line cleared.");
     });
   const inspect = (candidate: Cal) =>
-    task(async () => {
-      setInspection(
-        await api<GridInspection>(base + "/calibration/inspect", {
-          method: "POST",
-          body: JSON.stringify(candidate),
-        }),
-      );
-    });
-  const applyTiles = async (candidate: Cal) => {
-    setPlaying(false);
-    setBusy(true);
-    try {
+    task(async () => setDialog({ kind: "inspect", data: await inspectGrid(source, candidate) }));
+  const applyTiles = (candidate: Cal) =>
+    saveDialog(async () => {
+      setPlaying(false);
       await applyCalibration(candidate);
       setTiles(true);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const steps: [Mode, string][] = [
-    ["scale", "Track"],
-    ["select", "Cars"],
-    ["review", "Analysis report"],
-  ];
-  const stepDone: Record<Mode, boolean> = {
-    scale: calibrated || saved.finish.length === 2,
-    finish: calibrated || saved.finish.length === 2,
-    select: !!result,
-    review: false,
-  };
+    });
+  const currentStep = mode === "finish" ? "scale" : mode;
+  const steps = [
+    ["scale", "Track", calibrated || hasLine],
+    ["select", "Cars", !!result],
+    ["review", "Analysis report", false],
+  ] as const;
   const fit = result?.bird?.fit;
   const fitMode =
     fit?.method === "radial"
@@ -674,68 +443,40 @@ export default function Workspace({
       : fit?.method === "board"
         ? "Grid + checkerboard"
         : "Tile grid";
-  const reloadLens = async () => {
-    const fresh = await api<Video>(base);
-    setVideo(fresh);
-    trackGrid.manual();
-    setSearch(null);
-    setSaved(recordingCal(fresh));
-    setCal((old) => ({ ...old, drive_mask: null }));
-    if (result) setResult(await api<Result>(base + "/results"));
-  };
+  const saveLimits = (mask: DriveMaskData | null) =>
+    saveDialog(async () => {
+      const { refreshed } = await calibration.saveLimits(mask);
+      if (result && !refreshed) return;
+      feedback.notify(
+        mask
+          ? "Track limits saved. Start tracking to use them."
+          : "Track limits cleared.",
+      );
+    });
   const openLimits = () =>
     task(async () => {
-      setLimitsView(await api<BirdProjection>(base + "/limits?detect=true"));
-    });
-  const { finishView, setFinishView, openFinish, saveOverheadFinish } =
-    useFinishLine({
-      base,
-      calibration,
-      result,
-      busy,
-      external,
-      job: !!job,
-      task,
-      switchMode,
-      setNotice,
-      setError,
-      setBusy,
-      setLap,
-      setResult,
-      openAnalysis,
+      setDialog({ kind: "limits", view: await source.projection(setup, "/limits?detect=true") });
     });
   const sessionData = useMemo(() => {
-    if (editing || finishView) return null;
-    return recordingSession(v, result);
-  }, [editing, finishView, v, result]);
+    if (editing || reportStale) return null;
+    return recordingSession(
+      v,
+      result,
+      result?.[tracksVersion],
+      { sessionId: source.sessionId, runId: source.runId, linkId: source.id },
+    );
+  }, [editing, reportStale, v, result, source]);
   // Map the track as soon as the floor tiles are found, so the driver sees it happen.
-  const proposal =
-    trackGrid.state.kind === "ready" ? trackGrid.edits?.cal : undefined;
+  const proposal = trackGrid.edits?.cal;
   useEffect(() => {
-    if (
-      !mapping ||
-      !proposal ||
-      autoMapped.current ||
-      proposal.finish.length === 1
-    )
-      return;
-    if (calibrated && !rescan.current) return;
-    autoMapped.current = true;
-    rescan.current = false;
-    void task(async () => {
-      const value = await storeCalibration(proposal);
-      commitCalibration(value);
-      setTiles(true);
-      trackGrid.manual();
-      if (result) setResult(await api<Result>(base + "/results"));
-      if (mode === "scale") seek(value.reference ?? 0);
-      setNotice(mappingNotice(value));
-    });
-  }, [proposal, mapping]);
+    if (!mapping || busy || dialog || !proposal || proposal.finish.length === 1 || !autoMap.current) return;
+    if (calibrated && autoMap.current === "initial") return;
+    autoMap.current = null;
+    void task(() => applyCalibration(proposal, "auto"));
+  }, [proposal, mapping, busy, dialog]);
   function scanAgain() {
     setShowGrid(true);
-    autoMapped.current = false;
-    rescan.current = true;
+    autoMap.current = "rescan";
     setPlaying(false);
     trackGrid.scan(frame, prefs.dotted);
   }
@@ -743,18 +484,6 @@ export default function Workspace({
     setAdjusting(true);
     if (mode !== "scale") switchMode("scale");
   }
-  const showLap = useCallback(
-    (car: number, next?: Lap) => {
-      focusCar(car);
-      selectLap(next);
-    },
-    [focusCar, selectLap],
-  );
-  const inspectLap = useCallback((target: Lap, elapsed: number) => {
-    setPlaying(false);
-    setLap(target);
-    setFrame(traceFrame(target, elapsed));
-  }, []);
   const replayPane = useRef<HTMLDivElement>(null);
   const showFrame = useCallback(() => {
     replayPane.current?.scrollIntoView({ block: "center" });
@@ -765,187 +494,303 @@ export default function Workspace({
         ? `50 cm tiles, ${saved.tile_points.length} corners matched`
         : "Measured from four marked corners"
       : "Not mapped yet",
-    finish: saved.finish.length === 2 ? "Set. Lap times use it" : "Not set yet",
+    finish: hasLine ? "Set. Lap times use it" : "Not set yet",
     limits: saved.drive_mask?.outer.length
       ? "On. Anything off the track is ignored"
       : "Ignore anything off the track",
     lens: v.lens ? "Correction is on" : "Straighten curved edges",
     onGrid: adjustGrid,
-    onFinish: calibrated && !updated ? openFinish : () => switchMode("finish"),
-    onLimits: calibrated && !updated ? openLimits : undefined,
+    onFinish: canUseMap ? openFinish : () => switchMode("finish"),
+    onLimits: canUseMap ? openLimits : undefined,
     onLens: adjustGrid,
   };
-  const searching = mode === "scale" && trackGrid.state.kind === "searching";
+  const searching = trackGrid.state.kind === "searching";
   const trackGuided =
     !job &&
     mode === "scale" &&
     !adjusting &&
-    (calibrated || trackGrid.state.kind !== "manual");
+    (calibrated || autoScale);
   const [showGrid, setShowGrid] = useState(true);
   const verified = useVerifiedGrid(
-    v,
+    source,
     saved,
     mapping && trackGuided && !updated && !searching,
   );
-  const gridEdits = trackGuided
-    ? showGrid
-      ? verified
-      : undefined
-    : autoScale
-      ? trackGrid.edits
-      : undefined;
-  const overhead =
-    calibrated && !searching ? (result?.bird ?? trackBird) : null;
-  const scanFailed =
-    trackGrid.state.kind === "manual" && trackGrid.state.message;
+  const gridEdits = trackGuided ? showGrid && verified : autoScale && trackGrid.edits;
+  const overhead = calibrated && !searching ? trackBird : undefined;
+  const backToRuns = (
+    <button
+      className="backToRuns"
+      disabled={locked}
+      autoFocus={reportIssue === "setup" || reportIssue === "changed"}
+      onClick={showActivities}
+    >
+      <ArrowLeft size={18} strokeWidth={2.4} aria-hidden="true" />
+      Back to runs
+    </button>
+  );
+  // Keep dialogs opened during retry mounted until the driver closes them.
+  const reportDialog = !editing && (settingsOpen || guide.open);
+  if ((reportStale || reportDialog) && !job && !dialog) {
+    const messages = {
+      setup: setupChanged,
+      changed: tracksChanged,
+      failed: receipt
+        ? "Tracking finished. The report could not be opened."
+        : "Changes saved. The report could not be refreshed.",
+    };
+    return (
+      <>
+        {reportIssue && (
+          <section className="banner warn report-refresh" role="alert">
+            <span>{messages[reportIssue]}</span>
+            {reportIssue === "failed" && (
+              <button
+                type="button"
+                className="cta"
+                disabled={locked}
+                onClick={() => task(receipt ? () => showCompleted(receipt) : refreshReport)}
+              >
+                Refresh report
+              </button>
+            )}
+            {backToRuns}
+          </section>
+        )}
+        {settingsOpen && <Settings {...settings} locked={locked} />}
+        {guide.open && (
+          <QuickGuide guide={guide} initial="Run analysis" choose={showActivities} />
+        )}
+      </>
+    );
+  }
+  const finishDialog = finishView && (
+    <OverheadFinish
+      view={finishView}
+      car={result?.bird ? focus : undefined}
+      cars={result?.bird === finishView ? result.cars : undefined}
+      hasLine={hasLine}
+      onClose={closeDialog}
+      onCamera={() => {
+        closeDialog();
+        switchMode("finish");
+      }}
+      onSave={(points) => saveDialog(() => saveOverheadFinish(finishView, points))}
+    />
+  );
   if (sessionData) {
     return (
       <Suspense fallback={<p>Opening report…</p>}>
+        {feedback.reportBanner}
         <AnalysisDesk
-          // The desk reads its data once. Limits detected after opening an
-          // older recording remount it, so the virtual circuit can appear.
-          key={sessionData.limits?.length ? "limits" : "plain"}
+          // Keep the current player and selection mounted when an edit is cancelled.
+          key={revision}
+          blocked={locked || !!finishView}
+          historyKey={source.key}
           data={sessionData}
-          library={library}
+          library={sources}
           onActivities={showActivities}
-          choose={openRecording}
-          exit={(next, position) => {
-            setSurface("editor");
-            setAdjusting(false);
-            if (next === "finish") {
-              openFinish();
-            } else if (next === "review" && result) {
-              setMode("review");
-              seek(position);
-            } else {
-              switchMode(
-                next === "review" ? (calibrated ? "select" : "scale") : next,
-              );
-            }
-          }}
+          choose={leaveEditor}
+          exit={leaveReport}
         />
+        <Suspense fallback={null}>{finishDialog}</Suspense>
       </Suspense>
     );
   }
+  const analysisRange = { start, end, details: draft.details, change: changeRange };
+  const needsMap = mode === "review" && !result?.bird;
   const player = (
     <RacePlayer
-      playbackRate={rate}
-      onRate={setRate}
       gridPreview={
-        !locked && !playing && gridEdits?.data.reference === frame
+        !locked && !playing && gridEdits && gridEdits.data.reference === frame
           ? gridEdits
           : undefined
       }
       finding={finding}
-      suggestions={
-        boxTool ? [] : suggestions.map((s, i) => (matches[i] ? null : s.bbox))
-      }
-      range={
-        mode === "select" ? { start, end, change: changeRange } : undefined
-      }
-      lap={selectedLap}
-      onCar={focusCar}
-      onExitLap={() => selectLap()}
+      suggestions={picker.available}
+      range={mode === "select" ? analysisRange : undefined}
+      playback={playback}
       {...{
-        frame,
-        setFrame,
-        playing,
-        setPlaying,
-        seek,
         mode,
         result,
-        focus,
         cars,
-        start,
         cal,
         click,
         active,
       }}
+      cancelDrawing={boxTool ? cancelDrawing : undefined}
       onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
       disabled={locked || autoScale || trackGuided}
       video={v}
     />
   );
-  const records = mode === "review" && focus && result && (
-    <CarRecords
-      result={result}
-      video={v}
-      frame={frame}
-      focus={focus}
-      selected={selectedLap}
-      onCar={focusCar}
-      onLap={selectLap}
-      onFinish={locked ? undefined : openFinish}
-    />
+  const reviewing = mode === "review" && !!focus && !!result;
+  const records = reviewing && (
+    <CarRecords video={v} result={result} playback={playback} onFinish={locked ? undefined : openFinish} />
   );
+  function renderPanel() {
+    if (job)
+      return (
+        <FinishWhileTracking
+          hasLine={hasLine}
+          canPlace={canUseMap && !waiting}
+          onPlace={openFinish}
+        />
+      );
+    if (reviewing)
+      return (
+        <MonitorPanel
+          {...{ frame, seek, locked }}
+          controls={controls}
+          fps={v.fps}
+          car={focus}
+          result={result}
+          onCar={focusCar}
+          rename={openName}
+          records={records}
+          recover={() => startJob("recover")}
+          retry={() => startJob("retry")}
+          reselect={reselect}
+          savedEnd={savedEnd}
+        />
+      );
+    if (mode === "select")
+      return (
+        <CarPicker
+          video={v}
+          frame={frame}
+          cars={cars}
+          picker={picker}
+          pick={pickSuggestion}
+          redraw={drawCar}
+          focus={(id) => {
+            focusSelection(id);
+            seek(start);
+          }}
+          rename={renameSelected}
+          remove={(id) => {
+            feedback.clearError();
+            draft.removeCar(id);
+          }}
+          range={analysisRange}
+          setNotice={feedback.notify}
+          restore={result ? () => {
+            draft.restore(result);
+            clearScan();
+            seek(result.start_frame);
+          } : undefined}
+          mapTrack={calibrated ? undefined : () => switchMode("scale")}
+        />
+      );
+    return (
+      <CalibrationPanel
+        pause={() => setPlaying(false)}
+        {...{
+          mode,
+          frame,
+          calibration,
+          fit,
+          fitMode,
+          locked,
+          switchMode,
+          seek,
+          inspect,
+          applyTiles,
+          openFinish,
+          task,
+          save,
+        }}
+      />
+    );
+  }
+
+  function renderDesk() {
+    // Keep progress and cancellation available while the job replaces a stale preview.
+    if (job && reportStale) return null;
+    if (trackGuided)
+      return (
+        <GuidedGrid
+          {...{
+            calibration,
+            overhead,
+            verified,
+            frame,
+            locked,
+            showGrid,
+            setShowGrid,
+            seek,
+            scanAgain,
+            adjustGrid,
+          }}
+          saveGrid={(candidate) =>
+            task(() => applyCalibration(candidate, "adjust"))
+          }
+          returnToReport={returnTo === "review"}
+          proceed={leaveCalibration}
+        >
+          {player}
+        </GuidedGrid>
+      );
+    return (
+      <div
+        ref={replayPane}
+        className="desk"
+        data-scanning={mode === "select" && finding}
+      >
+        {job && trackBird ? (
+          <TrackFromAbove
+            view={trackBird}
+            waiting=""
+            note="Lap times appear when tracking finishes"
+          />
+        ) : player}
+        {renderPanel()}
+      </div>
+    );
+  }
+
   return (
     <>
       <Suspense fallback={<p>Loading session…</p>}>
-        {renaming && nameTarget && (
+        {dialog?.kind === "name" && (
           <CarNameDialog
-            car={nameTarget}
-            saved={savedName}
-            save={saveName}
-            close={() => setRenaming(false)}
+            car={dialog.car}
+            save={(name) => saveName(dialog.car, name)}
+            close={closeDialog}
           />
         )}
-        {finishView && (
-          <OverheadFinish
-            view={finishView}
-            car={result?.bird ? focus : undefined}
-            cars={result?.bird === finishView ? result.cars : undefined}
-            hasLine={saved.finish.length === 2}
-            onClose={() => setFinishView(null)}
-            onCamera={() => {
-              setSurface("editor");
-              setFinishView(null);
-              switchMode("finish");
-            }}
-            onSave={saveOverheadFinish}
-          />
-        )}
-        {limitsView && (
+        {finishDialog}
+        {dialog?.kind === "limits" && (
           <DriveMask
-            view={limitsView}
+            view={dialog.view}
             value={saved.drive_mask}
-            onClose={() => setLimitsView(null)}
-            onSave={async (mask) => {
-              const value = await api<Cal>(base + "/calibration", {
-                method: "PUT",
-                body: JSON.stringify({ ...saved, drive_mask: mask }),
-              });
-              commitCalibration(value);
-              setSearch(null);
-              setNotice(
-                mask
-                  ? "Track limits saved. Start tracking to use them."
-                  : "Track limits cleared.",
-              );
-            }}
+            onClose={closeDialog}
+            onSave={saveLimits}
           />
         )}
-        {inspection && (
+        {dialog?.kind === "inspect" && (
           <GridInspector
+            editor={source}
             video={v}
-            data={inspection}
+            data={dialog.data}
             correction={
               cal.finish.length !== 1 && !(mode === "review" && updated)
                 ? { cal: mode === "review" ? saved : cal, apply: applyTiles }
                 : undefined
             }
-            onClose={() => setInspection(null)}
+            onClose={closeDialog}
           />
         )}
       </Suspense>
       <div className="command">
         <nav className="stepper" aria-label="Steps">
-          {steps.map(([key, title], i) => {
-            const current =
-              key === mode || (mode === "finish" && key === "scale");
-            const done = !current && stepDone[key];
+          {steps.map(([key, title, complete], i) => {
+            const current = key === currentStep;
+            const done = !current && complete;
             return (
               <button
                 key={key}
+                ref={current ? step : undefined}
                 type="button"
                 aria-current={current ? "step" : undefined}
                 data-done={done || undefined}
@@ -966,23 +811,16 @@ export default function Workspace({
           })}
         </nav>
         <div className="push" />
-        <button
-          className="backToRuns"
-          disabled={!!job || busy || external || finding}
-          onClick={showActivities}
-        >
-          <ArrowLeft size={18} strokeWidth={2.4} aria-hidden="true" />
-          Back to runs
-        </button>
+        {backToRuns}
         {result && mode === "review" && (
           <TimingActions
-            cars={result.cars}
+            report={result}
             fps={v.fps}
-            base={base}
+            source={source}
+            task={task}
             locked={locked}
             onGrid={adjustGrid}
             onFinish={openFinish}
-            onLimits={calibrated && !updated ? openLimits : undefined}
           />
         )}
         {calibrated && (
@@ -1033,18 +871,7 @@ export default function Workspace({
         )}
       </div>
       {settingsOpen && (
-        <Settings
-          close={closeSettings}
-          track={trackSettings}
-          info={device}
-          error={probeError}
-          options={options}
-          onOptions={(next) => {
-            setOptions(next);
-            saveEnginePreferences(next);
-          }}
-          locked={locked}
-        />
+        <Settings {...settings} track={trackSettings} locked={locked} />
       )}
       {(guide.open || guide.following) && (
         <SessionGuide
@@ -1052,16 +879,17 @@ export default function Workspace({
           locked={locked}
           progress={{
             mode,
-            ranged,
+            ranged: draft.details.kind !== "whole",
+            clipped: draft.details.clipped,
             calibrated,
             changed: updated,
-            longVideo: v.duration > 40,
+            longVideo: draft.details.firstEnd !== undefined,
             trackGuided,
-            hasReplay: !!result,
+            returnToReport: returnTo === "review",
             grid: trackGrid.state.kind,
             corners: cal.points.length,
             finishPoints: cal.finish.length,
-            lineSaved: saved.finish.length === 2,
+            lineSaved: hasLine,
             lineChanged:
               updated &&
               (cal.finish_reference !== saved.finish_reference ||
@@ -1069,11 +897,11 @@ export default function Workspace({
             cars: cars.length,
             tracking: !!job,
             laps: focus?.laps.length ?? 0,
-            detector: !!device?.rf_detr,
+            detector: !!settings.info?.rf_detr,
           }}
           grid={adjustGrid}
           finish={openFinish}
-          track={() => switchMode(result ? "review" : "select")}
+          track={leaveCalibration}
         />
       )}
       {busy && !job && !finding && (
@@ -1082,453 +910,67 @@ export default function Workspace({
           Working…
         </div>
       )}
-      {(error || notice) && (
-        <div className={"banner " + (error ? "warn" : "")} role="status">
-          {error ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}
-          {error || notice}
-          <button
-            aria-label="Dismiss"
-            onClick={() => {
-              setError("");
-              setNotice("");
-            }}
-          >
-            <X size={17} />
-          </button>
-        </div>
+      {feedback.banner}
+      {!locked && !controls.ready && (mode === "select" || mode === "review") && (
+        <AnalysisStatus limits={limits} adjust={adjustGrid} />
       )}
       {job && (
-        <FlowHead
-          title={
-            "Following " + listNames(cars.length ? cars : (result?.cars ?? []))
-          }
-          sub={
-            Math.round(job.progress * 100) +
-            "% done. Run analysis opens here when it finishes." +
-            (prefs.technical && job.message ? " " + job.message : "")
-          }
-        >
-          <button
-            type="button"
-            className="text-btn"
-            onClick={() =>
-              task(async () => {
-                await api("/jobs/" + job.id + "/cancel", { method: "POST" });
-              })
-            }
-          >
-            Cancel
-          </button>
-          <div
-            className="flow-progress"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(job.progress * 100)}
-          >
-            <i style={{ width: job.progress * 100 + "%" }} />
-          </div>
-        </FlowHead>
-      )}
-      {mode === "review" &&
-        !result?.bird &&
-        !calibrated &&
-        !result?.bird_error &&
-        !job && (
-          <GridShortcut
-            search={trackGrid}
-            open={openGridSetup}
-            disabled={locked}
-            count={cal.points.length}
-          />
-        )}
-      {mode === "review" &&
-        !result?.bird &&
-        (calibrated || result?.bird_error) && (
-          <div
-            className={"banner" + (result?.bird_error ? " warn" : "")}
-            role="status"
-          >
-            <TrackMap size={16} />
-            {result?.bird_error ||
-              "Calibrate the track to see the overhead view and measure speed."}
-            <button disabled={locked} onClick={() => switchMode("scale")}>
-              Calibrate <ChevronRight size={15} />
-            </button>
-          </div>
-        )}
-      {!job && trackGuided && (
-        <CalibrationStatus
-          searching={searching}
-          calibrated={calibrated}
-          ready={!!overhead}
-          failed={!searching && (!!scanFailed || (!overhead && mapFailed))}
-          count={saved.tile_points?.length}
+        <TrackingProgress
+          job={job}
+          cars={cars.length ? cars : (result?.cars ?? [])}
+          technical={prefs.technical}
+          cancel={waiting ? undefined : () => task(cancel)}
         />
       )}
+      {needsMap && !calibrated && !result?.bird_error && !job && (
+        <GridShortcut
+          search={trackGrid}
+          open={openGridSetup}
+          disabled={locked}
+          count={cal.points.length}
+        />
+      )}
+      {needsMap && (calibrated || result?.bird_error) && (
+        <div className={"banner" + (result?.bird_error ? " warn" : "")} role="status">
+          <TrackMap size={16} />
+          {result?.bird_error ||
+            "Calibrate the track to see the overhead view and measure speed."}
+          <button disabled={locked} onClick={() => switchMode("scale")}>
+            Calibrate <ChevronRight size={15} />
+          </button>
+        </div>
+      )}
       {!job && (mode === "scale" || mode === "finish") && !trackGuided && (
-        <FlowHead
-          title={
-            mode === "finish"
-              ? "Mark the finish line"
-              : calibrated || adjusting
-                ? "Adjust the grid"
-                : "We need a little help with this track"
-          }
-          sub={
-            mode === "finish"
-              ? "Click both ends of a line across one lane. Every car should pass it once per lap."
-              : calibrated || adjusting
-                ? "Fine-tune the floor grid if speeds look wrong. Most tracks never need this."
-                : "Studio could not find the floor tiles by itself. Show it four tile corners and it can do the rest."
-          }
-        >
-          {calibrated && mode === "scale" && (
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() => setAdjusting(false)}
-            >
-              Back to the map
-            </button>
-          )}
-        </FlowHead>
+        <ManualCalibration
+          mode={mode}
+          calibrated={calibrated}
+          adjusting={adjusting}
+          back={() => setAdjusting(false)}
+        />
       )}
       {!job && mode === "select" && (
-        <FlowHead
-          title="Which cars do you want to follow?"
-          sub={
-            <span role="status">
-              {finding
-                ? "Looking for cars. You can switch to manual selection now."
-                : redraw
-                  ? `Draw a new box around ${redraw.name}. Press Esc to cancel.`
-                  : boxTool
-                    ? "Draw a tight box around the new car or click its centre. Press Esc to cancel."
-                    : awayFromStart && cars.length
-                      ? "Choose Add manually to return to the starting frame and keep your cars."
-                      : cars.length >= maxCars
-                        ? "All six cars are selected. Remove one to add another."
-                        : "Click a car or draw a box around it. Repeat for each car you want to follow."}
-            </span>
-          }
-        >
-          <div className="cp-actions">
-            {boxTool ? (
-              <button
-                type="button"
-                className="text-btn"
-                onClick={() => {
-                  setBoxTool(null);
-                  setError("");
-                }}
-              >
-                <X size={16} /> Cancel
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="text-btn"
-                disabled={
-                  busy || external || cars.length >= maxCars || scanFrame >= end
-                }
-                onClick={() => drawCar()}
-              >
-                <MousePointerSquareDashed size={16} /> Add manually
-              </button>
-            )}
-            <button
-              className="cta"
-              disabled={
-                !cars.length || start >= end || checking || locked || !!boxTool
-              }
-              title={`F${start} to F${end}`}
-              onClick={() => startJob("track")}
-            >
-              <Play fill="currentColor" size={15} />
-              {resume
-                ? "Resume from F" + start
-                : cars.length
-                  ? `Follow ${cars.length} ${cars.length === 1 ? "car" : "cars"}`
-                  : "Pick a car to follow"}
-            </button>
-          </div>
-        </FlowHead>
+        <SelectionActions
+          {...{ finding, awayFromStart, start, end }}
+          resume={draft.resume}
+          count={cars.length}
+          redraw={redraw?.name}
+          drawing={!!boxTool}
+          canAdd={!waiting && scanFrame < end}
+          canTrack={controls.ready && !locked}
+          cancel={cancelDrawing}
+          add={() => drawCar()}
+          track={() => startJob("track")}
+        />
       )}
-      {job ? (
-        <div className="desk">
-          {(result?.bird ?? trackBird) ? (
-            <TrackFromAbove
-              view={result?.bird ?? trackBird}
-              waiting=""
-              note="Lap times appear when tracking finishes"
-            />
-          ) : (
-            player
-          )}
-          <FinishWhileTracking
-            hasLine={saved.finish.length === 2}
-            canPlace={calibrated && !updated && !busy}
-            onPlace={openFinish}
-          />
-        </div>
-      ) : trackGuided ? (
-        <>
-          <div className="desk track-desk" data-scanning={searching}>
-            {player}
-            <TrackFromAbove
-              view={overhead}
-              waiting={
-                searching
-                  ? "Waiting for the floor scale"
-                  : mapFailed
-                    ? "Check the grid or mark four corners"
-                    : "Building the overhead view…"
-              }
-              note={
-                verified?.changed
-                  ? "Save to update this view"
-                  : overhead && showGrid
-                    ? "50 cm grid"
-                    : undefined
-              }
-            >
-              {overhead && showGrid && <FloorGrid view={overhead} />}
-              {overhead && saved.drive_mask && (
-                <LimitsOutline view={overhead} value={saved.drive_mask} />
-              )}
-            </TrackFromAbove>
-          </div>
-          <div className="flow-actions">
-            {overhead && (
-              <button
-                type="button"
-                className="text-btn"
-                aria-pressed={showGrid}
-                onClick={() => setShowGrid(!showGrid)}
-              >
-                {showGrid ? "Hide grid" : "Show grid"}
-              </button>
-            )}
-            {verified && verified.data.reference !== frame && (
-              <button
-                type="button"
-                className="text-btn"
-                onClick={() => {
-                  setShowGrid(true);
-                  seek(verified.data.reference);
-                }}
-              >
-                Show corners
-              </button>
-            )}
-            {verified?.message && <span role="status">{verified.message}</span>}
-            {verified?.changed && (
-              <button
-                type="button"
-                className="text-btn"
-                disabled={locked || verified.pending}
-                onClick={verified.undo}
-              >
-                Undo
-              </button>
-            )}
-            <button
-              type="button"
-              className="text-btn"
-              disabled={
-                locked || searching || verified?.pending || verified?.changed
-              }
-              onClick={scanAgain}
-            >
-              <RotateCcw size={15} /> Scan again
-            </button>
-            <button
-              type="button"
-              className="text-btn"
-              disabled={locked || verified?.pending || verified?.changed}
-              onClick={() => {
-                if (searching) trackGrid.manual();
-                adjustGrid();
-              }}
-            >
-              <TrackMap size={15} />{" "}
-              {searching ? "Mark four corners" : "Adjust the grid"}
-            </button>
-            <button
-              type="button"
-              className="cta"
-              disabled={!calibrated || locked || searching || verified?.pending}
-              onClick={() =>
-                verified?.changed
-                  ? task(() => applyCalibration(verified.cal, true))
-                  : switchMode(result ? "review" : "select")
-              }
-            >
-              {verified?.pending
-                ? "Checking grid…"
-                : verified?.changed
-                  ? "Save grid"
-                  : result
-                    ? "Looks right, back to Run analysis"
-                    : "Looks right, choose cars"}{" "}
-              <ChevronRight size={16} />
-            </button>
-          </div>
-        </>
-      ) : (
-        <div
-          ref={replayPane}
-          className="desk"
-          data-scanning={mode === "select" && finding}
-        >
-          {player}
-          {mode === "review" && focus && result ? (
-            <MonitorPanel
-              {...{ frame, seek, locked }}
-              rf={canScan}
-              fps={v.fps}
-              car={focus}
-              result={result}
-              onCar={focusCar}
-              rename={openName}
-              records={records}
-              recover={() => startJob("recover")}
-              retry={() =>
-                checking
-                  ? setNotice("Wait for the hardware check to finish.")
-                  : startJob("retry")
-              }
-              reselect={reselect}
-              canReselect={frame < savedEnd}
-            />
-          ) : mode === "select" ? (
-            <CarPicker
-              video={v}
-              frame={frame}
-              imageFrame={start}
-              cars={cars}
-              suggestions={suggestions}
-              matches={matches}
-              finding={finding}
-              scanned={scanned}
-              canFind={
-                !locked &&
-                !checking &&
-                !!device?.rf_detr &&
-                !playing &&
-                scanFrame < end
-              }
-              onFind={findCars}
-              pick={pickSuggestion}
-              redraw={drawCar}
-              focus={(id) => {
-                setBoxTool(null);
-                setActive(id);
-                seek(start);
-              }}
-              rename={renameSelected}
-              remove={(id) => {
-                setError("");
-                removeCar(id);
-              }}
-              range={
-                <RangePresets
-                  {...{
-                    rangeKind,
-                    firstEnd,
-                    start,
-                    end,
-                    v,
-                    changeRange,
-                    setNotice,
-                  }}
-                />
-              }
-              footer={
-                <>
-                  {result && !cars.length && (
-                    <button
-                      type="button"
-                      className="text-btn"
-                      onClick={() => {
-                        resetRange(result.start_frame, savedEnd);
-                        setSearch(null);
-                        restoreCars(result);
-                        seek(result.start_frame);
-                      }}
-                    >
-                      <RotateCcw size={14} />
-                      Use the cars from last time
-                    </button>
-                  )}
-                  {!calibrated && (
-                    <p className="muted">
-                      Without the floor grid you get lap times but no speed.{" "}
-                      <button
-                        type="button"
-                        className="text-btn inline"
-                        onClick={() => switchMode("scale")}
-                      >
-                        Map the track
-                      </button>
-                    </p>
-                  )}
-                </>
-              }
-            />
-          ) : (
-            <CalibrationPanel
-              pause={() => setPlaying(false)}
-              {...{
-                v,
-                mode,
-                frame,
-                cal,
-                saved,
-                tiles,
-                trackGrid,
-                fit,
-                fitMode,
-                locked,
-                updated,
-                lineOnly,
-                switchMode,
-                seek,
-                setCal,
-                setTiles,
-                inspect,
-                applyTiles,
-                openFinish,
-                task,
-                reloadLens,
-                save,
-              }}
-            />
-          )}
-        </div>
-      )}
-      {!job && mode === "review" && focus && result && (
+      {renderDesk()}
+      {!job && reviewing && (
         <>
           {result.calibration && records}
           <Suspense fallback={<p>Loading session…</p>}>
             <ReviewDetails
               fps={v.fps}
               onCalibrate={() => switchMode("scale")}
-              {...{
-                result,
-                focus,
-                selectedLap,
-                frame,
-                locked,
-                seek,
-                openFinish,
-                selectLap,
-                focusCar,
-                showLap,
-                inspectLap,
-                showFrame,
-              }}
+              {...{ result, focus, playback, locked, openFinish, showFrame }}
             />
           </Suspense>
         </>
@@ -1539,16 +981,10 @@ export default function Workspace({
           result={result}
           video={v}
           fitMode={fitMode}
-          searching={trackGrid.state.kind === "searching"}
+          searching={searching}
           preview={!!previewGrid}
         />
       )}
     </>
   );
-}
-function listNames(cars: { name: string }[]) {
-  const names = cars.map((c) => c.name);
-  return names.length <= 1
-    ? (names[0] ?? "your cars")
-    : names.slice(0, -1).join(", ") + " and " + names.at(-1);
 }

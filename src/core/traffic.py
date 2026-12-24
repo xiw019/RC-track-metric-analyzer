@@ -6,45 +6,22 @@ when the reference frame does not separate the cars from the track.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from collections import deque
 import math
-from threading import local
 
 import cv2
 import numpy as np
 
-from .hybrid_tracker import BBox, HybridTrackSample, Point
+from .foreground import Foreground, Region
+from .hybrid_tracker import HybridTrackSample
 from .joint_tracker import _assign
-from .appearance import FIT_SECONDS, Learner, _Chain, link_unique
+from .appearance import FIT_SECONDS, Learner, _Chain, link_unique, mean_unit
 from .reid import IdentityGallery, describe
 
 
 _CLEAR_AREA_FRACTION = .44
 _MATCH_LIMIT = 1.08
-
-
-@dataclass
-class _Region:
-    point: Point
-    box: BBox
-    area: int
-    contrast: float
-    paint: Point
-    split: bool = False
-    vector: np.ndarray | None = field(default=None, repr=False, compare=False)
-    size: int = field(init=False, repr=False, compare=False)
-
-    def __post_init__(self):
-        self.size = max(self.box[2:])
-
-    def embedding(self, image, gain):
-        # A region lives for one frame. Several rules may ask for its vector.
-        if self.vector is None:
-            x, y, w, h = self.box
-            roi = np.s_[y:y+h, x:x+w]
-            self.vector = describe(image[roi], gain[roi] > 20)
-        return self.vector
+_MAX_RUNS = 10
 
 
 def _measure(point, box, colors, gains, split=False):
@@ -53,76 +30,7 @@ def _measure(point, box, colors, gains, split=False):
     b, g, r = map(float, colors.mean(axis=0))
     contrast = float(gains.mean())
     scale = 100 / max(55., contrast)
-    return _Region(point, box, len(gains), contrast, ((b-g)*scale, (r-g)*scale), split)
-
-
-class _Foreground:
-    """Reuse the same three work images for the lifetime of one tracker."""
-    def __init__(self, background):
-        self.road = cv2.cvtColor(background, cv2.COLOR_BGR2GRAY)
-        self.buffers = tuple(np.empty_like(self.road) for _ in range(3))
-        self.gain = self.buffers[1]
-        self.kernel = np.ones((3, 3), np.uint8)
-        self._scratch = local()
-
-    def images(self, image, out=None):
-        """Gray, gain and mask of one frame. Without out, new images are made."""
-        gray, gain, mask = out or (None, None, None)
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY, dst=gray)
-        gain = cv2.subtract(gray, self.road, dst=gain)
-        # A white car also darkens some squares on a checkered grid. Include
-        # both signs for shape, but use only brighter pixels for body paint.
-        mask = cv2.absdiff(gray, self.road, dst=mask)
-        cv2.threshold(mask, 32, 255, cv2.THRESH_BINARY, dst=mask)
-        # Opening followed by closing shares two consecutive dilations.
-        cv2.erode(mask, self.kernel, dst=mask)
-        cv2.dilate(mask, self.kernel, iterations=2, dst=mask)
-        cv2.erode(mask, self.kernel, dst=mask)
-        return gray, gain, mask
-
-    def prepare(self, image, images=None):
-        """Prepare one frame while the tracker consumes the previous frame.
-
-        Only gain and regions outlive this call. Each worker can therefore
-        reuse its own gray image and mask without touching queued results.
-        """
-        if images is None:
-            if not hasattr(self._scratch, 'buffers'):
-                self._scratch.buffers = (np.empty_like(self.road), None, np.empty_like(self.road))
-            images = self.images(image, self._scratch.buffers)
-        gray, gain, mask = images
-        return gain, _regions(image, self.road, gray, gain, mask)
-
-    def extract(self, image, prepared=None):
-        """Regions of one frame, from prepare() for this image if given."""
-        if prepared is None:
-            prepared = self.prepare(image, self.images(image, self.buffers))
-        self.gain, regions = prepared
-        return regions
-
-
-def _regions(image, road, gray, gain, mask):
-    regions = []
-    # The pixel limits were set on 1920 px recordings. In a smaller copy of
-    # the same scene a distant car covers fewer pixels, so scale them.
-    scale = min(1., gray.shape[1] / 1920.)
-    for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
-        x, y, w, h = box = cv2.boundingRect(contour)
-        if (w < 4*scale or h < 3*scale or w*h < 40*scale**2 or max(w, h) > .14*gray.shape[1]
-                or w > 7*h or h > 3*w):
-            continue
-        roi = np.s_[y:y+h, x:x+w]
-        # Masked means in OpenCV avoid copies of the body pixels.
-        body = cv2.bitwise_and(cv2.compare(gain[roi], 20, cv2.CMP_GT),
-                               cv2.compare(gray[roi], 78, cv2.CMP_GT))
-        area = cv2.countNonZero(body)
-        if area < max(10*scale**2, .1*w*h) or cv2.mean(road[roi], body)[0] > 143:
-            continue
-        b, g, r, _ = cv2.mean(image[roi], body)
-        contrast = cv2.mean(gain[roi], body)[0]
-        k = 100 / max(55., contrast)
-        regions.append(_Region((x+w/2, y+h/2), box, area, contrast, ((b-g)*k, (r-g)*k)))
-    return regions
+    return Region(point, box, len(gains), contrast, ((b-g)*scale, (r-g)*scale), split)
 
 
 def _split(region, image, gain, car=None):
@@ -320,7 +228,7 @@ class TrafficTracker:
     """Associate one or more selections with a shared field of bright vehicles."""
     @classmethod
     def try_create(cls, image, boxes, background, fps, allowed=None, learn_appearance=False, frame_count=None):
-        foreground = _Foreground(background)
+        foreground = Foreground(background)
         road = foreground.road
         regions = foreground.extract(image)
         plausible = [r for r in regions if r.contrast >= 48 and r.size <= .09*road.shape[1]
@@ -371,6 +279,7 @@ class TrafficTracker:
         self.current = [[] for _ in seeds]
         self.runs = [[] for _ in seeds]
         self.memory = None
+        self._recent = [None for _ in seeds]
         # Short, unambiguous chains of all bodies, one per region of this frame.
         self.bodies, self.body_of = [], []
         # Body chains of the last few frames, also those that ended in a
@@ -562,12 +471,15 @@ class TrafficTracker:
         distant cars of similar colour."""
         if self.appearance is None or self.memory is None:
             return
+        scores = {}
         for i, car in enumerate(self.cars):
             if car.gap <= 1 or not (car.occluded or car.returning):
                 continue
             for j in np.flatnonzero(np.isfinite(costs[i])):
-                e = self.appearance(regions[j].embedding(image, gain))
-                score = [self._similarity(k, e) for k in range(len(self.cars))]
+                if j not in scores:
+                    e = self.appearance(regions[j].embedding(image, gain))
+                    scores[j] = [self._similarity(k, e) for k in range(len(self.cars))]
+                score = scores[j]
                 if score[i] < .6 or int(np.argmax(score)) != i:
                     costs[i, j] = math.inf
 
@@ -767,11 +679,11 @@ class TrafficTracker:
             # A refit changes the space. Embed the stored views again.
             self.appearance = head
             self.appearance_status = 'active'
+            self._recent = [None for _ in self.cars]
             self.memory = [self._embed_runs(i) for i in range(len(self.cars))]
 
     def _unit_mean(self, vectors):
-        e = np.mean(self.appearance(np.asarray(vectors)), axis=0)
-        return e / max(1e-8, float(np.linalg.norm(e)))
+        return mean_unit(self.appearance(np.asarray(vectors)))
 
     def _embed_runs(self, i):
         return [self.appearance(self.seed_vectors[i])] + [self._unit_mean(r) for r in self.runs[i]]
@@ -793,20 +705,28 @@ class TrafficTracker:
                     continue
             run = self.current[i]
             run.append(vector)
+            self._recent[i] = None
             if len(run) > 128:
                 # Thin older views but retain recent views at full resolution.
                 del run[:96:2]
         for i, row in enumerate(output):
             if row is None and self.current[i]:
-                self.runs[i] = (self.runs[i] + [self.current[i]])[-10:]
-                self.current[i] = []
+                self.runs[i] = (self.runs[i] + [self.current[i]])[-_MAX_RUNS:]
                 if self.appearance is not None:
-                    self.memory[i] = self._embed_runs(i)
+                    # The seed and completed runs stay in the same embedding space until refit.
+                    memory = self.memory[i]
+                    memory.append(self._unit_mean(self.current[i]))
+                    if len(memory) > _MAX_RUNS + 1:
+                        del memory[1]
+                self.current[i] = []
+                self._recent[i] = None
 
     def _similarity(self, i, e):
         views = list(self.memory[i])
         if self.current[i]:
-            views.append(self._unit_mean(self.current[i][-12:]))
+            if self._recent[i] is None:
+                self._recent[i] = self._unit_mean(self.current[i][-12:])
+            views.append(self._recent[i])
         return max(float(v @ e) for v in views)
 
     @classmethod

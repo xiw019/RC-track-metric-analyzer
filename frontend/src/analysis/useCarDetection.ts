@@ -1,131 +1,108 @@
-import { useState, useRef, useEffect } from "react";
-import { api } from "../api";
-import { selectionTarget, type Suggestion } from "./selection";
-import type { Car, Result } from "../types";
-import type { DeviceInfo } from "./EnginePanel";
-import type { Mode } from "../replay/RacePlayer";
-type SearchResult = {
-  candidates: Suggestion[];
-  device: "cpu" | "cuda";
-  fallback: boolean;
-};
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
+import { requestConflict, type EditorState, type ReportConflict, type SavedSetup } from "../library/recording";
+import { scanAtFrame, selectionTarget, visibleScan, type Suggestion } from "./selection";
+import type { useAnalysisDraft } from "./useAnalysisDraft";
+import type { RecordingPlayback } from "../replay/useRecordingPlayback";
+import type { AnalysisControls } from "./engine";
+import type { Mode } from "../flow/navigation";
+
+type Search = { frame: number; setup: SavedSetup; candidates: Suggestion[] };
+type Pending = { kind: "find" | "pick"; controller: AbortController };
 
 type Input = {
-  base: string;
-  frame: number;
-  start: number;
-  end: number;
-  ranged: boolean;
-  cars: Car[];
-  result: Result | null;
+  editor: Pick<EditorState, "source" | "setup" | "result">;
+  draft: Pick<ReturnType<typeof useAnalysisDraft>, "inputs" | "scanFrame" | "boxTool">;
+  playback: Pick<RecordingPlayback, "frame" | "playing" | "seek">;
+  invalidate: (issue: ReportConflict) => void;
   editing: boolean;
   mode: Mode;
-  playing: boolean;
-  checking: boolean;
-  device: DeviceInfo | null;
-  engine: string;
+  controls: AnalysisControls;
   blocked: boolean;
-  drawing: boolean;
-  seek: (frame: number) => void;
-  setBoxTool: (value: null) => void;
-  setError: (text: string) => void;
-  setNotice: (text: string) => void;
+  feedback: { clear: () => void; fail: (message: string) => void };
 };
+
 export function useCarDetection({
-  base,
-  frame,
-  start,
-  end,
-  ranged,
-  cars,
-  result,
-  editing,
-  mode,
-  playing,
-  checking,
-  device,
-  engine,
-  blocked,
-  drawing,
-  seek,
-  setBoxTool,
-  setError,
-  setNotice,
+  editor: { source, setup, result },
+  draft: { inputs: { start, end, cars }, scanFrame, boxTool },
+  playback: { frame, playing, seek },
+  invalidate, editing, mode, controls, blocked, feedback,
 }: Input) {
   const autoFound = useRef(false);
-  const [search, setSearch] = useState<
-    (SearchResult & { frame: number }) | null
-  >(null);
-  const [scan, setScan] = useState<AbortController | null>(null);
-  const finding = !!scan;
-  const locked = blocked || finding;
-  useEffect(() => () => scan?.abort(), [scan]);
-  const scanned = !playing && mode === "select" && search?.frame === frame;
-  const suggestions = scanned ? search.candidates : [];
-  const matches = suggestions.map((s) =>
-    frame === start ? selectionTarget(cars, s.bbox) : undefined,
-  );
-  const scanFrame = ranged || cars.length ? start : frame;
-  const findCars = async () => {
-    if (locked) return;
-    setError("");
-    setNotice("");
-    setBoxTool(null);
-    const target = scanFrame;
-    seek(target);
-    setSearch(null);
-    const request = new AbortController();
-    setScan(request);
+  const [search, setSearch] = useState<Search | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const locked = blocked || !!pending;
+  const current = search?.setup === setup ? search : null;
+  const visible = visibleScan(current, frame, scanFrame, mode, playing, !!boxTool);
+  // A first automatic outline may arrive during a scan. A pick also depends on
+  // the exact visible cards and the draft it would update.
+  useLayoutEffect(() => pending ? () => pending.controller.abort() : undefined,
+    [pending, source, setup]);
+  const pick = pending?.kind === "pick" ? pending.controller : null;
+  useLayoutEffect(() => pick ? () => pick.abort() : undefined, [pick, visible, cars, editing, blocked]);
+  // Keep the detector's numbering in both the video and the picker.
+  const available = visible?.candidates.map((s) => selectionTarget(cars, s.bbox) ? null : s) ?? [];
+  function retainScanAt(frame: number) {
+    setSearch((current) => scanAtFrame(current, frame));
+  }
+  const canFind = editing && mode === "select" && !playing && !boxTool &&
+    !locked && controls.canFind && scanFrame < end;
+  async function run(kind: Pending["kind"], action: (signal: AbortSignal) => Promise<void>) {
+    feedback.clear();
+    const controller = new AbortController();
+    setPending({ kind, controller });
     try {
-      const params = new URLSearchParams({
-        frame: String(target),
-        start_frame: String(start),
-        end_frame: String(end),
-        device: engine,
-      });
-      const found = await api<SearchResult>(base + "/find?" + params, {
-        method: "POST",
-        signal: request.signal,
-      });
-      if (!request.signal.aborted) setSearch({ ...found, frame: target });
-    } catch (e) {
-      if (!request.signal.aborted) setError((e as Error).message);
+      await action(controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (requestConflict(error) === "setup") invalidate("setup");
+      else feedback.fail((error as Error).message);
     } finally {
-      setScan((current) => (current === request ? null : current));
+      setPending((prior) => prior?.controller === controller ? null : prior);
     }
-  };
+  }
+  function findCars() {
+    if (!canFind) return;
+    autoFound.current = true;
+    seek(scanFrame);
+    setSearch(null);
+    const params = new URLSearchParams({
+      frame: String(scanFrame), start_frame: String(start), end_frame: String(end), device: controls.engine.device,
+    });
+    return run("find", async (signal) => {
+      const candidates = await source.findCars(setup, params, signal);
+      if (!signal.aborted) setSearch({ candidates, frame: scanFrame, setup });
+    });
+  }
+  function checkSuggestion(suggestion: Suggestion, accept: () => void) {
+    if (locked || !available.includes(suggestion)) return;
+    return run("pick", async (signal) => {
+      await source.checkSetup(setup, signal);
+      if (!signal.aborted) accept();
+    });
+  }
   // Look for cars as soon as a new video reaches the Cars step.
   useEffect(() => {
-    if (
-      !editing ||
-      mode !== "select" ||
-      autoFound.current ||
-      drawing ||
-      result ||
-      cars.length ||
-      search
-    )
-      return;
-    if (checking || !device?.rf_detr || locked || playing || scanFrame >= end)
-      return;
-    autoFound.current = true;
+    if (!canFind || autoFound.current || result || cars.length || search) return;
     void findCars();
-  }, [editing, mode, device, locked, checking]);
+  }, [canFind]);
 
   function cancelScan(manual = false) {
     if (manual) autoFound.current = true;
-    scan?.abort();
-    setScan(null);
+    pending?.controller.abort();
+    setPending(null);
   }
   return {
-    scanned,
-    suggestions,
-    matches,
-    scanFrame,
-    finding,
-    findCars,
+    picker: {
+      available,
+      found: visible?.candidates.length,
+      finding: pending?.kind === "find",
+      pending: !!pending,
+      findCars: canFind ? findCars : undefined,
+    },
+    checkSuggestion,
     locked,
     cancelScan,
-    setSearch,
+    retainScanAt,
+    clearScan: () => setSearch(null),
   };
 }

@@ -1,30 +1,41 @@
-import { lazy, Suspense, useEffect, useState, useRef } from "react";
+import { useExclusive } from "./useExclusive";
+import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { FeedbackBanner } from "./flow/Feedback";
 import { LanguageSwitch } from "./locale/Language";
 import {
   LogOut,
   Zap,
   LoaderCircle,
-  X,
   BookOpen,
-  AlertCircle,
   Settings as Gear,
 } from "lucide-react";
 import { api } from "./api";
-import { restoreDraft, type Draft } from "./library/drafts";
-import type { Video, VideoAsset, Result, Job } from "./types";
-import type { DeviceInfo } from "./analysis/EnginePanel";
-import { enginePreferences, saveEnginePreferences } from "./analysis/engine";
+import type { Draft } from "./library/drafts";
+import {
+  type DeviceInfo,
+  enginePreferences,
+  saveEnginePreferences,
+} from "./analysis/engine";
 import "./pit.css";
-import Workspace from "./Workspace";
-import { recordingCal, type EditorState } from "./library/recording";
+import { openRecording, updateReport, type OpenEditor, type ReportUpdate } from "./library/openRecording";
 
 import { QuickGuide, useGuide } from "./guide/QuickGuide";
-import Settings from "./flow/Settings";
+import Settings, { type StudioSettings } from "./flow/Settings";
 import { usePreferences } from "./flow/preferences";
 
-import { initialActivity, runChoices, type Activity } from "./activity/model";
-import type { HomeTab } from "./activity/ActivityWorkspace";
+import {
+  chooseSource,
+  type ActiveJob,
+  type Recovery,
+  runChoices,
+} from "./activity/model";
+import type { LibraryCache } from "./activity/useActivityCatalogue";
+import { useSessionNavigation } from "./activity/useSessionNavigation";
 
+import { initialNavigation } from "./flow/navigation";
+import { view, AnalysisDesk } from "./editorViews";
+import { RunWrite } from "./analysis/workbench/runWrite";
+const Workspace = view(() => import("./Workspace"));
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
@@ -46,108 +57,79 @@ const logo = (
     {beta && <em translate="no">BETA</em>}
   </div>
 );
-function uploadFile(f: File, progress: (n: number) => void) {
-  return new Promise<VideoAsset>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/videos");
-    xhr.responseType = "json";
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) progress(e.loaded / e.total);
-    };
-    xhr.onerror = () =>
-      reject(new Error("Connection lost. Check the local server."));
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
-      else
-        reject(
-          new Error(
-            xhr.status === 422
-              ? "Could not read this video. Try an H.264 MP4 file."
-              : xhr.response?.detail || "Import failed. Try again.",
-          ),
-        );
-    };
-    const form = new FormData();
-    form.append("file", f);
-    xhr.send(form);
-  });
+
+function useOpenEditor() {
+  const [editor, setEditor] = useState<OpenEditor>();
+  const source = editor?.source;
+  const setReport = useCallback((update: ReportUpdate) => {
+    if (source) setEditor((current) => updateReport(current, source, update));
+  }, [source]);
+  return { editor, setEditor, setReport };
 }
 
 export default function App() {
-  const [tab, setTab] = useState<HomeTab>("sessions");
-  const [selected, select] = useState<string>();
-  const [saving, setSaving] = useState(false);
-  function showActivities() {
-    if (pending.current) return;
-    setTab("sessions");
+  const navigation = useSessionNavigation();
+  const libraryCache: LibraryCache = useRef(null);
+  const { editor, setEditor, setReport } = useOpenEditor();
+  const [jobs, setJobs] = useState<ActiveJob[]>([]);
+  // All entry paths, including an import that is still saving, capture the
+  // same read lifetime. A camera takeover invalidates only the pending reads.
+  const [reads, setReads] = useState(() => new AbortController());
+  const { operation, pending, exclusive } = useExclusive();
+  const loading = operation === "load";
+  const saving = operation === "save";
+  const [drafts] = useState(() => new Map<string, Draft>());
+  function leaveEditor(draft: Draft | undefined, nextId?: string) {
+    if (pending.current || !editor) return;
+    const { source, sources } = editor;
+    if (draft) drafts.set(source.key, draft);
+    else drafts.delete(source.key);
+    if (nextId !== undefined) return void run(() => load(chooseSource(sources, nextId)));
+    navigation.returnToRun(source.sessionId, source.runId, source.id);
     setEditor(undefined);
     setLock(false);
     setError("");
   }
-  const [drafts] = useState(() => new Map<string, Draft>());
-  const [user, setUser] = useState<User | null>(),
-    [editor, setEditor] = useState<EditorState>();
-  const [error, setError] = useState(""),
-    [loading, setLoading] = useState(false),
-    [locked, setLock] = useState(false);
+  const [user, setUser] = useState<User | null>();
+  const [error, setError] = useState("");
+  const [locked, setLock] = useState(false);
   const guide = useGuide();
   const prefs = usePreferences();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [appOptions, setAppOptions] = useState(enginePreferences);
-  const [device, setDevice] = useState<DeviceInfo | null>(null);
-  const [probeError, setProbeError] = useState("");
+  const [device, setDevice] = useState<DeviceInfo | null>();
+  const probeError = device === null ? "Hardware check failed. CPU tracking is available." : "";
   useEffect(() => {
     if (!user) return;
-    let live = true;
-    api<DeviceInfo>("/device")
-      .then((info) => {
-        if (live) {
-          setDevice(info);
-          setProbeError("");
-        }
-      })
-      .catch(() => {
-        if (live)
-          setProbeError("Hardware check failed. CPU tracking is available.");
-      });
-    return () => {
-      live = false;
-    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    api<DeviceInfo>("/device", { signal }).then(
+      (info) => { if (!signal.aborted) setDevice(info); },
+      () => { if (!signal.aborted) setDevice(null); },
+    );
+    return () => controller.abort();
   }, [user]);
-  const disabled = locked || loading || saving;
-  async function load(id: string, runs: EditorState["runs"], job?: Job) {
-    if (!runs.some((source) => source.id === id))
-      throw new Error("Run source unavailable.");
-    const video = await api<Video>("/videos/" + id);
-    if (video.source_start == null) throw new Error("Run source unavailable.");
-    const result = video.tracked
-      ? await api<Result>("/videos/" + id + "/results")
-      : null;
-    const draft = job
-      ? undefined
-      : restoreDraft(drafts.get(id), video, result, recordingCal(video));
-    setEditor({
-      video,
-      runs,
-      result,
-      job,
-      draft,
-      fresh: !video.tracked,
-    });
-  }
-  const pending = useRef(false);
-  async function run(fn: () => Promise<void>) {
-    if (pending.current) return;
-    pending.current = true;
-    setError("");
-    setLoading(true);
+  const disabled = locked || !!operation;
+  async function load(choice: Parameters<typeof openRecording>[0]) {
+    const { signal } = reads;
     try {
-      await fn();
+      const next = await openRecording(choice, drafts, signal);
+      await Promise.all([
+        Workspace.prepare(),
+        initialNavigation(next).surface === "analysis" && AnalysisDesk.prepare(),
+      ]);
+      if (!signal.aborted) setEditor(next);
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
+  }
+  async function run(fn: () => Promise<void>) {
+    setError("");
+    try {
+      await exclusive(fn, "load");
     } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      pending.current = false;
-      setLoading(false);
+      if (!(e instanceof DOMException && e.name === "AbortError"))
+        setError((e as Error).message);
     }
   }
   const init = async () => {
@@ -158,32 +140,23 @@ export default function App() {
     });
     setUser(me);
     if (!me) return;
-    const jobs = await api<Job[]>("/jobs");
-    if (jobs.length) {
-      const sessions = await api<Activity[]>("/activities");
-      for (const job of jobs) {
-        const session = initialActivity(sessions, job.video_id);
-        if (!session) continue;
-        const runs = runChoices(session);
-        if (!runs.some((source) => source.id === job.video_id)) continue;
-        select(session.id);
-        await load(job.video_id, runs, job);
-        break;
-      }
-    }
+    const queue = await api<ActiveJob[]>("/jobs", { signal: reads.signal });
+    if (!reads.signal.aborted) setJobs(queue);
   };
+  const cancelRecovery = useCallback(() => {
+    reads.abort();
+    setReads(new AbortController());
+    setJobs([]);
+  }, [reads]);
+  function recover(match?: Recovery) {
+    if (reads.signal.aborted || pending.current) return;
+    setJobs([]);
+    if (match) void run(() => load(match));
+  }
   useEffect(() => {
     void run(init);
   }, []);
-  const notice = error && (
-    <div className="banner warn" role="alert">
-      <AlertCircle size={17} />
-      {error}
-      <button aria-label="Dismiss" onClick={() => setError("")}>
-        <X size={17} />
-      </button>
-    </div>
-  );
+  const notice = error && <FeedbackBanner message={error} warning dismiss={() => setError("")} />;
   if (!user)
     return (
       <main className="lobby">
@@ -208,7 +181,7 @@ export default function App() {
               void run(async () => {
                 await api("/login", {
                   method: "POST",
-                  body: JSON.stringify(Object.fromEntries(data)),
+                  body: Object.fromEntries(data),
                 });
                 await init();
               });
@@ -236,8 +209,16 @@ export default function App() {
         )}
       </main>
     );
-  const v = editor?.video;
-  const runName = editor?.runs.find((row) => row.id === v?.id)?.name;
+  const settings: StudioSettings = {
+    close: () => setSettingsOpen(false),
+    info: device ?? null,
+    error: probeError,
+    options: appOptions,
+    onOptions(next) {
+      setAppOptions(next);
+      saveEnginePreferences(next);
+    },
+  };
   return (
     <div
       className="studio"
@@ -247,9 +228,9 @@ export default function App() {
       <header className="mast">
         <div className="shell mast-inner">
           {logo}
-          {v && (
+          {editor && (
             <strong className="editorName" translate="no">
-              {runName ?? v.name.replace(/^[a-f0-9]{8}_/, "")}
+              {editor.source.name}
             </strong>
           )}
           <div className="push" />
@@ -310,11 +291,13 @@ export default function App() {
                 run(async () => {
                   await api("/logout", { method: "POST" });
                   drafts.clear();
-                  guide.stop();
-                  setUser(null);
+                  libraryCache.current = null;
+                  cancelRecovery();
                   setEditor(undefined);
-                  setTab("sessions");
-                  select(undefined);
+                  navigation.reset();
+                  guide.stop();
+                  setDevice(undefined);
+                  setUser(null);
                 })
               }
             >
@@ -331,75 +314,43 @@ export default function App() {
             Working…
           </div>
         )}
-        {editor ? (
-          <Workspace
-            key={editor.video.id}
-            initial={editor}
-            showActivities={showActivities}
-            library={editor.runs}
-            openRecording={(id) => void run(() => load(id, editor.runs))}
-            guide={guide}
-            drafts={drafts}
-            device={device}
-            probeError={probeError}
-            onLock={setLock}
-            external={loading}
-            settingsOpen={settingsOpen}
-            closeSettings={() => setSettingsOpen(false)}
-          />
-        ) : (
+        <RunWrite value={{ saving, write: exclusive }}>
           <Suspense fallback={<p role="status">Working…</p>}>
-            <ActivityWorkspace
-              desktop={user.desktop}
-              onSaving={setSaving}
-              tab={tab}
-              changeTab={setTab}
-              selected={selected}
-              select={select}
-              disabled={loading}
-              open={async (id, activity) => {
-                if (pending.current) return;
-                pending.current = true;
-                try {
-                  await load(id, runChoices(activity));
-                  select(activity.id);
-                } finally {
-                  pending.current = false;
-                }
-              }}
-              upload={async (file, onProgress) => {
-                if (!file.size || file.size > 512 * 1024 ** 2)
-                  throw new Error("Choose a nonempty video up to 512 MB.");
-                if (!/\.(mp4|mov|avi|webm|mkv)$/i.test(file.name))
-                  throw new Error(
-                    "Choose an MP4, MOV, AVI, MKV or WebM video.",
-                  );
-                return uploadFile(file, onProgress);
-              }}
-            />
+            {editor ? (
+              <Workspace
+                key={editor.source.key}
+                initial={editor}
+                setReport={setReport}
+                leave={leaveEditor}
+                guide={guide}
+                settings={settings}
+                onLock={setLock}
+                external={loading}
+                settingsOpen={settingsOpen}
+              />
+            ) : (
+              <ActivityWorkspace
+                desktop={user.desktop}
+                navigation={navigation}
+                libraryCache={libraryCache}
+                jobs={jobs}
+                disabled={loading || settingsOpen || jobs.length > 0}
+                cancelRecovery={cancelRecovery}
+                recover={jobs.length ? recover : undefined}
+                open={(id, activity) => load(chooseSource(runChoices(activity), id))}
+              />
+            )}
           </Suspense>
-        )}
+        </RunWrite>
       </main>
       {!editor && guide.open && (
         <QuickGuide
           guide={guide}
           initial="Video"
-          choose={() => setTab("sessions")}
+          choose={() => navigation.changeTab("sessions")}
         />
       )}
-      {!editor && settingsOpen && (
-        <Settings
-          close={() => setSettingsOpen(false)}
-          info={device}
-          error={probeError}
-          options={appOptions}
-          onOptions={(next) => {
-            setAppOptions(next);
-            saveEnginePreferences(next);
-          }}
-          locked={disabled}
-        />
-      )}
+      {!editor && settingsOpen && <Settings {...settings} locked={disabled} />}
     </div>
   );
 }

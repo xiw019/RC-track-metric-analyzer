@@ -54,11 +54,13 @@ class _Publication:
             path.unlink(missing_ok=True)
         self.stage.rmdir()
 
-    def publish(self, result: dict) -> None:
+    def publish(self, result: dict, prepare=None) -> None:
         self.recover()
         self.stage.mkdir()
         try:
             self.candidate.write_text(json.dumps(result, allow_nan=False), encoding='utf-8')
+            if prepare:
+                prepare(self.candidate)
             if self.current.exists():
                 data = self.current.read_bytes()
                 json.loads(data)  # Preserve the existing check for unreadable tracks.
@@ -81,8 +83,8 @@ class _Publication:
             _LOG.warning('Track publication cleanup deferred for %s', self.current, exc_info=True)
 
 
-def publish_tracks(current: Path, result: dict) -> None:
-    _Publication(current).publish(result)
+def publish_tracks(current: Path, result: dict, *, prepare=None) -> None:
+    _Publication(current).publish(result, prepare)
 
 
 def recover_publications(data_root: Path) -> None:

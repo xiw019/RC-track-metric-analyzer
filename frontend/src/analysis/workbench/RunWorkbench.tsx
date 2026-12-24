@@ -1,27 +1,27 @@
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { vehicleLabel } from "../../VehicleOptions";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, Activity } from "lucide-react";
+import { ApiError } from "../../api";
+import type { ReplaySource } from "../../activity/model";
+import RunReplay from "./RunReplay";
+import { lapStats, seconds as time } from "../../lapStats";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
 import { displaySpeed, type SpeedUnit } from "../../replay/speedColors";
 import {
-  loadTrace,
+  useTraces,
   useRows,
   type Car,
   type Lap,
-  type Replay,
-  type Trace,
+  type RunSource,
   type Point,
 } from "./runData";
+import { LapPicker, colors } from "./LapPicker";
+import { currentLaps } from "./runRows";
+import { useRecordedVehicles } from "./RecordingAssignments";
+import { LapIdentity, StintReview } from "./LapIdentity";
+import { useRunWrite } from "./runWrite";
 import "./runWorkbench.css";
 
-const colors = [
-  "#51c6ff",
-  "#ffab41",
-  "#54ce90",
-  "#ed74ac",
-  "#b39bff",
-  "#e86653",
-];
-const time = (s?: number | null) => (s == null ? "—" : s.toFixed(3));
 const speed = (kmh: number | undefined, unit: SpeedUnit) =>
   displaySpeed(kmh, unit)?.toFixed(1) ?? "—";
 
@@ -42,34 +42,23 @@ function line(points: Point[], xy: (p: Point) => number[] | null) {
 }
 
 const Comparison = memo(function Comparison({
+  chosen,
   laps,
-  replay,
   unit,
+  refresh,
 }: {
+  chosen: Lap[];
   laps: Lap[];
-  replay?: Replay;
   unit: SpeedUnit;
+  refresh?: () => void;
 }) {
-  const [data, setData] = useState<Trace[]>();
-  const [error, setError] = useState(false);
-  const [attempt, retry] = useState(0);
-  useEffect(() => {
-    const c = new AbortController();
-    setError(false);
-    setData(undefined);
-    Promise.all(laps.map((l) => loadTrace(l, c.signal, replay))).then(
-      (traces) => {
-        if (!c.signal.aborted) setData(traces);
-      },
-      () => {
-        if (!c.signal.aborted) setError(true);
-      },
-    );
-    return () => c.abort();
-  }, [laps, replay, attempt]);
+  // Vehicle edits change the legend, never the selected observation or Stint.
+  const { data, error, reload } = useTraces(chosen);
   if (!laps.length)
     return <p>Select laps to compare their times, paths and speed.</p>;
-  if (error) return <button onClick={() => retry((n) => n + 1)}>Retry</button>;
+  if (refresh && error instanceof ApiError && error.response.status === 409)
+    return <p role="alert"><span>{error.message}</span> <button onClick={refresh}>Reload</button></p>;
+  if (error) return <button onClick={reload}>Retry</button>;
   const best = Math.min(...laps.map((l) => l.duration));
   const end = Math.max(...laps.map((l) => l.duration));
   const ref = data?.[0];
@@ -89,7 +78,7 @@ const Comparison = memo(function Comparison({
         {laps.map((lap, i) => (
           <div key={lap.id}>
             <i style={{ background: colors[i] }} />
-            <span translate="no">{lap.label}</span>
+            <span translate="no">{vehicleLabel(lap.label)} · {lap.number}</span>
             <b>{time(lap.duration)} s</b>
             {lap.estimated && <small>Estimated</small>}
             {lap.duration === best ? (
@@ -181,49 +170,75 @@ const Comparison = memo(function Comparison({
 });
 
 type Props = {
-  base: string;
+  source: RunSource;
+  sources?: ReplaySource[];
   title: string;
-  replay?: Replay;
   cars?: Car[];
   setup?: boolean;
+  focusCapture?: boolean;
+  focusBack?: boolean;
   children?: ReactNode;
+  confirm?: ReactNode;
+  readOnly?: boolean;
   back?: () => void;
+  refresh?: () => void;
 };
 
-export default function RunWorkbench({
-  base,
+export default function RunWorkbench(props: Props) {
+  const { source } = props;
+  const key = source.kind === "timing"
+    ? `timing/${source.sessionId}/${source.runId}`
+    : [source.kind === "recording" ? source.replay.key : source.linkId, source.replay?.tracks].join("/");
+  return <RunView key={key} {...props} />;
+}
+
+function RunView({
+  source,
+  sources,
   title,
-  replay,
   cars,
   children,
+  confirm,
+  readOnly,
   setup,
+  focusCapture,
+  focusBack = source.kind !== "timing",
   back,
+  refresh,
 }: Props) {
   const { unit } = useReplayDisplay();
-  const { rows, error } = useRows(base, !!cars, replay);
+  const { saving } = useRunWrite();
   const [detail, setDetail] = useState(false);
   const [chosen, select] = useState<Lap[]>([]);
-  function toggle(lap: Lap) {
-    select((prev) =>
-      prev.some((x) => x.id === lap.id)
-        ? prev.filter((x) => x.id !== lap.id)
-        : [...prev, lap],
-    );
-  }
+  const [review, setReview] = useState(false);
+  const active = chosen.at(-1);
+  const replay = source.kind === "timing" ? undefined : source.replay;
+  const track = review && active && "replay" in active ? active.car : undefined;
+  const { assigned, panel, editor, known, failed } = useRecordedVehicles(replay, readOnly, track);
+  const { rows, error, ready, regroup } = useRows(source, !!cars, assigned);
+  const showData = known && !setup && !focusCapture && (source.kind !== "report" || !!source.replay);
+  const laps = useMemo(() => currentLaps(rows, chosen), [rows, chosen]);
+  const canCheck = !readOnly && detail && !!active && (source.kind === "timing" ? !!regroup : !!panel);
+  const overview = showData && !detail ? rows : undefined;
+  const summary = useMemo(
+    () => overview?.map((row) => ({ row, ...lapStats([row]) })),
+    [overview],
+  );
   return (
     <section className="runWorkbench" aria-label="Run data">
       <header>
         {back && (
-          <button className="backToRuns" onClick={back}>
+          <button className="backToRuns" disabled={saving} onClick={back} autoFocus={focusBack}>
             <ArrowLeft size={17} />
-            {replay ? "Back to replay" : "Back to runs"}
+            {source.kind === "recording" ? "Back to replay" : "Back to runs"}
           </button>
         )}
         <Activity size={20} />
         <strong translate="no">{title}</strong>
-        {setup ? (
-          <b>Camera setup</b>
-        ) : (
+        {saving && !review && <span role="status">Saving…</span>}
+        {known && !failed && ready && confirm}
+        {setup && <b>Camera setup</b>}
+        {showData && (
           <>
             <button aria-pressed={!detail} onClick={() => setDetail(false)}>
               Overview
@@ -231,13 +246,22 @@ export default function RunWorkbench({
             <button aria-pressed={detail} onClick={() => setDetail(true)}>
               Lap Analysis
             </button>
+            {canCheck && <button aria-haspopup="dialog" disabled={saving} onClick={() => setReview(true)}>
+              Review identity
+            </button>}
           </>
         )}
         {cars && <small>Experimental</small>}
       </header>
       {children}
-      {error && <p role="alert">Cannot read lap data. Retrying…</p>}
-      {setup ? null : !detail ? (
+      {panel}
+      {review && canCheck && <LapIdentity lap={laps[laps.length - 1]} close={() => setReview(false)}>
+        {source.kind === "timing" && "stint" in active && regroup
+          ? <StintReview {...source} stint={active.stint} regroup={regroup} />
+          : editor}
+      </LapIdentity>}
+      {error && showData && <p role="alert">Cannot read lap data. Retrying…</p>}
+      {!showData ? null : summary ? (
         <div className="runSummary">
           <table>
             <thead>
@@ -258,26 +282,20 @@ export default function RunWorkbench({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {summary.map(({ row, best, average }) => {
                 const car = cars?.find((x) => x.id === row.id);
                 const laps = row.laps;
-                const best = laps.reduce(
-                  (a, b) => Math.min(a, b.duration),
-                  Infinity,
-                );
-                const avg =
-                  laps.reduce((a, b) => a + b.duration, 0) / laps.length;
                 return (
                   <tr key={row.id}>
                     <td>
                       <button
                         onClick={() => {
                           const lap = laps.at(-1);
-                          if (lap) select([lap]);
+                          select(lap ? [lap] : []);
                           setDetail(true);
                         }}
                       >
-                        <span translate="no">{row.name}</span>
+                        <span translate="no">{vehicleLabel(row.label)}</span>
                       </button>
                       {cars && !car && <small>Off track</small>}
                       {car?.review && <small>Check identity</small>}
@@ -290,51 +308,20 @@ export default function RunWorkbench({
                       </>
                     )}
                     <td>{time(laps.at(-1)?.duration)}</td>
-                    <td className="runBest">
-                      {time(laps.length ? best : null)}
-                    </td>
-                    <td>{time(laps.length ? avg : null)}</td>
+                    <td className="runBest">{time(best)}</td>
+                    <td>{time(average)}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          {!rows.length && (
-            <p>{cars ? "Waiting for cars…" : "No timed cars"}</p>
-          )}
+          {!rows.length && !cars && <p>No timed cars</p>}
         </div>
       ) : (
         <div className="runDetails">
-          <div className="runLaps">
-            <div>
-              <span>Compare up to six laps</span>{" "}
-              <button onClick={() => select([])}>Clear</button>
-            </div>
-            {rows.map((row) => (
-              <section key={row.id}>
-                <strong translate="no">{row.name}</strong>
-                {row.laps.map((lap, i) => {
-                  const selected = chosen.findIndex((x) => x.id === lap.id);
-                  return (
-                    <button
-                      key={lap.id}
-                      aria-pressed={selected >= 0}
-                      disabled={selected < 0 && chosen.length >= colors.length}
-                      onClick={() => toggle(lap)}
-                    >
-                      <i style={{ background: colors[selected] }} />
-                      <span>Lap</span> {i + 1}{" "}
-                      <b>
-                        {lap.estimated ? "≈ " : ""}
-                        {time(lap.duration)} s
-                      </b>
-                    </button>
-                  );
-                })}
-              </section>
-            ))}
-          </div>
-          <Comparison laps={chosen} replay={replay} unit={unit} />
+          <LapPicker rows={rows} chosen={chosen} select={select} />
+          <Comparison chosen={chosen} laps={laps} unit={unit} refresh={saving ? undefined : refresh} />
+          {sources && active && <RunReplay source={source} lap={active} sources={sources} />}
         </div>
       )}
     </section>

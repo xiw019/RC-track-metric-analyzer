@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 import sqlite3
 
+from ...core.reid import PHOTO_DESCRIPTOR_VERSION
+from . import practice_archive
 from .activity_catalogue import CatalogueUnavailable
 
 
@@ -18,12 +20,25 @@ class Measurements:
     leaving: tuple[str, ...] = ()
     reason: str | None = None
     run: str | None = None
+    photos: tuple[tuple[str, bytes, float | None, str | None], ...] = ()
 
     def apply(self, db):
         if self.samples:
             db.executemany('INSERT INTO positions VALUES(?,?,?,?,?,?)', self.samples)
             latest = {row[0]: row[1] for row in self.samples}
             db.executemany('UPDATE stints SET seen=? WHERE id=?', [(t, k) for k, t in latest.items()])
+        rejected = set()
+        if self.photos:
+            rejected = practice_archive.rejected(db, [photo[0] for photo in self.photos])
+            accepted = [photo for photo in self.photos if photo[0] not in rejected]
+            db.executemany('INSERT OR REPLACE INTO practice_photos VALUES(?,?)',
+                           ((stint, jpeg) for stint, jpeg, _, _ in accepted))
+            # Resolve the track active at capture, not whichever track is latest at flush.
+            db.executemany("""INSERT INTO practice_photo_sources(stint, at, track, camera, descriptor_version)
+                SELECT stint, ?, id, ?, ? FROM practice_tracks
+                WHERE stint=? AND started<=? ORDER BY started DESC LIMIT 1""",
+                           ((at, camera, PHOTO_DESCRIPTOR_VERSION, stint, at)
+                            for stint, _, at, camera in accepted if at is not None))
         if self.lap:
             db.execute('INSERT INTO passages VALUES(?,?,?,?)', self.lap)
         db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',
@@ -31,6 +46,7 @@ class Measurements:
         if self.run:
             db.execute('UPDATE practice_runs SET reason=? WHERE id=? AND reason IS NULL',
                        (self.reason, self.run))
+        return bool(rejected)
 
 
 class PracticeWriter:
@@ -38,8 +54,10 @@ class PracticeWriter:
 
     capacity = 2
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, photo_limit_reached=None, on_commit=None):
         self.path = path
+        self._photo_limit_reached = photo_limit_reached
+        self._on_commit = on_commit
         self._db = None
         self._failed = False
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='practice')
@@ -53,14 +71,19 @@ class PracticeWriter:
                 if self.path.is_symlink() or not self.path.is_file():
                     raise CatalogueUnavailable('Invalid practice catalogue.')
                 self._db = sqlite3.connect(self.path, timeout=3)
+                self._db.execute('PRAGMA foreign_keys=ON')
                 self._db.execute('PRAGMA synchronous=FULL')
             with self._db:
                 self._db.execute('BEGIN IMMEDIATE')
-                batch.apply(self._db)
+                limited = batch.apply(self._db)
+            if limited and self._photo_limit_reached is not None:
+                self._photo_limit_reached.set()
         except Exception as exc:
             # No later batch may publish a lap across missing evidence.
             self._failed = True
             raise CatalogueUnavailable('Could not save practice measurements.') from exc
+        if self._on_commit:
+            self._on_commit(batch)
 
     def check(self, *, wait=False):
         while self._pending and (wait or self._pending[0].done()):

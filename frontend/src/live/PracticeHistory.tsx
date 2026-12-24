@@ -1,15 +1,40 @@
-import { useEffect, useState } from "react";
-import { api } from "../api";
+import Disclosure from "./Disclosure";
+import SessionDashboard, { StintFlags } from "./SessionDashboard";
+import { CarFront } from "lucide-react";
+import StintEditor from "./StintEditor";
+import { useVehicleLibrary, type VehicleLibrary } from "./useVehicleLibrary";
+import PhotoArchive from "./PhotoArchive";
+import { SelectedPhoto } from "./VehiclePhoto";
+import VehicleBoard from "./VehicleBoard";
+import { VehicleControls, TrainingControls } from "./VehicleControls";
+import IdentityForm from "./IdentityForm";
+import "./vehicleLibrary.css";
 
-type RecordItem = {
-  id: string;
-  run: string;
-  vehicle: number;
-  tracks: { id: string; method: string }[];
-  review: boolean;
-  reason: string | null;
-  laps: { number: number; duration: number }[];
-};
+function StintList({
+  library,
+  runNames,
+}: {
+  library: VehicleLibrary;
+  runNames: Record<string, string>;
+}) {
+  const { entries, label } = library;
+  return entries.map((e, i) => (
+    <Disclosure
+      key={e.id}
+      className="actAssets"
+      title={
+        <>
+          <span translate="no">{runNames[e.run]}</span> · <span>Stint</span>{" "}
+          {i + 1} · <span translate="no">{label(e.vehicle_id)}</span> ·{" "}
+          {e.laps.length} <span>laps</span>
+          <StintFlags row={e} />
+        </>
+      }
+    >
+      <StintEditor library={library} row={e} />
+    </Disclosure>
+  ));
+}
 
 export default function PracticeHistory({
   session,
@@ -18,111 +43,91 @@ export default function PracticeHistory({
   session: string;
   runNames: Record<string, string>;
 }) {
-  const [entries, setEntries] = useState<RecordItem[]>([]);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const path = "/practice/" + session;
-  useEffect(() => {
-    const controller = new AbortController();
-    api<RecordItem[]>(path, { signal: controller.signal })
-      .then((rows) => {
-        if (!controller.signal.aborted) setEntries(rows);
-      })
-      .catch((e: Error) => {
-        if (!controller.signal.aborted) setError(e.message);
-      });
-    return () => controller.abort();
-  }, [path]);
-
-  async function assign(entry: RecordItem, choice: string) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      setEntries(
-        await api<RecordItem[]>(path + "/" + entry.id, {
-          method: "PUT",
-          body: JSON.stringify({
-            previous: entry.vehicle,
-            vehicle: Number(choice) || null,
-          }),
-        }),
-      );
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const vehicles = Array.from(new Set(entries.map((item) => item.vehicle)));
+  const library = useVehicleLibrary(session);
+  const { load, counts, ready, entries, error, busy, refresh, notice } =
+    library;
+  const warning = error && (
+    <div className="vlBar" role="alert">
+      <span className="vlError">{error}</span>
+      <button disabled={busy} onClick={refresh}>
+        Refresh library
+      </button>
+    </div>
+  );
+  const loading = !ready && !error && <span>Loading vehicle library...</span>;
   return (
-    <>
-      {error && (
-        <p role="alert" className="banner warn">
-          {error}
-        </p>
-      )}
-      {!!entries.length && (
-        <details className="practiceHistory">
-          <summary>
-            <b>Practice history</b> · {entries.length} <span>Stints</span>
-          </summary>
+    <section className="practiceHistory vl">
+      <Disclosure
+        onOpen={load}
+        title={
+          <>
+            <CarFront size={18} />
+            <b>Vehicle library</b>
+            {counts && (
+              <span>
+                {counts.cars} <span>cars</span>
+                {!!counts.stints && (
+                  <>
+                    {" "}
+                    · {counts.stints} <span>Stints</span>
+                  </>
+                )}
+              </span>
+            )}
+          </>
+        }
+      >
+        {loading}
+        {!!entries.length && (
           <p className="actHint">
-            Assign a completed stint to a car. Lap times stay unchanged.
+            Drag a stint to a car, or select several and choose Assign. All
+            their laps move together. Eligible photos train local ReID.
+            Suggestions need your approval.
           </p>
-          {entries.map((entry, i) => (
-            <details className="actAssets" key={entry.id}>
-              <summary>
-                <span translate="no">{runNames[entry.run]}</span> ·{" "}
-                <span>Stint</span> {i + 1} · <span>Car</span> {entry.vehicle} ·{" "}
-                {entry.laps.length} <span>laps</span>
-                {["interrupted", "disconnected", "gap"].includes(
-                  entry.reason ?? "",
-                ) && <strong>Interrupted</strong>}
-                {entry.review && <strong>Check identity</strong>}
-              </summary>
-              <div className="actBar">
-                <label>
-                  <span>Assign car</span>{" "}
-                  <select
-                    aria-label="Assign car"
-                    disabled={busy || !entry.reason}
-                    value={entry.vehicle}
-                    onChange={(e) => void assign(entry, e.target.value)}
-                  >
-                    {vehicles.map((id) => (
-                      <option key={id} value={id}>
-                        {id}
-                      </option>
-                    ))}
-                    <option value="0">New car identity</option>
-                  </select>
-                </label>
-                {entry.review && (
-                  <button
-                    disabled={busy || !entry.reason}
-                    onClick={() => void assign(entry, String(entry.vehicle))}
-                  >
-                    Confirm car
-                  </button>
-                )}
-                {entry.tracks.length > 1 && (
-                  <small>
-                    <span>Joined tracks</span> · {entry.tracks.length}
-                  </small>
-                )}
-                {entry.laps.map((lap) => (
-                  <span key={lap.number}>
-                    <small>{lap.number}</small>{" "}
-                    <b>{lap.duration.toFixed(3)} s</b>
-                  </span>
-                ))}
-              </div>
-            </details>
-          ))}
-        </details>
+        )}
+        {ready && <VehicleControls library={library} />}
+        {!!entries.length && (
+          <>
+            <PhotoArchive
+              key={entries.filter((row) => row.photo === "saved").length}
+              disabled={busy}
+            />
+            <TrainingControls library={library} />
+            <SelectedPhoto library={library} runNames={runNames} />
+          </>
+        )}
+        <IdentityForm library={library} />
+        {ready && warning}
+        <div role="status" className="vlNotice">
+          {notice}
+        </div>
+        {!!library.identities.length && (
+          <VehicleBoard library={library} runNames={runNames} />
+        )}
+      </Disclosure>
+      {!ready && warning}
+      {!!counts?.stints && (
+        <Disclosure
+          className="vlHistory"
+          onOpen={load}
+          title={
+            <>
+              <b>Practice history</b> · {counts.stints} <span>Stints</span>
+            </>
+          }
+        >
+          {ready && warning}
+          {loading}
+          <StintList library={library} runNames={runNames} />
+        </Disclosure>
       )}
-    </>
+      {!!Object.keys(runNames).length && (
+        <SessionDashboard
+          session={session}
+          history={entries}
+          runNames={runNames}
+        />
+      )}
+    </section>
   );
 }

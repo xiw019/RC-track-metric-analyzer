@@ -1,39 +1,61 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { initialNavigation, navigate } from "../src/flow/navigation.ts";
+import {
+  calibrationFrame, enterEditor, initialNavigation, showAnalysis,
+} from "../src/flow/navigation.ts";
+
+const video = {};
+const result = {};
+const report = { surface: "analysis", mode: "review", returnTo: "review" };
 
 test("recordings open in analysis unless importing or tracking", () => {
-  const video = {};
   assert.deepEqual(initialNavigation({ video }), {
-    surface: "analysis",
-    mode: "scale",
+    surface: "analysis", mode: "scale", returnTo: "select",
   });
   assert.deepEqual(initialNavigation({ video, fresh: true }), {
-    surface: "editor",
-    mode: "scale",
+    surface: "editor", mode: "scale", returnTo: "select",
   });
   assert.deepEqual(
     initialNavigation({ video: { calibration: { points: [{}] } }, job: {} }),
-    { surface: "editor", mode: "select" },
+    { surface: "editor", mode: "select", returnTo: "select" },
   );
-  assert.deepEqual(initialNavigation({ video, result: {} }), {
-    surface: "analysis",
-    mode: "review",
-  });
-  assert.equal(
-    initialNavigation({ video, result: {}, draft: { mode: "finish" } }).mode,
-    "finish",
-  );
+  assert.deepEqual(initialNavigation({ video, result }), report);
 });
-test("moving between setup and analysis preserves the editor step", () => {
-  const editing = { surface: "editor", mode: "finish" };
-  const restored = navigate(editing, {
-    surface: "analysis",
-  });
-  assert.deepEqual(restored, { surface: "analysis", mode: "finish" });
-  assert.deepEqual(navigate(restored, { mode: "review" }), {
-    surface: "analysis",
-    mode: "review",
-  });
-  assert.equal(editing.surface, "editor");
+
+test("calibration follows the visible entry point even with pending car edits", () => {
+  const cars = enterEditor(report, "select", true);
+  const grid = enterEditor(cars, "scale", true);
+  assert.equal(grid.returnTo, "select");
+  assert.equal(enterEditor(grid, "finish", true).returnTo, "select");
+  const covered = showAnalysis(cars);
+  assert.deepEqual(covered, { ...cars, surface: "analysis" });
+  for (const tool of ["scale", "finish"]) {
+    const setup = enterEditor(covered, tool, true);
+    assert.equal(setup.returnTo, "review");
+    assert.equal(enterEditor(setup, "scale", true).returnTo, "review");
+    assert.equal(enterEditor(covered, tool, false).returnTo, "select");
+  }
+  assert.deepEqual(showAnalysis(grid, "review"), report);
+  assert.equal(cars.surface, "editor");
+});
+
+test("a restored calibration keeps its destination until a new visit", () => {
+  const draft = { mode: "finish", returnTo: "select" };
+  const setup = initialNavigation({ video, result, draft });
+  assert.deepEqual(setup, { surface: "analysis", ...draft });
+  const resumed = initialNavigation({ video, fresh: true, draft });
+  assert.equal(enterEditor(resumed, "scale", false).returnTo, "select");
+  const review = enterEditor(setup, "review", true);
+  assert.equal(enterEditor(review, "finish", true).returnTo, "review");
+});
+
+test("grid preview and marks seek only their own absolute reference, including zero", () => {
+  const cal = { points: [[0, 1]], reference: 125, finish: [[1, 1]], finish_reference: 176 };
+  assert.equal(calibrationFrame("scale", cal, 0), 0);
+  assert.equal(calibrationFrame("scale", cal), 125);
+  assert.equal(calibrationFrame("finish", cal, 100), 176);
+  assert.equal(calibrationFrame("finish", { ...cal, finish_reference: 0 }), 0);
+  assert.equal(calibrationFrame("select", cal, 50), undefined);
+  assert.equal(calibrationFrame("scale", { ...cal, points: [] }), undefined);
+  assert.equal(calibrationFrame("finish", { ...cal, finish: [] }), undefined);
 });

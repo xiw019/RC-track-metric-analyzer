@@ -11,7 +11,7 @@ The desktop application and local server load `src/main.tsx`, which mounts `src/
 * Workspace.tsx coordinates the editor. The navigation reducer in `flow` separates the visible surface from the current editing step. Only the editor may start automatic calibration or car searches.
 * The hooks in `analysis` own range selection, vehicle selection, naming and detection. The outcome helpers choose the initial review frame and format completion diagnostics.
 * analysis/workbench/session.ts converts a Run source and its results into one timeline. Distance comparison requires complete traces. Missing data never changes the destination.
-* analysis/workbench contains the analysis pages, drawing helpers and playback controls. An iframe isolates the document. Its inline controls call `window.desk`. The alignment helpers convert between time and distance, while channels.js caches one chart layer per canvas. Test the scripts together in tests/lapComparison.test.mjs.
+* analysis/workbench contains the analysis pages, drawing helpers and playback controls. React mounts ReportView in a shadow root. The view routes input to report.ts. The renderer owns the media and clock. The alignment helpers convert between time and distance, while channels.js caches one chart layer per canvas. Test the scripts together in tests/lapComparison.test.mjs.
 * The imports in pit.css preserve the cascade across the files in `styles`.
 * `calibration` handles the lens, driving mask, grid and tile fit. The tile geometry helpers run without React. The finish line and calibration hooks manage separate editing steps.
 * `library` contains transient editor state and setup drafts keyed by source link. The editor and workbench both return to Sessions.

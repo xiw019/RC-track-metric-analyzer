@@ -1,21 +1,30 @@
 # Activity workspace
 
-This guide follows Windows 0.4.10. In the published 0.4.8 app, open **Sessions and runs** first. The snapshot controls there are **Save session** and **Saved sessions**. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work.
+This guide covers the experimental Run workspace. Use a disposable library. See [architecture](Architecture.md) for the data model and [the checklist](ProjectChecklist.md#application-reorganization) for verification.
+
+## Review an outing
+
+Select **Open run**. A single available recording opens its editor. If several recordings still need setup, select one under **Sources**. A timed Run opens its lap list. A Run with multiple measurements shows **Timing source**. Selecting a result previews it. Only **Use this result** replaces the official choice. Session standings count one result per Run.
+
+1. Select a car or open **Lap Analysis**. The last lap selected sets the context for video and corrections. Other selected laps remain in the comparison.
+2. Choose **Replay camera** to open a video. A known time offset or a shared recording keeps the playhead aligned. A camera without a clock mapping plays independently. Choosing a camera leaves the timing result unchanged. Select **No video** to release the player.
+3. Choose **Review identity**. Check the car, lap time and scope before changing the assignment. Every lap of that recording track or Live Stint moves together. The change saves immediately. During capture, wait for timing to stop. Use **Undo assignment** before closing a Live review. Recording assignments retain their undo history after reopening.
+4. For several recording fragments, use **Vehicle assignments**. Select all matching tracks, then choose an existing vehicle or create one. A vehicle name can be reused across Sessions. Each Session keeps its own number. If another window edited the vehicle, refresh the directory before trying again.
 
 ## Start with a video
 
 Drop one video on the empty workspace or the Session list, or select **New session from video**. Studio creates **Session 1** in an empty catalogue, uses your local date and opens **Run 1**. The suggested number starts at the current count plus one and skips occupied names. Use **Edit session** to set the name, track or Event.
 
-In Windows 0.4.10, drop the next video on the open Session or choose **Add run from video**. Studio saves the next Run and its source together. If someone edits the Session during upload, reload it and check the Run list. The uploaded recording is available through **Link video**.
+Drop the next video on the open Session or choose **Add run from video**. Studio saves the next Run and its source together. If someone edits the Session during upload, reload it and check the Run list. The uploaded recording is available through **Link video**.
 
-To choose an interval or use Windows 0.4.9, select **New run** in the existing Session. Open **Link video**, choose the recording, check the interval and select **Add source**.
+To choose an interval, select **New run** in the existing Session. Open **Link video**, choose the recording, check the interval and select **Add source**.
 
 ## A Thursday at A Track
 
 1. On the **Sessions** home page, choose **New session**. Create **Thursday Practice** with the local date and venue. Leave Event and map empty. If several Sessions belong to a race meeting, give them the same Event.
 2. Choose **New run** once per outing. Leave the name blank for **Run 1**, **Run 2** and so on, or enter a name such as Warmup. Each Session numbers new Runs by their position and skips names already in use. Reordering leaves saved names intact.
 3. Choose **Link video**. Upload a clip or select a recording in the library. Both frame bounds are inclusive. A continuous video can supply several Runs. Add another link to the same Run for a second camera.
-4. Choose **Open run** for setup or **Open report** for a completed analysis. Expand **Sources** for the filename and frame range. When several sources share a Run, choose one from the expanded list. The report selector switches between available sources in this Session. Press **Esc** in a live report to return to the Session.
+4. Choose **Open run**. For a particular measured camera, choose **Open report** under **Sources**. Expand **Sources** for the filename and frame range. When several sources share a Run, choose one from the expanded list. The report selector switches between available sources in this Session. Press **Esc** in a live report to return to the Session.
 5. Open **Track library** and create a Track and Layout. Select a Run with saved Track Limits and choose **Review outline**, or start with **Draw map**. Adjust corners and exclusions in metres. Leave tile spacing blank on carpet or asphalt. Choose **Publish revision**. To correct an existing version use **Edit map**. Earlier revisions remain available.
 6. Edit the Session and select the published map. Choose **Align camera**, then pick a calibrated Run source. Click a visible ground landmark on the camera image and the matching point on the map. Space at least three pairs widely. Use **Add fit point** for additional pairs. Reserve one or more different points for checks.
 7. Choose **Preview alignment**. Review the overlaid outline, individual errors and scale difference before choosing **Confirm alignment**. Repeat for each camera. Closing without confirmation leaves the previous registration intact. If the map cannot be identified confidently, continue with ordinary Run analysis.
@@ -54,21 +63,21 @@ DigitalTrack
 
 * [Activity values](../src/domain/activity.py) contain no database, video or web dependencies. A participant owns its selected laps. Another camera alone contributes no laps. An unknown clock offset stays unknown. The domain can describe timing and telemetry inputs. The current editor accepts video.
 * [Activity routes](../src/web/routes/activities.py) expose Events and activities. Each edit includes the current version. A conflicting write returns HTTP 409. Reopen the record before editing again. [Catalogue transactions](../src/web/services/activity_catalogue.py) save the Session and a new recording binding together. Retrying the same link on the same unchanged recording and interval returns its existing view.
-* [The workspace service](../src/web/services/activity_workspace.py) seeds each link with a copy of available calibration, floor, timing and lens settings. New links start without existing measurements. For a whole recording the service also tries to copy the projection cache into the private view. [The projection reader](../src/core/bird.py) checks its key before reuse. A missing cache can be rebuilt. [The recording store](../src/web/services/recording_store.py) resolves a view to the original media. Tracking uses source frame indices and writes to the view. Two links share video bytes and have separate mutable results.
-* [Measured Session](../src/domain/race.py) and [recorded analysis](../src/analysis/recorded.py) still serve the analysis boundary. Participant observations live in result files. The catalogue does not maintain another lap total. The default API omits [legacy snapshots](../src/web/saved_sessions.py). The workspace uses `/api/activities` and `/api/events`.
+* [The workspace service](../src/web/services/activity_workspace.py) creates a clean working folder per link. A matching file name grants no calibration, timing line, projection or measurement. Confirm a camera registration or set up the view explicitly. [The recording store](../src/web/services/recording_store.py) resolves a view to the original media. Tracking uses source frame indices and writes to the view. Two links can share video bytes while retaining separate measurements.
+* [Measured reports](../src/domain/race.py) and [recorded analysis](../src/analysis/recorded.py) serve the analysis boundary. Participant observations live in result files. The workspace uses `/api/activities` and `/api/events`. Old ZIP archives remain on disk outside the API.
 * [Track storage](../src/web/services/track_library.py) assigns successive revision numbers within each Layout. The [publication API](../src/web/routes/track_library.py) accepts a metric outline with optional holes and tile spacing or a calibrated recording with Track Limits. The latter records the calibration digest and source stamp. [The UI](../frontend/src/activity/TrackLibrary.tsx) publishes from a Run source and previews saved outlines. A Session pins one revision from its own library.
 
 A pinned outline identifies the intended layout. Each [manual registration](DigitalTrack.md#implementation-contract) belongs to a specific source and revision. It supplies neither synchronization nor a shared distance axis. Inspect each source independently.
 
 ## Storage and recovery
 
-Each owner has a directory under `users`. It contains `activities.sqlite3` for Events, Session documents and recording views, plus `tracks.sqlite3` for the Track library. These catalogues use the Python standard library. An original recording retains its original files. Each link owns `studio/{link_id}` under the same owner. Reprocessing uses the existing queue and publication guard.
+Each owner has a directory under `users`. The development branch uses [run-library-v4.sqlite3](Architecture.md#session-and-run-ownership) for Events, Sessions, Runs, sources, timing and identities. The Track library stays in `tracks.sqlite3`. The first launch opens an empty activity list even when an earlier experimental database exists. No old catalogue is imported or converted. Original media can be linked again. Each new link owns `studio/{link_id}` and starts without earlier reports.
 
 Recording availability uses the filename, byte count and modification time. A replacement preserving all three fields may evade detection. Treat a missing source as unavailable for playback. Restore the original media before opening the Run. A broken catalogue must never trigger a library reset.
 
 Stop the application and wait for workers to exit before copying the entire data directory, including both databases, any journal files, media, studio folders and snapshots. Test restoration on a separate copy. Do not restore one catalogue independently of the other. SQL rollback protects the catalogue. A process killed before link publication may leave an unreferenced folder. Preserve it for inspection.
 
-To roll back this workspace, run the baseline `f349167` against a copy of the original library. It understands original recordings and snapshots. It cannot resolve linked video identities for playback. Keep the complete newer library so the activity branch can reopen it later.
+To roll back this experiment, run `5186a9e` with a copy of the original library. Keep the complete experimental library to reopen the new Runs on this branch.
 
 ## Run import verification
 

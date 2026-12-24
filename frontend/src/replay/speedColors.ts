@@ -39,7 +39,7 @@ export function accelerationText(value: number | null | undefined) {
   );
 }
 
-export function isSpeed(value: number | null | undefined): value is number {
+function isSpeed(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value) && value >= 0;
 }
 
@@ -100,6 +100,10 @@ export function speedColor(fraction: number | null) {
   return fraction == null
     ? unknownSpeed
     : palette[Math.round(fraction * steps)];
+}
+
+export function measuredSpeedColor(speed: Sample["speed"], ceiling: number | null) {
+  return speedColor(speedFraction(speed, ceiling));
 }
 
 export function speedLabel(

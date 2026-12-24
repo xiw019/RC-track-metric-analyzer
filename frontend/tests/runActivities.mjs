@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { checkPreviewReconnect } from "./previewReconnect.browser.mjs";
+import { stopDuringReview } from "./liveReview.browser.mjs";
+import { checkTimingBoard } from "./timingBoard.browser.mjs";
+import { checkTimingFailure } from "./timingFailure.browser.mjs";
+import { checkEditorNavigation } from "./editorNavigation.browser.mjs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { checkPhotoLimit, checkVehicleLibrary } from "./vehicleLibrary.browser.mjs";
 
 const origin = process.argv[2];
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -13,24 +19,24 @@ try {
   const errors = [];
   const expectedFailures = [];
   async function failProbe(route) {
-    expectedFailures.push(route.request().url());
+    expectedFailures.push({ url: route.request().url(), status: 503 });
     await route.fulfill({ status: 503, json: { detail: "Busy" } });
   }
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() !== "error") return;
-    const index = expectedFailures.indexOf(message.location().url);
-    if (
-      index >= 0 &&
+    const index = expectedFailures.findIndex(({ url, status }) =>
+      url === message.location().url &&
       message.text().includes("Failed to load resource") &&
-      message.text().includes("503")
-    ) {
+      message.text().includes("status of " + status),
+    );
+    if (index >= 0) {
       expectedFailures.splice(index, 1);
       return;
     }
     errors.push(message.text() + " " + message.location().url);
   });
-  const frame = page.frameLocator("iframe").first();
+  const frame = page.locator("[data-analysis-desk]");
   const home = page.locator("section.activities");
   const button = (name, scope = home) =>
     scope.getByRole("button", { name, exact: true });
@@ -54,10 +60,36 @@ try {
       calibrationWrites.push(req.url());
     if (req.url().startsWith(origin + "/api/videos/")) opened.push(req.url());
   });
+  async function calibrateOval(id) {
+    const url = origin + "/api/videos/" + id;
+    const metadata = await page.request.get(url);
+    assert.ok(metadata.ok());
+    assert.equal((await metadata.json()).calibration, null);
+    const saved = await page.request.put(url + "/calibration", {
+      headers: { "X-RC-Setup": metadata.headers()["x-rc-setup"] },
+      data: {
+        points: [[10, 10], [310, 10], [310, 170], [10, 170]],
+        width: 6,
+        height: 3.2,
+        finish: [[160, 10], [160, 60]],
+        use_grid: false,
+        // A clipped corner distinguishes the two ends of the oval.
+        drive_mask: {
+          outer: [[7, 13.4], [13, 13.4], [13, 16.6], [7.4, 16.6], [7, 16.3]],
+          holes: [],
+        },
+      },
+    });
+    assert.ok(saved.ok(), await saved.text());
+  }
   async function measure(id) {
+    const url = origin + "/api/videos/" + id;
+    const metadata = await page.request.get(url);
+    assert.ok(metadata.ok());
     const response = await page.request.post(
-      origin + "/api/videos/" + id + "/track",
+      url + "/track",
       {
+        headers: { "X-RC-Tracks": "none", "X-RC-Setup": metadata.headers()["x-rc-setup"] },
         data: {
           frame: 0,
           end_frame: 45,
@@ -82,7 +114,7 @@ try {
   }
   async function expectHome() {
     await button("New session").waitFor();
-    assert.equal(await page.locator("iframe").count(), 0);
+    assert.equal(await page.locator("[data-analysis-desk]").count(), 0);
   }
   async function createSession(name) {
     await button("New session").click();
@@ -150,9 +182,11 @@ try {
   await linkRecording("Warmup");
   const warmup = (await read("activities"))[0].runs[0].sources[0];
   assert.equal(warmup.tracked, false);
+  await calibrateOval(warmup.id);
   await measure(warmup.id);
   await page.reload();
-  await button("Open report", run("Warmup")).waitFor();
+  await button("Open run", run("Warmup")).waitFor();
+  await run("Warmup").getByText("Report ready", { exact: true }).waitFor();
   await button("Track library").click();
   await field("Track name").fill("A Track");
   await button("Create track").click();
@@ -182,6 +216,7 @@ try {
   const assets = run("Test tires").locator("details");
   assert.ok(!(await assets.locator(".actSource").isVisible()));
   await assets.locator("summary").click();
+  await assets.getByText("Linked range", { exact: true }).waitFor();
   await assets.getByText("F100 … F200").waitFor();
   await button("Move run up", run("Test tires")).click();
   await button("Move run up", run("Warmup")).waitFor();
@@ -200,12 +235,37 @@ try {
   assert.notEqual(full.id, clip.id);
   assert.equal(full.tracked, true);
   assert.equal(clip.tracked, false);
+  await calibrateOval(clip.id);
+  await page.route("**/api/track-library/matches/**", failProbe, { times: 1 });
   await button("Identify track").click();
+  await home.getByText("Busy", { exact: true }).waitFor();
+  await button("Retry").click();
+  await home.getByText("Busy", { exact: true }).waitFor({ state: "hidden" });
+  await page.route("**/api/track-library/registrations/**", async (route) => {
+    const response = await route.fetch();
+    const view = await response.json();
+    view.bird.image = "data:image/png;base64,YQ==";
+    await route.fulfill({ response, json: view });
+  }, { times: 1 });
+  await page.route("**/api/track-library/registrations/**", failProbe, { times: 1 });
+  await button("Align camera").click();
+  await home.getByText("Busy", { exact: true }).waitFor();
+  await button("Retry").click();
+  await home.getByText("Could not load the camera image.", { exact: true }).waitFor();
+  await button("Retry").press("Enter");
+  await home.getByLabel("Calibrated camera", { exact: true }).waitFor();
+  const cameraSource = select("Camera source");
+  assert.ok(await cameraSource.evaluate((el) => el.closest("section") === document.activeElement));
   await select("Recording to identify").selectOption(clip.id);
   await home.locator(".trackMatch polygon").first().waitFor();
+  assert.equal(await cameraSource.inputValue(), full.id);
   await button("Confirm match").click();
   await home.getByText("Camera match confirmed", { exact: true }).waitFor();
+  await cameraSource.selectOption(clip.id);
+  await home.locator(".alignmentOverlay path").waitFor();
   await button("Close matching").click();
+  assert.equal(await cameraSource.inputValue(), clip.id);
+  await button("Close alignment").click();
   const reviewed = await read(
     "track-library/registrations/" +
       [activity.id, activity.track_revision_id, clip.id].join("/"),
@@ -296,10 +356,16 @@ try {
   await home.getByText("独立检验误差", { exact: true }).waitFor();
   for (const width of [390, 768, 1366]) {
     await page.setViewportSize({ width, height: 768 });
+    // Wait for the compact Session rail to replace the desktop list (and back).
+    await home.locator(".sessionRail > select").waitFor({
+      state: width <= 680 ? "visible" : "detached",
+    });
+    assert.equal(await views.count(), 2);
     for (const view of await views.all()) {
       const box = await view.boundingBox();
       assert.ok(
         box && box.width > 160 && box.x >= 0 && box.x + box.width <= width,
+        `Alignment viewport at ${width}px: ${JSON.stringify(box)}`,
       );
     }
   }
@@ -308,11 +374,11 @@ try {
 
   const [result] = await Promise.all([
     page.waitForResponse(
-      (r) => r.url() === origin + "/api/videos/" + full.id + "/results",
+      (r) => r.url() === origin + "/api/videos/" + full.id + "/editor",
     ),
-    button("Open report", run("Warmup")).click(),
+    button("Open run", run("Warmup")).click(),
   ]);
-  assert.equal((await result.json()).cars[0].samples.length, 46);
+  assert.equal((await result.json()).result.cars[0].samples.length, 46);
   await home.waitFor({ state: "hidden" });
   assert.equal(
     await frame.locator("#ctx > select option:checked").innerText(),
@@ -324,7 +390,53 @@ try {
     "Thursday Practice / Test tires",
   ]);
   assert.equal(await button("Save report", frame).count(), 0);
-  await switcher.selectOption("1");
+  // This camera file also belongs to Warmup. Its other clip must come back
+  // under Test tires before the original editor can give up the selection.
+  const clipUrl = origin + "/api/videos/" + clip.id + "/editor";
+  const beforeSwitch = opened.length;
+  const pending = Promise.withResolvers();
+  const releaseSwitch = Promise.withResolvers();
+  await page.route(clipUrl, async (route) => {
+    const response = await route.fetch();
+    const headers = response.headers();
+    assert.equal(headers["x-rc-session"], activity.id);
+    assert.equal(headers["x-rc-run"], activity.runs[1].id);
+    assert.equal(headers["x-rc-source"], clip.id);
+    pending.resolve();
+    await releaseSwitch.promise;
+    await route.fulfill({ response, headers: { ...headers, "x-rc-run": activity.runs[0].id } });
+  }, { times: 1 });
+  // Two changes in one event turn must share one pending source read.
+  const playhead = frame.locator("#slider");
+  await playhead.fill("20");
+  await switcher.focus();
+  await switcher.evaluate((select, id) => {
+    for (let i = 0; i < 2; i++) {
+      select.value = id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }, clip.id);
+  await pending.promise;
+  try {
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    // A queued command from the old desk cannot open editing tools while loading.
+    await frame.getByText("All tools", { exact: true }).evaluate((el) => el.click());
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(await page.locator(".stepper").count(), 0);
+    assert.equal(await frame.count(), 1);
+  } finally {
+    releaseSwitch.resolve();
+  }
+  await page.getByText("Run source unavailable.", { exact: true }).waitFor();
+  assert.deepEqual(opened.slice(beforeSwitch).filter((url) => url === clipUrl), [clipUrl]);
+  assert.equal(await switcher.inputValue(), full.id);
+  assert.equal(await playhead.inputValue(), "20");
+  assert.ok(await switcher.evaluate((el) => el.getRootNode().activeElement === el));
+  assert.equal(await page.locator(".editorName").innerText(), "Thursday Practice / Warmup");
+  await switcher.selectOption(clip.id);
+  await frame.waitFor({ state: "detached" });
+  assert.equal(await page.locator(".editorName").innerText(), "Thursday Practice / Test tires");
   await button("Back to runs", page).waitFor();
   await button("简体中文", page).click();
   const back = button("返回出车记录", page);
@@ -338,10 +450,12 @@ try {
   }
   await back.click();
   await heading("Thursday Practice").waitFor();
+  // The editor switched from Warmup to Test tires before changing language.
+  await run("Test tires").locator(".actOpen:focus").waitFor();
   await page.setViewportSize({ width: 1366, height: 768 });
   await button("English", page).click();
 
-  await button("Open report", run("Warmup")).click();
+  await button("Open run", run("Warmup")).click();
   await button("Back to runs", frame).click();
   await expectHome();
   await createSession("Race");
@@ -353,9 +467,13 @@ try {
   await page.reload();
   await expectHome();
   assert.deepEqual(opened, []);
-  await field("Find a session or track").fill("Thursday Club");
+  const search = field("Find a session or track");
+  await search.fill("old event name");
+  await home.getByText("No matching sessions", { exact: true }).waitFor();
+  await heading("Race").waitFor();
+  await search.fill("  thURSday CLUB  ");
   assert.equal(await home.locator(".actPick").count(), 1);
-  await field("Find a session or track").fill("");
+  await search.fill("");
   await home
     .locator(".actPick")
     .filter({ hasText: "Thursday Practice" })
@@ -394,8 +512,22 @@ try {
   await run("Run 1").locator(".actSource").nth(1).waitFor();
   const race = (await read("activities")).find((s) => s.name === "Race");
   assert.ok(race.runs[0].sources.every((s) => !s.tracked));
+  const raceRun = run("Run 1");
+  assert.equal(await raceRun.locator(".actOpen").count(), 1);
+  assert.ok(await button("Open run", run("Run 2")).isDisabled());
+  const sources = raceRun.locator(".actAssets");
+  await sources.locator("summary").press("Enter");
+  assert.equal(await sources.getAttribute("open"), null);
+  const beforeChoice = opened.length;
+  await button("Open run", raceRun).press("Enter");
+  const setup = button("Set up video", raceRun);
+  await setup.first().and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Tab");
+  await setup.last().and(page.locator(":focus")).waitFor();
+  assert.equal(opened.length, beforeChoice, "Choosing a source cannot open a video implicitly");
   await measure(race.runs[0].sources[0].id);
   await page.reload();
+  await search.fill("RaCE");
   await home.locator(".actPick").filter({ hasText: "Race" }).click();
   await button("Open report", run("Run 1")).click();
   await switcher.waitFor();
@@ -405,14 +537,99 @@ try {
   ]);
   await button("Back to runs", frame).click();
   await heading("Race").waitFor();
+  assert.equal(await search.inputValue(), "RaCE");
+  assert.equal(await home.locator(".actPick").count(), 1);
+  await search.fill("");
 
   // A drop inside the source form stays in the selected Run.
   await home
     .locator(".actPick")
     .filter({ hasText: "Thursday Practice" })
     .click();
+  async function checkLinkedRange() {
+    await button("Cars", page.locator("nav.stepper")).click();
+    const controls = page.locator(".analysis-range");
+    const start = page.getByLabel("Analysis start time", { exact: true });
+    const end = page.getByLabel("Analysis end time", { exact: true });
+    const slider = page.getByRole("slider", { name: "Playback position" });
+    const reset = button("Full clip", controls);
+    const whole = button("Whole clip", page);
+    await start.waitFor();
+    assert.equal(await start.inputValue(), "00:05.000");
+    assert.equal(await end.inputValue(), "00:10.000");
+    await slider.fill("99");
+    assert.ok(await button("Set start", controls).isDisabled());
+    assert.ok(await button("10 s", controls).isDisabled());
+    await slider.press("i");
+    assert.equal(await slider.inputValue(), "99");
+    await slider.fill("201");
+    assert.ok(await button("Set end", controls).isDisabled());
+    await slider.press("o");
+    assert.equal(await slider.inputValue(), "201");
+    assert.equal(await whole.getAttribute("aria-pressed"), "true");
+    assert.ok(await reset.isDisabled());
+    assert.equal(await button("First 30 s", page).count(), 0);
+
+    // Observe every reported frame, even if Chrome paints the first one briefly.
+    const loop = button("Loop", page);
+    if (await loop.getAttribute("aria-pressed") === "true") await loop.click();
+    const playback = await slider.evaluateHandle((input) => {
+      const frames = [];
+      const observer = new MutationObserver(() => frames.push(input.valueAsNumber));
+      observer.observe(input, { attributes: true, attributeFilter: ["aria-valuetext"] });
+      return { frames, observer };
+    });
+    const preview = button("Preview range", controls);
+    await preview.click();
+    await button("Pause preview", controls).waitFor();
+    await preview.waitFor();
+    const frames = await playback.evaluate(({ frames, observer }) => {
+      observer.disconnect();
+      return frames;
+    });
+    await playback.dispose();
+    assert.equal(frames[0], 100);
+    assert.equal(frames.at(-1), 200);
+    assert.ok(frames.some((n) => n > 100 && n < 200));
+    assert.ok(frames.every((n) => n >= 100 && n <= 200));
+    assert.equal(await slider.inputValue(), "200");
+    await start.fill("F99");
+    assert.equal(await start.getAttribute("aria-invalid"), "true");
+    await start.press("Escape");
+    await end.fill("F201");
+    assert.equal(await end.getAttribute("aria-invalid"), "true");
+    await end.press("Escape");
+    await slider.fill("125");
+    await slider.press("i");
+    assert.equal(await start.inputValue(), "00:06.250");
+    await slider.fill("180");
+    await slider.press("o");
+    assert.equal(await end.inputValue(), "00:09.000");
+    assert.equal(await button("Choose part", page).getAttribute("aria-pressed"), "true");
+    await reset.click();
+    assert.equal(await slider.inputValue(), "100");
+    assert.equal(await end.inputValue(), "00:10.000");
+    await slider.fill("195");
+    await button("10 s", controls).click();
+    assert.equal(await start.inputValue(), "00:09.750");
+    assert.equal(await end.inputValue(), "00:10.000");
+    await whole.click();
+    assert.equal(await start.inputValue(), "00:05.000");
+    assert.equal(await slider.inputValue(), "100");
+    assert.equal(await whole.getAttribute("aria-pressed"), "true");
+    await button("简体中文", page).click();
+    await button("完整片段", page).waitFor();
+    assert.ok(await button("重置为完整片段", controls).isDisabled());
+    await button("选择片段", page).click();
+    await page.getByText(/移动播放头.*设为起点.*设为终点/).waitFor();
+    await button("English", page).click();
+    await whole.waitFor();
+    console.log("Linked Run range controls respected F100 through F200 in both languages.");
+  }
   await button("Open run", run("Test tires")).click();
   await home.waitFor({ state: "hidden" });
+  await checkLinkedRange();
+  await checkEditorNavigation({ page, frame, button, run, switcher });
   await button("Back to runs", page).click();
   await heading("Thursday Practice").waitFor();
   assert.deepEqual(calibrationWrites, []);
@@ -439,8 +656,21 @@ try {
     await target.dispatchEvent("drop", { dataTransfer });
     await dataTransfer.dispose();
   }
+  // A failed library read must not discard the upload or attach it before confirmation.
+  await page.route(origin + "/api/videos", failProbe, { times: 1 });
   await button("Link video", run("Test tires")).click();
-  await drop(home.locator(".actDrop"));
+  const link = home.locator(".actDrop");
+  const retryLibrary = button("Retry", link);
+  await retryLibrary.waitFor();
+  await drop(link);
+  await button("Add source").and(page.locator(":enabled")).waitFor();
+  const uploaded = await select("Recording").inputValue();
+  assert.ok(uploaded);
+  await retryLibrary.click();
+  await select("Recording").locator("option").nth(2).waitFor({ state: "attached" });
+  assert.equal(await select("Recording").inputValue(), uploaded);
+  assert.equal(await select("Recording").locator(`option[value="${uploaded}"]`).count(), 1);
+  assert.deepEqual((await read("activities")).find((s) => s.id === activity.id).runs[1].sources, [clip]);
   await button("Add source").click();
   await run("Test tires").locator(".actSource").nth(1).waitFor();
   const saved = await read("activities");
@@ -451,22 +681,93 @@ try {
   assert.notEqual(changed.runs[1].sources[1].asset_id, clip.asset_id);
   assert.equal(changed.runs[1].sources[1].tracked, false);
 
-  await drop(home.locator(".sessionRail"));
-  await button("Back to runs", page).waitFor();
+  async function checkSelectionLimit() {
+    await button("Skip, laps only", tools).click();
+    const manual = button("Add manually", page);
+    const camera = page.locator(".rp-overlay");
+    await manual.click();
+    await page.waitForFunction(() => {
+      const still = document.querySelector(".rp-scene img");
+      if (still) return still.complete && still.naturalWidth > 0;
+      const video = document.querySelector(".rp-scene video");
+      return video && video.readyState >= 2 && !video.seeking;
+    });
+    const view = await camera.boundingBox();
+    for (let i = 0; i < 6; i++) {
+      if (i) await manual.click();
+      await camera.click({
+        position: {
+          x: view.width * (0.2 + (i % 3) * 0.3),
+          y: view.height * (i < 3 ? 0.3 : 0.7),
+        },
+      });
+      await button(i ? `Follow ${i + 1} cars` : "Follow 1 car", page).waitFor();
+    }
+    await button("Next frame", page).click();
+    assert.match(await page.getByRole("slider", { name: "Playback position" })
+      .getAttribute("aria-valuetext"), /^Frame 1,/);
+    assert.ok(await manual.isDisabled());
+    await page.getByText("All six cars are selected. Remove one to add another.", {
+      exact: true,
+    }).waitFor();
+  }
+
+  // Every newly imported oval lacks a grid. Exercise the real fallback
+  // before leaving the editor instead of racing its automatic scan.
+  async function importOval(action) {
+    const gridURL = "**/api/videos/*/calibration/auto?reference=0";
+    await page.route(gridURL, (route) => {
+      expectedFailures.push({ url: route.request().url(), status: 422 });
+      return route.continue();
+    }, { times: 1 });
+    const scan = page.waitForResponse(gridURL);
+    await action();
+    const response = await scan;
+    assert.equal(response.status(), 422);
+    assert.match((await response.json()).detail, /^No reliable grid found\./);
+    await page.getByRole("heading", {
+      name: "We need a little help with this track",
+    }).waitFor();
+    return response.url();
+  }
+  const firstScan = await importOval(() => drop(home.locator(".sessionRail")));
   assert.equal(
     await page.locator(".editorName").innerText(),
     "Session 3 / Run 1",
   );
+  const tools = page.locator("fieldset.tools");
+  await button("Finish line", tools).click();
+  await page.getByRole("heading", { name: "Mark the finish line" }).waitFor();
+  await button("Scale", tools).click();
+  await page.getByRole("heading", {
+    name: "We need a little help with this track",
+  }).waitFor();
+  await checkSelectionLimit();
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  const learn = settings.getByRole("switch", { name: "Tell similar cars apart" });
+  await button("Settings", page).click();
+  const initialLearning = await learn.isChecked();
+  await learn.click();
+  assert.equal(await learn.isChecked(), !initialLearning);
+  await button("Done", settings).click();
   await button("Back to runs", page).click();
   await heading("Session 3").waitFor();
+  await button("Settings", page).click();
+  assert.equal(await learn.isChecked(), !initialLearning);
+  const beforeModalDrop = opened.length;
+  await drop(settings);
+  await learn.click();
+  await button("Done", settings).click();
+  assert.equal(opened.length, beforeModalDrop);
   const [created, ...prior] = await read("activities");
   assert.deepEqual(prior, saved);
   assert.equal(created.runs.length, 1);
   assert.equal(created.runs[0].sources.length, 1);
   const [source] = created.runs[0].sources;
   assert.notEqual(source.id, source.asset_id);
-  assert.ok(opened.includes(origin + "/api/videos/" + source.id));
-  assert.ok(!opened.includes(origin + "/api/videos/" + source.asset_id));
+  assert.equal(firstScan, origin + "/api/videos/" + source.id + "/calibration/auto?reference=0");
+  assert.ok(opened.includes(origin + "/api/videos/" + source.id + "/editor"));
+  assert.ok(!opened.some((url) => url.startsWith(origin + "/api/videos/" + source.asset_id)));
   await page.reload();
   await heading("Session 3").waitFor();
   const writes = [];
@@ -479,18 +780,29 @@ try {
     )
       writes.push(req.url());
   });
+  // A background drop must never replace a draft or create a different Session.
+  await button("New run").click();
+  await field("Run name").fill("Unsaved run");
+  const requestsBeforeDrop = opened.length;
+  await drop(home.locator(".sessionRail"));
+  await drop(home.locator(".actMain"));
+  assert.equal(await field("Run name").inputValue(), "Unsaved run");
+  assert.ok(await button("Cancel").isEnabled());
+  await field("Run name").press("Escape");
+  await button("New run").waitFor();
+  assert.equal(opened.length, requestsBeforeDrop);
+  assert.deepEqual(writes, []);
   let previous = created;
-  for (const n of [2, 3]) {
-    if (n === 2) {
-      await drop(home.locator(".actMain"));
-    } else {
+  for (const n of [2, 3, 4]) {
+    const scanURL = await importOval(async () => {
+      if (n === 2) return drop(home.locator(".actMain"));
+      if (n === 4) await button("New run").click();
       const [picker] = await Promise.all([
         page.waitForEvent("filechooser"),
         button("Add run from video").click(),
       ]);
       await picker.setFiles(path);
-    }
-    await button("Back to runs", page).waitFor();
+    });
     assert.equal(
       await page.locator(".editorName").innerText(),
       "Session 3 / Run " + n,
@@ -503,7 +815,8 @@ try {
     assert.equal(added.sources.length, 1);
     const [linked] = added.sources;
     assert.notEqual(linked.id, linked.asset_id);
-    assert.ok(opened.includes(origin + "/api/videos/" + linked.id));
+    assert.equal(scanURL, origin + "/api/videos/" + linked.id + "/calibration/auto?reference=0");
+    assert.ok(opened.includes(origin + "/api/videos/" + linked.id + "/editor"));
     await button("Back to runs", page).click();
     await heading("Session 3").waitFor();
     previous = current;
@@ -530,7 +843,7 @@ try {
   assert.deepEqual(await read(activityPath), await edit.json());
   await page.reload();
   await heading("Session 3").waitFor();
-  assert.equal(await home.locator(".actRun").count(), 3);
+  assert.equal(await home.locator(".actRun").count(), previous.runs.length);
   const dialog = home.getByRole("dialog");
   const beforeTrash = await read(activityPath);
   await button("Delete run", run("Run 2")).click();
@@ -544,7 +857,7 @@ try {
   await button("Delete run", run("Run 2")).click();
   await button("Move to Trash", dialog).click();
   await button("Undo").waitFor();
-  assert.equal(await home.locator(".actRun").count(), 2);
+  assert.equal(await home.locator(".actRun").count(), beforeTrash.runs.length - 1);
   assert.equal(await run("Run 2").count(), 0);
   await button("Undo").click();
   await run("Run 2").waitFor();
@@ -570,7 +883,7 @@ try {
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   await button("恢复", dialog).first().click();
   await heading("Session 3").waitFor();
-  assert.equal(await home.locator(".actRun").count(), 2);
+  assert.equal(await home.locator(".actRun").count(), beforeTrash.runs.length - 1);
   await button("回收站").click();
   await button("恢复", child).click();
   await run("Run 2").waitFor();
@@ -594,7 +907,8 @@ try {
     dialog.locator("li").filter({ hasText: "Thursday Practice" }),
   ).click();
   await heading("Thursday Practice").waitFor();
-  await button("Open report", run("Warmup")).waitFor();
+  await button("Open run", run("Warmup")).waitFor();
+  await run("Warmup").getByText("Report ready", { exact: true }).waitFor();
   assert.deepEqual(
     (await read("activities"))[0].runs,
     prior.find((s) => s.name === "Thursday Practice").runs,
@@ -602,19 +916,27 @@ try {
   await createSession("Camera practice");
   let statusAttempts = 0;
   let deviceAttempts = 0;
+  // Hold each successful retry until Chrome has observed its error message.
+  // Otherwise a slow browser can miss the entire 500 ms retry interval.
+  const statusReady = Promise.withResolvers();
+  const devicesReady = Promise.withResolvers();
   await page.route("**/api/live", async (route) => {
-    if (++statusAttempts === 1) await failProbe(route);
-    else await route.continue();
+    if (++statusAttempts === 1) return failProbe(route);
+    await statusReady.promise;
+    await route.continue();
   });
   await page.route("**/api/live/devices", async (route) => {
-    if (++deviceAttempts === 1) await failProbe(route);
-    else await route.continue();
+    if (++deviceAttempts === 1) return failProbe(route);
+    await devicesReady.promise;
+    await route.continue();
   });
   await button("Live camera").click();
   await retrying.waitFor();
+  statusReady.resolve();
   await home
     .getByText("Could not list cameras. Retrying…", { exact: true })
     .waitFor();
+  devicesReady.resolve();
   const camera = select("Windows camera");
   await camera.locator("option").nth(2).waitFor({ state: "attached" });
   assert.equal(statusAttempts, 2);
@@ -701,8 +1023,7 @@ try {
   await select("Timing mode").selectOption("");
   await button("Open camera").click();
   await expectMovingPreview();
-  await button("Start recording").click();
-  await home.getByText("Recording video", { exact: true }).waitFor();
+  await checkPreviewReconnect({ page, home, button, read, expectMovingPreview, failProbe });
   const capture = await read("live");
   assert.equal(capture.device, "Track camera");
   assert.equal(capture.port, 0);
@@ -715,18 +1036,46 @@ try {
     });
   }
   await button("Select cars").click();
+  await button("Select cars").and(page.locator(":enabled")).waitFor();
+  await overlay.scrollIntoViewIfNeeded();
+  const view = await overlay.boundingBox();
+  const move = (x) => page.mouse.move(view.x + x * view.width, view.y + x * view.height);
+  const names = home.getByLabel("Car name", { exact: true });
+  await move(0.25);
+  await page.mouse.down();
+  await move(0.45);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.equal(await names.count(), 0);
+  await move(0.25);
+  await page.mouse.down();
+  await move(0.45);
+  await overlay.dispatchEvent("pointercancel", { pointerId: 999, pointerType: "touch" });
+  await page.mouse.up();
+  await names.waitFor();
+  assert.equal(await names.count(), 1);
   await button("Select cars").click();
   await page.reload();
   await home.locator(".livePicture canvas").waitFor();
   await button("简体中文", page).click();
-  // A slow save response must not leave the preview requesting retired frames.
+  // The save commits, but its response is lost. Reconcile with a read and
+  // return to the refreshed Session without issuing a second stop.
+  let manualStops = 0;
   await page.route("**/api/live/stop", async (route) => {
+    manualStops++;
+    assert.equal(route.request().headers()["x-rc-capture"], capture.capture_id);
     const response = await route.fetch();
+    assert.equal(response.status(), 200);
     await page.waitForTimeout(500);
-    await route.fulfill({ response });
+    await failProbe(route);
   });
   await button("停止并保存出车").click();
+  await home.getByText("相机已关闭，请核对出车数据以确认保存结果。", { exact: true }).waitFor();
+  await button("返回出车记录").click();
   await run("Run 1").waitFor();
+  assert.equal(manualStops, 1);
+  assert.equal((await read("activities/" + capture.activity_id)).runs.length, 1);
+  await page.unroute("**/api/live/stop");
   assert.equal((await read("live")).state, "off");
   await button("实时相机").click();
   await select("Windows 摄像头").waitFor();
@@ -793,12 +1142,15 @@ try {
   const waiting = await read("live");
   assert.equal(waiting.selected_only, true);
   assert.deepEqual(waiting.cars, []);
-  assert.deepEqual(await read("practice/" + capture.activity_id), []);
+  const practice = "practice/" + capture.activity_id;
+  const readStints = async () => (await read(practice + "/identities")).entries;
+  assert.deepEqual(await readStints(), []);
   const token = waiting.choices[0].token;
   await candidate.dispatchEvent("pointerdown", { button: 0 });
   await home.locator(".runSummary tbody tr").first().waitFor();
   const duplicate = await page.request.post(
     origin + "/api/live/choose/" + token,
+    { headers: { "X-RC-Capture": waiting.capture_id } },
   );
   assert.equal(duplicate.status(), 409);
   console.log("Track fallback and explicit car admission passed.");
@@ -807,35 +1159,48 @@ try {
   await button("简体中文", page).click();
   await button("结束出车").click();
   await button("返回出车记录").click();
-  await home.getByText("练习记录", { exact: true }).click();
+  const historyToggle = home.getByText("练习记录", { exact: true });
+  await historyToggle.waitFor();
+  assert.equal(await home.locator(".vlTile, .vlHistory option").count(), 0);
+  await historyToggle.click();
   await home
     .locator(".actAssets summary")
     .filter({ hasText: "驾驶段" })
     .first()
     .click();
+  const [beforeAssignment] = await readStints();
+  assert.equal(beforeAssignment.vehicle, 1);
   const assigned = page.waitForResponse(
-    (r) => r.url().includes("/api/practice/") && r.request().method() === "PUT",
+    (r) => r.url().endsWith("/identities") && r.request().method() === "PATCH",
   );
-  await select("归属车辆").first().selectOption("0");
-  const updatedStints = await (await assigned).json();
+  await select("归属车辆").first().selectOption({ value: "" });
+  const { entries: updatedStints } = await (await assigned).json();
   assert.ok(updatedStints[0].vehicle > 1);
   const [assignedStint] = updatedStints;
   assert.ok(assignedStint.entry_id && assignedStint.vehicle_id);
-  assert.ok(assignedStint.tracks[0].id);
-  assert.equal(assignedStint.corrections[0].previous, 1);
-  const reopened = await read("practice/" + capture.activity_id);
+  assert.ok(assignedStint.track_count > 0);
+  assert.ok(!("tracks" in assignedStint));
+  assert.equal(assignedStint.id, beforeAssignment.id);
+  assert.equal(assignedStint.revision, beforeAssignment.revision + 1);
+  assert.ok(!("corrections" in assignedStint));
+  const reopened = await readStints();
   assert.deepEqual(reopened[0], assignedStint);
+  const photoResponse = (id) =>
+    page.request.get(origin + "/api/" + practice + "/photos/" + id);
+  assert.equal((await photoResponse(assignedStint.id)).status(), 204);
   await button("English", page).click();
   await run("Run 2").waitFor();
   assert.equal((await read("live")).state, "off");
   console.log(
     "Automatic entry, reload, data only Run and vehicle assignment passed.",
   );
-  await button("Run data", run("Run 2")).click();
+  await button("Open run", run("Run 2")).click();
   await home.locator(".runSummary tbody tr").first().waitFor();
   await button("Back to runs").click();
+  await button("Open run", run("Run 2")).and(page.locator(":focus")).waitFor();
   await button("Live run").click();
   await camera.selectOption({ label: "2 · Track camera" });
+  await checkPhotoLimit({ page, home, button, select, field, read });
   await field("Run name").fill("Afternoon");
   assert.equal(await button("I understand, continue").count(), 0);
   await button("Open camera").click();
@@ -846,18 +1211,42 @@ try {
   assert.equal(all.scope, "all");
   assert.equal(all.run_name, "Afternoon");
   assert.ok(!all.selected_only);
+  await checkTimingBoard({ page, home, button, read, failProbe });
   await button("Lap Analysis").click();
   const laps = home.locator(".runLaps section button");
   await laps.first().click({ timeout: 35000 });
   await home.locator(".runPath path").first().waitFor();
   await laps.nth(1).click({ timeout: 40000 });
   await home.locator(".runPath path").nth(1).waitFor();
+  // A roster refresh must update the legend without clearing the comparison.
+  const summary = "**/api/practice/" + all.activity_id + "/runs/" + all.run_id + "?after=*";
+  const legend = home.locator(".runLegend span");
+  await page.route(summary, async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    for (const entry of data.entries) entry.name = "New name";
+    await route.fulfill({ response, json: data });
+  });
+  try {
+    await legend.filter({ hasText: /^New name · / }).nth(1).waitFor();
+    assert.equal(await laps.nth(1).getAttribute("aria-pressed"), "true");
+    assert.equal(await home.locator(".runPath path").count(), 2);
+  } finally {
+    await page.unroute(summary);
+  }
+  await legend.filter({ hasText: /^New name · / }).first().waitFor({ state: "detached" });
   assert.equal((await read("live")).run_id, all.run_id);
-  await button("End run").click();
-  await button("Back to runs").waitFor();
+  await home.getByText(/Photo limit reached/).waitFor();
+  assert.equal((await read("live")).photo_limit_reached, true);
+  assert.equal((await read("live/photo-archive")).count, 1);
+  await button("Timing board").click();
+  await home.locator(".timingBoard").waitFor();
+  await home.getByText(/Photo limit reached/).waitFor();
+  await stopDuringReview({ page, home, button, all });
   assert.equal(await home.locator(".runLegend b").count(), 2);
   await button("Back to runs").click();
-  await button("Run data", run("Afternoon")).click();
+  await button("Open run", run("Afternoon")).and(page.locator(":focus")).waitFor();
+  await button("Open run", run("Afternoon")).click();
   await button("Lap Analysis").click();
   await laps.nth(1).waitFor();
   const timedRun = await read(
@@ -867,6 +1256,14 @@ try {
   assert.ok(timedRun.laps.length >= 2);
   assert.equal((await read("live")).state, "off");
   console.log("Live admission, comparison during timing and reopening passed.");
+  await button("Back to runs").click();
+  await checkVehicleLibrary({
+    page, home, button, field, read, practice, photoResponse, runId: all.run_id,
+  });
+  await checkTimingFailure({
+    page, home, button, field, run, camera, read, all, expectedFailures,
+    expectMovingPreview, markOval,
+  });
   assert.deepEqual(legacy, []);
   assert.deepEqual(
     errors.filter(

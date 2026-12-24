@@ -1,20 +1,25 @@
-"""Activity endpoints are separate from the version 1 snapshot API."""
+"""Manage activities, Runs and their owned recording sources."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import secrets
 from dataclasses import replace
 from datetime import date
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...domain.activity import ActivitySession, Event, Run
+from ..schemas import VehicleId, VehicleLabel
 from ..services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from ..services.activity_workspace import ActivityWorkspace
+from ..services.recording_assignments import recording_assignments
 from ..services.recording_store import RecordingStore
+from ..services.run_results import run_results, standings
 from ..services.track_library import TrackLibrary
 from ..services.tracking_jobs import TrackingJobs
 
@@ -31,6 +36,10 @@ class Revision(BaseModel):
 
 class EventUpdate(ActivityName, Revision):
     pass
+
+
+class AdoptResult(Revision):
+    adopted: str = Field(pattern='^(live|[a-f0-9]{24})$')
 
 
 class VideoImport(ActivityName):
@@ -72,7 +81,22 @@ class LinkDraft(RunImport):
     end_frame: int | None = Field(None, strict=True, ge=0)
 
 
-def register_activities(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs):
+class TrackChange(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    track: int = Field(strict=True, ge=1)
+    revision: int = Field(strict=True, ge=0)
+    vehicle: VehicleId | None
+    undo: bool = Field(False, strict=True)
+
+
+class TrackBatch(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    tracks_version: str = Field(min_length=1, max_length=160)
+    changes: list[TrackChange] = Field(min_length=1, max_length=500)
+    new_name: VehicleLabel | None = None
+
+
+def register_activities(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs, reports):
     tracks = TrackLibrary(store)
 
     def workspace(owner: str = Depends(user)):
@@ -87,9 +111,15 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
         status = 404 if isinstance(exc, NotFound) else 409 if isinstance(exc, Conflict) else 503
         return JSONResponse({'detail': str(exc)}, status_code=status)
 
+    def events_version(owner: str, items: list[dict]) -> str:
+        return hashlib.sha256(json.dumps([owner, items], ensure_ascii=False).encode()).hexdigest()
+
     @app.get('/api/events')
-    def events(ws=current):
-        return ws.catalogue.events()
+    def events(response: Response, ws=current):
+        items = ws.catalogue.events()
+        response.headers['X-Events-Version'] = events_version(ws.owner, items)
+        response.headers['Cache-Control'] = 'private, no-store'
+        return items
 
     @app.post('/api/events', status_code=201)
     def new_event(body: ActivityName, ws=current):
@@ -100,12 +130,28 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
         return ws.catalogue.save_event(Event(key, body.name), body.version)
 
     @app.get('/api/activities')
-    def activities(ws=current):
-        return ws.present(ws.catalogue.activities())
+    def activities(request: Request, response: Response, ws=current):
+        index = request.headers.get('X-RC-Index') == '1'
+        selected = request.headers.get('X-RC-Selected') if index else None
+        items = ws.read(selected, index=index)
+        response.headers['Vary'] = 'X-RC-Index, X-RC-Selected, X-Check-Libraries'
+        response.headers['Cache-Control'] = 'private, no-store'
+        if request.headers.get('X-Check-Libraries') == '1':
+            # The hints are optional. A busy or broken library must never hide Runs.
+            try:
+                response.headers['X-Events-Version'] = events_version(ws.owner, ws.catalogue.events(timeout=0))
+            except (CatalogueUnavailable, TypeError, ValueError):
+                pass
+            try:
+                response.headers['X-Tracks-Version'] = tracks.tracks_version(ws.owner)
+            except (HTTPException, TypeError, ValueError):
+                pass
+        return items
 
     @app.get('/api/activities/{key}')
-    def activity(key: str, ws=current):
-        return ws.present([ws.catalogue.get(key)])[0]
+    def activity(key: str, response: Response, ws=current):
+        response.headers['Cache-Control'] = 'private, no-store'
+        return ws.read(key)[0]
 
     @app.get('/api/activity-trash')
     def trash(ws=current):
@@ -194,6 +240,31 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         return save(ws, ordered, body.version)
+
+    @app.get('/api/activities/{key}/standings')
+    def session_standings(key: str, response: Response, ws=current):
+        response.headers['Cache-Control'] = 'private, no-store'
+        return standings(ws, key)
+
+    @app.get('/api/activities/{key}/runs/{run_id}/results')
+    def results(key: str, run_id: str, response: Response, ws=current):
+        response.headers['Cache-Control'] = 'private, no-store'
+        return run_results(ws, key, run_id)
+
+    @app.put('/api/activities/{key}/runs/{run_id}/results')
+    def adopt_result(key: str, run_id: str, body: AdoptResult, ws=current):
+        return run_results(ws, key, run_id, change=body, service=reports)
+
+    assignments = '/api/activities/{session_id}/runs/{run_id}/sources/{link_id}/assignments'
+
+    @app.get(assignments)
+    def read_assignments(session_id: str, run_id: str, link_id: str, response: Response, ws=current):
+        response.headers['Cache-Control'] = 'private, no-store'
+        return recording_assignments(ws, session_id, run_id, link_id)
+
+    @app.patch(assignments)
+    def assign_tracks(session_id: str, run_id: str, link_id: str, body: TrackBatch, ws=current):
+        return recording_assignments(ws, session_id, run_id, link_id, change=body)
 
     @app.put('/api/activities/{key}/runs/{run_id}')
     def edit_run(key: str, run_id: str, body: RunDraft, ws=current):

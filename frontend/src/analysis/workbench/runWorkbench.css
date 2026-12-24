@@ -1,3 +1,37 @@
+.lapReview { padding: 16px; }
+.recordedAssignments {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+}
+.recordedAssignments summary { cursor: pointer; font-weight: 600; }
+.recordedAssignments fieldset { border: none; margin: 12px 0 0; padding: 0; min-width: 0; }
+.recordedAssignments label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.recordedAssignments label input { width: auto; }
+.recordedAssignments :is(select, input, span, b) { max-width: 100%; overflow-wrap: anywhere; }
+.recordedAssignments .actBar { flex-wrap: wrap; }
+.runResultChoice {
+  max-width: 1600px;
+  margin: 0 auto 8px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+}
+.runResultChoice label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.runResultChoice select {
+  max-width: min(65vw, 460px);
+}
+.runResultChoice strong {
+  color: var(--grid-mark);
+}
 .replayInsights {
   position: fixed;
   inset: 0;
@@ -83,12 +117,22 @@
   max-height: 65vh;
   overflow: auto;
 }
-.runLaps section {
+.runLaps section,
+.lapBlock {
   display: grid;
   gap: 4px;
+}
+.runLaps section {
   margin-top: 16px;
 }
+.lapBlock {
+  --lap-step: 40px;
+}
+.lapBlock button:focus-visible {
+  outline-offset: -2px;
+}
 .runLaps section button {
+  min-height: calc(var(--lap-step) - 4px);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -96,6 +140,12 @@
 .runLaps b {
   margin-left: auto;
 }
+.lapBlock button::before {
+  content: "";
+  background: var(--lap-color, transparent);
+  box-sizing: border-box;
+}
+.lapBlock button::before,
 .runWorkbench i {
   display: inline-block;
   width: 10px;

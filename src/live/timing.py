@@ -7,12 +7,8 @@ import cv2
 import numpy as np
 
 from ..core.frame_reader import median_background
-from ..core.hybrid_tracker import HybridSingleObjectTracker
-from ..core.joint_tracker import JointTracker, MotionIMM
 from ..core.lap_detector import LapDetector
-from ..core.motion_lock import MotionLock
-from ..core.traffic import TrafficTracker
-from ..web.services.tracking_samples import append_samples, sample
+from ..core.tracker_factory import create_tracker
 from .rejoin import Rejoin
 
 
@@ -104,29 +100,19 @@ class LiveTracker:
         if self.allowed and any(not self.allowed((x + w / 2, y + h / 2)) for x, y, w, h in boxes):
             raise ValueError('A selected car is outside the track area.')
         self.first, self.fps = first, fps
-        self.joint = TrafficTracker.try_create(image, boxes, background, fps, self.allowed, True)
-        if self.joint is None and len(boxes) > 1:
-            self.joint = JointTracker(image, boxes, background, fps)
-        self.motion = None if self.joint else MotionLock.try_create(image, boxes[0], background, fps)
-        self.single = None if self.joint else (
-            self.motion or HybridSingleObjectTracker(image, boxes[0], background))
-        seeds = self.joint.initial_samples if self.joint else [self.single.initial_sample]
-        self.result = {'cars': [dict(id=car['id'], name=car['name'], samples=[sample(seed, first)])
-                                for car, seed in zip(cars, seeds)]}
+        self.tracker = create_tracker(image, boxes, background, fps, self.allowed, learn_appearance=True)
+        self.result = {'cars': self.tracker.initial_cars(cars, first)}
         self.clocks = [LapClock(finish) for _ in cars]
-        self.rejoin = Rejoin(image, boxes, background, fps, self.allowed) if self.joint else None
+        self.rejoin = Rejoin(image, boxes, background, fps, self.allowed) if self.tracker.rejoin else None
 
     @property
     def engine(self) -> str:
-        return ('traffic' if isinstance(self.joint, TrafficTracker) else 'joint' if self.joint
-                else 'motion-lock' if self.motion else 'hybrid')
+        return self.tracker.engine
 
     def update(self, index: int, image):
         options = {'allowed': self.allowed} if self.allowed else {}
         elapsed = index - self.first
-        rows = (self.joint.update(image, elapsed, **options) if self.joint
-                else [self.single.update(image, elapsed, **options)])
-        append_samples(self.result, rows, index, self.first, self.joint, self.motion)
+        self.tracker.advance(self.result, index, self.first, image, **options)
         if self.rejoin:
             cars = [car['samples'] for car in self.result['cars']]
             for i, body in self.rejoin.update(image, index, cars).items():
@@ -139,24 +125,7 @@ class LiveTracker:
             row = samples[frame - self.first] if frame >= self.first else None
             if row and not row['observed']:
                 row.update(x=point[0], y=point[1], bbox=list(map(float, box)), state='tracked', observed=True)
-        car = self.joint.cars[i]
-        (t0, old, _), (t, point, box) = body.path[-4], body.last
-        velocity = tuple((p - q) / (t - t0) for p, q in zip(point, old))
-        settled = elapsed - car.last_t == 1
-        car.last, car.last_t, car.box = point, elapsed, tuple(map(float, box))
-        car.size, car.pending, car.streak = max(box[2:]), None, 0
-        if isinstance(self.joint, JointTracker):
-            # Building a tracker is slow. A held car needs a new one only at times.
-            if settled and elapsed % 10:
-                car.motion.correct(point)
-                return
-            car.motion = MotionIMM(old, car.size, self.fps)
-            for _, step, _ in body.path[-3:]:
-                car.motion.predict()
-                car.motion.correct(step)
-            car.seed_tracker(image, car.box, elapsed)
-        else:
-            car.velocity, car.merged, car.blocked_until = velocity, None, -1
+        self.tracker.rejoin(i, body.path, image, elapsed)
 
     def new_laps(self, times) -> list[list[dict]]:
         return [clock.laps(car['samples'], times, self.fps)

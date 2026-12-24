@@ -1,11 +1,13 @@
 import math
 import unittest
+from unittest.mock import Mock
 
 import cv2
 import numpy as np
 
 from src.core.appearance import AppearanceHead, Learner, _Chain, trustworthy
-from src.core.traffic import TrafficTracker, _Region
+from src.core.foreground import Foreground, Region
+from src.core.traffic import TrafficTracker
 
 
 def synthetic_tracklets(seed=0, cars=5, dim=40, per=10):
@@ -28,6 +30,14 @@ def unit_mean(head, x):
 
 
 class AppearanceHeadTests(unittest.TestCase):
+    def test_self_check_encodes_each_view_once_and_counts_shared_endpoints(self):
+        head = Mock(side_effect=lambda x: x)
+        tracks = [np.tile([1., 0.], (5, 1)), np.tile([0., 1.], (6, 1))]
+        self.assertTrue(trustworthy(head, tracks, [(0, 5), (5, 10)]))
+        self.assertEqual(head.call_count, 2)
+        self.assertFalse(trustworthy(head, tracks, [(0, 4), (5, 10)]))
+        self.assertFalse(trustworthy(head, [], []))
+
     def test_learns_identity_from_constraints_only(self):
         X, spans, owner = synthetic_tracklets()
         head = AppearanceHead(X[0].shape[1], seed=0).fit(X, spans, steps=2400,
@@ -58,8 +68,7 @@ class AppearanceHeadTests(unittest.TestCase):
     def test_learner_needs_enough_tracklets(self):
         learner = Learner(400)
         road = np.full((200, 400, 3), 45, np.uint8)
-        from src.core.traffic import _Foreground
-        foreground = _Foreground(road)
+        foreground = Foreground(road)
         for t in range(1, 40):
             image = road.copy()
             cv2.rectangle(image, (20+5*t, 80), (37+5*t, 89), (220, 220, 220), -1)
@@ -85,6 +94,51 @@ class AppearanceReturnTests(unittest.TestCase):
         return TrafficTracker.try_create(self.image, self.boxes, self.road, 60.,
                                          learn_appearance=True, frame_count=frames)
 
+    def test_current_views_are_reused_until_learning_or_refit(self):
+        tracker = self.tracker
+        tracker.appearance = Mock(side_effect=lambda x: x)
+        vector = np.array([.8, .6])
+        tracker.current[0].append(vector)
+        for _ in range(3):
+            self.assertAlmostEqual(tracker._similarity(0, vector), 1.)
+        self.assertEqual(tracker.appearance.call_count, 1)
+        self.car.streak = 4
+        region = Region((89, 85), self.boxes[0], self.car.area, 100., self.car.anchor,
+                         vector=np.array([1., 0.]))
+        tracker._remember([object(), object()], [(0, 0)], [region], self.image, None, 3)
+        self.assertEqual(len(tracker.current[0]), 2)
+        self.assertLess(tracker._similarity(0, vector), 1.)
+        tracker.seed_vectors = [np.array([1., 0.]), np.array([0., 1.])]
+        tracker.learner = Mock()
+        tracker.learner.fit.return_value = lambda x: -x
+        tracker._learn([], self.image, None, 300)
+        self.assertLess(tracker._similarity(0, vector), 0.)
+
+    def test_closed_runs_keep_the_seed_and_match_full_reembedding(self):
+        tracker = self.tracker
+        tracker.seed_vectors = [views[0] for views in tracker.memory]
+        tracker.appearance = Mock(side_effect=lambda x: x)
+        for k in range(13):
+            tracker.current[0] = [np.array([1., float(k)])]
+            tracker._remember([None, object()], [], [], self.image, None, k)
+        self.assertEqual(tracker.appearance.call_count, 13)
+        self.assertEqual(len(tracker.memory[0]), 11)
+        np.testing.assert_array_equal(tracker.memory[0], tracker._embed_runs(0))
+
+    def test_two_missing_cars_share_one_region_score_for_this_frame_only(self):
+        tracker = self.tracker
+        tracker.appearance = Mock(side_effect=lambda x: x)
+        for car in tracker.cars:
+            car.project(20)
+        for i in (0, 1):
+            region = Region((89, 85), self.boxes[0], 180, 100., self.car.anchor,
+                             vector=np.eye(2)[i])
+            costs = np.zeros((2, 1))
+            tracker._confirm_returns(costs, [region], self.image, None)
+            self.assertEqual(costs[i, 0], 0.)
+            self.assertTrue(np.isinf(costs[1-i, 0]))
+        self.assertEqual(tracker.appearance.call_count, 2)
+
     def test_collection_stops_after_last_usable_fit(self):
         short = self.make_tracker(301)
         self.assertIsNone(short.learner)
@@ -98,7 +152,7 @@ class AppearanceReturnTests(unittest.TestCase):
 
     def return_at(self, t, size=18, existed=False):
         point = (89 + 6*t, 85)
-        region = _Region(point, (point[0]-9, 80, size, 10), 180, 100., self.car.anchor,
+        region = Region(point, (point[0]-9, 80, size, 10), 180, 100., self.car.anchor,
                          vector=np.array([1., 0.]))
         if t == 2:
             self.body = _Chain(t, region)
@@ -161,7 +215,7 @@ class MergeTests(unittest.TestCase):
         car.last_t, car.streak = 4, 4
         tracker.t = 5
         tracker.trails[0].extend([(3, (93, 80)), (4, (100, 80))])
-        shared = _Region((116, 80), (100, 75, 32, 10), 320, car.contrast, car.paint)
+        shared = Region((116, 80), (100, 75, 32, 10), 320, car.contrast, car.paint)
         passing = _Chain(3, shared)
         passing.path = [(132, 80), (126, 80), shared.point]
         passing.end = 5
@@ -177,7 +231,7 @@ class MergeTests(unittest.TestCase):
         # Two visible regions remain separate even when the boxes overlap.
         car.velocity = (7., 0.)
         car.project(5)
-        apart = _Region((104, 80), (95, 75, 18, 10), 180, car.contrast, car.paint)
+        apart = Region((104, 80), (95, 75, 18, 10), 180, car.contrast, car.paint)
         tracker.body_of = [passing, _Chain(5, apart)]
         costs = np.array([[.7, .2]])
         tracker._refuse_continuations(costs, [shared, apart])

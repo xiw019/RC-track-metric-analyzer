@@ -8,14 +8,14 @@ The editor prepares data. Opening a recording for analysis should never start a 
 * `analysis/useCarDetection.ts` owns the active request. A manual selection cancels the scan. A late response cannot replace the next selection.
 * `calibration/tileGeometry.ts` holds the existing fit checks and grid seed calculations. The three zoom controls share the same buttons and retain their individual reset behavior.
 * `replay/usePlaybackClock.ts` owns frame callbacks and timers. Its cleanup cancels the active callback or interval when playback stops.
-* `analysis/workbench/session.ts` defines the compact sample tuple. The analysis frame receives recording data through `mountDesk` after its static document loads. Keep recording values out of script source.
+* `analysis/workbench/session.ts` defines the compact sample tuple. AnalysisDesk owns the shadow root and mounts ReportView with the commands from `createReport`. Keep recording values out of script source.
 * `analysis/workbench/channels.js` draws the static traces once for each combination of canvas size, pixel ratio, language, page, unit, cars, laps, sector and channels. Scrubbing updates markers and the cursor. Replacing the canvas discards its cached layer.
 
 ## Server boundaries
 
-Each call to `create_api` builds one recording store, one result service and one tracking queue. Authentication, desktop access checks, static assets and shutdown belong to the application. The seven route modules register recordings, calibration, tracking, results, exports, activities and the track library. Saved ZIP snapshots retain their separate registrar. See the [0.4.8 architecture](Architecture.md) for dependencies and write boundaries.
+Each call to `create_api` builds one recording store, one result service and one tracking queue. Authentication, desktop access checks, static assets and shutdown belong to the application. The route registrars include Live timing, Run analysis, recording and track workflows. See the [current architecture](Architecture.md) for dependencies and write boundaries.
 
-Keep the shared recording lock around recording writes and the projection lock around overhead rendering. Tracking and frame detection use the same worker. A cancelled job must leave the previous published track intact. The samples module serializes observations and restores the saved prefix when a driver resumes tracking. Live results and snapshot creation use the same result service. Reopening a snapshot reads stored data.
+Keep the shared recording lock around recording writes and the projection lock around overhead rendering. Tracking and frame detection use the same worker. A cancelled job must leave the previous published track intact. The samples module serializes observations and restores the saved prefix when a driver resumes tracking. Recorded review and export share the checked report. Live timing reads committed passages. Session standings select one adopted result per Run.
 
 The tracking and calibration engines under `src/core` retain their original calculations. In particular, `TrafficTracker._reacquire` matches chains of observations against multiple cars. Any future optimization needs crowded examples with occlusions and known identities. The grid detector ranks proposals and limits the number of attempts. Profile proposal generation and lattice fitting separately before considering changes to that order.
 

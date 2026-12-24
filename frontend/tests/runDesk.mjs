@@ -1,6 +1,23 @@
+import { checkPreviewRelease } from "./previewRelease.browser.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { checkGridPreview } from "./gridPreview.browser.mjs";
+import { checkLimits } from "./limits.browser.mjs";
+import { checkDialogSaves, checkSetupRead, checkSetupDuringJob, checkJobBoundary } from "./setupRead.browser.mjs";
+import { checkSetupConflict } from "./setupConflict.browser.mjs";
+import { checkReportConflict, checkRefreshConflict } from "./reportConflict.browser.mjs";
+import { checkCarEdits, checkCarFocus } from "./carEdits.browser.mjs";
+import { checkFeedback } from "./feedback.browser.mjs";
+import { checkLapReview } from "./lapReview.browser.mjs";
+import { checkSparseReplay } from "./sparseReplay.browser.mjs";
+import { checkCorrection, checkReviewReadiness } from "./correction.browser.mjs";
+import { checkSelectionScan, checkFirstScan } from "./selectionScan.browser.mjs";
 import { checkDesk } from "./desk.browser.mjs";
+import { checkSavedReport } from "./savedReport.browser.mjs";
+import { checkLibraryReuse, checkRunReturn } from "./runReturn.browser.mjs";
+import { checkStartup, checkStartupReload } from "./startup.browser.mjs";
+import { checkActivityIndex } from "./activityIndex.browser.mjs";
+import { checkTrackingReconnect } from "./trackingReconnect.browser.mjs";
 
 // Compare the rendered text against the API, independently of the display helpers.
 function checkTelemetry(stats, result) {
@@ -44,6 +61,56 @@ function checkTelemetry(stats, result) {
 
 const origin = process.argv[2];
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+
+async function checkJobRecovery(page) {
+  const [session] = await (await page.request.get(origin + "/api/activities")).json();
+  const [run] = session.runs;
+  const [link] = run.sources;
+  const job = { id: "active", session_id: session.id, run_id: session.runs[0].id, video_id: link.id, status: "running", progress: 0 };
+  await page.route("**/api/jobs", (r) => r.fulfill({
+    json: [{ ...job, id: "old", video_id: link.asset_id }, job],
+  }));
+  await page.route("**/api/jobs/active", (r) => r.fulfill({ json: job }));
+  const view = origin + "/api/videos/" + link.id;
+  const editor = view + "/editor";
+  const opened = [];
+  page.on("request", (req) => {
+    if (/^\/api\/videos\/[^/]+(\/(results|editor))?$/.test(new URL(req.url()).pathname))
+      opened.push(req.url());
+  });
+  for (const [part, message] of [
+    ["metadata", "Run source unavailable."],
+    ["report", "The saved report does not match this Run source."],
+  ]) {
+    await page.route(editor, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const video = part === "metadata" ? json.video : json.result.video;
+      video.id = link.asset_id;
+      await route.fulfill({ response, json });
+    }, { times: 1 });
+    await page.goto(origin);
+    await page.getByText(message, { exact: true }).waitFor();
+    assert.equal(await page.locator(".editorName").count(), 0);
+    assert.deepEqual(opened.splice(0), [editor]);
+  }
+  const resumed = page.waitForRequest("**/api/jobs/active");
+  const read = page.waitForResponse(editor);
+  await page.reload();
+  await resumed;
+  assert.deepEqual(opened, [editor]);
+  const response = await read;
+  for (const [key, value] of [["session", session.id], ["run", run.id], ["source", link.id]]) {
+    assert.equal(response.request().headers()["x-rc-" + key], value);
+    assert.equal(response.headers()["x-rc-" + key], value);
+  }
+  for (const name of ["x-rc-setup", "x-rc-tracks"]) {
+    assert.ok(response.headers()[name]);
+    assert.notEqual(response.headers()[name], "none");
+  }
+  assert.equal(await page.locator(".editorName").innerText(), session.name + " / " + run.name);
+}
+
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage();
@@ -58,19 +125,22 @@ try {
     if (path.startsWith("/api/") && request.method() !== "GET")
       writes.push([request.method(), path]);
   });
-  const results = page.waitForResponse((r) => r.url().endsWith("/results"));
+  const editor = page.waitForResponse("**/api/videos/*/editor");
   async function openRun() {
     await page.locator(".actRun .actOpen").first().click();
   }
   await page.goto(origin);
   await openRun();
-  const result = await (await results).json();
+  const opened = await editor;
+  const { video, result } = await opened.json();
+  assert.equal(result.video.id, video.id);
+  assert.equal(opened.url(), origin + "/api/videos/" + video.id + "/editor");
   const stats = await checkDesk(page);
   checkTelemetry(stats, result);
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
 
-  const frame = page.frameLocator("iframe").first();
+  const frame = page.locator("[data-analysis-desk]");
   await frame.getByRole("button", { name: "Run data", exact: true }).click();
   const shared = page.locator(".replayInsights");
   await shared.getByText("Lap Analysis", { exact: true }).click();
@@ -85,8 +155,24 @@ try {
     (result.cars[0].laps[0].start_time + 1) * result.video.fps,
   );
   await frame.locator("#slider").fill(String(atFrame));
+  const rereads = [];
+  const watchReport = (request) => {
+    if (/\/(results|editor)$/.test(request.url())) rereads.push(request.url());
+  };
+  page.on("request", watchReport);
+  await frame.getByRole("button", { name: "All tools", exact: true }).click();
+  await page.getByRole("button", { name: "Analysis report", exact: true }).click();
+  await frame.locator("#lap0_0").waitFor();
+  page.off("request", watchReport);
+  assert.deepEqual(rereads, []);
+  assert.equal(await frame.locator("#slider").inputValue(), String(atFrame));
+  assert.equal(await frame.locator(".overviewTables input:checked").count(), 2);
   await frame.locator("#jump0").click();
   assert.match(await frame.locator("#elapsed").textContent(), /^1\.0/);
+  await frame.locator("#primary button").first().click();
+  await frame.locator("#lap0_1 button").press("Enter");
+  await frame.locator("#focusA").waitFor();
+  assert.match(await frame.locator("#focusA + .tag").textContent(), /L2/);
   await frame.locator("#primary button").first().click();
   await frame.locator("#lap0_0 td").nth(2).click();
   await frame.locator("#focusA").waitFor();
@@ -104,19 +190,18 @@ try {
   const slider = frame.locator("#slider");
   await slider.fill("50");
   await frame.locator("#play").click();
-  const desk = await page.locator("iframe").elementHandle();
-  const player = await desk.contentFrame();
-  await player.waitForFunction(
-    () => Number(document.getElementById("slider").value) > 50,
-    null,
+  const desk = await frame.elementHandle();
+  await page.waitForFunction(
+    (host) => Number(host.shadowRoot.getElementById("slider").value) > 50,
+    desk,
     { timeout: 5000 },
   );
   await frame.locator("#play").click();
-  await player.waitForFunction(() =>
-    [...document.querySelectorAll("video")].every(
-      (v) => v.readyState >= 2 && !v.seeking,
-    ),
-  );
+  await page.waitForFunction((host) => {
+    const videos = [...host.shadowRoot.querySelectorAll("video[src]")];
+    return videos.length === 2 && videos.every((v) => v.readyState >= 2 && !v.seeking);
+  }, desk);
+  await desk.dispose();
   await frame.locator("#primary button").first().click();
   assert.equal(await frame.locator("video[src]").count(), 1);
   assert.equal(
@@ -133,12 +218,80 @@ try {
   await openRun();
   await frame.locator("#lap0_0").waitFor();
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
-  assert.equal(await page.locator("iframe").count(), 1);
+  assert.equal(await page.locator("[data-analysis-desk]").count(), 1);
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
   console.log(
     "Browser checks passed for two laps, four viewports and 2412 telemetry values.",
   );
+
+  // Introduce a gap in a single browser response after checking the original telemetry.
+  const button = (name, scope = page) =>
+    scope.getByRole("button", { name, exact: true });
+  await button("English", frame).click();
+  await button("Back to runs", frame).click();
+  const gap = result.cars[0].samples[atFrame];
+  assert.equal(gap.observed, true);
+  await page.route(
+    opened.url(),
+    async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.result.cars[0].samples[atFrame].observed = false;
+      await route.fulfill({ response, json });
+    },
+    { times: 1 },
+  );
+  await openRun();
+  await button("Tracking", frame).click();
+  await button("Stop following " + result.cars[0].name).click();
+  const empty = button("Pick a car to follow");
+  await empty.waitFor();
+  await button("Analysis report").click();
+  await button("All tools", frame).click();
+  await button("Frame data").click();
+  await page.getByText("Gap at F" + gap.frame, { exact: true }).waitFor();
+  const reselect = button("Reselect car");
+  async function answerReselect(accept) {
+    const answer = page.waitForEvent("dialog", { timeout: 5000 }).then(async (dialog) => {
+      if (accept) await dialog.accept();
+      else await dialog.dismiss();
+      assert.equal(dialog.type(), "confirm");
+      assert.match(dialog.message(), /^Discard pending selections/);
+    });
+    await Promise.all([answer, reselect.click()]);
+  }
+  await answerReselect(false);
+  assert.ok(await reselect.isVisible());
+  assert.ok(await button("Back to telemetry").isVisible());
+  assert.ok(await empty.isHidden());
+  await answerReselect(true);
+  await empty.waitFor();
+  assert.ok(await reselect.isHidden());
+  const original = await page.request.get(opened.url().replace(/editor$/, "results"));
+  assert.deepEqual((await original.json()).cars[0].samples[atFrame], gap);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(errors, []);
+  console.log("Reselecting after removing the last car requires confirmation.");
+
+  async function checkFresh(check) {
+    const fresh = await browser.newPage();
+    fresh.setDefaultTimeout(8500);
+    fresh.on("pageerror", (error) => errors.push(error.message));
+    await check(fresh, origin);
+    await fresh.close();
+  }
+  await checkFresh(checkActivityIndex);
+  await checkFresh(checkPreviewRelease);
+  await checkFresh(checkSavedReport);
+  await checkFresh(checkGridPreview);
+  await checkFresh(checkDialogSaves);
+  await checkFresh(checkTrackingReconnect);
+  await checkLimits({ page, opened, result, frame, openRun, button, writes, errors });
+  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkReviewReadiness, checkSparseReplay, checkLapReview, checkFeedback, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
+    await checkFresh(check);
+  }
+  assert.deepEqual(errors, []);
 } finally {
   await browser.close();
 }

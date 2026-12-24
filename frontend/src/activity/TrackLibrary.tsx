@@ -1,20 +1,27 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Map as MapIcon, Plus } from "lucide-react";
-import type { Track } from "./model";
+import { useLibraryRead } from "./useLibraryRead";
+import { viewName, type Track } from "./model";
 
 import LayoutEditor from "./LayoutEditor";
-export { TrackMap } from "./MetricMap";
 
 type Props = {
   tracks: Track[];
-  library: { id: string; name: string }[];
   publish: (path: string, body: object, done?: () => void) => void;
 };
 
-export default function TrackLibrary({ tracks, library, publish }: Props) {
+type Reference = { id: string; session: string; run: string; name: string };
+
+export default function TrackLibrary({ tracks, publish }: Props) {
   const [selected, select] = useState("");
   const track = tracks.find((t) => t.id === selected) ?? tracks[0];
   const [trackName, setTrackName] = useState("");
+  const { result, warning } = useLibraryRead<Reference[]>(
+    "/track-library/sources", !!track?.layouts.length,
+  );
+  const library = useMemo(() => result?.data.map(({ id, session, run, name }) => ({
+    id, name: viewName(session, run, name),
+  })) ?? [], [result]);
   return (
     <>
       <div className="actRail">
@@ -25,8 +32,10 @@ export default function TrackLibrary({ tracks, library, publish }: Props) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            publish("", { name: trackName.trim() });
-            select("");
+            publish("", { name: trackName.trim() }, () => {
+              select("");
+              setTrackName("");
+            });
           }}
         >
           <label>
@@ -57,7 +66,7 @@ export default function TrackLibrary({ tracks, library, publish }: Props) {
           </button>
         ))}
       </div>
-      <div className="actMain">
+      <section className="actMain" tabIndex={-1}>
         <h2 translate="no">{track?.name}</h2>
         <p>
           Review a Run outline or draw a map in metres. Earlier revisions stay
@@ -85,6 +94,7 @@ export default function TrackLibrary({ tracks, library, publish }: Props) {
                 Add layout
               </button>
             </form>
+            {track.layouts.length > 0 && !result && (warning || <p role="status">Working…</p>)}
             {track.layouts.map((layout) => (
               <section className="actRun" key={layout.id}>
                 <h3 translate="no">{layout.name}</h3>
@@ -103,7 +113,7 @@ export default function TrackLibrary({ tracks, library, publish }: Props) {
             ))}
           </>
         )}
-      </div>
+      </section>
     </>
   );
 }
