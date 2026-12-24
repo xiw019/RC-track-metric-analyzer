@@ -222,7 +222,7 @@ export async function fetchSavedReport(
   signal?.throwIfAborted();
   if (report?.session_id !== sessionId || report.run_id !== runId)
     throw new Error(mismatchedReport);
-  return checkedReport(report.result, linkId);
+  return { result: checkedReport(report.result, linkId), tracks: response.headers.get(versionHeader) ?? undefined };
 }
 
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };

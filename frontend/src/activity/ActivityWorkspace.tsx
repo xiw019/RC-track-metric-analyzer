@@ -572,6 +572,7 @@ export default function ActivityWorkspace({
             <SavedReport
               key={`${view.sessionId}/${view.runId}/${view.linkId}`}
               source={view}
+              readOnly={readOnly}
               back={(refresh) => {
                 backToRuns();
                 if (refresh) refreshCatalogue();

@@ -18,7 +18,8 @@ type LapFields = {
 };
 type RecordedLap = LapFields & { replay: Replay; start: number; end: number };
 export type Lap = RecordedLap | (LapFields & { path: string });
-export type Row = { id: number; name: string; laps: Lap[] };
+export type Row = { id: number | string; name: string; laps: Lap[] };
+export type AssignedCars = ReadonlyMap<number, { id: string; name: string }>;
 
 // A stint can move between cars. Its lap key survives a name or number change.
 export function currentLaps(rows: Row[], selected: Lap[]): Lap[] {
@@ -61,11 +62,15 @@ export type Summary = {
 };
 
 // A track ID is local to one generation of one source, never a library vehicle.
-export function recordedRows(replay: Replay): Row[] {
-  return replay.cars.map(({ id: car, name, laps }) => ({
-    id: car,
-    name,
-    laps: laps.map((lap) => ({
+export function recordedRows(replay: Replay, assigned?: AssignedCars): Row[] {
+  const rows = new Map<Row["id"], { id: Row["id"]; name: string; laps: RecordedLap[] }>();
+  for (const { id: car, name: alias, laps } of replay.cars) {
+    const vehicle = assigned?.get(car);
+    const id = vehicle?.id ?? car;
+    const name = vehicle?.name ?? alias;
+    const row = rows.get(id) ?? { id, name, laps: [] as RecordedLap[] };
+    rows.set(id, row);
+    for (const lap of laps) row.laps.push({
       id: [replay.key, replay.revision, car, lap.n].join("/"),
       name,
       number: lap.n,
@@ -75,8 +80,17 @@ export function recordedRows(replay: Replay): Row[] {
       end: lap.end,
       car,
       estimated: lap.est,
-    })),
-  }));
+    });
+  }
+  // Only a confirmed vehicle combines fragments. Raw lap IDs and trace lookups
+  // stay with the original observation, including across an undo.
+  for (const row of rows.values()) {
+    if (typeof row.id !== "string") continue;
+    const { laps } = row;
+    laps.sort((a, b) => a.start - b.start);
+    laps.forEach((lap, i) => { lap.number = i + 1; });
+  }
+  return [...rows.values()];
 }
 
 // Pass prior rows only for a delta from the same Run and unchanged roster.
@@ -106,7 +120,7 @@ export function timingRows(base: string, data: Summary, prior: Row[] = []): Row[
       number: row.laps.length + 1,
       duration: lap.duration,
       path: base + "/laps/" + id,
-      car: row.id,
+      car: vehicle,
     });
   }
   return [...rows.values()];

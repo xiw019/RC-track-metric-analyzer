@@ -104,7 +104,7 @@ export default function RunResults({ owner, readOnly, back }: {
     )}
     {selected?.kind === "recording" && (
       <SavedReport key={selected.revision} source={{ ...owner, linkId: selected.id }}
-        revision={selected.revision} back={back} confirm={confirm} />
+        revision={selected.revision} back={back} confirm={confirm} readOnly={readOnly} />
     )}
   </>;
 }

@@ -2,6 +2,7 @@ import { bySamples, sampleAtFrame, samplesBetween } from "../../replay/paths.ts"
 import { speedCeiling } from "../../replay/speedColors.ts";
 import { clipRange } from "../../activity/model.ts";
 import type { Result, Sample, Video } from "../../types";
+import type { ReportOwner } from "../../library/recording";
 
 // Source frame numbers belong to the observations, independent of video
 // duration or playback rate. A correction replaces the sample array.
@@ -42,7 +43,7 @@ export const frameIndex = bySamples((rows) => {
 
 // All recordings share one timeline. Aligned traces unlock comparison only
 // when every recorded lap is represented, including laps from slower cars.
-export function recordingSession(v: Video, r: Result | null, revision?: string) {
+export function recordingSession(v: Video, r: Result | null, tracks?: string, owner?: ReportOwner) {
   const chrono = r?.chrono,
     bird = r?.bird,
     calibration = r?.calibration ?? v.calibration;
@@ -106,7 +107,9 @@ export function recordingSession(v: Video, r: Result | null, revision?: string) 
   return {
     basic: !aligned,
     key: v.id,
-    revision,
+    revision: tracks?.split(":", 1)[0],
+    tracks,
+    owner,
     title: v.name.replace(/^[a-f0-9]{8}_/i, ""),
     fps: v.fps,
     frames: v.frames,

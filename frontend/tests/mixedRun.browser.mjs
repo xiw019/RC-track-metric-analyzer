@@ -54,6 +54,22 @@ try {
   await button(a, "Run data").click();
   await button(a, "Side").waitFor();
   assert.equal(await picker(a).inputValue(), side.id);
+  const panel = (page) => page.locator(".recordedAssignments");
+  await panel(a).locator("summary").click();
+  await panel(a).getByRole("checkbox").check();
+  await panel(a).getByRole("combobox").selectOption({ label: "Car 1" });
+  await button(a, "Assign").click();
+  await button(a, "Car 1").waitFor();
+  assert.equal(await rows(a).locator("td:nth-child(2)").innerText(), "2");
+  await button(a, "Back to runs").click();
+  await button(a, "Run data").click();
+  await button(a, "Car 1").waitFor();
+  await panel(a).locator("summary").click();
+  await panel(a).getByRole("checkbox").check();
+  await button(a, "Undo").click();
+  await button(a, "Side").waitFor();
+  assert.equal((await read()).adopted, side.id);
+  assert.equal(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
   console.log("Two-window Run result preview, selection, conflict and reopen passed.");
 } finally {

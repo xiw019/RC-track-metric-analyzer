@@ -14,6 +14,7 @@ import {
 } from "./runData";
 import { LapPicker, colors } from "./LapPicker";
 import { currentLaps } from "./runRows";
+import { useRecordedVehicles } from "./RecordingAssignments";
 import "./runWorkbench.css";
 
 const speed = (kmh: number | undefined, unit: SpeedUnit) =>
@@ -169,6 +170,7 @@ type Props = {
   focusCapture?: boolean;
   children?: ReactNode;
   confirm?: ReactNode;
+  readOnly?: boolean;
   back?: () => void;
 };
 
@@ -176,7 +178,7 @@ export default function RunWorkbench(props: Props) {
   const { source } = props;
   const key = source.kind === "timing"
     ? `timing/${source.sessionId}/${source.runId}`
-    : source.kind === "recording" ? source.replay.key : source.linkId;
+    : [source.kind === "recording" ? source.replay.key : source.linkId, source.replay?.tracks].join("/");
   return <RunView key={key} {...props} />;
 }
 
@@ -186,12 +188,14 @@ function RunView({
   cars,
   children,
   confirm,
+  readOnly,
   setup,
   focusCapture,
   back,
 }: Props) {
   const { unit } = useReplayDisplay();
-  const { rows, error, ready } = useRows(source, !!cars);
+  const { assigned, panel } = useRecordedVehicles(source.kind === "timing" ? undefined : source.replay, readOnly);
+  const { rows, error, ready } = useRows(source, !!cars, assigned);
   const [detail, setDetail] = useState(false);
   const showData = !setup && !focusCapture && (source.kind !== "report" || !!source.replay);
   const [chosen, select] = useState<Lap[]>([]);
@@ -226,6 +230,7 @@ function RunView({
         {cars && <small>Experimental</small>}
       </header>
       {children}
+      {panel}
       {error && showData && <p role="alert">Cannot read lap data. Retrying…</p>}
       {!showData ? null : summary ? (
         <div className="runSummary">

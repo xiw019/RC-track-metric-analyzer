@@ -531,8 +531,9 @@ export default function Workspace({
       { ...v, calibration: calibrated ? saved : null },
       result,
       result?.[tracksVersion],
+      { sessionId: source.sessionId, runId: source.runId, linkId: source.id },
     );
-  }, [editing, reportStale, v, result, calibrated, saved]);
+  }, [editing, reportStale, v, result, calibrated, saved, source]);
   // Map the track as soon as the floor tiles are found, so the driver sees it happen.
   const proposal =
     trackGrid.state.kind === "ready" ? trackGrid.edits?.cal : undefined;
@@ -671,7 +672,7 @@ export default function Workspace({
       <Suspense fallback={<p>Opening report…</p>}>
         {feedback.reportBanner}
         <AnalysisDesk
-          // The iframe reads its report once. Keep it mounted on cancel.
+          // Keep the current player and selection mounted when an edit is cancelled.
           key={revision}
           blocked={busy || !!finishView}
           historyKey={source.key}

@@ -5,6 +5,7 @@ import {
   recordedRows,
   recordedTrace,
   timingRows,
+  type AssignedCars,
   type Lap,
   type Passage,
   type Replay,
@@ -20,15 +21,15 @@ export type RunSource =
   | { kind: "report"; linkId: string; replay?: Replay }
   | { kind: "recording"; replay: Replay };
 
-export function useRows(source: RunSource, active: boolean) {
+export function useRows(source: RunSource, active: boolean, assigned?: AssignedCars) {
   const base =
     source.kind === "timing" ? runPath(source.sessionId, source.runId) : undefined;
   const replay = source.kind === "timing" ? undefined : source.replay;
   const [rows, setRows] = useState<Row[]>();
   const [error, setError] = useState(false);
   const saved = useMemo(
-    () => (replay ? recordedRows(replay) : undefined),
-    [replay],
+    () => (replay ? recordedRows(replay, assigned) : undefined),
+    [replay, assigned],
   );
   useEffect(() => {
     if (!base) return;

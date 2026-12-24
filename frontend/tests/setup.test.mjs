@@ -275,7 +275,7 @@ test("A saved report belongs to the requested Session, Run and source", async (t
     assert.equal(init.method ?? "GET", "GET");
     return Response.json(payload);
   });
-  assert.deepEqual(await fetchSavedReport(owner), report.result);
+  assert.deepEqual(await fetchSavedReport(owner), { result: report.result, tracks: undefined });
   for (const invalid of [
     { session_id: "other" }, { run_id: "other" }, { result: { video: { id: "other" } } },
   ]) {

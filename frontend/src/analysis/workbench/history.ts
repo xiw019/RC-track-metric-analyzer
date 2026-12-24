@@ -6,7 +6,7 @@ type Bookmark = { selection: LapKey[]; position: number; frame: number };
 type Saved = { bookmark: Bookmark; timing: string };
 
 // Retain small numeric bookmarks only for the lifetime of the Studio window.
-// Never keep the iframe, its media, or its measurement arrays alive.
+// Never keep the player, its media, or its measurement arrays alive.
 export function replayHistory() {
   const saved = new Map<string, Saved>();
   return (run: Run, key = run.key) => {

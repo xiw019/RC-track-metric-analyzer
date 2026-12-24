@@ -1,0 +1,129 @@
+import { useEffect, useMemo, useState } from "react";
+import { api } from "../../api";
+import { tr } from "../../locale/Language";
+import type { Identity } from "../../live/vehicleChanges";
+import type { Replay } from "./runRows";
+
+type Vehicle = Pick<Identity, "id" | "name" | "number">;
+type Track = { id: number; vehicle: string | null; revision: number; can_undo: boolean };
+type Directory = {
+  session_id: string;
+  run_id: string;
+  link_id: string;
+  tracks_version: string;
+  tracks: Track[];
+  identities: Vehicle[];
+};
+
+function label(car: Vehicle) {
+  return car.name || tr("Car") + " " + car.number;
+}
+
+function indexVehicles(data?: Directory) {
+  const rows = new Map<number, { id: string; name: string }>();
+  if (!data) return rows;
+  const vehicles = new Map(data.identities.map((car) => [car.id, car]));
+  for (const track of data.tracks) {
+    const car = track.vehicle && vehicles.get(track.vehicle);
+    if (car) rows.set(track.id, { id: car.id, name: label(car) });
+  }
+  return rows;
+}
+
+// Every view is keyed by the source and report generation. A late read or
+// write from a closed view cannot replace the next recording's directory.
+export function useRecordedVehicles(replay?: Replay, readOnly = false) {
+  const owner = replay?.owner;
+  const version = replay?.tracks;
+  const path = owner && version &&
+    `/activities/${owner.sessionId}/runs/${owner.runId}/sources/${owner.linkId}/assignments`;
+  const [data, setData] = useState<Directory>();
+  const [failure, setFailure] = useState("");
+  const [attempt, retry] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const assigned = useMemo(() => indexVehicles(data), [data]);
+
+  function accept(next: Directory) {
+    if (!owner || next.session_id !== owner.sessionId || next.run_id !== owner.runId ||
+        next.link_id !== owner.linkId || next.tracks_version !== version)
+      throw new Error("This track changed. Reopen the recording before assigning a car.");
+    setData(next);
+    setFailure("");
+  }
+
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    api<Directory>(path, { signal })
+      .then((next) => { if (!signal.aborted) accept(next); })
+      .catch((err) => { if (!signal.aborted) setFailure(err.message); });
+    return () => controller.abort();
+  }, [path, version, attempt]);
+
+  async function save(selected: Track[], vehicle: string | null, name?: string, undo = false) {
+    if (!path || saving || readOnly || failure || !selected.length) return;
+    setSaving(true);
+    try {
+      const changes = selected.map(({ id, revision }) => ({ track: id, revision, vehicle, undo }));
+      accept(await api<Directory>(path, { method: "PATCH",
+        body: JSON.stringify({ tracks_version: version, changes, new_name: name }) }));
+    } catch (e) {
+      setFailure((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const panel = path && replay && (
+    <details className="recordedAssignments">
+      <summary>Vehicle assignments</summary>
+      {failure ? <div role="alert">{failure} <button onClick={() => retry(attempt + 1)}>Reload</button></div>
+        : !data ? <span role="status">Loading vehicle library...</span>
+        : <AssignmentForm data={data} replay={replay} assigned={assigned} disabled={saving || readOnly} save={save} />}
+    </details>
+  );
+  return { assigned, panel };
+}
+
+type Props = {
+  data: Directory;
+  replay: Replay;
+  assigned: ReturnType<typeof indexVehicles>;
+  disabled: boolean;
+  save: (tracks: Track[], vehicle: string | null, name?: string, undo?: boolean) => Promise<void>;
+};
+
+function AssignmentForm({ data, replay, assigned, disabled, save }: Props) {
+  const [picked, pick] = useState<number[]>([]);
+  const [target, choose] = useState("");
+  const [name, edit] = useState("");
+  const selected = data.tracks.filter((track) => picked.includes(track.id));
+  const aliases = new Map(replay.cars.map((car) => [car.id, car.name]));
+  const create = target === "new";
+  return <fieldset disabled={disabled}>
+    <legend>Select recording tracks</legend>
+    {data.tracks.map(({ id }) => (
+      <label key={id}>
+        <input type="checkbox" checked={picked.includes(id)}
+          onChange={(e) => pick(e.target.checked ? [...picked, id] : picked.filter((key) => key !== id))} />
+        <span translate="no">#{id} · {aliases.get(id)}</span> →
+        {assigned.has(id) ? <b translate="no">{assigned.get(id)?.name}</b> : <span>Unassigned</span>}
+      </label>
+    ))}
+    <div className="actBar">
+      <select aria-label="Vehicle identity" value={target} onChange={(e) => choose(e.target.value)}>
+        <option value="">Choose a vehicle</option>
+        {data.identities.map((car) => <option key={car.id} value={car.id} translate="no">{label(car)}</option>)}
+        <option value="new">New identity</option>
+      </select>
+      {create && <input aria-label="Car name" maxLength={60} value={name} onChange={(e) => edit(e.target.value)} />}
+      <button disabled={!selected.length || !target || (create && !name.trim())}
+        onClick={() => save(selected, create ? null : target, create ? name.trim() : undefined)}>Assign</button>
+      <button disabled={!selected.some((track) => track.vehicle)}
+        onClick={() => save(selected, null)}>Clear assignment</button>
+      <button disabled={!selected.length || !selected.every((track) => track.can_undo)}
+        onClick={() => save(selected, null, undefined, true)}>Undo</button>
+    </div>
+  </fieldset>;
+}

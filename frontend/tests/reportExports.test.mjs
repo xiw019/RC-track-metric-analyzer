@@ -15,7 +15,7 @@ test("Offline review pins the selected tracks and setup and refuses a missing or
     return Response.json({ session_id: "s", run_id: "r", result }, { headers });
   });
   const read = () => fetchSavedReport(choice, undefined, "foo.bar");
-  assert.deepEqual(await read(), result);
+  assert.deepEqual(await read(), { result, tracks: "foo" });
   for (headers of [{ ...pins, "X-RC-Tracks": "Foo" }, { ...pins, "X-RC-Setup": "baR" }, {}])
     await assert.rejects(read(), /changed/);
   for (const revision of ["", "foo.", ".bar", "foo.bar.baz"])

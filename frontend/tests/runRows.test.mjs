@@ -119,6 +119,24 @@ test("Recording laps stay with their linked view, local car and fractional clock
   }
 });
 
+test("A confirmed vehicle joins fragments by time without changing lap or trace identity", () => {
+  const track = (id, start) => ({ id, name: "Observed " + id, samples: [], stats: {},
+    laps: [{ lap_number: 1, start_frame: start, end_frame: start + 3, lap_time: 3 }] });
+  const replay = recordingSession({ id: "side", name: "Test", fps: 1, frames: 30 },
+    { cars: [track(5, 10), track(9, 1)] }, "analysis:alias");
+  const original = recordedRows(replay);
+  const car = { id: "vehicle", name: "Copper" };
+  const joined = recordedRows(replay, new Map([[5, car], [9, car]]));
+  assert.equal(joined.length, 1);
+  assert.equal(joined[0].name, "Copper");
+  assert.deepEqual(joined[0].laps.map((l) => [l.number, l.car, l.duration]), [[1, 9, 3], [2, 5, 3]]);
+  const first = original[0].laps[0];
+  assert.equal(currentLaps(joined, [first])[0], joined[0].laps[1]);
+  assert.equal(currentLaps(original, [joined[0].laps[1]])[0], first);
+  assert.equal(first.number, 1);
+  assert.equal(first.id, "side/analysis/5/1");
+});
+
 test("Long laps preserve the downsampling phase and resume immediately after gaps", () => {
   const first = 642001, last = first + 1800;
   const samples = [0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 1799, 1800].map((offset) => ({

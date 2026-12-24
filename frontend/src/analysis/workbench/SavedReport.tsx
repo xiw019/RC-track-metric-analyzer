@@ -8,10 +8,11 @@ type Props = {
   source: ReportOwner & { title: string };
   revision?: string;
   confirm?: ReactNode;
+  readOnly?: boolean;
   back: (refresh: boolean) => void;
 };
 
-export default function SavedReport({ source, back, revision, confirm }: Props) {
+export default function SavedReport({ source, back, revision, confirm, readOnly }: Props) {
   const { sessionId, runId, linkId } = source;
   const [replay, setReplay] = useState<Replay>();
   const [error, setError] = useState("");
@@ -20,8 +21,8 @@ export default function SavedReport({ source, back, revision, confirm }: Props) 
     const controller = new AbortController();
     const { signal } = controller;
     fetchSavedReport({ sessionId, runId, linkId }, signal, revision)
-      .then((result) => {
-        if (!signal.aborted) setReplay(recordingSession(result.video, result, revision));
+      .then(({ result, tracks }) => {
+        if (!signal.aborted) setReplay(recordingSession(result.video, result, tracks, { sessionId, runId, linkId }));
       })
       .catch((e: Error) => {
         if (!signal.aborted) setError(e.message || "Could not open analysis.");
@@ -38,6 +39,7 @@ export default function SavedReport({ source, back, revision, confirm }: Props) 
     <RunWorkbench
       title={source.title}
       confirm={confirm}
+      readOnly={readOnly}
       source={{ kind: "report", linkId: source.linkId, replay }}
       back={() => back(!!error)}
     >
@@ -48,7 +50,7 @@ export default function SavedReport({ source, back, revision, confirm }: Props) 
         </div>
       ) : (
         <p role="status">
-          {!replay ? "Working…" : revision ? "Saved measurements" : "Original video unavailable. This report is read-only."}
+          {!replay ? "Working…" : revision ? "Saved measurements" : "Original video unavailable. Saved measurements are read-only."}
           {replay && !replay.hasFinish && <> <span>No finish line is set. Lap times are unavailable.</span></>}
         </p>
       )}
