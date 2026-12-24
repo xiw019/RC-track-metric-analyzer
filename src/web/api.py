@@ -26,7 +26,6 @@ from .routes.recordings import register_recordings
 from .routes.results import register_results
 from .routes.track_library import register_track_library
 from .routes.tracking import register_tracking
-from .saved_sessions import register_saved_sessions
 from .schemas import (
     Calibration,
     Credentials,
@@ -57,7 +56,6 @@ def create_api(
     *,
     desktop: bool = False,
     serve_frontend: bool = True,
-    legacy_api: bool = False,
 ) -> FastAPI:
     if desktop and (users_file or data_root):
         raise ValueError('Desktop mode uses its own isolated directory.')
@@ -68,7 +66,7 @@ def create_api(
     )
     manager = None if desktop else UserManager(str(users_file or data_root / 'users.json'))
     sessions: dict[str, tuple[str, float]] = {}
-    store = RecordingStore(data_root, require_run=not legacy_api)
+    store = RecordingStore(data_root)
     queue = TrackingJobs(store)
     results = ResultService(store)
     live = None
@@ -158,10 +156,6 @@ def create_api(
     register_track_library(app, user, store)
     register_calibration(app, user, store)
     register_tracking(app, user, store, queue)
-    if legacy_api:
-        register_saved_sessions(
-            app, user, store.videos_dir, store.find_video, store.video, results.result_for, queue.idle_recording
-        )
     register_results(app, user, store, queue, results)
     register_exports(app, user, results)
 

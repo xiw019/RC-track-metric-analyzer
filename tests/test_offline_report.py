@@ -25,7 +25,7 @@ class OfflineReportTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         measured_run(self.root, *seed(self.root))
-        self.store = RecordingStore(self.root, require_run=True)
+        self.store = RecordingStore(self.root)
         self.workspace = ActivityWorkspace(self.store, 'local')
         (self.session, self.version), = self.workspace.catalogue.activities()
         self.run, = self.session.runs

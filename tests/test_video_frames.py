@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 from fastapi.testclient import TestClient
+from run_fixture import RunClient
 
 from src.core.bidirectional import refine
 from src.core.encoding import encoder
@@ -82,9 +83,9 @@ class VideoFrameTests(unittest.TestCase):
 
     def test_existing_recording_uses_the_last_visible_frame_for_tracking(self):
         with patch.dict(os.environ, RC_STUDIO_DATA=str(self.root)):
-            app = create_api(desktop=True, serve_frontend=False, legacy_api=True)
-        client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
-        url = '/api/videos/' + client.get('/api/videos').json()[0]['id']
+            app = create_api(desktop=True, serve_frontend=False)
+        client = self.enterContext(RunClient(app, self.root, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
+        url = '/api/videos/' + client.import_run()
         self.assertEqual(client.get(url + '/frames/59').status_code, 200)
         outside = client.get(url + '/frames/60')
         self.assertEqual(outside.status_code, 422)

@@ -13,7 +13,7 @@ The editor prepares data. Opening a recording for analysis should never start a 
 
 ## Server boundaries
 
-Each call to `create_api` builds one recording store, one result service and one tracking queue. Authentication, desktop access checks, static assets and shutdown belong to the application. The seven route modules register recordings, calibration, tracking, results, exports, activities and the track library. Saved ZIP snapshots retain their separate registrar. See the [0.4.8 architecture](Architecture.md) for dependencies and write boundaries.
+Each call to `create_api` builds one recording store, one result service and one tracking queue. Authentication, desktop access checks, static assets and shutdown belong to the application. The seven route modules register recordings, calibration, tracking, results, exports, activities and the track library. The historical ZIP snapshot registrar has been removed. See the [0.4.8 architecture](Architecture.md) for dependencies and write boundaries.
 
 Keep the shared recording lock around recording writes and the projection lock around overhead rendering. Tracking and frame detection use the same worker. A cancelled job must leave the previous published track intact. The samples module serializes observations and restores the saved prefix when a driver resumes tracking. Live results and snapshot creation use the same result service. Reopening a snapshot reads stored data.
 

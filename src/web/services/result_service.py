@@ -7,7 +7,6 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 import numpy as np
 
-from ...analysis.recorded import RecordedAnalysis
 from ...core.bird import TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for
@@ -22,15 +21,11 @@ class ResultService:
         self.store = store
         self.cache = ReportCache()
 
-    def result_for(self, username: str, video_id: str) -> RecordedAnalysis:
-        result, _ = self.measure(self.store.recording(username, video_id))
-        return RecordedAnalysis(result, report_id=video_id)
-
     def read(self, source: ReportSource, expected_setup=None, expected_tracks=None):
         """Share a validated snapshot across preview, adoption, editor and downloads."""
         with self.store.lock:
             versions = source.report_versions(expected_setup)
-            if expected_tracks is not None and (not versions or expected_tracks != versions.tracks):
+            if expected_tracks is not None and expected_tracks != versions.tracks:
                 raise TracksChanged()
             before = revision(source, versions)
         body = self.cache.get(source, before) if before else None
@@ -38,7 +33,7 @@ class ResultService:
             source.verify_current()
             return body, versions
 
-        tracks = versions.tracks if versions else None
+        tracks = versions.tracks
         if isinstance(source, Recording):
             report, products = self.measure(source, expected=tracks)
         else:
@@ -48,9 +43,8 @@ class ResultService:
                 before = before._replace(saved_motion=prepared)
         body = JSONResponse(report).body
         with self.store.lock:
-            if versions:
-                source.verify_setup(versions.setup)
-                source.verify_tracks(versions.tracks)
+            source.verify_setup(versions.setup)
+            source.verify_tracks(versions.tracks)
             after = revision(source, versions) if before else None
             self.cache.remember(source, before, after, products, report, body)
         return body, versions
@@ -118,11 +112,11 @@ class ResultService:
             # Verify the camera and read the tracks only after taking the projection lock.
             recording.verify_current()
             with self.store.lock:
-                if recording.source and recording.calibration() != cal:
+                if recording.calibration() != cal:
                     raise SetupChanged()
             raw = recording.read_tracks(guard=self.store.lock, expected=expected)
             try:
-                key = projection_key(recording, raw, cal) if recording.source else None
+                key = projection_key(recording, raw, cal)
                 plane = _plane(recording, raw, cal)
             except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
                 result = analyse(raw, cal)
@@ -134,10 +128,8 @@ class ResultService:
             except OSError:
                 alignment = None
             result = analyse(raw, cal, plane)
-            saved = None
-            if key:
-                recording.verify_current()
-                saved = save_projection(recording, raw, cal, key, plane.ground)
+            recording.verify_current()
+            saved = save_projection(recording, raw, cal, key, plane.ground)
             try:
                 plane.render(result, recording.video_id, boundary=cal.drive_mask.outer if cal.drive_mask else [])
                 result['bird']['maskOrigin'] = mask_origin(plane, result['bird'])

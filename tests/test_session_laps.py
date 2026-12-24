@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import cv2
 import numpy as np
-from fastapi.testclient import TestClient
+from run_fixture import RunClient
 
 from src.auth import UserManager
 from src.core.lap_detector import LapDetector
@@ -48,9 +48,9 @@ class TimingTests(unittest.TestCase):
             for _ in range(85):
                 writer.write(np.full((80,100,3), 80, np.uint8))
             writer.release()
-            with TestClient(create_api(root, serve_frontend=False, legacy_api=True)) as client:
+            with RunClient(create_api(root, serve_frontend=False), root) as client:
                 client.post('/api/login', json=dict(username='driver', password='test-password-123'))
-                video_id = client.get('/api/videos').json()[0]['id']
+                video_id = client.import_run()
                 url = f'/api/videos/{video_id}'
                 endpoint = url + '/calibration/finish'
                 self.assertEqual(client.get(url+'/overhead').status_code, 422)
@@ -58,7 +58,7 @@ class TimingTests(unittest.TestCase):
                 cal.update(finish=[], reference=7, drive_mask=dict(outer=[[0,0],[5,0],[5,5],[0,5]]))
                 self.assertEqual(client.put(url+'/calibration', json=cal).status_code, 200)
                 preview = client.get(url+'/overhead').json()
-                raw = dict(video=dict(fps=30), start_frame=0, end_frame=84,
+                raw = dict(video=dict(id=video_id, fps=30), start_frame=0, end_frame=84,
                            cars=[dict(id=1, samples=circuit()), dict(id=6, samples=circuit()[:60])])
                 tracks = user/'studio'/video_id/'tracks.json'
                 tracks.write_text(json.dumps(raw))
@@ -97,15 +97,14 @@ class TimingTests(unittest.TestCase):
             (user/'videos').mkdir(parents=True)
             (user/'videos'/'test.mp4').touch()
             meta = dict(width=100, height=80, fps=30, frames=85)
-            with TestClient(create_api(root, serve_frontend=False, legacy_api=True)) as client, patch('src.web.services.media.video_metadata', return_value=meta):
+            with RunClient(create_api(root, serve_frontend=False), root) as client, patch('src.web.services.media.video_metadata', return_value=meta):
                 client.post('/api/login', json=dict(username='driver', password='test-password-123'))
-                video_id = client.get('/api/videos').json()[0]['id']
+                video_id = client.import_run()
                 url = f'/api/videos/{video_id}'
                 studio = user/'studio'/video_id
-                studio.mkdir(parents=True)
                 sample = circuit()
                 sample[20].update(observed=False, state='predicted')
-                raw = dict(video=meta, cars=[dict(id=1, samples=sample), dict(id=6, samples=circuit()[:60])])
+                raw = dict(video=dict(meta, id=video_id), cars=[dict(id=1, samples=sample), dict(id=6, samples=circuit()[:60])])
                 (studio/'tracks.json').write_text(json.dumps(raw))
                 gate = dict(finish=[list(point) for point in GATE], finish_reference=7)
                 for changes in [dict(finish_reference=85), dict(finish=[[5,5]]),
@@ -272,15 +271,15 @@ class TimingTests(unittest.TestCase):
             user = root/'users'/'driver'
             (user/'videos').mkdir(parents=True)
             (user/'videos'/'test.mp4').touch()
-            with TestClient(create_api(root, serve_frontend=False, legacy_api=True)) as client:
+            with RunClient(create_api(root, serve_frontend=False), root) as client:
                 client.post('/api/login', json=dict(username='driver',password='test-password-123'))
-                video_id = client.get('/api/videos').json()[0]['id']
+                with patch('src.web.services.media.video_metadata', return_value={'frames': 85}):
+                    video_id = client.import_run()
                 studio = user/'studio'/video_id
-                studio.mkdir(parents=True)
                 samples = circuit()
                 samples[20]['observed'] = False
                 samples[73].update(observed=False, state='lost')
-                raw = dict(video=dict(fps=30), cars=[dict(id=1,samples=samples)])
+                raw = dict(video=dict(id=video_id, fps=30), cars=[dict(id=1,samples=samples)])
                 (studio/'tracks.json').write_text(json.dumps(raw))
                 (studio/'calibration.json').write_text(gate_calibration().model_dump_json())
                 with patch('src.web.services.result_service.TrackPlane', side_effect=ValueError('test image space')):

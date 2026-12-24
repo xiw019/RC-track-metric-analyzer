@@ -12,7 +12,7 @@ The adapter borrows sample rows, distance channels and the reference path. Treat
 * A timed lap only needs a number and duration. Crossing times retain their original precision. Frame indices stay relative to the source recording. Missing geometry, measurements and distance channels remain absent. A candidate alone cannot supply a measured position.
 * A source without video can construct domain values directly. It can omit frames, geometry and telemetry. Keep source specific diagnostics in the adapter.
 * The [CSV writer](../src/analysis/trajectory_csv.py) reads original pixel coordinates and recovery fields. For ordered frames it assigns each lap from its first frame up to the next crossing, excluding the end frame. Frames outside completed laps keep empty timing cells. This convention applies to CSV. The measurement engine retains its own sampling rules.
-* JSON responses and version 1 archives keep the original payload, including unfamiliar fields. A snapshot owns its image URL. Saving copies only the result and image dictionaries when changing that URL. Revision checks, source stamps and atomic publication stay with [saved sessions](../src/web/saved_sessions.py).
+* JSON responses and exports preserve the measured payload, including unfamiliar fields. Historical version 1 archives are left untouched. The [result routes](../src/web/routes/results.py) check the selected recording and versions.
 
 Opening an archive still reads stored JSON directly. To analyze the same data in Python, pass the snapshot ID separately. The recording ID continues to identify the source when present.
 

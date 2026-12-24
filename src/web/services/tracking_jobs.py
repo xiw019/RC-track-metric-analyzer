@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import secrets
 import threading
-from collections import deque
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from time import monotonic
 
 import numpy as np
 from fastapi import HTTPException
@@ -26,7 +24,6 @@ from .track_publication import publish_tracks
 from .tracking_samples import restore_prefix
 
 _HISTORY_LIMIT = 32
-_HISTORY_SECONDS = 15 * 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +82,7 @@ class TrackingJobs:
     def __init__(self, store: RecordingStore):
         self.store = store
         self._job: _Job | None = None
-        self._finished: dict[str, deque[tuple[float, dict]]] = {}
+        self._unsaved: dict[tuple[str, str], dict] = {}
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='rc-track')
         self._closed = False
         self._capturing = False
@@ -124,22 +121,15 @@ class TrackingJobs:
             self._capturing = False
 
     def _finish_locked(self, job: _Job, status: str, message: str):
-        """Release admission and retain only public fields for delayed polls."""
+        """Retain a fallback only when a failure or cancellation could not be persisted."""
         job.status = status
         job.message = message
-        job_receipts.finish(job.recording, job.snapshot())
+        saved = job_receipts.finish(job.recording, job.snapshot())
         self._job = None
-        if job.output_version and status == 'done':
-            # Read the durable receipt for linked results, including after replacement or Trash.
-            return
-        now = monotonic()
-        for owner, history in list(self._finished.items()):
-            while history and history[0][0] <= now:
-                history.popleft()
-            if not history:
-                del self._finished[owner]
-        history = self._finished.setdefault(job.recording.owner, deque(maxlen=_HISTORY_LIMIT))
-        history.append((now + _HISTORY_SECONDS, job.snapshot()))
+        if not saved and status in ('error', 'cancelled'):
+            self._unsaved[job.recording.owner, job.id] = job.snapshot()
+            if len(self._unsaved) > _HISTORY_LIMIT:
+                del self._unsaved[next(iter(self._unsaved))]
 
     def _snapshot_locked(self, owner: str, job_id: str, *, cancel: bool = False) -> dict:
         job = self._job
@@ -150,13 +140,7 @@ class TrackingJobs:
                 job_receipts.finish(job.recording, dict(job.snapshot(), status='cancelled',
                                                         message='Tracking cancelled'))
             return job.snapshot()
-        now = monotonic()
-        for expires, snapshot in reversed(self._finished.get(owner, ())):
-            if expires <= now:
-                break
-            if snapshot['id'] == job_id:
-                return snapshot.copy()
-        receipt = job_receipts.read(self.store, owner, job_id=job_id)
+        receipt = job_receipts.read(self.store, owner, job_id=job_id, unsaved=self._unsaved)
         if receipt:
             return receipt
         raise HTTPException(404, 'Job not found.')
@@ -166,7 +150,7 @@ class TrackingJobs:
             recording.verify_current()
             if self._job and self._job.recording == recording:
                 return self._job.snapshot()
-            return job_receipts.read(self.store, recording.owner, recording=recording)
+            return job_receipts.read(self.store, recording.owner, recording=recording, unsaved=self._unsaved)
 
     def status(self, owner: str, job_id: str) -> dict:
         with self.store.lock:
@@ -289,7 +273,7 @@ class TrackingJobs:
             job.recording.verify_tracks(job.tracks_version)
             job.boundary.verify(job.recording)
             job.recording.folder.mkdir(parents=True, exist_ok=True)
-            publish_tracks(job.recording.tracks_path, result, prepare=prepare if job.recording.source else None)
+            publish_tracks(job.recording.tracks_path, result, prepare=prepare)
             job.progress = 1
             self._finish_locked(job, 'done', 'Tracking complete')
 

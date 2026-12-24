@@ -11,7 +11,7 @@ from src.web.services.recording_store import RecordingStore
 
 
 def seed_mixed(root):
-    store = RecordingStore(root, require_run=True)
+    store = RecordingStore(root)
     workspace = ActivityWorkspace(store, 'local')
     session = ActivitySession('a' * 24, 'Morning', date(2026, 12, 17))
     workspace.catalogue.save(session)

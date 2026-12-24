@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from src.web.services.recording_store import RecordingStore
+from run_fixture import stub_link
 from src.web.services.track_publication import publish_tracks
 
 
@@ -21,7 +22,7 @@ class PublicationTests(unittest.TestCase):
         self.root = Path(temp.name)
         store = RecordingStore(self.root)
         (store.videos_dir('driver') / 'race.avi').touch()
-        video_id, = store.listing('driver')
+        video_id = stub_link(store, 'driver')
         self.current = store.artifact('driver', video_id, 'tracks.json')
         self.previous = self.current.with_name('previous.json')
         self.stage = self.current.with_name('.tracks.pending')

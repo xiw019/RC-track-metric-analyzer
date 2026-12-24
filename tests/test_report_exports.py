@@ -19,7 +19,7 @@ class ReportExportTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         measured_run(root, *seed(root))
-        store = RecordingStore(root, require_run=True)
+        store = RecordingStore(root)
         (session, _), = ActivityWorkspace(store, 'local').catalogue.activities()
         run, = session.runs
         link, = run.sources

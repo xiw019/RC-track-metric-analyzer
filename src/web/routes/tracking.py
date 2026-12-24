@@ -36,7 +36,7 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
         if not available():
             raise HTTPException(422, 'RF-DETR is unavailable.')
         path, view, meta = recording.analysis_source(default_end=end_frame is None)
-        first, limit = (view.first, view.last) if view else (0, meta['frames'] - 1)
+        first, limit = view.first, view.last
         start = first if start_frame is None else start_frame
         last = limit if end_frame is None else end_frame
         if not first <= start <= frame < last <= limit:
@@ -67,11 +67,11 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
                 422,
                 'Choose an earlier frame and select the car again. Tracking needs at least two frames; the final frame cannot be a starting point.',
             )
-        last = view.last if view else meta['frames'] - 1
-        if view and (body.frame < view.first or body.frame >= last or
-                     (body.end_frame is not None and body.end_frame > last)):
+        last = view.last
+        if (not view.first <= body.frame < last or
+                (body.end_frame is not None and body.end_frame > last)):
             raise HTTPException(422, 'Keep tracking within the selected Run interval.')
-        expected = edit_version(recording, version)
+        expected = edit_version(version)
         if body.keep_prefix:
             saved = (recording.read_tracks(guard=store.lock, expected=expected)
                      if recording.tracks_path.is_file() else None)
@@ -112,7 +112,7 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
         options = body or AnalysisOptions()
         if not options.rf_detr and not options.bidirectional:
             raise HTTPException(422, 'Enable RF-DETR or bidirectional tracking first.')
-        return queue.enqueue(recording, options, expected=edit_version(recording, version), setup=setup)
+        return queue.enqueue(recording, options, expected=edit_version(version), setup=setup)
 
     @app.get('/api/jobs')
     def active_jobs(username=current_user):

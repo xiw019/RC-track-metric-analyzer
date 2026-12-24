@@ -27,7 +27,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
         with patch.dict('os.environ', RC_STUDIO_DATA=str(root)):
             app = create_api(desktop=True, serve_frontend=False)
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
-        store = RecordingStore(root, require_run=True)
+        store = RecordingStore(root)
         self.store = store
         workspace = ActivityWorkspace(store, 'local')
         self.catalogue = workspace.catalogue

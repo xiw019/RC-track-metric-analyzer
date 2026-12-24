@@ -1,4 +1,4 @@
-"""Characterize the public result, archive and export formats without a tracker."""
+"""Characterize the public result and export formats without a tracker."""
 
 import csv
 import io
@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from zipfile import ZipFile
+from run_fixture import stub_link
 
 from fastapi.testclient import TestClient
 
@@ -47,16 +47,15 @@ class ContractTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         with patch.dict(os.environ, RC_STUDIO_DATA=temp.name):
-            app = create_api(desktop=True, serve_frontend=False, legacy_api=True)
+            app = create_api(desktop=True, serve_frontend=False)
         self.client = self.enterContext(TestClient(app, client=('127.0.0.1', 50000),
                                                   base_url='http://127.0.0.1'))
         store = RecordingStore(root)
         self.video = store.videos_dir('local') / 'test.mp4'
         self.video.touch()
-        self.key, = store.listing('local')
+        self.key = stub_link(store, 'local')
         self.url = '/api/videos/' + self.key
-        store.atomic_json(store.artifact('local', self.key, 'tracks.json'), {})
-        self.archives = self.video.parent.parent / 'sessions'
+        store.atomic_json(store.artifact('local', self.key, 'tracks.json'), measured(self.key))
 
     def test_public_bytes_and_csv_crossings(self):
         result = measured(self.key)
@@ -89,81 +88,15 @@ class ContractTests(unittest.TestCase):
         crossing = [(r['car_id'], r['lap_number'], r['lap_time_s']) for r in rows if r['frame'] == '20']
         self.assertEqual(crossing, [('8', '1', '0.5123456789'), ('2', '1', '0.75')])
 
-    def test_legacy_result_uses_route_identity_without_adding_json_fields(self):
-        result = measured(self.key)
-        del result['video']['id']
-        del result['cars'][0]['id']
-        original = json.dumps(result)
-        with patch('src.web.services.result_service.analyse', return_value=result):
-            saved = self.client.post(self.url + '/sessions', json={'name': 'Old'})
-            self.assertEqual(saved.status_code, 201)
-            self.assertEqual(saved.json()['laps'], 2)
-            self.assertEqual(self.client.get(self.url + '/export/json').content, original.encode())
-        key = saved.json()['id']
-        self.video.unlink()
-        stored = self.client.get('/api/sessions/' + key).json()
-        self.assertEqual(stored['result'], result)
-        report = RecordedAnalysis(stored['result'], report_id=stored['metadata']['id']).report
-        self.assertEqual((report.id, report.recording_id), (key, None))
-
-    def test_existing_archive_opens_without_video_or_measurement(self):
-        self.video.unlink()
-        self.archives.mkdir()
+    def test_old_archives_are_neither_exposed_nor_overwritten(self):
+        archives = self.video.parent.parent / 'sessions'
+        archives.mkdir()
         key = 'a' * 24
-        meta = dict(id=key, video_id=self.key, version=1, name='A', created=123,
-                    source=[12, 3], recording='test.mp4', cars=1, laps=2)
-        result = measured(self.key)
-        result['bird'] = dict(image=f'/api/sessions/{key}/bird.jpg')
-        path = self.archives / (key + '.zip')
-        with ZipFile(path, 'w') as archive:
-            archive.writestr('metadata.json', json.dumps(meta))
-            archive.writestr('results.json', json.dumps(result))
-            archive.writestr('bird.jpg', b'original image')
-        before = path.read_bytes()
-        with patch('src.web.services.result_service.analyse', side_effect=AssertionError):
-            url = '/api/sessions/' + key
-            stored = self.client.get(url).json()
-            self.assertEqual(stored, dict(metadata=meta, available=False, result=result))
-            analysis = RecordedAnalysis(stored['result'], report_id=stored['metadata']['id'])
-            self.assertEqual((analysis.report.id, analysis.report.recording_id), (key, self.key))
-            self.assertIs(analysis.report, analysis.report)
-            self.assertEqual(self.client.get(url + '/bird.jpg').content, b'original image')
-            self.video.write_bytes(b'replacement')
-            self.assertFalse(self.client.get(url).json()['available'])
-        self.assertEqual(path.read_bytes(), before)
-
-    def test_two_snapshots_keep_independent_images_and_leave_live_result_intact(self):
-        result = measured(self.key)
-        image = 'b' * 24 + '.jpg'
-        live_url = f'{self.url}/bird/{image}'
-        folder = self.video.parent.parent / 'studio' / self.key
-        (folder / ('bird-' + image)).write_bytes(b'overhead')
-        result['bird'] = dict(image=live_url, extra=42)
-        with patch('src.web.services.result_service.analyse', return_value=result):
-            keys = []
-            for name in ('First', 'Second'):
-                saved = self.client.post(self.url + '/sessions', json={'name': name})
-                self.assertEqual(saved.status_code, 201)
-                keys.append(saved.json()['id'])
-                self.assertEqual(result['bird']['image'], live_url)
-            self.assertNotEqual(*keys)
-            for key in keys:
-                url = '/api/sessions/' + key
-                snapshot = self.client.get(url).json()
-                self.assertTrue(snapshot['available'])
-                report = RecordedAnalysis(snapshot['result'], report_id=snapshot['metadata']['id']).report
-                self.assertEqual((report.id, report.recording_id), (key, self.key))
-                self.assertEqual(snapshot['result']['bird'], dict(image=url + '/bird.jpg', extra=42))
-                self.assertEqual(self.client.get(url + '/bird.jpg').content, b'overhead')
-
-    def test_new_archive_keeps_version_members_and_unknown_fields(self):
-        result = measured(self.key)
-        with patch('src.web.services.result_service.analyse', return_value=result):
-            response = self.client.post(self.url + '/sessions', json={'name': 'Snapshot'})
-        self.assertEqual(response.status_code, 201)
-        meta = response.json()
-        self.assertEqual((meta['version'], meta['cars'], meta['laps']), (1, 1, 2))
-        with ZipFile(self.archives / (meta['id'] + '.zip')) as archive:
-            self.assertEqual(archive.namelist(), ['metadata.json', 'results.json'])
-            self.assertEqual(json.loads(archive.read('metadata.json')), meta)
-            self.assertEqual(archive.read('results.json'), json.dumps(result, separators=(',', ':')).encode())
+        original = archives / (key + '.zip')
+        original.write_bytes(b'original')
+        url = '/api/sessions/' + key
+        for path in ('/api/sessions', url, url + '/bird.jpg'):
+            self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertEqual(self.client.post(self.url + '/sessions', json={'name': 'Old'}).status_code, 404)
+        self.assertEqual(list(archives.iterdir()), [original])
+        self.assertEqual(original.read_bytes(), b'original')

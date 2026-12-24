@@ -15,7 +15,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from fastapi import Request
-from fastapi.testclient import TestClient
+from run_fixture import RunClient
 from src.auth import UserManager
 from src.web.api import create_api, Calibration, analyse
 
@@ -27,7 +27,7 @@ class StudioTests(unittest.TestCase):
         manager = UserManager(str(self.root/'users.json'))
         manager.register('alice', 'test-password-123')
         manager.register('bobby', 'test-password-123')
-        self.client = TestClient(create_api(self.root, serve_frontend=False, legacy_api=True))
+        self.client = RunClient(create_api(self.root, serve_frontend=False), self.root)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
         self.login('alice')
@@ -41,7 +41,7 @@ class StudioTests(unittest.TestCase):
         self.payload = source.read_bytes()
         response = self.client.post('/api/videos', files={'file':('race.avi',self.payload,'video/x-msvideo')})
         self.assertEqual(response.status_code,200,response.text)
-        self.id = response.json()['id']
+        self.id = self.client.import_run(response.json()['id'])
 
     def login(self,name):
         self.assertEqual(self.client.post('/api/login',json={'username':name,'password':'test-password-123'}).status_code,200)
@@ -56,46 +56,17 @@ class StudioTests(unittest.TestCase):
 
     def test_duplicate_recordings_report_separate_saved_results(self):
         other = self.client.post('/api/videos', files={'file': ('race.avi', self.payload, 'video/x-msvideo')})
-        second = other.json()['id']
-        root = self.root / 'users' / 'alice'
-        saved = root / 'studio' / self.id / 'tracks.json'
-        saved.parent.mkdir(parents=True, exist_ok=True)
-        saved.write_text('{}', encoding='utf8')
-        rows = {r['id']: r for r in self.client.get('/api/videos').json()}
-        self.assertEqual(set(rows), {self.id, second})
-        self.assertTrue(rows[self.id]['tracked'])
-        self.assertFalse(rows[second]['tracked'])
-        for r in rows.values():
-            self.assertEqual(r['modified'], (root / 'videos' / r['name']).stat().st_mtime)
-
-    def test_recording_folders_preserve_files_and_stay_private(self):
-        url = f'/api/videos/{self.id}/folder'
-        original, = self.client.get('/api/videos').json()
-        self.assertEqual(original['folder'], '')
-        folder = '香港 2023'
-        result = self.client.put(url, json={'name': f'  {folder}  '})
-        self.assertEqual(result.json(), {'id': self.id, 'folder': folder})
-        self.assertEqual(self.client.get('/api/videos').json(), [dict(original, folder=folder)])
-        source = self.root/'users'/'alice'/'videos'/original['name']
-        self.assertEqual(source.read_bytes(), self.payload)
-        self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code, 200)
-        self.login('bobby')
-        self.assertEqual(self.client.put(url, json={'name': 'Other'}).status_code, 404)
-        self.login('alice')
-        self.assertEqual(self.client.get('/api/videos').json()[0]['folder'], folder)
-        self.assertEqual(self.client.put(url, json={'name': ''}).status_code, 200)
-        self.assertEqual(self.client.get('/api/videos').json(), [original])
-        self.assertEqual(self.client.put(url, json={'name': 'Ungrouped'}).json()['folder'], '')
-
-    def test_folder_names_and_corrupt_index(self):
-        url = f'/api/videos/{self.id}/folder'
-        for invalid in ('../race', 'a\\b', 'a\nb', 'x' * 61, None):
-            self.assertEqual(self.client.put(url, json={'name': invalid}).status_code, 422)
-        path = self.root/'users'/'alice'/'folders.json'
-        path.write_text('{', encoding='utf8')
-        self.assertEqual(self.client.get('/api/videos').json()[0]['id'], self.id)
-        self.assertEqual(self.client.put(url, json={'name': 'Race'}).status_code, 409)
-        self.assertEqual(path.read_text(encoding='utf8'), '{')
+        second = self.client.import_run(other.json()['id'])
+        self.assertNotEqual(self.id, second)
+        self.wait_for_result(self.client.post('/api/videos/' + self.id + '/track', json=dict(
+            frame=0, cars=[dict(id=1, name='Amber', bbox=[20, 40, 20, 15])])))
+        sessions = self.client.get('/api/activities').raise_for_status().json()
+        tracked = {s['id']: s['tracked'] for a in sessions for r in a['runs'] for s in r['sources']}
+        self.assertEqual(tracked, {self.id: True, second: False})
+        assets = self.client.get('/api/videos').raise_for_status().json()
+        self.assertEqual(len(assets), 2)
+        self.assertTrue(all(set(row) == {'id', 'name'} for row in assets))
+        self.assertFalse(set(tracked).intersection(row['id'] for row in assets))
 
     def test_trimmed_phone_clip_is_converted_to_shown_frames(self):
         from src.web.preview import encoder
@@ -113,7 +84,7 @@ class StudioTests(unittest.TestCase):
         body = response.json()
         self.assertTrue(body['name'].endswith('_clip.mp4'))
         self.assertEqual((body['frames'], body['fps']), (90, 60))
-        info = self.client.get(f"/api/videos/{body['id']}")
+        info = self.client.get('/api/videos/' + self.client.import_run(body['id']))
         self.assertEqual(info.status_code, 200)
         self.assertEqual(info.json()['frames'], 90)
         self.assertEqual(len(list(self.root.rglob('*.converting.mp4'))), 0)
@@ -275,7 +246,8 @@ class StudioTests(unittest.TestCase):
     def test_leaving_automatic_calibration_stops_the_decoder(self):
         # Simulate the browser dropping a live request through the real middleware.
         url = f'/api/videos/{self.id}'
-        request = self.client.build_request('POST', url + '/calibration/auto')
+        request = self.client.build_request('POST', url + '/calibration/auto',
+                                            headers={'X-RC-Setup': self.client.links[self.id].setup_version()})
         scope = dict(type='http', method='POST', path=request.url.path, query_string=b'',
                      headers=[(k.lower(), v) for k, v in request.headers.raw], scheme='http', http_version='1.1')
         started = threading.Event()
@@ -634,7 +606,7 @@ class StudioTests(unittest.TestCase):
         before = path.read_bytes()
         self.login('bobby')
         other = self.client.post('/api/videos', files={'file': ('other.avi', self.payload)})
-        other_url = '/api/videos/' + other.json()['id']
+        other_url = '/api/videos/' + self.client.import_run(other.json()['id'])
         self.assertEqual(self.wait_for_job(self.client.post(other_url + '/track', json=body))['status'], 'done')
         self.login('alice')
         entered, release = threading.Event(), threading.Event()
@@ -653,7 +625,7 @@ class StudioTests(unittest.TestCase):
                 job = self.client.get(job_url).json()
                 self.assertEqual(set(job), fields)
                 self.assertEqual(self.client.get('/api/jobs').json(), [job])
-                self.assertEqual(self.client.post(url + '/sessions', json={'name': 'Busy'}).status_code, 409)
+                self.assertEqual(self.client.patch(url + '/cars/1', json={'name': 'Busy'}).status_code, 409)
                 self.login('bobby')
                 self.assertEqual(self.client.get('/api/jobs').json(), [])
                 for denied in (self.client.get(job_url), self.client.post(job_url + '/cancel')):
@@ -667,7 +639,6 @@ class StudioTests(unittest.TestCase):
                 self.assertEqual(scan.status_code, 409)
                 self.assertEqual(scan.json()['detail'], 'Finish the current tracking run first.')
                 self.assertEqual(self.client.patch(other_url + '/cars/1', json={'name': 'B'}).status_code, 200)
-                self.assertEqual(self.client.post(other_url + '/sessions', json={'name': 'B'}).status_code, 201)
                 self.login('alice')
                 self.assertEqual(self.client.post(job_url + '/cancel').json(), job)
             finally:
@@ -724,7 +695,7 @@ class StudioTests(unittest.TestCase):
         old = '/api/jobs/' + done['id']
         self.login('bobby')
         other = self.client.post('/api/videos', files={'file': ('second.avi', self.payload)})
-        other_url = '/api/videos/' + other.json()['id']
+        other_url = '/api/videos/' + self.client.import_run(other.json()['id'])
         result = self.wait_for_job(self.client.post(other_url + '/track', json=body))
         self.assertEqual(result['status'], 'done')
         self.assertEqual(self.client.get(old).status_code, 404)
@@ -747,7 +718,7 @@ class StudioTests(unittest.TestCase):
             finally:
                 release.set()
             self.assertEqual(self.wait_for_job(retry)['status'], 'done')
-        self.assertEqual(self.client.get(old).json(), done)
+        self.assertEqual(self.client.get(old).json()['conflict'], 'tracks')
         self.assertEqual(self.client.get(url + '/results').json()['end_frame'], 8)
         self.assertEqual(self.client.get('/api/jobs').json(), [])
 
@@ -756,21 +727,18 @@ class StudioTests(unittest.TestCase):
 
         url = f'/api/videos/{self.id}/track'
         body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
-        with (
-            patch.object(tracking_jobs, '_HISTORY_LIMIT', 2),
-            patch.object(tracking_jobs, 'monotonic', return_value=0) as clock,
-        ):
+        with patch.object(tracking_jobs, '_HISTORY_LIMIT', 2):
             jobs = [self.wait_for_job(self.client.post(url, json=body)) for _ in range(3)]
             self.assertEqual([j['status'] for j in jobs], ['done'] * 3)
             first, second, latest = ['/api/jobs/' + j['id'] for j in jobs]
             self.assertEqual(self.client.get(first).status_code, 404)
-            clock.return_value = tracking_jobs._HISTORY_SECONDS - 1
-            self.assertEqual(self.client.get(second).json(), jobs[1])
-            clock.return_value += 1
-            self.assertEqual(self.client.get(second).status_code, 404)
-            self.assertEqual(self.client.post(latest + '/cancel').status_code, 404)
+            # A replaced publication cannot complete a stale window's request.
+            stale = self.client.get(second).raise_for_status().json()
+            self.assertEqual((stale['status'], stale['conflict']), ('error', 'tracks'))
+            self.assertEqual(self.client.post(latest + '/cancel').json(), jobs[-1])
             self.assertEqual(self.wait_for_job(self.client.post(url, json=body))['status'], 'done')
-            self.assertEqual(self.client.get(latest).status_code, 404)
+            self.assertEqual(self.client.get(second).status_code, 404)
+            self.assertEqual(self.client.get(latest).json()['conflict'], 'tracks')
 
     def test_failed_publication_preserves_both_generations_and_allows_retry(self):
         url = f'/api/videos/{self.id}'
@@ -799,81 +767,6 @@ class StudioTests(unittest.TestCase):
         result = self.wait_for_result(self.client.post(url + '/track', json=body))
         self.assertEqual(result['end_frame'], 11)
         self.assertEqual(previous.read_bytes(), second)
-
-    def test_rename_during_snapshot_rejects_mixed_revisions(self):
-        url = f'/api/videos/{self.id}'
-        body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
-        self.wait_for_result(self.client.post(url + '/track', json=body))
-        entered, release = threading.Event(), threading.Event()
-
-        def pause(*args, **kwargs):
-            result = analyse(*args, **kwargs)
-            entered.set()
-            self.assertTrue(release.wait(10))
-            return result
-
-        with patch('src.web.services.result_service.analyse', pause), ThreadPoolExecutor(1) as pool:
-            saving = pool.submit(self.client.post, url + '/sessions', json={'name': 'Snapshot'})
-            try:
-                self.assertTrue(entered.wait(10))
-                renamed = self.client.patch(url + '/cars/1', json={'name': 'Another name'})
-                self.assertEqual(renamed.status_code, 200)
-            finally:
-                release.set()
-            self.assertEqual(saving.result(timeout=10).status_code, 409)
-        self.assertEqual(self.client.get('/api/sessions').json(), [])
-
-    def test_saved_session_is_immutable_across_edits_and_restart(self):
-        from unittest.mock import patch
-        url = f'/api/videos/{self.id}'
-        cal = dict(points=[[0,0],[100,0],[100,80],[0,80]], width=1, height=.8,
-                   finish=[[35,20],[35,65]])
-        self.assertEqual(self.client.put(url+'/calibration',json=cal).status_code,200)
-        selection = dict(frame=2, cars=[dict(id=1,name='A',bbox=[24,40,20,15])])
-        original = self.wait_for_result(self.client.post(url+'/track',json=selection))
-        image = self.client.get(original['bird']['image']).content
-        saved = self.client.post(url+'/sessions',json=dict(name='  练习 A  '))
-        self.assertEqual(saved.status_code,201,saved.text)
-        key = '/api/sessions/'+saved.json()['id']
-        self.assertEqual(self.client.patch(url+'/cars/1',json=dict(name='B')).status_code,200)
-        cal['finish'] = [[39,20],[39,65]]
-        self.assertEqual(self.client.put(url+'/calibration',json=cal).status_code,200)
-        self.wait_for_result(self.client.post(url+'/track',json=selection | dict(end_frame=7)))
-        for jpg in (self.root/'users'/'alice'/'studio'/self.id).glob('bird-*.jpg'):
-            jpg.unlink()
-        with TestClient(create_api(self.root, serve_frontend=False, legacy_api=True)) as client:
-            client.post('/api/login',json=dict(username='alice',password='test-password-123'))
-            with patch('src.web.services.result_service.analyse',side_effect=AssertionError('Recomputed saved data')):
-                data = client.get(key).json()
-            self.assertEqual(data['metadata']['name'],'练习 A')
-            self.assertTrue(data['available'])
-            original['bird']['image'] = key+'/bird.jpg'
-            self.assertEqual(original,data['result'])
-            self.assertEqual(client.get(key+'/bird.jpg').content,image)
-        self.login('bobby')
-        self.assertEqual(self.client.get('/api/sessions').json(),[])
-        for route in (key,key+'/bird.jpg'):
-            self.assertEqual(self.client.get(route).status_code,404)
-
-    def test_failed_session_save_leaves_no_partial_record(self):
-        from unittest.mock import patch
-        url = f'/api/videos/{self.id}'
-        save = url+'/sessions'
-        self.assertEqual(self.client.post(save,json=dict(name='Test')).status_code,404)
-        self.wait_for_result(self.client.post(url+'/track',json=dict(
-            frame=2,cars=[dict(id=1,name='A',bbox=[24,40,20,15])])))
-        for name in (' ', 'x'*81):
-            self.assertEqual(self.client.post(save,json=dict(name=name)).status_code,422)
-        with patch('src.web.saved_sessions.os.replace', side_effect=OSError('disk full')):
-            self.assertEqual(self.client.post(save,json=dict(name='Test')).status_code,500)
-        self.assertEqual(list((self.root/'users'/'alice'/'sessions').iterdir()),[])
-        keys = [self.client.post(save,json=dict(name='Test')).json()['id'] for _ in range(2)]
-        self.assertNotEqual(*keys)
-        source, = (self.root/'users'/'alice'/'videos').iterdir()
-        source.unlink()
-        data = self.client.get('/api/sessions/'+keys[0]).json()
-        self.assertFalse(data['available'])
-        self.assertEqual(data['result']['cars'][0]['name'],'A')
 
     def test_analysis_range_is_inclusive_and_keeps_source_times(self):
         from src.web.api import read_frames
@@ -971,7 +864,7 @@ class StudioTests(unittest.TestCase):
         writer.release()
         response = self.client.post('/api/videos', files={'file':('grid.avi',source.read_bytes(),'video/x-msvideo')})
         self.assertEqual(response.status_code, 200)
-        self.id = response.json()['id']
+        self.id = self.client.import_run(response.json()['id'])
         url = f'/api/videos/{self.id}/track'
         cars = [dict(id=4, name='White', bbox=[70,70,20,12]), dict(id=2, name='Silver', bbox=[110,100,20,12])]
         for count in (1, 2):

@@ -21,7 +21,7 @@ from src.web.services.tracking_jobs import TrackingJobs
 
 def stop_worker(root, link, point):
     """Exit on either side of the commit point, bypassing all Python cleanup."""
-    store = RecordingStore(root, require_run=True)
+    store = RecordingStore(root)
     queue = TrackingJobs(store)
     recording = store.recording('local', link)
     original = Path.replace
@@ -60,7 +60,7 @@ class JobRestartTests(unittest.TestCase):
         self.run, = self.session.runs
         self.link = self.run.sources[0].id
         self.url = '/api/videos/' + self.link + '/last-job'
-        self.store = RecordingStore(self.root, require_run=True)
+        self.store = RecordingStore(self.root)
         self.recording = self.store.recording('local', self.link)
         self.before = self.recording.tracks_version()
 
@@ -157,6 +157,41 @@ class JobRestartTests(unittest.TestCase):
             self.assertEqual(client.get('/api/jobs/' + cancelled['id']).json(), cancelled)
             self.assertEqual(client.get(self.url).json(), failed)
         self.assertEqual(self.recording.tracks_version(), self.before)
+
+    def test_terminal_polling_respects_archive_even_when_the_final_write_fails(self):
+        queue = TrackingJobs(self.store)
+        self.addCleanup(queue.shutdown)
+        for fail_write in (False, True):
+            for cancel in (False, True):
+                with self.subTest(cancel=cancel, fail_write=fail_write):
+                    if fail_write:
+                        with self.catalogue.transaction(write=True) as db:
+                            db.execute("""CREATE TRIGGER no_finish BEFORE UPDATE OF snapshot ON tracking_receipts
+                                BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
+                    with patch.object(queue._executor, 'submit') as submit:
+                        job = queue.enqueue(self.recording, AnalysisOptions(rf_detr=False),
+                                            setup=self.recording.setup_version())
+                    execute, queued, body = submit.call_args.args
+                    if cancel:
+                        queue.cancel('local', job['id'])
+                    with patch('src.web.services.tracking_jobs.review_gaps',
+                               side_effect=None if cancel else ValueError('Bad frame')):
+                        execute(queued, body)
+                    if fail_write:
+                        with self.catalogue.transaction(write=True) as db:
+                            db.execute('DROP TRIGGER no_finish')
+                    result = queue.status('local', job['id'])
+                    self.assertEqual(result['status'], 'cancelled' if cancel else 'error')
+                    if not cancel:
+                        self.assertEqual(result['message'], 'Bad frame')
+                    self.assertEqual(queue.last(self.recording), result)
+                    entry, _ = self.catalogue.move_to_trash(*self.catalogue.get(self.session.id), 0)
+                    for read in (queue.cancel, queue.status):
+                        with self.assertRaises(HTTPException) as denied:
+                            read('local', job['id'])
+                        self.assertEqual(denied.exception.status_code, 404)
+                    self.catalogue.restore(entry)
+                    self.assertEqual(queue.status('local', job['id']), result)
 
     def test_cancel_acknowledged_before_worker_exit_survives_process_loss(self):
         cancelled = self.reopened(self.crash('cancel'))

@@ -25,7 +25,7 @@ class ReportReopenTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         measured_run(root, *seed(root))
-        self.store = RecordingStore(root, require_run=True)
+        self.store = RecordingStore(root)
         workspace = ActivityWorkspace(self.store, 'local')
         self.catalogue = workspace.catalogue
         (self.session, self.version), = self.catalogue.activities()

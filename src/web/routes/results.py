@@ -13,10 +13,9 @@ def report_body(service: ResultService, source: ReportSource, headers,
                 expected_setup: str | None = None, expected_tracks: str | None = None) -> bytes:
     """Read one validated snapshot for the editor, offline report and exports."""
     body, versions = service.read(source, expected_setup, expected_tracks)
-    if versions:
-        headers[TRACKS_HEADER] = versions.tracks
-        headers[SETUP_HEADER] = versions.setup
-        headers['Cache-Control'] = 'no-store'
+    headers[TRACKS_HEADER] = versions.tracks
+    headers[SETUP_HEADER] = versions.setup
+    headers['Cache-Control'] = 'no-store'
     return body
 
 
@@ -44,7 +43,7 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
     def rename_car(car_id: int, body: CarName, response: Response, recording=selected,
                    version: str | None = Header(None, alias=TRACKS_HEADER)):
         with queue.idle_recording(recording.owner, recording.video_id, 'Wait for tracking to finish before renaming a car.'):
-            expected = edit_version(recording, version) or recording.tracks_version()
+            expected = edit_version(version)
             saved = recording.read_tracks(expected=expected)
             if not saved:
                 raise HTTPException(404, 'Track the recording first.')

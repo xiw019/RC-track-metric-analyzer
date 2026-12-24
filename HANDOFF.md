@@ -1,6 +1,6 @@
 # RC Track Studio engineering handoff
 
-**Experimental Run catalogue.** From `5186a9e`, prioritize [ownership](docs/Architecture.md#session-and-run-ownership) over report caching. A fresh `run-library.sqlite3` replaces the Session document store. Existing `activities.sqlite3` data stays in place and is not loaded or converted. Use disposable libraries to compare workflows. A branch push does not update an installed copy of Studio.
+**Experimental Run catalogue.** From `5186a9e`, prioritize [ownership](docs/Architecture.md#session-and-run-ownership) over report caching. A fresh `run-library-v2.sqlite3` keeps archived Sessions and Runs in place. The two earlier experimental databases remain untouched. This branch does not import them. Use disposable libraries to compare workflows. A branch push does not update an installed copy of Studio.
 
 **Track recognition** · D3 and reviewed D4 build on `2df2d8c`. See `b0222e6` for controls, `3005e73` for matching, `941ba12` for decisions and `2cac68e` for review. Read the [plan](docs/DigitalTrack.md) and [checklist](docs/ProjectChecklist.md#assisted-track-recognition). Never treat matching grid indices as common landmarks. Keep review separate from identification, preserve map history and recheck every input before writing. Test the two calibrated private camera views as well as the three recording regressions. Keep all media outside Git.
 
@@ -26,7 +26,7 @@
 
 **Race data.** Commit `81f18f2` completes the P0.3 read path on the development branch. Review the [analysis boundary and validation notes](docs/RaceDomain.md) before adding a consumer or a new source.
 
-**Run analysis · 0.4.9.** Baseline `389fc05`. Drop a video on Sessions to create a dated Session and Run 1. Link video adds a source to a chosen Run. All Studio analysis, report navigation and exports require a source link. Keep the compatibility API disabled in Studio. Released 0.4.8 builds retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation) and [verification](docs/ActivityWorkspace.md#run-import-verification).
+**Run analysis · 0.4.9.** Baseline `389fc05`. Drop a video on Sessions to create a dated Session and Run 1. Link video adds a source to a chosen Run. All Studio analysis, report navigation and exports require a source link. Historical snapshot endpoints have been removed. Released 0.4.8 builds retain their earlier navigation. See [Session navigation](docs/Architecture.md#session-navigation) and [verification](docs/ActivityWorkspace.md#run-import-verification).
 
 **Activity workspace · 18 December 2026.** Windows 0.4.15 adds metric map editing and manual camera registration. Read the [workflow](docs/ActivityWorkspace.md) and [evidence](docs/ProjectChecklist.md#map-review-and-registration). Windows 0.4.14 predates these changes. Combined analysis remains future work.
 
@@ -108,7 +108,7 @@ The Windows installer was refreshed under the existing v0.4.6 tag by explicit re
 ### Existing uses of Session
 
 * [EditorState](frontend/src/library/recording.ts) contains a video, optional result, job and draft. This is transient UI state.
-* In the optional compatibility API, [saved reports](src/web/saved_sessions.py) store a version 1 ZIP containing `metadata.json`, `results.json` and an optional `bird.jpg`. The source video stays in the library. Opening a snapshot reads its stored results and checks source size and modification time for playback availability. Saving verifies the recording revision before and after creating the result.
+* Studio leaves historical ZIP archives and folder labels untouched. The API imports media into a Run before calibration, analysis or export. A raw asset ID only identifies an import candidate.
 * [The workbench session](frontend/src/analysis/workbench/session.ts) converts results into display data. Observed samples supply measured telemetry. Incomplete distance traces fall back to the timeline. Distance comparison requires complete profiles, at least two laps, a usable projection and a valid reference path of 201 points.
 * [The domain Session](src/domain/race.py) describes measured race data. It borrows channels through the recording adapter. It has no activity editing or persistence lifecycle.
 
@@ -120,7 +120,7 @@ The priority groups describe impact. Use each numbered item as a review boundary
 
 ### P0.1 · Encapsulate the job queue
 
-**Integrated in v0.4.7.** [Tracking routes](src/web/routes/tracking.py) now request public snapshots and detection through [TrackingJobs](src/web/services/tracking_jobs.py). [Car renaming](src/web/routes/results.py) and [snapshot saving](src/web/saved_sessions.py) use the same recording guard. The original review sequence follows for comparison with the baseline.
+**Integrated in v0.4.7.** [Tracking routes](src/web/routes/tracking.py) request public snapshots and detection through [TrackingJobs](src/web/services/tracking_jobs.py). [Car renaming](src/web/routes/results.py) uses the same recording guard. The original review sequence follows for comparison with the baseline.
 
 1. Characterize status lookup, cancellation and listing with two owners. Then move these three operations into `TrackingJobs`. Candidate methods are `status(owner, job_id)`, `cancel(owner, job_id)` and `active(owner)`. Return public snapshots without the owner, event or other private fields.
 2. Move detection submission behind a queue method. Keep frame searches and tracking on the same worker. Preserve the distinction between global worker occupancy and access to one user's recording.
@@ -166,9 +166,7 @@ Decide which values are required at each level. A transponder could supply cross
 
 ### P1.2 · Type the analysis workbench incrementally
 
-[AnalysisDesk](frontend/src/analysis/workbench/AnalysisDesk.tsx) assembles raw scripts inside an iframe. [Controls](frontend/src/analysis/workbench/controls.js) expose `window.mountDesk` and `window.desk`, while playback and renderers share mutable variables. The parent TypeScript compiler cannot type check these script strings.
-
-Define the mount data and callbacks first. Move pure transformations into typed modules, following [alignment](frontend/src/analysis/workbench/alignment.ts). Then isolate playback state and extract the camera, map, telemetry and lap comparison renderers one at a time. Keep the iframe until a tested replacement can preserve focus, keyboard routing, layout and isolation. Keep user supplied names and recording data out of script source.
+[AnalysisDesk](frontend/src/analysis/workbench/AnalysisDesk.tsx) owns a scoped shadow root. Its [controller](frontend/src/analysis/workbench/desk.js) delegates input and releases both players and event handlers on exit. Keep computed charts, timing and keyboard behavior covered by the production module tests and browser fixtures.
 
 **Acceptance.** Compare the same positions in both speed units. Verify language and unit changes preserve the playhead. Check the [chart cache](frontend/src/analysis/workbench/channels.js) after resizing, changing pixel ratio, changing the active car or reference lap, crossing sectors and switching recordings. Keep animation callbacks and translation observers scoped to the current document.
 

@@ -45,10 +45,13 @@ def seed(root: Path):
     video_id, = store.listing('local')
     video = dict(id=video_id, fps=fps, frames=frames, width=width, height=height, duration=frames / fps)
     car = dict(id=7, name='Amber', bbox=samples[0]['bbox'], samples=samples)
-    store.atomic_json(store.artifact('local', video_id, 'tracks.json'),
+    # Seed obsolete files directly to prove that discovery cannot expose them as Run results.
+    original = path.parent.parent / 'studio' / video_id
+    original.mkdir(parents=True)
+    store.atomic_json(original / 'tracks.json',
                       dict(video=video, start_frame=0, end_frame=frames - 1, cars=[car]))
     # The activity exercise also uses this standalone result to check isolation.
-    store.atomic_json(store.artifact('local', video_id, 'calibration.json'),
+    store.atomic_json(original / 'calibration.json',
                       dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
                            height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
 

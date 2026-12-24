@@ -18,7 +18,7 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 ## Session and Run ownership
 
-The experimental branch starts a fresh `run-library.sqlite3` for each library owner. It leaves `activities.sqlite3` alone. Old Sessions, journals, identities and Trash entries do not appear in the new library. Original media remains available to link. Keep the complete original library for rollback.
+The experimental branch starts a fresh `run-library-v2.sqlite3` for each library owner. It leaves `activities.sqlite3` and `run-library.sqlite3` alone. Old Sessions, journals, identities and Trash entries do not appear in the new library. Original media remains available to link. Keep the complete original library for rollback.
 
 The domain already defines Sessions, Runs and links. The timing journal and the recording workbench already represent the same driving in different clocks. Keep those components and the existing user workflow. Replace the part that previously let a media index entry authorize a report independently of its Run.
 
@@ -31,11 +31,17 @@ The domain already defines Sessions, Runs and links. The timing journal and the 
 | Live evidence | `practice_runs`, Stints and passages | A Run can have timing without any media. Trash hides its journal until restoration. |
 | Recorded report | `studio/{link_id}/tracks.json` | Each link owns its tracks, calibration and backup. A file name cannot identify an outing. |
 
-The [active tables](../src/web/services/activity_rows.py) enforce parent keys. The [catalogue](../src/web/services/activity_catalogue.py) reads a link, its pinned view and both parents in one indexed query. A rename does not rewrite its children. Live admission inserts a Run and its timing row in the same transaction. A timing page, identity lookup or lap replay checks that the Run still belongs to the Session that recorded it. Only Trash serializes an activity tree for restoration.
+The [active tables](../src/web/services/activity_rows.py) enforce parent keys. The [catalogue](../src/web/services/activity_catalogue.py) reads a link, its pinned view and both parents in one indexed query. A rename does not rewrite its children. Live admission inserts a Run and its timing row in the same transaction. A timing page, identity lookup or lap replay checks that the Run still belongs to the Session that recorded it. Trash stores a marker against the original parent keys. The visible Session, Run and source views exclude those markers. Restoring a parent retains any earlier child markers.
 
 The [tracking queue](../src/web/services/tracking_jobs.py) retains the recording selected at validation. Admission, worker startup and publication check the original binding. A Session rename or reorder keeps the binding valid. Changing the owning Run or the selected interval invalidates it. `video_id` in the Studio API continues to mean the link ID. The `find` route defaults to the selected clip's first and last frames and rejects an explicit range outside them.
 
 See [ownership verification](ReviewVerification.md#relational-run-ownership) for failure cases and rollback.
+
+### Independent revisions
+
+The editor and export token combines the immutable published tracks with an optional alias revision. Track aliases live beside the corresponding measurement. A rename invalidates stale editing forms and preserves assignments, timing choices and lap keys. A fresh tracking publication has a different identity even for identical samples. A [vehicle assignment](../src/web/services/recording_assignments.py) also requires a per-track edit revision and rejects simultaneous observations of one vehicle in one camera clock. Session numbers are issued through the [shared directory](../src/web/services/vehicle_directory.py).
+
+[Run results](../src/web/services/run_results.py) keep an explicit choice against the measured generation and timing setup. Preparing a camera for adoption runs outside the catalogue transaction. The writer then rechecks the complete selection and binding. The raw Live journal is independent of that choice.
 
 ## Editing a Run source
 
@@ -124,7 +130,7 @@ For a single live update with the same roster, the client appends new passages a
 
 Each comparison keeps up to six trace requests. Selecting another lap reuses completed and pending reads for laps still selected. Removing a lap cancels its request. A failed read is discarded so retry can keep successful traces. A result can update the charts only while the same selection is active. Closing the comparison releases its traces.
 
-The recording editor keeps a [frame index](../frontend/src/analysis/workbench/session.ts) per sample array using the [same weak keys](../frontend/src/replay/paths.ts) as camera trails. Each slot references an observed sample or stays empty. A change of link remounts the editor. Changing the frame count resets the index. Corrections and recalibration must replace affected sample arrays. Lap times, calibration, limits and the field-wide speed scale come from the current report on each open. The iframe keeps its own display state and computes colors for visible paths.
+The recording editor keeps a [frame index](../frontend/src/analysis/workbench/session.ts) per sample array using the [same weak keys](../frontend/src/replay/paths.ts) as camera trails. Each slot references an observed sample or stays empty. A change of link remounts the editor. Changing the frame count resets the index. Corrections and recalibration must replace affected sample arrays. Lap times, calibration, limits and the field-wide speed scale come from the current report on each open. The scoped analysis controller keeps its own display state and computes colors for visible paths.
 
 ## Session navigation
 
@@ -194,7 +200,7 @@ Replay uses absolute source frames. A car may enter the recording late, leave ea
 
 [Frame data](../frontend/src/replay/frameData.ts) groups consecutive frames without measurements for the timeline and gap navigation. The panel separately counts absent rows and saved misses. Recovery can inspect only the latter. Coverage in the saved report still describes the fraction of recorded samples that were observed. The nearby table allocates at most seven rows regardless of how long a gap lasts. See [sparse replay checks](ReviewVerification.md#sparse-replay).
 
-The finish dialog can open over an existing report. While loading the map or editing the line, the report stays mounted and ignores input. Cancel restores the triggering control and playback position. A successful refresh advances the [report revision](../frontend/src/calibration/useReportRefresh.ts) so the iframe loads the new measurements. See [editor navigation checks](ReviewVerification.md#editor-navigation-and-return).
+The finish dialog can open over an existing report. While loading the map or editing the line, the report stays mounted and ignores input. Cancel restores the triggering control and playback position. A successful refresh advances the [report revision](../frontend/src/calibration/useReportRefresh.ts) so the controller loads the new measurements. See [editor navigation checks](ReviewVerification.md#editor-navigation-and-return).
 
 The two report requests still use `/videos/{video_id}`. In Studio the parameter identifies a source link. For each request, [RecordingStore](../src/web/services/recording_store.py) resolves that link in the owner's catalogue before looking for its exact filename and checking the asset ID and file stamp. The resulting `Recording` supplies the original path and the link's private settings and result directory. Metadata and results resolve independently. A replacement between requests, or a Run removed while waiting for projection, invalidates the read. See the [paired checks](ReviewVerification.md#linked-report-open).
 
@@ -255,12 +261,12 @@ DigitalTrack            venue
 * **Original recording.** [RecordingStore](../src/web/services/recording_store.py) derives the existing media key from the filename. A link also records the filename, byte count and modification time. These fields detect common replacements. They cannot prove content equality. Renaming the file can break playback.
 * **Recording view.** Each link ID doubles as the video ID for that view in the recording API. Two links to one asset get independent settings and results. The original video remains in the library. The view bounds constrain tracking and preserve the original frame clock. They do not create a trimmed video file.
 * **Measured report.** [MeasuredReport](../src/domain/race.py) describes the vehicles, laps, telemetry and optional track for one result. Vehicle identity scopes lap numbers. The catalogue stores activity metadata and links. Measured participant data stays with analysis results. Adding a camera creates no official lap count.
-* **Compatibility.** Explicit `legacy_api=True` restores the [historical API](../src/web/saved_sessions.py) for older clients and tests. Studio leaves it disabled. No application entry point offers archive or raw recording analysis.
+* **Media discovery.** Upload and list operations return asset IDs. Only an attached Run source can authorize analysis, playback or export. The API leaves historical ZIP archives untouched.
 * **Digital Track.** A Session may pin a published [TrackRevision](../src/domain/track_library.py) by ID. Revision numbers are local to a Layout. Publishing v2 preserves a Session pinned to v1. An ordinary measured Track contains the reference path for a particular result. Matching revision IDs alone cannot align two cameras.
 
 ### Moving existing features to Run ownership
 
-The catalogue and the timing journal already agree on Session and Run IDs. The older recording API uses one parameter for a link in Studio or a raw asset in compatibility mode. [RecordedAnalysis](../src/analysis/recorded.py) uses `report_id` for the selected link or historical snapshot. Only the catalogue identifies the owning visit and outing. Recovering the visit from the filename would be ambiguous as soon as a driver splits a recording.
+The catalogue and the timing journal agree on Session and Run IDs. Every recording operation resolves a link to its owning Run. [RecordedAnalysis](../src/analysis/recorded.py) uses the link as its report ID. An asset may belong to several outings.
 
 | Driver action | Authoritative record | What to keep local to the source |
 | --- | --- | --- |
@@ -324,7 +330,7 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 
 ```text
 users/{owner}/
-    run-library.sqlite3     events, activities, runs, run_sources, recording_views, activity_trash, timing and identities
+    run-library-v2.sqlite3     events, activities, runs, run_sources, recording_views, activity_trash, timing and identities
     tracks.sqlite3          tracks, layouts, revisions
     videos/                 original media
     studio/{video_id}/      setup, projection cache, tracks.json, previous.json

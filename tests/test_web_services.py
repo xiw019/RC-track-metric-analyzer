@@ -19,6 +19,7 @@ from src.web.routes.tracking import register_tracking
 from src.web.schemas import AnalysisOptions
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.recording_store import RecordingStore
+from run_fixture import stub_link
 from src.web.services.tracking_jobs import TrackingJobs
 from src.core.tracking_samples import append_samples
 
@@ -65,7 +66,7 @@ class ServiceTests(unittest.TestCase):
     def test_invalid_replacement_preserves_published_results(self):
         path = self.store.videos_dir('driver') / 'test.mp4'
         path.touch()
-        (key,) = self.store.listing('driver')
+        key = stub_link(self.store, 'driver')
         result = self.store.artifact('driver', key, 'tracks.json')
         self.store.atomic_json(result, {'frame': 4})
         with self.assertRaises(ValueError):
@@ -127,7 +128,12 @@ class ServiceTests(unittest.TestCase):
             job = queue.enqueue(recording, AnalysisOptions(rf_detr=False), setup=recording.setup_version())
             queue._executor.submit(lambda: None).result(timeout=5)
         self.assertEqual(self.store.recording('driver', link).source.run_id, other.id)
-        status = queue.status('driver', job['id'])
+        with self.assertRaises(HTTPException) as hidden:
+            queue.status('driver', job['id'])
+        self.assertEqual(hidden.exception.status_code, 404)
+        with workspace.catalogue.transaction() as db:
+            status = json.loads(db.execute('SELECT snapshot FROM tracking_receipts WHERE id=?',
+                                           (job['id'],)).fetchone()[0])
         self.assertEqual((status['status'], status['message']), ('error', 'Recording not found.'))
         self.assertEqual(tracks.read_bytes(), before)
         self.assertFalse(tracks.with_name('previous.json').exists())
@@ -165,9 +171,9 @@ class ServiceTests(unittest.TestCase):
 
     def test_shutdown_and_job_isolation(self):
         (self.store.videos_dir('driver') / 'race.mp4').touch()
-        (video_id,) = self.store.listing('driver')
+        video_id = stub_link(self.store, 'driver')
         path = self.store.artifact('driver', video_id, 'tracks.json')
-        self.store.atomic_json(path, {'cars': [{'samples': [{'frame': 1}, {'frame': 2}]}]})
+        self.store.atomic_json(path, {'video': {'id': video_id}, 'cars': [{'samples': [{'frame': 1}, {'frame': 2}]}]})
         before = path.read_bytes()
         queue = TrackingJobs(self.store)
         self.addCleanup(queue.shutdown)
@@ -182,7 +188,8 @@ class ServiceTests(unittest.TestCase):
                 raise TimeoutError('Shutdown did not cancel recovery')
 
         with patch('src.web.services.tracking_jobs.review_gaps', wait_for_cancel):
-            job = queue.enqueue(self.store.recording('driver', video_id), AnalysisOptions(rf_detr=False))
+            recording = self.store.recording('driver', video_id)
+            job = queue.enqueue(recording, AnalysisOptions(rf_detr=False), setup=recording.setup_version())
             self.assertTrue(started.wait(5))
             jid = job['id']
             snapshot = queue.status('driver', jid)
@@ -240,7 +247,7 @@ class ServiceTests(unittest.TestCase):
         queue.shutdown()
         path = self.store.videos_dir('driver') / 'race.mp4'
         path.touch()
-        recording = self.store.recording('driver', self.store.asset_id(path.name))
+        recording = self.store.recording('driver', stub_link(self.store, 'driver'))
         with self.assertRaises(RuntimeError):
             queue.enqueue(recording, AnalysisOptions(rf_detr=False), setup=recording.setup_version())
         with self.assertRaises(RuntimeError):

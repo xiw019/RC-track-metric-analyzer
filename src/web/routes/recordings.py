@@ -11,7 +11,6 @@ from ...core.bird import file_key, read_optional
 from ...core.lens_calibration import calibrate_video
 from ..camera import camera_info
 from ..preview import frames_match, make_preview, normalise_video, preview_ready
-from ..schemas import RecordingFolder
 from ..services import media
 from ..services.recording_store import VIDEO_EXTENSIONS, Recording, RecordingStore, TracksChanged
 
@@ -21,9 +20,9 @@ SETUP_HEADER = 'X-RC-Setup'
 setup_header = Header(None, alias=SETUP_HEADER)
 
 
-def edit_version(recording: Recording, version: str | None) -> str | None:
+def edit_version(version: str | None) -> str:
     # Linked results always require a precondition, even for requests without UI headers.
-    if recording.source and not version:
+    if not version:
         raise TracksChanged()
     return version
 
@@ -42,7 +41,7 @@ def editor_recording(user, store: RecordingStore):
         if session is None and run is None and link is None:
             return recording
         owner = recording.source
-        if owner is None or (session, run, link) != (owner.session_id, owner.run_id, recording.video_id):
+        if (session, run, link) != (owner.session_id, owner.run_id, recording.video_id):
             raise HTTPException(404, 'Run source unavailable.')
         response.headers.update({
             'X-RC-Session': owner.session_id, 'X-RC-Run': owner.run_id,
@@ -54,16 +53,6 @@ def editor_recording(user, store: RecordingStore):
 
 
 def register_recordings(app: FastAPI, user, store: RecordingStore):
-    def recording_folders(path):
-        # A damaged index must neither hide recordings nor be overwritten.
-        try:
-            names = read_optional(path) if path.exists() else {}
-        except (OSError, ValueError):
-            return None
-        if isinstance(names, dict) and all(isinstance(v, str) for v in names.values()):
-            return names
-        return None
-
     current_user = Depends(user)
     selected = editor_recording(user, store)
 
@@ -71,39 +60,7 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
     def list_videos(username=current_user):
         rows = [(key, path.name, path.stat()) for key, path in store.listing(username).items()]
         rows.sort(key=lambda row: row[2].st_mtime, reverse=True)
-        if store.require_run:
-            return [{'id': key, 'name': name} for key, name, _ in rows]
-        with store.lock:
-            folders = recording_folders(store.videos_dir(username).parent / 'folders.json') or {}
-        studio = store.data_root / 'users' / username / 'studio'
-        return [
-            {
-                'id': key,
-                'name': name,
-                'size': stat.st_size,
-                'folder': folders.get(key, ''),
-                'modified': stat.st_mtime,
-                'tracked': (studio / key / 'tracks.json').is_file(),
-            }
-            for key, name, stat in rows
-        ]
-
-    @app.put('/api/videos/{video_id}/folder')
-    def set_recording_folder(video_id: str, body: RecordingFolder, username=current_user):
-        # Names are display labels. Moving a video would invalidate its saved analysis.
-        store.video(username, video_id)
-        path = store.videos_dir(username).parent / 'folders.json'
-        name = '' if body.name.casefold() == 'ungrouped' else body.name
-        with store.lock:
-            folders = recording_folders(path)
-            if folders is None:
-                raise HTTPException(409, 'Check folders.json before changing recording folders.')
-            if name:
-                folders[video_id] = name
-            else:
-                folders.pop(video_id, None)
-            store.atomic_json(path, folders)
-        return {'id': video_id, 'folder': name}
+        return [{'id': key, 'name': name} for key, name, _ in rows]
 
     @app.post('/api/videos')
     def upload(file: UploadFile, username=current_user):
@@ -154,7 +111,8 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
             id=recording.video_id,
             name=path.name,
             **meta,
-            **(dict(source_start=view.first, source_end=view.last) if view else {}),
+            source_start=view.first,
+            source_end=view.last,
             calibration=cal.model_dump() if cal else None,
             timing=timing.model_dump() if timing else None,
             grid=grid['shape'] if grid and grid.get('file') == file_key(path) else None,

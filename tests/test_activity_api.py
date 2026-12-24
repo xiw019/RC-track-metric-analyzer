@@ -35,7 +35,7 @@ class ActivityApiTests(unittest.TestCase):
         self.open_app()
 
     def open_app(self):
-        self.client = self.enterContext(TestClient(create_api(self.root, serve_frontend=False, legacy_api=True)))
+        self.client = self.enterContext(TestClient(create_api(self.root, serve_frontend=False)))
         self.assertEqual(self.client.get('/api/activities').status_code, 401)
         self.login('alice')
 
@@ -72,17 +72,22 @@ class ActivityApiTests(unittest.TestCase):
         self.asset = self.client.get('/api/videos').json()[0]['id']
         return path
 
+    def calibrate(self, body, *links):
+        for link in links:
+            headers = self.track_headers(link)
+            self.client.put('/api/videos/' + link + '/calibration', json=body, headers=headers).raise_for_status()
+
     def test_session_reference_expires_when_its_calibration_disappears(self):
         self.recording()
         body = dict(points=[[20, 20], [140, 20], [140, 80], [20, 80]], width=6, height=3,
                     drive_mask=dict(outer=[[7, 13.5], [13, 13.5], [13, 15], [11, 15], [11, 16.5], [7, 16.5]]))
-        self.assertTrue(self.client.put('/api/videos/' + self.asset + '/calibration', json=body).is_success)
         activity = self.post('/api/activities', **DRAFT)
         key = activity['id']
         for version in (1, 2):
             activity = self.post('/api/activities/' + key + '/runs/import',
                                  asset_id=self.asset, version=version)
         a, b = (run['sources'][0]['id'] for run in activity['runs'])
+        self.calibrate(body, a, b)
         base = f'/api/track-library/matches/{key}/'
         token = self.client.get(base + a).json()['token']
         self.assertEqual(self.client.post(base + a, json=dict(token=token, action='remember')).status_code, 200)
@@ -101,7 +106,6 @@ class ActivityApiTests(unittest.TestCase):
         self.recording()
         body = dict(points=[[20, 20], [140, 20], [140, 80], [20, 80]], width=6, height=3,
                     drive_mask=dict(outer=[[7, 13.5], [13, 13.5], [13, 15], [11, 15], [11, 16.5], [7, 16.5]]))
-        self.assertTrue(self.client.put('/api/videos/' + self.asset + '/calibration', json=body).is_success)
         base = '/api/track-library'
         venue = self.post(base, name='Club')
         layouts = base + '/' + venue['id'] + '/layouts'
@@ -113,6 +117,7 @@ class ActivityApiTests(unittest.TestCase):
         key = session['id']
         session = self.post('/api/activities/' + key + '/runs/import', asset_id=self.asset, version=1)
         source = session['runs'][0]['sources'][0]['id']
+        self.calibrate(body, source)
         url = f'{base}/matches/{key}/{source}'
         registration = f'{base}/registrations/{key}/{pin}/{source}'
         result = self.client.get(url).json()
@@ -142,7 +147,6 @@ class ActivityApiTests(unittest.TestCase):
     def test_manual_camera_review_pins_inputs_and_appends_only_on_confirmation(self):
         self.recording()
         body = dict(points=[[20, 20], [140, 20], [140, 80], [20, 80]], width=6, height=3)
-        self.assertTrue(self.client.put('/api/videos/' + self.asset + '/calibration', json=body).is_success)
         base = '/api/track-library'
         venue = self.post(base, name='Club')
         layouts = base + '/' + venue['id'] + '/layouts'
@@ -155,6 +159,7 @@ class ActivityApiTests(unittest.TestCase):
         for version in (1, 2):
             session = self.post(activity + '/runs/import', asset_id=self.asset, version=version)
         first, second = (run['sources'][0]['id'] for run in session['runs'])
+        self.calibrate(body, first, second)
         prefix = f"{base}/registrations/{session['id']}/{pin}/"
         url = prefix + first
         with sqlite3.connect(self.home / 'tracks.sqlite3') as db:
@@ -449,29 +454,32 @@ class ActivityApiTests(unittest.TestCase):
         with closing(sqlite3.connect(ActivityCatalogue(self.home).path)) as db:
             self.assertEqual(dict(db.execute('SELECT id, last FROM recording_views')), {implicit: 30, explicit: 30})
 
-    def test_damaged_catalogue_preserves_recording_and_archive_access(self):
+    def test_damaged_catalogue_preserves_discovery_but_blocks_analysis(self):
         self.recording()
         self.setup_runs(1)
-        self.track(self.asset, 0)
         linked = self.post(self.links[0], version=2, asset_id=self.asset)
         view = linked['runs'][0]['sources'][0]['id']
         self.track(view, 0)
-        snapshot = self.post('/api/videos/' + view + '/sessions', name='Before')
-        url = '/api/sessions/' + snapshot['id']
-        stored = self.client.get(url).json()
+        tracks = self.home / 'studio' / view / 'tracks.json'
+        original = tracks.read_bytes()
         catalogue = ActivityCatalogue(self.home).path
         catalogue.write_bytes(b'damaged')
         self.assertEqual(self.client.get('/api/activities').status_code, 503)
-        self.assertEqual(self.client.get('/api/videos/' + self.asset).status_code, 200)
-        self.assertEqual(self.client.get(url).json(), dict(stored, available=False))
+        self.assertEqual(self.client.get('/api/videos').json(), [dict(id=self.asset, name='A.avi')])
+        for key in (view, self.asset):
+            self.assertEqual(self.client.get('/api/videos/' + key + '/results').status_code, 503)
         self.assertEqual(catalogue.read_bytes(), b'damaged')
+        self.assertEqual(tracks.read_bytes(), original)
+
+    def seed_unowned_files(self):
+        path = self.home / 'studio' / self.asset
+        path.mkdir(parents=True)
+        (path / 'tracks.json').write_text(json.dumps(dict(video=dict(id=self.asset), cars=[])))
 
     def test_studio_requires_run_sources_and_has_no_archive_routes(self):
         self.recording()
-        self.track(self.asset, 0)
-        app = create_api(self.root, serve_frontend=False)
-        self.client = self.enterContext(TestClient(app))
-        self.login('alice')
+        self.seed_unowned_files()
+        app = self.client.app
         self.assertEqual(self.client.get('/api/videos').json(), [dict(id=self.asset, name='A.avi')])
         self.assertFalse(any('/sessions' in route.path for route in app.routes))
         raw = '/api/videos/' + self.asset
@@ -480,6 +488,8 @@ class ActivityApiTests(unittest.TestCase):
         car = dict(id=1, name='Amber', bbox=[20, 40, 20, 15])
         reply = self.client.post(raw + '/track', json=dict(frame=0, cars=[car], bidirectional=False))
         self.assertEqual(reply.status_code, 404)
+        self.assertEqual(self.client.patch(raw + '/cars/1', json={'name': 'Wrong'}).status_code, 404)
+        self.assertEqual(self.client.put(raw + '/calibration', json={}).status_code, 404)
         self.assertEqual(self.client.get('/api/jobs').json(), [])
         item = self.post('/api/activities/import', name='Session 1', date=DRAFT['date'], asset_id=self.asset)
         source = item['runs'][0]['sources'][0]
@@ -488,7 +498,7 @@ class ActivityApiTests(unittest.TestCase):
 
     def test_import_creates_one_session_run_and_view_without_old_results(self):
         self.recording()
-        self.track(self.asset, 0)
+        self.seed_unowned_files()
         studio = self.home / 'studio'
         original = studio / self.asset
         np.savez(original / 'alignment.npz', key='original')
@@ -595,7 +605,7 @@ class ActivityApiTests(unittest.TestCase):
 
     def test_alignment_cache_is_optional_private_and_only_copied_for_whole_sources(self):
         self.recording()
-        self.track(self.asset, 0)
+        self.seed_unowned_files()
         self.setup_runs(3)
         studio = self.home / 'studio'
         cache = studio / self.asset / 'alignment.npz'
@@ -702,7 +712,7 @@ class ActivityApiTests(unittest.TestCase):
     def test_cancel_linked_run_keeps_original_and_last_publication(self):
         self.recording()
         self.setup_runs(1)
-        self.track(self.asset, 0)
+        self.seed_unowned_files()
         linked = self.post(self.links[0], version=2, asset_id=self.asset)
         source = linked['runs'][0]['sources'][0]
         self.assertFalse(source['tracked'])
@@ -734,8 +744,6 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual([p.read_bytes() for p in paths], previous)
 
     def tracked_clips(self, starts):
-        self.client = self.enterContext(TestClient(create_api(self.root, serve_frontend=False)))
-        self.login('alice')
         original = self.recording()
         self.setup_runs()
         for i, start in enumerate(starts):
@@ -813,7 +821,7 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(url + '/results').json()['video']['id'], first)
         self.assertEqual(self.track(first, 5, keep_prefix=True)['start_frame'], 0)
 
-    def test_split_clip_uses_independent_results_and_snapshots(self):
+    def test_split_clip_uses_independent_results_and_offline_reports(self):
         original = self.recording()
         self.setup_runs()
         body = dict(asset_id=self.asset, version=3)
@@ -826,10 +834,9 @@ class ActivityApiTests(unittest.TestCase):
         car = dict(id=1, name='Amber', bbox=[20, 40, 20, 15])
         self.assertEqual(self.client.post(url + '/track', json=dict(frame=0, end_frame=12, cars=[car])).status_code, 422)
         self.assertEqual(self.track(first, 0)['end_frame'], 11)
-        saved = self.post(url + '/sessions', name='First')
-        snapshot = '/api/sessions/' + saved['id']
-        expected = self.client.get(snapshot).json()
-        self.assertTrue(expected['available'])
+        report = self.links[0] + '/' + first + '/report'
+        expected = self.client.get(report).raise_for_status().json()
+        self.assertEqual(expected['result']['video']['id'], first)
         blob = self.home / 'studio' / first / 'tracks.json'
         before = blob.read_bytes()
         result = self.track(second, 12)
@@ -838,4 +845,4 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(blob.read_bytes(), before)
         self.assertFalse((self.home / 'studio' / self.asset / 'tracks.json').exists())
         original.unlink()
-        self.assertEqual(self.client.get(snapshot).json(), dict(expected, available=False))
+        self.assertEqual(self.client.get(report).raise_for_status().json(), expected)

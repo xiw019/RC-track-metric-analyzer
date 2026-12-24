@@ -9,8 +9,6 @@ from .recording_store import Recording, RecordingStore, TracksChanged
 
 
 def admit(recording: Recording, snapshot, setup, tracks, limit):
-    if not recording.source:
-        return  # Standalone legacy analysis has no Run to own a receipt.
     with ActivityCatalogue(recording.owner_root).transaction(write=True) as db:
         db.execute('''CREATE TABLE IF NOT EXISTS tracking_receipts (
             id TEXT PRIMARY KEY, source TEXT NOT NULL, binding TEXT NOT NULL,
@@ -37,18 +35,17 @@ def prepare(recording, job_id, candidate):
 
 
 def finish(recording, snapshot):
-    if not recording.source:
-        return
     try:
         with ActivityCatalogue(recording.owner_root).transaction(write=True) as db:
-            db.execute('UPDATE tracking_receipts SET snapshot=? WHERE id=?',
-                       (json.dumps(snapshot), snapshot['id']))
+            return db.execute('UPDATE tracking_receipts SET snapshot=? WHERE id=?',
+                              (json.dumps(snapshot), snapshot['id'])).rowcount == 1
     except CatalogueUnavailable:
         # A successful file rename is final. A later read can still verify the staged generation.
         logging.getLogger(__name__).warning('Tracking receipt update failed for %s', snapshot['id'], exc_info=True)
+        return False
 
 
-def read(store: RecordingStore, owner, *, job_id=None, recording=None):
+def read(store: RecordingStore, owner, *, job_id=None, recording=None, unsaved=None):
     """Called under the publication lock only for a job this worker is no longer running."""
     catalogue = ActivityCatalogue(store.data_root / 'users' / owner)
     with catalogue.transaction() as db:
@@ -66,6 +63,10 @@ def read(store: RecordingStore, owner, *, job_id=None, recording=None):
     source = catalogue.recording(row['source'])
     if not source or binding != asdict(source) or (recording and recording.source != source):
         return None
+    # A final write may have failed. Its public status is subject to the same
+    # binding, archive and retention checks as the durable admission record.
+    if unsaved and (owner, row['id']) in unsaved:
+        return unsaved[owner, row['id']].copy()
     if job['status'] in ('cancelled', 'error'):
         return job
     if row['candidate']:

@@ -19,11 +19,6 @@ class CarName(BaseModel):
     name: str = Field(min_length=1, max_length=40, pattern=r'^[^\x00-\x1f\x7f]+$')
 
 
-class RecordingFolder(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
-    name: str = Field(max_length=60, pattern=r'^[^\x00-\x1f\x7f/\\]*$')
-
-
 class Car(CarName):
     id: int = Field(ge=1, le=99)
     bbox: tuple[float, float, float, float]

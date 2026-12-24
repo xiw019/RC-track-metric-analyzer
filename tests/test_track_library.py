@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from src.web.routes.track_library import register_track_library
 from src.web.services.recording_store import RecordingStore
+from run_fixture import stub_link
 from src.web.services.track_library import TrackLibrary
 
 
@@ -63,7 +64,7 @@ class TrackLibraryTests(unittest.TestCase):
     def test_publication_keeps_source_snapshot_without_access_to_original_video(self):
         source = self.store.videos_dir('alice') / 'practice.mp4'
         source.touch()
-        key, = self.store.listing('alice')
+        key = stub_link(self.store, 'alice')
         path = self.store.artifact('alice', key, 'calibration.json')
         data = dict(points=OUTER, width=6.5, height=5)
         self.store.atomic_json(path, data)
@@ -85,7 +86,7 @@ class TrackLibraryTests(unittest.TestCase):
     def test_review_is_read_only_and_rejects_changed_inputs(self):
         source = self.store.videos_dir('alice') / 'practice.mp4'
         source.touch()
-        key, = self.store.listing('alice')
+        key = stub_link(self.store, 'alice')
         path = self.store.artifact('alice', key, 'calibration.json')
         data = dict(points=OUTER, width=6.5, height=5, drive_mask=dict(outer=OUTER))
         self.store.atomic_json(path, data)
@@ -98,12 +99,14 @@ class TrackLibraryTests(unittest.TestCase):
         self.assertEqual(first['source_key'], draft['source_key'])
         self.assertEqual(first['holes'], [HOLE])
         self.assertFalse(self.store.calibration('alice', key).drive_mask.holes)
-        for change in (lambda: source.write_bytes(b'new'),
-                       lambda: self.store.atomic_json(path, dict(data, width=7)),
+        for change in (lambda: self.store.atomic_json(path, dict(data, width=7)),
                        lambda: self.store.atomic_json(path.with_name('lens.json'), {})):
             draft = self.client.get(url).json()
             change()
             self.assertEqual(self.client.post(self.revisions, json=draft).status_code, 409)
+        draft = self.client.get(url).raise_for_status().json()
+        source.write_bytes(b'new')
+        self.assertEqual(self.client.post(self.revisions, json=draft).status_code, 404)
         self.assertEqual(self.client.get(LIBRARY).json()[0]['layouts'][0]['revisions'], [first])
 
     def test_corrections_require_matching_layout_and_disjoint_islands(self):
@@ -135,11 +138,11 @@ class TrackLibraryTests(unittest.TestCase):
         track = self.post(self.revisions, dict(outer=OUTER))
         source = self.store.videos_dir('alice') / 'practice.mp4'
         source.touch()
-        key, = self.store.listing('alice')
+        key = stub_link(self.store, 'alice')
         self.store.artifact('alice', key, 'calibration.json').write_bytes(b'{')
         self.assertEqual(self.client.post(self.revisions, json=dict(video_id=key)).status_code, 422)
         (self.store.videos_dir('bob') / 'other.mp4').touch()
-        other, = self.store.listing('bob')
+        other = stub_link(self.store, 'bob')
         self.assertEqual(self.client.post(self.revisions, json=dict(video_id=other)).status_code, 404)
         self.assertEqual(self.client.get(LIBRARY).json(), [track])
 

@@ -26,7 +26,7 @@ class RecordedAssignments(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.asset, self.car, self.video = seed(self.root)
-        self.store = RecordingStore(self.root, require_run=True)
+        self.store = RecordingStore(self.root)
         self.ws = ActivityWorkspace(self.store, 'local')
         self.session, self.run, self.link = self.import_session()
         self.owner = (self.session, self.run, self.link)

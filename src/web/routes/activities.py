@@ -1,4 +1,4 @@
-"""Activity endpoints are separate from the version 1 snapshot API."""
+"""Manage activities, Runs and their owned recording sources."""
 
 from __future__ import annotations
 

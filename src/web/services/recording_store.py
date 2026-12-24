@@ -17,7 +17,7 @@ from ..schemas import (
     TimingLine,
 )
 from . import media
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, RecordingView, RunRecording
+from .activity_catalogue import ActivityCatalogue, RecordingView, RunRecording
 from .track_publication import recover_publications
 
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
@@ -52,15 +52,15 @@ class ReportSource:
 
     owner_root: Path
     video_id: str
-    source: RunRecording | None
+    source: RunRecording
 
     @property
     def owner(self) -> str:
         return self.owner_root.name
 
     @property
-    def view(self) -> RecordingView | None:
-        return self.source.view if self.source else None
+    def view(self) -> RecordingView:
+        return self.source.view
 
     @property
     def folder(self) -> Path:
@@ -108,13 +108,11 @@ class ReportSource:
 
     def verify_setup(self, expected: str | None) -> str:
         version = self.setup_version()
-        if (self.source or expected is not None) and expected != version:
+        if expected != version:
             raise SetupChanged()
         return version
 
-    def report_versions(self, expected_setup: str | None = None) -> ReportVersions | None:
-        if not self.source:
-            return None
+    def report_versions(self, expected_setup: str | None = None) -> ReportVersions:
         # Reject a stale editor before reading a potentially long tracking file.
         setup = self.setup_version() if expected_setup is None else self.verify_setup(expected_setup)
         return ReportVersions(self.tracks_version(), setup)
@@ -142,7 +140,7 @@ class ReportSource:
             raise HTTPException(404, 'No tracking results yet.') from exc
         except ValueError as exc:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
-        if self.view and not self._owns_tracks(tracks):
+        if not self._owns_tracks(tracks):
             raise HTTPException(409, 'The saved report does not match this Run source.')
         if not isinstance(names, dict) or not all(isinstance(name, str) for name in names.values()):
             raise HTTPException(409, 'Invalid recording names.')
@@ -180,7 +178,7 @@ class ReportSource:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
 
     def verify_current(self) -> None:
-        if self.source and ActivityCatalogue(self.owner_root).recording(self.video_id) != self.source:
+        if ActivityCatalogue(self.owner_root).recording(self.video_id) != self.source:
             raise HTTPException(404, 'Recording not found.')
 
 
@@ -203,7 +201,7 @@ class Recording(ReportSource):
                 return False
         except (OSError, RuntimeError):
             return False
-        return self.view is None or self.view.available(self.path)
+        return self.view.available(self.path)
 
     def verify_current(self) -> None:
         """Recheck the binding after a slow operation without another directory scan."""
@@ -219,12 +217,12 @@ class Recording(ReportSource):
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         self.verify_current()
-        if view and view.last >= meta['frames']:
+        if view.last >= meta['frames']:
             # A saved short result can still be reviewed. A new job must not silently
             # shorten an explicitly pinned end when the caller omits its own range.
             if view.first >= meta['frames'] - 1:
                 raise HTTPException(422, 'Choose at least two frames inside this recording.')
-            if default_end and self.source and self.source.link.end_frame is not None:
+            if default_end and self.source.link.end_frame is not None:
                 raise HTTPException(422, 'Choose an end frame inside the recording.')
             view = replace(view, last=meta['frames'] - 1)
         return path, view, meta
@@ -233,8 +231,7 @@ class Recording(ReportSource):
 class RecordingStore:
     """Paths and locks shared by the routes and the single tracking worker."""
 
-    def __init__(self, data_root: Path, *, require_run: bool = False):
-        self.require_run = require_run
+    def __init__(self, data_root: Path):
         self.data_root = data_root
         self.lock = threading.Lock()
         self.projection_lock = threading.Lock()
@@ -306,28 +303,15 @@ class RecordingStore:
         if not isinstance(video_id, str) or not _VIDEO_ID.fullmatch(video_id):
             return None
         owner_root = self.data_root / 'users' / username
-        # Only the legacy library accepts an asset ID without a Run.
-        files = None if self.require_run else self.listing(username)
-        if files is not None and video_id in files:
-            return Recording(owner_root, video_id, None, files[video_id])
         source = ActivityCatalogue(owner_root).recording(video_id)
         if source is None:
             return None
         view = source.view
-        if files is None:
-            files = self.listing(username, names={view.name})
+        files = self.listing(username, names={view.name})
         path = files.get(view.asset_id)
         if path is None or not view.available(path):
             return None
         return Recording(owner_root, video_id, source, path)
-
-    def find_video(self, username, video_id) -> Path | None:
-        """Playback is optional when opening a saved analysis."""
-        try:
-            recording = self._resolve(username, video_id)
-            return recording.path if recording else None
-        except CatalogueUnavailable:
-            return None
 
     def recording(self, username: str, video_id: str) -> Recording:
         recording = self._resolve(username, video_id)
