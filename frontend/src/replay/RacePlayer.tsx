@@ -1,6 +1,7 @@
 import type { Mode } from "../flow/navigation";
 import { clipRange } from "../activity/model";
 import {clamp} from "./clamp";
+import type { RecordingPlayback } from "./useRecordingPlayback";
 import {usePlaybackClock} from "./usePlaybackClock";
 import { useReplayScreen, useViewWidth } from "./useReplayScreen";
 import TrackingBox from "./TrackingBox";
@@ -26,10 +27,8 @@ import {
 import type {
   Car,
   Cal,
-  Lap,
   Point,
   Result,
-  ResultCar,
   Video,
 } from "../types";
 import { carColor, frameRange, sampleAtFrame } from "./paths";
@@ -49,24 +48,17 @@ import {
 } from "./CameraOverlays";
 
 type Props = {
-  rate: number;
-  setRate: (rate: number) => void;
+  playback: Pick<RecordingPlayback,
+    "frame" | "setFrame" | "playing" | "setPlaying" | "rate" | "setRate" | "seek" |
+    "focus" | "focusCar" | "selectedLap" | "selectLap"
+  >;
   previewUrl?: string;
   video: Video;
-  frame: number;
-  playing: boolean;
-  setFrame: (n: number) => void;
-  setPlaying: (p: boolean) => void;
-  seek: (n: number) => void;
   mode: Mode;
   result: Result | null;
-  focus?: ResultCar;
-  onCar: (id: number) => void;
-  lap?: Lap;
-  onExitLap: () => void;
   cars: Car[];
   finding?: boolean;
-  suggestions?: (Car["bbox"] | null)[];
+  suggestions?: (Pick<Car, "bbox"> | null)[];
   start: number;
   range?: RangeEditor;
   cal: Cal;
@@ -94,21 +86,11 @@ type Selection = {
 };
 type Stroke = ReactPointer<SVGSVGElement>;
 export default function RacePlayer({
-  rate,
-  setRate,
+  playback,
   previewUrl,
   video: v,
-  frame,
-  playing,
-  setPlaying,
-  setFrame,
-  seek,
   mode,
   result,
-  focus,
-  onCar,
-  lap,
-  onExitLap,
   cars,
   finding = false,
   suggestions,
@@ -121,6 +103,10 @@ export default function RacePlayer({
   active,
   disabled,
 }: Props) {
+  const {
+    frame, setFrame, playing, setPlaying, rate, setRate, seek,
+    focus, focusCar, selectedLap: lap, selectLap,
+  } = playback;
   const { root, theater, expanded, toggle } = useReplayScreen();
   const [viewport, displayWidth] = useViewWidth({ initial: 900, ignoreZero: true });
   const el = useRef<HTMLVideoElement>(null),
@@ -419,10 +405,7 @@ export default function RacePlayer({
                   " · Return to the full replay"
                 }
                 className="rp-exit-lap"
-                onClick={() => {
-                  setPlaying(false);
-                  onExitLap();
-                }}
+                onClick={() => selectLap()}
               >
                 Lap {clip.lap_number}
                 {clip.estimated && <span className="rp-estimate">Est.</span>}
@@ -459,7 +442,7 @@ export default function RacePlayer({
               car={car}
               color={carColor(car.id)}
               selected={car.id === focus?.id}
-              onCar={onCar}
+              onCar={focusCar}
               video={v}
               frame={frame}
               playing={playing}
@@ -608,8 +591,8 @@ export default function RacePlayer({
                     />
                   );
                 })}
-              {mode === "select" && !playing && suggestions?.map((box, i) =>
-                box && <TrackingBox key={i} unit={unit} width={v.width} box={box} dashed
+              {mode === "select" && !playing && suggestions?.map((suggestion, i) =>
+                suggestion && <TrackingBox key={i} unit={unit} width={v.width} box={suggestion.bbox} dashed
                   color="var(--cyan)" name={"#" + (i + 1)} />)}
               {mode === "select" &&
                 frame === start &&

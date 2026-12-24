@@ -63,7 +63,10 @@ export async function checkSelectionScan(page, origin) {
       headers: editorHeaders(route),
       json: {
         device: "cpu",
-        candidates: [
+        candidates: params.get("start_frame") === "30" ? [
+          { bbox: [38, 25, 20, 17], x: 48, y: 34, score: 0.9 },
+          { bbox: [54, 25, 20, 17], x: 64, y: 34, score: 0.85 },
+        ] : [
           { bbox: [30, 25, 20, 17], x: 40, y: 34, score: 0.9 },
           { bbox: [86, 80, 20, 17], x: 96, y: 88, score: 0.85 },
         ],
@@ -116,6 +119,10 @@ export async function checkSelectionScan(page, origin) {
     return img?.complete && img.naturalWidth && img.src.endsWith("/frames/20");
   });
   const camera = page.locator(".rp-overlay");
+  async function checkSuggestion(number) {
+    assert.deepEqual(await cards.allTextContents(), [number]);
+    assert.deepEqual(await camera.locator("text").filter({ hasText: /^#\d+$/ }).allTextContents(), [number]);
+  }
   const bounds = await camera.boundingBox();
   const approval = page.waitForEvent("dialog").then(async (dialog) => {
     await dialog.accept();
@@ -149,17 +156,27 @@ export async function checkSelectionScan(page, origin) {
   await cards.first().click();
   await page.locator(".cp-remove").first().waitFor();
   assert.match(await start.getAttribute("title"), /^F30 /);
-  assert.equal(await cards.count(), 1);
-  await cards.first().click();
+  await checkSuggestion("#2");
+  // The new #1 matches the selected car at x=30..50. At x=56 both
+  // detections overlap, but only #2 is drawn and can accept a click.
+  const rescan = page.waitForResponse("**/api/videos/*/find?*");
+  await button("Look again").click();
+  await rescan;
+  await button("Look again").waitFor();
+  await checkSuggestion("#2");
+  const overlap = await camera.boundingBox();
+  await camera.click({ position: { x: overlap.width * 56 / 320, y: overlap.height * 34 / 180 } });
   await page.locator(".cp-remove").nth(1).waitFor();
+  await camera.locator('g[opacity="1"] rect[x="54"]').first().waitFor();
   assert.deepEqual(checks, [setup, setup, setup]);
   assert.equal(await page.locator(".cp-remove").count(), 2);
   assert.equal(await cards.count(), 0);
-  assert.deepEqual(scans, [["0", "0"], ["20", "20"], ["30", "0"]]);
+  assert.deepEqual(scans, [["0", "0"], ["20", "20"], ["30", "0"], ["30", "30"]]);
   // A peer redraws limits after the scan. Clicking the overlay must check the
   // same setup as a card, without requesting another detection or report.
   await page.locator(".cp-remove").first().click();
   await cards.first().waitFor();
+  await checkSuggestion("#1");
   const url = (await opened).url().replace(/\/results$/, "");
   const original = (await (await page.request.get(url)).json()).calibration;
   const peer = await page.request.put(url + "/calibration", {
@@ -177,7 +194,7 @@ export async function checkSelectionScan(page, origin) {
     const alert = page.locator(".report-refresh");
     await button("Back to runs", alert).and(page.locator(":focus")).waitFor();
     assert.equal(await cards.count(), 0);
-    assert.equal(scans.length, 3);
+    assert.equal(scans.length, 4);
     assert.deepEqual(checks, Array(4).fill(setup));
   } finally {
     const restored = await page.request.put(url + "/calibration", {

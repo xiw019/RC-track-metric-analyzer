@@ -3,6 +3,7 @@ import { requestConflict, type EditorSource, type SavedSetup } from "../library/
 import { scanAtFrame, selectionTarget, visibleScan, type Suggestion } from "./selection";
 import type { Car, Result } from "../types";
 import type { AnalysisControls } from "./engine";
+import type { useAnalysisRange } from "./useAnalysisRange";
 import type { Mode } from "../flow/navigation";
 
 type Search = { frame: number; version: string; candidates: Suggestion[] };
@@ -13,9 +14,7 @@ type Input = {
   setup: SavedSetup;
   invalidateSetup: () => void;
   frame: number;
-  start: number;
-  end: number;
-  scanFrame: number;
+  range: Pick<ReturnType<typeof useAnalysisRange>, "start" | "end" | "scanFrame">;
   cars: Car[];
   result: Result | null;
   editing: boolean;
@@ -29,7 +28,8 @@ type Input = {
 };
 
 export function useCarDetection(input: Input) {
-  const { source, setup, scanFrame, end, cars, controls, feedback } = input;
+  const { source, setup, cars, controls, feedback } = input;
+  const { start, end, scanFrame } = input.range;
   const { editing, mode, playing, blocked, drawing } = input;
   const autoFound = useRef(false);
   const [search, setSearch] = useState<Search | null>(null);
@@ -43,8 +43,8 @@ export function useCarDetection(input: Input) {
     [pending, source, setup.version]);
   const pick = pending?.kind === "pick" ? pending.controller : null;
   useLayoutEffect(() => pick ? () => pick.abort() : undefined, [pick, visible, cars, editing, blocked]);
-  const suggestions = visible?.candidates ?? [];
-  const matches = suggestions.map((s) => selectionTarget(cars, s.bbox));
+  // Keep the detector's numbering in both the video and the picker.
+  const available = visible?.candidates.map((s) => selectionTarget(cars, s.bbox) ? null : s) ?? [];
   function retainScanAt(frame: number) {
     setSearch((current) => scanAtFrame(current, frame));
   }
@@ -70,7 +70,7 @@ export function useCarDetection(input: Input) {
     input.seek(scanFrame);
     setSearch(null);
     const params = new URLSearchParams({
-      frame: String(scanFrame), start_frame: String(input.start), end_frame: String(end), device: controls.engine.device,
+      frame: String(scanFrame), start_frame: String(start), end_frame: String(end), device: controls.engine.device,
     });
     return run("find", async (signal) => {
       const candidates = await source.findCars(setup, params, signal);
@@ -78,7 +78,7 @@ export function useCarDetection(input: Input) {
     });
   }
   function checkSuggestion(suggestion: Suggestion, accept: () => void) {
-    if (locked || !suggestions.includes(suggestion)) return;
+    if (locked || !available.includes(suggestion)) return;
     return run("pick", async (signal) => {
       await source.checkSetup(setup, signal);
       if (!signal.aborted) accept();
@@ -96,14 +96,14 @@ export function useCarDetection(input: Input) {
     setPending(null);
   }
   return {
-    scanned: visible !== null,
-    suggestions,
-    matches,
-    finding: pending?.kind === "find",
-    pending: !!pending,
+    picker: {
+      available,
+      found: visible?.candidates.length,
+      finding: pending?.kind === "find",
+      pending: !!pending,
+      findCars: canFind ? findCars : undefined,
+    },
     checkSuggestion,
-    canFind,
-    findCars,
     locked,
     cancelScan,
     retainScanAt,

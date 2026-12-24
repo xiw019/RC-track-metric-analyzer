@@ -17,13 +17,13 @@ type Input = {
 };
 export function useFinishLine(input: Input) {
   const { calibration, result, switchMode, notify } = input;
-  const { editor, calibrated, updated, saveFinish } = calibration;
+  const { editor, calibrated, canUseMap, saveFinish } = calibration;
   const [finishView, setFinishView] = useState<BirdProjection | null>(null);
   function openFinish() {
     if (input.blocked) return;
-    if (!calibrated || updated) {
+    if (!canUseMap) {
       switchMode("finish");
-      if (calibrated && updated)
+      if (calibrated)
         notify(
           "Save or reset the current draft before using the overhead view.",
         );

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   Check,
   ChevronRight,
@@ -6,12 +6,16 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
+  RotateCcw,
   ScanSearch,
   X,
 } from "lucide-react";
 import type { BirdProjection, Car, Video } from "../types";
 import { carColor } from "../replay/paths";
 import { cropForCar, maxCars, type Suggestion } from "../analysis/selection";
+import type { useCarDetection } from "../analysis/useCarDetection";
+import type { RangeEditor } from "../analysis/AnalysisRange";
+import RangePresets from "../analysis/RangePresets";
 import "./flow.css";
 
 export function FlowHead({
@@ -88,52 +92,43 @@ export function TrackFromAbove({
   );
 }
 
-type Pick = { suggestion?: Suggestion; car?: Car; number?: number };
-
 export function CarPicker({
   video,
   frame,
-  imageFrame,
   cars,
-  suggestions,
-  matches,
-  finding,
-  pending,
-  scanned,
-  canFind,
-  onFind,
+  picker,
   pick,
   focus,
   redraw,
   rename,
   remove,
   range,
-  footer,
+  setNotice,
+  restore,
+  mapTrack,
 }: {
   video: Video;
   frame: number;
-  imageFrame: number;
   cars: Car[];
-  suggestions: Suggestion[];
-  matches: (Car | undefined)[];
-  finding: boolean;
-  pending: boolean;
-  scanned: boolean;
-  canFind: boolean;
-  onFind: () => void;
+  picker: ReturnType<typeof useCarDetection>["picker"];
   pick: (s: Suggestion) => void;
   focus: (id: number) => void;
   redraw: (id: number) => void;
   rename: (id: number, name: string) => void;
   remove: (id: number) => void;
-  range: ReactNode;
-  footer: ReactNode;
+  range: RangeEditor;
+  setNotice: (message: string) => void;
+  restore?: () => void;
+  mapTrack?: () => void;
 }) {
-  const picks: Pick[] = [
-    ...cars.map((car) => ({ car })),
-    ...suggestions.flatMap((suggestion, i) => matches[i] ? [] : [{ suggestion, number: i + 1 }]),
-  ];
-  const found = suggestions.length;
+  const { available, found, finding, pending, findCars } = picker;
+  function thumbnail(bbox: Car["bbox"], at: number) {
+    return (
+      <svg viewBox={cropForCar(bbox, video.width, video.height)} aria-hidden="true">
+        <image href={"/api/videos/" + video.id + "/frames/" + at} width={video.width} height={video.height} />
+      </svg>
+    );
+  }
   return (
     <aside className="pane car-picker" aria-label="Choose cars">
       {finding && (
@@ -148,84 +143,82 @@ export function CarPicker({
         <div className="cp-hint">
           <span role="status">
             {cars.length} of {maxCars} selected
-            {scanned && (found ? ` · ${found} detected` : !cars.length && " · No cars detected")}
+            {found !== undefined && (found ? ` · ${found} detected` : !cars.length && " · No cars detected")}
           </span>
-          {canFind && (
-            <button type="button" className="text-btn" onClick={onFind}>
+          {findCars && (
+            <button type="button" className="text-btn" onClick={findCars}>
               <ScanSearch size={15} /> {found ? "Look again" : "Find cars"}
             </button>
           )}
         </div>
       )}
       <div className="cp-cards" role="group" aria-label="Cars" aria-busy={pending}>
-        {picks.map(({ car, suggestion, number }) => (
+        {cars.map((car) => (
           <CarCard
-            key={car ? "car" + car.id : "s" + number}
-            number={number}
-            video={video}
-            image={"/api/videos/" + video.id + "/frames/" + (car ? imageFrame : frame)}
-            bbox={(car ?? suggestion)!.bbox}
+            key={car.id}
             car={car}
-            onPick={() => suggestion && pick(suggestion)}
-            onFocus={() => car && focus(car.id)}
-            onRedraw={() => car && redraw(car.id)}
-            disabled={pending || cars.length >= maxCars}
-            rename={(name) => car && rename(car.id, name)}
-            remove={() => car && remove(car.id)}
+            thumb={thumbnail(car.bbox, range.start)}
+            onFocus={() => focus(car.id)}
+            onRedraw={() => redraw(car.id)}
+            rename={(name) => rename(car.id, name)}
+            remove={() => remove(car.id)}
           />
+        ))}
+        {available.map((suggestion, i) => suggestion && (
+          <button
+            key={i}
+            type="button"
+            className="cp-card"
+            disabled={pending || cars.length >= maxCars}
+            onClick={() => pick(suggestion)}
+          >
+            {thumbnail(suggestion.bbox, frame)}
+            <b className="cp-suggestion">#{i + 1}</b>
+            <span className="cp-follow">
+              <Plus size={14} /> Follow this car
+            </span>
+          </button>
         ))}
       </div>
       <div className="cp-range" inert={pending}>
         <h3>How much of the video?</h3>
-        {range}
+        <RangePresets range={range} fps={video.fps} setNotice={setNotice} />
       </div>
-      <div className="flex-end" inert={pending}>{footer}</div>
+      <div className="flex-end" inert={pending}>
+        {restore && !cars.length && (
+          <button type="button" className="text-btn" onClick={restore}>
+            <RotateCcw size={14} />
+            Use the cars from last time
+          </button>
+        )}
+        {mapTrack && (
+          <p className="muted">
+            Without the floor grid you get lap times but no speed.{" "}
+            <button type="button" className="text-btn inline" onClick={mapTrack}>
+              Map the track
+            </button>
+          </p>
+        )}
+      </div>
     </aside>
   );
 }
 
 function CarCard({
-  number,
-  video,
-  image,
-  bbox,
   car,
-  onPick,
+  thumb,
   onFocus,
   onRedraw,
-  disabled,
   rename,
   remove,
 }: {
-  video: Video;
-  image: string;
-  bbox: Car["bbox"];
-  car?: Car;
-  number?: number;
-  onPick: () => void;
+  car: Car;
+  thumb: ReactNode;
   onFocus: () => void;
   onRedraw: () => void;
-  disabled: boolean;
   rename: (name: string) => void;
   remove: () => void;
 }) {
-  const [name, setName] = useState(car?.name ?? "");
-  useEffect(() => setName(car?.name ?? ""), [car?.name]);
-  const thumb = (
-    <svg viewBox={cropForCar(bbox, video.width, video.height)} aria-hidden="true">
-      <image href={image} width={video.width} height={video.height} />
-    </svg>
-  );
-  if (!car)
-    return (
-      <button type="button" className="cp-card" disabled={disabled} onClick={onPick}>
-        {thumb}
-        <b className="cp-suggestion">#{number}</b>
-        <span className="cp-follow">
-          <Plus size={14} /> Follow this car
-        </span>
-      </button>
-    );
   return (
     <div className="cp-card" data-picked style={{ borderColor: carColor(car.id) }} onClick={onFocus}>
       {thumb}
@@ -240,16 +233,16 @@ function CarCard({
       <input
         aria-label={"Name of car " + car.id}
         onClick={(event) => event.stopPropagation()}
-        value={name}
+        key={car.name}
+        defaultValue={car.name}
         maxLength={40}
-        onChange={(e) => setName(e.target.value)}
-        onBlur={() => {
-          const next = name.trim();
+        onBlur={({ currentTarget }) => {
+          const next = currentTarget.value.trim();
           if (next && next !== car.name) rename(next);
-          else setName(car.name);
+          else currentTarget.value = car.name;
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          if (e.key === "Enter") e.currentTarget.blur();
         }}
       />
     </div>

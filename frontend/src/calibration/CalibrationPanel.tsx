@@ -26,7 +26,6 @@ type Props = {
   fit: BirdProjection["fit"];
   fitMode: string;
   locked: boolean;
-  lineOnly: boolean;
   switchMode: (mode: Exclude<Mode, "review">) => void;
   pause: () => void;
   seek: (n: number) => void;
@@ -45,7 +44,6 @@ export default function CalibrationPanel({
   fit,
   fitMode,
   locked,
-  lineOnly,
   switchMode,
   pause,
   seek,
@@ -65,6 +63,7 @@ export default function CalibrationPanel({
     setTiles,
     trackGrid,
     calibrated,
+    lineOnly,
     updated,
     autoScale,
     previewGrid,
@@ -129,7 +128,7 @@ export default function CalibrationPanel({
           onApply={applyTiles}
         />
       )}
-      {mode === "finish" && calibrated && !updated && (
+      {mode === "finish" && calibration.canUseMap && (
         <button className="tf-open" type="button" onClick={openFinish}>
           <TrackMap size={16} /> Set on overhead map <ChevronRight size={15} />
         </button>

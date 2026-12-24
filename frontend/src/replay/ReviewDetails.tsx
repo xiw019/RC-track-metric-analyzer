@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
-import type { Lap, Result, ResultCar } from "../types";
+import type { RecordingPlayback } from "./useRecordingPlayback";
+import type { Result, ResultCar } from "../types";
 import { fastest } from "./records";
 import RaceCharts from "./RaceCharts";
 import BirdView from "./BirdView";
@@ -47,35 +48,26 @@ function SessionDetails({
 type Props = {
   result: Result;
   focus: ResultCar;
-  selectedLap?: Lap;
-  frame: number;
+  playback: Pick<RecordingPlayback,
+    "frame" | "seek" | "selectedLap" | "selectLap" | "focusCar" | "showLap" | "inspectLap"
+  >;
   fps: number;
   locked: boolean;
-  seek: (n: number) => void;
   openFinish: () => void;
-  selectLap: (lap?: Lap) => void;
-  focusCar: (id: number) => void;
-  showLap: (car: number, lap?: Lap) => void;
-  inspectLap: (lap: Lap, elapsed: number) => void;
   showFrame: () => void;
   onCalibrate: () => void;
 };
 export default function ReviewDetails({
   result,
   focus,
-  selectedLap,
-  frame,
+  playback,
   fps,
   locked,
-  seek,
   openFinish,
-  selectLap,
-  focusCar,
-  showLap,
-  inspectLap,
   showFrame,
   onCalibrate,
 }: Props) {
+  const { frame, seek, selectedLap, selectLap, focusCar, showLap, inspectLap } = playback;
   const fastestLap = useMemo(() => fastest(focus), [focus]);
   const shownLap = selectedLap ?? fastestLap;
   const shownRef = shownLap ? { car: focus.id, lap: shownLap.lap_number } : undefined;

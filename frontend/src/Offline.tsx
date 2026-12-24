@@ -58,12 +58,10 @@ const fps = video.fps;
 
 function Review() {
   const { unit } = useReplayDisplay();
-  const {
-    frame, setFrame, playing, setPlaying, rate, setRate, seek,
-    focus: car = result.cars[0], focusCar, selectedLap: lap, selectLap,
-  } = useRecordingPlayback(video, result, () =>
+  const playback = useRecordingPlayback(video, result, () =>
     result.cars[0].samples.find((s) => s.g_total != null)?.frame ?? result.start_frame,
   );
+  const { frame, seek, focus: car = result.cars[0], focusCar, selectedLap: lap, selectLap } = playback;
   const records = (
     <CarRecords
       video={video}
@@ -120,11 +118,9 @@ function Review() {
         </div>
         <div className={overhead ? "desk dual-review" : "desk"}>
           <RacePlayer
-            {...{ video, frame, setFrame, playing, setPlaying, seek, result, rate, setRate }}
-            focus={car}
-            onCar={focusCar}
-            lap={lap}
-            onExitLap={() => selectLap()}
+            video={video}
+            result={result}
+            playback={playback}
             mode="review"
             previewUrl={media}
             cars={result.cars}

@@ -66,3 +66,5 @@ export function useRecordingPlayback(
     focus, focusCar, selectedLap, clearLap, selectLap, showLap, inspectLap,
   };
 }
+
+export type RecordingPlayback = ReturnType<typeof useRecordingPlayback>;
