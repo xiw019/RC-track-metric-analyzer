@@ -39,7 +39,7 @@ type Props = {
   open: (id: string) => void;
   importRun: (file: File) => void;
   camera?: () => void;
-  review: (run: Run, target: RunReview) => void;
+  review: (run: Run, target: RunReview | "open") => void;
 };
 
 function RecordingTool({ choices, tool, children }: {

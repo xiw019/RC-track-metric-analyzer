@@ -348,6 +348,15 @@ try {
   assert.deepEqual(await b.locator(".runReplay select option").evaluateAll((options) =>
     options.map((option) => option.value)), ["", front.id, side.id]);
   await button(b, "Back to runs").click();
+  // An older catalogue can also predate the second camera and Live timing.
+  await b.route(origin + "/api/activities", (r) => r.fulfill({ json: [{
+    ...session, runs: [{ ...session.runs[0], timing: false, has_choice: false, sources: [side] }],
+  }] }), { times: 1 });
+  await b.reload();
+  await button(b, "Open run").click();
+  await picker(b).waitFor();
+  assert.equal(await picker(b).inputValue(), front.id);
+  await button(b, "Back to runs").click();
   const currentIndex = await read();
   for (const live of [true, false]) {
     await b.route(url, (r) => r.fulfill({ json: {

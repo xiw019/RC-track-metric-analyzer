@@ -12,7 +12,7 @@ import { recordingName, timingView, type Run, type RunReview, type Source } from
 type Props = {
   runs: Run[];
   readOnly: boolean;
-  review: (run: Run, target: RunReview) => void;
+  review: (run: Run, target: RunReview | "open") => void;
   move: (index: number) => void;
   edit: (run: Run) => void;
   trash: (run: Run) => void;
@@ -129,7 +129,7 @@ export default function RunList({
                 disabled={!timing && !run.sources.some(canOpen)}
                 onClick={() => {
                   if (timing) review(run, timing);
-                  else if (direct) openSource(run, direct);
+                  else if (direct) review(run, readOnly ? direct : "open");
                   else chooseSource(sourceId);
                 }}
               >

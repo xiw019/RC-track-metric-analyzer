@@ -9,6 +9,7 @@ export async function checkSavedReport(page, origin) {
   // The fixture keeps its video for the editor exercises. Only change discovery.
   link.available = false;
   await page.route(list, (route) => route.fulfill({ json: [session] }));
+  await page.route(list + "/" + session.id, (route) => route.fulfill({ json: session }));
   const forbidden = [], traces = [];
   page.on("request", (r) => {
     const path = new URL(r.url()).pathname;

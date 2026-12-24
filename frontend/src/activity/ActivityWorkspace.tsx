@@ -26,6 +26,7 @@ import {
   hasRuns,
   localDate,
   nextSessionName,
+  timingView,
   updated,
   type Activity,
   type RaceEvent,
@@ -36,7 +37,7 @@ import { SessionForm, EventForm } from "./ActivityForms";
 import TrackLibrary from "./TrackLibrary";
 import SessionView, { type Panel } from "./SessionView";
 import { SessionRail, Welcome } from "./SessionRail";
-import { useActivityCatalogue, type LibraryCache } from "./useActivityCatalogue";
+import { readSession, useActivityCatalogue, type LibraryCache } from "./useActivityCatalogue";
 import type { SessionNavigation } from "./useSessionNavigation";
 import { focusRun } from "./runReturn";
 import CameraSessionRecovery from "./CameraSessionRecovery";
@@ -283,6 +284,21 @@ export default function ActivityWorkspace({
     showLive(session.id);
   }
 
+  // A peer may have added a camera to a previously single-source Run.
+  // Explicit source buttons still open the exact recording the driver chose.
+  async function openRun(sessionId: string, runId: string) {
+    const current = await readSession(sessionId, AbortSignal.timeout(10000));
+    updateSession(current);
+    const run = current.runs.find((item) => item.id === runId);
+    if (!run) throw new Error("Run source unavailable.");
+    if (timingView(run)) return review(current, run, "results");
+    const [link] = run.sources;
+    if (run.sources.length !== 1) throw new Error("Run source unavailable.");
+    if (link.available) return open(link.id, current);
+    if (link.tracked) return review(current, run, link);
+    throw new Error("Video unavailable");
+  }
+
   function renderSession() {
     const close = () => edit();
     if (panel?.kind === "event") {
@@ -338,7 +354,9 @@ export default function ActivityWorkspace({
           close();
           importVideo(file, session);
         }}
-        review={(run, target) => review(session, run, target)}
+        review={(run, target) => target === "open"
+          ? void act(() => openRun(session.id, run.id))
+          : review(session, run, target)}
         open={(id) => void act(() => open(id, session))}
       />
     );
