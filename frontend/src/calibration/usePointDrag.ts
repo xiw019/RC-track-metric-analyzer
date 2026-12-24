@@ -21,14 +21,12 @@ type Grip = {
 
 // The preview stays local. One completed gesture creates one undo step.
 export function usePointDrag(
-  video: Pick<Video, "width" | "height">,
+  space: Pick<Video, "width" | "height"> | ((event: Stroke) => Point | null),
   move?: Move,
 ) {
   const grip = useRef<Grip | null>(null);
   const dragged = useRef(false);
-  const [drag, setDrag] = useState<{ index: number; point: Point } | null>(
-    null,
-  );
+  const [drag, setDrag] = useState<{ index: number; point: Point } | null>(null);
   function cancel() {
     grip.current = null;
     setDrag(null);
@@ -52,7 +50,28 @@ export function usePointDrag(
     const dx = event.clientX - rect.left - g.start[0];
     const dy = event.clientY - rect.top - g.start[1];
     if (!rect.width || !rect.height || Math.hypot(dx, dy) < g.threshold) return;
-    return dragPosition(g.origin, dx, dy, rect, video);
+    // A floor map may be letterboxed. Its own transform maps the pointer to metres.
+    return typeof space === "function"
+      ? space(event)
+      : dragPosition(g.origin, dx, dy, rect, space);
+  }
+  function cancelPointer(event: Stroke) {
+    if (event.pointerId === grip.current?.id) cancel();
+  }
+  function preview(g: Grip, point?: Point | null) {
+    // Floor edits stay locked until release, even outside the image.
+    if (!point && typeof space === "function") point = g.origin;
+    setDrag(point ? { index: g.index, point } : null);
+  }
+  function track(event: Stroke) {
+    const g = grip.current;
+    if (!g || event.pointerId !== g.id) return;
+    event.stopPropagation();
+    const point = position(event, g);
+    if (point) dragged.current = true;
+    if (event.type === "pointermove") return preview(g, point);
+    cancel();
+    if (point) move?.(g.index, point);
   }
   function bind(index: number, x: number, y: number) {
     if (!move) return {};
@@ -62,10 +81,7 @@ export function usePointDrag(
         if (grip.current || event.button !== 0 || !event.isPrimary) return;
         dragged.current = false;
         const target = event.currentTarget;
-        const plane =
-          target instanceof SVGElement
-            ? target.ownerSVGElement
-            : target.parentElement;
+        const plane = target instanceof SVGElement ? target.ownerSVGElement : target.parentElement;
         if (!plane) return;
         const rect = plane.getBoundingClientRect();
         target.setPointerCapture(event.pointerId);
@@ -77,38 +93,18 @@ export function usePointDrag(
           start: [event.clientX - rect.left, event.clientY - rect.top],
           threshold: event.pointerType === "touch" ? 4 : 2,
         };
+        preview(grip.current);
       },
-      onPointerMove(event: Stroke) {
-        const g = grip.current;
-        if (!g || event.pointerId !== g.id) return;
-        event.stopPropagation();
-        const point = position(event, g);
-        if (point) dragged.current = true;
-        setDrag(point ? { index: g.index, point } : null);
-      },
-      onPointerUp(event: Stroke) {
-        const g = grip.current;
-        if (!g || event.pointerId !== g.id) return;
-        event.stopPropagation();
-        const point = position(event, g);
-        cancel();
-        if (point) {
-          dragged.current = true;
-          move(g.index, point);
-        }
-      },
+      onPointerMove: track,
+      onPointerUp: track,
       onClickCapture(event: MouseEvent) {
         if (dragged.current && event.detail > 0) {
           event.stopPropagation();
           event.preventDefault();
         }
       },
-      onLostPointerCapture(event: Stroke) {
-        if (event.pointerId === grip.current?.id) cancel();
-      },
-      onPointerCancel(event: Stroke) {
-        if (event.pointerId === grip.current?.id) cancel();
-      },
+      onLostPointerCapture: cancelPointer,
+      onPointerCancel: cancelPointer,
     };
   }
   return { bind, drag };

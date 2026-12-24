@@ -84,10 +84,12 @@
 .dm-map > * {
   pointer-events: none;
 }
+.dm-map:has(.dm-handle) {
+  touch-action: pinch-zoom;
+}
 .dm-map .dm-handle {
   pointer-events: auto;
   cursor: grab;
-  touch-action: none;
 }
 .dm-map .dm-handle:active {
   cursor: grabbing;

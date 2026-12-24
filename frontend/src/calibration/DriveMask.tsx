@@ -1,6 +1,7 @@
-import { useId, useState, type MouseEvent } from "react";
+import { useId, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { useCalibrationDialog } from "./useCalibrationDialog";
+import { usePointDrag } from "./usePointDrag";
 import {
   Check,
   CircleOff,
@@ -70,11 +71,16 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
   const [highlight, setHighlight] = useState<number | null>(null);
   const [image, setImage] = useState("loading");
   const sketch = history[history.length - 1];
-  const [drag, setDrag] = useState<{ index: number; point: Point } | null>(null);
+  const startedOnMap = useRef(false);
   const { holes, draft } = sketch;
-  const outer = drag
-    ? sketch.outer.map((p, i) => i === drag.index ? drag.point : p)
-    : sketch.outer;
+  const moved = (index: number, point: Point) =>
+    sketch.outer.map((p, i) => i === index ? point : p);
+  const { drag, bind } = usePointDrag(locate, (index, point) =>
+    update({ ...sketch, outer: moved(index, point) }),
+  );
+  const outer = drag ? moved(drag.index, drag.point) : sketch.outer;
+  const locked = busy || !!drag;
+  const canApply = !locked && !draft.length && image === "ready";
   const excluding = !!outer.length;
   const ink = excluding ? "var(--negative)" : "var(--accent)";
   const { width, height, ppm } = view;
@@ -97,7 +103,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
     setError("");
   }
   function mark(point: Point, close = false) {
-    if (busy || image !== "ready") return;
+    if (locked || image !== "ready") return;
     if (!close && full) {
       setError(
         "Point or area limit reached. Finish the shape or undo a point.",
@@ -149,9 +155,9 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
     );
   }
 
-  function locate(e: MouseEvent<SVGElement>): Point | null {
-    const svg = e.currentTarget.ownerSVGElement ?? e.currentTarget;
-    const transform = (svg as SVGSVGElement).getScreenCTM();
+  function locate(e: MouseEvent): Point | null {
+    if (!(e.currentTarget instanceof SVGGraphicsElement)) return null;
+    const transform = e.currentTarget.getScreenCTM();
     if (!transform) return null;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
       transform.inverse(),
@@ -171,7 +177,8 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
       }}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (busy || drag) return;
+        if (e.key === "Escape" && e.repeat) e.preventDefault();
+        if (locked) return;
         if (
           ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") ||
           e.key === "Backspace"
@@ -205,7 +212,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
         <small>{draft.length || outer.length} points</small>
         <button
           type="button"
-          disabled={busy || !!drag || !!draft.length || image !== "ready"}
+          disabled={!canApply}
           onClick={() => {
             if (!view.suggestedLimits?.outer.length) {
               setError("No clear RCP boundary found. Draw the outline by hand.");
@@ -219,7 +226,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
         <button
           type="button"
           onClick={undo}
-          disabled={busy || history.length === 1}
+          disabled={locked || history.length === 1}
           title="Undo (Ctrl+Z)"
         >
           <Undo2 size={15} /> Undo
@@ -227,14 +234,14 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
         <button
           type="button"
           onClick={() => update(empty)}
-          disabled={busy || !total}
+          disabled={locked || !total}
         >
           <Trash2 size={14} /> Clear
         </button>
         <button
           type="button"
           className="dm-done"
-          disabled={busy || draft.length < 3}
+          disabled={locked || draft.length < 3}
           onClick={() => mark(draft[0], true)}
         >
           <Check size={15} /> Close shape
@@ -250,7 +257,12 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
           onMouseMove={(e) => {
             if (draft.length) setCursor(locate(e));
           }}
+          // Lost capture can retarget a handle's click to the map.
+          onPointerDownCapture={(e) => {
+            startedOnMap.current = e.isPrimary && e.button === 0 && !drag && e.target === e.currentTarget;
+          }}
           onClick={(e) => {
+            if (!startedOnMap.current) return;
             const p = locate(e);
             if (!p || e.detail > 1) return;
             if (
@@ -286,23 +298,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
                 return (
                   <circle key={i} className="dm-handle" cx={cx} cy={cy} r={r * 1.4}
                     fill="var(--accent)" stroke="#11161b"
-                    onClick={(e) => e.stopPropagation()}
-                    onPointerDown={(e) => {
-                      if (!e.isPrimary || e.button !== 0) return;
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      setDrag({ index: i, point: p });
-                    }}
-                    onPointerMove={(e) => {
-                      if (drag?.index !== i || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                      const point = locate(e);
-                      if (point) setDrag({ index: i, point });
-                    }}
-                    onPointerUp={(e) => {
-                      if (drag?.index !== i || !e.isPrimary) return;
-                      setDrag(null);
-                      if (drag.point !== sketch.outer[i]) update({ ...sketch, outer });
-                    }}
-                    onLostPointerCapture={() => setDrag(null)}
+                    {...bind(i, ...p)}
                   />
                 );
               })}
@@ -366,7 +362,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
               <button
                 type="button"
                 key={i}
-                disabled={busy || !!draft.length}
+                disabled={locked || !!draft.length}
                 aria-label={`Remove exclusion ${i + 1}`}
                 title={`Remove exclusion ${i + 1}`}
                 onMouseEnter={() => setHighlight(i)}
@@ -390,9 +386,7 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
         </button>
         <button
           type="button"
-          disabled={
-            busy || !!drag || !!draft.length || image !== "ready" || history.length === 1
-          }
+          disabled={!canApply || history.length === 1}
           className="dm-save"
           onClick={() => save(
             onSave, excluding ? { outer, holes } : null,

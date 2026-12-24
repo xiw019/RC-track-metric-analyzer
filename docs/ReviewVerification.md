@@ -153,6 +153,20 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Track boundary dragging
+
+At `9f16cbb`, Escape during a drag discarded the entire unsaved outline. Losing pointer capture over the map could start an exclusion, and Chrome cancelled long touch drags to scroll. [DriveMask](../frontend/src/calibration/DriveMask.tsx) now shares [point dragging](../frontend/src/calibration/usePointDrag.ts) with the other five editors and practice views. It maps release positions through the SVG transform to floor metres. Pixel editors retain relative movement. The three production files gained 62 lines and lost 70.
+
+A valid release makes one undo step. Escape, focus loss, lost capture, pointer cancellation and release in the gutters leave the prior shape intact. Repeated Escape keydowns no longer dismiss the editor. A fresh Escape closes it. While a point is held, keyboard users cannot clear the underlying outline or remove a hole. Single-finger drags on the map move handles while they are visible. The rest of the dialog remains scrollable. The map allows pinch zoom, and an empty or unfinished outline allows scrolling.
+
+The [Chrome exercise](../frontend/tests/manualLimits.browser.mjs) checks pointer placement, held Escape, real capture loss, touch movement, undo and request counts. Separate desktop and narrow probes covered blur, touch cancellation, mixed keyboard input, a triangular hole, the grid overlay and the scale lesson. Touch was emulated in Chrome. No physical touchscreen was tested.
+
+Both original MP4s ran in isolated catalogues using existing boxes. A included cars 4 and 5, B included 14 and 17. A four-point outline with one exclusion was dragged, undone, dragged again and saved once. Before and after data matched byte for byte for the full request body, persisted mask, handle positions, names, IDs and sample and lap counts. The new build retained the draft when Escape interrupted a drag both before saving and after reopening. The coordinate check used the actual limits projection and image bounds after the exclusion controls appeared. B's report crop differs from the editor crop. Neither test ran new inference.
+
+Two separate issues remain. Dragging a point across the opposite edge can still submit an invalid outline. The server rejects it with HTTP 422 and the UI shows a generic validation error. One Undo restores the earlier outline. The closed-outline instructions also remain in English in Chinese mode. Removing the last exclusion by keyboard can leave focus on the document body, so Ctrl+Z misses the editor. Both cases are recorded for follow-up.
+
+The main worktree passed `python dev.py changed` with 205 frontend tests, TypeScript, the production build and all three Chrome exercises. `python -m unittest test_drivable` passed five backend tests. An isolated run initially served an earlier build because the embedded Python runtime points at the main checkout. The focused checks and recordings used an explicit frontend directory. All 34 output files matched the fresh main worktree build. To roll back, revert this commit and rebuild the client. No data changes are needed.
+
 ## Calibration editor dialogs
 
 At `c905d10`, pressing Escape in Preview fit also closed TileEditor and discarded unsaved intersections. The preview is a React child even though its native dialog is rendered through a portal. The [inspection dialog](../frontend/src/calibration/GridInspector.tsx) now consumes the cancel event. TileEditor restores focus to Preview fit after inspection because the pending lookup temporarily disables that button. The next Escape closes the editor.
