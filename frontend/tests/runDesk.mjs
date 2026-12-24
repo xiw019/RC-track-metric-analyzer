@@ -170,6 +170,10 @@ try {
   await frame.locator("#jump0").click();
   assert.match(await frame.locator("#elapsed").textContent(), /^1\.0/);
   await frame.locator("#primary button").first().click();
+  await frame.locator("#lap0_1 button").press("Enter");
+  await frame.locator("#focusA").waitFor();
+  assert.match(await frame.locator("#focusA + .tag").textContent(), /L2/);
+  await frame.locator("#primary button").first().click();
   await frame.locator("#lap0_0 td").nth(2).click();
   await frame.locator("#focusA").waitFor();
   assert.equal(await frame.locator("#focusB").count(), 0);

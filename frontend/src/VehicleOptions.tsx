@@ -1,4 +1,4 @@
-import { useTranslation } from "./locale/Language";
+import { tr, useTranslation } from "./locale/Language";
 import type { Vehicle } from "./types";
 
 export const vehicleNameInput = { "aria-label": "Car name", placeholder: "Car name", maxLength: 60 };
@@ -28,18 +28,20 @@ const labels = { assign: "Assign car", choose: "Vehicle identity", filter: "Filt
 export function VehiclePicker({ cars, mode, value, select, ...props }: PickerProps) {
   const prefix = useTranslation("Car");
   const library = useTranslation("Vehicle library");
-  const numbers = new Set(cars.filter((car) => !car.name).map((car) => prefix + " " + car.number));
+  const prompt = mode === "filter" ? "All cars" : "Choose a vehicle";
+  const create = mode === "assign" ? "New car identity" : "New identity";
+  const reserved = new Set(cars.filter((car) => !car.name).map((car) => prefix + " " + car.number));
+  if (mode !== "assign") reserved.add(tr(prompt));
+  if (mode !== "filter") reserved.add(tr(create));
   return (
     <select {...props} aria-label={labels[mode]} value={value} onChange={(e) => select(e.target.value)}>
-      {mode === "filter" && <option value="">All cars</option>}
-      {mode === "choose" && <option value="">Choose a vehicle</option>}
+      {mode !== "assign" && <option value="">{prompt}</option>}
       {cars.map((car) => (
         <option key={car.id} value={car.id} translate="no">
-          {numbers.has(car.name) ? car.name + " · " + library : vehicleLabel(car)}
+          {reserved.has(car.name) ? car.name + " · " + library : vehicleLabel(car)}
         </option>
       ))}
-      {mode === "assign" && <option value="">New car identity</option>}
-      {mode === "choose" && <option value="new">New identity</option>}
+      {mode !== "filter" && <option value={mode === "assign" ? "" : "new"}>{create}</option>}
     </select>
   );
 }

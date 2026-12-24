@@ -12,6 +12,7 @@ const color = (value: string) => ({ "--c": value } as CSSProperties);
 const chip = (value: string) => <span className="chip" style={color(value)} />;
 const tint = (value: string, color: string) => <span style={{ color }}>{value}</span>;
 const lapLabel = (lap: Lap) => "L" + lap.n + (lap.est ? " ≈" : lap.miss ? " *" : "");
+const lapName = (desk: Report, car: number, lap: Lap) => desk.state.data.cars[car].name + " L" + lap.n;
 const label = (desk: Report, i: number) => <>{chip(desk.cols[i])}{desk.state.data.cars[i].name}</>;
 
 function Head({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
@@ -81,7 +82,7 @@ function Context({ desk, library }: Props & { library: AnalysisChoice[] }) {
         <small>Reference</small>
         <select aria-label="Reference lap" value={1} onChange={(e) => desk.promote(selection[Number(e.currentTarget.value)], 1)}>
           {selection.map(({ car }, i) => <option key={i} value={i}>
-            {data.cars[car].name} L{desk.selectedLap(i).n} · {num(desk.selectedLap(i).total)}
+            {lapName(desk, car, desk.selectedLap(i))} · {num(desk.selectedLap(i).total)}
           </option>)}
         </select>
       </>}
@@ -184,7 +185,7 @@ function Basic({ desk }: Props) {
         <div className="block">{laps.rows.length ? <Table tight columns={["Car", "Lap", "Time", "Missed frames"]}>
           {laps.rows.map(({ i, j, l }) => <tr key={i + "/" + j} id={"lap" + i + "_" + j}
             className="selectable" style={color(desk.cols[i])} onClick={() => desk.jumpToLap(i, j)}>
-            <td>{label(desk, i)}</td><td>{l.n}{l.est ? " ≈" : ""}</td><td>{num(l.total)}</td><td>{l.miss}</td>
+            <td>{label(desk, i)}</td><td><button aria-label={lapName(desk, i, l)}>{l.n}</button>{l.est ? " ≈" : ""}</td><td>{num(l.total)}</td><td>{l.miss}</td>
           </tr>)}
         </Table> : <div className="note">No complete laps</div>}</div>
       </div>}
@@ -245,7 +246,7 @@ function selectedSlots(desk: Report) {
 }
 
 function LapCheck({ desk, i, j, slot }: Props & { i: number; j: number; slot?: number }) {
-  return <input type="checkbox" aria-label={"L" + desk.state.data.cars[i].laps[j].n}
+  return <input type="checkbox" aria-label={lapName(desk, i, desk.state.data.cars[i].laps[j])}
     checked={slot != null} style={{ accentColor: slot == null ? undefined : desk.co(slot) }}
     onClick={(e) => e.stopPropagation()} onChange={() => desk.toggleLap(i, j)} />;
 }
@@ -264,7 +265,7 @@ function Potential({ desk, splits, ideal }: Props & { splits: number[]; ideal: n
         const delta = pb.sec![j] - time;
         const inspect = delta > 0.0005 ? () => desk.inspect(j, k) : undefined;
         return <tr key={j} className={inspect && "selectable"} onClick={inspect}>
-          <td>S{j + 1}</td><td>{num(pb.sec![j])}</td><td>{num(time)}</td><td>L{laps[k].n}</td>
+          <td>{inspect ? <button>S{j + 1}</button> : "S" + (j + 1)}</td><td>{num(pb.sec![j])}</td><td>{num(time)}</td><td>L{laps[k].n}</td>
           <td>{inspect ? tint(num(delta), desk.A) : "—"}</td>
         </tr>;
       })}
@@ -325,7 +326,7 @@ function Overview({ desk }: Props) {
               <tr key={i + "/" + j} id={"lap" + i + "_" + j} className="selectable"
                 style={color(desk.cols[i])} onClick={() => desk.singleLap(i, j)}>
                 <td><LapCheck desk={desk} i={i} j={j} slot={slots.get(l)} /></td>
-                <td>{label(desk, i)}</td><td>{lapLabel(l)}</td><td><b>{num(l.total)}</b></td>
+                <td>{label(desk, i)}</td><td><button aria-label={lapName(desk, i, l)}>{lapLabel(l)}</button></td><td><b>{num(l.total)}</b></td>
                 {l.sec!.map((t, k) => <td key={k}>{tint(num(t), t === splits[i][k] ? desk.G : desk.W)}</td>)}
                 <td>{l.total === laps.minimum ? tint("Best", desk.G) : sg(l.total - laps.minimum)}</td>
               </tr>)}
@@ -394,7 +395,7 @@ function Comparison({ desk }: Props) {
         {(many ? [1, 0] : [0]).map((i) => <div key={i} className="stack">
           <Head sub={<Expand />}>{i ? "Reference" : "Focus lap"}</Head>
           <Camera id={i ? "focusB" : "focusA"} color={desk.co(i)}
-            name={data.cars[selection[i].car].name + " L" + desk.selectedLap(i).n} />
+            name={lapName(desk, selection[i].car, desk.selectedLap(i))} />
         </div>)}
         <div className="stack"><Head sub={<span id="where" />}>Racing lines</Head><Plot desk={desk} id="map" /></div>
       </div>

@@ -8,7 +8,8 @@ export async function checkVehicleConflict(page, origin) {
   const [first, , other] = (await (await page.request.get(url)).json()).entries;
   const english = "Car " + first.vehicle;
   const chinese = "车辆 " + first.vehicle;
-  for (const name of [english, chinese]) {
+  const action = "New car identity";
+  for (const name of [english, chinese, action]) {
     const created = await page.request.post(url, { data: { name } });
     assert.equal(created.status(), 200);
   }
@@ -59,11 +60,13 @@ export async function checkVehicleConflict(page, origin) {
   const { identities } = await (await page.request.get(url)).json();
   const named = (name) => identities.find((car) => car.name === name).id;
   assert.equal(await option(first.vehicle_id).innerText(), english);
+  assert.equal(await option(named(action)).innerText(), action + " · Vehicle library");
   assert.equal(await option(named(english)).innerText(), english + " · Vehicle library");
   assert.equal(await option(named(chinese)).innerText(), chinese);
   await button("简体中文").click();
   assert.equal(await option(first.vehicle_id).innerText(), chinese);
   assert.equal(await option(named(chinese)).innerText(), chinese + " · 车辆身份库");
+  assert.equal(await option(named(action)).innerText(), action);
   assert.equal(await option(named(english)).innerText(), english);
   assert.equal(await picker.inputValue(), first.vehicle_id);
   await button("English").click();

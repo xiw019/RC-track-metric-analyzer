@@ -344,6 +344,9 @@ td:first-child {
   text-align: left;
   padding-left: 16px;
 }
+tbody tr.selectable button {
+  padding: 0;
+}
 tbody tr.selectable {
   cursor: pointer;
 }
