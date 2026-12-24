@@ -183,7 +183,7 @@ export default function App() {
               void run(async () => {
                 await api("/login", {
                   method: "POST",
-                  body: JSON.stringify(Object.fromEntries(data)),
+                  body: Object.fromEntries(data),
                 });
                 await init();
               });

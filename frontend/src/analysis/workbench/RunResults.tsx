@@ -74,7 +74,7 @@ export default function RunResults({ owner, readOnly, back }: {
         reading.current?.abort();
         const next = await api<Results>(url, {
           method: "PUT",
-          body: JSON.stringify({ adopted: selected.id, version: index.version }),
+          body: { adopted: selected.id, version: index.version },
         });
         accept(next);
       });

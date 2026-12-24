@@ -187,7 +187,7 @@ export function SessionForm({
               act(async () => {
                 const event = await api<RaceEvent>("/events", {
                   method: "POST",
-                  body: JSON.stringify({ name: eventName.trim() }),
+                  body: { name: eventName.trim() },
                 });
                 addEvent(event);
                 setEventId(event.id);

@@ -71,7 +71,7 @@ export function useCameraSession(
       const next = await api<Status>("/live/record", {
         method: "POST",
         headers,
-        body: JSON.stringify({ preview_id: previewId }),
+        body: { preview_id: previewId },
       });
       setStatus(next);
     } catch (error) {
@@ -86,7 +86,7 @@ export function useCameraSession(
       const result = await api<{ session: Activity }>("/live/stop", {
         method: "POST",
         headers,
-        body: JSON.stringify({ save }),
+        body: { save },
       });
       if (status?.run_id) setOutcome(result.session);
       else done(result.session);

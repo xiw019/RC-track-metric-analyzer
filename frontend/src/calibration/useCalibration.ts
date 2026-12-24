@@ -79,10 +79,10 @@ export function useCalibration(
     return { data: next.data, refreshed };
   }
 
-  async function saveCalibration(path: string, body: unknown) {
+  async function saveCalibration(path: string, body: object) {
     const next = await editor.saveSetup<Cal>(setup, path, {
       method: "PUT",
-      body: JSON.stringify(body),
+      body,
     });
     return commitCalibration(next);
   }
@@ -91,7 +91,7 @@ export function useCalibration(
     const { finish, finish_reference } = cal;
     const { data: timing, version } = await editor.saveSetup<NonNullable<Video["timing"]>>(setup, "/timing", {
       method: "PUT",
-      body: JSON.stringify({ finish, finish_reference }),
+      body: { finish, finish_reference },
     });
     return commitCalibration({ data: { ...saved, ...timing }, version });
   }

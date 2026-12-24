@@ -1,4 +1,4 @@
-import { apiResponse, ApiError } from "../api.ts";
+import { apiResponse, ApiError, type ApiRequest } from "../api.ts";
 import type { Video, Result, Job, Cal, BirdProjection, Sample } from "../types";
 import type { Suggestion } from "../analysis/selection";
 import type { AnalysisChoice } from "../activity/model";
@@ -68,7 +68,7 @@ export function editorSource(choice: AnalysisChoice) {
     "X-RC-Source": id,
   };
   type Versions = { setup?: string; tracks?: string; verifySetup?: boolean };
-  async function responseFor(suffix: string, init?: RequestInit, versions: Versions = {}) {
+  async function responseFor(suffix: string, init?: ApiRequest, versions: Versions = {}) {
     const { setup, tracks, verifySetup } = versions;
     const signal = init?.signal;
     signal?.throwIfAborted();
@@ -82,13 +82,13 @@ export function editorSource(choice: AnalysisChoice) {
     if (verifySetup && response.headers.get(setupHeader) !== setup) throw new SetupChanged();
     return response;
   }
-  async function exchange<T>(suffix: string, init?: RequestInit, versions?: Versions) {
+  async function exchange<T>(suffix: string, init?: ApiRequest, versions?: Versions) {
     const response = await responseFor(suffix, init, versions);
     const data = init?.method === "HEAD" ? undefined : await response.json();
     init?.signal?.throwIfAborted();
     return { data: data as T, headers: response.headers };
   }
-  async function request<T>(suffix: string, init?: RequestInit): Promise<T> {
+  async function request<T>(suffix: string, init?: ApiRequest): Promise<T> {
     return (await exchange<T>(suffix, init)).data;
   }
   function savedSetup(video: Video, headers: Headers): SavedSetup {
@@ -101,17 +101,17 @@ export function editorSource(choice: AnalysisChoice) {
     return { video, setup: savedSetup(video, headers) };
   }
   // Bind each write to the displayed calibration, even if a newer read has finished.
-  function writeSetup<T>(current: SavedSetup, suffix: string, init: RequestInit) {
+  function writeSetup<T>(current: SavedSetup, suffix: string, init: ApiRequest) {
     return exchange<T>(suffix, init, { setup: requireVersion(current.version, setupChanged) });
   }
-  async function saveSetup<T>(current: SavedSetup, suffix: string, init: RequestInit) {
+  async function saveSetup<T>(current: SavedSetup, suffix: string, init: ApiRequest) {
     const { data, headers } = await writeSetup<T>(current, suffix, init);
     return { data, version: requireVersion(headers.get(setupHeader), setupChanged) };
   }
   async function checkLimits(video: Video, current: SavedSetup, signal: AbortSignal) {
     const { data, headers } = await writeSetup<Cal | null>(current, "/calibration/backfill-limits", {
       method: "POST",
-      body: JSON.stringify(current.data),
+      body: current.data,
       signal,
     });
     if (data) return { data, version: requireVersion(headers.get(setupHeader), setupChanged) };
@@ -119,7 +119,7 @@ export function editorSource(choice: AnalysisChoice) {
     const latest = await metadata(signal);
     return completedLimits(video, current.data, latest.video) ? latest.setup : null;
   }
-  async function readSetup<T>(setup: SavedSetup, path: string, init: RequestInit) {
+  async function readSetup<T>(setup: SavedSetup, path: string, init: ApiRequest) {
     const expected = requireVersion(setup.version, setupChanged);
     try {
       return await exchange<T>(path, init, { setup: expected, verifySetup: true });
@@ -187,15 +187,15 @@ export function editorSource(choice: AnalysisChoice) {
   async function rename(current: EditorReport, car: number, name: string) {
     const { headers } = await exchange("/cars/" + car, {
       method: "PATCH",
-      body: JSON.stringify({ name }),
+      body: { name },
     }, { tracks: requireVersion(current[tracksVersion]) });
     return requireVersion(headers.get(versionHeader));
   }
-  async function track(current: EditorReport | null, setup: SavedSetup, path: string, body: unknown) {
+  async function track(current: EditorReport | null, setup: SavedSetup, path: string, body: object) {
     const version = current === null && path === "/track"
       ? "none"
       : requireVersion(current?.[tracksVersion]);
-    const { data } = await exchange<Job>(path, { method: "POST", body: JSON.stringify(body) }, {
+    const { data } = await exchange<Job>(path, { method: "POST", body }, {
       tracks: version, setup: requireVersion(setup.version, setupChanged),
     });
     return data;

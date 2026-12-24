@@ -13,7 +13,7 @@ type Edits = {
 export function inspectGrid(editor: EditorSource, cal: Cal, signal?: AbortSignal) {
   return editor.request<GridInspection>("/calibration/inspect", {
     method: "POST",
-    body: JSON.stringify(cal),
+    body: cal,
     signal,
   });
 }

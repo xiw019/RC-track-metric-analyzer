@@ -22,6 +22,21 @@ const initial = {
   cal,
 };
 
+test("Lens uploads let the browser choose the multipart boundary", async (t) => {
+  const source = editorSource({ id: "camera", name: "Oval", sessionId: "s", runId: "r" });
+  const body = new FormData();
+  body.append("file", new Blob(["clip"]), "lens.mp4");
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/videos/camera/lens");
+    assert.equal(init.body, body);
+    assert.equal(new Headers(init.headers).has("Content-Type"), false);
+    assert.equal(init.headers["X-RC-Setup"], "first");
+    return Response.json({}, { headers: { ...init.headers, "X-RC-Setup": "second" } });
+  });
+  const saved = await source.saveSetup(snapshot(cal), "/lens", { method: "POST", body });
+  assert.equal(saved.version, "second");
+});
+
 test("Every editor read and write verifies the selected Session, Run and link", async (t) => {
   const source = editorSource({ id: "camera", name: "Oval", sessionId: "s", runId: "r" });
   const headers = { "X-RC-Session": "s", "X-RC-Run": "r", "X-RC-Source": "camera" };
@@ -33,12 +48,13 @@ test("Every editor read and write verifies the selected Session, Run and link", 
       ...((init.body || url.endsWith("/results")) && { "X-RC-Setup": "first" }),
       ...(init.body && { "Content-Type": "application/json" }),
     });
+    if (url.endsWith("/timing")) assert.equal(init.body, "{}");
     paths.push(url);
     return Response.json({ id: "camera", source_start: 0, video: { id: "camera" } }, { headers: reply });
   });
   const { setup } = await source.metadata();
   await source.report(setup);
-  await source.saveSetup(setup, "/timing", { method: "PUT", body: "{}" });
+  await source.saveSetup(setup, "/timing", { method: "PUT", body: {} });
   assert.deepEqual(paths, ["/videos/camera", "/videos/camera/results", "/videos/camera/timing"].map((s) => "/api" + s));
   for (const field of Object.keys(headers)) {
     reply = { ...headers, [field]: "different" };

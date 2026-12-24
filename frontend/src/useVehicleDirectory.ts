@@ -43,7 +43,7 @@ export function useVehicleDirectory<T, Summary = never>(
     let saved: T | undefined;
     try {
       await write(async () => {
-        const next = await api<T>(destination, { method, body: JSON.stringify(body) });
+        const next = await api<T>(destination, { method, body });
         publish(next, method);
         saved = next;
       });

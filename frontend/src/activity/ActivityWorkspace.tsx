@@ -143,7 +143,7 @@ export default function ActivityWorkspace({
       const data = path && session ? { ...body, version: session.version } : body;
       const next = await api<Activity>("/activities" + path, {
         method,
-        body: JSON.stringify(data),
+        body: data,
       });
       selectSaved(next);
       if (panel?.kind === "new" && panel.camera)
@@ -162,7 +162,7 @@ export default function ActivityWorkspace({
         session: Activity | null;
       }>(path, {
         method: "POST",
-        body: JSON.stringify({ version: target.version }),
+        body: { version: target.version },
       });
       if (remaining) replaceSession(remaining);
       else {
@@ -230,7 +230,7 @@ export default function ActivityWorkspace({
         const asset = await uploadVideo(video, progress);
         const saved = await api<Activity>(path, {
           method: "POST",
-          body: JSON.stringify({ ...draft, asset_id: asset.id }),
+          body: { ...draft, asset_id: asset.id },
         });
         // Both import endpoints append one complete Run to the submitted version.
         const source = saved.runs[into?.runs.length ?? 0]?.sources[0];
@@ -307,7 +307,7 @@ export default function ActivityWorkspace({
             void act(async () => {
               const updatedEvent = await api<RaceEvent>("/events/" + event.id, {
                 method: "PUT",
-                body: JSON.stringify({ name, version: event.version }),
+                body: { name, version: event.version },
               });
               updateEvent(updatedEvent);
               close();
@@ -364,7 +364,7 @@ export default function ActivityWorkspace({
             void act(async () => {
               const track = await api<Track>("/track-library" + path, {
                 method: "POST",
-                body: JSON.stringify(body),
+                body,
               });
               updateTrack(track);
               done?.();

@@ -223,7 +223,7 @@ export function TileEditor({
     try {
       const result = await editor.request<{ points: Tie[] }>("/calibration/detect", {
         method: "POST",
-        body: JSON.stringify({ ...cal, points: corners, tile_points: null, use_grid: false }),
+        body: { ...cal, points: corners, tile_points: null, use_grid: false },
       });
       const combined = rows.slice();
       for (const [a, b, c, r] of result.points) {

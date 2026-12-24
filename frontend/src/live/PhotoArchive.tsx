@@ -64,7 +64,7 @@ export default function PhotoArchive({ disabled }: { disabled: boolean }) {
     try {
       const updated = await api<Archive>(path, {
         method: "PUT",
-        body: JSON.stringify({ limit: next, revision }),
+        body: { limit: next, revision },
         signal: AbortSignal.timeout(15000),
       });
       setArchive(updated);

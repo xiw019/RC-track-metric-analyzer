@@ -97,7 +97,7 @@ export default function LiveCamera(props: CameraProps) {
 
   function updateCamera(
     path: string,
-    body?: unknown,
+    body?: object,
     method = "POST",
     onSuccess?: () => void,
   ) {
@@ -105,7 +105,7 @@ export default function LiveCamera(props: CameraProps) {
       const next = await api<Status>("/live" + path, {
         method,
         headers,
-        body: JSON.stringify(body),
+        body,
       });
       setStatus(next);
       onSuccess?.();

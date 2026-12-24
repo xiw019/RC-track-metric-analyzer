@@ -63,7 +63,7 @@ function MatchReview({
       await api(url, {
         method: "POST",
         headers: live,
-        body: JSON.stringify({ action, token: result.token }),
+        body: { action, token: result.token },
         signal,
       });
       if (!signal.aborted) {

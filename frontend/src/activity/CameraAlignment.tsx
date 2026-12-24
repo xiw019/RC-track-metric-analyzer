@@ -81,13 +81,13 @@ function AlignmentReview({
     void act(async () => {
       const init = {
         method: "POST",
-        body: JSON.stringify({
+        body: {
           anchors,
           checks,
           previous_id: record?.id ?? view.previous_id,
           source_key: view.source_key,
           plane_key: bird.planeKey,
-        }),
+        },
       };
       if (confirm) {
         const saved = await api<RecordData>(url, init);
