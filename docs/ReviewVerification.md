@@ -153,6 +153,18 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Selection frame and scan results
+
+At `b394727`, scan at F0, move to F20, draw a car and accept the new start. Scrubbing back to F0 showed suggestions from the old scan. During a redraw, the camera hid the suggested boxes but the picker still allowed another car to be added from a card.
+
+The [selection rules](../frontend/src/analysis/selection.ts) use the playhead on an untrimmed recording with no selected cars. A range or a selected car anchors the next scan at the start. Moving the start keeps an existing scan only when it already belongs to the new frame. The picker and camera share the same filtered candidates. Redraw hides them temporarily. Clicking the name field leaves the tool active.
+
+The [Chrome regression](../frontend/tests/selectionScan.browser.mjs) supplies two deterministic candidates. It checks F0 → F20 → F0, starting a new scan from the correct frame, redrawing, clicking the name field, Escape and choosing two cars from a single F30 response. A separate delayed-response check handed control to manual drawing before the scan finished. No late cards appeared. With a delayed device check and a fresh recording, automatic detection ran once. Starting manual selection before the check completed kept detection off until explicitly requested. In both cases returning from the report reused the scan.
+
+For [recordings A and B](#recording-checks), feed the two saved boxes at F103 and F633 respectively through the detector response in Chrome. Pick one car, enter redraw, cancel and pick the other. Each recording required one simulated scan and no persistent writes. All 36 replay hashes and both JSON and CSV exports matched the earlier navigation baseline. This verifies the client workflow only. Detector accuracy was not measured.
+
+To roll back, revert the selection helpers, range and detection hooks, picker, workspace and tests together and rebuild the frontend. The server and stored results are unchanged.
+
 ## Editor navigation and return
 
 At `0651835`, opening Tracking with Enter left focus on the page body. Opening Place the line at frame 51 and pressing Escape removed the report. The guided grid offered to return to analysis even when entered from Cars. The manual save path could instead send the driver from a report to the Cars step hidden behind it.

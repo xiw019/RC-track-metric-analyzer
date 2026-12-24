@@ -237,6 +237,7 @@ function CarCard({
       </button>
       <input
         aria-label={"Name of car " + car.id}
+        onClick={(event) => event.stopPropagation()}
         value={name}
         maxLength={40}
         onChange={(e) => setName(e.target.value)}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { checkLimits } from "./limits.browser.mjs";
+import { checkSelectionScan } from "./selectionScan.browser.mjs";
 import { checkDesk } from "./desk.browser.mjs";
 import { checkSavedReport } from "./savedReport.browser.mjs";
 import { checkLibraryReuse, checkRunReturn } from "./runReturn.browser.mjs";
@@ -252,7 +253,7 @@ try {
   await checkSavedReport(saved, origin);
   await saved.close();
   await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
-  for (const check of [checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
+  for (const check of [checkSelectionScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
     const fresh = await browser.newPage();
     fresh.setDefaultTimeout(8500);
     fresh.on("pageerror", (error) => errors.push(error.message));

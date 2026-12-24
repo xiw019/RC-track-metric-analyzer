@@ -1,4 +1,5 @@
 import type { Car, Video } from "../types";
+import type { Mode } from "../flow/navigation";
 
 export type Suggestion = {
   bbox: Car["bbox"];
@@ -8,6 +9,32 @@ export type Suggestion = {
 };
 
 export const maxCars = 6;
+
+// Once a range or car anchors the selection, new boxes belong on its start frame.
+export function selectionFrame(
+  frame: number,
+  start: number,
+  ranged: boolean,
+  carCount: number,
+) {
+  return ranged || carCount > 0 ? start : frame;
+}
+
+export function scanAtFrame<T extends { frame: number }>(search: T | null, frame: number) {
+  return search?.frame === frame ? search : null;
+}
+
+export function visibleScan<T extends { frame: number }>(
+  search: T | null,
+  frame: number,
+  scanFrame: number,
+  mode: Mode,
+  playing: boolean,
+  drawing: boolean,
+): T | null {
+  if (playing || drawing || mode !== "select" || frame !== scanFrame) return null;
+  return scanAtFrame(search, frame);
+}
 
 export type SelectionState = {
   count: number;

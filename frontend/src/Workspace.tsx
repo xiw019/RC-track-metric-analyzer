@@ -161,6 +161,7 @@ export default function Workspace({
     resetRange,
     savedEnd,
     ranged,
+    scanFrame,
     awayFromStart,
     resume,
     details: rangeDetails,
@@ -232,18 +233,19 @@ export default function Workspace({
     scanned,
     suggestions,
     matches,
-    scanFrame,
+    canFind,
     finding,
     findCars,
     locked,
     cancelScan,
-    setSearch,
+    clearScan,
+    retainScanAt,
   } = useCarDetection({
     source,
     frame,
     start,
     end,
-    ranged,
+    scanFrame,
     cars,
     result,
     editing,
@@ -255,7 +257,6 @@ export default function Workspace({
     blocked: !!job || busy || external,
     drawing: !!boxTool,
     seek,
-    setBoxTool,
     setError,
     setNotice,
   });
@@ -334,7 +335,7 @@ export default function Workspace({
     restoreCars(res);
     const { first, last } = clipRange(v, res);
     resetRange(first, last);
-    setSearch(null);
+    clearScan();
     setLap(undefined);
     setNotice(trackingNotice(res));
     seek(res.corrected_frame ?? reviewFrame(res, v.fps));
@@ -399,7 +400,7 @@ export default function Workspace({
     setError("");
     setNotice("");
     setBoxTool(null);
-    if (status !== "unchanged") setSearch(null);
+    if (status !== "unchanged") clearScan();
     seek(seekTo);
   }
   function drawCar(id?: number) {
@@ -462,8 +463,7 @@ export default function Workspace({
     }
     const sameFrame = start === frame;
     if (
-      !sameFrame &&
-      (cars.length > 0 || ranged) &&
+      awayFromStart &&
       !confirmAction(
         cars.length
           ? "Changing the start frame clears your selection. Select cars on this frame instead?"
@@ -479,6 +479,7 @@ export default function Workspace({
     if (!next.cars) return setError(next.error);
     setBoxTool(null);
     setCars(next.cars);
+    if (!sameFrame) retainScanAt(frame);
     setSelectionStart(frame);
     setActive(next.active);
   }
@@ -495,7 +496,7 @@ export default function Workspace({
     setError("");
     setNotice("");
     resetRange(frame, savedEnd, result.cars.length === 1);
-    setSearch(null);
+    clearScan();
     setCars([]);
     setActive(0);
     setLap(undefined);
@@ -510,7 +511,7 @@ export default function Workspace({
     const value = await storeCalibration(candidate);
     commitCalibration(value);
     trackGrid.manual();
-    setSearch(null);
+    clearScan();
     const refreshed = await refreshReport();
     if (
       refreshed &&
@@ -571,14 +572,14 @@ export default function Workspace({
     setSaved(current);
     setCal(withoutLimits);
     trackGrid.manual();
-    setSearch(null);
+    clearScan();
     await refreshReport();
   }
   async function saveLimits(mask: DriveMaskData | null) {
     setBusy(true);
     try {
       await calibration.saveLimits(mask);
-      setSearch(null);
+      clearScan();
       if (result && !(await refreshReport())) return;
       setNotice(
         mask
@@ -787,9 +788,7 @@ export default function Workspace({
           : undefined
       }
       finding={finding}
-      suggestions={
-        boxTool ? [] : suggestions.map((s, i) => (matches[i] ? null : s.bbox))
-      }
+      suggestions={suggestions.map((s, i) => (matches[i] ? null : s.bbox))}
       range={mode === "select" ? analysisRange : undefined}
       lap={selectedLap}
       onCar={focusCar}
@@ -859,13 +858,7 @@ export default function Workspace({
           matches={matches}
           finding={finding}
           scanned={scanned}
-          canFind={
-            !locked &&
-            !checking &&
-            !!device?.rf_detr &&
-            !playing &&
-            scanFrame < end
-          }
+          canFind={canFind}
           onFind={findCars}
           pick={pickSuggestion}
           redraw={drawCar}
@@ -894,7 +887,7 @@ export default function Workspace({
                   className="text-btn"
                   onClick={() => {
                     resetRange(result.start_frame, savedEnd);
-                    setSearch(null);
+                    clearScan();
                     restoreCars(result);
                     seek(result.start_frame);
                   }}

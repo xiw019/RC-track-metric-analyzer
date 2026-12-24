@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { clipRange } from "../activity/model";
 import { editRange, rangeDetails, selectionStart } from "./range";
+import { selectionFrame } from "./selection";
 import type { EditorState } from "../library/recording";
 import type { Result, Video } from "../types";
 export function useAnalysisRange(
@@ -18,7 +19,7 @@ export function useAnalysisRange(
   }));
   const { start, end, correcting } = range;
   const ranged = start > 0 || end < v.frames - 1;
-  const awayFromStart = frame !== start && (ranged || carCount > 0);
+  const scanFrame = selectionFrame(frame, start, ranged, carCount);
   const resume =
     correcting &&
     carCount === 1 &&
@@ -42,7 +43,8 @@ export function useAnalysisRange(
     resetRange,
     savedEnd,
     ranged,
-    awayFromStart,
+    scanFrame,
+    awayFromStart: frame !== scanFrame,
     resume,
     details: rangeDetails(v, range),
   };

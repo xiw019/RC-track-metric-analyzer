@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import type { EditorSource } from "../library/recording";
-import { selectionTarget, type Suggestion } from "./selection";
+import { scanAtFrame, selectionTarget, visibleScan, type Suggestion } from "./selection";
 import type { Car, Result } from "../types";
 import type { DeviceInfo } from "./engine";
 import type { Mode } from "../flow/navigation";
@@ -15,7 +15,7 @@ type Input = {
   frame: number;
   start: number;
   end: number;
-  ranged: boolean;
+  scanFrame: number;
   cars: Car[];
   result: Result | null;
   editing: boolean;
@@ -27,7 +27,6 @@ type Input = {
   blocked: boolean;
   drawing: boolean;
   seek: (frame: number) => void;
-  setBoxTool: (value: null) => void;
   setError: (text: string) => void;
   setNotice: (text: string) => void;
 };
@@ -36,7 +35,7 @@ export function useCarDetection({
   frame,
   start,
   end,
-  ranged,
+  scanFrame,
   cars,
   result,
   editing,
@@ -48,7 +47,6 @@ export function useCarDetection({
   blocked,
   drawing,
   seek,
-  setBoxTool,
   setError,
   setNotice,
 }: Input) {
@@ -60,17 +58,18 @@ export function useCarDetection({
   const finding = !!scan;
   const locked = blocked || finding;
   useEffect(() => () => scan?.abort(), [scan]);
-  const scanned = !playing && mode === "select" && search?.frame === frame;
-  const suggestions = scanned ? search.candidates : [];
-  const matches = suggestions.map((s) =>
-    frame === start ? selectionTarget(cars, s.bbox) : undefined,
-  );
-  const scanFrame = ranged || cars.length ? start : frame;
+  const visible = visibleScan(search, frame, scanFrame, mode, playing, drawing);
+  const suggestions = visible?.candidates ?? [];
+  const matches = suggestions.map((s) => selectionTarget(cars, s.bbox));
+  function retainScanAt(frame: number) {
+    setSearch((current) => scanAtFrame(current, frame));
+  }
+  const canFind = editing && mode === "select" && !playing && !drawing &&
+    !locked && !checking && !!device?.rf_detr && scanFrame < end;
   const findCars = async () => {
-    if (locked) return;
+    if (!canFind) return;
     setError("");
     setNotice("");
-    setBoxTool(null);
     const target = scanFrame;
     seek(target);
     setSearch(null);
@@ -96,21 +95,10 @@ export function useCarDetection({
   };
   // Look for cars as soon as a new video reaches the Cars step.
   useEffect(() => {
-    if (
-      !editing ||
-      mode !== "select" ||
-      autoFound.current ||
-      drawing ||
-      result ||
-      cars.length ||
-      search
-    )
-      return;
-    if (checking || !device?.rf_detr || locked || playing || scanFrame >= end)
-      return;
+    if (!canFind || autoFound.current || result || cars.length || search) return;
     autoFound.current = true;
     void findCars();
-  }, [editing, mode, device, locked, checking]);
+  }, [canFind]);
 
   function cancelScan(manual = false) {
     if (manual) autoFound.current = true;
@@ -118,14 +106,15 @@ export function useCarDetection({
     setScan(null);
   }
   return {
-    scanned,
+    scanned: visible !== null,
     suggestions,
     matches,
-    scanFrame,
     finding,
+    canFind,
     findCars,
     locked,
     cancelScan,
-    setSearch,
+    retainScanAt,
+    clearScan: () => setSearch(null),
   };
 }
