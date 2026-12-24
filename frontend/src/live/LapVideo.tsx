@@ -1,3 +1,4 @@
+import { seconds as formatSeconds } from "../lapStats";
 import {
   useCallback,
   useEffect,
@@ -6,7 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { api } from "../api";
-import { useReplayRead } from "../replay/useReplayRead";
+import { useSnapshot } from "../useSnapshot";
 import { useModalDialog } from "../useModalDialog";
 import { runPath } from "../activity/model";
 import { usePlaybackClock, type PreviewState } from "../replay/usePlaybackClock";
@@ -47,7 +48,7 @@ export function LapPlayer({
   const ready = previewState === "ready";
   const [playing, setPlaying] = useState(() => position?.current?.playing ?? true);
   const seconds = frame / fps - origin;
-  const elapsed = Math.max(part.offset, seconds).toFixed(2) + " s";
+  const elapsed = formatSeconds(Math.max(part.offset, seconds), 2) + " s";
   useEffect(() => {
     if (position && ready) position.current = { seconds, playing };
   }, [position, seconds, playing, ready]);
@@ -101,7 +102,7 @@ export function LapPlayer({
               aria-pressed={index === i}
               onClick={() => select(i)}
             >
-              <span>Part</span> {i + 1} · {offset.toFixed(2)} s
+              <span>Part</span> {i + 1} · {formatSeconds(offset, 2)} s
             </button>
           ))}
         </div>
@@ -147,7 +148,7 @@ export function Unavailable({ retry }: { retry: () => void }) {
 }
 
 function LapPlayback({ path }: { path: string }) {
-  const { data, error, retry } = useReplayRead((signal) =>
+  const { data, error, retry } = useSnapshot((signal) =>
     api<Manifest>(path, { signal, cache: "no-store" }));
   if (error || data === null) return <Unavailable retry={retry} />;
   if (!data) return <p role="status">Loading lap video…</p>;

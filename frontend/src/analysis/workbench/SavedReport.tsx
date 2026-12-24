@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useReplayRead } from "../../replay/useReplayRead";
+import { useSnapshot } from "../../useSnapshot";
 import { ApiError } from "../../api";
 import type { Source } from "../../activity/model";
 import { fetchSavedSummary, type ReportOwner } from "../../library/recording";
@@ -18,7 +18,7 @@ type Props = {
 
 export default function SavedReport({ source, sources, back, revision, confirm, readOnly, onPublished, refresh }: Props) {
   const { sessionId, runId, linkId } = source;
-  const { data: replay, error, retry: reload } = useReplayRead(async (signal) => {
+  const { data: replay, error, retry: reload } = useSnapshot(async (signal) => {
     const summary = await fetchSavedSummary({ sessionId, runId, linkId }, signal, revision);
     if (!signal.aborted) onPublished?.();
     return summary;

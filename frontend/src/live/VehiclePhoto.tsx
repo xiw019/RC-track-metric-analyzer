@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { useRef, useState } from "react";
 import { CarFront, Trash2 } from "lucide-react";
 import type { VehicleLibrary } from "./useVehicleLibrary";
@@ -101,7 +102,7 @@ export function SelectedPhoto({
         {entries.indexOf(row) + 1}
         <small>
           <span>{row.photo_source ? "Captured at" : "Stint start"}</span>{" "}
-          {(row.photo_source?.at ?? row.started).toFixed(3)} s ·{" "}
+          {seconds(row.photo_source?.at ?? row.started)} s ·{" "}
           <span>{trainingStatus(row)}</span>
         </small>
       </div>

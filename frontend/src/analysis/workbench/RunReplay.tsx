@@ -2,7 +2,7 @@ import { createRef, useMemo, useState, type RefObject } from "react";
 import { cameraName, clipRange, type Source } from "../../activity/model";
 import { editorSource } from "../../library/recording";
 import { LapPlayer, SavedLap, Unavailable, type LapPosition } from "../../live/LapVideo";
-import { useReplayRead } from "../../replay/useReplayRead";
+import { useSnapshot } from "../../useSnapshot";
 import type { Lap, RunSource } from "./runData";
 import "./runReplay.css";
 
@@ -26,7 +26,7 @@ function Camera({ owner, camera, lap, delta, position }: {
 }) {
   const { sessionId, runId } = owner;
   const { id, name } = camera;
-  const { data, error, retry } = useReplayRead((signal) =>
+  const { data, error, retry } = useSnapshot((signal) =>
     editorSource({ sessionId, runId, id, name }).metadata(signal));
   if (error) return <Unavailable retry={retry} />;
   if (!data) return <p role="status">Loading camera view…</p>;

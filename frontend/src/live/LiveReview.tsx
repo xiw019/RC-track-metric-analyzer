@@ -1,3 +1,4 @@
+import { useSnapshot } from "../useSnapshot";
 import { memo, useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import { api } from "../api";
@@ -23,29 +24,14 @@ const latest = (): Request => ({ newer: [] });
 
 function useLapPages(session: string) {
   const [request, load] = useState<Request>(latest);
-  const [page, show] = useState<Page & Request>();
-  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
+  const { data: page, loading, error } = useSnapshot(async (signal) => {
     const query = request.before ? "?before=" + request.before : "";
-    setState("loading");
-    void api<Page>("/practice/" + session + "/laps" + query, {
+    const result = await api<Page>("/practice/" + session + "/laps" + query, {
       signal,
       cache: "no-store",
-    }).then(
-      (result) => {
-        if (signal.aborted) return;
-        show({ ...result, ...request });
-        setState("ready");
-      },
-      () => {
-        if (!signal.aborted) setState("failed");
-      },
-    );
-    return () => controller.abort();
-  }, [request, session]);
+    });
+    return { ...result, ...request };
+  }, request);
 
   function older() {
     if (!page?.laps.length) return;
@@ -61,7 +47,8 @@ function useLapPages(session: string) {
   }
   return {
     page,
-    state,
+    loading,
+    error,
     older,
     newer,
     refresh: () => load(latest()),
@@ -77,7 +64,7 @@ function LapLabel({ lap }: { lap: Lap }) {
         #{lap.vehicle} <span translate="no">{lap.name}</span>
       </b>
       <span>
-        <span>Stint start</span> {lap.started.toFixed(1)} s
+        <span>Stint start</span> {seconds(lap.started, 1)} s
       </span>
       <span>
         <span>Lap</span> {lap.number} · <b>{seconds(lap.duration)} s</b>
@@ -89,7 +76,7 @@ function LapLabel({ lap }: { lap: Lap }) {
 type Props = { session: string; back: () => void };
 
 export default memo(function LiveReview({ session, back }: Props) {
-  const { page, state, older, newer, refresh, retry } = useLapPages(session);
+  const { page, loading, error, older, newer, refresh, retry } = useLapPages(session);
   const [selected, select] = useState<Lap>();
   const trigger = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -101,7 +88,6 @@ export default memo(function LiveReview({ session, back }: Props) {
     trigger.current?.focus();
   }
   useCaptureEscape(selected ? close : back);
-  const loading = state === "loading";
   function navigate(go: () => void) {
     select(undefined);
     go();
@@ -127,7 +113,7 @@ export default memo(function LiveReview({ session, back }: Props) {
         </button>
       </div>
       {loading && <p role="status">Loading laps…</p>}
-      {state === "failed" && (
+      {!loading && error && (
         <p className="vlBar">
           <span role="alert">Could not load laps.</span>
           <button onClick={() => navigate(retry)}>Retry</button>

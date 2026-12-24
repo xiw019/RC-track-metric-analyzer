@@ -157,6 +157,24 @@ try {
   await summaries.nth(2).waitFor();
   await expectTotals(0, ["2", "3", "2.000", "4.000"]);
   assert.equal(detailReads, 1);
+  // A failed roster refresh must not resurrect pre-edit totals on a later read.
+  const standings = "**/api/activities/*/standings";
+  await page.route(standings, (route) => route.fulfill({ status: 503, json: { detail: "Busy" } }), { times: 1 });
+  await home.getByLabel("Assign car", { exact: true }).selectOption(id);
+  const board = home.locator(".sessionDashboard");
+  await board.getByRole("alert").waitFor();
+  const pending = Promise.withResolvers();
+  await page.route(standings, (route) => pending.resolve(route), { times: 1 });
+  await button("Undo assignment").click();
+  await board.getByRole("status").waitFor();
+  const request = await pending.promise;
+  try {
+    assert.equal(await summaries.count(), 0);
+  } finally {
+    await request.continue();
+  }
+  await summaries.nth(2).waitFor();
+  await expectTotals(0, ["2", "3", "2.000", "4.000"]);
   await heading.press("Space");
   await dash.waitFor({ state: "detached" });
   await page.reload();

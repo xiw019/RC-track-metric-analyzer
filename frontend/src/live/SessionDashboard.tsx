@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useSnapshot } from "../useSnapshot";
+import { useMemo, useState } from "react";
 import { ChevronRight, Play } from "lucide-react";
 import { lapStats, seconds } from "../lapStats";
 import { api } from "../api";
@@ -103,24 +104,15 @@ function Standings({
   history,
   runNames,
 }: Props) {
-  const [board, setBoard] = useState<Board>();
-  const [error, setError] = useState("");
-  const [attempt, retry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    api<Board>(`/activities/${session}/standings`, { signal }).then((next) => {
-      if (next.session_id !== session) throw new Error("Run not found.");
-      if (!signal.aborted) {
-        setBoard(next);
-        setError("");
-      }
-    }).catch((e) => { if (!signal.aborted) setError(e.message); });
-    return () => controller.abort();
-  }, [session, history, attempt]);
-  if (error) return <p role="alert">{error} <button onClick={() => retry(attempt + 1)}>Retry</button></p>;
-  if (!board) return <p role="status">Working…</p>;
+  const { data: board, error, loading, retry } = useSnapshot(async (signal) => {
+    const next = await api<Board>(`/activities/${session}/standings`, { signal });
+    if (next.session_id !== session) throw new Error("Session not found.");
+    return next;
+  }, history);
+  if (!loading && error) return <p role="alert">{error.message} <button onClick={retry}>Retry</button></p>;
+  if (!board || error) return <p role="status">Working…</p>;
   return <>
+    {loading && <p role="status">Working…</p>}
     {board.damaged_names.map((id) => <p key={id} role="status" className="actHint">
       <b translate="no">{runNames[id]}</b> · <span>Some recording names could not be read. Lap times are unchanged.</span>
     </p>)}
