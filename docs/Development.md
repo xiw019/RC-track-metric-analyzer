@@ -1,5 +1,7 @@
 # Build and test Studio
 
+Routine account logins are read-only. Registration and first-login credential upgrades reserve users.json.tmp beside users.json. If a write is interrupted, stop account writers and inspect both files before moving aside a stale temporary file. Preserve the original credentials.
+
 Read the [system architecture](Architecture.md) for runtime and data ownership. The [engineering handoff](../HANDOFF.md) covers the shipped baseline, open work and checks for each change.
 
 See the [module guide and regression checks](Refactoring.md) for the editor, analysis renderer, API and tracking worker.

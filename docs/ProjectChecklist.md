@@ -2,10 +2,20 @@
 
 ## Retirement from c2095b4
 
-* [ ] R26 Client. Remove duplicate replay and report handling without changing controls or exports.
-* [ ] R27 Core. Use the same clip boundaries for saved laps and on-demand vehicle previews. Keep deleted crops private.
-* [x] R28 Coordinator. Exclude experiment and test trackers from shipped code. Preserve the shared assignment algorithm and experimental CSV output.
-* [ ] R29 Coordinator. Retire the redundant full-history route. Use the vehicle directory for Stint history and keep paged laps independent of capture.
+* [x] R26 Client and QA. Shared plot layers and removed the per-frame overhead index. Checked sparse tracks and correction boundaries.
+* [x] R27 Core. Shared the clip clock and media checks. Preserved previews for saved footage without a photo and blocked redirected folders.
+* [x] R28 Coordinator. Moved the experiment tracker and test-only comparison filter out of Studio. Kept the shared matching solver.
+* [x] R29 Architecture and Coordinator. Retired the duplicate full-history endpoint and separated lap pagination from capture.
+* [x] R30 Coordinator. Removed API re-exports and the duplicate single-frame decoder.
+* [x] R31 Product and Client. Unified photo status and suppressed requests for missing or deleted images.
+* [x] R32 Coordinator and Quality. Sent Stint revisions instead of correction arrays. Verified ordered audit rows independently.
+* [x] R33 Client. Shared the grid and tile reference frame. Tested failed image recovery and zoom.
+* [x] R34 Coordinator. Retired duplicate account models and mapped web requests to the registered owner.
+* [x] R35 Coordinator and QA. Removed the capture writer history reader and raw track lists from vehicle responses. Preserved diagnostic queries in tests.
+* [x] R36 Coordinator. Reused snapshot retries for lap comparison and invalidated photo-only undo after peer deletion.
+* [x] R37 Architecture and Coordinator. Removed routine account writes and rejected inconsistent photo provenance.
+
+See [retirement verification](ReviewVerification.md#retirement-from-c2095b4). The earlier installer is stale.
 
 ## System review from 84b3b26
 

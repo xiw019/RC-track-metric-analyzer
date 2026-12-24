@@ -1,5 +1,26 @@
 # Timing and identity verification
 
+## Retirement from c2095b4
+
+At b5339e2, count physical lines in tracked src and frontend/src using git archive. Exclude CSS from production totals as in the 84b3b26 baseline.
+
+| Scope | c2095b4 | b5339e2 | Delta |
+| --- | ---: | ---: | ---: |
+| Python | 18,841 | 18,347 | -494 |
+| TS | 8,255 | 8,253 | -2 |
+| TSX | 19,207 | 19,120 | -87 |
+| JS | 2,546 | 2,509 | -37 |
+| Production | 48,849 | 48,229 | -620 |
+| CSS | 9,996 | 9,977 | -19 |
+
+Git counted 614 production insertions and 1,234 deletions. The tracker split at b330375 accounts for 351 of the 620 lines and only 24 net lines across that entire commit. The other changes together removed a net 269 production lines, including moving raw journal inspection to tests. Test directories grew by 321 lines and experiments by 278. The code checkpoint across all paths before this documentation update was down 32 lines. From 84b3b26 production fell by 791 lines. The earlier 47,605 reference is still 624 lines lower.
+
+* At R27 the same rotated MP4 preview yielded identical 642-byte JPEGs with six then three SQL statements. After 100 simulated edits the serialized Stint response went from 6,420 bytes at c5f0c5c to 519 at R32 and 461 at R37. Revision stayed 100. Audit tests inspect SQLite. These counts establish no elapsed-time improvement.
+* R26 checked 1,260 generated path windows against linear filtering. R28 passed 17 tracker tests and the experiment CLI help check. The early outline exercise timed out once and passed unchanged on retry. R32 passed 278 Python tests, 234 Node tests, type checking, production build and three Chrome exercises.
+* R35 ran 261 Python tests before the missing-number guard. A separate 16-test pass included the guard. R36 passed 235 Node tests, type checking, production build and all three Chrome exercises including failed reference images, retry, cancellation, bilingual editing and two-window conflicts. R37 passed 25 focused Python tests covering account isolation, writer contention, photo sources, missing vehicle numbers and test selection. These suites overlap.
+* At 582eee1 the source replayed stored observations for A and B against the installed 0.4.18 control. All six comparisons per recording matched, including six laps across both recordings, samples, reports and telemetry. JSON comparisons excluded generated image URLs only. Two CSVs and four JPEGs matched byte for byte. No new inference or installer exercise ran for this comparison.
+* The following candidate predates the retirement. Release validation on the integration commit and the private recording gate remain open.
+
 ## Windows 0.4.19 candidate
 
 Local source `7593568` passed `python -B dev.py release` in 899.9 seconds on Windows x64. All 770 Python and 232 Node tests passed, including the disposable upgrade check. TypeScript, Vite and all Chrome exercises passed. Logs and comparison outputs stay under ignored local_data. This is preflight evidence only. Repeat the gate on the actual integration commit.

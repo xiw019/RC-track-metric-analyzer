@@ -4,6 +4,14 @@
 
 Start with one Thursday practice at A Track. The driver takes three outings, moves a camera and wants to revisit the first outing. The visit owns three Runs. A recording supplies observations, a published map identifies a layout, and each Run owns its latest results. Each has its own identity and lifetime.
 
+## Read boundaries after retirement
+
+* The Studio package includes only the matching solver from `src/core/mot.py`. The fixed-camera experiment owns its tracker. The constant-velocity comparison filter belongs to its regression test.
+* The vehicle directory owns the name and visibility of a car across Live and recordings. Live applies revisions to Stints. Recordings apply them to a track in a specific result generation. A deleted photo invalidates a label-only undo without discarding a real reassignment.
+* Read Stint history from `GET /api/practice/{key}/identities` and recent passages from `/laps` under the same Session. Neither read constructs a capture writer. Standings read the adopted clock without loading raw track records. The [photo contract](IdentityStorage.md#photo-provenance) is owner-local.
+* Web authentication returns the registered account key for every workspace operation. Desktop mode retains its isolated local owner. The application factory owns HTTP assembly. Import measurements, schema types and frame readers directly from their owners.
+* Grid and tile editors share the reference frame viewport. Replay draws from ordered samples and preserves correction gaps. Comparison requests retain only selected laps and use the same snapshot retry behavior as Run review.
+
 ## How to decide what to keep
 
 Design each module from the driver's task and the records that must survive it. Use the previous app to find useful behavior and compare outcomes. Its screens, file formats, database schema and API paths can change. Keep a component when its inputs and outputs still fit the new ownership rules. Replace it when it needs to infer a Run from a file, a screen or the most recent request.

@@ -1,5 +1,7 @@
 # RC Track Studio engineering handoff
 
+**Retirement after c2095b4.** See [R26-R37](docs/ProjectChecklist.md#retirement-from-c2095b4) and [evidence](docs/ReviewVerification.md#retirement-from-c2095b4). Use the client and engine together. Roll back both to c2095b4 if needed. The catalogue schema did not change. The older 0.4.19 local build excludes this work and must not be shipped. Regenerate the build and rerun release checks on the integration source before publication.
+
 **Windows 0.4.19 candidate**. See [preflight evidence](docs/ReviewVerification.md#windows-0419-candidate) and [delivery checklist](docs/ProjectChecklist.md#windows-delivery-after-the-refactor). The local 7593568 candidate passed automation and isolated package checks. Keep 0.4.18 installed pending reference verification and publication. Local release notes are in `local_data/release-inputs/notes-0.4.19.md`. Keep README download links on the published version until the new assets are available.
 
 **System review from `84b3b26`.** Start with the [decisions](docs/Architecture.md#system-review-from-84b3b26), [delivery register](docs/ProjectChecklist.md#system-review-from-84b3b26) and [measured checks](docs/ReviewVerification.md#system-review-from-84b3b26). This branch now creates `run-library-v4.sqlite3` in one transaction. Keep all older libraries intact. Use a fresh folder for a development build before `341cf86` that used an intermediate v4 checksum. There is no migration. Use the matching old checkout and library together for rollback. No release or installed copy has changed.
