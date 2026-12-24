@@ -2,6 +2,20 @@
 
 ## Shared vehicle directory and report recovery
 
+**Integrated check at 478021f.** The broad plan from `python dev.py changed --base origin/main` passed in 874.5 seconds. All 769 Python tests including Windows upgrade, 232 Node tests, TypeScript, production build and the three Chrome fixtures passed. Windows logged a transport reset during navigation. The intentional final-write failure exercised stop recovery. The later focused checks below cover separate commits.
+
+**Vehicle creation at 98bd8e1.** A new regression observed that omitting cross_session during directory creation enabled sharing despite the schema default. With the shared creation rule the second Session sees both names, with sharing off for Copper and explicitly on for Gold. All 47 tests in the vehicle library, recorded assignments, shell, vehicle photo and photo source suites passed in an isolated worktree. Existing anonymous entry naming and name-only scope preservation retain their separate assertions.
+
+At 2d72402 the alias dialog explains the scope of a recording rename in English and Chinese. Chrome checked both messages, a Chinese placeholder and empty input warning, Escape, focus return, a rejected save and an independent pending name. All 232 Node tests, TypeScript and production build passed in that worktree. Three added translation entries bring production to 48,888 lines.
+
+At 478021f the branch added 1,658 production lines and removed 1,793 since 84b3b26. See [size and complexity](#size-and-complexity). Exact duplicate scans found no repeated function bodies of six or more lines under the existing normalization. Import edges increased on both sides. RacePlayer still spans 747 lines and its branch proxy rose from 42 to 45. Workspace spans 938 lines and ActivityWorkspace spans 499.
+
+**Real recording comparison with installed 0.4.18.** Run each source tree in the same Python environment with desktop TestClient and fresh libraries. Import the same copies and publish the same saved observations. A used 900 observation frames from 919 video frames, B used 1,799 from 2,044. Use a 6 by 3.2 metre rectangle from (10,10) to (1268,708) and a finish line from (400,490) to (400,690) on one straight. A full-height trial crossed opposing traffic. The selected line gave two laps each for tracks 4 and 5 in A, zero and two for tracks 14 and 17 in B.
+
+At 478021f both CSV files and all four overhead JPEGs matched byte for byte. Reports, overhead metadata and JSON exports matched after excluding only the generated image URLs. This includes all six unrounded lap times, trajectories and telemetry. OpenAPI changed from 68 to 84 paths with 18 additions and two removals. This comparison uses saved tracking and fixture calibration. The private release controls remain outstanding.
+
+**Windows rehearsal at 478021f.** Repeated the temporary package check below with 897 files. CPU inference and 106 routes passed. The extracted engine reopened the same Session, Run and car in a second process. Setup was compiled only.
+
 At 6700b53 production totals 48,885 lines, down 135 since 84b3b26. Since 2946d78 the 59 additions and 80 removals include the retirement of direct historical Live navigation and the separate camera Session request. Opening a previously Live-only Run now costs one additional results GET to check peer adoption. The Session index uses the same number of database reads.
 
 Before the fix a missing adopted recording left standings pending while navigation chose Live. At 6700b53 all 36 focused Python tests, 232 Node tests, TypeScript, build and the dashboard Chrome fixtures passed. The camera checks cover a 503, a wrong owner, a matching summary without Runs and a late response after switching. The mixed Run check simulates a stale list and zero or one remaining candidates. An additional Chrome check at 360 by 800 used a disposable mixed Run with both tracks files physically moved aside. Preview and back preserved the original selection, focus and pending standings. Explicit adoption restored Live laps of 3 and 4 seconds. No physical camera or fresh model inference was involved.
@@ -103,24 +117,24 @@ The starting checkout was clean on `refactor/simplify-live-workflows`. Fetch fou
 
 Count physical lines including blanks in tracked `src/` and `frontend/src/` files using UTF-8 and `splitlines()`. Exclude dependencies, builds, generated files, media, models and developer utilities. Count CSS separately. Tests include source and browser fixtures under `tests/` and `frontend/tests/`. Documentation includes tracked Markdown. Use `git diff --numstat 84b3b26 -- src frontend/src` and exclude CSS for production churn.
 
-| Measure | Start | Integrated |
-| --- | ---: | ---: |
-| Python | 18,852 | 18,791 |
-| TypeScript | 8,103 | 8,089 |
-| TSX | 19,501 | 19,466 |
-| JavaScript | 2,564 | 2,564 |
-| Production | 49,020 | 48,910 |
-| CSS | 10,095 | 10,091 |
-| Test and benchmark code | 27,848 | 28,210 |
-| Markdown | 4,864 | 5,021 |
-| Python functions / over 100 lines | 1,119 / 7 | 1,109 / 7 |
-| Client functions / over 100 lines | 2,522 / 70 | 2,510 / 70 |
-| Uppercase named TSX functions over 200 lines | 16 | 16 |
-| Maximum branch nesting, Python / client | 11 / 5 | 11 / 5 |
-| Python from-import edges / client import edges | 531 / 803 | 530 / 807 |
-| useState / useEffect / useRef / useLayoutEffect | 271 / 73 / 65 / 22 | 262 / 71 / 64 / 22 |
+| Measure | Start | Integrated | 478021f |
+| --- | ---: | ---: | ---: |
+| Python | 18,852 | 18,791 | 18,838 |
+| TypeScript | 8,103 | 8,089 | 8,242 |
+| TSX | 19,501 | 19,466 | 19,259 |
+| JavaScript | 2,564 | 2,564 | 2,546 |
+| Production | 49,020 | 48,910 | 48,885 |
+| CSS | 10,095 | 10,091 | 9,996 |
+| Test and benchmark code | 27,848 | 28,210 | 28,813 |
+| Markdown | 4,864 | 5,021 | 5,177 |
+| Python functions / over 100 lines | 1,119 / 7 | 1,109 / 7 | 1,111 / 7 |
+| Client functions / over 100 lines | 2,522 / 70 | 2,510 / 70 | 2,498 / 68 |
+| Uppercase named TSX functions over 200 lines | 16 | 16 | 16 |
+| Maximum branch nesting, Python / client | 11 / 5 | 11 / 5 | 11 / 5 |
+| Python from-import edges / client import edges | 531 / 803 | 530 / 807 | 534 / 853 |
+| useState / useEffect / useRef / useLayoutEffect | 271 / 73 / 65 / 22 | 262 / 71 / 64 / 22 | 242 / 64 / 62 / 23 |
 
-Production added 613 lines and removed 723. The net reduction of 110 leaves 1,305 above the older 47,605 reference. No entire production file disappeared. The 131-line schema replaces scattered DDL, optional table handling and multiple vehicle records. The 37-line keyed read replaces request and cancellation code in three tools. All production callers moved. Removed snapshot aliases, redundant review flags, unused auth helpers and selectors, separate Live crop metadata and the editor loader cycle. The root of the editor remains large at 1,060 lines with a 972-line Workspace function.
+The earlier integrated snapshot added 613 lines and removed 723. The net reduction of 110 leaves 1,305 above the older 47,605 reference. No entire production file disappeared. The 131-line schema replaces scattered DDL, optional table handling and multiple vehicle records. The 37-line keyed read replaces request and cancellation code in three tools. All production callers moved. Removed snapshot aliases, redundant review flags, unused auth helpers and selectors, separate Live crop metadata and the editor loader cycle. The root of the editor remains large at 1,060 lines with a 972-line Workspace function.
 
 Count distinct importing file and import specifier pairs, including client type imports. For Python include the relative level. Count conditional, loop, switch or match and try nesting in syntax trees. Exact body matches of functions spanning six or more lines were zero on both sides using Python AST and whitespace-normalized client text. This misses semantic duplication. The largest Python branch proxy remained 67 in register_live including handlers. The client maximum stayed 42 in RacePlayer. The batched standings function grew from 10 to 18 on the Python decision proxy including comprehensions and boolean expressions, while maximum nesting in its module fell from five to three. Revisit it if more result kinds appear.
 
