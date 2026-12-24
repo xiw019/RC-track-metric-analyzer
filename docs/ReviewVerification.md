@@ -2,6 +2,12 @@
 
 ## Shared vehicle directory and report recovery
 
+At 077777b production totals 48,919 lines, down 101 since 84b3b26. Since ab59a70 the 157 additions and 127 removals include conflict review, bilingual messages and revision guards. Shared replay reads and media cleanup removed 27 net lines across the two replay commits. No latency or leak reduction is inferred.
+
+* The 03cc21e integration run passed 230 Node tests, type checking and build. Of 767 Python tests, Windows blocked the temporary upgrade executable with error 4551. The unchanged upgrade test passed separately. The combined command did not pass.
+* At 077777b all 231 Node tests passed. Chrome exercised concurrent assignments and pending preview teardown. An isolated staged engine using installed 0.4.18 runtime inputs passed its 106-route check and reopened the same Session and Run in a second process. This excludes the native host and installer.
+* An intermediate build ran six Analysis Desk close and reopen cycles each for A and B with existing observations and test calibration. Two video references remained at samples 1, 3 and 6 per clip. Both offline exports played without HTTP. This did not rerun detection or the private release fixtures.
+
 Through 418bd16 the changes since 68d561e added 292 production lines and removed 278. Python grew by 2 lines, TS by 60 and TSX fell by 48. Production totals 48,889 lines, down 131 from 84b3b26. The net growth covers reactive car numbers, literal name protection and gesture ownership. Both consumers migrated. No parallel gesture or directory implementation remains.
 
 * At b50a39b the Chrome activity fixture passed with FFmpeg substituting for camera input. It covered cancelling a drag, ignoring a foreign pointer cancellation, saving, reopening, photo scope and a simulated final write failure. Wait for Select cars to become enabled after detection. The editor checks selectionScan and carFocus passed, including two consecutive Escape presses for a time draft and manual selection.

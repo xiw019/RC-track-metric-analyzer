@@ -63,6 +63,10 @@ Follow an outing across the following boundaries. Entries in the last column are
 
 ### Shared vehicle directory and report recovery
 
+The driver reviews a particular version of each selection. A refresh may preserve a draft but cannot advance its write preconditions. On a conflicting rename, offer the proposed name for review against the current photo scope and shell. Recording panels and lap dialogs each own their selected Track revisions. Live checks correction counts again after a write before offering undo. Only the server commits the batch.
+
+Saved reports, recording cameras and Live lap clips use useReplayRead for cancellation and retry. The playback clock detaches the media URL and resets the element when its ref is released, even during a pending load.
+
 A VehicleDirectory lives for one SQLite transaction. It reads names and photo sharing together and loads Session numbers on first use. Recompute visibility from current assignments after a write. A Live split issues one number per batch and indexes it by the new vehicle ID. The same directory can read that car before commit.
 
 Live and recorded video share pointer ownership, coordinate conversion, cancellation and rectangle construction in useBoxDrag and dragBox. Live permits image edges and can snap to detected boxes. Recording selection clamps to pixels, checks the current frame and rounds at commit. The time field consumes Escape only while it has a draft. The player owns the next Escape and Workspace owns the decision to leave manual selection.

@@ -40,7 +40,8 @@ Favor a single business rule over small latency improvements. Use focused checks
 * [x] R12 · 1388941 keeps literal names and anonymous numbers distinct in Live, recordings and standings. The legend and review dialog share current lap resolution. Group only by the appropriate stable key within each scope.
 * [x] R10 · b50a39b retires independent drag state in both camera views. Cover Escape in a time draft, manual entry, an unrelated pointer cancellation and selection after retry.
 * [x] R13 · 1052a9d replaces repeated directory arguments and a separate photo scope query. Check split, rename, undo, stale writes, current visibility and name-only edits across Sessions.
-* [ ] Check the remaining handoff between the vehicle library and a mounted Run after changes from a second window. Preserve unsaved input and avoid overwriting a newer revision.
+* [x] R14 · 3be3b4b, f6c1d74 and ee8432d preserve rename proposals and reject stale recording selections and Live undo after concurrent edits. Validate at refresh and save.
+* [x] R15 · 03cc21e and 077777b share retry, cancellation and video teardown across report and lap players. Check exit with a pending preview.
 
 ### Windows delivery after the refactor
 
