@@ -37,7 +37,7 @@ type Props = {
   open: (id: string) => void;
   importRun: (file: File) => void;
   camera?: () => void;
-  review?: (run: Run) => void;
+  review: (run: Run) => void;
   saved: (run: Run, link: Source) => void;
 };
 
@@ -220,7 +220,7 @@ function Runs(props: Props) {
           Add one run for each outing. Link clips or cameras to the same run.
         </p>
       )}
-      {!readOnly && review && runs.length > 0 && (
+      {!readOnly && camera && runs.length > 0 && (
         <PracticeHistory
           key={session.version}
           session={session.id}

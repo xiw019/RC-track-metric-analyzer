@@ -2,6 +2,7 @@
 from datetime import date
 
 from browser_fixture import main
+from mixed_run_fixture import seed_mixed
 from practice_clips import rotated_clips
 from src.domain.activity import ActivitySession
 from src.web.services.activity_workspace import ActivityWorkspace
@@ -35,3 +36,4 @@ def seed_dashboard(root):
 
 if __name__ == '__main__':
     main('frontend/tests/runDashboard.mjs', setup=seed_dashboard)
+    main('frontend/tests/mixedRun.browser.mjs', setup=seed_mixed)

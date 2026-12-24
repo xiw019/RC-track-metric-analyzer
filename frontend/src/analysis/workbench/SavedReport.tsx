@@ -6,25 +6,27 @@ import { recordingSession } from "./session";
 
 type Props = {
   source: ReportOwner & { title: string };
+  revision?: string;
   back: (refresh: boolean) => void;
 };
 
-export default function SavedReport({ source, back }: Props) {
+export default function SavedReport({ source, back, revision }: Props) {
+  const { sessionId, runId, linkId } = source;
   const [replay, setReplay] = useState<Replay>();
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    fetchSavedReport(source, signal)
+    fetchSavedReport({ sessionId, runId, linkId }, signal, revision)
       .then((result) => {
-        if (!signal.aborted) setReplay(recordingSession(result.video, result));
+        if (!signal.aborted) setReplay(recordingSession(result.video, result, revision));
       })
       .catch((e: Error) => {
         if (!signal.aborted) setError(e.message || "Could not open analysis.");
       });
     return () => controller.abort();
-  }, [source, attempt]);
+  }, [sessionId, runId, linkId, revision, attempt]);
 
   function reload() {
     setError("");
@@ -44,7 +46,7 @@ export default function SavedReport({ source, back }: Props) {
         </div>
       ) : (
         <p role="status">
-          {replay ? "Original video unavailable. This report is read-only." : "Working…"}
+          {!replay ? "Working…" : revision ? "Saved measurements" : "Original video unavailable. This report is read-only."}
           {replay && !replay.hasFinish && <> <span>No finish line is set. Lap times are unavailable.</span></>}
         </p>
       )}

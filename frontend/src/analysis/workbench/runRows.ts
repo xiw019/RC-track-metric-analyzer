@@ -60,13 +60,13 @@ export type Summary = {
   more: boolean;
 };
 
-// A recorded car index is local to this analysis, including its source clock.
+// A track ID is local to one generation of one source, never a library vehicle.
 export function recordedRows(replay: Replay): Row[] {
-  return replay.cars.map(({ name, laps }, car) => ({
+  return replay.cars.map(({ id: car, name, laps }) => ({
     id: car,
     name,
     laps: laps.map((lap) => ({
-      id: car + "/" + lap.n,
+      id: [replay.key, replay.revision, car, lap.n].join("/"),
       name,
       number: lap.n,
       duration: lap.total,
@@ -113,7 +113,9 @@ export function timingRows(base: string, data: Summary, prior: Row[] = []): Row[
 }
 
 export function recordedTrace({ replay, car, start, end }: RecordedLap): Trace {
-  const rows = replay.cars[car].samples.observed;
+  const vehicle = replay.cars.find((candidate) => candidate.id === car);
+  if (!vehicle) return { points: [] };
+  const rows = vehicle.samples.observed;
   const first = Math.max(0, Math.ceil(start * replay.fps));
   const last = Math.min(replay.frames - 1, Math.floor(end * replay.fps));
   const step = Math.max(1, Math.ceil((last - first) / 600));

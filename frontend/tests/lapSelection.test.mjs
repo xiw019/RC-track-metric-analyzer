@@ -53,4 +53,9 @@ test("Bookmarks stay with one source and expire when its timing changes", () => 
   });
   assert.equal(open({ ...run, last: 26 }).bookmark, undefined);
   assert.equal(open(run).bookmark, undefined);
+  const withIds = { ...run, cars: [5, 9].map((id) => ({ ...run.cars[0], id })) };
+  open(withIds).remember({ selection: [a], position: 50, frame: 11 });
+  assert.equal(open({ ...withIds, cars: [...withIds.cars].reverse() }).bookmark, undefined);
+  open(withIds).remember({ selection: [a], position: 50, frame: 11 });
+  assert.equal(open({ ...withIds, revision: "another" }).bookmark, undefined);
 });

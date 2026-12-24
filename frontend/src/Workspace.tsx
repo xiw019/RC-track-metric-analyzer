@@ -82,7 +82,7 @@ import { usePreferences } from "./flow/preferences";
 import { CarPicker, FinishWhileTracking, TrackFromAbove } from "./flow/Flow";
 import { TimingActions } from "./replay/TimingActions";
 
-import { setupChanged, tracksChanged, type EditorState } from "./library/recording";
+import { setupChanged, tracksChanged, tracksVersion, type EditorState } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
@@ -530,6 +530,7 @@ export default function Workspace({
     return recordingSession(
       { ...v, calibration: calibrated ? saved : null },
       result,
+      result?.[tracksVersion],
     );
   }, [editing, reportStale, v, result, calibrated, saved]);
   // Map the track as soon as the floor tiles are found, so the driver sees it happen.

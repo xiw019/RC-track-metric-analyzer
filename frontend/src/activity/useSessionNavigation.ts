@@ -1,11 +1,12 @@
 import { useCallback, useRef, useState } from "react";
 import type { ReportOwner } from "../library/recording";
-import { viewName, type Activity, type Run, type Source } from "./model";
+import { hasResultChoice, viewName, type Activity, type Run, type Source } from "./model";
 import type { RunReturn } from "./runReturn";
 import { createSessionSearch } from "./sessionSearch";
 
 type HomeTab = "sessions" | "tracks";
 type View =
+  | { kind: "results"; sessionId: string; runId: string; title: string }
   | { kind: "timing"; sessionId: string; runId: string; title: string }
   | ({ kind: "report"; title: string } & ReportOwner)
   | { kind: "live"; sessionId: string };
@@ -28,7 +29,7 @@ export function useSessionNavigation() {
     const owner = { sessionId: session.id, runId: run.id };
     setView(link
       ? { kind: "report", ...owner, linkId: link.id, title: viewName(session, run, link) }
-      : { kind: "timing", ...owner, title: run.name });
+      : { kind: hasResultChoice(run) ? "results" : "timing", ...owner, title: run.name });
   }
 
   function returnToRun(sessionId: string, runId?: string, linkId?: string) {

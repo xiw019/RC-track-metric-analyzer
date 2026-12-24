@@ -103,7 +103,11 @@ test("Recording laps stay with their linked view, local car and fractional clock
     const [lap] = row.laps;
     assert.equal(lap.replay, replay);
     assert.equal("path" in lap, false);
-    assert.deepEqual([lap.car, lap.number, lap.duration, lap.estimated], [1, 3, 1.25, true]);
+    assert.deepEqual([lap.car, lap.number, lap.duration, lap.estimated], [9, 3, 1.25, true]);
+    const reordered = { ...replay, cars: [...replay.cars].reverse() };
+    assert.equal(recordedRows(reordered)[0].laps[0].id, lap.id);
+    assert.deepEqual(recordedTrace({ ...lap, replay: reordered }), recordedTrace(lap));
+    assert.notEqual(recordedRows({ ...reordered, revision: "new" })[0].laps[0].id, lap.id);
     assert.deepEqual(recordedTrace(lap), {
       view: id, width: 160, height: 90,
       points: [

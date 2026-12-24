@@ -45,6 +45,7 @@ import "./activities.css";
 
 const RunWorkbench = lazy(() => import("../analysis/workbench/RunWorkbench"));
 const SavedReport = lazy(() => import("../analysis/workbench/SavedReport"));
+const RunResults = lazy(() => import("../analysis/workbench/RunResults"));
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
 type Props = {
@@ -357,7 +358,7 @@ export default function ActivityWorkspace({
           close();
           importVideo(file, session);
         }}
-        review={desktop ? (run) => review(session, run) : undefined}
+        review={(run) => review(session, run)}
         saved={(run, link) => review(session, run, link)}
         open={(id) => void act(() => open(id, session))}
       />
@@ -548,6 +549,16 @@ export default function ActivityWorkspace({
                 updateSession(next);
               }
             }}
+          />
+        </Suspense>
+      )}
+      {view?.kind === "results" && (
+        <Suspense fallback={<p role="status">Working…</p>}>
+          <RunResults
+            key={view.runId}
+            owner={view}
+            readOnly={readOnly}
+            back={() => backToRuns()}
           />
         </Suspense>
       )}

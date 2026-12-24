@@ -13,7 +13,8 @@ export function replayHistory() {
     const timing = JSON.stringify([
       run.first,
       run.last,
-      run.cars.map((car) => car.laps.map((l) => [l.n, l.start, l.end])),
+      run.revision,
+      run.cars.map((car) => [car.id, car.laps.map((l) => [l.n, l.start, l.end])]),
     ]);
     const prior = saved.get(key);
     if (run.basic || prior?.timing !== timing) saved.delete(key);

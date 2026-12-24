@@ -254,7 +254,7 @@ function RunView({
                       <button
                         onClick={() => {
                           const lap = laps.at(-1);
-                          if (lap) select([lap]);
+                          select(lap ? [lap] : []);
                           setDetail(true);
                         }}
                       >

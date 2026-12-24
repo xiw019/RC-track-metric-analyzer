@@ -1,3 +1,24 @@
+.runResultChoice {
+  max-width: 1600px;
+  margin: 0 auto 8px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+}
+.runResultChoice label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.runResultChoice select {
+  max-width: min(65vw, 460px);
+}
+.runResultChoice strong {
+  color: var(--grid-mark);
+}
 .replayInsights {
   position: fixed;
   inset: 0;

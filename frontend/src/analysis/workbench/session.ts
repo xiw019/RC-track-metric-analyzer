@@ -42,7 +42,7 @@ export const frameIndex = bySamples((rows) => {
 
 // All recordings share one timeline. Aligned traces unlock comparison only
 // when every recorded lap is represented, including laps from slower cars.
-export function recordingSession(v: Video, r: Result | null) {
+export function recordingSession(v: Video, r: Result | null, revision?: string) {
   const chrono = r?.chrono,
     bird = r?.bird,
     calibration = r?.calibration ?? v.calibration;
@@ -82,6 +82,7 @@ export function recordingSession(v: Video, r: Result | null) {
       };
     });
     return {
+      id: car.id,
       name: car.name,
       stats: car.stats,
       samples,
@@ -105,6 +106,7 @@ export function recordingSession(v: Video, r: Result | null) {
   return {
     basic: !aligned,
     key: v.id,
+    revision,
     title: v.name.replace(/^[a-f0-9]{8}_/i, ""),
     fps: v.fps,
     frames: v.frames,

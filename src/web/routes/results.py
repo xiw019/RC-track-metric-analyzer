@@ -33,7 +33,7 @@ def report_body(service: ResultService, source: ReportSource, headers,
     if isinstance(source, Recording):
         report, products = service.measure(source, expected=versions.tracks if versions else None)
     else:
-        report, products = service.saved_report(source), None
+        report, products = service.saved_report(source, prepare=bool(expected_setup and expected_tracks)), None
     body = JSONResponse(report).body
     with store.lock:
         if versions:

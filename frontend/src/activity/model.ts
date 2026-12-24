@@ -21,6 +21,10 @@ export type Run = Named & {
   notes: string;
   sources: Source[];
 };
+
+export function hasResultChoice(run: Run) {
+  return (run.timing || run.sources.length > 1) && run.sources.some((link) => link.tracked);
+}
 export type Activity = Named & {
   version: number;
   date: string;

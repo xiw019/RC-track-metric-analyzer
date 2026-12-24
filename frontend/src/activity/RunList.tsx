@@ -7,12 +7,12 @@ import {
   Timer,
   Trash2,
 } from "lucide-react";
-import { recordingName, type Run, type Source } from "./model";
+import { hasResultChoice, recordingName, type Run, type Source } from "./model";
 
 type Props = {
   runs: Run[];
   readOnly: boolean;
-  timing?: (run: Run) => void;
+  timing: (run: Run) => void;
   saved: (run: Run, link: Source) => void;
   move: (index: number) => void;
   edit: (run: Run) => void;
@@ -72,6 +72,7 @@ export default function RunList({
     <>
       {runs.map((run, i) => {
         const single = run.sources.length === 1 && run.sources[0];
+        const choice = hasResultChoice(run);
         return (
           <section
             key={run.id}
@@ -111,7 +112,7 @@ export default function RunList({
                 <Plus size={14} />
                 Link video
               </button>
-              {run.timing && timing && (
+              {(run.timing || choice) && (
                 <button
                   className="actOpen"
                   data-run-timing
@@ -121,7 +122,7 @@ export default function RunList({
                   Run data
                 </button>
               )}
-              {single && (single.available || single.tracked) && recordingButton(run, single, true)}
+              {single && !choice && (single.available || single.tracked) && recordingButton(run, single, true)}
             </div>
             {run.notes && (
               <p className="actNotes" translate="no">
@@ -133,7 +134,7 @@ export default function RunList({
             ) : (
               <details
                 className="actAssets"
-                open={!single || !single.available}
+                open={choice || !single || !single.available}
               >
                 <summary>
                   <span>Sources</span> {run.sources.length}
@@ -182,7 +183,7 @@ export default function RunList({
                         )}
                       </small>
                     </div>
-                    {!single && recordingButton(run, link)}
+                    {(!single || choice) && recordingButton(run, link)}
                   </div>
                 ))}
               </details>

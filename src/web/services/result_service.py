@@ -25,13 +25,24 @@ class ResultService:
         result, _ = self.measure(self.store.recording(username, video_id))
         return RecordedAnalysis(result, report_id=video_id)
 
-    def saved_report(self, source: ReportSource) -> dict:
+    def saved_report(self, source: ReportSource, *, prepare: bool = False) -> dict:
         try:
             raw = source.read_tracks(guard=self.store.lock)
             video = _report_video(raw, source.view)
             cal, timing = source.report_setup()
             if cal:
-                result = analyse(raw, cal, load_projection(source, raw, cal))
+                try:
+                    projection = load_projection(source, raw, cal)
+                except HTTPException:
+                    # A pinned camera preview may precede its first online report.
+                    if not prepare or self.store.find_video(source.owner, source.video_id) is None:
+                        raise
+                    online = self.store.recording(source.owner, source.video_id)
+                    if online.source != source.source:
+                        raise HTTPException(409, 'The saved report does not match this Run source.')
+                    self.measure(online)
+                    projection = load_projection(source, raw, cal)
+                result = analyse(raw, cal, projection)
             else:
                 result = analyse(raw, None, timing=timing)
         except (OSError, ValueError, TypeError, KeyError, IndexError, ArithmeticError, cv2.error) as exc:

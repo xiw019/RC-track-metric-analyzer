@@ -1,9 +1,7 @@
 """One outing can have live timing and several analyses of the same driving."""
 
-from datetime import date
 import json
 from pathlib import Path
-import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,41 +9,20 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from browser_fixture import seed
-from src.domain.activity import ActivitySession
+from mixed_run_fixture import seed_mixed
 from src.web.api import create_api
-from src.web.services.activity_workspace import ActivityWorkspace
-from src.web.services.practice_store import PracticeStore
-from src.web.services.recording_store import RecordingStore
 
 
 class MixedRunTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.store = store = RecordingStore(self.root, require_run=True)
-        workspace = ActivityWorkspace(store, 'local')
-        session = ActivitySession('a' * 24, 'Morning', date(2026, 12, 17))
-        workspace.catalogue.save(session)
-        journal = PracticeStore(workspace, session.id)
-        journal.prepare()
-        run = None
-        # Two non-overlapping Stints can be corrected to the same car.
-        for start, duration in [(0, 3), (5, 4)]:
-            run, stint, _ = journal.admit(run, start, {})
-            journal.sample(stint, start, (0, 0, 10, 10))
-            journal.sample(stint, start + duration, (60, 0, 10, 10))
-            journal.flush(lap=(stint, 1, start + duration, duration),
-                          leaving=[stint], reason='absent')
-        journal.flush(run=run, reason='stopped')
-
-        asset, car, video = seed(self.root)
+        seed(self.root)
+        workspace, session, other, self.other_version = seed_mixed(self.root)
+        self.store = workspace.store
         self.media = workspace.home / 'videos'
-        shutil.copyfile(self.media / 'Oval.avi', self.media / 'Second.avi')
-        _, version = workspace.catalogue.get(session.id)
-        for key in (asset, store.asset_id('Second.avi')):
-            session, version = workspace.attach(session.id, run, key, None, None, version)
+        run = session.runs[0].id
         self.a, self.b = [link.id for link in session.runs[0].sources]
         self.tracks = workspace.home / 'studio' / self.a / 'tracks.json'
-        other, self.other_version = workspace.import_session('Evening', session.date, asset)
         self.shared = other.runs[0].sources[0].id
         self.owner = (session.id, run)
         self.home = '/api/activities/' + session.id
@@ -55,12 +32,6 @@ class MixedRunTests(unittest.TestCase):
         self.practice = f'/api/practice/{session.id}'
         self.live = self.practice + '/runs/' + run
         self.library = self.practice + '/identities'
-        for link, name in [(self.a, 'Front'), (self.b, 'Side'), (self.shared, 'Evening')]:
-            folder = workspace.home / 'studio' / link
-            shutil.copyfile(workspace.home / 'studio' / asset / 'calibration.json', folder / 'calibration.json')
-            store.atomic_json(folder / 'tracks.json', dict(
-                video=dict(video, id=link), start_frame=0, end_frame=video['frames'] - 1,
-                cars=[dict(car, name=name)]))
 
     def desktop(self):
         with patch.dict('os.environ', RC_STUDIO_DATA=str(self.root)):
