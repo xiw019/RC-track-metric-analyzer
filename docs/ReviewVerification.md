@@ -153,6 +153,18 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Scan and selection ownership
+
+At `d091430`, Find cars returned candidates for missing, stale and foreign setup versions. A peer edit while the worker waited or while detection ran also returned HTTP 200. The [API checks](../tests/test_report_reopen.py) use controlled detections, real frame reads and projection. Stale requests and queued work now stop before the first frame read. An edit during detection discards the result, leaves saved tracks unchanged and releases capture admission. Suggestion confirmation covers missing, stale and wrong-owner headers plus a matching 204 response without reading metadata or tracking data.
+
+Temporary copies of A at frame 39 and B at frame 622 used the real image, two decoded background frames and the camera projection. Stored boxes for cars 4 and 5 on A and 14 and 17 on B stood in for detector inference. Both old setups and both changes during detection returned two candidates on the baseline. All four returned 409 with no candidates on the candidate build. Fresh requests returned two suggestions inside a test outline and zero after moving it away. Twelve confirmation checks across both recordings covered the owner and version with video access forbidden. This comparison measures selection isolation. It does not evaluate RF-DETR or ReID.
+
+The [Chrome checks](../frontend/tests/selectionScan.browser.mjs) delay a pick, rename a draft and verify that the old response cannot undo the edit. They switch from a pending scan to manual selection, use Escape, select two cars from one scan and reject a stale overlay click after a real peer save. A first implementation allowed an automatic scan to conflict with the editor's own first limits check. With the check delayed, the final client keeps manual selection enabled and submits once using the accepted version. A failed optional check releases the scan. A setup conflict focuses Back to runs without a second request.
+
+On the synthetic oval, 20 alternating in-process TestClient requests after three warmups per route gave a median of 7.87 ms for confirmation and 12.66 ms for full metadata. This is a local comparison of two request paths. It excludes browser and network latency. The additional request is made only on a suggestion pick.
+
+Revert client and service together to `d091430` to roll back. No data conversion is required. The old client does not send the required setup on linked scans.
+
 ## Recorded job boundaries
 
 At `ccf4fca`, submitting an old setup to `/recover` queued work. Drawing an outline while a job waited did not prevent recovery. Clearing it, changing the scale or changing the lens during recovery still rotated the saved tracks. A temporary lens in the projection step moved a test point past the 13 m edge even when the original lens returned before publication.

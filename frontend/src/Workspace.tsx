@@ -214,12 +214,34 @@ export default function Workspace({
   const [notice, setNotice] = useState(
     initial.draftRejected ? draftWarning : draft ? "Restored your setup from this session." : "",
   );
+  const [nameTarget, setNameTarget] = useState<Car>();
+  const { finishView, setFinishView, openFinish, saveOverheadFinish } =
+    useFinishLine({
+      calibration,
+      result,
+      busy,
+      external,
+      job: !!job,
+      task,
+      switchMode,
+      setNotice,
+      setBusy,
+      clearLap,
+      openAnalysis,
+    });
+  const checkingLimits = useBackfillLimits(
+    v,
+    calibration,
+    !!job || external || busy || !!nameTarget || !!limitsView || !!finishView || reportStale,
+  );
   const {
     scanned,
     suggestions,
     matches,
     canFind,
     finding,
+    pending: selecting,
+    checkSuggestion,
     findCars,
     locked,
     cancelScan,
@@ -227,6 +249,8 @@ export default function Workspace({
     retainScanAt,
   } = useCarDetection({
     source,
+    setup,
+    invalidateSetup: reports.invalidateSetup,
     frame,
     start,
     end,
@@ -236,7 +260,7 @@ export default function Workspace({
     editing: editing && !reportStale,
     mode,
     playing,
-    checking,
+    checking: checking || checkingLimits,
     device,
     engine: analysis.device,
     blocked: !!job || busy || external,
@@ -260,7 +284,6 @@ export default function Workspace({
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
   }, [boxTool, mode, frame, playing, locked]);
-  const [nameTarget, setNameTarget] = useState<Car>();
   function openName() {
     setPlaying(false);
     setNameTarget(focus);
@@ -279,8 +302,8 @@ export default function Workspace({
     if (external || guide.open) setPlaying(false);
   }, [external, guide.open]);
   useEffect(() => {
-    onLock(!!job || busy || finding);
-  }, [job, busy, finding]);
+    onLock(!!job || busy || selecting);
+  }, [job, busy, selecting]);
   function showCompleted(res: NonNullable<EditorState["result"]>) {
     completeReport(res);
     openAnalysis("review");
@@ -291,7 +314,7 @@ export default function Workspace({
     reviewCompleted(res);
     setNotice(trackingNotice(res));
   }
-  const task = async (fn: () => Promise<void>) => {
+  async function task(fn: () => Promise<void>) {
     setError("");
     setBusy(true);
     setNotice("");
@@ -303,7 +326,7 @@ export default function Workspace({
     } finally {
       setBusy(false);
     }
-  };
+  }
   function switchMode(next: Exclude<Mode, "review">) {
     clearLap();
     setError("");
@@ -387,7 +410,7 @@ export default function Workspace({
     place(x, y);
   }
   function pickSuggestion(suggestion: Suggestion) {
-    place(suggestion.x, suggestion.y, suggestion.bbox, true);
+    void checkSuggestion(suggestion, () => place(suggestion.x, suggestion.y, suggestion.bbox, true));
   }
   function place(x: number, y: number, box?: Car["bbox"], detected = false) {
     if (mode !== "select" || locked || playing) return;
@@ -526,25 +549,6 @@ export default function Workspace({
     task(async () => {
       setLimitsView(await source.request<BirdProjection>("/limits?detect=true"));
     });
-  const { finishView, setFinishView, openFinish, saveOverheadFinish } =
-    useFinishLine({
-      calibration,
-      result,
-      busy,
-      external,
-      job: !!job,
-      task,
-      switchMode,
-      setNotice,
-      setBusy,
-      clearLap,
-      openAnalysis,
-    });
-  useBackfillLimits(
-    v,
-    calibration,
-    !!job || external || busy || !!nameTarget || !!limitsView || !!finishView || reportStale,
-  );
   const sessionData = useMemo(() => {
     if (editing || reportStale) return null;
     return recordingSession(
@@ -794,6 +798,7 @@ export default function Workspace({
           suggestions={suggestions}
           matches={matches}
           finding={finding}
+          pending={selecting}
           scanned={scanned}
           canFind={canFind}
           onFind={findCars}
@@ -1146,7 +1151,7 @@ export default function Workspace({
           redraw={redraw?.name}
           drawing={!!boxTool}
           canAdd={!busy && !external && scanFrame < end}
-          canTrack={!checking && !locked}
+          canTrack={!checking && !checkingLimits && !locked}
           cancel={() => {
             cancelBox();
             setError("");

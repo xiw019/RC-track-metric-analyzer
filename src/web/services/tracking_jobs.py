@@ -176,16 +176,37 @@ class TrackingJobs:
                 raise HTTPException(409, detail)
             yield
 
-    def detect(self, locate: Callable[[], dict]) -> dict:
+    def detect(self, locate: Callable[[], dict], *, verify_locked: Callable[[], None] | None = None) -> dict:
         with self.store.lock:
             self._check_admission_locked('Finish the current tracking run first.')
+            if verify_locked:
+                verify_locked()
             future = self._executor.submit(locate)
             self._scans += 1
         try:
-            return future.result()
+            result = future.result()
+            if verify_locked:
+                with self.store.lock:
+                    verify_locked()
+            return result
         finally:
             with self.store.lock:
                 self._scans -= 1
+
+    def detect_frame(self, recording: Recording, frame: int, setup: str | None, locate: Callable) -> dict:
+        def verify_locked():
+            recording.verify_current()
+            recording.verify_setup(setup)
+
+        def scan():
+            # Another scan can occupy the worker while this request waits.
+            with self.store.lock:
+                verify_locked()
+                boundary = _Boundary.read(recording)
+            allowed = self.tracking_guard(recording, (frame, frame), boundary=boundary)
+            return locate((lambda point: allowed(point, frame)) if allowed else None)
+
+        return self.detect(scan, verify_locked=verify_locked)
 
     def _finish(self, job: _Job, status: str, message: str):
         with self.store.lock:
@@ -206,11 +227,7 @@ class TrackingJobs:
             job.message = message
             job.progress = progress
 
-    def tracking_guard(self, recording: Recording, frame_range, *, boundary: _Boundary | None = None):
-        if boundary is None:
-            # A one-frame search has no queued job to supply a snapshot.
-            with self.store.lock:
-                boundary = _Boundary.read(recording)
+    def tracking_guard(self, recording: Recording, frame_range, *, boundary: _Boundary):
         cal = boundary.calibration
         if cal is None:
             return None

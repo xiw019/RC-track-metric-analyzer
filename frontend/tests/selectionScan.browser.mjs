@@ -1,14 +1,63 @@
 import assert from "node:assert/strict";
 import { editorHeaders } from "./manualLimits.browser.mjs";
 
+const enableDetector = (page) => page.route("**/api/device", (route) => route.fulfill({
+  json: { recommended: "cpu", cuda_available: false, rf_detr: true, reason: "fixture" },
+}));
+
+export async function checkFirstScan(page, origin) {
+  await enableDetector(page);
+  await page.route("**/api/videos/*", async (route) => {
+    const response = await route.fetch();
+    const video = await response.json();
+    video.calibration.limits_checked = false;
+    video.calibration.drive_mask = null;
+    await route.fulfill({ response, json: { ...video, tracked: false } });
+  });
+  const scans = [];
+  await page.route("**/api/videos/*/find?*", (route) => {
+    scans.push(route.request().headers()["x-rc-setup"]);
+    return route.fulfill({ status: 409, headers: { "X-RC-Conflict": "setup" }, json: { detail: "Peer edit" } });
+  });
+  for (const outcome of ["checked", "failed"]) {
+    const check = Promise.withResolvers();
+    await page.route("**/api/videos/*/calibration/backfill-limits", (route) => check.resolve(route), { times: 1 });
+    await page.goto(origin);
+    await page.locator(".actRun .actOpen").first().click();
+    const held = await check.promise;
+    const before = editorHeaders(held);
+    const manual = page.getByRole("button", { name: "Add manually", exact: true });
+    await manual.waitFor();
+    assert.ok(await manual.isEnabled());
+    assert.equal(scans.length, 0);
+    if (outcome === "checked") {
+      await held.fulfill({
+        headers: { ...before, "x-rc-setup": "checked" },
+        json: { ...held.request().postDataJSON(), limits_checked: true },
+      });
+    } else {
+      await held.fulfill({ status: 503, json: { detail: "Optional check failed" } });
+    }
+    const alert = page.locator(".report-refresh");
+    await alert.getByRole("button", { name: "Back to runs" }).and(page.locator(":focus")).waitFor();
+    await page.keyboard.press("Enter");
+    await page.locator(".actRun .actOpen").first().waitFor();
+    assert.deepEqual(scans.splice(0), [outcome === "checked" ? "checked" : before["x-rc-setup"]]);
+  }
+  console.log("First scan waited for the outline, released on failure and stopped on conflict.");
+}
+
 // Exercise the actual player and picker with two repeatable detector suggestions.
 export async function checkSelectionScan(page, origin) {
-  const scans = [];
-  await page.route("**/api/device", (route) => route.fulfill({
-    json: { recommended: "cpu", cuda_available: false, rf_detr: true, reason: "fixture" },
-  }));
+  const scans = [], checks = [];
+  page.on("request", (request) => {
+    if (request.method() === "HEAD" && request.url().endsWith("/setup"))
+      checks.push(request.headers()["x-rc-setup"]);
+  });
+  await enableDetector(page);
   await page.route("**/api/videos/*/find?*", (route) => {
     const params = new URL(route.request().url()).searchParams;
+    assert.ok(route.request().headers()["x-rc-setup"]);
     scans.push([params.get("frame"), params.get("start_frame")]);
     return route.fulfill({
       headers: editorHeaders(route),
@@ -23,12 +72,42 @@ export async function checkSelectionScan(page, origin) {
   });
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   await page.goto(origin);
+  const opened = page.waitForResponse("**/api/videos/*/results");
   await page.locator(".actRun .actOpen").first().click();
+  const setup = (await opened).headers()["x-rc-setup"];
   await button("Tracking", page.frameLocator("iframe")).click();
   await button("Find cars").click();
   const cards = page.locator(".cp-suggestion");
   const slider = page.getByRole("slider", { name: "Playback position" });
   await cards.first().waitFor();
+
+  // Editing a draft while a pick is waiting must not restore the previous array.
+  const pendingPick = Promise.withResolvers();
+  await page.route("**/api/videos/*/setup", (route) => pendingPick.resolve(route), { times: 1 });
+  await cards.first().click();
+  const held = await pendingPick.promise;
+  assert.ok(await cards.last().locator("..").isDisabled());
+  assert.ok(await button("Add manually").isEnabled());
+  const input = page.locator(".cp-card input").first();
+  await input.fill("Edited during pick");
+  await input.press("Enter");
+  await held.fulfill({ status: 204, headers: editorHeaders(held) });
+  await button("Look again").waitFor();
+  assert.equal(await input.inputValue(), "Edited during pick");
+  assert.equal(await cards.count(), 2);
+
+  // Manual selection cancels even a scan that would deliver a conflict.
+  const pendingScan = Promise.withResolvers();
+  await page.route("**/api/videos/*/find?*", (route) => pendingScan.resolve(route), { times: 1 });
+  await button("Look again").click();
+  const late = await pendingScan.promise;
+  await button("Add manually").click();
+  await late.fulfill({ status: 409, headers: { "X-RC-Conflict": "setup" }, json: { detail: "Late" } });
+  await button("Cancel").waitFor();
+  await page.keyboard.press("Escape");
+  await button("Find cars").waitFor();
+  assert.equal(await cards.count(), 0);
+  assert.equal(await page.locator(".report-refresh").count(), 0);
   await slider.fill("20");
   await page.waitForFunction(() => {
     const video = document.querySelector(".rp-scene video");
@@ -68,11 +147,43 @@ export async function checkSelectionScan(page, origin) {
   await slider.fill("30");
   await button("Find cars").click();
   await cards.first().click();
+  await page.locator(".cp-remove").first().waitFor();
   assert.match(await start.getAttribute("title"), /^F30 /);
   assert.equal(await cards.count(), 1);
   await cards.first().click();
+  await page.locator(".cp-remove").nth(1).waitFor();
+  assert.deepEqual(checks, [setup, setup, setup]);
   assert.equal(await page.locator(".cp-remove").count(), 2);
   assert.equal(await cards.count(), 0);
   assert.deepEqual(scans, [["0", "0"], ["20", "20"], ["30", "0"]]);
-  console.log("Changing start, manual redraw, Escape and two picks from one scan passed.");
+  // A peer redraws limits after the scan. Clicking the overlay must check the
+  // same setup as a card, without requesting another detection or report.
+  await page.locator(".cp-remove").first().click();
+  await cards.first().waitFor();
+  const url = (await opened).url().replace(/\/results$/, "");
+  const original = (await (await page.request.get(url)).json()).calibration;
+  const peer = await page.request.put(url + "/calibration", {
+    headers: { "X-RC-Setup": setup },
+    data: { ...original, drive_mask: { outer: [[7, 13], [13, 13], [13, 17], [7, 17]], holes: [] } },
+  });
+  assert.ok(peer.ok());
+  try {
+    const check = page.waitForResponse(url + "/setup");
+    const size = await camera.boundingBox();
+    await camera.click({ position: { x: size.width * 40 / 320, y: size.height * 34 / 180 } });
+    const rejected = await check;
+    assert.equal(rejected.status(), 409);
+    assert.equal(rejected.headers()["x-rc-conflict"], "setup");
+    const alert = page.locator(".report-refresh");
+    await button("Back to runs", alert).and(page.locator(":focus")).waitFor();
+    assert.equal(await cards.count(), 0);
+    assert.equal(scans.length, 3);
+    assert.deepEqual(checks, Array(4).fill(setup));
+  } finally {
+    const restored = await page.request.put(url + "/calibration", {
+      headers: { "X-RC-Setup": peer.headers()["x-rc-setup"] }, data: original,
+    });
+    assert.ok(restored.ok());
+  }
+  console.log("Manual cancellation, draft edits, two picks and a stale overlay passed.");
 }

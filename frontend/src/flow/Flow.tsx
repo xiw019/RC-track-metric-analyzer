@@ -98,6 +98,7 @@ export function CarPicker({
   suggestions,
   matches,
   finding,
+  pending,
   scanned,
   canFind,
   onFind,
@@ -116,6 +117,7 @@ export function CarPicker({
   suggestions: Suggestion[];
   matches: (Car | undefined)[];
   finding: boolean;
+  pending: boolean;
   scanned: boolean;
   canFind: boolean;
   onFind: () => void;
@@ -155,7 +157,7 @@ export function CarPicker({
           )}
         </div>
       )}
-      <div className="cp-cards" role="group" aria-label="Cars" aria-busy={finding}>
+      <div className="cp-cards" role="group" aria-label="Cars" aria-busy={pending}>
         {picks.map(({ car, suggestion, number }) => (
           <CarCard
             key={car ? "car" + car.id : "s" + number}
@@ -167,17 +169,17 @@ export function CarPicker({
             onPick={() => suggestion && pick(suggestion)}
             onFocus={() => car && focus(car.id)}
             onRedraw={() => car && redraw(car.id)}
-            full={cars.length >= maxCars}
+            disabled={pending || cars.length >= maxCars}
             rename={(name) => car && rename(car.id, name)}
             remove={() => car && remove(car.id)}
           />
         ))}
       </div>
-      <div className="cp-range" inert={finding}>
+      <div className="cp-range" inert={pending}>
         <h3>How much of the video?</h3>
         {range}
       </div>
-      <div className="flex-end" inert={finding}>{footer}</div>
+      <div className="flex-end" inert={pending}>{footer}</div>
     </aside>
   );
 }
@@ -191,7 +193,7 @@ function CarCard({
   onPick,
   onFocus,
   onRedraw,
-  full,
+  disabled,
   rename,
   remove,
 }: {
@@ -203,7 +205,7 @@ function CarCard({
   onPick: () => void;
   onFocus: () => void;
   onRedraw: () => void;
-  full: boolean;
+  disabled: boolean;
   rename: (name: string) => void;
   remove: () => void;
 }) {
@@ -216,7 +218,7 @@ function CarCard({
   );
   if (!car)
     return (
-      <button type="button" className="cp-card" disabled={full} onClick={onPick}>
+      <button type="button" className="cp-card" disabled={disabled} onClick={onPick}>
         {thumb}
         <b className="cp-suggestion">#{number}</b>
         <span className="cp-follow">

@@ -134,6 +134,13 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
             file.file.close()
         return dict(id=store.asset_id(path.name), name=path.name, **meta)
 
+    @app.head('/api/videos/{video_id}/setup', status_code=204)
+    def check_setup(response: Response, recording=selected, version: str | None = setup_header):
+        # A suggestion can remain on screen after another window edits the track.
+        with store.lock:
+            recording.verify_current()
+            response.headers[SETUP_HEADER] = recording.verify_setup(version)
+
     @app.get('/api/videos/{video_id}')
     def info(response: Response, recording=selected):
         path, view, meta = recording.analysis_source()

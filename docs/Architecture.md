@@ -59,6 +59,14 @@ The editor sends the setup version from metadata on `GET /api/videos/{id}/result
 
 [Opening a Run](../frontend/src/library/recording.ts) retries the metadata and report together once when the setup changes between requests. A later conflict in an active editor asks the driver to reopen. A transient failure offers a read-only retry with the version returned by the successful save. [Report state](../frontend/src/calibration/useReportRefresh.ts) publishes the setup and measurements together, including the first automatic limits check. [Job polling](../frontend/src/analysis/useTrackingJob.ts) suspends while a foreground edit is busy and resumes with the accepted setup. See [report read checks](ReviewVerification.md#consistent-report-reads).
 
+### Finding and selecting cars
+
+The editor sends the setup version on `POST /api/videos/{id}/find`. The queue checks the source and setup before admission, before the worker builds the projection and after detection. It captures the same driving inputs used by tracking. A successful linked response echoes the setup alongside the Session, Run and source. Decoding and inference happen outside the recording lock.
+
+A suggestion belongs to one frame and one accepted setup. An optional first outline check settles before the first automatic scan. Manual selection remains available. Changing setup invalidates prior suggestions, including late responses. Editing the draft while a pick is pending cancels that pick.
+
+Selecting a card or clicking its camera box checks `HEAD /api/videos/{id}/setup`. A matching setup returns 204 with the owner and setup headers. The check does not decode video, read the tracking file or invoke detection. It prevents a selection based on an outdated outline without polling other windows. A peer edit after confirmation is checked again on job admission. See [scan verification](ReviewVerification.md#scan-and-selection-ownership).
+
 ### Driving boundaries for recorded jobs
 
 The editor sends the displayed `X-RC-Setup` and `X-RC-Tracks` together for tracking, correction, retry and gap recovery. The queue validates both under the recording lock. A stale or missing setup on a linked recording returns HTTP 409 with `X-RC-Conflict: setup` before a worker starts.

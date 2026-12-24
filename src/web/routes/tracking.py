@@ -4,7 +4,7 @@ import math
 from typing import Literal
 
 import cv2
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 
 from ...core.refinement import find_cars
 from ...core.rf_recovery import available
@@ -16,7 +16,7 @@ from ..schemas import (
 from ..services import media
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
-from .recordings import TRACKS_HEADER, edit_version, editor_recording, setup_header
+from .recordings import SETUP_HEADER, TRACKS_HEADER, edit_version, editor_recording, setup_header
 
 
 def register_tracking(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs):
@@ -25,11 +25,13 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
 
     @app.post('/api/videos/{video_id}/find')
     def suggest(
+        response: Response,
         frame: int,
         device: Literal['auto', 'cpu', 'cuda'] = 'auto',
         start_frame: int | None = None,
         end_frame: int | None = None,
         recording=selected,
+        setup: str | None = setup_header,
     ):
         if not available():
             raise HTTPException(422, 'RF-DETR is unavailable.')
@@ -40,18 +42,16 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
         if not first <= start <= frame < last <= limit:
             raise HTTPException(422, 'Choose a frame before the end of the analysis range.')
 
-        def locate():
+        def locate(allowed):
             image = media.read_frame(path, frame)
             indices = reference_frames(frame, start, last, meta['fps'])
             backgrounds = [cv2.cvtColor(media.read_frame(path, idx), cv2.COLOR_BGR2GRAY) for idx in indices]
-            allowed = queue.tracking_guard(recording, (frame, frame))
-            return find_cars(
-                image, backgrounds, device, (lambda point: allowed(point, frame)) if allowed else None
-            )
+            return find_cars(image, backgrounds, device, allowed)
 
         try:
-            result = queue.detect(locate)
-            recording.verify_current()
+            result = queue.detect_frame(recording, frame, setup, locate)
+            if setup is not None:
+                response.headers[SETUP_HEADER] = setup
             return result
         except (RuntimeError, ImportError, ValueError, OSError, cv2.error) as exc:
             raise HTTPException(422, 'RF-DETR could not scan this frame. Try a manual box.') from exc

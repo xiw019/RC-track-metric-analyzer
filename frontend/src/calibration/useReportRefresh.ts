@@ -38,5 +38,9 @@ export function useReportRefresh(initial: EditorState) {
     setReport((prior) => ({ ...prior, result: next, stale: null, revision: prior.revision + 1 }));
   }
 
-  return { setup, result, stale, revision, refreshReport, renameResult, completeReport };
+  function invalidateSetup() {
+    setReport((prior) => prior.setup === setup ? { ...prior, stale: "setup" } : prior);
+  }
+
+  return { setup, result, stale, revision, refreshReport, renameResult, completeReport, invalidateSetup };
 }

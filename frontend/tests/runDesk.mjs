@@ -7,7 +7,7 @@ import { checkReportConflict, checkRefreshConflict } from "./reportConflict.brow
 import { checkCarEdits, checkCarFocus } from "./carEdits.browser.mjs";
 import { checkSparseReplay } from "./sparseReplay.browser.mjs";
 import { checkCorrection } from "./correction.browser.mjs";
-import { checkSelectionScan } from "./selectionScan.browser.mjs";
+import { checkSelectionScan, checkFirstScan } from "./selectionScan.browser.mjs";
 import { checkDesk } from "./desk.browser.mjs";
 import { checkSavedReport } from "./savedReport.browser.mjs";
 import { checkLibraryReuse, checkRunReturn } from "./runReturn.browser.mjs";
@@ -259,7 +259,7 @@ try {
   await checkSavedReport(saved, origin);
   await saved.close();
   await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
-  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkSparseReplay, checkSelectionScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
+  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkSparseReplay, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
     const fresh = await browser.newPage();
     fresh.setDefaultTimeout(8500);
     fresh.on("pageerror", (error) => errors.push(error.message));

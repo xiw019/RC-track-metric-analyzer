@@ -136,6 +136,104 @@ class ReportReopenTests(unittest.TestCase):
         # The manual rectangle is centred at (10, 15) metres.
         self.change_job_calibration(drive_mask=dict(outer=[[7, 13], [13, 13], [13, 17], [7, 17]]))
 
+    def test_confirming_a_suggestion_checks_ownership_and_setup_without_opening_the_video(self):
+        path = self.editor + '/setup'
+        original = self.setup_headers()
+        with patch('src.web.services.media.video_metadata', side_effect=AssertionError('decoded video')), \
+                patch.object(ReportSource, 'tracks_version', side_effect=AssertionError('read tracks')):
+            reply = self.client.head(path, headers=original)
+            self.assertEqual(reply.status_code, 204)
+            self.assertEqual(reply.content, b'')
+            for key, value in original.items():
+                self.assertEqual(reply.headers[key], value)
+            wrong = {**original, 'X-RC-Run': 'wrong'}
+            self.assertEqual(self.client.head(path, headers=wrong).status_code, 404)
+        self.draw_job_limits()
+        for headers in (original, self.headers):
+            reply = self.client.head(path, headers=headers)
+            self.assertEqual(reply.status_code, 409)
+            self.assertEqual(reply.headers['X-RC-Conflict'], 'setup')
+        self.assertEqual(self.client.head(path, headers=self.setup_headers()).status_code, 204)
+
+    def scan(self, headers):
+        with patch('src.web.routes.tracking.available', return_value=True):
+            return self.client.post(self.editor + '/find?frame=10&end_frame=40', headers=headers)
+
+    def test_scan_rejects_missing_stale_and_other_clip_setup_before_decoding(self):
+        from src.web.services import media
+
+        run, = self.session.runs
+        workspace = ActivityWorkspace(self.store, 'local')
+        updated, _ = workspace.attach(self.session.id, run.id, run.sources[0].asset_id, 5, 45, self.version)
+        other = self.client.get('/api/videos/' + updated.runs[0].sources[-1].id).raise_for_status()
+        foreign = {**self.headers, 'X-RC-Setup': other.headers['X-RC-Setup']}
+        stale = self.setup_headers()
+        self.draw_job_limits()
+        for headers in ({}, self.headers, stale, foreign):
+            with self.subTest(headers=headers), patch.object(media, 'read_frame', wraps=media.read_frame) as read, \
+                    patch('src.web.routes.tracking.find_cars', return_value=dict(candidates=[])) as detect:
+                response = self.scan(headers)
+                self.assert_setup_conflict(response)
+                self.assertNotIn('candidates', response.json())
+                read.assert_not_called()
+                detect.assert_not_called()
+
+    def test_queued_scan_rechecks_setup_before_reading_the_first_frame(self):
+        from src.web.services import media
+
+        headers = self.setup_headers()
+        executor = self.client.app.state.live.queue._executor
+        submit = executor.submit
+        waiting, resume = Event(), Event()
+
+        def defer(work, *args, **kwargs):
+            def run():
+                waiting.set()
+                self.assertTrue(resume.wait(10))
+                return work(*args, **kwargs)
+            return submit(run)
+
+        with ThreadPoolExecutor(1) as pool, patch.object(executor, 'submit', defer), \
+                patch('src.web.routes.tracking.find_cars', return_value=dict(candidates=[])) as detect, \
+                patch.object(media, 'read_frame', wraps=media.read_frame) as read:
+            pending = pool.submit(self.scan, headers)
+            try:
+                self.assertTrue(waiting.wait(5))
+                self.draw_job_limits()
+            finally:
+                resume.set()
+            self.assert_setup_conflict(pending.result(timeout=10))
+            read.assert_not_called()
+            detect.assert_not_called()
+
+    def test_scan_discards_suggestions_after_peer_edit_and_releases_capture(self):
+        self.draw_job_limits()
+        headers = self.setup_headers()
+        tracks = (self.folder / 'tracks.json').read_bytes()
+        result = dict(candidates=[dict(bbox=[100, 32, 14, 14], score=0.94)])
+
+        def detect(image, backgrounds, device, allowed):
+            self.assertTrue(allowed((107, 39)))
+            self.assertFalse(allowed((319, 179)))
+            self.change_job_calibration(drive_mask=None)
+            return result
+
+        with patch('src.web.routes.tracking.find_cars', side_effect=detect):
+            response = self.scan(headers)
+        self.assert_setup_conflict(response)
+        self.assertNotIn('candidates', response.json())
+        queue = self.client.app.state.live.queue
+        queue.reserve_capture()
+        queue.release_capture()
+        current = self.setup_headers()
+        with patch('src.web.routes.tracking.find_cars', return_value=result) as fresh:
+            response = self.scan(current).raise_for_status()
+        self.assertIsNone(fresh.call_args.args[3])
+        self.assertEqual(response.json(), result)
+        for key, value in current.items():
+            self.assertEqual(response.headers[key], value)
+        self.assertTrue((self.folder / 'tracks.json').read_bytes() == tracks)
+
     def test_jobs_require_the_displayed_setup_even_when_tracks_are_current(self):
         current = self.edit_headers()
         stale = {**current, **self.setup_headers()}

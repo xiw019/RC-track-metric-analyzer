@@ -210,6 +210,41 @@ test("Remeasurement and job completion pin only their own accepted setup", async
   assert.deepEqual(sent, Array(7).fill("new"));
 });
 
+test("A scan and each pick require the displayed setup and owner before accepting a suggestion", async (t) => {
+  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
+  const setup = snapshot(cal);
+  const { signal } = new AbortController();
+  const requests = [];
+  let response = {};
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    requests.push([url, init.method, init.headers["X-RC-Setup"]]);
+    const headers = { ...init.headers, ...response };
+    if (init.method === "HEAD") {
+      assert.equal(init.cache, "no-store");
+      return new Response(null, { headers, status: 204 });
+    }
+    return Response.json({ candidates: [green] }, { headers });
+  });
+  const scan = () => source.findCars(setup, new URLSearchParams("frame=10"), signal);
+  const pick = () => source.checkSetup(setup, signal);
+  assert.deepEqual(await scan(), [green]);
+  await pick();
+  assert.deepEqual(requests, [
+    ["/api/videos/practice/find?frame=10", "POST", "first"],
+    ["/api/videos/practice/setup", "HEAD", "first"],
+  ]);
+  for (const read of [scan, pick]) {
+    response = { "X-RC-Setup": "another" };
+    await assert.rejects(read(), /Calibration changed/);
+    response = { "X-RC-Run": "another" };
+    await assert.rejects(read(), /unavailable/);
+  }
+  setup.version = "";
+  await assert.rejects(scan(), /Calibration changed/);
+  await assert.rejects(pick(), /Calibration changed/);
+  assert.equal(requests.length, 6);
+});
+
 test("A draft follows a renamed Run but cannot move with a reassigned link", async (t) => {
   const choice = { sessionId: "s", runId: "r", id: video.id, name: "Warmup" };
   const metadata = { ...video, source_start: 0, source_end: 299, calibration: cal, tracked: false };

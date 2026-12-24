@@ -1,5 +1,6 @@
 import { api, apiResponse, ApiError } from "../api.ts";
 import type { Video, Result, Job, Cal } from "../types";
+import type { Suggestion } from "../analysis/selection";
 import type { AnalysisChoice } from "../activity/model";
 import type { restoreDraft } from "./drafts";
 
@@ -25,6 +26,7 @@ export function reportConflict(kind: unknown): ReportConflict | undefined {
 }
 
 export function requestConflict(error: unknown) {
+  if (error instanceof SetupChanged) return "setup";
   if (error instanceof ApiError && error.response.status === 409)
     return reportConflict(error.response.headers.get("X-RC-Conflict"));
 }
@@ -65,20 +67,20 @@ export function editorSource(choice: AnalysisChoice) {
     "X-RC-Source": id,
   };
   async function exchange<T>(
-    suffix: string, init?: RequestInit, precondition?: Record<string, string>,
+    suffix: string, init?: RequestInit,
+    { setup, tracks, verifySetup }: { setup?: string; tracks?: string; verifySetup?: boolean } = {},
   ) {
     const signal = init?.signal;
     signal?.throwIfAborted();
-    const headers = { ...owner, ...precondition };
+    const headers = { ...owner, ...(setup && { [setupHeader]: setup }), ...(tracks && { [versionHeader]: tracks }) };
     const response = await apiResponse(base + suffix, { ...init, headers });
     signal?.throwIfAborted();
     for (const [name, value] of Object.entries(owner)) {
       if (response.headers.get(name) !== value)
         throw new Error(suffix === "/results" ? mismatchedReport : "Run source unavailable.");
     }
-    if (suffix === "/results" && response.headers.get(setupHeader) !== precondition?.[setupHeader])
-      throw new SetupChanged();
-    const data = await response.json();
+    if (verifySetup && response.headers.get(setupHeader) !== setup) throw new SetupChanged();
+    const data = init?.method === "HEAD" ? undefined : await response.json();
     signal?.throwIfAborted();
     return { data: data as T, headers: response.headers };
   }
@@ -96,7 +98,7 @@ export function editorSource(choice: AnalysisChoice) {
   }
   // Bind each write to the displayed calibration, even if a newer read has finished.
   function writeSetup<T>(current: SavedSetup, suffix: string, init: RequestInit) {
-    return exchange<T>(suffix, init, { [setupHeader]: requireVersion(current.version, setupChanged) });
+    return exchange<T>(suffix, init, { setup: requireVersion(current.version, setupChanged) });
   }
   async function saveSetup<T>(current: SavedSetup, suffix: string, init: RequestInit) {
     const { data, headers } = await writeSetup<T>(current, suffix, init);
@@ -113,15 +115,27 @@ export function editorSource(choice: AnalysisChoice) {
     const latest = await metadata(signal);
     return completedLimits(video, current.data, latest.video) ? latest.setup : null;
   }
-  async function report(setup: SavedSetup, signal?: AbortSignal): Promise<EditorReport> {
+  async function readSetup<T>(setup: SavedSetup, path: string, init: RequestInit) {
     const expected = requireVersion(setup.version, setupChanged);
     try {
-      const { data, headers } = await exchange<Result>("/results", { signal }, { [setupHeader]: expected });
-      return { ...checkedReport(data, id), [tracksVersion]: requireVersion(headers.get(versionHeader)) };
+      return await exchange<T>(path, init, { setup: expected, verifySetup: true });
     } catch (error) {
       if (requestConflict(error) === "setup") throw new SetupChanged();
       throw error;
     }
+  }
+  async function findCars(setup: SavedSetup, params: URLSearchParams, signal: AbortSignal) {
+    const { data } = await readSetup<{ candidates: Suggestion[] }>(setup, "/find?" + params, {
+      method: "POST", signal,
+    });
+    return data.candidates;
+  }
+  async function checkSetup(setup: SavedSetup, signal: AbortSignal) {
+    await readSetup<void>(setup, "/setup", { method: "HEAD", signal, cache: "no-store" });
+  }
+  async function report(setup: SavedSetup, signal?: AbortSignal): Promise<EditorReport> {
+    const { data, headers } = await readSetup<Result>(setup, "/results", { signal });
+    return { ...checkedReport(data, id), [tracksVersion]: requireVersion(headers.get(versionHeader)) };
   }
   async function open(signal: AbortSignal) {
     async function read() {
@@ -143,7 +157,6 @@ export function editorSource(choice: AnalysisChoice) {
       const next = await report(setup, signal);
       return !current || next[tracksVersion] === current[tracksVersion] ? next : "changed";
     } catch (error) {
-      if (error instanceof SetupChanged) return "setup";
       return requestConflict(error) ?? null;
     }
   }
@@ -151,22 +164,21 @@ export function editorSource(choice: AnalysisChoice) {
     const { headers } = await exchange("/cars/" + car, {
       method: "PATCH",
       body: JSON.stringify({ name }),
-    }, { [versionHeader]: requireVersion(current[tracksVersion]) });
+    }, { tracks: requireVersion(current[tracksVersion]) });
     return requireVersion(headers.get(versionHeader));
   }
   async function track(current: EditorReport | null, setup: SavedSetup, path: string, body: unknown) {
     const version = current === null && path === "/track"
       ? "none"
       : requireVersion(current?.[tracksVersion]);
-    const headers = {
-      [versionHeader]: version,
-      [setupHeader]: requireVersion(setup.version, setupChanged),
-    };
-    return (await exchange<Job>(path, { method: "POST", body: JSON.stringify(body) }, headers)).data;
+    const { data } = await exchange<Job>(path, { method: "POST", body: JSON.stringify(body) }, {
+      tracks: version, setup: requireVersion(setup.version, setupChanged),
+    });
+    return data;
   }
   return {
     ...choice, base, key: JSON.stringify([sessionId, runId, id]),
-    request, metadata, open, saveSetup, checkLimits, report, refresh, rename, track,
+    request, metadata, open, saveSetup, checkLimits, findCars, checkSetup, report, refresh, rename, track,
   };
 }
 

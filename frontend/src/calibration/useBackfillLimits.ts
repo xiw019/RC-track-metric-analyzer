@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Video } from "../types";
 import type { SavedSetup } from "../library/recording";
 import type { useCalibration } from "./useCalibration";
@@ -10,6 +10,9 @@ export function useBackfillLimits(
   blocked: boolean,
 ) {
   const { editor, setup, saved, cal, updated, refreshReport, setCal } = calibration;
+  const [settled, setSettled] = useState<SavedSetup>();
+  const pending = !blocked && !updated && !!saved.points.length &&
+    !saved.limits_checked && !saved.drive_mask && settled !== setup;
   // Editing suspends delivery. Reset can reuse the same check, even if the server
   // already committed its outline while we were waiting for updated results.
   const check = useRef<{
@@ -24,14 +27,7 @@ export function useBackfillLimits(
   }, [editor, video, setup]);
 
   useLayoutEffect(() => {
-    if (
-      blocked ||
-      updated ||
-      !saved.points.length ||
-      saved.limits_checked ||
-      saved.drive_mask
-    )
-      return;
+    if (!pending) return;
 
     const controller = new AbortController();
     const { signal } = controller;
@@ -54,7 +50,10 @@ export function useBackfillLimits(
       if (!signal.aborted) setCal((prior) => (prior === cal ? value.data : prior));
     }
     // This is optional. A failed check must not lock or reset the editor.
-    void backfill().catch(() => {});
+    void backfill().catch(() => {}).finally(() => {
+      if (!signal.aborted) setSettled(setup);
+    });
     return () => controller.abort();
-  }, [editor, video, blocked, setup, saved, cal, updated, refreshReport, setCal]);
+  }, [editor, video, pending, setup, cal, refreshReport, setCal]);
+  return pending;
 }

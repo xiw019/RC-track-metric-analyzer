@@ -158,7 +158,9 @@ class ServiceTests(unittest.TestCase):
             for params in (dict(frame=3), dict(frame=7), dict(frame=4, start_frame=0), dict(frame=4, end_frame=8)):
                 self.assertEqual(client.post(url, params=params).status_code, 422)
             read.assert_not_called()
-            self.assertEqual(client.post(url, params=dict(frame=4)).status_code, 200)
+            recording = self.store.recording('driver', linked.runs[0].sources[0].id)
+            headers = {'X-RC-Setup': recording.setup_version()}
+            self.assertEqual(client.post(url, params=dict(frame=4), headers=headers).status_code, 200)
             self.assertEqual([call.args[1] for call in read.call_args_list], [4, 5, 7])
 
     def test_shutdown_and_job_isolation(self):
