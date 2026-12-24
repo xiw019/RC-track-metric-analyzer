@@ -45,7 +45,7 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 ## Session and Run ownership
 
-The experimental branch starts a fresh `run-library-v2.sqlite3` for each library owner. It leaves `activities.sqlite3` and `run-library.sqlite3` alone. Old Sessions, journals, identities and Trash entries do not appear in the new library. Original media remains available to link. Keep the complete original library for rollback.
+The experimental branch starts a fresh `run-library-v3.sqlite3` for each library owner. It leaves `activities.sqlite3`, `run-library.sqlite3` and `run-library-v2.sqlite3` alone. The first Live session creates the entire timing and correction journal in one transaction. Subsequent opens recover interrupted capture without rewriting historical identities. Old Sessions, journals, identities and Trash entries do not appear in the new library. Original media remains available to link. Keep the complete original library for rollback.
 
 The domain already defines Sessions, Runs and links. The timing journal and the recording workbench already represent the same driving in different clocks. Keep those components and the existing user workflow. Replace the part that previously let a media index entry authorize a report independently of its Run.
 
@@ -357,7 +357,7 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 
 ```text
 users/{owner}/
-    run-library-v2.sqlite3     events, activities, runs, run_sources, recording_views, activity_trash, timing and identities
+    run-library-v3.sqlite3     events, activities, runs, run_sources, recording_views, activity_trash, timing and identities
     tracks.sqlite3          tracks, layouts, revisions
     videos/                 original media
     studio/{video_id}/      setup, projection cache, tracks.json, previous.json

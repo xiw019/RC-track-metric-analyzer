@@ -22,11 +22,10 @@ def _create(db):
     return vehicle
 
 
-def add_entry(db, session, number=None, *, vehicle=None):
-    if number is None:
-        # Reserve every issued number, even before the first live Stint or after undo.
-        number = db.execute('SELECT COALESCE(MAX(number),0)+1 FROM practice_entries WHERE session=?',
-                            (session,)).fetchone()[0]
+def add_entry(db, session, *, vehicle=None):
+    # Reserve every issued number, even before the first live Stint or after undo.
+    number = db.execute('SELECT COALESCE(MAX(number),0)+1 FROM practice_entries WHERE session=?',
+                        (session,)).fetchone()[0]
     if vehicle is None:
         vehicle = _create(db)
     db.execute('INSERT INTO practice_entries VALUES(?,?,?,?)', (secrets.token_hex(12), session, number, vehicle))

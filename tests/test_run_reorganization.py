@@ -21,6 +21,7 @@ class MixedRunTests(unittest.TestCase):
         seed(self.root)
         workspace, session, other, self.other_version = seed_mixed(self.root)
         self.store = workspace.store
+        self.catalogue = workspace.catalogue
         self.media = workspace.home / 'videos'
         run = session.runs[0].id
         self.a, self.b = [link.id for link in session.runs[0].sources]
@@ -249,7 +250,7 @@ class MixedRunTests(unittest.TestCase):
         board = self.other.split('/runs/')[0] + '/standings'
         results = self.other + '/results'
         with self.desktop() as client, patch.object(result_service, 'analyse', wraps=result_service.analyse) as measure:
-            writer = sqlite3.connect(self.media.parent / 'run-library-v2.sqlite3')
+            writer = sqlite3.connect(self.catalogue.path)
             try:
                 writer.execute('BEGIN IMMEDIATE')
                 first = client.get(report).raise_for_status()
@@ -274,7 +275,7 @@ class MixedRunTests(unittest.TestCase):
         results = self.other + '/results'
         board = self.other.split('/runs/')[0] + '/standings'
         with self.desktop() as client:
-            writer = sqlite3.connect(self.media.parent / 'run-library-v2.sqlite3')
+            writer = sqlite3.connect(self.catalogue.path)
             try:
                 writer.execute('BEGIN IMMEDIATE')
                 client.get(f'/api/videos/{self.shared}/results').raise_for_status()

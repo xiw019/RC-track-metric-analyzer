@@ -74,24 +74,23 @@ def sample_pairs(entries, decoded, co_visible):
     }
 
 
-def _photo_flags(db, session, tables, entries):
+def _photo_flags(db, session, entries):
     """Include previous shells and deleted crops without fetching image bytes."""
-    for table, flag in (('practice_photos', 'has_photo'), ('practice_deleted_photos', 'photo_deleted')):
-        if table not in tables:
-            continue
-        for key, in db.execute(f"""
-            SELECT s.id FROM practice_runs r JOIN stints s ON s.run=r.id
-            JOIN {table} p ON p.stint=s.id WHERE r.session=?""", (session,)):
-            if key in entries:
-                entries[key][flag] = True
-    if 'practice_photo_sources' not in tables:
-        return
-    for key, at, track, camera, version in db.execute("""
-            SELECT p.stint, p.at, p.track, p.camera, p.descriptor_version
-            FROM practice_runs r JOIN stints s ON s.run=r.id
-            JOIN practice_photo_sources p ON p.stint=s.id WHERE r.session=?""", (session,)):
+    for key, photo, deleted, at, track, camera, version in db.execute(f"""
+            SELECT s.id, p.stint, d.stint, a.at, a.track, a.camera, a.descriptor_version
+            FROM {VISIBLE_STINTS}
+            LEFT JOIN practice_photos p ON p.stint=s.id
+            LEFT JOIN practice_deleted_photos d ON d.stint=s.id
+            LEFT JOIN practice_photo_sources a ON a.stint=p.stint
+            WHERE r.session=? AND (p.stint IS NOT NULL OR d.stint IS NOT NULL)""", (session,)):
         row = entries.get(key)
-        if row is None or not row.get('has_photo'):
+        if row is None:
+            continue
+        if deleted:
+            row['photo_deleted'] = True
+        if photo:
+            row['has_photo'] = True
+        if at is None:
             continue
         source = dict(at=at, track=track, descriptor_version=version)
         if photo_camera(camera):
@@ -99,38 +98,28 @@ def _photo_flags(db, session, tables, entries):
         row['photo_source'] = source
 
 
-def _label_source(db):
-    # Early catalogues gave feedback an independent rowid. Even an accidental
-    # match after migration lacks the review snapshot of an audited change.
-    if not any(col[1] == 'before_review' for col in db.execute('PRAGMA table_info(assignments)')):
-        return 'NULL'
-    return """(SELECT CASE WHEN origin.previous=origin.vehicle THEN 'confirmation' ELSE 'assignment' END
-               FROM assignments origin WHERE origin.rowid=f.rowid AND origin.stint=s.id
-               AND origin.vehicle=s.vehicle AND origin.before_review IS NOT NULL)"""
-
-
 def collect(db, session, data):
     """Take one consistent snapshot. Do all image decoding and fitting after commit."""
-    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not data['entries']:
         return [], {}, []
     entries = {r['id']: r for r in data['entries']}
-    _photo_flags(db, session, tables, entries)
+    _photo_flags(db, session, entries)
     pending = set()
     for key, row in entries.items():
         if row.get('has_photo') and row['reason'] and not row.get('previous_shell'):
             row['can_learn'] = True
             pending.add(key)
-    if 'practice_feedback' not in tables or 'practice_photos' not in tables:
-        return [], {}, []
     # Filter remote labels before they take a training slot or load a JPEG.
     shared = {c['id'] for c in data['identities'] if c['cross_session']}
     labels = {}
     counts = defaultdict(int)
     for key, car, source in db.execute(f"""
-        SELECT s.id, e.vehicle_id, CASE WHEN r.session=? THEN {_label_source(db)} END
+        SELECT s.id, e.vehicle_id, CASE WHEN origin.previous=origin.vehicle THEN 'confirmation'
+                                       WHEN origin.stint IS NOT NULL THEN 'assignment' END
         FROM {VISIBLE_STINTS}
         JOIN practice_feedback f ON f.stint=s.id JOIN practice_photos p ON p.stint=s.id
+        LEFT JOIN assignments origin ON origin.rowid=f.rowid AND origin.stint=s.id
+            AND origin.vehicle=s.vehicle AND r.session=?
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
         WHERE s.reason IS NOT NULL {current_filter(db)}
         ORDER BY f.rowid DESC""", (session,)):
@@ -159,7 +148,7 @@ def collect(db, session, data):
     samples = [(key, car, photos.pop(key)) for key, car in labels.items()]
     # The classifier can use named cars from other Sessions. Pair evidence cannot.
     local = labels.keys() & entries.keys()
-    co_visible = _co_visible(db, local) if 'positions' in tables else []
+    co_visible = _co_visible(db, local)
     return samples, photos, co_visible
 
 

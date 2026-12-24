@@ -747,7 +747,9 @@ A Windows fixture used 100 Runs, 600 Stints, 21600 laps and 100 corrections. The
 
 ### Migration and online copies
 
-Run [the benchmark](../tests/practice_benchmark.py) as described in [Development](Development.md#practice-storage-checks). Each temporary library starts with a rowid position table, 100 successive six minute Runs at 20 Hz per car and no practice identity tables. First open adds identities and track boundaries. The original position table stays intact. The migration time excludes fixture generation and digest computation.
+The current [benchmark](../tests/practice_benchmark.py) uses fresh libraries, normal admissions and revision-checked corrections. Follow [Development](Development.md#practice-storage-checks) to measure recovery and online copies.
+
+The following measurements describe the retired migration. Each historical test library started with a rowid position table, 100 successive six minute Runs at 20 Hz per car and no practice identity tables. First open adds identities and track boundaries. The original position table stays intact. The migration time excludes fixture generation and digest computation.
 
 * Two cars produced 1440000 positions. The catalogue grew from 180662272 to 180748288 bytes. Migration took 5.67 ms. The copy took 1.299 seconds. A minute of positions took 2.49 ms at the median and 20.62 ms at the 95th percentile.
 * Six cars produced 4320000 positions. The catalogue grew from 545218560 to 545382400 bytes. Migration took 9.34 ms. The copy took 3.073 seconds. A minute of positions took 3.07 ms at the median and 22.03 ms at the 95th percentile.

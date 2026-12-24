@@ -83,9 +83,11 @@ class ArchiveTests(unittest.TestCase):
     def test_new_library_leaves_the_snapshot_catalogue_untouched(self):
         ws = ActivityWorkspace(self.ws.store, 'old')
         ws.home.mkdir()
-        old = ws.home / 'run-library.sqlite3'
-        old.write_bytes(b'old catalogue')
+        previous = [ws.home / name for name in ('activities.sqlite3', 'run-library.sqlite3', 'run-library-v2.sqlite3')]
+        for old in previous:
+            old.write_bytes(b'old catalogue')
         self.assertEqual(ws.catalogue.activities(), [])
         ws.catalogue.save(self.original)
         self.assertEqual(ws.catalogue.activities(), [(self.original, 1)])
-        self.assertEqual(old.read_bytes(), b'old catalogue')
+        for old in previous:
+            self.assertEqual(old.read_bytes(), b'old catalogue')

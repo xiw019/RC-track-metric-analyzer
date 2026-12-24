@@ -89,17 +89,17 @@ class VehicleLibraryTests(VehicleLibraryCase):
         self.assertEqual([e['vehicle_id'] for e in self.store.history()], [e['vehicle_id'] for e in before])
         self.assertEqual(self.client.patch(self.url, json=dict(changes=moves)).status_code, 409)
 
-    def test_batch_prepares_the_catalogue_once_and_creates_one_new_identity(self):
-        from src.web.services import practice_identity
+    def test_batch_issues_one_number_for_the_whole_selection(self):
+        from src.web.services import vehicle_directory
         run, _, _ = self.add(0)
         for i in range(1, 12):
             self.add(5 * i, run)
         before = self.store.history()
         moves = [self.change(row, None) for row in before]
-        with patch.object(practice_identity, 'prepare_changes', wraps=practice_identity.prepare_changes) as prepare:
+        with patch.object(vehicle_directory, 'add_entry', wraps=vehicle_directory.add_entry) as issue:
             response = self.client.patch(self.url, json=dict(changes=moves))
         response.raise_for_status()
-        prepare.assert_called_once()
+        issue.assert_called_once()
         after = response.json()['entries']
         self.assertEqual(len({row['vehicle_id'] for row in after}), 1)
         self.assertNotIn(after[0]['vehicle_id'], {row['vehicle_id'] for row in before})

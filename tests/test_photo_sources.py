@@ -104,24 +104,24 @@ class PhotoSourceTests(VehicleLibraryCase):
         self.assertNotIn('photo_source', row)
         self.assertNotIn('training_descriptor', row)
 
-    def test_legacy_coincidental_rowid_never_implies_a_verified_label_source(self):
+    def test_unrelated_audit_rank_never_implies_a_verified_label_source(self):
         self.photo_stint(0, (40, 210, 80))
-        [row] = self.store.history()
+        self.photo_stint(5, (100, 120, 80))
+        row, other = self.store.history()
+        self.edit(dict(self.change(other, other['vehicle_id']), learn=False))
         with self.store.catalogue.transaction(write=True) as db:
-            db.execute('CREATE TABLE practice_feedback(stint TEXT PRIMARY KEY REFERENCES stints(id))')
-            db.execute('INSERT INTO practice_feedback VALUES(?)', (row['id'],))
-            db.execute('INSERT INTO assignments(stint, previous, vehicle) VALUES(?,?,?)',
-                       (row['id'], row['vehicle'], row['vehicle']))
-        [legacy] = self.client.get(self.url).json()['entries']
-        self.assertTrue(legacy['confirmed'])
-        self.assertNotIn('label_source', legacy)
-        [confirmed] = self.edit(self.change(legacy, row['vehicle_id']))
+            db.execute('INSERT INTO practice_feedback(rowid,stint) SELECT rowid,? FROM assignments',
+                       (row['id'],))
+        unknown = self.client.get(self.url).json()['entries'][0]
+        self.assertTrue(unknown['confirmed'])
+        self.assertNotIn('label_source', unknown)
+        confirmed = self.edit(self.change(unknown, row['vehicle_id']))[0]
         self.assertEqual(confirmed['label_source'], 'confirmation')
-        [undone] = self.edit(dict(self.change(confirmed, row['vehicle_id']), undo=True))
+        undone = self.edit(dict(self.change(confirmed, row['vehicle_id']), undo=True))[0]
         self.assertTrue(undone['confirmed'])
         self.assertNotIn('label_source', undone)
 
-    def test_legacy_labels_follow_the_restored_audit_rank_not_the_last_action(self):
+    def test_labels_follow_the_restored_audit_rank_not_the_last_action(self):
         for i in range(3):
             self.photo_stint(i * 5, (40, 210, 80))
         a, b, broken = self.store.history()

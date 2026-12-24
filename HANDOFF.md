@@ -1,6 +1,6 @@
 # RC Track Studio engineering handoff
 
-**Experimental Run catalogue.** From `5186a9e`, prioritize [ownership](docs/Architecture.md#session-and-run-ownership) over report caching. A fresh `run-library-v2.sqlite3` keeps archived Sessions and Runs in place. The two earlier experimental databases remain untouched. This branch does not import them. Use disposable libraries to compare workflows. A branch push does not update an installed copy of Studio.
+**Experimental Run catalogue.** From `5186a9e`, prioritize [ownership](docs/Architecture.md#session-and-run-ownership) over report caching. A fresh `run-library-v3.sqlite3` keeps archived Sessions and Runs in place and creates the Live journal atomically. The three earlier experimental databases remain untouched. This branch does not import them. Use disposable libraries to compare workflows. A branch push does not update an installed copy of Studio.
 
 **Track recognition** · D3 and reviewed D4 build on `2df2d8c`. See `b0222e6` for controls, `3005e73` for matching, `941ba12` for decisions and `2cac68e` for review. Read the [plan](docs/DigitalTrack.md) and [checklist](docs/ProjectChecklist.md#assisted-track-recognition). Never treat matching grid indices as common landmarks. Keep review separate from identification, preserve map history and recheck every input before writing. Test the two calibrated private camera views as well as the three recording regressions. Keep all media outside Git.
 

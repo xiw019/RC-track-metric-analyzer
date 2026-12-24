@@ -5,7 +5,7 @@ import re
 import secrets
 
 from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound
-from .vehicle_directory import add_entry, install as install_directory
+from .vehicle_directory import install as install_directory
 from .vehicle_shells import capture_shells, current_filter
 
 
@@ -25,9 +25,6 @@ def visible_stint(db, session, stint):
 def recall_profiles(db, session):
     # A corrected number cannot inherit the previous car's visual evidence.
     # Explicit confirmation may clear a review flag. Undo must restore it.
-    has_review = any(r[1] == 'after_review' for r in db.execute('PRAGMA table_info(assignments)'))
-    reviewed = ('(SELECT after_review FROM assignments WHERE stint=s.id ORDER BY rowid DESC LIMIT 1)'
-                if has_review else 'NULL')
     return [(r['vehicle'], json.loads(r['profile'])) for r in db.execute(f"""
         SELECT s.vehicle, s.profile FROM {VISIBLE_STINTS}
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
@@ -35,13 +32,9 @@ def recall_profiles(db, session):
         {current_filter(db)}
         AND s.vehicle=COALESCE((SELECT previous FROM assignments WHERE stint=s.id ORDER BY rowid LIMIT 1),
                                s.vehicle)
-        AND NOT COALESCE({reviewed}, EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review'))
+        AND NOT COALESCE((SELECT after_review FROM assignments WHERE stint=s.id ORDER BY rowid DESC LIMIT 1),
+                         EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review'))
         ORDER BY s.rowid DESC LIMIT 100""", (session,))]
-
-
-def _install_photos(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS practice_photos (
-        stint TEXT PRIMARY KEY REFERENCES stints(id), jpeg BLOB NOT NULL)""")
 
 
 def photo_camera(value):
@@ -51,57 +44,39 @@ def photo_camera(value):
     return None
 
 
-def _install_photo_sources(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS practice_photo_sources (
+def install(db):
+    """Create the Live identity journal in the first timing transaction."""
+    install_directory(db)
+    capture_shells(db)
+    db.execute("""CREATE TABLE assignments (
+        stint TEXT NOT NULL REFERENCES stints(id), previous INTEGER NOT NULL, vehicle INTEGER NOT NULL,
+        changed TEXT DEFAULT CURRENT_TIMESTAMP, before_review INTEGER NOT NULL, after_review INTEGER NOT NULL,
+        before_example INTEGER)""")
+    db.execute("CREATE INDEX assignment_stint ON assignments(stint)")
+    db.execute("CREATE INDEX stint_vehicle ON stints(run, vehicle, started)")
+    db.execute("""CREATE TABLE practice_tracks (
+        id TEXT PRIMARY KEY, stint TEXT NOT NULL REFERENCES stints(id),
+        started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,
+        UNIQUE(stint, started))""")
+    db.execute("""CREATE TABLE practice_feedback (stint TEXT PRIMARY KEY REFERENCES stints(id))""")
+    db.execute("""CREATE TABLE practice_photos (
+        stint TEXT PRIMARY KEY REFERENCES stints(id), jpeg BLOB NOT NULL)""")
+    db.execute("CREATE TABLE practice_deleted_photos (stint TEXT PRIMARY KEY REFERENCES stints(id))")
+    db.execute("""CREATE TABLE practice_photo_sources (
         stint TEXT PRIMARY KEY REFERENCES practice_photos(stint) ON DELETE CASCADE,
         at REAL NOT NULL, track TEXT NOT NULL REFERENCES practice_tracks(id),
         camera TEXT, descriptor_version TEXT NOT NULL)""")
-    # Older writers replace the JPEG without metadata. SQLite REPLACE does not
-    # reliably fire DELETE triggers, so invalidate on INSERT as well.
+    # Replacing a JPEG can skip DELETE triggers. Invalidate its metadata on INSERT too.
     for event, keys in (('INSERT', 'NEW.stint'), ('UPDATE', 'OLD.stint, NEW.stint'), ('DELETE', 'OLD.stint')):
-        db.execute(f"""CREATE TRIGGER IF NOT EXISTS clear_photo_source_{event}
+        db.execute(f"""CREATE TRIGGER clear_photo_source_{event}
             AFTER {event} ON practice_photos BEGIN
                 DELETE FROM practice_photo_sources WHERE stint IN ({keys});
             END""")
 
 
-def install(db):
-    """Backfill existing Stints once without rewriting their measurements."""
-    install_directory(db)
-    capture_shells(db)
-    db.execute("""CREATE TABLE IF NOT EXISTS practice_tracks (
-        id TEXT PRIMARY KEY, stint TEXT NOT NULL REFERENCES stints(id),
-        started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,
-        UNIQUE(stint, started))""")
-    _install_photos(db)
-    _install_photo_sources(db)
-    db.execute("CREATE INDEX IF NOT EXISTS assignment_stint ON assignments(stint)")
-    db.execute("""CREATE INDEX IF NOT EXISTS stint_vehicle ON stints(run, vehicle, started)""")
-    # Earlier journals only kept some retired numbers in the correction log.
-    for session, number in db.execute("""SELECT DISTINCT r.session, s.number FROM (
-            SELECT run, vehicle AS number FROM stints UNION ALL
-            SELECT run, previous FROM assignments JOIN stints ON stints.id=assignments.stint
-            ) s JOIN practice_runs r ON r.id=s.run LEFT JOIN practice_entries e
-            ON e.session=r.session AND e.number=s.number WHERE e.id IS NULL AND s.number IS NOT NULL""").fetchall():
-        add_entry(db, session, number)
-    db.execute("""INSERT INTO practice_tracks(id, stint, started, method, profile)
-        SELECT lower(hex(randomblob(12))), id, started, 'legacy', profile FROM stints s
-        WHERE NOT EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id)""")
-
-
 def add_track(db, stint, at, method, profile):
     db.execute('INSERT INTO practice_tracks VALUES(?,?,?,?,?)',
                (secrets.token_hex(12), stint, at, method, json.dumps(profile, allow_nan=False)))
-
-
-def prepare_changes(db):
-    """Upgrade older catalogues once per editing transaction, including batch moves."""
-    _install_photos(db)
-    columns = {row[1] for row in db.execute('PRAGMA table_info(assignments)')}
-    for column in ('before_review', 'after_review', 'before_example'):
-        if column not in columns:
-            db.execute(f'ALTER TABLE assignments ADD COLUMN {column} INTEGER')
-    db.execute('CREATE TABLE IF NOT EXISTS practice_feedback (stint TEXT PRIMARY KEY REFERENCES stints(id))')
 
 
 def record_change(db, stint, previous, vehicle, *, learn, undo):
@@ -113,7 +88,7 @@ def record_change(db, stint, previous, vehicle, *, learn, undo):
     example = db.execute('SELECT rowid FROM practice_feedback WHERE stint=?', (stint,)).fetchone()
     rank = example[0] if example else None
     if undo:
-        if not last or last['previous'] != vehicle or last['before_review'] is None:
+        if not last or last['previous'] != vehicle:
             raise Conflict('Reopen the completed Stint before assigning a car.')
         after = last['before_review']
         restore = last['before_example']
@@ -152,7 +127,7 @@ def describe(db, rows):
                 SELECT * FROM assignments WHERE stint IN ({slots}) ORDER BY stint, rowid""", batch):
             record = records[change['stint']]
             record['corrections'].append({k: change[k] for k in ('previous', 'vehicle', 'changed')})
-            record['review'] = bool(change['after_review']) if 'after_review' in change.keys() else False
+            record['review'] = bool(change['after_review'])
         for stint, number, at, duration in cursor.execute(f"""
                 SELECT stint, number, at, duration FROM passages
                 WHERE stint IN ({slots}) ORDER BY stint, number""", batch):

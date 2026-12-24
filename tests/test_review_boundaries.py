@@ -129,7 +129,8 @@ class ReviewTests(unittest.TestCase):
         profile = [[.55, .45], 16]
         run, key, number = self.store.admit(None, 0, {}, profile=profile)
         self.store.flush(leaving=[key], run=run, reason='absent')
-        self.store.assign(key, number, number)
+        target = self.store.history()[0]['vehicle_id']
+        VehicleLibrary(self.store).move([StintMove(stint=key, previous=number, target=target, revision=0)])
         self.assertEqual(self.store.profiles(), [(number, profile)])
         session, version = self.workspace.catalogue.get(self.key)
         trash, _ = self.workspace.catalogue.move_to_trash(session, version, 0)
@@ -142,11 +143,11 @@ class ReviewTests(unittest.TestCase):
         run, key, number = self.store.admit(None, 0, {}, profile=profile)
         self.store.flush(leaving=[key], run=run, reason='stopped')
         other, key, _ = self.store.admit(None, 1, {}, profile=profile)
-        self.store.flush(leaving=[key], run=other, reason='stopped')
-        with self.store.catalogue.transaction(write=True) as db:
-            db.executemany("INSERT INTO stints VALUES(?,?,?,0,1,'[1,2]','absent')",
-                           ((f'{i:024x}', other, i+3) for i in range(101)))
-        self.store.prepare()
+        keys = [key]
+        for _ in range(101):
+            _, stint, _ = self.store.admit(other, 1, {}, profile=profile)
+            keys.append(stint)
+        self.store.flush(leaving=keys, run=other, reason='stopped')
         session, version = self.workspace.catalogue.get(self.key)
         trash, _ = self.workspace.catalogue.move_to_trash(session, version, 1)
         self.assertEqual(self.store.profiles(), [(number, profile)])
@@ -167,7 +168,7 @@ class ReviewTests(unittest.TestCase):
         library.move([undo])
         self.assertTrue(self.store.history()[0]['review'])
         self.assertFalse(self.store.profiles())
-        self.store.assign(key, number, number)
+        library.move([StintMove(stint=key, previous=number, target=target, revision=2)])
         self.assertEqual(self.store.profiles(), [(number, profile)])
         with self.assertRaises(Conflict):
             library.move([undo])

@@ -84,40 +84,40 @@ class PracticeStore:
         with workspace.catalogue.transaction() as db:
             if not cls._has_timing(db):
                 return
-            upgrade = not db.execute("SELECT 1 FROM sqlite_master WHERE name='practice_tracks'").fetchone()
             sessions = db.execute("""SELECT session FROM practice_runs WHERE reason IS NULL
                 UNION SELECT session FROM practice_clips WHERE state='writing'""").fetchall()
-        if upgrade:
-            with workspace.catalogue.transaction(write=True) as db:
-                identity.install(db)
         for key, in sessions:
             cls(workspace, key).recover()
 
     def prepare(self):
         with self.catalogue.transaction(write=True) as db:
             self._session(db)
-            db.execute("""CREATE TABLE IF NOT EXISTS practice_runs (
-                id TEXT PRIMARY KEY, session TEXT, started REAL, marks TEXT,
-                created TEXT DEFAULT CURRENT_TIMESTAMP, reason TEXT)""")
-            db.execute("""CREATE TABLE IF NOT EXISTS stints (
-                id TEXT PRIMARY KEY, run TEXT, vehicle INTEGER, started REAL, seen REAL,
-                profile TEXT, reason TEXT)""")
-            db.execute("""CREATE TABLE IF NOT EXISTS passages (
-                stint TEXT, number INTEGER, at REAL, duration REAL, PRIMARY KEY(stint, number))""")
-            db.execute("""CREATE TABLE IF NOT EXISTS positions (
-                stint TEXT, at REAL, x REAL, y REAL, width REAL, height REAL,
-                PRIMARY KEY(stint, at)) WITHOUT ROWID""")
-            db.execute("""CREATE TABLE IF NOT EXISTS practice_clips (
-                name TEXT PRIMARY KEY, session TEXT, run TEXT, started REAL,
-                created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT)""")
-            db.execute("""CREATE TABLE IF NOT EXISTS assignments (
-                stint TEXT, previous INTEGER, vehicle INTEGER, changed TEXT DEFAULT CURRENT_TIMESTAMP)""")
-            db.execute("CREATE INDEX IF NOT EXISTS run_session ON practice_runs(session)")
-            db.execute("CREATE INDEX IF NOT EXISTS stint_run ON stints(run)")
-            db.execute("""CREATE TABLE IF NOT EXISTS live_geometry (
-                stint TEXT PRIMARY KEY, projection TEXT NOT NULL)""")
-            identity.install(db)
+            if not self._has_timing(db):
+                self._install(db)
+                return
         self.recover()
+
+    @staticmethod
+    def _install(db):
+        db.execute("""CREATE TABLE practice_runs (
+            id TEXT PRIMARY KEY, session TEXT, started REAL, marks TEXT,
+            created TEXT DEFAULT CURRENT_TIMESTAMP, reason TEXT)""")
+        db.execute("""CREATE TABLE stints (
+            id TEXT PRIMARY KEY, run TEXT, vehicle INTEGER, started REAL, seen REAL,
+            profile TEXT, reason TEXT)""")
+        db.execute("""CREATE TABLE passages (
+            stint TEXT, number INTEGER, at REAL, duration REAL, PRIMARY KEY(stint, number))""")
+        db.execute("""CREATE TABLE positions (
+            stint TEXT, at REAL, x REAL, y REAL, width REAL, height REAL,
+            PRIMARY KEY(stint, at)) WITHOUT ROWID""")
+        db.execute("""CREATE TABLE practice_clips (
+            name TEXT PRIMARY KEY, session TEXT, run TEXT, started REAL,
+            created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT)""")
+        db.execute("CREATE INDEX run_session ON practice_runs(session)")
+        db.execute("CREATE INDEX stint_run ON stints(run)")
+        db.execute("""CREATE TABLE live_geometry (
+            stint TEXT PRIMARY KEY, projection TEXT NOT NULL)""")
+        identity.install(db)
 
     def recover(self):
         """Call under the camera lease before starting a new writer."""
@@ -265,34 +265,14 @@ class PracticeStore:
             self._session(db)
             if not self._has_timing(db):
                 raise NotFound('Stint not found.')
-            identity.prepare_changes(db)
             yield db
-
-    def assign(self, stint, previous, vehicle):
-        with self.assignment_batch() as db:
-            self.assign_stint(db, stint, previous, vehicle)
 
     def editable_stint(self, db, stint, revision):
         row = identity.visible_stint(db, self.session, stint)
-        if row['reason'] is None or (revision is not None and db.execute(
-                'SELECT count(*) FROM assignments WHERE stint=?', (stint,)).fetchone()[0] != revision):
+        if row['reason'] is None or db.execute(
+                'SELECT count(*) FROM assignments WHERE stint=?', (stint,)).fetchone()[0] != revision:
             raise Conflict('Refresh the vehicle library and try again.')
         return row
-
-    def assign_stint(self, db, stint, previous, vehicle, *, revision=None, known_entry=False, learn=True, undo=False):
-        row = self.editable_stint(db, stint, revision)
-        if row['vehicle'] != previous:
-            raise Conflict('Reopen the completed Stint before assigning a car.')
-        if vehicle is None:
-            vehicle = add_entry(db, self.session)
-        elif not known_entry and not db.execute(f"""SELECT 1 FROM {identity.VISIBLE_STINTS}
-                WHERE r.session=? AND s.vehicle=?""", (self.session, vehicle)).fetchone():
-            raise NotFound('Car not found.')
-        if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=? AND id!=?
-                AND started<=? AND seen>=?""",
-                (row['run'], vehicle, stint, row['seen'], row['started'])).fetchone():
-            raise Conflict('This car was already on track at that time.')
-        identity.record_change(db, stint, previous, vehicle, learn=learn, undo=undo)
 
     def history(self):
         with self.catalogue.transaction() as db:
@@ -308,7 +288,7 @@ class PracticeStore:
             if not db.execute(visible + ' LIMIT 1', dict(session=self.session)).fetchone():
                 return dict(laps=[], more=False)
             name = 'NULL'
-            if has_table(db, 'vehicle_names') and has_table(db, 'practice_entries'):
+            if has_table(db, 'vehicle_names'):
                 name = """(SELECT n.name FROM practice_entries e JOIN vehicle_names n USING(vehicle_id)
                     WHERE e.session=:session AND e.number=s.vehicle)"""
             # Keep the reverse rowid seek outermost. Starting at Stints would

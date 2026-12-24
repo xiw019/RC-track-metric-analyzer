@@ -4,7 +4,7 @@ import re
 import cv2
 
 from .activity_catalogue import Conflict, NotFound, has_table
-from .practice_identity import visible_stint
+from .practice_identity import record_change, visible_stint
 from . import reid_feedback, vehicle_directory, vehicle_shells
 
 
@@ -80,11 +80,16 @@ class VehicleLibrary:
             numbers = vehicle_directory.numbers(db, self.store.session)
             names = vehicle_directory.names(db)
             for change in changes:
+                row = self.store.editable_stint(db, change.stint, change.revision)
+                if row['vehicle'] != change.previous:
+                    raise Conflict('Reopen the completed Stint before assigning a car.')
                 # A null target means one new identity for the entire selection.
                 number = vehicle_directory.ensure_number(db, self.store.session, change.target, numbers, names)
-                self.store.assign_stint(db, change.stint, change.previous, number,
-                                        revision=change.revision, known_entry=True,
-                                        learn=change.learn, undo=change.undo)
+                if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=? AND id!=?
+                        AND started<=? AND seen>=?""",
+                        (row['run'], number, change.stint, row['seen'], row['started'])).fetchone():
+                    raise Conflict('This car was already on track at that time.')
+                record_change(db, change.stint, change.previous, number, learn=change.learn, undo=change.undo)
 
     def delete_photo(self, stint, revision, shell_revision):
         with self.store.assignment_batch() as db:
@@ -96,8 +101,6 @@ class VehicleLibrary:
                 raise NotFound('Saved photo not found.')
             db.execute('DELETE FROM practice_feedback WHERE stint=?', (stint,))
             # A saved clip must not regenerate the preview after its crop is removed.
-            db.execute("""CREATE TABLE IF NOT EXISTS practice_deleted_photos (
-                stint TEXT PRIMARY KEY REFERENCES stints(id))""")
             db.execute('INSERT INTO practice_deleted_photos VALUES(?)', (stint,))
 
     def photo(self, stint):
@@ -105,13 +108,11 @@ class VehicleLibrary:
             if not self.store._has_timing(db):
                 raise NotFound('Stint not found.')
             row = visible_stint(db, self.store.session, stint)
-            if has_table(db, 'practice_deleted_photos') and db.execute(
-                    'SELECT 1 FROM practice_deleted_photos WHERE stint=?', (stint,)).fetchone():
+            if db.execute('SELECT 1 FROM practice_deleted_photos WHERE stint=?', (stint,)).fetchone():
                 return None
-            if has_table(db, 'practice_photos'):
-                photo = db.execute('SELECT jpeg FROM practice_photos WHERE stint=?', (stint,)).fetchone()
-                if photo:
-                    return photo[0]
+            photo = db.execute('SELECT jpeg FROM practice_photos WHERE stint=?', (stint,)).fetchone()
+            if photo:
+                return photo[0]
             # Legacy recordings use the regular 30 Hz clip clock. Never decode under the DB lock.
             if not db.execute("""SELECT 1 FROM practice_clips WHERE session=? AND run=? AND state='saved'""",
                               (self.store.session, row['run'])).fetchone():
