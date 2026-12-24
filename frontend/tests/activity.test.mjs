@@ -72,9 +72,10 @@ test("inclusive clip bounds and unknown ends retain source frame numbers", () =>
 });
 
 test("resume the first available job by link even when Sessions share a name and asset", () => {
+  const [asset, left, right, offline, side] = ["a", "b", "c", "d", "e"].map((id) => id.repeat(24));
   const link = (id, available = true) => ({
     id,
-    asset_id: "car",
+    asset_id: asset,
     name: "Race.mov",
     available,
   });
@@ -84,11 +85,13 @@ test("resume the first available job by link even when Sessions share a name and
     runs: [{ id: "run" + id, name: "Morning", sources }],
   });
   const items = [
-    activity("1", [link("view1"), link("missing", false)]),
-    activity("2", [link("side"), link("view2")]),
+    activity("1", [link(left), link(offline, false)]),
+    activity("2", [link(side), link(right)]),
   ];
-  const jobs = ["car", "missing", "view2", "view1"].map((video_id, id) => ({
+  const jobs = [asset, offline, right, left].map((video_id, id) => ({
     id: String(id),
+    session_id: video_id === right ? "2" : "1",
+    run_id: video_id === right ? "run2" : "run1",
     video_id,
   }));
   const sources = runChoices(items[1]);
@@ -98,11 +101,23 @@ test("resume the first available job by link even when Sessions share a name and
     sources,
   });
   assert.equal(resumeJob(items, jobs.slice(0, 2)), undefined);
-  const malformed = ["", " ", "../other", null, 7].map((id) => ({ id, video_id: "view1" }));
+  const malformed = ["", " ", "../other", null, 7].map((id) => ({ ...jobs[3], id }));
   assert.equal(resumeJob(items, malformed), undefined);
   assert.equal(resumeJob(items, [...malformed, jobs[2]]).job, jobs[2]);
   assert.equal(resumeJob([], jobs), undefined);
   assert.equal(resumeJob(items, []), undefined);
+  const pending = [{ id: "2", run_count: 1 }, items[0]];
+  assert.deepEqual(resumeJob(pending, jobs), { detailId: "2" });
+  for (const video_id of [undefined, null, "", "../other", 42, [right]]) {
+    const broken = { ...jobs[2], video_id };
+    assert.equal(resumeJob(pending, [broken]), undefined);
+    assert.equal(resumeJob(pending, [broken, jobs[3]]).job, jobs[3]);
+  }
+  assert.equal(resumeJob(items, [{ ...jobs[2], run_id: "run1" }]), undefined);
+  assert.equal(resumeJob(items, [{ ...jobs[2], session_id: "1" }]), undefined);
+  assert.equal(resumeJob(items, [{ ...jobs[2], session_id: undefined }]), undefined);
+  assert.equal(resumeJob(items, [{ ...jobs[2], run_id: undefined }]), undefined);
+  assert.equal(resumeJob(items.slice(0, 1), jobs).job, jobs[3]);
   const renamed = { ...items[1], name: "Thursday" };
   assert.deepEqual(updated(items, renamed), [renamed, items[0]]);
   assert.equal(items[1].name, "Practice");

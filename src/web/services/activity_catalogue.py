@@ -153,21 +153,15 @@ class ActivityCatalogue:
                 ORDER BY a.rowid DESC, r.position, s.position""")
             return [(row['visit'], row['outing'], _recording(row).view) for row in rows]
 
-    def recordings(self, keys):
-        with self.transaction() as db:
-            return bound_recordings(db, keys)
-
-    def snapshot(self, key=None, *, index=False, recovery=()):
+    def snapshot(self, key=None, *, index=False):
         """Resolve parents, timing and pinned views together. Never hold SQLite open during media I/O."""
         with self.transaction() as db:
             summaries = activity_rows.summaries(db) if index else {}
             if index:
                 if not summaries:
                     return {}, [], {}, {}
-                # A job selected before the media probe must still own exactly that link.
-                current = bound_recordings(db, [r.link.id for r in recovery])
-                fallback = key if key in summaries else next(iter(summaries))
-                key = next((r.session_id for r in recovery if current.get(r.link.id) == r), fallback)
+                if key not in summaries:
+                    key = next(iter(summaries))
             records = self._sessions(db, key)
             if key is not None and not records:
                 raise NotFound('Session not found.')

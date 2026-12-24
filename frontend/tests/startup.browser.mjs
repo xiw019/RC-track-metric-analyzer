@@ -8,6 +8,7 @@ export async function checkStartup(page, origin) {
   const [link] = run.sources;
   const job = {
     id: "active",
+    session_id: session.id, run_id: run.id,
     video_id: link.id,
     status: "running",
     progress: 0,
@@ -177,7 +178,7 @@ export async function checkStartupReload(page, origin) {
   const url = origin + "/api/activities";
   const [session] = await (await page.request.get(url)).json();
   const link = session.runs[0].sources[0];
-  const job = { id: "old", video_id: link.id, status: "running", progress: 0 };
+  const job = { id: "old", session_id: session.id, run_id: session.runs[0].id, video_id: link.id, status: "running", progress: 0 };
   const jobs = Promise.withResolvers();
   const refreshed = Promise.withResolvers();
   const opened = [];

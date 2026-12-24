@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
-import { api, apiResponse } from "../api";
-import type { Job } from "../types";
+import { api, apiResponse, ApiError } from "../api";
 import {
-  hasRuns, hasView, jobSources, updated,
+  hasRuns, resumeJob, updated, type ActiveJob,
   type Activity, type RaceEvent, type SessionItem, type Track,
 } from "./model";
 
@@ -37,17 +36,9 @@ async function readLibraries(
   return { events, tracks };
 }
 
-function indexHeaders(selected: string | undefined, sources: string) {
-  return {
-    "X-RC-Index": "1",
-    ...(selected && { "X-RC-Selected": selected }),
-    ...(sources && { "X-RC-Source": sources }),
-  };
-}
-
 /** Session navigation can start before the libraries needed for editing. */
 export function useActivityCatalogue(
-  cache: LibraryCache, selected: string | undefined, jobs: Job[], browsing: boolean,
+  cache: LibraryCache, selected: string | undefined, jobs: ActiveJob[], browsing: boolean,
 ) {
   const [catalogue, setItems] = useState<SessionItem[]>();
   const updateSession = useCallback((item: Activity) => {
@@ -57,8 +48,9 @@ export function useActivityCatalogue(
   const replaceSession = useCallback((item: Activity) => {
     setItems((prev) => prev?.map((row) => row.id === item.id ? item : row));
   }, []);
-  const [requestedSources, setRequestedSources] = useState("");
-  const sources = jobSources(jobs);
+  const removeSession = useCallback((id: string) => {
+    setItems((prev) => prev?.filter((item) => item.id !== id));
+  }, []);
   const [libraries, setLibraries] = useState<Libraries>();
   const [loadError, setLoadError] = useState("");
   const [attempt, reload] = useState(0);
@@ -92,14 +84,14 @@ export function useActivityCatalogue(
     apiResponse("/activities", {
       signal,
       headers: {
-        ...indexHeaders(selected, sources),
+        "X-RC-Index": "1",
+        ...(selected && { "X-RC-Selected": selected }),
         ...(previous && { "X-Check-Libraries": "1" }),
       },
     })
       .then(async (response) => {
         const items: SessionItem[] = await response.json();
         if (signal.aborted) return;
-        setRequestedSources(sources);
         setItems(items);
         if (previous) refreshLibraries(response.headers);
       })
@@ -114,41 +106,27 @@ export function useActivityCatalogue(
 
   const item = catalogue?.find((row) => row.id === selected) ?? catalogue?.[0];
   const session = item && hasRuns(item) ? item : undefined;
-  const loaded = useMemo(() => catalogue?.filter(hasRuns), [catalogue]);
-  // Jobs can arrive after the home index. Ask the server for the first
-  // usable link in queue order unless that owner is already known.
-  const first = sources.split(",", 1)[0];
-  const lookup = first && requestedSources !== sources &&
-    loaded && loaded.length !== catalogue?.length && !loaded.some((s) => hasView(s, first))
-    ? sources : "";
-  const detailId = browsing && !session && !jobs.length ? item?.id : undefined;
+  const recovery = catalogue && resumeJob(catalogue, jobs);
+  const pendingOwner = recovery && "detailId" in recovery ? recovery.detailId : undefined;
+  const detailId = browsing && !session && !jobs.length ? item?.id : pendingOwner;
   const [readError, setReadError] = useState("");
   useEffect(() => {
     setReadError("");
-    if (!lookup && !detailId) return;
+    if (!detailId) return;
     const controller = new AbortController();
     const { signal } = controller;
-    async function load() {
-      if (lookup) {
-        const items = await api<SessionItem[]>("/activities", {
-          signal, headers: indexHeaders(selected, lookup),
-        });
-        if (!signal.aborted) {
-          setRequestedSources(lookup);
-          setItems(items);
-        }
-        return;
-      }
-      if (!detailId) return;
-      const detail = await readSession(detailId, signal);
-      if (signal.aborted) return;
-      replaceSession(detail);
-    }
-    void load().catch((error) => {
-      if (!signal.aborted) setReadError(error.message);
-    });
+    readSession(detailId, signal).then(
+      (detail) => { if (!signal.aborted) replaceSession(detail); },
+      (error) => {
+        if (signal.aborted) return;
+        // A peer can remove the owner between the index and this job lookup.
+        if (pendingOwner && error instanceof ApiError && error.response.status === 404)
+          removeSession(pendingOwner);
+        else setReadError(error.message);
+      },
+    );
     return () => controller.abort();
-  }, [lookup, detailId, selected, replaceSession]);
+  }, [detailId, pendingOwner, replaceSession, removeSession]);
 
   const { events, tracks } = libraries ?? empty;
   const eventsById = useMemo(
@@ -159,13 +137,10 @@ export function useActivityCatalogue(
     catalogue,
     item,
     session,
-    loaded,
-    lookingUpJob: !!lookup,
+    recovery,
     updateSession,
     replaceSession,
-    removeSession(id: string) {
-      setItems((prev) => prev?.filter((item) => item.id !== id));
-    },
+    removeSession,
     events,
     eventsById,
     tracks,

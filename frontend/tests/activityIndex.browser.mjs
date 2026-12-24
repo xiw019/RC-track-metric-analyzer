@@ -17,10 +17,10 @@ export async function checkActivityIndex(page, origin) {
   await page.route(list, (route) => {
     const headers = route.request().headers();
     const index = headers["x-rc-index"] === "1";
-    const job = headers["x-rc-source"];
-    reads.push(job || (index ? "index" : "all"));
+    assert.equal(headers["x-rc-source"], undefined);
+    reads.push(index ? "index" : "all");
     if (!index) return route.fulfill({ json: [owner, slow, empty] });
-    if (lateJob && job !== link.id)
+    if (lateJob)
       return route.fulfill({ json: [empty, summary(owner)] });
     return route.fulfill({ json: [owner, summary(slow), summary(empty)] });
   });
@@ -30,6 +30,8 @@ export async function checkActivityIndex(page, origin) {
     released.resolve();
   });
   await page.route(list + "/" + empty.id, (route) => route.fulfill({ json: empty }));
+  await page.route(origin + "/api/practice/" + empty.id + "/identities/summary",
+    (route) => route.fulfill({ json: { cars: 0, stints: 0 } }));
   const library = origin + "/api/track-library";
   const first = { id: "one", name: "New course", layouts: [] };
   const oval = { id: "two", name: "Club oval", layouts: [{ id: "l", name: "Indoor", revisions: [] }] };
@@ -93,8 +95,14 @@ export async function checkActivityIndex(page, origin) {
   await page.goto("about:blank");
   reads.length = 0;
   lateJob = true;
+  let removed = false;
   const jobs = Promise.withResolvers();
-  const job = { id: "queued", video_id: link.id, status: "running", progress: 0 };
+  await page.route(list + "/" + owner.id, (route) => {
+    reads.push(owner.id);
+    if (removed) return route.fulfill({ status: 404, json: { detail: "Session not found." } });
+    return route.fulfill({ json: owner });
+  });
+  const job = { id: "queued", session_id: owner.id, run_id: owner.runs[0].id, video_id: link.id, status: "running", progress: 0 };
   await page.route(origin + "/api/jobs", async (route) => {
     await jobs.promise;
     await route.fulfill({ json: [job] });
@@ -105,6 +113,16 @@ export async function checkActivityIndex(page, origin) {
   const poll = page.waitForRequest(origin + "/api/jobs/queued");
   jobs.resolve();
   await poll;
-  assert.deepEqual(reads, ["index", link.id]);
+  assert.deepEqual(reads, ["index", owner.id]);
   assert.equal(await page.locator(".editorName").innerText(), owner.name + " / " + owner.runs[0].name);
+
+  // A job whose Session was deleted after listing must release navigation.
+  removed = true;
+  reads.length = 0;
+  await page.reload();
+  await heading(empty).waitFor();
+  await button("New run").and(page.locator(":enabled")).waitFor();
+  assert.deepEqual(reads, ["index", owner.id]);
+  assert.equal(await pick(owner).count(), 0);
+  assert.equal(await page.locator(".editorName, [role=alert]").count(), 0);
 }

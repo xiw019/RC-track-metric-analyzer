@@ -84,6 +84,8 @@ class JobRestartTests(unittest.TestCase):
         with self.client() as client:
             self.assertEqual(client.get('/api/jobs').json(), [])
             job = client.get('/api/jobs/' + job_id).raise_for_status().json()
+            self.assertEqual((job['session_id'], job['run_id'], job['video_id']),
+                             (self.session.id, self.run.id, self.link))
             self.assertEqual(client.get(self.url).raise_for_status().json(), job)
             self.assertEqual(client.post('/api/jobs/' + job_id + '/cancel').json(), job)
             return job

@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import type { Draft } from "./library/drafts";
-import type { Job } from "./types";
 import {
   type DeviceInfo,
   enginePreferences,
@@ -26,9 +25,9 @@ import { usePreferences } from "./flow/preferences";
 
 import {
   chooseSource,
-  resumeJob,
+  type ActiveJob,
+  type Recovery,
   runChoices,
-  type Activity,
 } from "./activity/model";
 import type { LibraryCache } from "./activity/useActivityCatalogue";
 import { useSessionNavigation } from "./activity/useSessionNavigation";
@@ -72,7 +71,7 @@ export default function App() {
   const navigation = useSessionNavigation();
   const libraryCache: LibraryCache = useRef(null);
   const { editor, setEditor, setReport } = useOpenEditor();
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobs, setJobs] = useState<ActiveJob[]>([]);
   // All entry paths, including an import that is still saving, capture the
   // same read lifetime. A camera takeover invalidates only the pending reads.
   const [reads, setReads] = useState(() => new AbortController());
@@ -141,7 +140,7 @@ export default function App() {
     });
     setUser(me);
     if (!me) return;
-    const queue = await api<Job[]>("/jobs", { signal: reads.signal });
+    const queue = await api<ActiveJob[]>("/jobs", { signal: reads.signal });
     if (!reads.signal.aborted) setJobs(queue);
   };
   const cancelRecovery = useCallback(() => {
@@ -149,9 +148,8 @@ export default function App() {
     setReads(new AbortController());
     setJobs([]);
   }, [reads]);
-  function recover(activities: Activity[]) {
+  function recover(match?: Recovery) {
     if (reads.signal.aborted || pending.current) return;
-    const match = resumeJob(activities, jobs);
     setJobs([]);
     if (match) void run(() => load(match));
   }

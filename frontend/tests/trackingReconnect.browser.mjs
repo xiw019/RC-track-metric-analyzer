@@ -6,7 +6,7 @@ export async function checkTrackingReconnect(page, origin) {
   const jobs = origin + "/api/jobs";
   const status = jobs + "/reconnecting";
   const result = origin + "/api/videos/" + link.id + "/results";
-  const job = { id: "reconnecting", video_id: link.id, status: "running", progress: 0.27 };
+  const job = { id: "reconnecting", session_id: session.id, run_id: session.runs[0].id, video_id: link.id, status: "running", progress: 0.27 };
   const cancel = page.getByRole("button", { name: "Cancel", exact: true });
   const progress = page.getByRole("progressbar");
   const requests = [];

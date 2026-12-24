@@ -24,16 +24,8 @@ class ActivityWorkspace:
             raise ValueError('Invalid clip name.')
         return self.store.videos_dir(self.owner) / name
 
-    def read(self, key=None, *, index=False, jobs=()) -> list[dict]:
-        recovery = []
-        if index and jobs:
-            candidates = self.catalogue.recordings(jobs)
-            files = self.store.listing(self.owner, names={r.view.name for r in candidates.values()})
-            for key_id in jobs:
-                source = candidates.get(key_id)
-                if source and source.view.available(files.get(source.view.asset_id)):
-                    recovery.append(source)
-        summaries, records, timing, sources = self.catalogue.snapshot(key, index=index, recovery=recovery)
+    def read(self, key=None, *, index=False) -> list[dict]:
+        summaries, records, timing, sources = self.catalogue.snapshot(key, index=index)
         items = self._present(records, timing, sources)
         if not index:
             return items

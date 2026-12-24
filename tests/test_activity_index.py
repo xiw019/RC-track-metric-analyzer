@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from fastapi.testclient import TestClient
 
@@ -33,9 +33,8 @@ class ActivityIndexTests(unittest.TestCase):
             session, _ = self.ws.import_session(name, self.day, self.ws.store.asset_id(path.name))
         return session.id, session.runs[0].sources[0].id, path
 
-    def index(self, selected='', jobs=()):
-        headers = [('X-RC-Index', '1'), ('X-RC-Selected', selected)]
-        headers.extend(('X-RC-Source', job) for job in jobs)
+    def index(self, selected=''):
+        headers = {'X-RC-Index': '1', 'X-RC-Selected': selected}
         return self.client.get('/api/activities', headers=headers).raise_for_status().json()
 
     def test_map_references_preserve_links_and_order_without_reading_session_details(self):
@@ -95,19 +94,33 @@ class ActivityIndexTests(unittest.TestCase):
         self.assertEqual(rows[0]['runs'], [])
         self.assertEqual([r['id'] for r in rows if 'runs' in r], [empty.id])
 
-    def test_recovery_prefers_first_available_pinned_link_and_never_a_raw_asset(self):
-        first, link, original = self.add('First')
-        second, other, offline = self.add('Second')
-        third, _, _ = self.add('Third')
-
-        def loaded(jobs):
-            return [row['id'] for row in self.index(third, jobs) if 'runs' in row]
-
-        self.assertEqual(loaded([other, link]), [second])
-        self.assertEqual(loaded([link + ', ' + other]), [first])
-        offline.rename(offline.with_suffix('.moved'))
-        self.assertEqual(loaded(['missing, ' + other, link]), [first])
-        self.assertEqual(loaded([self.ws.store.asset_id(original.name), other]), [third])
+    def test_job_identifies_the_exact_run_when_two_runs_share_one_asset(self):
+        key, first, path = self.add('Shared')
+        asset = self.ws.store.asset_id(path.name)
+        meta = dict(frames=24, width=160, height=100)
+        with patch('src.web.services.media.video_metadata', return_value=meta):
+            session, _ = self.ws.import_run(key, asset, 1)
+            run = session.runs[1]
+            link = run.sources[0].id
+            self.assertNotIn(link, (first, asset))
+            recording = self.ws.store.recording('local', link)
+            headers = {'X-RC-Setup': recording.setup_version(), 'X-RC-Tracks': recording.tracks_version()}
+            body = dict(frame=0, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
+            # Hold the request at admission so the same snapshot is visible to all three reads.
+            with patch('src.web.services.tracking_jobs.TrackingJobs._execute'):
+                job = self.client.post('/api/videos/' + link + '/track',
+                                       headers=headers, json=body).raise_for_status().json()
+        self.assertEqual((job['session_id'], job['run_id'], job['video_id']), (key, run.id, link))
+        self.assertEqual(self.client.get('/api/jobs').json(), [job])
+        self.assertEqual(self.client.get('/api/jobs/' + job['id']).json(), job)
+        self.add('Other')
+        _, selected = self.index(job['session_id'])
+        self.assertEqual(selected['runs'][1]['id'], job['run_id'])
+        camera, = selected['runs'][1]['sources']
+        self.assertEqual((camera['id'], camera['available']), (job['video_id'], True))
+        path.rename(path.with_suffix('.offline'))
+        detail = self.client.get('/api/activities/' + key).raise_for_status().json()
+        self.assertFalse(detail['runs'][1]['sources'][0]['available'])
 
     def test_timing_only_run_and_offline_recording_are_preserved_for_selected_session(self):
         first, _, file = self.add('First')
@@ -125,22 +138,16 @@ class ActivityIndexTests(unittest.TestCase):
         self.assertEqual(timing['sources'], [])
         self.assertTrue(timing['timing'])
 
-    def test_source_removed_during_probe_cannot_override_requested_session(self):
-        first, link, _ = self.add('First')
+    def test_recording_headers_never_probe_or_override_the_selected_session(self):
+        _, link, _ = self.add('Other')
         selected, _, _ = self.add('Selected')
         self.add('Latest')
-        original = RecordingStore.listing
-
-        def remove_during_lookup(store, owner, **kwargs):
-            if kwargs['names'] == {'First.avi'}:
-                session, version = self.ws.catalogue.get(first)
-                self.ws.catalogue.move_to_trash(session, version, None)
-            return original(store, owner, **kwargs)
-
-        with patch.object(RecordingStore, 'listing', remove_during_lookup):
-            rows = self.index(selected, [link])
-        self.assertNotIn(first, [row['id'] for row in rows])
-        self.assertEqual([row['id'] for row in rows if 'runs' in row], [selected])
+        headers = {'X-RC-Index': '1', 'X-RC-Selected': selected, 'X-RC-Source': link}
+        with patch.object(RecordingStore, 'listing', autospec=True, return_value={}) as listing:
+            response = self.client.get('/api/activities', headers=headers).raise_for_status()
+        listing.assert_called_once_with(ANY, 'local', names={'Selected.avi'})
+        self.assertNotIn('X-RC-Source', response.headers['Vary'])
+        self.assertEqual([row['id'] for row in response.json() if 'runs' in row], [selected])
 
     def test_full_index_and_detail_take_one_catalogue_snapshot_and_preserve_hints(self):
         first, _, _ = self.add('First')

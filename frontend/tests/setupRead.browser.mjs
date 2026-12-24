@@ -203,7 +203,10 @@ export async function checkJobBoundary(page, origin) {
   }
 
   // Resume a job that reports a conflict after admission. No new report was published.
-  const job = { id: "boundary", video_id: video.id, status: "running", progress: 0 };
+  const job = {
+    id: "boundary", video_id: video.id, status: "running", progress: 0,
+    session_id: report.headers()["x-rc-session"], run_id: report.headers()["x-rc-run"],
+  };
   const jobs = origin + "/api/jobs";
   let failed = false;
   await page.route(jobs, (route) => route.fulfill({ json: [job] }));
@@ -239,7 +242,7 @@ export async function checkSetupDuringJob(page, origin) {
   const [link] = session.runs[0].sources;
   const url = origin + "/api/videos/" + link.id;
   const original = (await (await page.request.get(url)).json()).calibration;
-  const job = { id: "measuring", video_id: link.id, status: "running", progress: 0 };
+  const job = { id: "measuring", session_id: session.id, run_id: session.runs[0].id, video_id: link.id, status: "running", progress: 0 };
   let done = false;
   await page.route(jobs, (r) => r.fulfill({ json: [job] }));
   await page.route(jobs + "/" + job.id, (r) =>

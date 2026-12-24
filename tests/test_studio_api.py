@@ -634,10 +634,13 @@ class StudioTests(unittest.TestCase):
             try:
                 self.assertTrue(entered.wait(10))
                 job_url = '/api/jobs/' + reply.json()['id']
-                fields = {'id', 'video_id', 'status', 'message', 'progress'}
-                self.assertEqual(set(reply.json()), fields)
-                job = self.client.get(job_url).json()
-                self.assertEqual(set(job), fields)
+                source = self.client.links[self.id].source
+                fields = {'id', 'session_id', 'run_id', 'video_id', 'status', 'message', 'progress'}
+                job = self.client.get(job_url).raise_for_status().json()
+                for snapshot in (reply.json(), job):
+                    self.assertEqual(set(snapshot), fields)
+                    self.assertEqual((snapshot['session_id'], snapshot['run_id'], snapshot['video_id']),
+                                     (source.session_id, source.run_id, self.id))
                 self.assertEqual(self.client.get('/api/jobs').json(), [job])
                 self.assertEqual(self.client.patch(url + '/cars/1', json={'name': 'Busy'}).status_code, 409)
                 self.login('bobby')

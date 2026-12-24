@@ -68,6 +68,8 @@ class _Job:
         return {
             'id': self.id,
             'video_id': self.recording.video_id,
+            'session_id': self.recording.source.session_id,
+            'run_id': self.recording.source.run_id,
             'status': self.status,
             'progress': self.progress,
             'message': self.message,

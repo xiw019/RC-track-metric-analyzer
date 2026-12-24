@@ -66,7 +66,7 @@ async function checkJobRecovery(page) {
   const [session] = await (await page.request.get(origin + "/api/activities")).json();
   const [run] = session.runs;
   const [link] = run.sources;
-  const job = { id: "active", video_id: link.id, status: "running", progress: 0 };
+  const job = { id: "active", session_id: session.id, run_id: session.runs[0].id, video_id: link.id, status: "running", progress: 0 };
   await page.route("**/api/jobs", (r) => r.fulfill({
     json: [{ ...job, id: "old", video_id: link.asset_id }, job],
   }));

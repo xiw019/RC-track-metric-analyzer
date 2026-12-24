@@ -51,12 +51,6 @@ export function hasRuns(item: SessionItem): item is Activity {
   return Array.isArray(item.runs);
 }
 
-export function jobSources(jobs: Job[]) {
-  return jobs
-    .filter((job) => validJobId(job?.id) && /^[a-f0-9]{24}$/.test(job.video_id))
-    .map((job) => job.video_id)
-    .join(",");
-}
 export type Track = Named & {
   layouts: (Named & {
     revisions: {
@@ -160,20 +154,20 @@ export function chooseSource(sources: AnalysisChoice[], id: string) {
   return source && { source, sources };
 }
 
-export function hasView(session: Activity, id: string) {
-  return session.runs.some((run) =>
-    run.sources.some((link) => link.id === id && link.available),
-  );
-}
+export type ActiveJob = Job & { session_id: string; run_id: string };
+export type Recovery = { job: ActiveJob; source: AnalysisChoice; sources: AnalysisChoice[] };
 
-// A job belongs to a linked view. One asset can back several independent Runs.
-export function resumeJob(items: Activity[], jobs: Job[]) {
+// A job pins the Run and link. A summary needs one detail read before we can
+// check media availability or build the recording picker for this Session.
+export function resumeJob(items: SessionItem[], jobs: ActiveJob[]): Recovery | { detailId: string } | undefined {
   for (const job of jobs) {
-    if (!validJobId(job?.id)) continue;
-    const session = items.find((item) => hasView(item, job.video_id));
+    if (!validJobId(job?.id) || !job.run_id || !job.session_id) continue;
+    if (typeof job.video_id !== "string" || !/^[a-f0-9]{24}$/.test(job.video_id)) continue;
+    const session = items.find((item) => item.id === job.session_id);
     if (!session) continue;
+    if (!hasRuns(session)) return { detailId: session.id };
     const match = chooseSource(runChoices(session), job.video_id);
-    if (match) return { ...match, job };
+    if (match?.source.runId === job.run_id) return { ...match, job };
   }
 }
 

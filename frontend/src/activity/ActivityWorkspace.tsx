@@ -21,8 +21,10 @@ import VideoPicker from "../library/VideoPicker";
 import { uploadVideo } from "../library/videoUpload";
 import { api } from "../api";
 import { useRunWrite } from "../analysis/workbench/runWrite";
-import type { Job } from "../types";
 import {
+  hasRuns,
+  type ActiveJob,
+  type Recovery,
   localDate,
   nextSessionName,
   runTarget,
@@ -54,9 +56,9 @@ type Props = {
   desktop: boolean;
   navigation: SessionNavigation;
   libraryCache: LibraryCache;
-  jobs: Job[];
+  jobs: ActiveJob[];
   disabled: boolean;
-  recover?: (activities: Activity[]) => void;
+  recover?: (match?: Recovery) => void;
   cancelRecovery: () => void;
   open: (id: string, session: Activity) => Promise<void>;
 };
@@ -81,7 +83,7 @@ export default function ActivityWorkspace({
     view, review, showLive, backToRuns,
   } = navigation;
   const {
-    catalogue, item, session, loaded, lookingUpJob, updateSession, replaceSession, removeSession,
+    catalogue, item, session, recovery, updateSession, replaceSession, removeSession,
     events, eventsById, tracks, updateEvent, updateTrack,
     homeReady, loadError, refreshCatalogue,
   } = useActivityCatalogue(libraryCache, selected, jobs, !view && tab === "sessions");
@@ -99,12 +101,14 @@ export default function ActivityWorkspace({
   const awaitingDetail = canBrowse && !!item && !session;
   // Live can resolve its exact owner once the catalogue arrives, even if empty.
   const cameraReady = live && catalogue !== undefined;
-  const owner = live ? loaded?.find((item) => item.id === view.sessionId) : undefined;
+  const cameraSession = live && items.find((item) => item.id === view.sessionId);
+  const owner = cameraSession && hasRuns(cameraSession) ? cameraSession : undefined;
   const missing = cameraReady && !owner ? view.sessionId : undefined;
 
   useEffect(() => {
-    if (loaded && !lookingUpJob && !live) recover?.(loaded);
-  }, [loaded, lookingUpJob, live, recover]);
+    if (!catalogue || live || (recovery && "detailId" in recovery)) return;
+    recover?.(recovery);
+  }, [catalogue, recovery, live, recover]);
 
   const rejoin = useCallback((sessionId?: string) => {
     if (!sessionId) return showLive();

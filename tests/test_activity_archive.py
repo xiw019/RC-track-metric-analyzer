@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from src.domain.activity import ActivitySession, Run
-from src.web.services.activity_catalogue import Conflict, NotFound
+from src.web.services.activity_catalogue import Conflict, NotFound, bound_recordings
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
@@ -35,11 +35,12 @@ class ArchiveTests(unittest.TestCase):
         with patch('src.web.services.media.video_metadata', return_value={'frames': 120}):
             session, version = self.ws.attach(self.key, run.id, self.ws.store.asset_id(path.name), 5, 20, 1)
         link = session.runs[0].sources[0].id
-        binding = self.catalogue.recordings([link])[link]
+        binding = self.catalogue.recording(link)
+        self.assertIsNotNone(binding)
         with self.assertRaisesRegex(ValueError, 'detach'):
             self.catalogue.save(replace(self.original, name='Incomplete'), version)
         self.assertEqual(self.catalogue.get(self.key), (session, version))
-        self.assertEqual(self.catalogue.recordings([link])[link], binding)
+        self.assertEqual(self.catalogue.recording(link), binding)
 
     def test_nested_archive_keeps_the_same_rows_and_blocks_all_parent_operations(self):
         path = self.ws.store.videos_dir('local') / 'race.avi'
@@ -49,19 +50,25 @@ class ArchiveTests(unittest.TestCase):
                 session, version = self.ws.attach(self.key, run.id, self.ws.store.asset_id(path.name),
                                                   None, None, i + 1)
         first, second = (run.sources[0].id for run in session.runs[:2])
-        saved = self.catalogue.recordings([first, second])
+
+        def bindings():
+            with self.catalogue.transaction() as db:
+                return bound_recordings(db, [first, second])
+
+        saved = bindings()
+        self.assertEqual(set(saved), {first, second})
         with self.catalogue.transaction(write=True) as db:
             for table in ('runs', 'run_sources', 'recording_views'):
                 for event in ('INSERT', 'UPDATE', 'DELETE'):
                     db.execute(f"""CREATE TRIGGER guard_{table}_{event} BEFORE {event} ON {table}
                         BEGIN SELECT RAISE(ABORT, 'Archive must keep rows intact'); END""")
         child = self.hide(0)
-        self.assertEqual(self.catalogue.recordings([first, second]), {second: saved[second]})
+        self.assertEqual(bindings(), {second: saved[second]})
         visible, current = self.catalogue.get(self.key)
         self.assertEqual(current, version + 1)
         parent = self.hide(None)
         self.assertEqual(self.catalogue.activities(), [])
-        self.assertEqual(self.catalogue.recordings([first, second]), {})
+        self.assertEqual(bindings(), {})
         self.assertEqual([item['run_count'] for item in self.catalogue.trash_items()], [3, 1])
         with self.assertRaises(Conflict):
             self.catalogue.restore(child)
@@ -74,7 +81,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(self.catalogue.restore(parent), (visible, current + 1))
         self.assertIsNone(self.catalogue.recording(first))
         self.assertEqual(self.catalogue.restore(child), (session, current + 2))
-        self.assertEqual(self.catalogue.recordings([first, second]), saved)
+        self.assertEqual(bindings(), saved)
         self.assertEqual(self.catalogue.trash_items(), [])
         with self.catalogue.transaction() as db:
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
