@@ -2,6 +2,7 @@ import type { Mode } from "../flow/navigation";
 import { clipRange } from "../activity/model";
 import {clamp} from "./clamp";
 import {usePlaybackClock} from "./usePlaybackClock";
+import { useReplayScreen, useViewWidth } from "./useReplayScreen";
 import TrackingBox from "./TrackingBox";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed } from "./speedColors";
@@ -48,8 +49,8 @@ import {
 } from "./CameraOverlays";
 
 type Props = {
-  playbackRate?: number;
-  onRate?: (rate: number) => void;
+  rate: number;
+  setRate: (rate: number) => void;
   previewUrl?: string;
   video: Video;
   frame: number;
@@ -62,7 +63,7 @@ type Props = {
   focus?: ResultCar;
   onCar: (id: number) => void;
   lap?: Lap;
-  onExitLap?: () => void;
+  onExitLap: () => void;
   cars: Car[];
   finding?: boolean;
   suggestions?: (Car["bbox"] | null)[];
@@ -93,8 +94,8 @@ type Selection = {
 };
 type Stroke = ReactPointer<SVGSVGElement>;
 export default function RacePlayer({
-  playbackRate,
-  onRate,
+  rate,
+  setRate,
   previewUrl,
   video: v,
   frame,
@@ -120,29 +121,23 @@ export default function RacePlayer({
   active,
   disabled,
 }: Props) {
-  const root = useRef<HTMLElement>(null),
-    el = useRef<HTMLVideoElement>(null),
+  const { root, theater, expanded, toggle } = useReplayScreen();
+  const [viewport, displayWidth] = useViewWidth({ initial: 900, ignoreZero: true });
+  const el = useRef<HTMLVideoElement>(null),
     still = useRef<HTMLImageElement>(null),
-    canvas = useRef<HTMLCanvasElement>(null),
-    viewport = useRef<HTMLDivElement>(null);
+    canvas = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false),
     [fallback, setFallback] = useState(false),
     [loaded, setLoaded] = useState(-1),
     [failed, setFailed] = useState(-1);
   const [layers, changeLayers] = useCameraOverlays();
   const { unit: speedUnit } = useReplayDisplay();
-  const [localRate, setLocalRate] = useState(0.5),
-    [zoom, setZoom] = useState(false),
+  const [zoom, setZoom] = useState(false),
     [loop, setLoop] = useState(false);
-  const rate = playbackRate ?? localRate;
-  const setRate = onRate ?? setLocalRate;
-  const [full, setFull] = useState(false),
-    [theater, setTheater] = useState(false);
   const [lens, setLens] = useState(false),
     [drag, setDrag] = useState<Selection | null>(null);
   // Pointer events can arrive before React has rendered the canceled preview.
   const stroke = useRef<Selection | null>(null);
-  const [displayWidth, setDisplayWidth] = useState(900);
   const [previewRange, setPreviewRange] = useState(false);
   const interval = previewRange && playing ? range : undefined;
   useEffect(() => {
@@ -194,16 +189,7 @@ export default function RacePlayer({
     clamp(50 - ((scale * value) / size) * 100, 100 - 100 * scale, 0);
   const panX = center && scale > 1 ? pan(center.x, v.width) : 0;
   const panY = center && scale > 1 ? pan(center.y, v.height) : 0;
-  const transform =
-    center && scale > 1
-      ? "translate(" +
-        panX +
-        "%," +
-        panY +
-        "%) scale(" +
-        scale +
-        ")"
-      : "none";
+  const transform = scale > 1 ? `translate(${panX}%,${panY}%) scale(${scale})` : "none";
   const cameras = review && layers.cameras && result;
   const timed = !!result?.cars.some((car) => car.laps.length > 0);
   const gate = result?.timing?.finish ??
@@ -237,33 +223,6 @@ export default function RacePlayer({
   useEffect(() => {
     if (bounded && (frame < first || frame > last)) seek(first);
   }, [frame, first, last, bounded]);
-  useEffect(() => {
-    const resize = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width) setDisplayWidth(entry.contentRect.width);
-    });
-    resize.observe(viewport.current!);
-    const update = () => setFull(document.fullscreenElement === root.current);
-    document.addEventListener("fullscreenchange", update);
-    return () => {
-      resize.disconnect();
-      document.removeEventListener("fullscreenchange", update);
-    };
-  }, []);
-  const fullscreen = async () => {
-    if (theater) {
-      setTheater(false);
-      return;
-    }
-    if (full) {
-      await document.exitFullscreen();
-      return;
-    }
-    try {
-      await root.current!.requestFullscreen();
-    } catch {
-      setTheater(true);
-    }
-  };
   usePlaybackClock({el, preview, rate, frame, playing, fps:v.fps, playFrom, playUntil, limited, loop, loaded, fallback, setFallback, setFrame, setPlaying});
   const play = () => {
     if (!canPlay) return;
@@ -276,7 +235,7 @@ export default function RacePlayer({
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (theater && e.key === "Escape") {
-        setTheater(false);
+        void toggle();
         return;
       }
       if (
@@ -427,7 +386,7 @@ export default function RacePlayer({
   const indexLength = Math.max(3, String(v.frames - 1).length);
   const played = clip ? lapElapsed(clip, frame, v.fps) : frame / v.fps;
   const duration = clip?.lap_time ?? (bounded ? last / v.fps : v.duration);
-  const toggleFullscreen = full || theater ? "Exit fullscreen" : "Fullscreen";
+  const screenLabel = expanded ? "Exit fullscreen camera" : "Fullscreen camera";
   return (
     <section
       className={"race-player" + (theater ? " rp-theater" : "")}
@@ -447,7 +406,7 @@ export default function RacePlayer({
             )}
           </div>
           <div className="rp-camera-tools">
-            {clip && onExitLap && (
+            {clip && (
               <button
                 type="button"
                 aria-label={
@@ -904,15 +863,11 @@ export default function RacePlayer({
             </div>
             <button
               type="button"
-              aria-label={toggleFullscreen + " camera"}
-              title={toggleFullscreen + " camera"}
-              onClick={fullscreen}
+              aria-label={screenLabel}
+              title={screenLabel}
+              onClick={toggle}
             >
-              {full || theater ? (
-                <Minimize size={18} />
-              ) : (
-                <Maximize size={18} />
-              )}
+              {expanded ? <Minimize size={18} /> : <Maximize size={18} />}
             </button>
           </div>
         </div>

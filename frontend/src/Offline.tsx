@@ -1,5 +1,6 @@
 import { ReplayDisplay, useReplayDisplay } from "./replay/ReplayDisplay";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useRecordingPlayback } from "./replay/useRecordingPlayback";
 import { displaySpeed } from "./replay/speedColors";
 import { createRoot } from "react-dom/client";
 import {
@@ -8,7 +9,7 @@ import {
   Film,
   ScanSearch,
 } from "lucide-react";
-import type { Video, Result, Lap } from "./types";
+import type { Video, Result } from "./types";
 import CarRecords from "./replay/CarRecords";
 import { reading, TelemetryCar, TelemetryMetrics, TrackingCoverage } from "./replay/Telemetry";
 import { sampleAtFrame } from "./replay/paths";
@@ -57,24 +58,12 @@ const fps = video.fps;
 
 function Review() {
   const { unit } = useReplayDisplay();
-  const [frame, setFrame] = useState(
-      () => result.cars[0].samples.find((s) => s.g_total != null)?.frame ??
-        result.start_frame,
-    ),
-    [playing, setPlaying] = useState(false),
-    [active, setActive] = useState(result.cars[0].id);
-  const car = result.cars.find((c) => c.id === active) ?? result.cars[0];
-  const [lap, setLap] = useState<Lap>();
-  const focusCar = useCallback((id: number) => {
-    if (id === active) return;
-    setLap(undefined);
-    setActive(id);
-  }, [active]);
-  const selectLap = useCallback((next?: Lap) => {
-    setLap(next);
-    if (next) setFrame(next.start_frame);
-    setPlaying(!!next);
-  }, []);
+  const {
+    frame, setFrame, playing, setPlaying, rate, setRate, seek,
+    focus: car = result.cars[0], focusCar, selectedLap: lap, selectLap,
+  } = useRecordingPlayback(video, result, () =>
+    result.cars[0].samples.find((s) => s.g_total != null)?.frame ?? result.start_frame,
+  );
   const records = (
     <CarRecords
       video={video}
@@ -91,11 +80,6 @@ function Review() {
     () => car.samples.find((s) => s.recovery),
     [car.samples],
   );
-  function seek(n: number) {
-    if (lap && (n < lap.start_frame || n > lap.end_frame)) setLap(undefined);
-    setPlaying(false);
-    setFrame(Math.max(0, Math.min(n, video.frames - 1)));
-  }
   return (
     <>
       <header className="mast">
@@ -136,7 +120,7 @@ function Review() {
         </div>
         <div className={overhead ? "desk dual-review" : "desk"}>
           <RacePlayer
-            {...{ video, frame, setFrame, playing, setPlaying, seek, result }}
+            {...{ video, frame, setFrame, playing, setPlaying, seek, result, rate, setRate }}
             focus={car}
             onCar={focusCar}
             lap={lap}
@@ -154,7 +138,7 @@ function Review() {
               }
             }
             click={() => {}}
-            active={active}
+            active={car.id}
             disabled={false}
           />
           {overhead && (

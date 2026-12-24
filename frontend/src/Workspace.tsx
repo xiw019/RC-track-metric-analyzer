@@ -142,7 +142,13 @@ export default function Workspace({
   const {
     frame, setFrame, playing, setPlaying, rate, setRate, seek, reviewCompleted,
     focus, focusCar, selectedLap, clearLap, selectLap, showLap, inspectLap,
-  } = useRecordingPlayback(initial, result, mode === "review");
+  } = useRecordingPlayback(
+    initial.video,
+    result,
+    () => initial.draft?.frame ??
+      (result ? reviewFrame(result, initial.video.fps) : initial.video.source_start ?? 0),
+    mode === "review",
+  );
   const {
     cars, active, boxTool, redraw, beginBox, cancelBox, removeCar, renameSelected,
     syncSavedName, restoreCars, clearCars, focusSelection, acceptSelection,
@@ -681,8 +687,6 @@ export default function Workspace({
   const analysisRange = { start, end, details: rangeDetails, change: changeRange };
   const player = (
     <RacePlayer
-      playbackRate={rate}
-      onRate={setRate}
       gridPreview={
         !locked && !playing && gridEdits && gridEdits.data.reference === frame
           ? gridEdits
@@ -699,6 +703,8 @@ export default function Workspace({
         setFrame,
         playing,
         setPlaying,
+        rate,
+        setRate,
         seek,
         mode,
         result,

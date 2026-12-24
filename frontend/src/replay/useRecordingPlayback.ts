@@ -1,18 +1,18 @@
 import { useCallback, useState } from "react";
-import type { EditorState } from "../library/recording";
-import type { Lap, Result } from "../types";
+import { clamp } from "./clamp";
+import type { Lap, Result, Video } from "../types";
 import { reviewFrame } from "../analysis/outcome";
 import { traceFrame } from "./chrono";
 
 // Telemetry and lap playback belong to the saved report. Pending car boxes
 // can reuse the same numbers without changing what the driver is reviewing.
 export function useRecordingPlayback(
-  { draft, video }: EditorState,
+  video: Video,
   result: Result | null,
-  reviewing: boolean,
+  initialFrame: () => number,
+  reviewing = true,
 ) {
-  const [frame, setFrame] = useState(() => draft?.frame ??
-    (result ? reviewFrame(result, video.fps) : video.source_start ?? 0));
+  const [frame, setFrame] = useState(initialFrame);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(0.5);
   const [carId, setCarId] = useState<number>();
@@ -53,7 +53,7 @@ export function useRecordingPlayback(
     if (selectedLap && (n < selectedLap.start_frame || n > selectedLap.end_frame))
       clearLap();
     setPlaying(false);
-    setFrame(Math.max(0, Math.min(video.frames - 1, n)));
+    setFrame(clamp(n, 0, video.frames - 1));
   }
   function reviewCompleted(next: Result) {
     setCarId(undefined);

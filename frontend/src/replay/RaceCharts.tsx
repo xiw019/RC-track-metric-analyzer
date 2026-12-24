@@ -1,11 +1,13 @@
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed, type SpeedUnit } from "./speedColors";
-import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { Activity, ChevronDown, Route, Ruler } from "lucide-react";
 import type { Lap, ResultCar, Sample } from "../types";
 import { crossingElapsed } from "./records";
 import { bySamples, frameRange } from "./paths";
+import { clamp } from "./clamp";
+import { useViewWidth } from "./useReplayScreen";
 import "./race-charts.css";
 
 const hasWorld = bySamples((rows) => rows.some((s) => s.world != null));
@@ -16,7 +18,7 @@ type Props = {
   fps: number;
   seek: (frame: number) => void;
   lap?: Lap;
-  onLap?: (lap?: Lap) => void;
+  onLap: (lap?: Lap) => void;
   onCalibrate?: () => void;
 };
 
@@ -31,21 +33,7 @@ const height = 218,
   left = 44,
   top = 13,
   bottom = height - 30;
-const clamp = (x: number, lo: number, hi: number) =>
-  Math.min(hi, Math.max(lo, x));
-
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(520);
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      setWidth(Math.max(160, entry.contentRect.width));
-    });
-    observer.observe(ref.current!);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width] as const;
-}
+const chartWidth = { initial: 520, min: 160 };
 
 function niceStep(raw: number) {
   const base = 10 ** Math.floor(Math.log10(raw));
@@ -88,15 +76,16 @@ type Channel = keyof typeof channels;
 function formatValue(value: number, channel: Channel) {
   const digits = channel === "turn_rate_dps" ? 1 : 2;
   const magnitude = Math.abs(value).toFixed(digits);
-  const sign =
-    Number(magnitude) === 0
-      ? ""
-      : value < 0
-        ? "−"
-        : channels[channel].direction
-          ? "+"
-          : "";
-  return sign + magnitude;
+  if (Number(magnitude) === 0) return magnitude;
+  if (value < 0) return "−" + magnitude;
+  return channels[channel].direction ? "+" + magnitude : magnitude;
+}
+
+function emptyReading(metric: boolean, channel: Channel) {
+  if (!metric) return "Calibrate the track to see telemetry.";
+  if (channel === "speed") return "Speed requires two consecutive frames with the car in view.";
+  if (channel === "accel") return "Acceleration needs a longer run of tracked frames.";
+  return "This estimate needs continuous tracking while the car is moving.";
 }
 
 // Each missing frame starts a new segment. Detector candidates never extend
@@ -313,25 +302,18 @@ export default function RaceCharts({
   frame,
   fps,
   seek,
-  lap: selectedLap,
+  lap,
   onLap,
   onCalibrate,
 }: Props) {
-  const [chartRef, sw] = useWidth(),
-    [trackRef, tw] = useWidth();
-  const [lapNumber, setLapNumber] = useState(0);
+  const [chartRef, sw] = useViewWidth(chartWidth),
+    [trackRef, tw] = useViewWidth(chartWidth);
   const [channel, setChannel] = useState<Channel>("speed");
   const { unit: speedUnit } = useReplayDisplay();
   const { name, direction } = channels[channel];
   const unit = channel === "speed" ? speedUnit : channels[channel].unit;
   const [hover, setHover] = useState<number | null>(null);
   const gradient = useId();
-  useEffect(() => {
-    setLapNumber(0);
-  }, [car]);
-  const lap = onLap
-    ? selectedLap
-    : (selectedLap ?? car.laps.find((v) => v.lap_number === lapNumber));
   useEffect(() => setHover(null), [car, lap, channel]);
   const offset = lap ? (lap.start_time ?? lap.start_frame / fps) : 0;
   const samples = useMemo(
@@ -432,15 +414,7 @@ export default function RaceCharts({
                 value={lap?.lap_number ?? 0}
                 onChange={(e) => {
                   const number = Number(e.target.value);
-                  const selected = car.laps.find(
-                    (l) => l.lap_number === number,
-                  );
-                  if (onLap) {
-                    onLap(selected);
-                    return;
-                  }
-                  setLapNumber(number);
-                  if (selected) choose(selected.start_frame);
+                  onLap(car.laps.find((l) => l.lap_number === number));
                 }}
               >
                 <option value="0">Full session</option>
@@ -523,13 +497,7 @@ export default function RaceCharts({
             </svg>
           ) : (
             <div className="race-chart-empty">
-              {!metric
-                ? "Calibrate the track to see telemetry."
-                : channel === "speed"
-                  ? "Speed requires two consecutive frames with the car in view."
-                  : channel === "accel"
-                    ? "Acceleration needs a longer run of tracked frames."
-                    : "This estimate needs continuous tracking while the car is moving."}
+              {emptyReading(metric, channel)}
               {!metric && onCalibrate && (
                 <button type="button" onClick={onCalibrate}>
                   <Ruler size={15} />

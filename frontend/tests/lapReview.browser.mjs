@@ -1,5 +1,28 @@
 import assert from "node:assert/strict";
 
+async function checkTheaterFallback(page, camera) {
+  const map = page.getByRole("region", { name: "Overhead track view" });
+  for (const [player, enter, exit] of [
+    [camera, "Fullscreen camera", "Exit fullscreen camera"],
+    [map, "Full screen", "Exit full screen"],
+  ]) {
+    // An embedded browser may reject fullscreen even after a user gesture.
+    await player.evaluate((el) => {
+      el.requestFullscreen = () => Promise.reject(new DOMException("Denied", "NotAllowedError"));
+    });
+    const button = (name) => player.getByRole("button", { name, exact: true });
+    await button(enter).click();
+    await button(exit).waitFor();
+    assert.equal(await player.evaluate((el) => getComputedStyle(el).position), "fixed");
+    await page.keyboard.press("Escape");
+    await button(enter).waitFor();
+    await button(enter).click();
+    await button(exit).click();
+    await button(enter).waitFor();
+    await player.evaluate((el) => { delete el.requestFullscreen; });
+  }
+}
+
 export async function checkLapReview(page, origin) {
   const response = page.waitForResponse((r) => r.url().endsWith("/results"));
   await page.goto(origin);
@@ -15,18 +38,27 @@ export async function checkLapReview(page, origin) {
   const full = page.locator(".lt-full");
   const laps = page.locator(".lt-lap");
   const clock = page.locator(".lt-clock strong");
+  const camera = page.getByRole("region", { name: "Camera replay" });
+  const rate = camera.getByRole("combobox", { name: "Playback speed" });
+  assert.equal(await rate.inputValue(), "0.5");
+  await rate.selectOption("0.25");
   assert.equal(await full.getAttribute("aria-pressed"), "true");
+  await checkTheaterFallback(page, camera);
 
   await bars.nth(1).press("Enter");
   assert.equal(await laps.nth(1).getAttribute("aria-pressed"), "true");
+  await camera.getByRole("button", { name: "Pause", exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector(".race-player video")?.playbackRate === 0.25);
   await page.locator(".lt-best").press("Enter");
   const slider = page.getByRole("slider", { name: /playback position/i });
   await slider.fill(String(first.end_frame));
+  await camera.getByRole("button", { name: "Play", exact: true }).waitFor();
   assert.equal(await laps.first().getAttribute("aria-current"), "time");
   assert.equal(await clock.innerText(), first.lap_time.toFixed(3) + " s");
 
   // At the same crossing the full Run has already entered the second lap.
   await full.press("Enter");
+  assert.equal(await rate.inputValue(), "0.25");
   assert.equal(await laps.nth(1).getAttribute("aria-current"), "time");
   const elapsed = second.start_frame / video.fps - second.start_time;
   assert.equal(await clock.innerText(), elapsed.toFixed(3) + " s");
