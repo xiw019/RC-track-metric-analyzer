@@ -1,8 +1,8 @@
-import { createRef, useEffect, useMemo, useState, type RefObject } from "react";
+import { createRef, useMemo, useState, type RefObject } from "react";
 import { cameraName, clipRange, type Source } from "../../activity/model";
 import { editorSource } from "../../library/recording";
 import { LapPlayer, SavedLap, Unavailable, type LapPosition } from "../../live/LapVideo";
-import type { Video } from "../../types";
+import { useReplayRead } from "../../replay/useReplayRead";
 import type { Lap, RunSource } from "./runData";
 import "./runReplay.css";
 
@@ -26,24 +26,12 @@ function Camera({ owner, camera, lap, delta, position }: {
 }) {
   const { sessionId, runId } = owner;
   const { id, name } = camera;
-  const [attempt, reload] = useState(0);
-  const [video, setVideo] = useState<Video | null>();
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    editorSource({ sessionId, runId, id, name }).metadata(signal).then(
-      (data) => { if (!signal.aborted) setVideo(data.video); },
-      () => { if (!signal.aborted) setVideo(null); },
-    );
-    return () => controller.abort();
-  }, [sessionId, runId, id, name, attempt]);
-  function retry() {
-    setVideo(undefined);
-    reload((n) => n + 1);
-  }
-  if (video === undefined) return <p role="status">Loading camera view…</p>;
-  if (!video) return <Unavailable retry={retry} />;
+  const { data, error, retry } = useReplayRead((signal) =>
+    editorSource({ sessionId, runId, id, name }).metadata(signal));
+  if (error) return <Unavailable retry={retry} />;
+  if (!data) return <p role="status">Loading camera view…</p>;
 
+  const { video } = data;
   const { fps } = video;
   const { first, last } = clipRange(video);
   const left = Math.max(first, camera.start_frame ?? 0) / fps;

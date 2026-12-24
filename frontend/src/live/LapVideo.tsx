@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { api } from "../api";
+import { useReplayRead } from "../replay/useReplayRead";
 import { useModalDialog } from "../useModalDialog";
 import { runPath } from "../activity/model";
 import { usePlaybackClock, type PreviewState } from "../replay/usePlaybackClock";
@@ -160,23 +161,11 @@ export function Unavailable({ retry }: { retry: () => void }) {
   );
 }
 
-function LapPlayback({ path, retry }: { path: string; retry: () => void }) {
-  const [data, setData] = useState<Manifest | null>();
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    void api<Manifest>(path, { signal, cache: "no-store" }).then(
-      (result) => {
-        if (!signal.aborted) setData(result);
-      },
-      () => {
-        if (!signal.aborted) setData(null);
-      },
-    );
-    return () => controller.abort();
-  }, [path]);
-  if (data === undefined) return <p role="status">Loading lap video…</p>;
-  if (!data) return <Unavailable retry={retry} />;
+function LapPlayback({ path }: { path: string }) {
+  const { data, error, retry } = useReplayRead((signal) =>
+    api<Manifest>(path, { signal, cache: "no-store" }));
+  if (error) return <Unavailable retry={retry} />;
+  if (!data) return <p role="status">Loading lap video…</p>;
   if (!data.parts.length)
     return <p role="status">No saved video for this lap.</p>;
   return <LapPlayer path={path} data={data} retry={retry} />;
@@ -192,14 +181,7 @@ export function lapVideoPath(
 }
 
 export function SavedLap({ path }: { path: string }) {
-  const [attempt, reload] = useState(0);
-  return (
-    <LapPlayback
-      key={path + "/" + attempt}
-      path={path}
-      retry={() => reload((n) => n + 1)}
-    />
-  );
+  return <LapPlayback key={path} path={path} />;
 }
 
 export default function LapVideo({

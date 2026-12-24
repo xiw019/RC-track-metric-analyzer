@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useReplayRead } from "../../replay/useReplayRead";
 import { ApiError } from "../../api";
 import type { Source } from "../../activity/model";
-import { fetchSavedSummary, type SavedSummary, type ReportOwner } from "../../library/recording";
+import { fetchSavedSummary, type ReportOwner } from "../../library/recording";
 import RunWorkbench from "./RunWorkbench";
 
 type Props = {
@@ -17,29 +18,11 @@ type Props = {
 
 export default function SavedReport({ source, sources, back, revision, confirm, readOnly, onPublished, refresh }: Props) {
   const { sessionId, runId, linkId } = source;
-  const [replay, setReplay] = useState<SavedSummary>();
-  const [error, setError] = useState<Error>();
-  const [attempt, retry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    fetchSavedSummary({ sessionId, runId, linkId }, signal, revision)
-      .then((summary) => {
-        if (signal.aborted) return;
-        setReplay(summary);
-        onPublished?.();
-      })
-      .catch((e: Error) => {
-        if (!signal.aborted) setError(e);
-      });
-    return () => controller.abort();
-  }, [sessionId, runId, linkId, revision, attempt]);
-
-  function reload() {
-    setReplay(undefined);
-    setError(undefined);
-    retry((n) => n + 1);
-  }
+  const { data: replay, error, retry: reload } = useReplayRead(async (signal) => {
+    const summary = await fetchSavedSummary({ sessionId, runId, linkId }, signal, revision);
+    if (!signal.aborted) onPublished?.();
+    return summary;
+  });
 
   return (
     <RunWorkbench

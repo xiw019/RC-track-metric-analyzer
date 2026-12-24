@@ -40,6 +40,13 @@ export async function checkRunReplay(browser, origin, sessions) {
           await page.locator(".runResultChoice select").locator(option).textContent());
       }
       assert.deepEqual(media, [], "Do not open recordings before the viewer selects a camera");
+      if (offset === null) {
+        const metadata = origin + "/api/videos/" + front.id;
+        await page.route(metadata, (route) => route.fulfill({ status: 503 }), { times: 1 });
+        await camera.selectOption(front.id);
+        await scope.getByText("Video unavailable").waitFor();
+        await scope.getByRole("button", { name: "Retry" }).click();
+      }
       await open(front.id);
       assert.deepEqual((await bounds()).slice(0, 2), [172, 347]);
       await frames.fill("223");
