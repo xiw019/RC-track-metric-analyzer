@@ -1,5 +1,7 @@
 # RC Track Studio engineering handoff
 
+**Workspace and import cleanup through 4d3ec94.** See [ownership](docs/Architecture.md#workspace-ownership) and [checks](docs/ReviewVerification.md#workspace-and-import-cleanup-from-488ce18). Use the matching engine and client. Startup recovery requires active jobs to carry their Session and Run IDs. Previously saved receipts still use the original binding checks. No schema change. Return both components to 488ce18 for rollback. Windows release verification remains open.
+
 **Shared vehicle assignments and React analysis through fd4b90b.** See [ownership](docs/Architecture.md#vehicle-assignment-and-analysis-reports) and [R43-R47 evidence](docs/ReviewVerification.md#replacement-from-5d6b4cd). Deploy the client and engine together. Rebuild experimental tracking results without explicit bounds or car IDs. The catalogue schema did not change. Roll back both components to 5d6b4cd if needed. The older Windows candidate excludes this replacement. Full discovery had one blocked upgrade test (WinError 4551) and 781 passes. The Windows delivery gate remains open.
 
 **Workspace consolidation through b21dd70.** See [R38-R42](docs/ProjectChecklist.md#workspace-consolidation-from-feeb978) and [checks](docs/ReviewVerification.md#workspace-consolidation-from-feeb978). Frontend only. Rebuild the client from feeb978 to roll back this group. The Windows release gate remains open.

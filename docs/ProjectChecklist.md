@@ -1,5 +1,15 @@
 # Activity workspace delivery checklist
 
+## Workspace and import cleanup from 488ce18
+
+* [x] R48 Client. Remove redundant editor decisions and state while preserving draft behavior.
+* [x] R49 Coordinator and Quality. Share video upload, library reads and Session writes. Preserve explicit link confirmation and import isolation.
+* [x] R50 Coordinator. Give the API transport sole ownership of JSON serialization for Live, recording and catalogue requests.
+* [x] R52 Core, Architecture and Coordinator. Bind active jobs to their Session and Run and retire the second index read. Verify offline, missing and stale owners, interruption and camera takeover.
+* [x] R51 QA and Quality. Verify the integrated flows and check removed consumers.
+
+[Ownership](Architecture.md#workspace-ownership) and [regressions](ReviewVerification.md#workspace-and-import-cleanup-from-488ce18) cover these changes. The Windows release checks remain separate.
+
 ## Replacement from 5d6b4cd
 
 * [x] R43 Client. Unify Live and recording vehicle assignment controls and workflow. Keep mutation scopes and undo semantics.

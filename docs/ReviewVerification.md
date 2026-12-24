@@ -1,5 +1,17 @@
 # Timing and identity verification
 
+## Workspace and import cleanup from 488ce18
+
+At 4d3ec94, the 34 production files changed by 316 insertions and 451 deletions. Using the same git archive count, the total fell from 47,545 to 47,410. Python fell from 18,330 to 18,316, TypeScript from 8,444 to 8,400 and TSX from 19,520 to 19,443. JavaScript stayed at 1,251 and CSS at 9,980. Tests gained 85 lines.
+
+Workspace fell from 1,017 to 990 lines, ActivityWorkspace from 570 to 563, ActivityForms from 389 to 354, useActivityCatalogue from 184 to 159 and Studio from 358 to 356. TypeScript AST counts show useState 222 to 217 and useEffect 61 to 60. useRef and useLayoutEffect remained at 59 and 27. Removed the report field relay, independent grid dialog flags, duplicate upload progress and cleanup, separate recording library loader, job source list header, lookup of jobs inside the Session index and second full index read. Shared library reads now support retry in the link form. Session and Run inputs follow the existing server limits of 120 characters for names and 4,000 for notes.
+
+The late queue case requests one index and one Session detail instead of two indexes. Both paths issue two requests. No elapsed time or memory improvement was measured. Recovery tests cover invalid job IDs, missing video IDs, links on another Run, shared assets, offline media and removal between index and detail. The queue remains independent of saved job receipts.
+
+At 4d3ec94, npm test passed 238 cases and npm run build passed TypeScript and Vite. The Python selection covered 57 cases from test_activity_index, test_activity_archive, test_job_restart, test_run_source_ownership, test_web_services and four job visibility, retention and cancellation tests from test_studio_api. The full desktop Chrome exercise passed on the integrated code. A pending outline request timed out on a prior run. The isolated conflict case and the complete rerun passed with the same timeout. The removed-owner case also exposed a missing vehicle summary for the fixture's synthetic empty Session. Supplying that summary preserved the assertion against unexpected alerts.
+
+The activity Chrome exercise passed during R48-R50 integration with simulated Live capture. It covered linked range edits, retrying the recording library after a 503, retaining a newly uploaded selection exactly once and leaving the Run unchanged until confirmation. QA caught the Session date being assigned after upload. The import now takes its date at selection time. That exercise preceded the date fix and R52. The dashboard, physical devices, real video soak and Windows upgrade suite were not rerun in this batch.
+
 ## Replacement from 5d6b4cd
 
 The integration source is fd4b90b. Count physical lines from git archive under src and frontend/src, including declarations. CSS is separate.
