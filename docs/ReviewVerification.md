@@ -2,6 +2,54 @@
 
 The comparison starts at `12492e7`. Stage 1 (`02a3de6`) covers crossing geometry, manual car continuity, identity and feedback undo, video recovery, projection failure and storage policy. Stage 2 shares the tracking, foreground, sample conversion, encoder and asset ID paths. Live and recorded work reserve the same queue. History, online recall, photos and feedback use the same visible Runs.
 
+## Integrated Run workspace
+
+The candidate is `c58df3d` on the development branch. Use an empty library. A rollback requires the matching program and its own catalogue. The new `run-library-v3.sqlite3` leaves earlier libraries untouched. No import, release or installation is part of this check.
+
+### What was removed
+
+* Live timing creates its entire journal once. Opening an existing journal no longer scans old assignments to issue numbers or synthesizes tracks for old Stints. The old runtime column upgrades and unversioned assignment methods were removed. Interrupted capture still recovers. In a 4,000-Stint control, repeated preparation fell from 30 SQL statements to 9. The progress handler recorded 1,922 and 202 callbacks respectively at 100 SQLite instructions per callback. This measures SQL work only.
+* Both Live and recorded moves check the visibility of anonymous targets before editing. A two-client test reproduced a 200 when a stale window tried to assign an unrelated Stint to a now hidden number. The corrected call returns 404. An audited undo still restores its own previous number. The 222-case focused suite passed.
+* The editor, result selector and replay picker use the same camera numbers, including positions held by offline sources. An in-flight publication read is canceled before adoption. The shared Stint editor and recording form support correction from the last selected lap. Live undo is scoped to the open review. Recording undo is durable.
+* The preview, frame and overhead image routes reuse the recording dependency. A cached preview range read resolves the recording once. The mutable editor still needs its full result. Saved summaries and one-lap reads use separate projections. The complete offline snapshot API remains covered by offline and export checks.
+
+The production inventory at `c58df3d` is 19,121 Python lines, 27,974 TS and TSX lines and 2,742 standalone JS lines. Total core and client code grew from 47,605 to 49,837 lines (+2,232). CSS fell from 10,227 to 10,094 and standalone HTML from 22 to zero. Across both production trees Git reports 5,826 inserted and 3,749 deleted lines. This includes moved and reformatted code. It does not measure the amount of retired logic. The new Run selection, recovery, directory, replay and in-place correction features still outweigh deletions.
+
+### Client checks at c58df3d
+
+The same [2,000-Run measurement](#client-measurements) used five fresh Chrome 159 contexts and a fixed device response. Catalogue bodies were 24,952 bytes at both entry and return, down from 590,092 bytes at the baseline. These are isolated fixture measurements. The final build opened a measured report and returned more slowly than the intermediate candidate, while both remained faster than the baseline.
+
+| Median | 38e0ac2 | 85ef227 | c58df3d |
+| --- | ---: | ---: | ---: |
+| First Run enabled | 1,268.5 ms | 522.3 ms | 487.9 ms |
+| First measured report | 482.8 ms | 199.4 ms | 220.3 ms |
+| Return to the Run | 850.2 ms | 53.3 ms | 64.6 ms |
+| Reopen report | 76.8 ms | 67.6 ms | 62.5 ms |
+| Sampled peak JS heap | 10.36 MiB | 7.19 MiB | 6.86 MiB |
+
+[Both recordings](#recording-replay) repeated 20 exits and reopens each with their saved observations. The checks retained car and lap data, returned to frame 80, advanced exactly once per keystroke and left no active player on exit. Two video objects remained reachable at each checkpoint. After collection, sampled heaps went from 4.81 to 6.03 MB and 4.72 to 5.93 MB. This is a bounded player count over 20 transitions. A longer memory plateau is unproven. Boundary cancellation, undo, one intentional save per library and reopening matched the earlier reference. The checks did not rerun the detector or retrain ReID.
+
+The final build passed 221 Node tests, TypeScript, the production build and all Chrome exercises. They include a simulated 1,001-lap journal, Chinese and English, a 360-pixel window, delayed adoption, a canceled stale read, two clients, review and undo. In the 20 Hz fixture a known two-second offset moved paused frame 223 to 183. An unknown offset exposed the independent range from 0 to 389. Camera changes sent no adoption writes. The 17 backend modules selected for the last media changes passed 221 tests.
+
+### Recovery and simulated input
+
+The [journal exercise](../tests/practice_benchmark.py) used 100 Runs per library, each with six minutes of generated observations at 20 Hz per car. Two cars produced 1,440,000 positions and six cars produced 4,320,000. Both online copies retained all 30 additional commits, passed integrity checks and reopened twice with matching history. These represent ten hours of timestamps per library. They were generated in accelerated time.
+
+The [pressure exercise](../tests/practice_pressure.py) used the [two paced recordings](IdentityStorage.md#paced-recording-controls) at a 15-second checkpoint, with the local FFmpeg receiver, continuous MP4 writing and the same marks for each pair. A separate control with the Python sources from `38e0ac2` on this machine matched the input clock, committed-prefix digest, full timing evidence and decoded frame counts on both clips.
+
+| Recording | Received frames | Positions | Laps | Stints | Positions / laps after writer timeout |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | 901 | 5,614 | 16 | 11 | 2,682 / 5 |
+| B | 1,800 | 5,800 | 0 | 28 | 3,582 / 0 |
+
+A 1.5-second lock preserved all measurements and decoded frames. A 4.5-second lock caused one failed write per clip. Reopening recovered the committed prefix exactly and marked the Run interrupted. B has no completed lap under this finish line and does not validate lap accuracy. The earlier historical B count used a different comparison point.
+
+### Desktop and test coverage
+
+A temporary copy of the Windows 0.4.18 Python, ONNX and model directories ran the current staged engine and web assets. The packaged entry check found 104 routes and the offline detector. A cold process served the app and created a Session and Run. A second process reopened that exact Session and Run in a disposable library. No installed program files or existing library were modified. This does not exercise the native WebView window or a newly built installer.
+
+The broad check started before the final fixes. It passed 753 of 754 Python tests. Windows Application Control blocked the temporary upgrade test executable with WinError 4551. Running the unchanged upgrade test alone passed. The focused checks overlap with the broad suite. DirectShow and Windows device enumeration found no available video input. Physical capture, unplugging a device, long wall-clock capture and a macOS package remain unverified.
+
 ## Reorganization review at 85ef227
 
 The architecture, product and code quality reviews used the same local commit. The coordinator verified the following cases against the application in disposable libraries. These are failure reproductions. A passing test for ordinary adoption does not cover them.

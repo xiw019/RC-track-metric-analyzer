@@ -1,21 +1,30 @@
 # Activity workspace
 
-This guide follows Windows 0.4.10. In the published 0.4.8 app, open **Sessions and runs** first. The snapshot controls there are **Save session** and **Saved sessions**. See [architecture](Architecture.md) for the system diagram and contracts, the [checklist](ProjectChecklist.md) for ownership and the [Session plan](SessionPlan.md) for future work.
+This guide covers the experimental Run workspace. Use a disposable library. See [architecture](Architecture.md) for the data model and [the checklist](ProjectChecklist.md#application-reorganization) for verification.
+
+## Review an outing
+
+Select **Open run**. A single available recording opens its editor. If several recordings still need setup, select one under **Sources**. A timed Run opens its lap list. A Run with multiple measurements shows **Timing source**. Selecting a result previews it. Only **Use this result** replaces the official choice. Session standings count one result per Run.
+
+1. Select a car or open **Lap Analysis**. The last lap selected sets the context for video and corrections. Other selected laps remain in the comparison.
+2. Choose **Replay camera** to open a video. A known time offset or a shared recording keeps the playhead aligned. A camera without a clock mapping plays independently. Choosing a camera leaves the timing result unchanged. Select **No video** to release the player.
+3. Choose **Review identity**. Check the car, lap time and scope before changing the assignment. Every lap of that recording track or Live Stint moves together. The change saves immediately. During capture, wait for timing to stop. Use **Undo assignment** before closing a Live review. Recording assignments retain their undo history after reopening.
+4. For several recording fragments, use **Vehicle assignments**. Select all matching tracks, then choose an existing vehicle or create one. A vehicle name can be reused across Sessions. Each Session keeps its own number. If another window edited the vehicle, refresh the directory before trying again.
 
 ## Start with a video
 
 Drop one video on the empty workspace or the Session list, or select **New session from video**. Studio creates **Session 1** in an empty catalogue, uses your local date and opens **Run 1**. The suggested number starts at the current count plus one and skips occupied names. Use **Edit session** to set the name, track or Event.
 
-In Windows 0.4.10, drop the next video on the open Session or choose **Add run from video**. Studio saves the next Run and its source together. If someone edits the Session during upload, reload it and check the Run list. The uploaded recording is available through **Link video**.
+Drop the next video on the open Session or choose **Add run from video**. Studio saves the next Run and its source together. If someone edits the Session during upload, reload it and check the Run list. The uploaded recording is available through **Link video**.
 
-To choose an interval or use Windows 0.4.9, select **New run** in the existing Session. Open **Link video**, choose the recording, check the interval and select **Add source**.
+To choose an interval, select **New run** in the existing Session. Open **Link video**, choose the recording, check the interval and select **Add source**.
 
 ## A Thursday at A Track
 
 1. On the **Sessions** home page, choose **New session**. Create **Thursday Practice** with the local date and venue. Leave Event and map empty. If several Sessions belong to a race meeting, give them the same Event.
 2. Choose **New run** once per outing. Leave the name blank for **Run 1**, **Run 2** and so on, or enter a name such as Warmup. Each Session numbers new Runs by their position and skips names already in use. Reordering leaves saved names intact.
 3. Choose **Link video**. Upload a clip or select a recording in the library. Both frame bounds are inclusive. A continuous video can supply several Runs. Add another link to the same Run for a second camera.
-4. Choose **Open run** for setup or **Open report** for a completed analysis. Expand **Sources** for the filename and frame range. When several sources share a Run, choose one from the expanded list. The report selector switches between available sources in this Session. Press **Esc** in a live report to return to the Session.
+4. Choose **Open run**. For a particular measured camera, choose **Open report** under **Sources**. Expand **Sources** for the filename and frame range. When several sources share a Run, choose one from the expanded list. The report selector switches between available sources in this Session. Press **Esc** in a live report to return to the Session.
 5. Open **Track library** and create a Track and Layout. Select a Run with saved Track Limits and choose **Review outline**, or start with **Draw map**. Adjust corners and exclusions in metres. Leave tile spacing blank on carpet or asphalt. Choose **Publish revision**. To correct an existing version use **Edit map**. Earlier revisions remain available.
 6. Edit the Session and select the published map. Choose **Align camera**, then pick a calibrated Run source. Click a visible ground landmark on the camera image and the matching point on the map. Space at least three pairs widely. Use **Add fit point** for additional pairs. Reserve one or more different points for checks.
 7. Choose **Preview alignment**. Review the overlaid outline, individual errors and scale difference before choosing **Confirm alignment**. Repeat for each camera. Closing without confirmation leaves the previous registration intact. If the map cannot be identified confidently, continue with ordinary Run analysis.
