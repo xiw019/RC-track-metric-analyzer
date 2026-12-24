@@ -17,7 +17,9 @@ import numpy as np
 from fastapi import Request
 from run_fixture import RunClient
 from src.auth import UserManager
-from src.web.api import create_api, Calibration, analyse
+from src.web.api import create_api
+from src.web.measurements import analyse
+from src.web.schemas import Calibration
 
 class StudioTests(unittest.TestCase):
     def setUp(self):
@@ -775,7 +777,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(previous.read_bytes(), second)
 
     def test_analysis_range_is_inclusive_and_keeps_source_times(self):
-        from src.web.api import read_frames
+        from src.core.frame_reader import read_frames
         url = f'/api/videos/{self.id}'
         car = dict(id=1, name="A", bbox=[26,40,20,15])
         body = dict(frame=3, end_frame=8, cars=[car])
@@ -824,7 +826,7 @@ class StudioTests(unittest.TestCase):
         self.assertNotIn('corrected_frame', fresh)
 
     def test_detection_background_stays_in_selected_range(self):
-        from src.web.api import read_frame
+        from src.web.services.media import read_frame
         url = f'/api/videos/{self.id}/find?start_frame=4&end_frame=7&frame='
         with patch('src.web.routes.tracking.available', return_value=True), patch('src.web.routes.tracking.find_cars', return_value={}), \
                 patch('src.web.services.media.read_frame', wraps=read_frame) as read:

@@ -14,7 +14,9 @@ from run_fixture import RunClient
 
 from src.auth import UserManager
 from src.core.lap_detector import LapDetector
-from src.web.api import Calibration, analyse, create_api, matrix_for
+from src.web.api import create_api
+from src.web.measurements import analyse, matrix_for
+from src.web.schemas import Calibration
 
 
 GATE = ((20., 20.), (30., 20.))

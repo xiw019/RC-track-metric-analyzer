@@ -13,7 +13,8 @@ from src.domain.activity import SourceLink
 from src.web.services.activity_catalogue import RecordingView, RunRecording
 from src.web.services.recording_store import ReportSource
 from src.web.services.report_projection import load_projection, projection_key, save_projection
-from src.web.api import Calibration, matrix_for, analyse
+from src.web.measurements import analyse, matrix_for
+from src.web.schemas import Calibration
 
 
 class ProjectionCoverageTests(unittest.TestCase):
