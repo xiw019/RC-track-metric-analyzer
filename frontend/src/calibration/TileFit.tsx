@@ -2,7 +2,7 @@ import ZoomControls from "./ZoomControls";
 import {type Tie,type Entry,checkRows,seedFromGrid,tileMap} from "./tileGeometry";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { useCalibrationDialog } from "./useCalibrationDialog";
+import { useSaveDialog } from "../useSaveDialog";
 import {
   Check,
   ChevronRight,
@@ -130,7 +130,7 @@ export function TileEditor({
   autoDetect?: boolean;
   close: () => void;
 }) {
-  const { dialog, saving, error, setError, save } = useCalibrationDialog(close);
+  const { dialog, saving, error, setError, save } = useSaveDialog(close);
   const viewport = useRef<HTMLDivElement>(null),
     plane = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Snapshot>(() => {

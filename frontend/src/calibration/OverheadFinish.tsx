@@ -1,7 +1,7 @@
 import ZoomControls from "./ZoomControls";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { useCalibrationDialog } from "./useCalibrationDialog";
+import { useSaveDialog } from "../useSaveDialog";
 import {
   Check,
   Flag,
@@ -39,7 +39,7 @@ export default function OverheadFinish({
   onCamera,
   onSave,
 }: Props) {
-  const { dialog, saving, error, setError, save } = useCalibrationDialog(onClose);
+  const { dialog, saving, error, setError, save } = useSaveDialog(onClose);
   const plane = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const start = useRef<Start | null>(null);

@@ -1,13 +1,16 @@
-import { useState } from "react";
-import { useModalDialog } from "../useModalDialog";
+import { useRef, useState } from "react";
+import { useModalDialog } from "./useModalDialog";
 
-export function useCalibrationDialog(onClose: () => void) {
+export function useSaveDialog(onClose: () => void) {
   const dialog = useModalDialog();
+  const pending = useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   // A successful write closes the editor. On failure keep its draft for retry.
   async function save<T>(write: (draft: T) => void | Promise<void>, draft: T, fallback?: string) {
+    if (pending.current) return;
+    pending.current = true;
     setSaving(true);
     setError("");
     try {
@@ -15,6 +18,7 @@ export function useCalibrationDialog(onClose: () => void) {
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : fallback ?? String(err));
+      pending.current = false;
       setSaving(false);
     }
   }

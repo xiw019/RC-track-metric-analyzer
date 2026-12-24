@@ -4,11 +4,11 @@ import {
   FileSpreadsheet,
   Flag,
   Grid3X3,
-  Pentagon,
   Route,
 } from "lucide-react";
 import Popup from "../Popup";
 import type { EditorReport, EditorSource } from "../library/recording";
+import { saveFile, saveCsv } from "./download";
 import { lapTable } from "./records";
 import "./review-tools.css";
 
@@ -19,17 +19,8 @@ type Props = {
   task: (action: () => Promise<void>) => void;
   locked: boolean;
   onFinish?: () => void;
-  onLimits?: () => void;
   onGrid?: () => void;
 };
-
-function saveFile(file: Blob, name: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(file);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-}
 
 export function TimingActions({
   report,
@@ -38,12 +29,10 @@ export function TimingActions({
   task,
   locked,
   onFinish,
-  onLimits,
   onGrid,
 }: Props) {
   function exportLaps() {
-    const csv = new Blob([lapTable(report.cars, fps)], { type: "text/csv;charset=utf-8" });
-    saveFile(csv, "laps.csv");
+    saveCsv("laps", lapTable(report.cars, fps));
   }
   function download(format: "csv" | "json") {
     task(async () => {
@@ -69,13 +58,6 @@ export function TimingActions({
             <small>Lap times update at once</small>
           </span>
         </button>
-        <button type="button" disabled={locked || !onLimits} onClick={onLimits}>
-          <Pentagon size={17} />
-          <span>
-            Track limits
-            <small>Mark where cars can drive</small>
-          </span>
-        </button>
         <button type="button" disabled={locked || !onGrid} onClick={onGrid}>
           <Grid3X3 size={17} />
           <span>
@@ -94,7 +76,7 @@ export function TimingActions({
           </>
         }
       >
-        <button type="button" onClick={exportLaps}>
+        <button type="button" disabled={!report.cars.some((car) => car.laps.length)} onClick={exportLaps}>
           <FileSpreadsheet size={17} /> Lap times <small>CSV</small>
         </button>
         <button type="button" onClick={() => download("csv")}>

@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { Download, Flag, Play, Trophy } from "lucide-react";
 import type { Result, ResultCar, Video, Lap } from "../types";
 import { carColor, frameRange, sampleAtFrame, sessionTrace } from "./paths";
+import { saveCsv } from "./download";
 import { carPathTable, lapTable, fastest, lapAt } from "./records";
 import "./car-records.css";
 
@@ -16,17 +17,6 @@ type Props = {
   onLap: (lap?: Lap) => void;
   onFinish?: () => void;
 };
-
-function download(file: string, csv: string) {
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(
-    new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
-  );
-  link.href = url;
-  link.download = file + ".csv";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
-}
 
 const LapRows = memo(function LapRows({
   car,
@@ -76,7 +66,7 @@ const LapRows = memo(function LapRows({
               aria-label={"Download " + name + " trajectory CSV"}
               title="Download this lap as CSV"
               onClick={() =>
-                download(file + "_L" + l.lap_number, carPathTable(car, fps, l))
+                saveCsv(file + "_L" + l.lap_number, carPathTable(car, fps, l))
               }
             >
               <Download size={13} />
@@ -135,7 +125,7 @@ function Record({
           className="cr-download"
           title={"Download all frames for " + car.name}
           aria-label={"Download " + car.name + " trajectory CSV"}
-          onClick={() => download(file, carPathTable(car, video.fps))}
+          onClick={() => saveCsv(file, carPathTable(car, video.fps))}
         >
           <Download size={13} /> Path
         </button>
@@ -227,7 +217,7 @@ export default function CarRecords({ result, onFinish, ...props }: Props) {
           <button
             type="button"
             onClick={() =>
-              download("Lap_times", lapTable(result.cars, props.video.fps))
+              saveCsv("Lap_times", lapTable(result.cars, props.video.fps))
             }
           >
             <Download size={14} /> Laps CSV

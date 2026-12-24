@@ -1,7 +1,7 @@
 import ZoomControls from "./ZoomControls";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useCalibrationDialog } from "./useCalibrationDialog";
+import { useSaveDialog } from "../useSaveDialog";
 import {
   ChevronLeft,
   ChevronRight,
@@ -49,7 +49,7 @@ export default function GridInspector({
   proposal,
   correction,
 }: Props) {
-  const { dialog, saving, error, setError, save } = useCalibrationDialog(onClose);
+  const { dialog, saving, error, setError, save } = useSaveDialog(onClose);
   const viewport = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLDivElement>(null);
   const local = useGridEdits(editor, correction?.cal, correction && original);

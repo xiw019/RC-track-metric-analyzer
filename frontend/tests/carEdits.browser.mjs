@@ -65,7 +65,13 @@ export async function checkCarEdits(page, origin) {
   await page.keyboard.press("Escape");
   await opener.and(page.locator(":focus")).waitFor();
   try {
-    await rename("Rejected");
+    await opener.click();
+    await name.fill("Rejected");
+    await dialog.locator("form").evaluate((form) => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await button("Cancel", dialog).and(page.locator(":disabled")).waitFor();
     await page.keyboard.press("Escape");
     assert.ok(await button("Cancel", dialog).isDisabled());
   } finally {
@@ -91,14 +97,15 @@ export async function checkCarFocus(page, origin) {
   const highlighted = page.locator('.rp-overlay g[opacity="1"] text');
   let submitted;
   // Add a second selectable car without changing the fixture used by other pages.
-  await page.route("**/api/videos/*/results", async (route) => {
+  await page.route("**/api/videos/*/{editor,results}", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    const [first] = json.cars;
+    const result = response.url().endsWith("/editor") ? json.result : json;
+    const [first] = result.cars;
     if (submitted) first.name = "New first";
     const id = first.id + 1;
-    json.cars.push({ ...first, id, name: "Second", bbox: [250, 70, 10, 10] });
-    if (json.chrono) json.chrono.cars[id] = json.chrono.cars[first.id];
+    result.cars.push({ ...first, id, name: "Second", bbox: [250, 70, 10, 10] });
+    if (result.chrono) result.chrono.cars[id] = result.chrono.cars[first.id];
     await route.fulfill({ response, json });
   });
   const review = async () => {

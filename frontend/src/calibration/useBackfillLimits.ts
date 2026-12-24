@@ -20,11 +20,10 @@ function usePendingCheck(editor: EditorSource, video: Video, setup: SavedSetup) 
 
 // Older recordings get one automatic check. A manually cleared outline is final.
 export function useBackfillLimits(
-  video: Video,
   calibration: ReturnType<typeof useCalibration>,
   blocked: boolean,
 ): LimitsStatus {
-  const { editor, setup, saved, cal, calibrated, updated, refreshReport, setCal } = calibration;
+  const { editor, video, setup, saved, calibrated, updated, refreshReport } = calibration;
   const [settled, setSettled] = useState<SavedSetup>();
   // Suspending delivery does not make the unchecked setup ready for analysis.
   const waiting = calibrated && !saved.limits_checked && !saved.drive_mask && settled !== setup;
@@ -54,14 +53,13 @@ export function useBackfillLimits(
 
       // Even an empty first outline advances the setup used by the report.
       await refreshReport(value, signal);
-      if (!signal.aborted) setCal((prior) => (prior === cal ? value.data : prior));
     }
     // This is optional. A failed check must not lock or reset the editor.
     void backfill().catch(() => {}).finally(() => {
       if (!signal.aborted) setSettled(setup);
     });
     return () => controller.abort();
-  }, [editor, video, canDeliver, setup, cal, refreshReport, setCal]);
+  }, [editor, video, canDeliver, setup, refreshReport]);
   if (!waiting) return "ready";
   return updated ? "draft" : "checking";
 }

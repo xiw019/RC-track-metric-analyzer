@@ -65,6 +65,10 @@ function projection(cal: Cal) {
   return JSON.stringify([points, width, height, reference, tile_points, use_grid]);
 }
 
+export function calibrationDraft(cal: Cal | undefined, saved: Cal) {
+  if (cal && cal !== saved && JSON.stringify(cal) !== JSON.stringify(saved)) return cal;
+}
+
 export function captureDraft(
   video: Video,
   result: EditorReport | null,
@@ -72,7 +76,7 @@ export function captureDraft(
   setup: Setup,
 ) {
   const edited = selectionChanged(video, result, setup);
-  if (!edited && JSON.stringify(setup.cal) === JSON.stringify(snapshot.data)) return;
+  if (!edited && !calibrationDraft(setup.cal, snapshot.data)) return;
   return { ...setup, basis: basis(video, result, snapshot) };
 }
 

@@ -4,7 +4,7 @@ import type { DraftCar } from "../library/drafts";
 import type { EditorState } from "../library/recording";
 import { carSelection, editCars, reportBoxes } from "./carSelection";
 
-export function useCarSelection({ draft }: EditorState, result: Result | null) {
+export function useCarSelection({ draft, result }: EditorState) {
   const [state, dispatch] = useReducer(editCars, draft, (setup) =>
     carSelection(setup?.cars ?? (result ? reportBoxes(result) : []), setup?.active),
   );

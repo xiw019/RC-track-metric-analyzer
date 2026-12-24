@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, Pencil } from "lucide-react";
-import { useModalDialog } from "../useModalDialog";
+import { useSaveDialog } from "../useSaveDialog";
 import type { Car } from "../types";
 import { carColor } from "../replay/paths";
 
@@ -9,10 +9,8 @@ export default function CarNameDialog({ car, save, close }: {
   save: (name: string) => Promise<void>;
   close: () => void;
 }) {
-  const dialog = useModalDialog();
+  const { dialog, saving: busy, error, setError, save: submit } = useSaveDialog(close);
   const [draft, setDraft] = useState(car.name);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const name = draft.trim();
   const length = Array.from(name).length;
   const valid = length > 0 && length <= 40 && !/[\x00-\x1f\x7f]/.test(name);
@@ -22,17 +20,11 @@ export default function CarNameDialog({ car, save, close }: {
   return (
     <dialog className="guide name-editor car-name" aria-labelledby="rename-heading" ref={dialog}
       onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
-      <form onSubmit={async e => {
+      <form onSubmit={e => {
         e.preventDefault();
         if (!valid || busy) return;
-        setBusy(true);
-        try {
-          if (name !== car.name) await save(name);
-          close();
-        } catch (err) {
-          setError((err as Error).message);
-          setBusy(false);
-        }
+        if (name === car.name) close();
+        else void submit(save, name);
       }}>
         <h2 id="rename-heading">
           <Pencil size={17} style={{ color: carColor(car.id) }} />

@@ -6,6 +6,7 @@ import type {
   Video,
 } from "../types";
 import { requestConflict, withoutLimits, type EditorState, type SavedSetup } from "../library/recording";
+import { calibrationDraft } from "../library/drafts";
 import type { DriveMaskData } from "./maskGeometry";
 import type { useReportRefresh } from "./useReportRefresh";
 import type { floorLine } from "./finishLine";
@@ -37,8 +38,7 @@ export function useTrackPreview(
 }
 
 export function useCalibration(
-  { draft, source: editor }: EditorState,
-  v: Video,
+  { draft, source: editor, video: original }: EditorState,
   { setup, refreshReport }: ReturnType<typeof useReportRefresh>,
   start: number,
   mode: Mode,
@@ -50,21 +50,25 @@ export function useCalibration(
   const [tiles, setTiles] = useState(
     () =>
       draft?.tiles ??
-      (!v.calibration ||
-        [v.calibration.width, v.calibration.height].every((n) =>
+      (!original.calibration ||
+        [original.calibration.width, original.calibration.height].every((n) =>
           Number.isInteger(n * 2),
         )),
   );
   const saved = setup.data;
-  const [cal, setCal] = useState(draft?.cal ?? saved);
+  // Only unsaved changes override the setup published with the report.
+  const [edits, setEdits] = useState(() => calibrationDraft(draft?.cal, saved));
+  const cal = edits ?? saved;
   const calibrated = !!saved.points.length;
-  const trackGrid = useTrackGrid(editor, v, cal, tiles, start, !mapping);
+  const [lens, setLens] = useState(original.lens);
+  const video = useMemo(() => ({
+    ...original, lens, calibration: calibrated ? saved : null,
+    timing: calibrated ? null : { finish: saved.finish, finish_reference: saved.finish_reference },
+  }), [original, lens, calibrated, saved]);
+  const trackGrid = useTrackGrid(editor, video, cal, tiles, start, !mapping);
   const autoScale = mode === "scale" && trackGrid.state.kind !== "manual";
   const previewGrid = trackGrid.edits?.data;
-  const updated = useMemo(
-    () => JSON.stringify(cal) !== JSON.stringify(saved),
-    [cal, saved],
-  );
+  const updated = !!edits;
   const mappingNotice = (value: Cal) =>
     value.drive_mask?.outer.length
       ? "Track mapped. Check the outline in Track limits."
@@ -72,7 +76,7 @@ export function useCalibration(
 
   async function commitCalibration(next: SavedSetup) {
     const refreshed = await refreshReport(next);
-    setCal(next.data);
+    setEdits(undefined);
     return { data: next.data, refreshed };
   }
 
@@ -102,17 +106,19 @@ export function useCalibration(
     const current = withoutLimits(saved);
     updating();
     await refreshReport({ data: current, version });
-    setCal(withoutLimits);
-    return { ...v, lens, calibration: calibrated ? current : null };
+    setLens(lens);
+    if (edits) setEdits(calibrationDraft(withoutLimits(edits), current));
+    trackGrid.manual();
   }
 
   return {
     editor,
+    video,
     saved,
     cal,
     tiles,
     setTiles,
-    setCal,
+    setCal: (next: Cal) => setEdits(calibrationDraft(next, saved)),
     setup,
     refreshReport,
     trackGrid,

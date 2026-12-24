@@ -11,6 +11,7 @@ import {
   Route,
 } from "lucide-react";
 import type { BirdProjection, Point, ResultCar, Sample, Lap } from "../types";
+import { saveFile } from "./download";
 import { stamp } from "../analysis/AnalysisRange";
 import { useReplayScreen, useViewWidth } from "./useReplayScreen";
 import { bySamples, frameRange } from "./paths";
@@ -286,12 +287,7 @@ function savePng(
       failed();
       return;
     }
-    const a = document.createElement("a"),
-      url = URL.createObjectURL(blob);
-    a.href = url;
-    a.download = "RC-Track-BEV-Car-" + car.id + ".png";
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    saveFile(blob, "RC-Track-BEV-Car-" + car.id + ".png");
   }, "image/png");
 }
 

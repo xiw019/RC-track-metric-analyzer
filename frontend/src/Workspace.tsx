@@ -47,7 +47,6 @@ import {
   type Draft,
 } from "./library/drafts";
 import type {
-  Video,
   Cal,
   Car,
   Point,
@@ -87,12 +86,10 @@ import { AnalysisDesk } from "./editorViews";
 const confirmAction = (message: string) => window.confirm(tr(message));
 
 export default function Workspace({
-  showActivities,
-  openRecording,
+  leave,
   initial,
   setReport,
   guide,
-  drafts,
   settings,
   onLock,
   external,
@@ -100,10 +97,8 @@ export default function Workspace({
 }: {
   initial: OpenEditor;
   setReport: (update: ReportUpdate) => void;
-  showActivities: () => void;
-  openRecording: (id: string) => void;
+  leave: (draft: Draft | undefined, nextId?: string) => void;
   guide: ReturnType<typeof useGuide>;
-  drafts: Map<string, Draft>;
   settings: StudioSettings;
   onLock: (busy: boolean) => void;
   external: boolean;
@@ -111,7 +106,6 @@ export default function Workspace({
 }) {
   const prefs = usePreferences();
   const autoMap = useRef<"initial" | "rescan" | null>("initial");
-  const [v, setVideo] = useState(initial.video);
   const { source, sources } = initial;
   const feedback = useEditorFeedback(initial);
   const [busy, setBusy] = useState(false);
@@ -147,12 +141,13 @@ export default function Workspace({
   const {
     cars, active, boxTool, redraw, beginBox, cancelBox, removeCar, renameSelected,
     syncSavedName, restoreCars, clearCars, focusSelection, acceptSelection,
-  } = useCarSelection(initial, result);
-  const range = useAnalysisRange(initial, v, result, frame, cars);
+  } = useCarSelection(initial);
+  const range = useAnalysisRange(initial, frame, cars);
   const { start, end, correcting, savedEnd, scanFrame, awayFromStart, resetRange } = range;
   const mapping = editing && mode === "scale" && !job && !external && !reportStale;
-  const calibration = useCalibration(initial, v, reports, start, mode, mapping);
+  const calibration = useCalibration(initial, reports, start, mode, mapping);
   const {
+    video: v,
     saved,
     cal,
     tiles,
@@ -171,8 +166,9 @@ export default function Workspace({
     storeCalibration,
     mappingNotice,
   } = calibration;
-  useEffect(() => {
-    const next = captureDraft(v, result, setup, {
+  // Only navigation needs a restorable snapshot. A failed switch keeps this editor mounted.
+  function leaveEditor(nextId?: string) {
+    const draft = captureDraft(v, result, setup, {
       start,
       end,
       cars,
@@ -183,24 +179,9 @@ export default function Workspace({
       mode,
       returnTo,
     });
-    if (next) drafts.set(source.key, next);
-    else drafts.delete(source.key);
-  }, [
-    drafts,
-    source.key,
-    v,
-    result,
-    setup,
-    start,
-    end,
-    cars,
-    active,
-    correcting,
-    tiles,
-    cal,
-    mode,
-    returnTo,
-  ]);
+    leave(draft, nextId);
+  }
+  const showActivities = () => leaveEditor();
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
   const [nameTarget, setNameTarget] = useState<Car>();
   const { finishView, setFinishView, openFinish, saveOverheadFinish } =
@@ -216,7 +197,6 @@ export default function Workspace({
       openAnalysis,
     });
   const limits = useBackfillLimits(
-    v,
     calibration,
     blocked || !!nameTarget || !!limitsView || !!finishView || reportStale,
   );
@@ -438,7 +418,6 @@ export default function Workspace({
   const applyCalibration = async (candidate: Cal, stay = false) => {
     const { data: value, refreshed } = await storeCalibration(candidate);
     trackGrid.manual();
-    clearScan();
     if (
       refreshed &&
       !refreshed.cars
@@ -480,15 +459,9 @@ export default function Workspace({
       : fit?.method === "board"
         ? "Grid + checkerboard"
         : "Tile grid";
-  function applyLens(video: Video) {
-    setVideo(video);
-    trackGrid.manual();
-    clearScan();
-  }
   const saveLimits = (mask: DriveMaskData | null) =>
     whileBusy(async () => {
       const { refreshed } = await calibration.saveLimits(mask);
-      clearScan();
       if (result && !refreshed) return;
       feedback.notify(
         mask
@@ -503,12 +476,12 @@ export default function Workspace({
   const sessionData = useMemo(() => {
     if (editing || reportStale) return null;
     return recordingSession(
-      { ...v, calibration: calibrated ? saved : null },
+      v,
       result,
       result?.[tracksVersion],
       { sessionId: source.sessionId, runId: source.runId, linkId: source.id },
     );
-  }, [editing, reportStale, v, result, calibrated, saved, source]);
+  }, [editing, reportStale, v, result, source]);
   // Map the track as soon as the floor tiles are found, so the driver sees it happen.
   const proposal =
     trackGrid.state.kind === "ready" ? trackGrid.edits?.cal : undefined;
@@ -640,7 +613,7 @@ export default function Workspace({
           data={sessionData}
           library={sources}
           onActivities={showActivities}
-          choose={openRecording}
+          choose={leaveEditor}
           exit={leaveReport}
         />
         <Suspense fallback={null}>{finishDialog}</Suspense>
@@ -739,7 +712,6 @@ export default function Workspace({
       <CalibrationPanel
         pause={() => setPlaying(false)}
         {...{
-          v,
           mode,
           frame,
           calibration,
@@ -752,7 +724,6 @@ export default function Workspace({
           applyTiles,
           openFinish,
           task,
-          applyLens,
           save,
         }}
       />
@@ -890,7 +861,6 @@ export default function Workspace({
             locked={locked}
             onGrid={adjustGrid}
             onFinish={openFinish}
-            onLimits={canUseMap ? openLimits : undefined}
           />
         )}
         {calibrated && (

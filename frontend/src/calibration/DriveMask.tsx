@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { useCalibrationDialog } from "./useCalibrationDialog";
+import { useSaveDialog } from "../useSaveDialog";
 import { usePointDrag } from "./usePointDrag";
 import { maskIssue, type DriveMaskData } from "./maskGeometry";
 import {
@@ -40,7 +40,7 @@ export function LimitsOutline({ view, value }: { view: BirdProjection; value: Dr
 }
 
 export default function DriveMask({ view, value, onClose, onSave }: Props) {
-  const { dialog, saving: busy, error, setError, save } = useCalibrationDialog(onClose);
+  const { dialog, saving: busy, error, setError, save } = useSaveDialog(onClose);
   const maskId = useId();
   const undoButton = useRef<HTMLButtonElement>(null);
   const [history, setHistory] = useState<Sketch[]>([{ ...empty, ...value }]);

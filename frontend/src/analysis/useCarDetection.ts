@@ -6,7 +6,7 @@ import type { AnalysisControls } from "./engine";
 import type { useAnalysisRange } from "./useAnalysisRange";
 import type { Mode } from "../flow/navigation";
 
-type Search = { frame: number; version: string; candidates: Suggestion[] };
+type Search = { frame: number; setup: SavedSetup; candidates: Suggestion[] };
 type Pending = { kind: "find" | "pick"; controller: AbortController };
 
 type Input = {
@@ -35,12 +35,12 @@ export function useCarDetection(input: Input) {
   const [search, setSearch] = useState<Search | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const locked = blocked || !!pending;
-  const current = search?.version === setup.version ? search : null;
+  const current = search?.setup === setup ? search : null;
   const visible = visibleScan(current, input.frame, scanFrame, mode, playing, drawing);
   // A first automatic outline may arrive during a scan. A pick also depends on
   // the exact visible cards and the draft it would update.
   useLayoutEffect(() => pending ? () => pending.controller.abort() : undefined,
-    [pending, source, setup.version]);
+    [pending, source, setup]);
   const pick = pending?.kind === "pick" ? pending.controller : null;
   useLayoutEffect(() => pick ? () => pick.abort() : undefined, [pick, visible, cars, editing, blocked]);
   // Keep the detector's numbering in both the video and the picker.
@@ -74,7 +74,7 @@ export function useCarDetection(input: Input) {
     });
     return run("find", async (signal) => {
       const candidates = await source.findCars(setup, params, signal);
-      if (!signal.aborted) setSearch({ candidates, frame: scanFrame, version: setup.version });
+      if (!signal.aborted) setSearch({ candidates, frame: scanFrame, setup });
     });
   }
   function checkSuggestion(suggestion: Suggestion, accept: () => void) {

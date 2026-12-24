@@ -904,7 +904,6 @@ export const zh: Readonly<Record<string, string>> = {
   "Lap gap": "单圈差距",
   Now: "当前",
   "Lap times update at once": "圈速即时更新",
-  "Mark where cars can drive": "标记可行驶范围",
   "If speeds look wrong": "如果速度不准确",
   Export: "导出",
   "Full analysis": "完整分析",

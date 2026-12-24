@@ -78,15 +78,18 @@ export default function App() {
   const [operation, setOperation] = useState<"load" | "save">();
   const loading = operation === "load";
   const saving = operation === "save";
-  function showActivities() {
+  const [drafts] = useState(() => new Map<string, Draft>());
+  function leaveEditor(draft: Draft | undefined, nextId?: string) {
     if (pending.current || !editor) return;
-    const { source } = editor;
+    const { source, sources } = editor;
+    if (draft) drafts.set(source.key, draft);
+    else drafts.delete(source.key);
+    if (nextId !== undefined) return void run(() => load(chooseSource(sources, nextId)));
     navigation.returnToRun(source.sessionId, source.runId, source.id);
     setEditor(undefined);
     setLock(false);
     setError("");
   }
-  const [drafts] = useState(() => new Map<string, Draft>());
   const [user, setUser] = useState<User | null>();
   const [error, setError] = useState("");
   const [locked, setLock] = useState(false);
@@ -333,12 +336,8 @@ export default function App() {
                 key={editor.source.key}
                 initial={editor}
                 setReport={setReport}
-                showActivities={showActivities}
-                openRecording={(id) =>
-                  void run(() => load(chooseSource(editor.sources, id)))
-                }
+                leave={leaveEditor}
                 guide={guide}
-                drafts={drafts}
                 settings={settings}
                 onLock={setLock}
                 external={loading}

@@ -9,7 +9,7 @@ import {
   Map as TrackMap,
   ArrowRight,
 } from "lucide-react";
-import type { Video, Cal } from "../types";
+import type { Cal } from "../types";
 import { type Mode } from "../flow/navigation";
 import LensPanel from "./LensPanel";
 import type { BirdProjection } from "../types";
@@ -19,7 +19,6 @@ import type { useCalibration } from "./useCalibration";
 import { markTools, replaceMarks } from "./marks";
 
 type Props = {
-  v: Video;
   mode: Mode;
   frame: number;
   calibration: ReturnType<typeof useCalibration>;
@@ -33,11 +32,9 @@ type Props = {
   applyTiles: (value: Cal) => Promise<void>;
   openFinish: () => void;
   task: (fn: () => Promise<void>) => Promise<void>;
-  applyLens: (video: Video) => void;
   save: () => void;
 };
 export default function CalibrationPanel({
-  v,
   mode,
   frame,
   calibration,
@@ -51,11 +48,11 @@ export default function CalibrationPanel({
   applyTiles,
   openFinish,
   task,
-  applyLens,
   save,
 }: Props) {
   const {
     editor,
+    video: v,
     cal,
     saved,
     tiles,
@@ -325,7 +322,7 @@ export default function CalibrationPanel({
               {mode === "scale" ? "rectangle" : "finish line"}.
             </p>
           )}
-          <LensPanel saveLens={calibration.saveLens} video={v} task={task} onSaved={applyLens} />
+          <LensPanel saveLens={calibration.saveLens} video={v} task={task} />
           <div className="flex-end">
             <div className="line">
               <small>
