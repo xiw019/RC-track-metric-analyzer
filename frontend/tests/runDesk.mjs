@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { checkGridPreview } from "./gridPreview.browser.mjs";
 import { checkLimits } from "./limits.browser.mjs";
-import { checkSetupRead, checkSetupDuringJob, checkJobBoundary } from "./setupRead.browser.mjs";
+import { checkDialogSaves, checkSetupRead, checkSetupDuringJob, checkJobBoundary } from "./setupRead.browser.mjs";
 import { checkSetupConflict } from "./setupConflict.browser.mjs";
 import { checkReportConflict, checkRefreshConflict } from "./reportConflict.browser.mjs";
 import { checkCarEdits, checkCarFocus } from "./carEdits.browser.mjs";
@@ -255,18 +256,19 @@ try {
   assert.deepEqual(errors, []);
   console.log("Reselecting after removing the last car requires confirmation.");
 
-  const saved = await browser.newPage();
-  saved.setDefaultTimeout(8500);
-  saved.on("pageerror", (error) => errors.push(error.message));
-  await checkSavedReport(saved, origin);
-  await saved.close();
-  await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
-  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkReviewReadiness, checkSparseReplay, checkLapReview, checkFeedback, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
+  async function checkFresh(check) {
     const fresh = await browser.newPage();
     fresh.setDefaultTimeout(8500);
     fresh.on("pageerror", (error) => errors.push(error.message));
     await check(fresh, origin);
     await fresh.close();
+  }
+  await checkFresh(checkSavedReport);
+  await checkFresh(checkGridPreview);
+  await checkFresh(checkDialogSaves);
+  await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
+  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkReviewReadiness, checkSparseReplay, checkLapReview, checkFeedback, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
+    await checkFresh(check);
   }
   assert.deepEqual(errors, []);
 } finally {

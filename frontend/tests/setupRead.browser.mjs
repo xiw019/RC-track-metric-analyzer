@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { drawLimits } from "./manualLimits.browser.mjs";
 
 const version = "x-rc-setup";
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
@@ -19,6 +20,65 @@ function assertConflict(response, expected) {
   assert.equal(response.headers()["x-rc-conflict"], "setup");
   assert.ok(expected);
   assert.equal(response.request().headers()[version], expected);
+}
+
+async function retryDraft(page, url, label) {
+  const attempts = [];
+  const release = Promise.withResolvers();
+  await page.route(url, async (route) => {
+    attempts.push(route.request().postDataJSON());
+    if (attempts.length > 1) return route.continue();
+    await release.promise;
+    await route.fulfill({ status: 503, json: { detail: "Write unavailable" } });
+  });
+  const dialog = page.getByRole("dialog");
+  const submit = button(dialog, label);
+  const pending = page.waitForRequest(url);
+  await submit.click();
+  await pending;
+  try {
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Enter");
+    assert.ok(await button(dialog, "Cancel").isDisabled());
+    assert.ok(await dialog.locator("footer button:last-child").isDisabled());
+  } finally {
+    release.resolve();
+  }
+  await dialog.getByRole("alert").filter({ hasText: "Write unavailable" }).waitFor();
+  assert.equal(await page.locator(".banner.warn").count(), 0);
+  assert.equal(attempts.length, 1);
+  const saved = page.waitForResponse(url);
+  await submit.press("Enter");
+  assert.ok((await saved).ok());
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], attempts[0]);
+}
+
+export async function checkDialogSaves(page, origin) {
+  await page.goto(origin);
+  const read = page.waitForResponse("**/api/videos/*");
+  await page.locator(".actRun .actOpen").first().click();
+  const metadata = await read;
+  const original = (await metadata.json()).calibration;
+  const dialog = page.getByRole("dialog");
+  const calibration = metadata.url() + "/calibration";
+  try {
+    await button(page.frameLocator("iframe"), "All tools").click();
+    await page.locator("button.track-limits-toggle").click();
+    await drawLimits(page, dialog);
+    await retryDraft(page, calibration, "Save limits");
+    await page.locator(".track-menu .pop-btn").click();
+    await page.getByRole("button", { name: /Move the finish line/ }).click();
+    await button(dialog, "Clear line").click();
+    await retryDraft(page, calibration + "/finish", "Remove finish line");
+    const saved = (await (await page.request.get(metadata.url())).json()).calibration;
+    assert.equal(saved.drive_mask.outer.length, 4);
+    assert.deepEqual(saved.finish, []);
+    console.log("Pending saves resist Escape. Limits and finish drafts survive 503 and retry once.");
+  } finally {
+    await saveFromPeer(page, metadata.url(), original);
+  }
 }
 
 export async function checkSetupRead(page, origin) {

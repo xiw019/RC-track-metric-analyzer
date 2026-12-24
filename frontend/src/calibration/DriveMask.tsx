@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { useId, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
+import { useCalibrationDialog } from "./useCalibrationDialog";
 import {
   Check,
   CircleOff,
@@ -62,14 +63,12 @@ export function LimitsOutline({ view, value }: { view: BirdProjection; value: Dr
 }
 
 export default function DriveMask({ view, value, onClose, onSave }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { dialog, saving: busy, error, setError, save } = useCalibrationDialog(onClose);
   const maskId = useId();
   const [history, setHistory] = useState<Sketch[]>([{ ...empty, ...value }]);
   const [cursor, setCursor] = useState<Point | null>(null);
   const [highlight, setHighlight] = useState<number | null>(null);
   const [image, setImage] = useState("loading");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const sketch = history[history.length - 1];
   const [drag, setDrag] = useState<{ index: number; point: Point } | null>(null);
   const { holes, draft } = sketch;
@@ -86,12 +85,6 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
   const total =
     outer.length + draft.length + holes.reduce((n, h) => n + h.length, 0);
   const full = total >= 512 || draft.length >= 128 || holes.length >= 16;
-
-  useEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    return () => modal.close();
-  }, []);
 
   function update(next: Sketch) {
     setHistory([...history, next]);
@@ -167,19 +160,6 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
     return [p.x / ppm + ox, p.y / ppm + oy];
   }
 
-  async function save() {
-    setBusy(true);
-    setError("");
-    try {
-      await onSave(excluding ? { outer, holes } : null);
-      onClose();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not save track limits.",
-      );
-      setBusy(false);
-    }
-  }
   return createPortal(
     <dialog
       ref={dialog}
@@ -414,7 +394,10 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
             busy || !!drag || !!draft.length || image !== "ready" || history.length === 1
           }
           className="dm-save"
-          onClick={save}
+          onClick={() => save(
+            onSave, excluding ? { outer, holes } : null,
+            "Could not save track limits.",
+          )}
         >
           {busy ? (
             <LoaderCircle size={15} className="spin" />

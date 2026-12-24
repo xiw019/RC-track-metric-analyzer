@@ -8,6 +8,15 @@ export function editorHeaders(route) {
   return Object.fromEntries(keys.map((key) => [key, headers[key]]));
 }
 
+export async function drawLimits(page, dialog) {
+  await dialog.getByRole("button", { name: "Detect boundary", disabled: false }).waitFor();
+  const box = await dialog.locator(".dm-map image").boundingBox();
+  const corners = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]];
+  for (const [x, y] of corners)
+    await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+  await dialog.getByRole("button", { name: "Close shape" }).click();
+}
+
 export async function checkManualLimits({ page, button, recording, writes, car }) {
   const calibration = recording + "/calibration";
   const telemetry = recording + "/results";
@@ -27,12 +36,7 @@ export async function checkManualLimits({ page, button, recording, writes, car }
   assert.equal(reads, 1);
 
   await page.locator("button.track-limits-toggle").click();
-  await button("Detect boundary", dialog).and(page.locator(":enabled")).waitFor();
-  const box = await dialog.locator(".dm-map image").boundingBox();
-  const corners = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]];
-  for (const [x, y] of corners)
-    await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
-  await button("Close shape", dialog).click();
+  await drawLimits(page, dialog);
 
   // Save to the real server, but make the first report unreadable.
   await page.route(telemetry, (route) => route.fulfill({

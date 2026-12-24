@@ -2,6 +2,7 @@ import ZoomControls from "./ZoomControls";
 import {type Tie,type Entry,checkRows,seedFromGrid,tileMap} from "./tileGeometry";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
+import { useCalibrationDialog } from "./useCalibrationDialog";
 import {
   Check,
   ChevronRight,
@@ -129,8 +130,8 @@ export function TileEditor({
   autoDetect?: boolean;
   close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null),
-    viewport = useRef<HTMLDivElement>(null),
+  const { dialog, saving, error, setError, save } = useCalibrationDialog(close);
+  const viewport = useRef<HTMLDivElement>(null),
     plane = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Snapshot>(() => {
     const extras: Entry[] = [];
@@ -143,16 +144,15 @@ export function TileEditor({
   const { rows, active } = draft;
   const [automatic, setAutomatic] = useState("");
   const [checking, setChecking] = useState(false);
+  const previewButton = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<GridInspection | null>(null);
   const [scanning, setScanning] = useState(false);
   const started = useRef(false);
   const [undo, setUndo] = useState<Snapshot[]>([]),
     [ready, setReady] = useState(false),
     [failed, setFailed] = useState(false),
-    [saving, setSaving] = useState(false),
     [guide, showGuide] = useState(true),
     [moving, move] = useState(false),
-    [error, setError] = useState(""),
     [zoom, setZoom] = useState(1);
   const [u, v, x, y] = rows[active],
     frozen = locked || saving || scanning || checking;
@@ -180,11 +180,6 @@ export function TileEditor({
     () => checkRows(rows, video),
     [rows, video],
   );
-  useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
   useEffect(() => {
     if (!ready) return;
     const frame = plane.current!,
@@ -290,6 +285,10 @@ export function TileEditor({
       void detect();
     }
   }, [autoDetect, ready]);
+  // The pending lookup disabled the opener before the preview could take focus.
+  useEffect(() => {
+    if (preview) return () => previewButton.current?.focus();
+  }, [preview]);
   async function inspect() {
     setChecking(true);
     setError("");
@@ -301,22 +300,12 @@ export function TileEditor({
       setChecking(false);
     }
   }
-  async function apply() {
+  function apply() {
     if (frozen || !ready || issue) return;
-    setError("");
-    setSaving(true);
-    try {
-      await onApply(withMarks(cal, ties));
-      close();
-    } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "Could not fit the grid. Check the marked intersections and try again.",
-      );
-    } finally {
-      setSaving(false);
-    }
+    return save(
+      onApply, withMarks(cal, ties),
+      "Could not fit the grid. Check the marked intersections and try again.",
+    );
   }
 
   return (
@@ -623,6 +612,7 @@ export function TileEditor({
         <button
           type="button"
           disabled={frozen || !ready || !!issue}
+          ref={previewButton}
           onClick={() => void inspect()}
         >
           {checking ? "Fitting…" : "Preview fit"}
@@ -631,7 +621,7 @@ export function TileEditor({
           type="button"
           className="cta"
           disabled={frozen || !ready || !!issue}
-          onClick={() => void apply()}
+          onClick={apply}
         >
           {saving ? (
             <>

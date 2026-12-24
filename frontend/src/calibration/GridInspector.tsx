@@ -1,6 +1,7 @@
 import ZoomControls from "./ZoomControls";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useCalibrationDialog } from "./useCalibrationDialog";
 import {
   ChevronLeft,
   ChevronRight,
@@ -48,11 +49,12 @@ export default function GridInspector({
   proposal,
   correction,
 }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { dialog, saving, error, setError, save } = useCalibrationDialog(onClose);
   const viewport = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLDivElement>(null);
   const local = useGridEdits(editor, correction?.cal, correction && original);
   const edits = proposal?.edits ?? local;
+  const action = proposal ?? correction;
   const data = edits?.data ?? original;
   const { points, fit, error_cm, projected } = data;
   const excluded = new Set(data.rejected ?? fit.rejected ?? []);
@@ -67,14 +69,12 @@ export default function GridInspector({
   const [marks, setMarks] = useState(true);
   const [offsets, setOffsets] = useState(false);
   const [status, setStatus] = useState("loading");
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState("");
   const { drag, bind } = usePointDrag(
     video,
     edits && !saving && !edits.pending
       ? (index, position) => {
           select(index);
-          setProblem("");
+          setError("");
           void edits.move(index, position);
         }
       : undefined,
@@ -85,11 +85,6 @@ export default function GridInspector({
   const frameUrl = "/api/videos/" + video.id + "/frames/" + data.reference;
   const method = methods[fit.method];
 
-  useEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    return () => modal.close();
-  }, []);
   function center(i: number) {
     const view = viewport.current,
       plane = image.current;
@@ -135,6 +130,8 @@ export default function GridInspector({
       aria-labelledby="gi-title"
       onCancel={(e) => {
         e.preventDefault();
+        // A preview lives inside TileEditor even when rendered through a portal.
+        e.stopPropagation();
         if (!saving) onClose();
       }}
       onClick={(e) => {
@@ -448,7 +445,7 @@ export default function GridInspector({
           )}
         </aside>
       </div>
-      {edits && (proposal || correction) && (
+      {edits && action && (
         <footer className="gi-decision">
           <div>
             <strong>
@@ -460,7 +457,7 @@ export default function GridInspector({
             {edits.cal.drive_mask && (
               <p>Changing the scale clears saved track limits.</p>
             )}
-            {problem && <p role="alert">{problem}</p>}
+            {error && <p role="alert">{error}</p>}
           </div>
           <div className="gi-buttons">
             <button
@@ -489,17 +486,7 @@ export default function GridInspector({
                 status !== "ready" ||
                 (!proposal && !edits.changed)
               }
-              onClick={async () => {
-                setSaving(true);
-                setProblem("");
-                try {
-                  await (proposal ?? correction)?.apply(edits.cal);
-                  onClose();
-                } catch (err) {
-                  setProblem((err as Error).message);
-                  setSaving(false);
-                }
-              }}
+              onClick={() => save(action.apply, edits.cal)}
             >
               {saving ? "Saving…" : (correction?.label ?? "Save calibration")}
             </button>

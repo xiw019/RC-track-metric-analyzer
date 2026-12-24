@@ -1,6 +1,7 @@
 import ZoomControls from "./ZoomControls";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { useCalibrationDialog } from "./useCalibrationDialog";
 import {
   Check,
   Flag,
@@ -38,15 +39,13 @@ export default function OverheadFinish({
   onCamera,
   onSave,
 }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { dialog, saving, error, setError, save } = useCalibrationDialog(onClose);
   const plane = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const start = useRef<Start | null>(null);
   const [steps, setSteps] = useState<Point[][]>([view.finish]);
   const [preview, setPreview] = useState<Point[]>();
   const [ready, setReady] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
   const [zoom, setZoom] = useState(1);
   const [showPath, setShowPath] = useState(true);
   const points = steps[steps.length - 1];
@@ -78,11 +77,6 @@ export default function OverheadFinish({
     changed &&
     !drag &&
     (clear || (points.length === 2 && !tooShort));
-  useEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    return () => modal.close();
-  }, []);
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d");
     if (!ctx || !car) return;
@@ -153,19 +147,6 @@ export default function OverheadFinish({
     start.current = null;
     setPreview(undefined);
   }
-  async function save() {
-    if (!canSave) return;
-    setSaving(true);
-    setError("");
-    try {
-      await onSave(points);
-      onClose();
-    } catch (err) {
-      setSaving(false);
-      setError((err as Error).message);
-    }
-  }
-
   return createPortal(
     <dialog
       className="of-modal"
@@ -343,7 +324,7 @@ export default function OverheadFinish({
           type="button"
           className="cta"
           disabled={!canSave}
-          onClick={save}
+          onClick={() => canSave && save(onSave, points)}
         >
           {saving ? (
             <LoaderCircle size={15} className="spin" />
