@@ -174,11 +174,12 @@ export function editorSource(choice: AnalysisChoice) {
       }
     }
   }
-  async function refresh(current: EditorReport | null, setup: SavedSetup, signal?: AbortSignal): Promise<ReportRefresh> {
-    // Only job completion passes null to accept a new track publication.
+  async function refresh(current: EditorReport | Job, setup: SavedSetup, signal?: AbortSignal): Promise<ReportRefresh> {
+    // A completed job can replace the previous report. Its own receipt pins the new one.
     try {
       const next = await report(setup, signal);
-      return !current || next[tracksVersion] === current[tracksVersion] ? next : "changed";
+      const expected = tracksVersion in current ? requireVersion(current[tracksVersion]) : current.tracks_version;
+      return expected && expected !== next[tracksVersion] ? "changed" : next;
     } catch (error) {
       return requestConflict(error) ?? null;
     }

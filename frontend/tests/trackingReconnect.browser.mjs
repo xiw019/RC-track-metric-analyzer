@@ -120,4 +120,16 @@ export async function checkTrackingReconnect(page, origin) {
   assert.equal(reads, 3);
   assert.deepEqual(requests, [status]);
   console.log("A replaced report on retry cleared the completed job without polling or resubmitting.");
+
+  requests.length = 0;
+  reads = 0;
+  await page.route(result, (route) => route.fulfill({
+    status: 409, headers: { "x-rc-conflict": "setup" }, json: { detail: "Changed setup" },
+  }), { times: 1 });
+  await page.reload();
+  await alert.getByText("Calibration changed. Reopen this Run before editing.").waitFor();
+  assert.equal(await pending(), null);
+  assert.equal(await retry.count(), 0);
+  assert.equal(reads, 2);
+  assert.deepEqual(requests, [status]);
 }

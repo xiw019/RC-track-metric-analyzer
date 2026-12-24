@@ -12,13 +12,10 @@ export function useReportRefresh(editor: OpenEditor, setReport: (update: ReportU
   // Publish a saved setup and its measurements together. Keep the saved version
   // on a transient failure so retry never repeats the write.
   const refreshReport = useCallback(async (nextSetup: SavedSetup = setup, signal?: AbortSignal, receipt?: Job) => {
-    const read = receipt || result;
-    let next = read ? await source.refresh(receipt ? null : result, nextSetup, signal) : null;
+    const read = receipt ?? result;
+    const next = read ? await source.refresh(read, nextSetup, signal) : null;
     if (signal?.aborted) return null;
-    if (receipt && next && typeof next !== "string") {
-      trackPending(source.key, receipt.id, true);
-      if (receipt.tracks_version && receipt.tracks_version !== next[tracksVersion]) next = "changed";
-    }
+    if (receipt && next) trackPending(source.key, receipt.id, true);
     setReport((prior) => {
       if (prior.result !== result || prior.setup !== setup) return prior;
       if (!read) return { ...prior, setup: nextSetup };

@@ -222,7 +222,7 @@ test("Remeasurement and job completion pin only their own accepted setup", async
   assert.equal((await source.refresh(current, latest))[tracksVersion], "old");
   for (reply of ["wrong", "", "conflict"]) {
     assert.equal(await source.refresh(current, latest), "setup");
-    assert.equal(await source.refresh(null, latest), "setup");
+    assert.equal(await source.refresh({ video_id: video.id }, latest), "setup");
   }
   assert.deepEqual(sent, Array(7).fill("new"));
 });
