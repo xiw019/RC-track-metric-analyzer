@@ -11,6 +11,7 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,12 +19,12 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("RC Track Studio Setup")]
 [assembly: AssemblyProduct("RC Track Studio")]
-[assembly: AssemblyVersion("0.4.18.0")]
-[assembly: AssemblyFileVersion("0.4.18.0")]
+[assembly: AssemblyVersion("0.4.19.0")]
+[assembly: AssemblyFileVersion("0.4.19.0")]
 
 internal static class Setup {
     internal const string Product = Upgrade.Product;
-    internal const string Version = "0.4.18";
+    internal const string Version = "0.4.19";
     internal const string Launcher = Upgrade.Launcher;
 
     [DllImport("user32.dll")]
@@ -77,6 +78,12 @@ internal static class Setup {
     private static readonly string AddOn = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Name);
     private static readonly long[] PartSizes = { 1500000000L, 1534642186L };
 
+    // SHA256SUMS.txt from the same release, in archive order.
+    private static readonly string[] PartHashes = {
+        "83AD7C3898D30DEDAA8137072C89F31AB3DCEA60CD10D7288210C15E5C141C40",
+        "0D9AF0D322F7FB2D75B4FFD4E3A01A9F09FAD7923F829AC5C38F55F1EC0D5801"
+    };
+
     internal static Pack LocalPack {
         get {
             if (File.Exists(AddOn)) return Pack.Archive;
@@ -90,17 +97,24 @@ internal static class Setup {
         byte[] buffer = new byte[128 * 1024];
         long remaining = PartSizes[index], total = PartSizes.Sum();
         int last = -1;
-        while (remaining > 0) {
-            cancel.ThrowIfCancellationRequested();
-            int read = source.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
-            if (read == 0) throw new InvalidDataException("Incomplete GPU pack download.");
-            output.Write(buffer, 0, read);
-            remaining -= read;
-            int percent = (int)(output.Position * 100 / total);
-            if (progress != null && last != percent) progress.Report(percent);
-            last = percent;
+        using (var hash = SHA256.Create()) {
+            while (remaining > 0) {
+                cancel.ThrowIfCancellationRequested();
+                int read = source.Read(buffer, 0, (int)Math.Min(remaining, buffer.Length));
+                if (read == 0) throw new InvalidDataException("Incomplete GPU pack.");
+                hash.TransformBlock(buffer, 0, read, buffer, 0);
+                if (output != null) output.Write(buffer, 0, read);
+                remaining -= read;
+                int percent = (int)((output ?? source).Position * 100 / total);
+                if (progress != null && last != percent) progress.Report(percent);
+                last = percent;
+            }
+            hash.TransformFinalBlock(buffer, 0, 0);
+            if (BitConverter.ToString(hash.Hash).Replace("-", "") != PartHashes[index])
+                throw new InvalidDataException("GPU pack mismatch. Use the matching pack or run setup without it.");
         }
-        if (source.ReadByte() != -1) throw new InvalidDataException("Incorrect GPU pack size.");
+        if ((output != null || index == PartSizes.Length - 1) && source.ReadByte() != -1)
+            throw new InvalidDataException("Incorrect GPU pack size.");
     }
 
     private static void DownloadPart(string suffix, Stream output, int index, IProgress<int> progress,
@@ -126,43 +140,25 @@ internal static class Setup {
                              FileAccess.ReadWrite, FileShare.None, 131072, FileOptions.DeleteOnClose);
         try {
             if (choice == Pack.Download) ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            if (choice != Pack.Archive) {
-                for (int i = 0; i < PartSizes.Length; i++) {
-                    cancel.ThrowIfCancellationRequested();
-                    string suffix = i == 0 ? ".001" : ".002";
-                    if (choice == Pack.Download) DownloadPart(suffix, file, i, progress, cancel);
-                    else {
-                        var part = new FileInfo(AddOn + suffix);
-                        if (!part.Exists || part.Length != PartSizes[i])
-                            throw new InvalidDataException("Place both complete GPU parts (.001 and .002) beside Setup.");
-                        using (var input = part.OpenRead()) CopyPart(input, file, i, progress, cancel);
-                    }
+            for (int i = 0; i < PartSizes.Length; i++) {
+                cancel.ThrowIfCancellationRequested();
+                string suffix = i == 0 ? ".001" : ".002";
+                if (choice == Pack.Archive) CopyPart(file, null, i, progress, cancel);
+                else if (choice == Pack.Download) DownloadPart(suffix, file, i, progress, cancel);
+                else {
+                    var part = new FileInfo(AddOn + suffix);
+                    if (!part.Exists || part.Length != PartSizes[i])
+                        throw new InvalidDataException("Place both complete GPU parts (.001 and .002) beside Setup.");
+                    using (var input = part.OpenRead()) CopyPart(input, file, i, progress, cancel);
                 }
             }
-            cancel.ThrowIfCancellationRequested();
             file.Position = 0;
-            if (progress != null) progress.Report(100);
-            VerifyPack(file);
             cancel.ThrowIfCancellationRequested();
             return file;
         } catch {
             file.Dispose();
             cancel.ThrowIfCancellationRequested();
             throw;
-        }
-    }
-
-    // Only accept an add-on whose digest was pinned at setup build time.
-    private static void VerifyPack(Stream stream) {
-        using (var hash = System.Security.Cryptography.SHA256.Create())
-        using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("ai.sha256")) {
-            if (resource == null) throw new InvalidDataException("This setup does not accept an AI pack.");
-            string expected;
-            using (var reader = new StreamReader(resource)) expected = reader.ReadToEnd().Trim();
-            string actual = BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "");
-            if (!String.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("AI pack mismatch. Use the matching pack or run setup without it.");
-            stream.Position = 0;
         }
     }
 

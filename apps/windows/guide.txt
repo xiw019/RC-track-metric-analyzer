@@ -25,8 +25,10 @@ Installed recordings and sessions are stored locally in
 to the executable), use a writable folder. This copy keeps Library, WebView
 preferences and the startup log next to the executable. Portable preferences
 start fresh and persist in that copy. Keep the WebView folder private.
-Close the app before copying or backing up these folders. Reinstalling the
-app does not erase your library.
+Close Studio and back up the entire Library folder before upgrading.
+This version uses run-library-v4.sqlite3. Sessions from earlier catalogue
+formats are not migrated. Setup leaves original recordings in place.
+To reopen older Sessions, use the matching version with a backup copy.
 
 Close Studio before upgrading. Setup updates existing shortcuts and removes
 older installations after the new files are in place. If an older copy is

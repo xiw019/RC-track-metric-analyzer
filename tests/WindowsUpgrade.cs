@@ -19,6 +19,32 @@ internal static class WindowsUpgrade {
 
     [STAThread]
     static void Main(string[] args) {
+        // A CPU build must still validate the optional GPU archive before extraction.
+        string archive = Path.Combine(args[0], "RC-Track-Studio-0.3.0-AI.zip");
+        var flags = BindingFlags.NonPublic | BindingFlags.Static;
+        var sizes = (long[])typeof(Setup).GetField("PartSizes", flags).GetValue(null);
+        var digests = (string[])typeof(Setup).GetField("PartHashes", flags).GetValue(null);
+        // Exercise both archive layouts with two tiny parts in this test process only.
+        var token = System.Threading.CancellationToken.None;
+        for (int i = 0; i < 2; i++) {
+            byte[] part = System.Text.Encoding.ASCII.GetBytes(i == 0 ? "abc" : "de");
+            sizes[i] = part.Length;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                digests[i] = BitConverter.ToString(sha.ComputeHash(part)).Replace("-", "");
+            File.WriteAllBytes(archive + (i == 0 ? ".001" : ".002"), part);
+        }
+        using (var parts = Setup.PreparePack(Setup.LocalPack, null, token))
+            Check(parts.Length == 5 && parts.ReadByte() == 'a', "joined GPU parts");
+        File.WriteAllText(archive, "abcde");
+        using (var zip = Setup.PreparePack(Setup.LocalPack, null, token))
+            Check(zip.Length == 5 && zip.ReadByte() == 'a', "offline GPU archive");
+        foreach (string corrupt in new[] { "xbcde", "abcdx", "abcd", "abcdef" }) {
+            File.WriteAllText(archive, corrupt);
+            try {
+                using (Setup.PreparePack(Setup.LocalPack, null, token))
+                    throw new Exception("corrupt GPU archive accepted");
+            } catch (InvalidDataException) {}
+        }
         var version = new Version(Setup.Version);
         string root = Directory.CreateDirectory(Path.Combine(args[0], "install")).FullName;
         string desktop = Directory.CreateDirectory(Path.Combine(args[0], "desktop")).FullName;

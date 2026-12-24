@@ -149,10 +149,10 @@ On the configured Windows development machine install the frontend dependencies 
 ```powershell
 python -I -B apps/windows/package_runtime.py
 python -I -B apps/export_onnx.py
-# Optional NVIDIA pack. Build it first so setup can verify the matching ZIP.
-python -I -B apps/windows/package_ai.py
 python -I -B apps/windows/build_studio.py --skip-runtime
 ```
+
+Setup verifies the optional NVIDIA pack against the published v0.3.0 part sizes and SHA-256 values in `Setup.cs`. No local GPU archive is needed to build Studio. Use `apps/windows/package_ai.py` only when preparing a new pack. Update the pack version, sizes and digests together.
 
 The final build stages ONNX automatically. The script reads the pinned Microsoft.Web.WebView2 1.0.4402.50 NuGet package from Downloads or `--sdk`, and uses the .NET Framework C# compiler. See `apps/windows/package_runtime.py` for native dependencies, FFmpeg and license file inputs. Find the installer and portable ZIP under `local_data/builds/v<version>`. For local validation, run the installer with `/extract "C:\path\to\new-folder"` to unpack without installing.
 
