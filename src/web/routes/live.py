@@ -22,7 +22,7 @@ from ...live.devices import cameras
 from ...live.receiver import HEIGHT, WIDTH, finish_recording
 from ...live.session import CAPTURE_CHANGED, TIMING_STOPPED, LiveSession, storage_full
 from ..schemas import Car, VehicleId, VehicleLabel
-from ..services import practice_archive
+from ..services import practice_archive, practice_identity
 from ..services.activity_catalogue import CatalogueUnavailable
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.practice_store import PracticeStore
@@ -193,7 +193,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     current_user = Depends(user)
     capture_header = Header(None, alias='X-RC-Capture')
     camera = app.state.live = LiveCamera(queue)
-    register_practice(app, current_user, store, camera)
+    register_practice(app, current_user, store)
     tracks = TrackLibrary(store)
 
     try:
@@ -461,8 +461,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     return camera
 
 
-def register_practice(app: FastAPI, current_user, store: RecordingStore, camera: LiveCamera):
-    """Read committed timing independently of camera operation. Serialize edits with capture."""
+def register_practice(app: FastAPI, current_user, store: RecordingStore):
+    """Read committed timing independently of camera operation."""
     @app.get('/api/practice/{key}/runs/{run}')
     def analysis(key: str, run: str, after: int = 0, username=current_user):
         return RunAnalysis(ActivityWorkspace(store, username), key, run).summary(after)
@@ -480,17 +480,11 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore, camera:
         path = RunAnalysis(ActivityWorkspace(store, username), key, run).video(stint, number, source)
         return FileResponse(path, media_type='video/mp4', headers={'Cache-Control': 'private, no-store'})
 
-    def journal_for(key, username):
-        return PracticeStore(ActivityWorkspace(store, username), key)
-
     @app.get('/api/practice/{key}/laps')
     def laps(key: str, before: int | None = Query(None, gt=0, le=2**63 - 1),
              limit: int = Query(25, ge=1, le=100), username=current_user):
-        return journal_for(key, username).laps(before, limit)
-
-    @app.get('/api/practice/{key}')
-    def history(key: str, username=current_user):
-        return journal_for(key, username).history()
+        workspace = ActivityWorkspace(store, username)
+        return practice_identity.recent_laps(workspace.catalogue, key, before, limit)
 
 
 def register_vehicles(app: FastAPI, current_user, store: RecordingStore, camera: LiveCamera | None):

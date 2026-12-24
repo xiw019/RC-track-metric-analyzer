@@ -62,7 +62,7 @@ class LiveReviewTests(VehicleLibraryCase):
         other = ActivityWorkspace(self.workspace.store, 'other')
         other.catalogue.save(ActivitySession('b' * 24, 'Untimed', date.today()))
         before = other.catalogue.path.read_bytes()
-        route = next(r for r in self.client.app.routes if r.path == '/api/practice/{key}')
+        route = next(r for r in self.client.app.routes if r.path == '/api/practice/{key}/laps')
         user = route.dependant.dependencies[0].call
         with patch.dict(self.client.app.dependency_overrides, {user: lambda: 'other'}):
             self.assertEqual(self.client.get(self.laps).status_code, 404)

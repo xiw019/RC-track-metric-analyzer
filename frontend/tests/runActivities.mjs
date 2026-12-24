@@ -1123,7 +1123,9 @@ try {
   const waiting = await read("live");
   assert.equal(waiting.selected_only, true);
   assert.deepEqual(waiting.cars, []);
-  assert.deepEqual(await read("practice/" + capture.activity_id), []);
+  const practice = "practice/" + capture.activity_id;
+  const readStints = async () => (await read(practice + "/identities")).entries;
+  assert.deepEqual(await readStints(), []);
   const token = waiting.choices[0].token;
   await candidate.dispatchEvent("pointerdown", { button: 0 });
   await home.locator(".runSummary tbody tr").first().waitFor();
@@ -1157,9 +1159,8 @@ try {
   assert.ok(assignedStint.entry_id && assignedStint.vehicle_id);
   assert.ok(assignedStint.tracks[0].id);
   assert.equal(assignedStint.corrections[0].previous, 1);
-  const reopened = await read("practice/" + capture.activity_id);
+  const reopened = await readStints();
   assert.deepEqual(reopened[0], assignedStint);
-  const practice = "practice/" + capture.activity_id;
   const photoResponse = (id) =>
     page.request.get(origin + "/api/" + practice + "/photos/" + id);
   assert.equal((await photoResponse(assignedStint.id)).status(), 204);

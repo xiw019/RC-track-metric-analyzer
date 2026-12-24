@@ -445,8 +445,8 @@ class CameraTests(unittest.TestCase):
                        4, (180, 230, 240), -1)
             video.write(image)
         video.release()
-        url = '/api/practice/' + self.session['id']
-        self.assertEqual(self.client.get(url).json(), [])
+        path = '/api/practice/' + self.session['id'] + '/identities'
+        self.assertEqual(self.client.get(path).raise_for_status().json()['entries'], [])
         with patch.object(WindowsReceiver, 'source', return_value=['-stream_loop', '-1', '-i', str(source)]):
             body = dict(self.request, automatic='activity')
             self.start_capture(body)
@@ -461,7 +461,7 @@ class CameraTests(unittest.TestCase):
                                               json={'version': 1}).status_code, 409)
             state = self.wait_for(lambda s: s['cars'] and s['cars'][0]['count'] >= 2)
             self.assertAlmostEqual(state['cars'][0]['best'], 2, delta=.05)
-            record, = self.client.get(url).json()
+            record, = self.client.get(path).raise_for_status().json()['entries']
             self.assertIsNone(record['reason'])
             self.assertGreaterEqual(len(record['laps']), 2)
             capture = self.app.state.live.session
@@ -473,9 +473,8 @@ class CameraTests(unittest.TestCase):
             self.assertEqual(run['id'], record['run'])
             self.assertTrue(run['sources'][0]['available'])
             self.assertFalse(any(t.is_alive() for t in capture._threads))
-        saved, = self.client.get(url).json()
+        saved, = self.client.get(path).raise_for_status().json()['entries']
         self.assertEqual(saved['reason'], 'stopped')
-        path = url + '/identities'
         change = dict(stint=saved['id'], previous=saved['vehicle'], target=None,
                       revision=len(saved['corrections']))
         edit = dict(changes=[change])
@@ -483,7 +482,7 @@ class CameraTests(unittest.TestCase):
         self.assertNotEqual(updated['vehicle'], saved['vehicle'])
         self.assertEqual(updated['laps'], saved['laps'])
         self.assertEqual(self.client.patch(path, json=edit).status_code, 409)
-        self.assertEqual(self.client.get(url).json()[0]['vehicle'], updated['vehicle'])
+        self.assertEqual(self.client.get(path).raise_for_status().json()['entries'][0]['vehicle'], updated['vehicle'])
 
     def simulated_practice(self, windows, policy='data'):
         from threading import Event

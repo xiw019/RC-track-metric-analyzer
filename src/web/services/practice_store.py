@@ -219,28 +219,6 @@ class PracticeStore:
         with self.catalogue.transaction() as db:
             return identity.history(db, self.session)
 
-    def laps(self, before=None, limit=25):
-        """Page committed passages, including open Stints, in one read snapshot."""
-        with self.catalogue.transaction() as db:
-            identity.require_session(db, self.session)
-            visible = f'SELECT r.id, u.name FROM {VISIBLE_RUNS} WHERE r.session=:session'
-            if not db.execute(visible + ' LIMIT 1', dict(session=self.session)).fetchone():
-                return dict(laps=[], more=False)
-            # Keep the reverse rowid seek outermost. Starting at Stints would
-            # collect and sort the entire session before returning the first page.
-            rows = db.execute(f"""WITH visible AS ({visible})
-                SELECT p.rowid AS cursor, s.run, visible.name AS run_name, p.stint, s.started,
-                    s.vehicle, (SELECT v.name FROM practice_entries e JOIN practice_vehicles v
-                        ON v.id=e.vehicle_id WHERE e.session=:session AND e.number=s.vehicle) AS name,
-                    p.number, p.duration
-                FROM passages p CROSS JOIN stints s ON s.id=p.stint
-                CROSS JOIN visible ON visible.id=s.run
-                WHERE p.rowid<=:last
-                ORDER BY p.rowid DESC LIMIT :size""",
-                dict(last=before-1 if before is not None else 2**63-1,
-                     session=self.session, size=limit+1)).fetchall()
-        return dict(laps=[dict(row) for row in rows[:limit]], more=len(rows) > limit)
-
     def reserve(self, run, at):
         name = f'{secrets.token_hex(8)}_Practice.mp4'
         with self.catalogue.transaction(write=True) as db:
