@@ -1,4 +1,4 @@
-import { api, apiResponse, ApiError } from "../api.ts";
+import { apiResponse, ApiError } from "../api.ts";
 import type { Video, Result, Job, Cal } from "../types";
 import type { Suggestion } from "../analysis/selection";
 import type { AnalysisChoice } from "../activity/model";
@@ -7,7 +7,8 @@ import type { restoreDraft } from "./drafts";
 // Pin the version to this response without exposing it to report exports.
 const versionHeader = "X-RC-Tracks";
 export const tracksVersion = Symbol(versionHeader);
-export type EditorReport = Result & { [tracksVersion]: string };
+const setupVersion = Symbol("reportSetup");
+export type EditorReport = Result & { [tracksVersion]: string; [setupVersion]: string };
 export type ReportConflict = "changed" | "setup";
 export type ReportRefresh = EditorReport | ReportConflict | null;
 export const tracksChanged = "The saved tracks changed. Reopen this Run before editing.";
@@ -66,10 +67,9 @@ export function editorSource(choice: AnalysisChoice) {
     "X-RC-Run": runId,
     "X-RC-Source": id,
   };
-  async function exchange<T>(
-    suffix: string, init?: RequestInit,
-    { setup, tracks, verifySetup }: { setup?: string; tracks?: string; verifySetup?: boolean } = {},
-  ) {
+  type Versions = { setup?: string; tracks?: string; verifySetup?: boolean };
+  async function responseFor(suffix: string, init?: RequestInit, versions: Versions = {}) {
+    const { setup, tracks, verifySetup } = versions;
     const signal = init?.signal;
     signal?.throwIfAborted();
     const headers = { ...owner, ...(setup && { [setupHeader]: setup }), ...(tracks && { [versionHeader]: tracks }) };
@@ -80,8 +80,12 @@ export function editorSource(choice: AnalysisChoice) {
         throw new Error(suffix === "/results" ? mismatchedReport : "Run source unavailable.");
     }
     if (verifySetup && response.headers.get(setupHeader) !== setup) throw new SetupChanged();
+    return response;
+  }
+  async function exchange<T>(suffix: string, init?: RequestInit, versions?: Versions) {
+    const response = await responseFor(suffix, init, versions);
     const data = init?.method === "HEAD" ? undefined : await response.json();
-    signal?.throwIfAborted();
+    init?.signal?.throwIfAborted();
     return { data: data as T, headers: response.headers };
   }
   async function request<T>(suffix: string, init?: RequestInit): Promise<T> {
@@ -135,7 +139,17 @@ export function editorSource(choice: AnalysisChoice) {
   }
   async function report(setup: SavedSetup, signal?: AbortSignal): Promise<EditorReport> {
     const { data, headers } = await readSetup<Result>(setup, "/results", { signal });
-    return { ...checkedReport(data, id), [tracksVersion]: requireVersion(headers.get(versionHeader)) };
+    return { ...checkedReport(data, id), [tracksVersion]: requireVersion(headers.get(versionHeader)),
+      [setupVersion]: setup.version };
+  }
+  async function download(current: EditorReport, format: "json" | "csv") {
+    checkedReport(current, id);
+    const tracks = requireVersion(current[tracksVersion]);
+    const setup = requireVersion(current[setupVersion], setupChanged);
+    const response = await responseFor("/export/" + format, { cache: "no-store" },
+      { tracks, setup, verifySetup: true });
+    if (response.headers.get(versionHeader) !== tracks) throw new Error(tracksChanged);
+    return response.blob();
   }
   async function open(signal: AbortSignal) {
     async function read() {
@@ -178,7 +192,7 @@ export function editorSource(choice: AnalysisChoice) {
   }
   return {
     ...choice, base, key: JSON.stringify([sessionId, runId, id]),
-    request, metadata, open, saveSetup, checkLimits, findCars, checkSetup, report, refresh, rename, track,
+    request, metadata, open, saveSetup, checkLimits, findCars, checkSetup, report, refresh, download, rename, track,
   };
 }
 
@@ -187,12 +201,24 @@ export type ReportOwner = { sessionId: string; runId: string; linkId: string };
 export async function fetchSavedReport(
   { sessionId, runId, linkId }: ReportOwner,
   signal?: AbortSignal,
+  revision?: string,
 ) {
-  const report = await api<{
+  const [tracks, setup, extra] = revision?.split(".") ?? [];
+  if (revision !== undefined && (!tracks || !setup || extra !== undefined))
+    throw new Error(mismatchedReport);
+  const response = await apiResponse(`/activities/${sessionId}/runs/${runId}/sources/${linkId}/report`, {
+    signal, headers: revision ? { [versionHeader]: tracks, [setupHeader]: setup } : undefined,
+  });
+  signal?.throwIfAborted();
+  if (revision !== undefined) {
+    if (response.headers.get(versionHeader) !== tracks) throw new Error(tracksChanged);
+    if (response.headers.get(setupHeader) !== setup) throw new SetupChanged();
+  }
+  const report: {
     session_id: string;
     run_id: string;
     result: Result & { video: Video };
-  }>(`/activities/${sessionId}/runs/${runId}/sources/${linkId}/report`, { signal });
+  } = await response.json();
   signal?.throwIfAborted();
   if (report?.session_id !== sessionId || report.run_id !== runId)
     throw new Error(mismatchedReport);

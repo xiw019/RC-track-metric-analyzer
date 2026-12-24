@@ -963,9 +963,10 @@ export default function Workspace({
         {backToRuns}
         {result && mode === "review" && (
           <TimingActions
-            cars={result.cars}
+            report={result}
             fps={v.fps}
-            base={source.base}
+            source={source}
+            task={task}
             locked={locked}
             onGrid={adjustGrid}
             onFinish={openFinish}

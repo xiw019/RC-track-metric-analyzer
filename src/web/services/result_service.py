@@ -12,12 +12,14 @@ from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for
 from . import media
 from .recording_store import Recording, RecordingStore, ReportSource, SetupChanged
+from .report_cache import ReportCache
 from .report_projection import ProjectionFiles, alignment_stamp, load_projection, projection_key, save_projection
 
 
 class ResultService:
     def __init__(self, store: RecordingStore):
         self.store = store
+        self.cache = ReportCache()
 
     def result_for(self, username: str, video_id: str) -> RecordedAnalysis:
         result, _ = self.measure(self.store.recording(username, video_id))

@@ -8,39 +8,49 @@ import {
   Route,
 } from "lucide-react";
 import Popup from "../Popup";
-import type { ResultCar } from "../types";
+import type { EditorReport, EditorSource } from "../library/recording";
 import { lapTable } from "./records";
 import "./review-tools.css";
 
 type Props = {
-  cars: ResultCar[];
+  report: EditorReport;
   fps: number;
-  base: string;
+  source: EditorSource;
+  task: (action: () => Promise<void>) => void;
   locked: boolean;
   onFinish?: () => void;
   onLimits?: () => void;
   onGrid?: () => void;
 };
 
-function exportLaps(cars: ResultCar[], fps: number) {
+function saveFile(file: Blob, name: string) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(
-    new Blob([lapTable(cars, fps)], { type: "text/csv;charset=utf-8" }),
-  );
-  a.download = "laps.csv";
+  a.href = URL.createObjectURL(file);
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
 export function TimingActions({
-  cars,
+  report,
   fps,
-  base,
+  source,
+  task,
   locked,
   onFinish,
   onLimits,
   onGrid,
 }: Props) {
+  function exportLaps() {
+    const csv = new Blob([lapTable(report.cars, fps)], { type: "text/csv;charset=utf-8" });
+    saveFile(csv, "laps.csv");
+  }
+  function download(format: "csv" | "json") {
+    task(async () => {
+      const file = await source.download(report, format);
+      saveFile(file, format === "json" ? "session.json" : "trajectory.csv");
+    });
+  }
   return (
     <div className="td-actions">
       <Popup
@@ -76,6 +86,7 @@ export function TimingActions({
       </Popup>
       <Popup
         name="downloads"
+        disabled={locked}
         label={
           <>
             <Download size={16} />
@@ -83,17 +94,17 @@ export function TimingActions({
           </>
         }
       >
-        <button type="button" onClick={() => exportLaps(cars, fps)}>
+        <button type="button" onClick={exportLaps}>
           <FileSpreadsheet size={17} /> Lap times <small>CSV</small>
         </button>
-        <a href={"/api" + base + "/export/csv"} download>
+        <button type="button" onClick={() => download("csv")}>
           <FileSpreadsheet size={17} />
           Frame data <small>CSV</small>
-        </a>
-        <a href={"/api" + base + "/export/json"} download>
+        </button>
+        <button type="button" onClick={() => download("json")}>
           <Braces size={17} />
           Full analysis <small>JSON</small>
-        </a>
+        </button>
       </Popup>
     </div>
   );
