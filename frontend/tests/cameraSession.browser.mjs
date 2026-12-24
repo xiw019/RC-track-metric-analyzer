@@ -68,9 +68,11 @@ export async function checkCameraSession(page, origin) {
     await page.route(live + "/stop", (r) => {
       status = { state: "off" };
       return r.fulfill({ json: { session: owner } });
-    });
+    }, { times: 1 });
+    // A click can return before the stop request reaches the route.
+    const stopped = page.waitForResponse(live + "/stop");
     await end.click();
-    await page.unroute(live + "/stop");
+    assert.equal((await stopped).status(), 200);
     await button("Back to runs").click();
   }
 
