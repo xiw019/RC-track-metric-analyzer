@@ -4,6 +4,12 @@
 
 Start with one Thursday practice at A Track. The driver takes three outings, moves a camera and wants to revisit the first outing. The visit owns three Runs. A recording supplies observations, a published map identifies a layout, and each Run owns its latest results. Each has its own identity and lifetime.
 
+## Vehicle assignment and analysis reports
+
+* Live, saved timing and recording review share VehiclePicker, useAssignmentSelection and useVehicleDirectory. The directory owns reads, aborts, retries, errors and guarded writes. Selection pins the revisions seen at selection time. A refresh supplies current labels without silently accepting a peer edit. Live applies changes to stints. RecordingAssignments validates the Session, Run, source and tracking generation before applying changes to tracks. Their undo scopes remain separate.
+* A tracking result supplies explicit car IDs and inclusive frame bounds. A row position cannot identify a vehicle. A sparse car sample cannot determine a clip boundary. Rebuild results that lack this metadata. Run source links hold synchronization inputs. Playback applies the clock offset.
+* AnalysisDesk creates a report for one recording generation. ReportView renders controls through a React portal. The report owns lap order, selection and playback commands. Each render indexes selected laps by the report's lap objects. The renderer owns the two video elements, animation and chart layers. It paints frame readouts without rebuilding the controls. A change of car or ordered selection invalidates the corresponding map. Style and language changes keep the players alive. Closing or replacing a report releases the players and resize listener.
+
 ## Workspace ownership
 
 * The Session catalogue owns list writes. New or saved Sessions move to the front. Loading details or removing a Run preserves rail order. ActivityWorkspace selects one form or trash panel. The Run list and the fresh Session check use the same target rule. A clock or adopted choice opens results. A single recording opens directly when available and can fall back to its saved report offline. Multiple unmeasured sources require an explicit choice. A source chosen explicitly stays pinned.

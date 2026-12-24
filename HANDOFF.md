@@ -1,5 +1,7 @@
 # RC Track Studio engineering handoff
 
+**Shared vehicle assignments and React analysis through fd4b90b.** See [ownership](docs/Architecture.md#vehicle-assignment-and-analysis-reports) and [R43-R47 evidence](docs/ReviewVerification.md#replacement-from-5d6b4cd). Deploy the client and engine together. Rebuild experimental tracking results without explicit bounds or car IDs. The catalogue schema did not change. Roll back both components to 5d6b4cd if needed. The older Windows candidate excludes this replacement. Full discovery had one blocked upgrade test (WinError 4551) and 781 passes. The Windows delivery gate remains open.
+
 **Workspace consolidation through b21dd70.** See [R38-R42](docs/ProjectChecklist.md#workspace-consolidation-from-feeb978) and [checks](docs/ReviewVerification.md#workspace-consolidation-from-feeb978). Frontend only. Rebuild the client from feeb978 to roll back this group. The Windows release gate remains open.
 
 **Retirement after c2095b4.** See [R26-R37](docs/ProjectChecklist.md#retirement-from-c2095b4) and [evidence](docs/ReviewVerification.md#retirement-from-c2095b4). Use the client and engine together. Roll back both to c2095b4 if needed. The catalogue schema did not change. The older 0.4.19 local build excludes this work and must not be shipped. Regenerate the build and rerun release checks on the integration source before publication.
@@ -178,7 +180,7 @@ Decide which values are required at each level. A transponder could supply cross
 
 ### P1.2 · Type the analysis workbench incrementally
 
-[AnalysisDesk](frontend/src/analysis/workbench/AnalysisDesk.tsx) owns a scoped shadow root. Its [controller](frontend/src/analysis/workbench/desk.js) delegates input and releases both players and event handlers on exit. Keep computed charts, timing and keyboard behavior covered by the production module tests and browser fixtures.
+[AnalysisDesk](frontend/src/analysis/workbench/AnalysisDesk.tsx) owns a scoped shadow root. [ReportView](frontend/src/analysis/workbench/ReportView.tsx) binds React controls to [report commands](frontend/src/analysis/workbench/report.ts). The host disposes both players and the resize listener on exit. Keep computed charts, timing and keyboard behavior covered by the production module tests and browser fixtures.
 
 **Acceptance.** Compare the same positions in both speed units. Verify language and unit changes preserve the playhead. Check the [chart cache](frontend/src/analysis/workbench/channels.js) after resizing, changing pixel ratio, changing the active car or reference lap, crossing sectors and switching recordings. Keep animation callbacks and translation observers scoped to the current document.
 

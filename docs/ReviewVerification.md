@@ -1,5 +1,34 @@
 # Timing and identity verification
 
+## Replacement from 5d6b4cd
+
+The integration source is fd4b90b. Count physical lines from git archive under src and frontend/src, including declarations. CSS is separate.
+
+| Production | 5d6b4cd | fd4b90b | Change |
+| --- | ---: | ---: | ---: |
+| Python | 18,347 | 18,330 | -17 |
+| TypeScript | 8,239 | 8,444 | +205 |
+| TSX | 19,071 | 19,520 | +449 |
+| JavaScript | 2,509 | 1,251 | -1,258 |
+| Total | 48,166 | 47,545 | -621 |
+| CSS | 9,977 | 9,980 | +3 |
+
+Production diff across 33 files has 1,054 insertions and 1,675 deletions. Tests gained 87 lines. R43 added six production lines for shared reads, writes, selection and revision checks. R44 removed 17. R45 and the queued input fix removed 613 net. R47 added three lines for keyboard navigation and disambiguation of vehicle names. The replacement retires controls.js, views.js, markup.js, desk.js and desk.d.ts. There are no remaining report data-action attributes or HTML string dispatchers. The recording renderer still uses JavaScript for media, frame updates and charts. Workspace and ActivityWorkspace stay at 1,017 and 570 lines in this batch.
+
+TypeScript AST counts across frontend/src changed from 226 to 222 useState calls, 62 to 61 useEffect, 60 to 59 useRef and 24 to 27 useLayoutEffect. The additional layout effects coordinate the portal, language and focus with mounted controls. These counts describe source structure only. No timing improvement was measured.
+
+Independent QA reanalysed saved A and B results and checked six laps against the previous engine. Static React rendering covered A with two cars and four laps, and B with two cars and two laps including a car without a lap. These checks reused stored samples. They did not decode the original videos or run detection. Malformed results with missing clip bounds or missing or duplicate IDs were rejected.
+
+Chrome exposed a language button attached before portal mount. QA and Quality found stale map layers when React retained a canvas after car and lap changes. Regression checks cover cache reuse and invalidation on the same canvas. The first activity run timed out because the test selected a retired list index. Selecting by source ID exposed an actual queued command entering the editor during a pending switch. Guarding captured events restored the original checks for a single read, failure, focus and playhead recovery. A separate local Chrome probe injected a failure while drawing the lap progression chart. Retry restored the report with one active video source and Escape returned to Runs.
+
+At 4c1c01d, npm test passed 237 tests and npm run build passed TypeScript and Vite. All three Chrome fixtures passed with temporary libraries and simulated camera input. Checks included 2,412 telemetry values, four viewports, bilingual reopening, a delayed source switch, independent draft ranges, Live comparison, vehicle changes, undo, conflicts and clock offsets. The 90 targeted Python checks passed. Physical cameras, long soak tests and the release reference suite were outside this check.
+
+Full Python discovery ran 782 tests in 701.782 seconds. 781 passed. Windows Application Control rejected the temporary test.exe before the Windows upgrade assertions ran (WinError 4551). Standalone discovery with -p test_windows_upgrade.py reproduced the block. No installer or system policy was changed. The branch still needs a passing upgrade check and the private reference comparisons before release.
+
+After R47, npm test again passed all 237 tests and npm run build completed. The dashboard and desk fixtures passed on fd4b90b, including the identity option that collides with New car identity, language changes and Enter on a lap row. The simulated Live exercise ran on 4c1c01d. Earlier runs logged WinError 10054 during local connection teardown. No assertion was relaxed.
+
+At fd4b90b, a separate Chrome exercise used temporary copies of A and B, each in a new catalogue. It imported the asset, seeded the existing tracking samples and supplied fixture geometry for timing. A had 919 video frames and 900 observation frames. B had 2,044 and 1,799. On each of 20 consecutive opens per recording the client checked the car and lap totals, decoded a frame, stepped one frame and returned to Runs. After each exit the primary video element was detached with its source cleared. A showed distinct car and lap labels and opened two comparison players. On B, Enter on a lap button opened Replay. These checks establish media cleanup at the DOM level. They do not measure process memory, validate calibration accuracy or replace the three release reference sets.
+
 ## Workspace consolidation from feeb978
 
 At b21dd70 production code totals 48,166 lines, down 63 across 24 files with 366 insertions and 429 deletions. TS fell from 8,253 to 8,239 and TSX from 19,120 to 19,071. Other production languages and CSS did not change. Workspace remains 1,017 lines after absorbing finish dialog coordination. ActivityWorkspace fell from 577 to 570. Removed useFinishLine, useAnalysisRange and useCarSelection. Tests grew by 16 lines.
@@ -313,7 +342,7 @@ The production inventory at `c58df3d` is 19,121 Python lines, 27,974 TS and TSX 
 ### Client cleanup at b5f55a5
 
 * The [review](../frontend/src/replay/ReviewDetails.tsx) no longer scans every observed frame and fits an affine map. The workbench and review share the calibrated projection. QA checked a synthetic 6 × 3.2 m floor with a manual anchor and two grid controls against the Python viewport. The largest single-axis corner error in the manual workbench case fell from 3,206.84 pixels to below 0.001 pixel. Both grid controls stayed below 0.001 pixel. These are coordinate checks, not a camera accuracy estimate.
-* The [workbench controls](../frontend/src/analysis/workbench/controls.js) now send editor and home actions directly. The comparison saves and opens the same camera frame, pausing once. Overview reads only the selected car's speed. Replay still reads all visible cars. The [navigation tests](../frontend/tests/lapComparison.test.mjs) cover rejected comparison, bookmarking, editor entry and sample reads. Removed 54 unused translation keys and one duplicate match. The editor still exposes All tools and the offline report uses the shared chart code.
+* The [workbench controls](../frontend/src/analysis/workbench/report.ts) now send editor and home actions directly. The comparison saves and opens the same camera frame, pausing once. Overview reads only the selected car's speed. Replay still reads all visible cars. The [navigation tests](../frontend/tests/lapComparison.test.mjs) cover rejected comparison, bookmarking, editor entry and sample reads. Removed 54 unused translation keys and one duplicate match. The editor still exposes All tools and the offline report uses the shared chart code.
 * Relative to `87e0239`, eight production client files gained 64 lines and lost 204. Of the net 140 removed, 80 were projection or control logic and 60 were localization. Relative to `38e0ac2`, Python, TS, TSX and JS under `src` and `frontend/src` total 49,697 lines, up 2,092. Git with rename detection off reports 5,736 insertions and 3,644 deletions, including moves. Existing files grew by 727 lines, 17 added files contain 1,478 lines and the retired saved-session module contained 113. CSS and HTML are separate. Tests, generated output and packaging are excluded.
 
 Both recording fixtures completed 20 exits and reopens on `b5f55a5` using their saved observations. Car IDs, lap counts, assignments, frame 80 and the single calibration write matched the baseline. Both retained two video objects at every checkpoint. A second run compared the two client transforms against every observed sample with a projected position. The largest single-axis differences from the server were 0.000782 pixel over 1,340 samples on A and 0.000778 pixel over 1,060 samples on B. This checks projection consistency with the returned coordinates. It does not establish real-world position accuracy or rerun tracking.

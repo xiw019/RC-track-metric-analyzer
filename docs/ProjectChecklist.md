@@ -1,5 +1,15 @@
 # Activity workspace delivery checklist
 
+## Replacement from 5d6b4cd
+
+* [x] R43 Client. Unify Live and recording vehicle assignment controls and workflow. Keep mutation scopes and undo semantics.
+* [x] R44 Core. Retire positional car identity fallbacks and unused source methods. Protect real clip and clock behavior.
+* [x] R45 Coordinator. Replace the imperative report shell and its bridge. Preserve chart and media lifetimes.
+* [x] R46 Quality and QA. Check remaining consumers and verify the integrated build.
+* [x] R47 Product and Coordinator. Distinguish literal vehicle names from actions and make lap and sector shortcuts keyboard accessible.
+
+[Ownership](Architecture.md#vehicle-assignment-and-analysis-reports) and [verification](ReviewVerification.md#replacement-from-5d6b4cd) cover the shared directory, explicit metadata and the React report. Windows Application Control blocked the upgrade fixture on this machine. Keep the Windows delivery gate open.
+
 ## Workspace consolidation from feeb978
 
 * [x] R38 Coordinator and Architecture. Share Run destinations and remove explicit-source forwarding. Keep offline reports and peer changes safe.

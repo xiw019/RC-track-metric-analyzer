@@ -8,7 +8,7 @@ The editor prepares data. Opening a recording for analysis should never start a 
 * `analysis/useCarDetection.ts` owns the active request. A manual selection cancels the scan. A late response cannot replace the next selection.
 * `calibration/tileGeometry.ts` holds the existing fit checks and grid seed calculations. The three zoom controls share the same buttons and retain their individual reset behavior.
 * `replay/usePlaybackClock.ts` owns frame callbacks and timers. Its cleanup cancels the active callback or interval when playback stops.
-* `analysis/workbench/session.ts` defines the compact sample tuple. AnalysisDesk owns the shadow root and passes recording data to `createDesk`. Keep recording values out of script source.
+* `analysis/workbench/session.ts` defines the compact sample tuple. AnalysisDesk owns the shadow root and mounts ReportView with the commands from `createReport`. Keep recording values out of script source.
 * `analysis/workbench/channels.js` draws the static traces once for each combination of canvas size, pixel ratio, language, page, unit, cars, laps, sector and channels. Scrubbing updates markers and the cursor. Replacing the canvas discards its cached layer.
 
 ## Server boundaries
