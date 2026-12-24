@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 import uvicorn
 
+from src.web.services.activity_catalogue import CatalogueUnavailable
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.api import create_api
 from src.web.services.recording_store import RecordingStore
@@ -70,6 +71,29 @@ def measured_run(root, asset, car, video):
     save_oval(store, view, car, video)
 
 
+def trace_catalogue_errors(app):
+    """Report contention without logging user IDs, file names or response bodies."""
+    handle = app.exception_handlers[CatalogueUnavailable]
+
+    async def report(request, exc):
+        cause = exc.__cause__ or exc
+        code = getattr(cause, 'sqlite_errorname', None) or getattr(cause, 'errno', None)
+        elapsed = time.perf_counter() - request.scope['started']
+        cursor = request.query_params.get('after', '')
+        print('Catalogue 503', request.method, request.scope['route'].path,
+              type(cause).__name__, code, f'{elapsed:.3f}s',
+              'after', cursor if cursor.isdecimal() else '-', flush=True)
+        return await handle(request, exc)
+
+    app.add_exception_handler(CatalogueUnavailable, report)
+
+    async def timed(scope, receive, send):
+        scope['started'] = time.perf_counter()
+        await app(scope, receive, send)
+
+    return timed
+
+
 def main(runner='frontend/tests/runDesk.mjs', setup=None, verify=None):
     with tempfile.TemporaryDirectory() as directory, socket.socket() as listener:
         os.environ['RC_STUDIO_DATA'] = directory
@@ -81,7 +105,7 @@ def main(runner='frontend/tests/runDesk.mjs', setup=None, verify=None):
         listener.bind(('127.0.0.1', 0))
         url = f'http://127.0.0.1:{listener.getsockname()[1]}'
         app = create_api(desktop=True)
-        server = uvicorn.Server(uvicorn.Config(app, log_level='warning', ws='none'))
+        server = uvicorn.Server(uvicorn.Config(trace_catalogue_errors(app), log_level='warning', ws='none'))
         worker = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
         worker.start()
         try:
