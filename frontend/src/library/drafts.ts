@@ -1,5 +1,5 @@
 import { calibrationFrame, type EditorStep } from "../flow/navigation.ts";
-import { calibrationInputs } from "./recording.ts";
+import { calibrationInputs, tracksVersion, type EditorReport } from "./recording.ts";
 import { clipRange } from "../activity/model.ts";
 import type { Cal, Car, Result, Video } from "../types";
 
@@ -44,12 +44,12 @@ export function selectionChanged(
 }
 
 // Only retain the editable inputs. Never keep a recording or its samples alive.
-function basis(video: Video, result: Result | null, saved: Cal) {
+function basis(video: Video, result: EditorReport | null, saved: Cal) {
   const { drive_mask, limits_checked } = saved;
   return {
     recording: JSON.stringify([
       ...calibrationInputs(video, saved),
-      result && [result.start_frame, result.end_frame, savedBoxes(result)],
+      result && [result[tracksVersion], result.start_frame, result.end_frame, savedBoxes(result)],
     ]),
     limits:
       drive_mask || limits_checked
@@ -66,7 +66,7 @@ function projection(cal: Cal) {
 
 export function captureDraft(
   video: Video,
-  result: Result | null,
+  result: EditorReport | null,
   saved: Cal,
   setup: Setup,
 ) {
@@ -78,7 +78,7 @@ export function captureDraft(
 export function restoreDraft(
   draft: Draft | undefined,
   video: Video,
-  result: Result | null,
+  result: EditorReport | null,
   saved: Cal,
 ) {
   if (!draft) return;

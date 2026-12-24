@@ -55,6 +55,108 @@ class ReportReopenTests(unittest.TestCase):
         os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
         self.assertEqual(path.stat().st_mtime_ns, stamp.st_mtime_ns)
 
+    def edit_headers(self):
+        response = self.client.get(self.online, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        return {**self.headers, 'X-RC-Tracks': response.headers['X-RC-Tracks']}
+
+    def test_old_editor_cannot_write_after_replacement_or_undo(self):
+        old = self.edit_headers()
+        path = self.folder / 'tracks.json'
+        original = path.read_bytes()
+        # Another window republishes the exact same data, including car ID, box and name.
+        self.store.atomic_json(path, json.loads(original))
+        self.assertEqual(path.read_bytes(), original)
+        job = dict(frame=20, end_frame=389, bidirectional=False,
+                   cars=[dict(id=7, name='Old', bbox=[101, 36, 14, 14])])
+        actions = [
+            ('PATCH', '/cars/7', dict(name='Stale')),
+            ('POST', '/track', dict(job, keep_prefix=True)),
+            ('POST', '/track', job),
+            ('POST', '/track', dict(job, rf_detr=True)),
+            ('POST', '/recover', dict(bidirectional=True, rf_detr=False)),
+        ]
+        with patch('src.web.services.tracking_jobs.TrackingJobs._execute') as worker:
+            for headers in (old, {}, self.headers, {**self.headers, 'X-RC-Tracks': 'none'}):
+                for method, suffix, body in actions:
+                    reply = self.client.request(method, self.editor + suffix, headers=headers, json=body)
+                    self.assertEqual(reply.status_code, 409, reply.text)
+                    self.assertEqual(reply.headers['X-RC-Conflict'], 'tracks')
+                    self.assertEqual(reply.json()['detail'], 'The saved tracks changed. Reopen this Run before editing.')
+            worker.assert_not_called()
+        self.assertEqual(path.read_bytes(), original)
+        current = self.edit_headers()
+        self.assertNotEqual(old, current)
+        self.assertEqual(self.edit_headers(), current)
+        rename = self.client.patch(self.editor + '/cars/7', headers=current, json={'name': 'Green'})
+        self.assertEqual(rename.status_code, 200, rename.text)
+        updated = self.edit_headers()
+        self.assertNotEqual(updated, current)
+        self.assertEqual(rename.headers['X-RC-Tracks'], updated['X-RC-Tracks'])
+        self.replace_bytes('tracks.json', b'Green', b'White')
+        conflict = self.client.patch(self.editor + '/cars/7', headers=updated, json={'name': 'Stale'})
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(self.read(self.online)['cars'][0]['name'], 'White')
+
+    def test_missing_result_is_a_precondition_not_permission_to_overwrite(self):
+        path = self.folder / 'tracks.json'
+        saved = path.read_bytes()
+        path.unlink()
+        job = dict(frame=0, end_frame=50, bidirectional=False,
+                   cars=[dict(id=7, name='New', bbox=[101, 36, 14, 14])])
+        url = self.editor + '/track'
+        self.assertEqual(self.client.post(url, headers=self.headers, json=job).status_code, 409)
+        headers = {**self.headers, 'X-RC-Tracks': 'none'}
+        with patch('src.web.services.tracking_jobs.TrackingJobs._execute') as worker:
+            # A competing publication after a window opened an empty editor.
+            path.write_bytes(saved)
+            self.assertEqual(self.client.post(url, headers=headers, json=job).status_code, 409)
+            worker.assert_not_called()
+        self.assertEqual(path.read_bytes(), saved)
+
+    def test_editor_rejects_a_report_changed_during_measurement(self):
+        measure = result_service.analyse
+
+        def replace(*args, **kwargs):
+            self.replace_bytes('tracks.json', b'Amber', b'Green')
+            return measure(*args, **kwargs)
+
+        with patch.object(result_service, 'analyse', side_effect=replace):
+            response = self.client.get(self.online, headers=self.headers)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.headers['X-RC-Conflict'], 'tracks')
+        self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Green')
+
+    def test_delayed_job_cannot_consume_or_publish_another_generation(self):
+        from src.web.schemas import AnalysisOptions
+        from src.web.services.tracking_jobs import TrackingJobs
+
+        recording = self.store.recording('local', self.headers['X-RC-Source'])
+        queue = TrackingJobs(self.store)
+        self.addCleanup(queue.shutdown)
+        options = AnalysisOptions(rf_detr=False)
+
+        def replace(*args, **kwargs):
+            self.replace_bytes('tracks.json', b'Amber', b'Green')
+
+        for queued in (True, False):
+            with self.subTest(queued=queued), patch.object(queue, 'tracking_guard', return_value=None), \
+                    patch('src.web.services.tracking_jobs.review_gaps', side_effect=replace) as review:
+                # Hold the executor so another publisher can replace the tracks after admission.
+                with patch.object(queue._executor, 'submit') as submit:
+                    job = queue.enqueue(recording, options)
+                if queued:
+                    replace()
+                run, pending, body = submit.call_args.args
+                run(pending, body)
+                self.assertEqual(review.call_count, int(not queued))
+                finished = queue.status(recording.owner, job['id'])
+                self.assertEqual(finished['status'], 'error', finished)
+                self.assertIn('saved tracks changed', finished['message'])
+                self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Green')
+                self.assertFalse((self.folder / 'previous.json').exists())
+                self.replace_bytes('tracks.json', b'Green', b'Amber')
+
     def test_unchanged_reads_skip_measurement_and_keep_request_headers_separate(self):
         for calibrated in (True, False):
             if not calibrated:
@@ -111,8 +213,10 @@ class ReportReopenTests(unittest.TestCase):
                 raise blocked
             return replace(staged, target)
 
+        headers = self.edit_headers()
         with patch.object(Path, 'replace', commit):
-            self.assertEqual(self.client.patch(self.editor + '/cars/7', json={'name': 'Blue'}).status_code, 200)
+            rename = self.client.patch(self.editor + '/cars/7', headers=headers, json={'name': 'Blue'})
+            self.assertEqual(rename.status_code, 200)
         self.assertEqual(attempts, [path.read_bytes()] * 2)
         self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Blue')
         with patch.object(Path, 'replace', side_effect=blocked) as denied:
@@ -124,7 +228,7 @@ class ReportReopenTests(unittest.TestCase):
     def test_rename_and_same_stamp_track_edit_are_visible_in_both_views(self):
         for url in (self.online, self.saved):
             self.assertEqual(self.read(url)['cars'][0]['name'], 'Amber')
-        renamed = self.client.patch(self.editor + '/cars/7', json={'name': 'Green'}, headers=self.headers)
+        renamed = self.client.patch(self.editor + '/cars/7', json={'name': 'Green'}, headers=self.edit_headers())
         self.assertEqual(renamed.status_code, 200)
         for url in (self.online, self.saved):
             self.assertEqual(self.read(url)['cars'][0]['name'], 'Green')
@@ -177,7 +281,8 @@ class ReportReopenTests(unittest.TestCase):
         with patch.object(ReportSource, 'read_tracks', autospec=True, side_effect=temporary_rename) as load:
             response = self.client.get(self.online)
         self.assertTrue(load.called)
-        self.assertIn(response.status_code, (200, 409))
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.headers['X-RC-Conflict'], 'tracks')
         self.assertEqual(path.read_bytes(), original)
         self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Amber')
 

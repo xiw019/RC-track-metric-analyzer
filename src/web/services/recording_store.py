@@ -24,6 +24,12 @@ VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
 _VIDEO_ID = re.compile(r'[0-9a-f]{24}')
 
 
+class TracksChanged(HTTPException):
+    def __init__(self):
+        super().__init__(409, 'The saved tracks changed. Reopen this Run before editing.',
+                         headers={'X-RC-Conflict': 'tracks'})
+
+
 def _invalid_number(value):
     raise ValueError(f'Non-finite number in saved tracks: {value}')
 
@@ -52,13 +58,32 @@ class ReportSource:
     def tracks_path(self) -> Path:
         return self.folder / 'tracks.json'
 
-    def read_tracks(self, *, guard=None) -> dict:
+    def _version(self, stamp, digest) -> str:
+        # Atomic replacements can preserve the content. In-place edits can preserve the stamp.
+        digest.update(f'{self.video_id}:{stamp.st_ino}:{stamp.st_mtime_ns}'.encode())
+        return digest.hexdigest()
+
+    def tracks_version(self) -> str:
+        try:
+            with self.tracks_path.open('rb') as stream:
+                return self._version(os.fstat(stream.fileno()), hashlib.file_digest(stream, 'sha256'))
+        except FileNotFoundError:
+            return 'none'
+
+    def verify_tracks(self, expected: str) -> None:
+        if expected != self.tracks_version():
+            raise TracksChanged()
+
+    def read_tracks(self, *, guard=None, expected: str | None = None) -> dict:
         """Check the saved link before using a report, even for another clip of the same file."""
         try:
             # Windows cannot replace an open file. Release the publication
             # lock before parsing and checking a potentially long recording.
-            with guard or nullcontext():
-                data = self.tracks_path.read_bytes()
+            with guard or nullcontext(), self.tracks_path.open('rb') as stream:
+                stamp = os.fstat(stream.fileno()) if expected is not None else None
+                data = stream.read()
+            if expected is not None and expected != self._version(stamp, hashlib.sha256(data)):
+                raise TracksChanged()
             tracks = json.loads(data.decode('utf-8'), parse_constant=_invalid_number)
         except FileNotFoundError as exc:
             raise HTTPException(404, 'No tracking results yet.') from exc

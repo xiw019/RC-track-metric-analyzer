@@ -64,6 +64,7 @@ try {
     const response = await page.request.post(
       origin + "/api/videos/" + id + "/track",
       {
+        headers: { "X-RC-Tracks": "none" },
         data: {
           frame: 0,
           end_frame: 45,

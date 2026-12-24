@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { checkManualLimits, editorHeaders } from "./manualLimits.browser.mjs";
 
-async function uncheckedRecording(route) {
+export async function uncheckedRecording(route) {
   const response = await route.fetch();
   const json = await response.json();
   json.calibration.limits_checked = false;
@@ -12,6 +12,8 @@ async function uncheckedRecording(route) {
 export async function checkLimits({ page, results, result, frame, openRun, button, writes, errors }) {
   // Delay the optional check until the driver has started changing the grid.
   await page.reload();
+  const version = (await results).headers()["x-rc-tracks"];
+  assert.ok(version);
   const recording = (await results).url().replace(/\/results$/, "");
   await page.route(recording, uncheckedRecording, { times: 2 });
   const delayed = Promise.withResolvers();
@@ -49,7 +51,7 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
   const release = Promise.withResolvers();
   await page.route(telemetry, async (route) => {
     await release.promise;
-    await route.fulfill({ headers: editorHeaders(route), json: result });
+    await route.fulfill({ headers: { ...editorHeaders(route), "X-RC-Tracks": version }, json: result });
   }, { times: 1 });
   const refresh = page.waitForRequest(telemetry, { timeout: 5000 });
   await reset.click();
@@ -77,7 +79,7 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
     if (++reads === 1) return route.continue();
     refreshing.resolve();
     await stale.promise;
-    await route.fulfill({ headers: editorHeaders(route), json: result });
+    await route.fulfill({ headers: { ...editorHeaders(route), "X-RC-Tracks": version }, json: result });
   }, { times: 2 });
   await openRun();
   await button("All tools", frame).click();

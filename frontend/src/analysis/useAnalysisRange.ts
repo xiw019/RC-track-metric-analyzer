@@ -4,12 +4,12 @@ import { editRange, rangeDetails, selectionStart } from "./range";
 import type { DraftCar } from "../library/drafts";
 import { canResume } from "./trackingRequest";
 import { selectionFrame } from "./selection";
-import type { EditorState } from "../library/recording";
-import type { Result, Video } from "../types";
+import type { EditorReport, EditorState } from "../library/recording";
+import type { Video } from "../types";
 export function useAnalysisRange(
   { draft }: EditorState,
   v: Video,
-  result: Result | null,
+  result: EditorReport | null,
   frame: number,
   cars: DraftCar[],
 ) {

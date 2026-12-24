@@ -1,5 +1,5 @@
 import { savedBoxes, type DraftCar } from "../library/drafts.ts";
-import type { Result } from "../types";
+import type { EditorReport } from "../library/recording";
 import type { effectiveEngine } from "./engine";
 
 export type TrackingAction = "track" | "retry" | "recover";
@@ -7,7 +7,7 @@ export type TrackingAction = "track" | "retry" | "recover";
 type Setup = {
   analysis: ReturnType<typeof effectiveEngine>;
   learnAppearance: boolean;
-  result: Result | null;
+  result: EditorReport | null;
   cars: DraftCar[];
   start: number;
   end: number;

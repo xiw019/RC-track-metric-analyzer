@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
-import { readReport } from "./useReportRefresh";
-import type { Cal, Result, Video } from "../types";
-import { completedLimits, type EditorSource } from "../library/recording";
+import type { Cal, Video } from "../types";
+import { completedLimits, type EditorReport, type EditorSource, type ReportRefresh } from "../library/recording";
 import type { useCalibration } from "./useCalibration";
 
 async function checkLimits(
@@ -24,8 +23,8 @@ async function checkLimits(
 export function useBackfillLimits(
   video: Video,
   calibration: ReturnType<typeof useCalibration>,
-  result: Result | null,
-  acceptReport: (next: Result | null) => void,
+  result: EditorReport | null,
+  acceptReport: (next: ReportRefresh) => void,
   blocked: boolean,
 ) {
   const { editor, saved, cal, updated, setSaved, setCal } = calibration;
@@ -71,7 +70,7 @@ export function useBackfillLimits(
       // Finish the optional read before updating saved, which disposes this effect.
       const refreshed =
         result && value.drive_mask?.outer.length
-          ? await readReport(editor, signal)
+          ? await editor.refresh(result, signal)
           : undefined;
       if (signal.aborted) return;
       setSaved((prior) => (prior === saved ? value : prior));

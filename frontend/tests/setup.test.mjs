@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cropForCar, placeCar, placeSelection, selectionTarget } from "../src/analysis/selection.ts";
-import { completedLimits, editorSource, fetchSavedReport, withoutLimits } from "../src/library/recording.ts";
+import { completedLimits, editorSource, fetchSavedReport, tracksVersion, withoutLimits } from "../src/library/recording.ts";
 import { openRecording } from "../src/library/openRecording.ts";
 import { captureDraft, restoreDraft } from "../src/library/drafts.ts";
 
@@ -24,7 +24,7 @@ const initial = {
 test("Every editor read and write verifies the selected Session, Run and link", async (t) => {
   const source = editorSource({ id: "camera", name: "Oval", sessionId: "s", runId: "r" });
   const headers = { "X-RC-Session": "s", "X-RC-Run": "r", "X-RC-Source": "camera" };
-  let reply = headers;
+  let reply = { ...headers, "X-RC-Tracks": "original" };
   const paths = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.deepEqual(init.headers, init.body ? { ...headers, "Content-Type": "application/json" } : headers);
@@ -42,6 +42,88 @@ test("Every editor read and write verifies the selected Session, Run and link", 
   }
   reply = {};
   await assert.rejects(source.request("/calibration/inspect"), /unavailable/);
+});
+
+test("Each edit uses its displayed report version after another read or a successful rename", async (t) => {
+  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
+  const report = { video, start_frame: 0, end_frame: 299, cars: [green] };
+  const edits = [];
+  let version = "original";
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const headers = { ...init.headers, "X-RC-Tracks": version };
+    if (init.method) {
+      edits.push([init.method, url.split("/").at(-1), init.headers["X-RC-Tracks"]]);
+      return Response.json({ id: 1 }, { headers });
+    }
+    return Response.json(report, { headers });
+  });
+  const before = await source.report();
+  assert.deepEqual(JSON.parse(JSON.stringify(before)), report);
+  assert.equal((await source.refresh(before))[tracksVersion], "original");
+  const draft = captureDraft(video, before, cal, { ...initial, cars: [red] });
+  version = "other";
+  const after = await source.report();
+  assert.equal(await source.refresh(before), "changed");
+  assert.equal(restoreDraft(draft, video, after, cal), undefined);
+  assert.deepEqual(restoreDraft(draft, video, before, cal).cars, [red]);
+  await source.track(before, "/track", { keep_prefix: true });
+  await source.track(after, "/recover", {});
+  version = "renamed";
+  const next = await source.rename(before, 1, "Blue");
+  assert.equal(next, "renamed");
+  await source.track({ ...before, [tracksVersion]: next }, "/track", {});
+  await source.track(null, "/track", {});
+  assert.deepEqual(edits, [
+    ["POST", "track", "original"], ["POST", "recover", "other"],
+    ["PATCH", "1", "original"], ["POST", "track", "renamed"], ["POST", "track", "none"],
+  ]);
+});
+
+test("A conflict during measurement requires reopening while a transient read remains retryable", async (t) => {
+  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
+  const current = { video, [tracksVersion]: "before" };
+  let headers = { "X-RC-Conflict": "tracks" };
+  let status = 409;
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ detail: "Localized server message" }, { status, headers }));
+  assert.equal(await source.refresh(current), "changed");
+  status = 503;
+  assert.equal(await source.refresh(current), null);
+  status = 409;
+  headers = {};
+  assert.equal(await source.refresh(current), null);
+});
+
+test("Missing or invalid track versions cannot authorize edits or silently refresh a report", async (t) => {
+  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
+  const current = { video, [tracksVersion]: "initial" };
+  let writes = 0;
+  let reply;
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    if (init.method) writes++;
+    const headers = { ...init.headers };
+    delete headers["X-RC-Tracks"];
+    if (reply) headers["X-RC-Tracks"] = reply;
+    return Response.json({ video }, { headers });
+  });
+  const invalid = /Reopen this Run/;
+  for (const version of [undefined, "none"]) {
+    reply = version;
+    await assert.rejects(source.report(), invalid);
+    assert.equal(await source.refresh(current), null);
+    const report = { video, [tracksVersion]: version };
+    await assert.rejects(source.rename(report, 1, "Blue"), invalid);
+    await assert.rejects(source.track(report, "/track", {}), invalid);
+    await assert.rejects(source.track(null, "/recover", {}), invalid);
+  }
+  assert.equal(writes, 0);
+  await assert.rejects(source.rename(current, 1, "Blue"), invalid);
+  assert.equal(writes, 1);
+  const controller = new AbortController();
+  reply = "initial";
+  const pending = source.report(controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
 });
 
 test("A draft follows a renamed Run but cannot move with a reassigned link", async (t) => {

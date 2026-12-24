@@ -10,6 +10,7 @@ from .report_projection import MOTION_FILE, ProjectionFiles, alignment_stamp, fi
 
 
 class Revision(NamedTuple):
+    tracks: str
     inputs: tuple
     products: ProjectionFiles | None = None
 
@@ -30,17 +31,17 @@ def revision(source: ReportSource) -> Revision | None:
         return None
     folder = source.folder
     try:
-        tracks = _input(source.tracks_path)
-        if tracks is None:
+        tracks = source.tracks_version()
+        if tracks == 'none':
             return None
         calibration = _input(folder / 'calibration.json')
         if calibration is None:
-            return Revision((tracks, None, _input(folder / 'timing.json')))
-        inputs = tracks, calibration, _input(folder / 'lens.json'), _input(folder / 'floor.json')
+            return Revision(tracks, (None, _input(folder / 'timing.json')))
+        inputs = calibration, _input(folder / 'lens.json'), _input(folder / 'floor.json')
         if not isinstance(source, Recording):
-            return Revision((*inputs, _input(folder / MOTION_FILE)))
+            return Revision(tracks, (*inputs, _input(folder / MOTION_FILE)))
         motion = file_digest(folder / MOTION_FILE)
-        return Revision(inputs, ProjectionFiles(motion, *alignment_stamp(folder)))
+        return Revision(tracks, inputs, ProjectionFiles(motion, *alignment_stamp(folder)))
     except OSError:
         # A cache probe must never replace normal errors or prevent a repair.
         return None
@@ -71,14 +72,14 @@ class ReportCache:
             return None
         return entry.body
 
-    def remember(self, source: ReportSource, before: Revision | None, products: ProjectionFiles | None,
-                 report: dict, body: bytes) -> None:
+    def remember(self, source: ReportSource, before: Revision | None, after: Revision | None,
+                 products: ProjectionFiles | None, report: dict, body: bytes) -> None:
         if not before or 'bird_error' in report or (before.products and not products):
             return
         # Match the files actually published, not arbitrary replacements
         # written between projection and JSON serialization.
-        expected = Revision(before.inputs, products)
-        if revision(source) != expected:
+        expected = Revision(before.tracks, before.inputs, products)
+        if after != expected:
             return
         preview = None
         if products:

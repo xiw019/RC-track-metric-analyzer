@@ -138,7 +138,9 @@ class RunSourceOwnershipTests(unittest.TestCase):
             enqueue.assert_not_called()
         self.assertEqual(self.work_files(), before)
         current = {**self.headers, 'X-RC-Run': self.session.runs[1].id}
-        self.assertEqual(self.client.patch(url + '/cars/1', headers=current, json=dict(name='New')).status_code, 200)
+        token = self.client.get(url + '/results', headers=current).headers['X-RC-Tracks']
+        rename = self.client.patch(url + '/cars/1', headers={**current, 'X-RC-Tracks': token}, json=dict(name='New'))
+        self.assertEqual(rename.status_code, 200)
         self.assertEqual(self.client.get(url + '/results', headers=current).json()['cars'][0]['name'], 'New')
         self.assert_report(1)
 
@@ -236,7 +238,9 @@ class RunSourceOwnershipTests(unittest.TestCase):
                 url = self.urls[0]
                 self.assertEqual(self.client.get(url + '/results').status_code, 409)
                 self.assertEqual(self.client.get(url + '/export/csv').status_code, 409)
-                self.assertEqual(self.client.patch(url + '/cars/1', json=dict(name='Wrong')).status_code, 409)
+                token = self.store.recording('local', self.link.id).tracks_version()
+                rename = self.client.patch(url + '/cars/1', headers={'X-RC-Tracks': token}, json=dict(name='Wrong'))
+                self.assertEqual(rename.status_code, 409)
                 self.assertEqual(self.report.read_bytes(), before)
                 self.assert_report(1)
 

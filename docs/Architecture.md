@@ -45,6 +45,14 @@ Editor JSON calls under `/api/videos/{video_id}` send `X-RC-Session`, `X-RC-Run`
 
 Calibration, boundary detection and report measurement keep the resolved recording through slow operations. Publication checks the binding again. Only requests for the same recording and calibration inputs share a pending automatic boundary check. The [tracking hook](../frontend/src/analysis/useTrackingJob.ts) owns submission, cancellation, polling and retrieval of the completed report. If the job already finished, **Refresh report** retries just the result read. It also works on a first analysis with no previous result.
 
+### Editing a saved track
+
+The Session, Run and source identify the recording. A separate publication version identifies the tracks the driver actually reviewed. [Report reads and renames](../src/web/routes/results.py) return this opaque value in `X-RC-Tracks`. Send it with `PATCH /cars/{id}`, `POST /track` and `POST /recover` under the same recording. The first analysis sends `none` to assert that no result exists. Every linked write requires a version, including requests without editor headers. A conflict returns HTTP 409 with `X-RC-Conflict: tracks`. Reopen the Run and review the current cars before making another change.
+
+The [recording store](../src/web/services/recording_store.py) combines the link ID, file identity, modification time and track contents. Replacing a file with identical data still changes the version. Recalibrating the same tracks does not. A cache hit carries the version for the cached measurements. On a cold read, the server checks the bytes used for measurement and looks for a replacement before responding. [Tracking jobs](../src/web/services/tracking_jobs.py) check the version at admission, when work begins and again before publication. Publication and rename use the same Studio instance's recording lock.
+
+The client keeps the version with each report object and draft basis. The value stays out of measurements, JSON and CSV exports. Saving a name updates both the local report and its version. Automatic calibration refresh can update measurements only for the same publication. A job completion resets the editor from the newly loaded report. See [concurrent report checks](ReviewVerification.md#concurrent-report-edits).
+
 ## Reading a Run on the development branch
 
 The [Run list](../frontend/src/activity/RunList.tsx) offers the timing journal when the Run has timing data, and a report for each tracked source. A single Run can have both. They can describe the same driving, so the client keeps their totals separate.

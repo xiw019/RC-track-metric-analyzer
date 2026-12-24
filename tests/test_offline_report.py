@@ -110,7 +110,8 @@ class OfflineReportTests(unittest.TestCase):
         self.online()
         motion = self.folder / 'report-motion.npz'
         previous = motion.stat().st_mtime_ns
-        rename = self.client.patch(self.editor + '/cars/7', json=dict(name='Green'))
+        token = self.client.get(self.editor + '/results').headers['X-RC-Tracks']
+        rename = self.client.patch(self.editor + '/cars/7', headers={'X-RC-Tracks': token}, json=dict(name='Green'))
         self.assertEqual(rename.status_code, 200)
         self.online()
         self.assertEqual(motion.stat().st_mtime_ns, previous)

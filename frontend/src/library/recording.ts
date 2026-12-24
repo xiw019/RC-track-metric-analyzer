@@ -1,14 +1,26 @@
-import { api, apiResponse } from "../api.ts";
+import { api, apiResponse, ApiError } from "../api.ts";
 import type { Video, Result, Job, Cal } from "../types";
 import type { AnalysisChoice } from "../activity/model";
 import type { restoreDraft } from "./drafts";
+
+// Pin the version to this response without exposing it to report exports.
+const versionHeader = "X-RC-Tracks";
+export const tracksVersion = Symbol(versionHeader);
+export type EditorReport = Result & { [tracksVersion]: string };
+export type ReportRefresh = EditorReport | "changed" | null;
+export const tracksChanged = "The saved tracks changed. Reopen this Run before editing.";
+
+function requireVersion(value?: string | null) {
+  if (!value || value === "none") throw new Error(tracksChanged);
+  return value;
+}
 
 export type EditorState = {
   source: EditorSource;
   sources: AnalysisChoice[];
   fresh?: boolean;
   video: Video;
-  result: Result | null;
+  result: EditorReport | null;
   job?: Job;
   draft?: ReturnType<typeof restoreDraft>;
 };
@@ -31,10 +43,11 @@ export function editorSource(choice: AnalysisChoice) {
     "X-RC-Run": runId,
     "X-RC-Source": id,
   };
-  async function request<T>(suffix: string, init?: RequestInit): Promise<T> {
+  async function exchange<T>(suffix: string, init?: RequestInit, version?: string) {
     const signal = init?.signal;
     signal?.throwIfAborted();
-    const response = await apiResponse(base + suffix, { ...init, headers: owner });
+    const headers = version ? { ...owner, [versionHeader]: version } : owner;
+    const response = await apiResponse(base + suffix, { ...init, headers });
     signal?.throwIfAborted();
     for (const [name, value] of Object.entries(owner)) {
       if (response.headers.get(name) !== value)
@@ -42,7 +55,10 @@ export function editorSource(choice: AnalysisChoice) {
     }
     const data = await response.json();
     signal?.throwIfAborted();
-    return data;
+    return { data: data as T, version: response.headers.get(versionHeader) };
+  }
+  async function request<T>(suffix: string, init?: RequestInit): Promise<T> {
+    return (await exchange<T>(suffix, init)).data;
   }
   async function metadata(signal?: AbortSignal) {
     const video = await request<Video>("", { signal });
@@ -50,10 +66,39 @@ export function editorSource(choice: AnalysisChoice) {
       throw new Error("Run source unavailable.");
     return video;
   }
-  async function report(signal?: AbortSignal) {
-    return checkedReport(await request<Result>("/results", { signal }), id);
+  async function report(signal?: AbortSignal): Promise<EditorReport> {
+    const { data, version } = await exchange<Result>("/results", { signal });
+    return { ...checkedReport(data, id), [tracksVersion]: requireVersion(version) };
   }
-  return { ...choice, base, key: JSON.stringify([sessionId, runId, id]), request, metadata, report };
+  async function refresh(current: EditorReport, signal?: AbortSignal): Promise<ReportRefresh> {
+    // Calibration can replace measurements, but only a new job can replace tracks.
+    try {
+      const next = await report(signal);
+      return next[tracksVersion] === current[tracksVersion] ? next : "changed";
+    } catch (error) {
+      if (error instanceof ApiError && error.response.status === 409 &&
+          error.response.headers.get("X-RC-Conflict") === "tracks")
+        return "changed";
+      return null;
+    }
+  }
+  async function rename(current: EditorReport, car: number, name: string) {
+    const { version } = await exchange("/cars/" + car, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }, requireVersion(current[tracksVersion]));
+    return requireVersion(version);
+  }
+  async function track(current: EditorReport | null, path: string, body: unknown) {
+    const version = current === null && path === "/track"
+      ? "none"
+      : requireVersion(current?.[tracksVersion]);
+    return (await exchange<Job>(path, { method: "POST", body: JSON.stringify(body) }, version)).data;
+  }
+  return {
+    ...choice, base, key: JSON.stringify([sessionId, runId, id]),
+    request, metadata, report, refresh, rename, track,
+  };
 }
 
 export type ReportOwner = { sessionId: string; runId: string; linkId: string };

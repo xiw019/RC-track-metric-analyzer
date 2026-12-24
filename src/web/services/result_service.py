@@ -38,9 +38,9 @@ class ResultService:
         result['video'] = dict(video, calibration=result['calibration'], timing=result.get('timing'))
         return dict(session_id=source.source.session_id, run_id=source.source.run_id, result=result)
 
-    def measure(self, recording: Recording) -> tuple[dict, ProjectionFiles | None]:
+    def measure(self, recording: Recording, *, expected: str | None = None) -> tuple[dict, ProjectionFiles | None]:
         """Return measurements with the exact geometry used for their preview."""
-        raw = recording.read_tracks(guard=self.store.lock)
+        raw = recording.read_tracks(guard=self.store.lock, expected=expected)
         cal, timing = recording.report_setup()
         if cal:
             result, products = self._project(recording, raw, cal)

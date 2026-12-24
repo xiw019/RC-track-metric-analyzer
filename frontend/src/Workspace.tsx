@@ -81,7 +81,7 @@ import { usePreferences } from "./flow/preferences";
 import { CarPicker, FinishWhileTracking, TrackFromAbove } from "./flow/Flow";
 import { TimingActions } from "./replay/TimingActions";
 
-import { withoutLimits, type EditorState } from "./library/recording";
+import { tracksChanged, withoutLimits, type EditorState } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
@@ -121,7 +121,7 @@ export default function Workspace({
     cancelled: () => setNotice("Canceled. Previous results were kept."),
     complete: showCompleted,
   });
-  const reportStale = stale || pendingReport;
+  const reportStale = !!stale || pendingReport;
   const { mode, returnTo, editing, edit, report, step } =
     useWorkspaceNavigation(initial, !!result);
   function openAnalysis(step?: "review") {
@@ -652,17 +652,21 @@ export default function Workspace({
       <>
         {reportStale && (
           <section className="banner warn report-refresh" role="alert">
-            <span>{pendingReport
-              ? "Tracking finished. The report could not be opened."
-              : "Changes saved. The report could not be refreshed."}</span>
-            <button
-              type="button"
-              className="cta"
-              disabled={locked}
-              onClick={() => task(async () => { await (pendingReport ? retryReport() : refreshReport()); })}
-            >
-              Refresh report
-            </button>
+            {stale === "changed" ? <span>{tracksChanged}</span> : (
+              <>
+                <span>{pendingReport
+                  ? "Tracking finished. The report could not be opened."
+                  : "Changes saved. The report could not be refreshed."}</span>
+                <button
+                  type="button"
+                  className="cta"
+                  disabled={locked}
+                  onClick={() => task(async () => { await (pendingReport ? retryReport() : refreshReport()); })}
+                >
+                  Refresh report
+                </button>
+              </>
+            )}
             {backToRuns}
           </section>
         )}

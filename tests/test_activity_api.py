@@ -402,10 +402,15 @@ class ActivityApiTests(unittest.TestCase):
             conn.execute('DROP TABLE recording_views')
         self.assertEqual(self.client.get(plain_url).json(), plain)
 
+    def track_headers(self, key):
+        recording = RecordingStore(self.root).recording('alice', key)
+        return {'X-RC-Tracks': recording.tracks_version()}
+
     def track(self, key, frame, **options):
         url = '/api/videos/' + key
         car = dict(id=1, name='Amber', bbox=[20 + frame, 40, 20, 15])
-        reply = self.client.post(url + '/track', json=dict(frame=frame, cars=[car], bidirectional=False, **options))
+        reply = self.client.post(url + '/track', headers=self.track_headers(key),
+                                 json=dict(frame=frame, cars=[car], bidirectional=False, **options))
         self.assertEqual(reply.status_code, 200, reply.text)
         for _ in range(200):
             job = self.client.get('/api/jobs/' + reply.json()['id']).json()
@@ -711,7 +716,8 @@ class ActivityApiTests(unittest.TestCase):
 
         with patch('src.web.services.tracking_jobs.review_gaps', pause):
             car = dict(id=1, name='Red', bbox=[21, 40, 20, 15])
-            start = self.client.post('/api/videos/' + view + '/track', json=dict(frame=1, cars=[car]))
+            start = self.client.post('/api/videos/' + view + '/track', headers=self.track_headers(view),
+                                     json=dict(frame=1, cars=[car]))
             job = '/api/jobs/' + start.json()['id']
             self.assertTrue(entered.wait(5))
             for target in (self.url, self.url + '/runs/' + linked['runs'][0]['id']):
@@ -735,6 +741,32 @@ class ActivityApiTests(unittest.TestCase):
                              start_frame=start, end_frame=start + 11)
             self.track(item['runs'][i]['sources'][0]['id'], start)
         return original, [run['sources'][0]['id'] for run in item['runs']]
+
+    def test_retracking_one_link_invalidates_only_that_editors_commands(self):
+        _, (first, second) = self.tracked_clips((0, 0))
+        url = '/api/videos/' + first
+        other = '/api/videos/' + second
+        old = self.client.get(url + '/results')
+        original = {'X-RC-Tracks': old.headers['X-RC-Tracks']}
+        peer = self.client.get(other + '/results')
+        other_headers = {'X-RC-Tracks': peer.headers['X-RC-Tracks']}
+        self.track(first, 0)
+        fresh = self.client.get(url + '/results')
+        current = {'X-RC-Tracks': fresh.headers['X-RC-Tracks']}
+        self.assertNotEqual(current, original)
+        car = dict(id=1, name='Amber', bbox=[25, 40, 20, 15])
+        correction = dict(frame=5, cars=[car], keep_prefix=True, bidirectional=False)
+        for stale in (original, other_headers):
+            failed = self.client.post(url + '/track', json=correction, headers=stale)
+            self.assertEqual(failed.status_code, 409, failed.text)
+            failed = self.client.patch(url + '/cars/1', json=dict(name='Wrong'), headers=stale)
+            self.assertEqual(failed.status_code, 409, failed.text)
+        self.assertEqual(self.client.get(url + '/results').content, fresh.content)
+        self.assertEqual(self.client.get('/api/jobs').json(), [])
+        renamed = self.client.patch(other + '/cars/1', json=dict(name='Still current'), headers=other_headers)
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual(self.client.get(url + '/results').headers['X-RC-Tracks'], current['X-RC-Tracks'])
+        self.assertEqual(self.track(first, 5, keep_prefix=True)['corrected_frame'], 5)
 
     def test_linked_report_checks_only_its_recording_per_request(self):
         original, keys = self.tracked_clips((0, 12))
@@ -767,12 +799,13 @@ class ActivityApiTests(unittest.TestCase):
         resume = dict(frame=5, cars=[car], keep_prefix=True, bidirectional=False)
         for reason, invalid in (('foreign', foreign), ('missing', json.dumps(missing).encode())):
             path.write_bytes(invalid)
+            headers = self.track_headers(first)
             for route in ('/results', '/export/json', '/export/csv'):
                 with self.subTest(reason=reason, route=route):
                     self.assertEqual(self.client.get(url + route).status_code, 409)
             with self.subTest(reason=reason, route='rename'):
-                self.assertEqual(self.client.patch(url + '/cars/1', json=dict(name='Other')).status_code, 409)
-            self.assertEqual(self.client.post(url + '/track', json=resume).status_code, 409, reason)
+                self.assertEqual(self.client.patch(url + '/cars/1', headers=headers, json=dict(name='Other')).status_code, 409)
+            self.assertEqual(self.client.post(url + '/track', headers=headers, json=resume).status_code, 409, reason)
             self.assertEqual(path.read_bytes(), invalid)
         path.write_bytes(original)
         self.assertEqual(self.client.get(url + '/results').json()['video']['id'], first)

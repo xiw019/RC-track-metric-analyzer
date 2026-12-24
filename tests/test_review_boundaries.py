@@ -44,6 +44,8 @@ class ReviewTests(unittest.TestCase):
         client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         session = client.get('/api/activities').json()[0]
         url = '/api/videos/' + session['runs'][0]['sources'][0]['id'] + '/track'
+        version = client.get(url.removesuffix('/track') + '/results').headers['X-RC-Tracks']
+        headers = {'X-RC-Tracks': version}
         job = dict(frame=0, end_frame=45, bidirectional=False, device='cpu',
                    cars=[dict(id=7, name='Amber', bbox=[101, 36, 14, 14])])
         start = dict(activity_id=session['id'], automatic='data', scope='all')
@@ -56,18 +58,18 @@ class ReviewTests(unittest.TestCase):
             opening = pool.submit(client.post, '/api/live/start', json=start)
             try:
                 self.assertTrue(ready.wait(3))
-                self.assertEqual(client.post(url, json=job).status_code, 409)
+                self.assertEqual(client.post(url, json=job, headers=headers).status_code, 409)
             finally:
                 release.set()
             self.assertEqual(opening.result().status_code, 503)
         with patch.object(LiveSession, '_receive', return_value=None):
             self.assertEqual(client.post('/api/live/start', json=start).status_code, 201)
-            self.assertEqual(client.post(url, json=job).status_code, 409)
+            self.assertEqual(client.post(url, json=job, headers=headers).status_code, 409)
             client.post('/api/live/stop', json={'save': True}).raise_for_status()
         release.clear()
         try:
             with patch('src.web.services.tracking_jobs.read_frames', side_effect=lambda *a: (release.wait(5), [])[1]):
-                work = client.post(url, json=job)
+                work = client.post(url, json=job, headers=headers)
                 self.assertEqual(work.status_code, 200)
                 self.assertEqual(client.post('/api/live/start', json=start).status_code, 409)
         finally:

@@ -32,6 +32,7 @@ _HISTORY_SECONDS = 15 * 60
 @dataclass(slots=True)
 class _Job:
     recording: Recording
+    tracks_version: str
     id: str = field(default_factory=lambda: secrets.token_hex(12))
     cancel: threading.Event = field(default_factory=threading.Event)
     status: str = 'queued'
@@ -208,6 +209,7 @@ class TrackingJobs:
                 return
             # Do not retarget a completed analysis if the link changed hands during processing.
             job.recording.verify_current()
+            job.recording.verify_tracks(job.tracks_version)
             job.recording.folder.mkdir(parents=True, exist_ok=True)
             publish_tracks(job.recording.tracks_path, result)
             job.progress = 1
@@ -219,9 +221,11 @@ class TrackingJobs:
             recording = job.recording
             recording.verify_current()
             if isinstance(body, TrackRequest):
+                with self.store.lock:
+                    recording.verify_tracks(job.tracks_version)
                 self._run_job(job, body)
                 return
-            result = recording.read_tracks()
+            result = recording.read_tracks(guard=self.store.lock, expected=job.tracks_version)
             allowed = self.tracking_guard(recording, media.tracked_range(result))
             self._publish(job, result, body, 0, allowed)
         except Exception as exc:  # noqa: BLE001  Every worker failure must reach the polling client.
@@ -267,7 +271,7 @@ class TrackingJobs:
             'cars': cars,
         }
         if request.keep_prefix:
-            old = recording.read_tracks()
+            old = recording.read_tracks(guard=self.store.lock, expected=job.tracks_version)
             restore_prefix(old, result, request.frame, path=path)
         offset = 0.66 if request.rf_detr else 0.85 if request.bidirectional else 1.0
         # Only engines with independent preparation can borrow prefetched frames.
@@ -297,14 +301,19 @@ class TrackingJobs:
             result['association'] = association
         self._publish(job, result, request, offset, allowed, request.frame)
 
-    def enqueue(self, recording: Recording, body: AnalysisOptions) -> dict:
-        if body.rf_detr and not available():
-            raise HTTPException(422, 'RF-DETR Small weights or dependencies are unavailable.')
+    def enqueue(self, recording: Recording, body: AnalysisOptions, *, expected: str | None = None) -> dict:
+        detector_ready = not body.rf_detr or available()
         with self.store.lock:
             self._check_admission_locked('Another tracking job is running. Wait or cancel it first.')
             # A source may have moved to Trash during request validation.
             recording.verify_current()
-            job = _Job(recording)
+            if expected is None:
+                expected = recording.tracks_version()
+            else:
+                recording.verify_tracks(expected)
+            if not detector_ready:
+                raise HTTPException(422, 'RF-DETR Small weights or dependencies are unavailable.')
+            job = _Job(recording, expected)
             self._executor.submit(self._execute, job, body)
             self._job = job
             return job.snapshot()

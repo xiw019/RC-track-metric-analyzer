@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { EditorState } from "../library/recording";
-import type { Job, Result } from "../types";
+import type { EditorReport, EditorState } from "../library/recording";
+import type { Job } from "../types";
 import { checkedJob } from "./trackingJob";
 import { trackingRequest, type TrackingAction } from "./trackingRequest";
 
 type Handlers = {
-  complete: (result: Result) => void;
+  complete: (result: EditorReport) => void;
   failed: (message: string) => void;
   cancelled: () => void;
 };
@@ -26,7 +26,7 @@ export function useTrackingJob(initial: EditorState, handlers: Handlers) {
                         confirm: (message: string) => boolean) {
     const { path, body, confirmation } = trackingRequest(action, setup);
     if (confirmation && !confirm(confirmation)) return;
-    const submitted = await source.request<Job>(path, { method: "POST", body: JSON.stringify(body) });
+    const submitted = await source.track(setup.result, path, body);
     setJob(checkedJob(submitted, source.id));
   }
 

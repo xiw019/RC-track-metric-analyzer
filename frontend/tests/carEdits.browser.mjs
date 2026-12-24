@@ -16,7 +16,7 @@ export async function checkCarEdits(page, origin) {
     patches.push([request.method(), id, name]);
     if (name === "Rejected")
       return route.fulfill({ status: 409, headers, json: { detail: "Rename rejected" } });
-    return route.fulfill({ headers, json: { id, name } });
+    return route.fulfill({ headers: { ...headers, "X-RC-Tracks": "edit-" + id + "-" + name }, json: { id, name } });
   });
   await page.goto(origin);
   await page.locator(".actRun .actOpen").first().click();

@@ -4,7 +4,7 @@ import math
 from typing import Literal
 
 import cv2
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 
 from ...core.refinement import find_cars
 from ...core.rf_recovery import available
@@ -16,7 +16,7 @@ from ..schemas import (
 from ..services import media
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
-from .recordings import editor_recording
+from .recordings import TRACKS_HEADER, edit_version, editor_recording
 
 
 def register_tracking(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs):
@@ -57,7 +57,8 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
             raise HTTPException(422, 'RF-DETR could not scan this frame. Try a manual box.') from exc
 
     @app.post('/api/videos/{video_id}/track')
-    def track(body: TrackRequest, recording=selected):
+    def track(body: TrackRequest, recording=selected,
+              version: str | None = Header(None, alias=TRACKS_HEADER)):
         _, view, meta = recording.analysis_source(
             default_end=body.end_frame is None and not body.keep_prefix,
         )
@@ -70,8 +71,10 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
         if view and (body.frame < view.first or body.frame >= last or
                      (body.end_frame is not None and body.end_frame > last)):
             raise HTTPException(422, 'Keep tracking within the selected Run interval.')
+        expected = edit_version(recording, version)
         if body.keep_prefix:
-            saved = recording.read_tracks() if recording.tracks_path.is_file() else None
+            saved = (recording.read_tracks(guard=store.lock, expected=expected)
+                     if recording.tracks_path.is_file() else None)
             if not saved or len(body.cars) != 1 or len(saved['cars']) != 1:
                 raise HTTPException(422, 'Save a track for a single car before resuming.')
             if body.cars[0].id != saved['cars'][0]['id']:
@@ -99,16 +102,17 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
                     422, 'Select each car only once. Choose a frame where the cars are separate.'
                 )
             centers.append(center)
-        return queue.enqueue(recording, body)
+        return queue.enqueue(recording, body, expected=expected)
 
     @app.post('/api/videos/{video_id}/recover')
-    def detect_gaps(body: AnalysisOptions | None = None, recording=selected):
+    def detect_gaps(body: AnalysisOptions | None = None, recording=selected,
+                    version: str | None = Header(None, alias=TRACKS_HEADER)):
         if not recording.tracks_path.is_file():
             raise HTTPException(404, 'Track the recording first.')
         options = body or AnalysisOptions()
         if not options.rf_detr and not options.bidirectional:
             raise HTTPException(422, 'Enable RF-DETR or bidirectional tracking first.')
-        return queue.enqueue(recording, options)
+        return queue.enqueue(recording, options, expected=edit_version(recording, version))
 
     @app.get('/api/jobs')
     def active_jobs(username=current_user):

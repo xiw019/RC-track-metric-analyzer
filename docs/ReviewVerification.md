@@ -153,6 +153,20 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Concurrent report edits
+
+At `5b3cd02`, open the same Run in two windows. Have the second rename a car and restore its original name. The older window could still rename that number, even after a replacement with identical bytes. A queued recovery could also consume a newer file or overwrite it during publication.
+
+The [two-window Chrome exercise](../frontend/tests/reportConflict.browser.mjs) uses real rename requests and keeps the same in-memory draft map. Verify the pending name survives reopening the original version. After the other window writes, expect a conflict with the old input still editable. Check that the outgoing tracking request carries the old version using a simulated rejection. Reopening through Runs must discard the obsolete draft and allow a fresh rename. The same exercise checks replacement before and during calibration refresh. A stale view offers a return to Runs. A transient error retains read-only retry.
+
+[API and worker tests](../tests/test_report_reopen.py) cover identical file replacement, equal-length edits with preserved timestamps, missing preconditions, first analysis, delayed measurement, a queued job and replacement immediately before publication. The [Run test](../tests/test_activity_api.py) performs real tracking twice on one of two links with identical clip bounds. An old correction or rename must fail without affecting the other Run. A current correction must succeed.
+
+On temporary copies of [recordings A and B](#recording-checks), rename the second car, restore its name, then submit both an old rename and an old two-car tracking request to the actual API. Both returned 409 on each recording. The queue stayed empty. Result bodies, JSON and CSV exports and 36 report replay hashes matched the preceding build. The saved reports remained accessible after removing the test media. No inference was run on these two recordings.
+
+For a local timing check, copy each result body to a temporary track file. Interleave 80 reads of each operation using the same two files on Windows. Median version reads took 0.45 ms for A (276,373 bytes) and 0.48 ms for B (219,849 bytes). Median decode plus version check took 8.07 ms and 6.66 ms respectively. These warm file timings exclude video processing, HTTP and rendering. They do not predict performance on a long Run.
+
+This check coordinates windows served by one Studio instance. It does not add cross-process file locking or version calibration edits. Roll back the editor and server together and rebuild. There is no database or recording conversion.
+
 ## Sparse replay
 
 On the editor and playback code shared by `3bc0f06` and `15f221b`, omitting rows F20–24 made the editor show the position for F25 at F20 and the one for F30 at F25. Restoring the five rows as explicitly lost samples made the original flow work. The [Chrome regression](../frontend/tests/sparseReplay.browser.mjs) removes those rows for one response. At F20 check an empty overlay, blank coordinates, a highlighted No data row and the camera label. At F25 check the actual position and highlight. Seek back, then jump to F19 and return to F20 with the gap controls.
@@ -173,7 +187,7 @@ The [API test](../tests/test_studio_api.py) rejects a different car before queue
 
 Replay [recordings A and B](#recording-checks) with the saved detections. All 36 replay hashes, results and JSON and CSV exports matched `3bc0f06`. Both recordings kept a draft name and the other car's telemetry through redraw and Escape. The F50 draft survived the canceled move to F20. Picking both saved candidates at F103 and F633 used one simulated scan per recording. With media removed from each temporary copy, all four sample counts remained available. These checks cover editor behavior and saved results. They do not measure ReID accuracy.
 
-A second window can still replace a report with the same car number. Detecting stale edits in that case requires a report revision checked by the server. To roll back, revert the selection, playback, request and server changes together and rebuild the frontend. No storage conversion is required.
+This step alone could not detect a second window replacing a report with the same car number. The [publication check](#concurrent-report-edits) covers that case. To roll back, revert the selection, playback, request and server changes together and rebuild the frontend. No storage conversion is required.
 
 ## Selection frame and scan results
 

@@ -13,7 +13,17 @@ from ..camera import camera_info
 from ..preview import frames_match, make_preview, normalise_video, preview_ready
 from ..schemas import RecordingFolder
 from ..services import media
-from ..services.recording_store import VIDEO_EXTENSIONS, Recording, RecordingStore
+from ..services.recording_store import VIDEO_EXTENSIONS, Recording, RecordingStore, TracksChanged
+
+
+TRACKS_HEADER = 'X-RC-Tracks'
+
+
+def edit_version(recording: Recording, version: str | None) -> str | None:
+    # Linked results always require a precondition, even for requests without UI headers.
+    if recording.source and not version:
+        raise TracksChanged()
+    return version
 
 
 def editor_recording(user, store: RecordingStore):

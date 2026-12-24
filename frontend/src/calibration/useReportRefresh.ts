@@ -1,46 +1,38 @@
 import { useCallback, useState } from "react";
-import type { EditorSource } from "../library/recording";
-import type { Result } from "../types";
+import { tracksVersion, type EditorReport, type EditorSource, type ReportRefresh } from "../library/recording";
 
-// A read failure after a successful save must never trigger another write.
-export function readReport(editor: EditorSource, signal?: AbortSignal) {
-  return editor.report(signal).catch(() => null);
-}
-
-export function useReportRefresh(editor: EditorSource, initial: Result | null) {
+export function useReportRefresh(editor: EditorSource, initial: EditorReport | null) {
   const [{ result, stale, revision }, setReport] = useState({
-    result: initial, stale: false, revision: 0,
+    result: initial, stale: null as "failed" | "changed" | null, revision: 0,
   });
-  const acceptReport = useCallback((next: Result | null) => {
-    // Keep the editing baseline on failure. Ignore reads superseded by a rename or job.
+  const acceptReport = useCallback((next: ReportRefresh) => {
+    // Ignore reads superseded by a rename or job. Keep the editing baseline on failure.
     setReport((prior) => {
       if (prior.result !== result) return prior;
-      if (!next) return { ...prior, stale: true };
-      return { result: next, stale: false, revision: prior.revision + 1 };
+      if (!next || next === "changed") return { ...prior, stale: next ?? "failed" };
+      return { result: next, stale: null, revision: prior.revision + 1 };
     });
   }, [result]);
 
   async function refreshReport() {
     if (!result) return null;
-    const next = await readReport(editor);
+    const next = await editor.refresh(result);
     acceptReport(next);
-    return next;
+    return next === "changed" ? null : next;
   }
 
   async function renameResult(id: number, name: string) {
-    await editor.request("/cars/" + id, {
-      method: "PATCH",
-      body: JSON.stringify({ name }),
-    });
+    if (!result) return;
+    const version = await editor.rename(result, id, name);
     setReport((prior) => {
-      if (!prior.result) return prior;
+      if (prior.result?.[tracksVersion] !== result[tracksVersion]) return prior;
       const cars = prior.result.cars.map((car) => car.id === id ? { ...car, name } : car);
-      return { ...prior, result: { ...prior.result, cars } };
+      return { ...prior, result: { ...prior.result, cars, [tracksVersion]: version } };
     });
   }
 
-  function completeReport(next: Result) {
-    setReport((prior) => ({ result: next, stale: false, revision: prior.revision + 1 }));
+  function completeReport(next: EditorReport) {
+    setReport((prior) => ({ result: next, stale: null, revision: prior.revision + 1 }));
   }
 
   return { result, stale, revision, acceptReport, refreshReport, renameResult, completeReport };
