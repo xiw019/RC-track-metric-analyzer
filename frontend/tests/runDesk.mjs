@@ -15,6 +15,7 @@ import { checkDesk } from "./desk.browser.mjs";
 import { checkSavedReport } from "./savedReport.browser.mjs";
 import { checkLibraryReuse, checkRunReturn } from "./runReturn.browser.mjs";
 import { checkStartup, checkStartupReload } from "./startup.browser.mjs";
+import { checkTrackingReconnect } from "./trackingReconnect.browser.mjs";
 
 // Compare the rendered text against the API, independently of the display helpers.
 function checkTelemetry(stats, result) {
@@ -266,6 +267,7 @@ try {
   await checkFresh(checkSavedReport);
   await checkFresh(checkGridPreview);
   await checkFresh(checkDialogSaves);
+  await checkFresh(checkTrackingReconnect);
   await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
   for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkReviewReadiness, checkSparseReplay, checkLapReview, checkFeedback, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
     await checkFresh(check);

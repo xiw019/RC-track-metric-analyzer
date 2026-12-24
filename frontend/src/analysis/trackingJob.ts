@@ -1,5 +1,10 @@
 import type { Job } from "../types";
 
+export type TrackingProgressJob = Job & {
+  reconnecting?: boolean;
+  cancelUnconfirmed?: boolean;
+};
+
 // Job IDs are used directly as a single segment in status and cancellation URLs.
 export function validJobId(id: string): boolean {
   return typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id);

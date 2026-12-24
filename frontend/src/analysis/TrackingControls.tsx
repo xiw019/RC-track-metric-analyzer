@@ -1,7 +1,8 @@
 import { MousePointerSquareDashed, Play, X } from "lucide-react";
 import { FlowHead } from "../flow/Flow";
 import type { LimitsStatus } from "./engine";
-import type { Car, Job } from "../types";
+import type { Car } from "../types";
+import type { TrackingProgressJob } from "./trackingJob";
 import {
   followLabel,
   maxCars,
@@ -86,18 +87,21 @@ export function TrackingProgress({
   technical,
   cancel,
 }: {
-  job: Job;
+  job: TrackingProgressJob;
   cars: Pick<Car, "name">[];
   technical: boolean;
   cancel: () => void;
 }) {
   const percent = Math.round(job.progress * 100);
   const detail = technical && job.message ? " " + job.message : "";
+  const notice = job.reconnecting ? "Reconnecting to tracking…"
+    : job.cancelUnconfirmed ? "Cancellation not confirmed. Try again." : null;
   return (
     <FlowHead
       title={"Following " + listNames(cars)}
       sub={
-        percent + "% done. Run analysis opens here when it finishes." + detail
+        notice ? <span role="status">{notice}</span> :
+          percent + "% done. Run analysis opens here when it finishes." + detail
       }
     >
       <button type="button" className="text-btn" onClick={cancel}>

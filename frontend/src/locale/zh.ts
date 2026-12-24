@@ -235,6 +235,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Run source unavailable.": "这次出车的素材不可用。",
   "Tracking status does not match this Run source.":
     "追踪任务与这次出车所选的素材不匹配。",
+  "Reconnecting to tracking…": "正在重新连接追踪任务…",
+  "Cancellation not confirmed. Try again.": "尚未确认取消，请重试。",
   "Run analysis": "出车分析",
   "Check the recording and frame range.": "请检查录像和帧范围。",
   "Publish revision": "发布新版本",
