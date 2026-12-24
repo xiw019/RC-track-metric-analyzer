@@ -2,6 +2,12 @@
 
 ## Shared vehicle directory and report recovery
 
+At 7433f63 production totals 48,906 lines, down 114 since 84b3b26. The two client commits after 603b689 added 99 and removed 113. Extra imports share one time formatter. Five readers now share cancellation and retry. All 232 Node tests, TypeScript, production build and dashboard Chrome fixtures passed. The latter exercised Live pagination after a 503, a failed standings refresh followed by delayed undo, rotated clips, two windows and recording-only identities.
+
+On the same client build, real clips A and B each passed six Analysis Desk close and reopen cycles using saved observations and fixture calibration. Car IDs, lap counts, assignments, replay position and single calibration writes matched the controls. Two video references remained per clip at samples 1, 3 and 6. This is a short regression check without fresh tracking or a long-run memory claim.
+
+A temporary Windows x64 build reused installed 0.4.18 runtime and model files with the pinned WebView2 SDK. ONNX Runtime 1.31.1 CPU inference passed. Setup compiled with a verified 897-file payload. The extracted engine passed its 106-route check. A fresh library saved a Session, Run and vehicle, returned empty standings and reopened the same objects in another process. The test did not execute Setup, launch WebView2, replace the installed copy or verify public release assets.
+
 At fa2b346 production totals 48,920 lines, down 100 since 84b3b26. The additional four lines scope shell event reads to the selected Stints and preserve the missing Session message in a fresh library. All 26 focused standings, shell and Run tests passed. SQL tracing covered a camera adoption followed by a new Live Run after a shell change.
 
 At f9791af production totals 48,916 lines, down 104 since 84b3b26. The two changes after 909266e added 77 lines and removed 80. They retired the private PracticeStore history read and its assignment helpers. The SQL regression first observed a Stints read with only recorded results adopted. It now checks that no Stints, passages, tracks or corrections are read. The recording-only test rejects any construction of PracticeStore during vehicle edits.

@@ -43,6 +43,7 @@ Favor a single business rule over small latency improvements. Use focused checks
 * [x] R14 · 3be3b4b, f6c1d74 and ee8432d preserve rename proposals and reject stale recording selections and Live undo after concurrent edits. Validate at refresh and save.
 * [x] R15 · 03cc21e and 077777b share retry, cancellation and video teardown across report and lap players. Check exit with a pending preview.
 * [x] R16 · 5750e24 and f9791af remove capture store construction from standings and vehicle editing. Verify recording-only creation and rename with capture construction forbidden, and no Live journal queries after camera adoption.
+* [x] R17 · 72d56b9 and 7433f63 retire the separate Live and replay seconds formatters and the standalone replay reader. Exercise preserved page navigation, cancellation, camera changes and standings failure followed by a delayed undo.
 
 ### Windows delivery after the refactor
 

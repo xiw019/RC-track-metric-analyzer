@@ -65,13 +65,15 @@ Follow an outing across the following boundaries. Entries in the last column are
 
 The driver reviews a particular version of each selection. A refresh may preserve a draft but cannot advance its write preconditions. On a conflicting rename, offer the proposed name for review against the current photo scope and shell. Recording panels and lap dialogs each own their selected Track revisions. Live checks correction counts again after a write before offering undo. Only the server commits the batch.
 
-Saved reports, recording cameras and Live lap clips use useReplayRead for cancellation and retry. The playback clock detaches the media URL and resets the element when its ref is released, even during a pending load.
+Saved reports, recording cameras, Live lap clips, paged Session laps and standings use useSnapshot. The host key scopes data to its owner. A page or roster change cancels the previous read. Keep the last page navigable after failure, but hide failed standings until a fresh response arrives. Retrying a player drops the old media first. The playback clock detaches the media URL and resets the element when its ref is released, even during a pending load.
 
 VehicleLibrary needs only the owner workspace and Session ID. It owns the edit transaction and Stint revision check. PracticeStore manages capture. Both use practice_identity.history inside the caller's snapshot and resolve clips through ActivityWorkspace. Standings chooses each Run's clock before reading Stints. An empty Live selection still checks Session visibility.
 
 A VehicleDirectory lives for one SQLite transaction. It reads names and photo sharing together and loads Session numbers on first use. Recompute visibility from current assignments after a write. A Live split issues one number per batch and indexes it by the new vehicle ID. The same directory can read that car before commit.
 
 Live and recorded video share pointer ownership, coordinate conversion, cancellation and rectangle construction in useBoxDrag and dragBox. Live permits image edges and can snap to detected boxes. Recording selection clamps to pixels, checks the current frame and rounds at commit. The time field consumes Escape only while it has a draft. The player owns the next Escape and Workspace owns the decision to leave manual selection.
+
+The seconds formatter in lapStats owns display precision and the missing-time marker. Keep the fractional gate offset in chart timing, zero at playback start and the original frame assignment in trajectory exports. Formatting must not round stored measurements.
 
 Keep generated Session numbers numeric until display. Preserve user names and recording aliases verbatim. Run review resolves the current label from the selected lap ID while trace reads stay pinned to the original observation. Session totals group by vehicle ID across Runs. Only confirmed assignments merge recording fragments.
 
