@@ -84,12 +84,12 @@ class VehicleDirectory:
         if anonymous and not anonymous <= self.visible()[1]:
             raise NotFound('Car not found.')
 
-    def save_name(self, vehicle, name, *, cross_session=False):
+    def save_name(self, vehicle, name, *, cross_session=None):
         name = name.strip()
         if not name or any(k != vehicle and n.casefold() == name.casefold() for k, (n, _) in self.named.items()):
             raise Conflict('Choose a unique car name.')
         if vehicle is None:
-            shared = True if cross_session is None else cross_session
+            shared = bool(cross_session)
             vehicle = _create(self.db, name, shared)
         else:
             shared, = self.db.execute(

@@ -75,6 +75,8 @@ VehicleLibrary needs only the owner workspace and Session ID. It owns the edit t
 
 A VehicleDirectory lives for one SQLite transaction. It reads names and photo sharing together and loads Session numbers on first use. Recompute visibility from current assignments after a write. A Live split issues one number per batch and indexes it by the new vehicle ID. The same directory can read that car before commit.
 
+Creating a named car from the directory or a recorded Track defaults to Session-local photos. The name remains selectable across Sessions. A name-only update preserves the stored scope, including the initial flag on an anonymous Live entry. Its photos are ineligible elsewhere while unnamed. The editor explicitly sends the displayed scope when naming it, initially off. API clients should also send that choice and the previous displayed value when naming an anonymous car.
+
 Live and recorded video share pointer ownership, coordinate conversion, cancellation and rectangle construction in useBoxDrag and dragBox. Live permits image edges and can snap to detected boxes. Recording selection clamps to pixels, checks the current frame and rounds at commit. The time field consumes Escape only while it has a draft. The player owns the next Escape and Workspace owns the decision to leave manual selection.
 
 The seconds formatter in lapStats owns display precision and the missing-time marker. Keep the fractional gate offset in chart timing, zero at playback start and the original frame assignment in trajectory exports. Formatting must not round stored measurements.

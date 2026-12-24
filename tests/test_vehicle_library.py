@@ -256,6 +256,14 @@ class VehicleLibraryTests(VehicleLibraryCase):
         created = self.save_identity(self.url, vehicle=None, name='Silver', cross_session=False)
         self.assertIs(next(c for c in created if c['name'] == 'Silver')['cross_session'], False)
 
+    def test_new_vehicle_shares_photos_only_by_explicit_choice(self):
+        self.save_identity(self.url, name='Copper')
+        self.save_identity(self.url, name='Gold', cross_session=True)
+        other = self.session('b')
+        url = self.url.replace(self.store.session, other.session)
+        cars = self.client.get(url).json()['identities']
+        self.assertEqual({c['name']: c['cross_session'] for c in cars}, {'Copper': False, 'Gold': True})
+
     def test_scope_rejects_a_previous_value_without_a_new_value(self):
         self.add(0)
         car = self.store.history()[0]['vehicle_id']
