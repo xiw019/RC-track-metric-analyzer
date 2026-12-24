@@ -6,6 +6,12 @@ export async function checkVehicleConflict(page, origin) {
   const url = origin + "/api/practice/" + session.id + "/identities";
   const button = (name) => page.getByRole("button", { name, exact: true });
   const [first, , other] = (await (await page.request.get(url)).json()).entries;
+  const english = "Car " + first.vehicle;
+  const chinese = "车辆 " + first.vehicle;
+  for (const name of [english, chinese]) {
+    const created = await page.request.post(url, { data: { name } });
+    assert.equal(created.status(), 200);
+  }
   async function move(row, target) {
     const response = await page.request.patch(url, { data: { changes: [{
       stint: row.id, previous: row.vehicle, revision: row.corrections.length, target,
@@ -44,4 +50,27 @@ export async function checkVehicleConflict(page, origin) {
   const [latest] = (await (await page.request.get(url)).json()).entries;
   assert.equal(latest.vehicle_id, first.vehicle_id);
   assert.equal(latest.corrections.length, first.corrections.length + 3);
+
+  // A named car can have exactly the same label as this Session's generated number.
+  await page.getByText("Practice history", { exact: true }).click();
+  await page.locator(".vlHistory .actAssets > summary").first().click();
+  const picker = page.locator(".vlHistory select");
+  const option = (id) => picker.locator(`option[value="${id}"]`);
+  const { identities } = await (await page.request.get(url)).json();
+  const named = (name) => identities.find((car) => car.name === name).id;
+  assert.equal(await option(first.vehicle_id).innerText(), english);
+  assert.equal(await option(named(english)).innerText(), english + " · Vehicle library");
+  assert.equal(await option(named(chinese)).innerText(), chinese);
+  await button("简体中文").click();
+  assert.equal(await option(first.vehicle_id).innerText(), chinese);
+  assert.equal(await option(named(chinese)).innerText(), chinese + " · 车辆身份库");
+  assert.equal(await option(named(english)).innerText(), english);
+  assert.equal(await picker.inputValue(), first.vehicle_id);
+  await button("English").click();
+  const saved = page.waitForResponse((r) => r.url() === url && r.request().method() === "PATCH");
+  await picker.press("Home");
+  assert.equal((await (await saved).json()).entries[0].vehicle_id, named(english));
+  await button("Undo assignment").click();
+  await page.getByText("Previous assignments restored.", { exact: true }).waitFor();
+  assert.equal(await picker.inputValue(), first.vehicle_id);
 }
