@@ -26,7 +26,7 @@ export function promote(current: LapKey[], key: LapKey, slot: 0 | 1) {
 }
 
 // The report owns the order. Selection must never sort its rows in place.
-export function rankLaps(cars: Cars) {
+export function rankLaps<T extends Cars[number]["laps"][number]>(cars: readonly { laps: readonly T[] }[]) {
   const rows = cars.flatMap(({ laps }, i) => laps.map((l, j) => ({ i, j, l })));
   const indices = cars.map(({ laps }) => laps.reduce(
     (best, lap, i) => lap.total < laps[best].total ? i : best, 0,

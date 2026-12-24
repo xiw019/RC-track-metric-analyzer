@@ -1,3 +1,4 @@
+import { num } from "./format.ts";
 import { elapsedAt, positionAt } from "./alignment.ts";
 import { displaySpeed } from "../../replay/speedColors.ts";
 
@@ -6,9 +7,6 @@ import { displaySpeed } from "../../replay/speedColors.ts";
 export const clamp = (n, low = 0, high = 200) =>
   Math.min(high, Math.max(low, n));
 export const sec = (x) => Math.min(3, 1 + Math.floor((x * 3) / 200));
-export const num = (v, precision = 3) =>
-  Number.isFinite(v) ? v.toFixed(precision) : "—";
-export const sg = (v) => (v < 0 ? "−" : "+") + num(Math.abs(v));
 
 // Read-only projections shared by the playback clock and the chart renderers.
 // Car indices refer to the recording, while slots index the selected laps.
@@ -19,13 +17,11 @@ export function createMeasurements(state) {
   const carAt = (index) => state.data.cars[index];
   const lapsFor = (index) => carAt(index).laps;
   const fastestIndex = (index) => state.laps.indices[index];
-  const raceBest = (index) => lapsFor(index)[fastestIndex(index)];
   const selectedLap = (slot) => {
     const { car, lap } = state.selection[slot];
     return lapsFor(car)[lap];
   };
   const selectedCar = (slot) => carAt(state.selection[slot].car);
-  const lapName = (slot) => selectedCar(slot).name + " L" + selectedLap(slot).n;
   const currentSample = (index, frame = state.frame) =>
     carAt(index).samples.atFrame(clamp(frame, 0, state.data.frames - 1));
   const lapIndexAt = (index, frame = state.frame) => {
@@ -46,10 +42,8 @@ export function createMeasurements(state) {
     carAt,
     lapsFor,
     fastestIndex,
-    raceBest,
     selectedLap,
     selectedCar,
-    lapName,
     currentSample,
     lapIndexAt,
     elapsed,

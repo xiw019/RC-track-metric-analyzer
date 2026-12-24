@@ -1,6 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDesk } from "../src/analysis/workbench/desk.js";
+import { createReport } from "../src/analysis/workbench/report.ts";
+import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+
+// Node strips TypeScript but does not parse JSX. Compile only this presentation module.
+const loader = registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith("/ReportView.tsx")) return next(url, context);
+    const { outputText } = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext, jsx: ts.JsxEmit.ReactJSX },
+    });
+    return { format: "module", shortCircuit: true, source: outputText };
+  },
+});
+const { default: ReportView } = await import("../src/analysis/workbench/ReportView.tsx");
+loader.deregister();
+
+function editorButton(node, text, scope) {
+  if (Array.isArray(node)) return node.flatMap((child) => editorButton(child, text, scope));
+  if (!node?.props) return [];
+  if (node.props.id === scope) scope = undefined;
+  if (!scope && node.type === "button" && node.props.children === text) return [node.props.onClick];
+  if (typeof node.type === "function") return editorButton(node.type(node.props), text, scope);
+  return editorButton(node.props.children, text, scope);
+}
 import * as selection from "../src/analysis/workbench/selection.ts";
 import * as alignment from "../src/analysis/workbench/alignment.ts";
 import { recordingSession } from "../src/analysis/workbench/session.ts";
@@ -31,49 +57,38 @@ function desk(input) {
           load() {},
           remove() {},
         };
-        return {
-          get innerHTML() {
-            return this.textContent;
-          },
-        };
+        throw new Error("Unexpected element " + tag);
       },
+      host: {},
       appendChild() {},
-      addEventListener() {},
-      documentElement: {},
-      querySelector() {
-        return null;
-      },
+      querySelector() { return null; },
       getElementById(id) {
         return nodes.get(id) ?? null;
       },
     },
   };
-  for (const id of ["main", "ctx", "tools", "primary", "foot"])
-    nodes.set(id, { style: {} });
-  context.document.host = context.document.documentElement;
-  const ui = createDesk(context.document, context);
-  ui.paint = () => context.paints.push(ui.state.page === 3 ? ui.state.q : ui.state.frame);
-  ui.mount({
+  const library = [{ id: "test", name: "Demo" }, { id: "next", name: "Other" }];
+  const ui = createReport(context.document, {
     data: input,
-    library: [
-      { id: "test", name: "Demo" },
-      { id: "next", name: "Other" },
-    ],
     choose: (id) => calls.push(id),
     onActivities: () => events.push("home"),
     exit: (mode, frame) => events.push([mode, frame]),
     display: {
-      alignment,
-      selection,
+      remember() {},
       tr: (x) => x,
       toggleLanguage: () => languageChanges++,
       setUnit() {},
       unit: "mph",
     },
-  });
+  }, () => {}, context);
+  ui.paint = () => context.paints.push(ui.state.page === 3 ? ui.state.q : ui.state.frame);
+  const view = () => ReportView({ desk: ui, library });
+  const html = () => renderToStaticMarkup(view());
+  nodes.set("main", { get innerHTML() { return html().split("<main")[1].split("</main>")[0]; } });
+  nodes.set("ctx", { get innerHTML() { return html().split("</header>")[1].split("<main")[0]; } });
   if (!input.basic) {
-    ui.commands.toggleLap(0, 0);
-    ui.commands.toggleLap(1, 0);
+    ui.toggleLap(0, 0);
+    ui.toggleLap(1, 0);
   }
   nodes.set("chart", canvas());
   return {
@@ -83,6 +98,7 @@ function desk(input) {
     nodes,
     context,
     languageChanges: () => languageChanges,
+    view,
   };
 }
 const video = {
@@ -208,7 +224,7 @@ function slowPlayback(result) {
     next = undefined;
     callback(ms);
   }
-  const controls = ui.commands;
+  const controls = ui;
   controls.changeRate(0.25);
   return { ui, context, controls, paints: context.paints, tick, pending: () => !!next };
 }
@@ -285,24 +301,21 @@ test("A reversed time axis leaves all cars in the workspace", () => {
   const { ui, nodes } = desk(recordingSession(video, data));
   assert.equal(ui.state.page, 1);
   assert.match(nodes.get("main").innerHTML, /Car 1/);
-  ui.commands.go(3);
+  ui.go(3);
   assert.equal(ui.state.page, 1);
 });
 test("Opening another recording never exits into the editor", () => {
   for (const data of [null, fixture(), { ...fixture(), chrono: null }]) {
-    const { ui, events, calls, nodes } = desk(recordingSession(video, data));
-    ui.commands.openRow(1);
+    const { ui, events, calls, view } = desk(recordingSession(video, data));
+    ui.openRow("next");
     assert.deepEqual(calls, ["next"]);
     assert.deepEqual(events, []);
-    ui.commands.openRow(0);
+    ui.openRow("test");
     assert.equal(ui.state.page, 1);
-    ui.commands.home();
+    ui.home();
     assert.deepEqual(events, ["home"]);
-    const tools = nodes.get("tools").innerHTML;
-    assert.match(tools, /data-action="leave" data-args='\["scale"\]'>Track setup/);
-    assert.match(tools, /data-action="leave" data-args='\["select"\]'>Tracking/);
-    ui.commands.leave("scale");
-    ui.commands.leave("select");
+    // Invoke the actual React handlers to verify the editor destinations.
+    for (const name of ["Track setup", "Tracking"]) editorButton(view(), name)[0]();
     assert.deepEqual(events, ["home", ["scale", ui.state.frame], ["select", ui.state.frame]]);
   }
 });
@@ -312,10 +325,10 @@ test("Leaving comparison pauses once and bookmarks the editor's camera frame", (
   let stops = 0, bookmark;
   context.cancelAnimationFrame = () => stops++;
   ui.state.settings.remember = (value) => { bookmark = value; };
-  ui.commands.go(3);
-  ui.commands.seek(100);
+  ui.go(3);
+  ui.seek(100);
   stops = 0;
-  ui.commands.leave("review");
+  ui.leave("review");
   assert.equal(stops, 1);
   assert.equal(bookmark.position, 100);
   assert.equal(bookmark.frame, 420);
@@ -331,12 +344,12 @@ test("A partial report only reads the cars whose speeds it displays", () => {
   };
   nodes.delete("chart");
   for (const id of ["slider", "speed", "rfocus0", "rfocus1"]) nodes.set(id, {});
-  ui.commands.seek(400);
+  ui.seek(400);
   ui.paintTimeline();
   assert.deepEqual(reads, [0]);
   assert.equal(nodes.get("speed").textContent, "10.0");
   reads.length = 0;
-  ui.commands.go(2);
+  ui.go(2);
   ui.paintTimeline();
   assert.deepEqual(reads, [0, 1]);
   assert.equal(nodes.get("rfocus0").textContent, "10.0 mph");
@@ -344,9 +357,9 @@ test("A partial report only reads the cars whose speeds it displays", () => {
 });
 test("Untracked clips allow replay while comparison and telemetry remain disabled", () => {
   const { ui, nodes } = desk(recordingSession(video, null));
-  ui.commands.go(2);
-  ui.commands.go(3);
-  ui.commands.go(4);
+  ui.go(2);
+  ui.go(3);
+  ui.go(4);
   assert.equal(ui.state.page, 2);
   assert.match(nodes.get("main").innerHTML, /id="cam"/);
   assert.doesNotMatch(nodes.get("main").innerHTML, /id="bird"/);
@@ -367,14 +380,14 @@ test("The pace graph reads each lap a bounded number of times and keeps the firs
   }
   const { ui, nodes } = desk(data);
   nodes.set("pacegraph", nodes.get("chart"));
-  ui.commands.sort();
+  ui.toggle("sorted");
   reads = 0;
   ui.paceGraph();
   assert.ok(reads <= 6 * 200, `Read lap times ${reads} times for 200 points`);
   assert.equal(ui.fastestIndex(0), 17);
   assert.equal(ui.fastestIndex(1), 17);
   const ranked = ui.state.laps;
-  ui.update([], ui.state.unit);
+  renderToStaticMarkup(ReportView({ desk: ui, library: [] }));
   assert.equal(ui.state.laps, ranked);
   assert.equal(ranked.rows[0].j, 0, "Sorting the report must not reorder replay laps");
 });
@@ -392,10 +405,12 @@ test("Incomplete reports explain the missing data and offer the next available e
     [cars.slice(0, 1), timed, "Two complete laps", "Review tracking", "select"],
     [cars, timed, "incomplete distance data", "Review tracking", "select"],
   ]) {
-    const { nodes } = desk(recordingSession(video, { cars: lineup, calibration, start_frame: 0 }));
+    const { nodes, view, events, ui } = desk(recordingSession(video, { cars: lineup, calibration, start_frame: 0 }));
     assert.ok(nodes.get("main").innerHTML.includes(reason), reason);
-    if (!lineup.length) assert.doesNotMatch(nodes.get("main").innerHTML, /data-action="leave"/);
-    assert.ok(nodes.get("ctx").innerHTML.includes(`data-action="leave" data-args='["${mode}"]'>${button}</button>`), button);
+    if (!lineup.length) assert.doesNotMatch(nodes.get("main").innerHTML, /<button/);
+    assert.ok(nodes.get("ctx").innerHTML.includes(">" + button + "</button>"), button);
+    editorButton(view(), button, "ctx")[0]();
+    assert.deepEqual(events, [[mode, ui.state.frame]]);
   }
 });
 test("full and partial reports return to Runs without archive controls", () => {
@@ -403,7 +418,7 @@ test("full and partial reports return to Runs without archive controls", () => {
     const { ui, nodes, events } = desk(recordingSession(video, result));
     assert.match(nodes.get("ctx").innerHTML, /aria-label="Run"/);
     assert.doesNotMatch(nodes.get("ctx").innerHTML, /Save report|Save session/);
-    ui.commands.home();
+    ui.home();
     assert.deepEqual(events, ["home"]);
   }
 });
@@ -446,6 +461,28 @@ test("A partial session uses only the laps shown for the selected car", () => {
   assert.equal(html.match(/4\.000/g).length, 3);
 });
 
+test("A retained map redraws its lines when switching car or reference lap", () => {
+  const data = recordingSession(video, fixture());
+  data.cars.forEach(Object.freeze);
+  const { ui, nodes } = desk(data);
+  const canvas = nodes.get("chart");
+  nodes.set("map", canvas);
+  const layer = (mode) => {
+    ui.course("map", mode);
+    return canvas.background.layer;
+  };
+  ui.setLayer(2);
+  const first = layer("accel");
+  assert.equal(layer("accel"), first);
+  ui.selectCar(1);
+  assert.notEqual(layer("accel"), first);
+  ui.go(3);
+  const comparison = layer("compare");
+  ui.promote(ui.state.selection[0], 1);
+  assert.notEqual(layer("compare"), comparison);
+  ui.turnSign(0);
+});
+
 test("Telemetry reuses only the current sector and display settings", () => {
   const { ui, context, nodes, languageChanges } = desk(
     recordingSession(video, fixture()),
@@ -471,11 +508,11 @@ test("Telemetry reuses only the current sector and display settings", () => {
   context.devicePixelRatio = 2;
   assert.notEqual(layer(73), larger);
   const scaled = layer(74);
-  ui.commands.changeLanguage();
+  ui.changeLanguage();
   assert.equal(languageChanges(), 1);
-  context.document.documentElement.lang = "zh";
+  context.document.host.lang = "zh";
   const translated = layer(75);
   assert.notEqual(translated, scaled);
-  ui.commands.setUnits(0);
+  ui.setUnits(0);
   assert.notEqual(layer(75), translated);
 });

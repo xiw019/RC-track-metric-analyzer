@@ -1,5 +1,6 @@
 import { interpolate } from "./alignment.ts";
-import { clamp, sec, num, sg } from "./measurements.js";
+import { clamp, sec } from "./measurements.js";
+import { num, sg } from "./format.ts";
 
 export function createChannels(desk) {
   const { state } = desk;

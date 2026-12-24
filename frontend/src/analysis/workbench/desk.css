@@ -679,7 +679,7 @@ td:first-child {
   }
 }
 @media (max-width: 1100px) {
-  #ctx select[aria-label="Session"] {
+  #ctx > select {
     max-width: 155px !important;
   }
   .detail {
@@ -756,7 +756,7 @@ td:first-child {
   #ctx > small {
     display: none;
   }
-  #ctx select[aria-label="Session"] {
+  #ctx > select {
     max-width: 175px !important;
   }
 }

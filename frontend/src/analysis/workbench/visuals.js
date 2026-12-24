@@ -1,6 +1,6 @@
 import { measuredSpeedColor, trendFor } from "../../replay/speedColors.ts";
-import { chip } from "./markup.js";
-import { clamp, num } from "./measurements.js";
+import { clamp } from "./measurements.js";
+import { num } from "./format.ts";
 
 export function createVisuals(desk) {
   const { state, root, env } = desk;
@@ -44,7 +44,7 @@ export function createVisuals(desk) {
     c.fillText(
       state.settings &&
         typeof t === "string" &&
-        !state.data.cars.some((car) => car.rawName === t)
+        !state.data.cars.some((car) => car.name === t)
         ? state.settings.tr(t)
         : t,
       x,
@@ -78,9 +78,6 @@ export function createVisuals(desk) {
     c.restore();
   }
 
-  const tint = (s, color) =>
-      '<span style="color:' + color + '">' + s + "</span>",
-    label = (i) => chip(desk.cols[i]) + desk.carAt(i).name;
   const fit = (w, h, vw, vh, p = 0) => {
     let s = Math.min((w - p * 2) / vw, (h - p * 2) / vh),
       l = (w - vw * s) / 2,
@@ -161,7 +158,9 @@ export function createVisuals(desk) {
       [ctx, w, h] = setup(el),
       track = circuit();
     if (!w || !h) return;
-    const xy = background(el, ctx, [track, mode], (pen) =>
+    // React keeps this canvas mounted when the driver changes cars or lap order.
+    const lines = mode === "compare" ? state.selection : mode === "accel" ? state.activeCar : null;
+    const xy = background(el, ctx, [track, mode, lines], (pen) =>
       drawCourse(el, pen, w, h, mode, track),
     );
     if (mode !== "compare") return carMarkers(ctx, xy);
@@ -396,7 +395,7 @@ export function createVisuals(desk) {
             desk.currentSample(i, f),
             T.xy,
             desk.cols[i],
-            car.rawName,
+            car.name,
           );
         });
       else drawObservation(ctx, s, T.xy, color);
@@ -482,9 +481,10 @@ export function createVisuals(desk) {
   }
   // +1 when a positive sideways G is a right turn as seen in the video, -1 when
   // the floor calibration is mirrored. Checked once per car against image headings.
+  const signs = [], scales = [];
   function turnSign(i) {
     const car = desk.carAt(i);
-    if (car.turnSign) return car.turnSign;
+    if (signs[i]) return signs[i];
     const n = Math.max(2, Math.round(state.data.fps * 0.12));
     const { observed, atFrame, contiguous } = car.samples;
     // Keep the stride anchored to the camera clock across gaps and clip starts.
@@ -500,7 +500,7 @@ export function createVisuals(desk) {
       const turn = (m.x - p.x) * (q.y - m.y) - (m.y - p.y) * (q.x - m.x);
       if (turn) vote += Math.sign(turn) === Math.sign(m.g_lat) ? 1 : -1;
     }
-    return (car.turnSign = vote < 0 ? -1 : 1);
+    return (signs[i] = vote < 0 ? -1 : 1);
   }
   function hasG(s) {
     return s?.g_long != null && s.g_lat != null;
@@ -541,8 +541,7 @@ export function createVisuals(desk) {
       x = w / 2,
       y = h / 2;
     const car = desk.carAt(state.activeCar);
-    car.gScale ??= gScale(car.samples.observed);
-    const max = car.gScale;
+    const max = scales[state.activeCar] ??= gScale(car.samples.observed);
     gAxes(ctx, x, y, r, max, true);
     text(ctx, "L", x - r - 10, y + 4, "#888", 10);
     text(ctx, "R", x + r + 3, y + 4, "#888", 10);
@@ -622,8 +621,6 @@ export function createVisuals(desk) {
     text,
     line,
     dot,
-    tint,
-    label,
     course,
     overhead,
     paintVideo,

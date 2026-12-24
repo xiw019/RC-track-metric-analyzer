@@ -1,106 +1,7 @@
-import {
-  btn,
-  block,
-  head,
-  canvas,
-  band,
-  split,
-  tab,
-  row,
-  add,
-} from "./markup.js";
-import { clamp, num } from "./measurements.js";
+import { num } from "./format.ts";
 
 export function createTimeline(desk) {
   const { state, root } = desk;
-  // Without cars, explain the whole setup but offer calibration first when missing.
-  function guidance({ cars, hasCalibration, hasFinish }, count) {
-    const setup = btn("Track setup", ["leave", "scale"], "action");
-    if (!cars.length) {
-      const choose = btn("Choose cars", ["leave", "select"], "action");
-      return ["Choose the track and cars to start analysis.", hasCalibration ? choose : setup];
-    }
-    if (!hasCalibration) return ["Calibrate the track for speed and distance.", setup];
-    if (!hasFinish)
-      return ["Set a finish line to time laps.", btn("Place the line", ["leave", "finish"], "action")];
-    const message = count < 2
-      ? "Two complete laps are needed for comparison."
-      : "Some laps have incomplete distance data. All recorded times are shown.";
-    return [message, btn("Review tracking", ["leave", "select"])];
-  }
-  const observed = (car) => num(car.stats.observed_fraction * 100, 1);
-  function metrics({ cars, duration, frames, fps, hasSpeed }) {
-    const i = state.activeCar;
-    const car = cars[i];
-    if (!car) return band([
-      ["Duration", num(duration, 1), "s"],
-      ["Frames", frames],
-      ["Frame rate", num(fps, 1), "fps"],
-    ]);
-    return band([
-      ["Speed", "—", state.unit, desk.cols[i], "speed"],
-      ["Peak", hasSpeed ? num(desk.speed(car.peak), 1) : "—", state.unit],
-      ["Lap", "—", "", desk.W, "nowLap"],
-      ["Best lap", num(desk.raceBest(i)?.total), "s"],
-      ["Observed", observed(car), "%"],
-    ]);
-  }
-  function reportSide(cars, laps) {
-    const summary = cars.length ? tab(
-      ["Car", "Laps", "Best lap", "Observed"],
-      cars.map((car, i) => row(
-        [desk.label(i), car.laps.length, num(desk.raceBest(i)?.total), observed(car) + "%"],
-        ["selectCar", i], i === state.activeCar, desk.cols[i],
-      )),
-      "tight",
-    ) : "";
-    const times = laps.length ? tab(
-      ["Car", "Lap", "Time", "Missed frames"],
-      laps.map(({ i, j, l }) => row(
-        [desk.label(i), l.n + (l.est ? " ≈" : ""), num(l.total), l.miss],
-        ["jumpToLap", i, j], false, desk.cols[i], "lap" + i + j,
-      )),
-      "tight",
-    ) : add("No complete laps");
-    return block(
-      head("Run report") + summary +
-      head("Lap times", laps.length ? "Select a lap to jump" : "") +
-      add(times, "block"),
-    );
-  }
-  // Incomplete sessions still have a time axis. Never manufacture distance traces.
-  function timelinePage() {
-    const { cars, duration, fps, image, hasSpeed } = state.data;
-    const replay = state.page === 2 && cars.length > 0;
-    const laps = state.laps.rows;
-    const [reason, action] = guidance(state.data, laps.length);
-    desk.context("Run report", (cars.length ? desk.carSelect() : "") + action);
-    const camera = replay ? desk.cameraPanels() : block(
-      head("Camera", num(duration, 1) + " s　 /　 " + num(fps, 1) + " fps") + canvas("cam"),
-    );
-    const side = replay && image
-      ? block(head("Bird’s eye view") + canvas("bird"))
-      : reportSide(cars, laps);
-    const graph = hasSpeed
-      ? block(head("Speed", state.unit) + canvas("chart", "interact"))
-      : "";
-    desk.main(
-      "1fr",
-      hasSpeed ? "auto 1fr minmax(132px,25%) auto" : "auto 1fr auto",
-      metrics(state.data) + split("1fr 35%", "1fr", [camera, side]) +
-        graph + add("<span>" + reason + "</span>", "detail"),
-    );
-    desk.player();
-  }
-  function jumpToLap(i, j) {
-    state.activeCar = i;
-    state.frame = clamp(
-      desk.frameAt(desk.lapsFor(i)[j].start),
-      state.data.first,
-      state.data.last,
-    );
-    desk.go(2);
-  }
   function speedAt(i) {
     return num(desk.speed(desk.currentSample(i)?.speed), 1);
   }
@@ -121,7 +22,7 @@ export function createTimeline(desk) {
         desk.put("rfocus" + i, value + " " + state.unit);
       });
     if (desk.$("bird")) desk.overhead("bird");
-    const selected = desk.$("lap" + state.activeCar + j);
+    const selected = desk.$("lap" + state.activeCar + "_" + j);
     const prev = root.querySelector("tr[id^=lap].sel");
     if (selected !== prev) {
       prev?.classList.remove("sel");
@@ -193,5 +94,5 @@ export function createTimeline(desk) {
     return x;
   }
 
-  return { timelinePage, jumpToLap, paintTimeline, drawTimeline };
+  return { paintTimeline, drawTimeline };
 }
