@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react";
+import { useExclusive } from "../useExclusive";
+import { maxCars } from "../analysis/selection";
 import CameraTools from "./CameraTools";
 import { tr } from "../locale/Language";
 import { api } from "../api";
@@ -12,10 +14,10 @@ import "./live.css";
 import {
   colors,
   pickCar,
-  type CarPick,
   type Box,
   type Point,
   type Status,
+  type CameraDraft,
   type Mode,
 } from "./cameraState";
 import {
@@ -32,7 +34,7 @@ import { useCameraPreview } from "./useCameraPreview";
 /** Live video, marks and provisional lap times for one open session. */
 export default function LiveCamera(props: CameraProps) {
   const { session, done } = props;
-  const [busy, setBusy] = useState(false);
+  const { busy, exclusive } = useExclusive();
   const {
     status,
     setStatus,
@@ -48,10 +50,9 @@ export default function LiveCamera(props: CameraProps) {
   } = useCameraSession(props, busy);
   const [reuseFinish, setReuseFinish] = useState(true);
   const [error, setError] = useState("");
-  const [mode, setMode] = useState<Mode>();
-  const [points, setPoints] = useState<Point[]>([]);
-  const [found, setFound] = useState<Box[]>([]);
-  const [picks, setPicks] = useState<CarPick[]>([]);
+  const [draft, setDraft] = useState<CameraDraft>();
+  const mode = draft?.mode;
+  const picks = draft?.mode === "cars" ? draft.picks : [];
   const { panel, controls } = useCaptureView(
     status,
     retrying,
@@ -112,36 +113,27 @@ export default function LiveCamera(props: CameraProps) {
   }
 
   async function act(job: () => Promise<void>) {
-    setBusy(true);
     setError("");
     try {
-      await job();
+      await exclusive(job);
     } catch (e) {
       setError((e as Error).message);
-    } finally {
-      setBusy(false);
     }
   }
 
   function enter(next?: Mode) {
-    setMode(next);
-    setPoints([]);
-    setPicks([]);
-    setFound([]);
     setError("");
-    if (next === "cars") {
-      // Hold this picture. Tracking starts here and catches up with the camera.
-      pause();
-      const { connection, frame } = shown.current;
-      void act(async () =>
-        setFound(
-          await api<Box[]>(
-            `/live/find?connection=${connection}&frame=${frame}`,
-            { headers },
-          ),
-        ),
-      );
-    }
+    if (next !== "cars") return setDraft(next && { mode: next, points: [] });
+
+    // Keep the candidates with the frozen frame, even across a late response.
+    pause();
+    const selection: CameraDraft = { mode: "cars", found: [], picks: [] };
+    setDraft(selection);
+    const { connection, frame } = shown.current;
+    void act(async () => {
+      const found = await api<Box[]>(`/live/find?connection=${connection}&frame=${frame}`, { headers });
+      setDraft((current) => current === selection ? { ...selection, found } : current);
+    });
   }
 
   function viewPath(path: "/track" | "/marks", query: URLSearchParams) {
@@ -193,12 +185,11 @@ export default function LiveCamera(props: CameraProps) {
   }
 
   function choose(bbox: Box) {
-    setPicks((prev) => {
-      const same = prev.filter((pick) => pick.bbox.join() !== bbox.join());
-      if (same.length < prev.length) return same;
-      if (prev.length >= 6) return prev;
-      return [...prev, pickCar(bbox, status?.roster, prev)];
-    });
+    if (draft?.mode !== "cars") return;
+    const remaining = picks.filter((pick) => pick.bbox.join() !== bbox.join());
+    if (remaining.length < picks.length) setDraft({ ...draft, picks: remaining });
+    else if (picks.length < maxCars)
+      setDraft({ ...draft, picks: [...picks, pickCar(bbox, status?.roster, picks)] });
   }
 
   if (status === null)
@@ -300,11 +291,8 @@ export default function LiveCamera(props: CameraProps) {
                     key={mode ?? "watch"}
                     status={status}
                     busy={busy}
-                    mode={mode}
-                    points={points}
-                    found={found}
-                    picks={picks}
-                    setPoints={setPoints}
+                    draft={draft}
+                    setDraft={setDraft}
                     saveMarks={saveMarks}
                     choose={choose}
                     chooseCar={chooseCar}
@@ -316,14 +304,10 @@ export default function LiveCamera(props: CameraProps) {
               <CameraTools
                 status={status}
                 busy={busy}
-                mode={mode}
+                draft={draft}
                 enter={enter}
-                points={points}
-                picks={picks}
                 arm={() => updateCamera("/arm?selected_only=true")}
-                saveArea={() =>
-                  saveMarks({ area: points, finish: status.finish })
-                }
+                saveArea={(area) => saveMarks({ area, finish: status.finish })}
                 startTiming={startTiming}
               />
             ) : (
@@ -344,8 +328,8 @@ export default function LiveCamera(props: CameraProps) {
             )}
             <CameraBoard
               status={status}
-              picks={mode === "cars" ? picks : []}
-              setPicks={setPicks}
+              picks={picks}
+              setPicks={(picks) => draft?.mode === "cars" && setDraft({ ...draft, picks })}
             />
           </div>
         </div>

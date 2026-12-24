@@ -1,35 +1,32 @@
 import { Flag, Radio, ScanSearch, Spline } from "lucide-react";
 import {
   cameraHint,
-  type CarPick,
   type Mode,
   type Point,
+  type CameraDraft,
   type Status,
 } from "./cameraState";
 
 type ToolProps = {
   status: Status;
   busy: boolean;
-  mode?: Mode;
+  draft?: CameraDraft;
   enter: (mode?: Mode) => void;
-  points: Point[];
-  picks: CarPick[];
   arm: () => void;
-  saveArea: () => void;
+  saveArea: (points: Point[]) => void;
   startTiming: () => void;
 };
 
 export default function CameraTools({
   status,
   busy,
-  mode,
+  draft,
   enter,
-  points,
-  picks,
   arm,
   saveArea,
   startTiming,
 }: ToolProps) {
+  const mode = draft?.mode;
   const metric = status.track?.state === "ready";
   const scanning = status.track?.state === "scanning";
   const toggle = (tool: Mode) => enter(mode === tool ? undefined : tool);
@@ -85,19 +82,19 @@ export default function CameraTools({
           <ScanSearch size={16} /> Select cars
         </button>
       )}
-      {mode === "area" && (
+      {draft?.mode === "area" && (
         <button
           className="cta"
-          disabled={busy || points.length < 3}
-          onClick={saveArea}
+          disabled={busy || draft.points.length < 3}
+          onClick={() => saveArea(draft.points)}
         >
           Save area
         </button>
       )}
-      {mode === "cars" && (
+      {draft?.mode === "cars" && (
         <button
           className="cta"
-          disabled={busy || !picks.length || picks.some((p) => !p.id)}
+          disabled={busy || !draft.picks.length || draft.picks.some((p) => !p.id)}
           onClick={startTiming}
         >
           Start timing

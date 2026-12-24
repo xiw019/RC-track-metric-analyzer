@@ -1,3 +1,4 @@
+import { useExclusive } from "./useExclusive";
 import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { FeedbackBanner } from "./flow/Feedback";
 import { LanguageSwitch } from "./locale/Language";
@@ -75,7 +76,7 @@ export default function App() {
   // All entry paths, including an import that is still saving, capture the
   // same read lifetime. A camera takeover invalidates only the pending reads.
   const [reads, setReads] = useState(() => new AbortController());
-  const [operation, setOperation] = useState<"load" | "save">();
+  const { operation, pending, exclusive } = useExclusive();
   const loading = operation === "load";
   const saving = operation === "save";
   const [drafts] = useState(() => new Map<string, Draft>());
@@ -123,20 +124,6 @@ export default function App() {
       if (!signal.aborted) throw error;
     }
   }
-  // Guard same-turn submissions before React renders the busy state.
-  const pending = useRef(false);
-  async function exclusive(task: () => Promise<void>, kind: "load" | "save") {
-    if (pending.current) return;
-    pending.current = true;
-    setOperation(kind);
-    try {
-      await task();
-    } finally {
-      pending.current = false;
-      setOperation(undefined);
-    }
-  }
-  const write = (task: () => Promise<void>) => exclusive(task, "save");
   async function run(fn: () => Promise<void>) {
     setError("");
     try {
@@ -329,7 +316,7 @@ export default function App() {
             Working…
           </div>
         )}
-        <RunWrite value={{ saving, write }}>
+        <RunWrite value={{ saving, write: exclusive }}>
           <Suspense fallback={<p role="status">Working…</p>}>
             {editor ? (
               <Workspace

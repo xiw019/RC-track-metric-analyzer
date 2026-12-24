@@ -1,3 +1,4 @@
+import { useExclusive } from "./useExclusive";
 import { useEditorFeedback } from "./flow/Feedback";
 import { reviewFrame, trackingNotice } from "./analysis/outcome";
 import { analysisControls } from "./analysis/engine";
@@ -109,7 +110,7 @@ export default function Workspace({
   const autoMap = useRef<"initial" | "rescan" | null>("initial");
   const { source, sources } = initial;
   const feedback = useEditorFeedback(initial);
-  const [busy, setBusy] = useState(false);
+  const { busy, exclusive } = useExclusive();
   const reports = useReportRefresh(initial, setReport);
   const { setup, result, revision, stale, refreshReport, renameResult, invalidate } = reports;
   const { job, submit, cancel } = useTrackingJob(initial, setup, busy, {
@@ -257,19 +258,11 @@ export default function Workspace({
     playback.reviewCompleted(res);
     feedback.notify(trackingNotice(res));
   }
-  // Dialogs handle failed saves locally so the driver can retry without losing edits.
-  async function whileBusy(action: () => Promise<unknown>) {
-    setBusy(true);
-    try {
-      await action();
-    } finally {
-      setBusy(false);
-    }
-  }
+  // Dialogs call exclusive directly so failed saves stay open for retry.
   function task(action: () => Promise<unknown>) {
     feedback.clear();
     setPlaying(false);
-    return whileBusy(action).catch((error: Error) => {
+    return exclusive(action).catch((error: Error) => {
       if (requestConflict(error) === "setup") invalidate("setup");
       else feedback.fail(error.message);
     });
@@ -437,7 +430,7 @@ export default function Workspace({
   const inspect = (candidate: Cal) =>
     task(async () => setInspection(await inspectGrid(source, candidate)));
   const applyTiles = (candidate: Cal) =>
-    whileBusy(async () => {
+    exclusive(async () => {
       setPlaying(false);
       await applyCalibration(candidate);
       setTiles(true);
@@ -456,7 +449,7 @@ export default function Workspace({
         ? "Grid + checkerboard"
         : "Tile grid";
   const saveLimits = (mask: DriveMaskData | null) =>
-    whileBusy(async () => {
+    exclusive(async () => {
       const { refreshed } = await calibration.saveLimits(mask);
       if (result && !refreshed) return;
       feedback.notify(
@@ -594,7 +587,7 @@ export default function Workspace({
         setFinishView(null);
         switchMode("finish");
       }}
-      onSave={(points) => whileBusy(() => saveOverheadFinish(points))}
+      onSave={(points) => exclusive(() => saveOverheadFinish(points))}
     />
   );
   if (sessionData) {

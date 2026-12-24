@@ -1,4 +1,5 @@
 import type { Choice, Track } from "./LiveMetric";
+import { nextCarId } from "../analysis/selection.ts";
 import { dragBox } from "../box.ts";
 import type { Car, Point } from "../types";
 export type { Point } from "../types";
@@ -62,8 +63,10 @@ export type Status = {
   error: string;
   recordings: number;
 };
-export type Mode = "area" | "finish" | "cars";
-export type CarPick = { id: number; name: string; bbox: Box };
+export type CameraDraft =
+  | { mode: "area" | "finish"; points: Point[] }
+  | { mode: "cars"; found: Box[]; picks: Car[] };
+export type Mode = CameraDraft["mode"];
 
 export const policies = {
   photos: "Automatic · timing and car photos",
@@ -84,15 +87,13 @@ export const colors = [
 export function pickCar(
   bbox: Box,
   roster: Status["roster"],
-  picks: CarPick[],
+  picks: Car[],
   resume?: number,
-): CarPick {
+): Car {
   const existing = roster?.find((car) => car.id === resume);
   if (existing) return { id: existing.id, name: existing.name, bbox };
-  const used = new Set([...(roster ?? []), ...picks].map((car) => car.id));
-  for (let id = 1; id <= 99; id++) {
-    if (!used.has(id)) return { id, name: "Car " + id, bbox };
-  }
+  const id = nextCarId([...(roster ?? []), ...picks]);
+  if (id <= 99) return { id, name: "Car " + id, bbox };
   // At the server ID limit, require an explicit choice of an existing car.
   return { id: 0, name: "", bbox };
 }

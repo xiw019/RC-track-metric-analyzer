@@ -11,6 +11,13 @@ export type Suggestion = {
 
 export const maxCars = 6;
 
+export function nextCarId(cars: Pick<Car, "id">[]) {
+  const used = new Set(cars.map((car) => car.id));
+  let id = 1;
+  while (used.has(id)) id++;
+  return id;
+}
+
 // Once a range or car anchors the selection, new boxes belong on its start frame.
 export function selectionFrame(
   frame: number,
@@ -131,8 +138,7 @@ export function placeCar(
   }
   if (cars.length >= maxCars) return { error: "You can select up to six cars." };
   const seed = !cars.length ? prior : undefined;
-  let id = seed?.id ?? 1;
-  while (cars.some((car) => car.id === id)) id++;
+  const id = seed?.id ?? nextCarId(cars);
   const name = seed?.name ?? "Car " + String(id).padStart(2, "0");
   const added: DraftCar = { id, name, bbox };
   if (seed) added.reportId = seed.id;

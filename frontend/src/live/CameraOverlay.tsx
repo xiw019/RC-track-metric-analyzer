@@ -6,21 +6,17 @@ import { Candidate } from "./LiveMetric";
 import {
   colors,
   selectedBox,
+  type CameraDraft,
   type Status,
   type Box,
-  type CarPick,
   type Point,
-  type Mode,
 } from "./cameraState";
 
 type Props = {
   status: Status;
   busy: boolean;
-  mode?: Mode;
-  points: Point[];
-  found: Box[];
-  picks: CarPick[];
-  setPoints: (points: Point[]) => void;
+  draft?: CameraDraft;
+  setDraft: (draft: CameraDraft) => void;
   saveMarks: (marks: { area: Point[]; finish: Point[] }) => void;
   choose: (box: Box) => void;
   chooseCar: (token: string) => void;
@@ -74,15 +70,14 @@ function TrackedCars({ status }: { status: Status }) {
 export default function CameraOverlay({
   status,
   busy,
-  mode,
-  points,
-  found,
-  picks,
-  setPoints,
+  draft,
+  setDraft,
   saveMarks,
   choose,
   chooseCar,
 }: Props) {
+  const mode = draft?.mode;
+  const points = draft && mode !== "cars" ? draft.points : [];
   const scope = mode === "cars" && !busy ? status.preview_id ?? status.capture_id : undefined;
   const { point: at, drag, begin, move, end, interrupted, cancel } = useBoxDrag(scope, status, "edge");
   useCaptureEscape(drag ? cancel : undefined);
@@ -92,15 +87,15 @@ export default function CameraOverlay({
     if (mode === "cars") return begin(e);
     if (!mode || busy || !e.isPrimary || e.button !== 0) return;
     const point = at(e);
-    if (mode === "area") setPoints([...points, point]);
-    else if (!points.length) setPoints([point]);
-    else saveMarks({ area: status.area, finish: [points[0], point] });
+    if (mode === "finish" && points.length)
+      saveMarks({ area: status.area, finish: [points[0], point] });
+    else setDraft({ mode, points: [...points, point] });
   }
 
   function up(e: PointerEvent<SVGSVGElement>) {
     const selection = end(e);
-    if (!selection) return;
-    const box = selectedBox(...selection, found);
+    if (!selection || draft?.mode !== "cars") return;
+    const box = selectedBox(...selection, draft.found);
     if (box) choose(box);
   }
 
@@ -135,12 +130,12 @@ export default function CameraOverlay({
         <circle key={i} cx={x} cy={y} r={5} className="livePoint" />
       ))}
 
-      {mode === "cars" ? (
+      {draft?.mode === "cars" ? (
         <>
-          {found.map((box, i) => (
+          {draft.found.map((box, i) => (
             <Outline key={i} box={box} />
           ))}
-          {picks.map(({ bbox }, i) => (
+          {draft.picks.map(({ bbox }, i) => (
             <Outline key={i} box={bbox} color={colors[i % colors.length]} />
           ))}
           {drag && (

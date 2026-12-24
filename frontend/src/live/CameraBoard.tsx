@@ -1,3 +1,4 @@
+import type { Car } from "../types";
 import { seconds } from "../lapStats";
 import {
   colors,
@@ -5,19 +6,18 @@ import {
   pickCar,
   policies,
   type Status,
-  type CarPick,
   type LiveCar,
 } from "./cameraState";
 
 type Props = {
   status: Status;
-  picks: CarPick[];
-  setPicks: (picks: CarPick[]) => void;
+  picks: Car[];
+  setPicks: (picks: Car[]) => void;
 };
 
 function ManualPicks({ status, picks, setPicks }: Props) {
   const roster = status.roster ?? [];
-  function replace(i: number, next: CarPick) {
+  function replace(i: number, next: Car) {
     setPicks(picks.map((p, j) => (i === j ? next : p)));
   }
   return picks.map((pick, i) => (
