@@ -1,18 +1,11 @@
 """Explicit, owner-local vehicle identities. Assignments keep all original measurements."""
 import re
-import secrets
 
 import cv2
 
 from .activity_catalogue import Conflict, NotFound, has_table
-from .practice_identity import VISIBLE_STINTS, add_entry, visible_stint
-from . import reid_feedback, vehicle_shells
-
-
-def _names(db):
-    if not has_table(db, 'vehicle_names'):
-        return {}
-    return dict(db.execute('SELECT vehicle_id, name FROM vehicle_names ORDER BY name COLLATE NOCASE'))
+from .practice_identity import VISIBLE_STINTS, visible_stint
+from . import reid_feedback, vehicle_directory, vehicle_shells
 
 
 def _shared(db, names):
@@ -22,25 +15,11 @@ def _shared(db, names):
     return names.keys() - {row[0] for row in db.execute('SELECT vehicle_id FROM vehicle_local_photos')}
 
 
-def _save_scope(db, vehicle, cross_session):
-    db.execute("""CREATE TABLE IF NOT EXISTS vehicle_local_photos (
-        vehicle_id TEXT PRIMARY KEY REFERENCES practice_vehicles(id))""")
-    if cross_session:
-        db.execute('DELETE FROM vehicle_local_photos WHERE vehicle_id=?', (vehicle,))
-    else:
-        db.execute('INSERT OR IGNORE INTO vehicle_local_photos VALUES(?)', (vehicle,))
-
-
 def _has_visible_car(db, session, vehicle=None):
     return db.execute(f"""SELECT 1 FROM {VISIBLE_STINTS}
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
         WHERE r.session=? AND (? IS NULL OR e.vehicle_id=?) LIMIT 1""",
                       (session, vehicle, vehicle)).fetchone() is not None
-
-
-def _numbers(db, session):
-    return dict(db.execute('SELECT vehicle_id, number FROM practice_entries WHERE session=? ORDER BY number',
-                           (session,)))
 
 
 def run_names(db, session):
@@ -74,9 +53,9 @@ class VehicleLibrary:
         rows = self.store._history(db)
         if not rows:
             return dict(entries=[], identities=[])
-        names = _names(db)
+        names = vehicle_directory.names(db)
         shared = _shared(db, names)
-        numbers = _numbers(db, self.store.session)
+        numbers = vehicle_directory.numbers(db, self.store.session)
         visible = set()
         for row in rows:
             visible.add(row['vehicle_id'])
@@ -96,48 +75,25 @@ class VehicleLibrary:
             session = self.store.session
             if not self.store._has_timing(db) or not _has_visible_car(db, session):
                 raise NotFound('Car not found.')
-            names = _names(db)
-            name = name.strip()
-            if not name or any(k != vehicle and n.casefold() == name.casefold() for k, n in names.items()):
-                raise Conflict('Choose a unique car name.')
+            names = vehicle_directory.names(db)
             if vehicle is not None:
                 known = vehicle in names or _has_visible_car(db, session, vehicle)
                 if (not known or names.get(vehicle, '') != previous or
                         cross_session is not None and previous_cross_session != (vehicle in _shared(db, names))):
                     raise Conflict('Refresh the vehicle library and try again.')
             vehicle_shells.apply_shell_change(db, vehicle, previous_shell_revision, new_shell)
-            if vehicle is None:
-                vehicle = secrets.token_hex(12)
-                db.execute('INSERT INTO practice_vehicles(id) VALUES(?)', (vehicle,))
-            db.execute("""CREATE TABLE IF NOT EXISTS vehicle_names (
-                vehicle_id TEXT PRIMARY KEY REFERENCES practice_vehicles(id), name TEXT NOT NULL)""")
-            db.execute('INSERT OR REPLACE INTO vehicle_names VALUES(?,?)', (vehicle, name))
-            if cross_session is not None:
-                _save_scope(db, vehicle, cross_session)
-
-    def _new_number(self, db, target, names):
-        number = self.store.next_vehicle(db)
-        if target is None:
-            add_entry(db, self.store.session, number)
-        elif target in names:
-            db.execute('INSERT INTO practice_entries VALUES(?,?,?,?)',
-                       (secrets.token_hex(12), self.store.session, number, target))
-        else:
-            raise NotFound('Car not found.')
-        return number
+            vehicle_directory.save_name(db, vehicle, name, names, cross_session=cross_session)
 
     def move(self, changes):
         with self.store.assignment_batch() as db:
             if len({c.stint for c in changes}) != len(changes):
                 raise Conflict('Select each stint once.')
-            numbers = _numbers(db, self.store.session)
-            names = _names(db)
+            numbers = vehicle_directory.numbers(db, self.store.session)
+            names = vehicle_directory.names(db)
             for change in changes:
-                target = change.target
                 # A null target means one new identity for the entire selection.
-                if target not in numbers:
-                    numbers[target] = self._new_number(db, target, names)
-                self.store.assign_stint(db, change.stint, change.previous, numbers[target],
+                number = vehicle_directory.ensure_number(db, self.store.session, change.target, numbers, names)
+                self.store.assign_stint(db, change.stint, change.previous, number,
                                         revision=change.revision, known_entry=True,
                                         learn=change.learn, undo=change.undo)
 

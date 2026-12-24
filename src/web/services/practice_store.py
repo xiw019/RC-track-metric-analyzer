@@ -16,6 +16,7 @@ from . import practice_identity as identity
 from .activity_catalogue import VISIBLE_RUNS, CatalogueUnavailable, Conflict, NotFound, has_table
 from .activity_workspace import ActivityWorkspace
 from .practice_writer import Measurements, PracticeWriter
+from .vehicle_directory import add_entry
 
 
 log = logging.getLogger(__name__)
@@ -188,8 +189,7 @@ class PracticeStore:
                 raise Conflict('This Run is no longer active.')
             method = 'review' if review else 'new'
             if vehicle is None:
-                vehicle = self.next_vehicle(db)
-                identity.add_entry(db, self.session, vehicle)
+                vehicle = add_entry(db, self.session)
             else:
                 method = 'recall'
                 if not db.execute('SELECT 1 FROM practice_entries WHERE session=? AND number=?',
@@ -255,12 +255,6 @@ class PracticeStore:
         self.photos.clear()
         self._photo_sources.clear()
 
-    def next_vehicle(self, db):
-        return db.execute("""SELECT COALESCE(MAX(number),0)+1 FROM (
-            SELECT vehicle AS number, run FROM stints UNION ALL
-            SELECT previous, run FROM assignments JOIN stints ON stints.id=assignments.stint
-            ) JOIN practice_runs r ON r.id=run WHERE r.session=?""", (self.session,)).fetchone()[0]
-
     def profiles(self):
         with self.catalogue.transaction() as db:
             return identity.recall_profiles(db, self.session)
@@ -290,8 +284,7 @@ class PracticeStore:
         if row['vehicle'] != previous:
             raise Conflict('Reopen the completed Stint before assigning a car.')
         if vehicle is None:
-            vehicle = self.next_vehicle(db)
-            identity.add_entry(db, self.session, vehicle)
+            vehicle = add_entry(db, self.session)
         elif not known_entry and not db.execute(f"""SELECT 1 FROM {identity.VISIBLE_STINTS}
                 WHERE r.session=? AND s.vehicle=?""", (self.session, vehicle)).fetchone():
             raise NotFound('Car not found.')

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ...domain.activity import ActivitySession, Event, Run
 from ..services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from ..services.activity_workspace import ActivityWorkspace
+from ..services.recording_assignments import recording_assignments
 from ..services.recording_store import RecordingStore
 from ..services.run_results import run_results
 from ..services.track_library import TrackLibrary
@@ -77,6 +78,21 @@ class RunImport(Revision):
 class LinkDraft(RunImport):
     start_frame: int | None = Field(None, strict=True, ge=0)
     end_frame: int | None = Field(None, strict=True, ge=0)
+
+
+class TrackChange(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    track: int = Field(strict=True, ge=1)
+    revision: int = Field(strict=True, ge=0)
+    vehicle: str | None = Field(pattern='^[a-f0-9]{24}$')
+    undo: bool = Field(False, strict=True)
+
+
+class TrackBatch(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    tracks_version: str = Field(min_length=1, max_length=160)
+    changes: list[TrackChange] = Field(min_length=1, max_length=500)
+    new_name: str | None = Field(None, min_length=1, max_length=60, pattern=r'^[^\x00-\x1f\x7f]+$')
 
 
 def register_activities(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs, reports):
@@ -234,6 +250,17 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
     @app.put('/api/activities/{key}/runs/{run_id}/results')
     def adopt_result(key: str, run_id: str, body: AdoptResult, ws=current):
         return run_results(ws, key, run_id, change=body, service=reports)
+
+    assignments = '/api/activities/{session_id}/runs/{run_id}/sources/{link_id}/assignments'
+
+    @app.get(assignments)
+    def read_assignments(session_id: str, run_id: str, link_id: str, response: Response, ws=current):
+        response.headers['Cache-Control'] = 'private, no-store'
+        return recording_assignments(ws, session_id, run_id, link_id)
+
+    @app.patch(assignments)
+    def assign_tracks(session_id: str, run_id: str, link_id: str, body: TrackBatch, ws=current):
+        return recording_assignments(ws, session_id, run_id, link_id, change=body)
 
     @app.put('/api/activities/{key}/runs/{run_id}')
     def edit_run(key: str, run_id: str, body: RunDraft, ws=current):

@@ -5,6 +5,7 @@ import re
 import secrets
 
 from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound
+from .vehicle_directory import add_entry, install as install_directory
 from .vehicle_shells import current_filter
 
 
@@ -66,12 +67,7 @@ def _install_photo_sources(db):
 
 def install(db):
     """Backfill existing Stints once without rewriting their measurements."""
-    db.execute("""CREATE TABLE IF NOT EXISTS practice_vehicles (
-        id TEXT PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS practice_entries (
-        id TEXT PRIMARY KEY, session TEXT NOT NULL, number INTEGER NOT NULL,
-        vehicle_id TEXT NOT NULL REFERENCES practice_vehicles(id),
-        UNIQUE(session, number), UNIQUE(session, vehicle_id))""")
+    install_directory(db)
     db.execute("""CREATE TABLE IF NOT EXISTS practice_tracks (
         id TEXT PRIMARY KEY, stint TEXT NOT NULL REFERENCES stints(id),
         started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,
@@ -80,19 +76,16 @@ def install(db):
     _install_photo_sources(db)
     db.execute("CREATE INDEX IF NOT EXISTS assignment_stint ON assignments(stint)")
     db.execute("""CREATE INDEX IF NOT EXISTS stint_vehicle ON stints(run, vehicle, started)""")
-    for session, number in db.execute("""SELECT DISTINCT r.session, s.vehicle FROM stints s
-            JOIN practice_runs r ON r.id=s.run LEFT JOIN practice_entries e
-            ON e.session=r.session AND e.number=s.vehicle WHERE e.id IS NULL""").fetchall():
+    # Earlier journals only kept some retired numbers in the correction log.
+    for session, number in db.execute("""SELECT DISTINCT r.session, s.number FROM (
+            SELECT run, vehicle AS number FROM stints UNION ALL
+            SELECT run, previous FROM assignments JOIN stints ON stints.id=assignments.stint
+            ) s JOIN practice_runs r ON r.id=s.run LEFT JOIN practice_entries e
+            ON e.session=r.session AND e.number=s.number WHERE e.id IS NULL AND s.number IS NOT NULL""").fetchall():
         add_entry(db, session, number)
     db.execute("""INSERT INTO practice_tracks(id, stint, started, method, profile)
         SELECT lower(hex(randomblob(12))), id, started, 'legacy', profile FROM stints s
         WHERE NOT EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id)""")
-
-
-def add_entry(db, session, number):
-    vehicle = secrets.token_hex(12)
-    db.execute('INSERT INTO practice_vehicles(id) VALUES(?)', (vehicle,))
-    db.execute('INSERT INTO practice_entries VALUES(?,?,?,?)', (secrets.token_hex(12), session, number, vehicle))
 
 
 def add_track(db, stint, at, method, profile):
