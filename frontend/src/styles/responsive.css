@@ -28,9 +28,6 @@
     padding-block: 11px;
     gap: 10px;
   }
-  .empty-selection {
-    padding: 17px 6px;
-  }
   .frame-details {
     gap: 6px;
   }
@@ -149,12 +146,6 @@
   }
   .slot {
     padding-block: 14px;
-  }
-  .empty-selection {
-    padding: 15px;
-  }
-  .empty-selection svg {
-    display: none;
   }
 }
 @media (max-width: 700px) {

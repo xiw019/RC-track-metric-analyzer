@@ -3,15 +3,6 @@
   gap: 8px;
   margin-left: auto;
 }
-.td-warning {
-  flex-basis: 100%;
-  display: flex;
-  gap: 6px 16px;
-  flex-wrap: wrap;
-  align-items: center;
-  font-size: 13px;
-  color: var(--amber);
-}
 .td-actions .pop-btn {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -250,12 +241,10 @@
   color: var(--amber);
   margin-left: auto;
 }
-.compare-readout .text-btn,
-.td-warning .text-btn {
+.compare-readout .text-btn {
   color: var(--accent);
 }
-.compare-readout .text-btn:hover,
-.td-warning .text-btn:hover {
+.compare-readout .text-btn:hover {
   text-decoration: underline;
 }
 .compare-plot {

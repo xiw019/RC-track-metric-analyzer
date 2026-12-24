@@ -170,9 +170,6 @@ small,
 .r {
   color: var(--negative);
 }
-.gold {
-  color: var(--focus);
-}
 .chip {
   display: inline-block;
   height: 9px;
@@ -539,9 +536,6 @@ strong,
 .quick .action {
   padding: 8px 15px;
 }
-.flag {
-  color: var(--amber);
-}
 .rowpick {
   display: flex;
   border-bottom: 1px solid var(--line);
@@ -582,10 +576,6 @@ strong,
   justify-content: space-between;
   background: var(--panel);
   padding: 12px 17px;
-}
-.fluid {
-  flex: 1;
-  min-height: 0;
 }
 .detail .switch button {
   padding: 4px 10px;
@@ -629,9 +619,6 @@ strong,
   td,
   th {
     padding: 0 8px;
-  }
-  .listing {
-    gap: 7px;
   }
   .detail {
     padding: 9px 12px;
@@ -702,20 +689,9 @@ strong,
   button.flat {
     padding: 5px 8px;
   }
-  .listing strong {
-    font-size: 15px;
-  }
   #library {
     padding: 0 10px;
   }
-}
-.cornerList {
-  display: flex;
-  gap: 6px;
-  overflow: auto;
-}
-.cornerList button {
-  padding: 5px 8px;
 }
 .block {
   scrollbar-color: #666 var(--raised);

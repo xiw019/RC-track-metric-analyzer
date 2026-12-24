@@ -119,16 +119,12 @@ option {
 .cta,
 .text-btn,
 .banner,
-.cal-state,
 .toggle,
 .segments,
 .segments button,
 .actions button,
-.chips button,
 .foot,
 .monitor-actions button,
-.frame-link,
-.menu-label,
 .observed,
 .set-scale {
   display: flex;
@@ -136,7 +132,6 @@ option {
   gap: 8px;
 }
 .line,
-.menu-label,
 .foot {
   justify-content: space-between;
 }
@@ -179,7 +174,6 @@ option {
 }
 .local-status i,
 .observed i,
-.chips i,
 .car-choose i {
   width: 7px;
   height: 7px;
@@ -262,11 +256,6 @@ option {
   max-width: calc(100vw - 28px);
   max-height: 55vh;
   overflow: auto;
-}
-.menu-label {
-  padding: 8px 12px 10px;
-  font-size: 12px;
-  color: var(--muted);
 }
 .menu button,
 .menu a {

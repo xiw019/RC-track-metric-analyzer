@@ -27,8 +27,7 @@
   background: var(--accent);
   border-color: var(--accent);
 }
-.lobby,
-.landing {
+.lobby {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -45,34 +44,6 @@
   padding: 12px;
   border-radius: 7px;
   border: 1px solid var(--line);
-}
-.landing {
-  min-height: min(65svh, 560px);
-  margin: 6vh 0 0;
-  border: 1px dashed var(--border-strong);
-  border-radius: 20px;
-  background: radial-gradient(ellipse at 50% 40%, var(--raised), var(--panel) 66%);
-  cursor: pointer;
-  gap: 12px;
-  text-align: center;
-  padding: 24px;
-}
-.landing h1 {
-  font-size: 24px;
-  font-weight: 600;
-}
-.landing .cta {
-  margin: 15px 0 5px;
-}
-.drop-emblem {
-  color: var(--accent);
-  display: grid;
-  place-items: center;
-  width: 62px;
-  height: 62px;
-  background: var(--accent-soft);
-  border-radius: var(--panel-radius);
-  margin-bottom: 12px;
 }
 .drop-screen {
   position: fixed;
