@@ -645,16 +645,7 @@ export default function Workspace({
   );
   const reviewing = mode === "review" && !!focus && !!result;
   const records = reviewing && (
-    <CarRecords
-      result={result}
-      video={v}
-      frame={frame}
-      focus={focus}
-      selected={playback.selectedLap}
-      onCar={focusCar}
-      onLap={playback.selectLap}
-      onFinish={locked ? undefined : openFinish}
-    />
+    <CarRecords video={v} result={result} playback={playback} onFinish={locked ? undefined : openFinish} />
   );
   function renderPanel() {
     if (reviewing)

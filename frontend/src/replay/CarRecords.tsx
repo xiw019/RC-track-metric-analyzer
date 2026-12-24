@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import { Download, Flag, Play, Trophy } from "lucide-react";
 import type { Result, ResultCar, Video, Lap } from "../types";
 import { carColor, frameRange, sampleAtFrame, sessionTrace } from "./paths";
+import type { RecordingPlayback } from "./useRecordingPlayback";
 import { saveCsv } from "./download";
 import { carPathTable, lapTable, fastest, lapAt } from "./records";
 import "./car-records.css";
@@ -11,11 +12,7 @@ import "./car-records.css";
 type Props = {
   result: Result;
   video: Video;
-  frame: number;
-  focus: ResultCar;
-  selected?: Lap;
-  onCar: (id: number) => void;
-  onLap: (lap?: Lap) => void;
+  playback: Pick<RecordingPlayback, "frame" | "focus" | "selectedLap" | "focusCar" | "showLap" | "selectLap">;
   onFinish?: () => void;
 };
 
@@ -25,9 +22,9 @@ const LapRows = memo(function LapRows({
   lap,
   file,
   fps,
-  onCar,
-  onLap,
-}: Pick<Props, "onCar" | "onLap"> & {
+  showLap,
+}: {
+  showLap: RecordingPlayback["showLap"];
   car: ResultCar;
   current?: Lap;
   lap?: Lap;
@@ -48,10 +45,7 @@ const LapRows = memo(function LapRows({
               type="button"
               aria-label={"Replay " + name}
               aria-pressed={l === lap}
-              onClick={() => {
-                onCar(car.id);
-                onLap(l);
-              }}
+              onClick={() => showLap(car.id, l)}
               title={name + " · F" + l.start_frame + " to F" + l.end_frame}
             >
               <Play size={12} fill="currentColor" /> L{l.lap_number}
@@ -79,17 +73,10 @@ const LapRows = memo(function LapRows({
   );
 });
 
-function Record({
-  car,
-  video,
-  frame,
-  selected,
-  onCar,
-  onLap,
-  focus,
-}: Omit<Props, "result"> & { car: ResultCar }) {
-  const active = focus.id === car.id;
-  const lap = active ? selected : undefined;
+function Record({ car, video, playback }: Pick<Props, "video" | "playback"> & { car: ResultCar }) {
+  const { frame, focus, selectedLap, focusCar, showLap } = playback;
+  const active = focus?.id === car.id;
+  const lap = active ? selectedLap : undefined;
   const row = sampleAtFrame(car.samples, frame);
   const best = useMemo(() => fastest(car), [car]);
   const current = lapAt(car, frame, lap);
@@ -115,7 +102,7 @@ function Record({
         <button
           className="cr-driver"
           type="button"
-          onClick={() => onCar(car.id)}
+          onClick={() => focusCar(car.id)}
           title={car.name}
         >
           <b>{number}</b>
@@ -173,10 +160,7 @@ function Record({
             <button
               type="button"
               className="cr-fast"
-              onClick={() => {
-                onCar(car.id);
-                onLap(best);
-              }}
+              onClick={() => showLap(car.id, best)}
               title={"Replay fastest lap for " + car.name}
             >
               <Trophy size={13} /> Best {seconds(best.lap_time)} s
@@ -194,8 +178,7 @@ function Record({
           lap={lap}
           file={file}
           fps={video.fps}
-          onCar={onCar}
-          onLap={onLap}
+          showLap={showLap}
         />
       )}
     </article>
@@ -209,8 +192,8 @@ export default function CarRecords({ result, onFinish, ...props }: Props) {
     <section className="car-records" aria-label="Car records">
       <div className="cr-title">
         <strong>Car records</strong>
-        {props.selected && (
-          <button type="button" onClick={() => props.onLap()}>
+        {props.playback.selectedLap && (
+          <button type="button" onClick={() => props.playback.selectLap()}>
             Full session
           </button>
         )}

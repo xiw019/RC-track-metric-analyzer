@@ -72,6 +72,13 @@ export async function checkLapReview(page, origin) {
   assert.equal(await laps.nth(1).getAttribute("aria-current"), "time");
   const elapsed = second.start_frame / video.fps - second.start_time;
   assert.equal(await clock.innerText(), elapsed.toFixed(3) + " s");
+  const records = page.getByRole("region", { name: "Car records" });
+  await records.getByRole("button", { name: "Replay " + car.name + " lap " + second.lap_number }).click();
+  assert.equal(await laps.nth(1).getAttribute("aria-pressed"), "true");
+  await records.getByRole("button", { name: /Best / }).click();
+  assert.equal(await laps.first().getAttribute("aria-pressed"), "true");
+  await records.getByRole("button", { name: "Full session" }).click();
+  assert.equal(await full.getAttribute("aria-pressed"), "true");
   await page.getByRole("tab", { name: "Compare", exact: true }).click();
   const comparison = `${car.name} lap ${first.lap_number} against ${car.name} lap ${second.lap_number}`;
   await page.getByRole("heading", { name: comparison, exact: true }).waitFor();

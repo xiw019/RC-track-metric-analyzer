@@ -62,17 +62,7 @@ function Review() {
     result.cars[0].samples.find((s) => s.g_total != null)?.frame ?? result.start_frame,
   );
   const { frame, seek, focus: car = result.cars[0], focusCar, selectedLap: lap, selectLap } = playback;
-  const records = (
-    <CarRecords
-      video={video}
-      result={result}
-      frame={frame}
-      focus={car}
-      selected={lap}
-      onCar={focusCar}
-      onLap={selectLap}
-    />
-  );
+  const records = <CarRecords video={video} result={result} playback={playback} />;
   const sample = sampleAtFrame(car.samples, frame);
   const candidate = useMemo(
     () => car.samples.find((s) => s.recovery),
