@@ -25,33 +25,16 @@ export function createControls(desk) {
     span.textContent = value;
     return span.innerHTML;
   }
-  function remember() {
+  function pauseAndRemember() {
+    desk.halt();
+    const frame = desk.vf(0);
     if (!state.data.basic)
       state.settings.remember?.({
         selection: state.selection,
         position: state.q,
-        frame: state.page === 3 ? desk.vf(0) : state.frame,
+        frame,
       });
-  }
-  function openRow(i) {
-    const item = state.runSources[i];
-    if (item.id === state.data.key) go(1);
-    else {
-      desk.halt();
-      // Keep the displayed selection consistent if loading fails or is cancelled.
-      const select = root.querySelector("#ctx > select");
-      if (select)
-        select.value = String(
-          state.runSources.findIndex((r) => r.id === state.data.key),
-        );
-      remember();
-      state.choose(item.id);
-    }
-  }
-  function leave(mode) {
-    desk.halt();
-    remember();
-    state.exit(mode, state.page === 3 ? desk.vf(0) : state.frame);
+    return frame;
   }
   const $ = (x) => root.getElementById(x),
     themeColor = (name) =>
@@ -89,25 +72,9 @@ export function createControls(desk) {
     });
     paletteByLap = retained;
   }
-  function unavailable(p) {
-    if (state.data.basic && p === 3)
-      return "Requires two laps with distance data";
-    return "";
-  }
   function go(p) {
-    if (unavailable(p)) return;
-    desk.halt();
-    if (p === 0) {
-      remember();
-      state.home();
-      return;
-    }
-    if (p === 5 || p === 6) {
-      leave(p === 5 ? "scale" : "select");
-      return;
-    }
-    if (p !== 1 && p !== 3 && !(state.data.basic && p === 2)) return;
-    if (!state.data.basic && p === 3 && !state.selection.length) {
+    if (p !== 1 && p !== (state.data.basic ? 2 : 3)) return;
+    if (p === 3 && !state.selection.length) {
       const j = desk.lapIndexAt(state.activeCar);
       state.selection = [
         {
@@ -204,8 +171,8 @@ export function createControls(desk) {
   function mount({
     data,
     library,
-    choose: open,
-    exit: close,
+    choose,
+    exit,
     display,
     onActivities,
     onRunData,
@@ -216,8 +183,25 @@ export function createControls(desk) {
         onRunData();
       },
       go,
-      openRow,
-      leave,
+      openRow(i) {
+        const { id } = state.runSources[i];
+        if (id === state.data.key) return go(1);
+        pauseAndRemember();
+        // Keep the displayed selection consistent if loading fails or is cancelled.
+        const select = root.querySelector("#ctx > select");
+        if (select)
+          select.value = String(
+            state.runSources.findIndex((r) => r.id === state.data.key),
+          );
+        choose(id);
+      },
+      home() {
+        pauseAndRemember();
+        onActivities();
+      },
+      leave(mode) {
+        exit(mode, pauseAndRemember());
+      },
       selectCar,
       toggleLap,
       focusLap,
@@ -286,9 +270,6 @@ export function createControls(desk) {
       })),
     };
     state.runSources = library;
-    state.choose = open;
-    state.exit = close;
-    state.home = onActivities;
     state.page = 1;
     if (state.data.basic) {
       state.frame = state.data.first;
@@ -367,7 +348,6 @@ export function createControls(desk) {
   return {
     speedLegend,
     esc,
-    openRow,
     $,
     G,
     W,
@@ -376,7 +356,6 @@ export function createControls(desk) {
     tone,
     co,
     updateColors,
-    unavailable,
     go,
     selectedChannels,
     carSelect,

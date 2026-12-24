@@ -61,7 +61,7 @@ function desk(input) {
     ],
     choose: (id) => calls.push(id),
     onActivities: () => events.push("home"),
-    exit: (mode) => events.push(mode),
+    exit: (mode, frame) => events.push([mode, frame]),
     display: {
       alignment,
       selection,
@@ -275,28 +275,68 @@ test("A reversed time axis leaves all cars in the workspace", () => {
   const { ui, nodes } = desk(recordingSession(video, data));
   assert.equal(ui.state.page, 1);
   assert.match(nodes.get("main").innerHTML, /Car 1/);
-  assert.ok(ui.unavailable(3));
+  ui.commands.go(3);
+  assert.equal(ui.state.page, 1);
 });
 test("Opening another recording never exits into the editor", () => {
   for (const data of [null, fixture(), { ...fixture(), chrono: null }]) {
-    const { ui, events, calls } = desk(recordingSession(video, data));
-    ui.openRow(1);
+    const { ui, events, calls, nodes } = desk(recordingSession(video, data));
+    ui.commands.openRow(1);
     assert.deepEqual(calls, ["next"]);
     assert.deepEqual(events, []);
-    ui.openRow(0);
+    ui.commands.openRow(0);
     assert.equal(ui.state.page, 1);
-    ui.go(0);
+    ui.commands.home();
     assert.deepEqual(events, ["home"]);
-    ui.go(5);
-    ui.go(6);
-    assert.deepEqual(events, ["home", "scale", "select"]);
+    const tools = nodes.get("tools").innerHTML;
+    assert.match(tools, /data-action="leave" data-args='\["scale"\]'>Track setup/);
+    assert.match(tools, /data-action="leave" data-args='\["select"\]'>Tracking/);
+    ui.commands.leave("scale");
+    ui.commands.leave("select");
+    assert.deepEqual(events, ["home", ["scale", ui.state.frame], ["select", ui.state.frame]]);
   }
+});
+test("Leaving comparison pauses once and bookmarks the editor's camera frame", () => {
+  const { ui, context, events, nodes } = desk(recordingSession(video, fixture()));
+  nodes.set("map", {});
+  let stops = 0, bookmark;
+  context.cancelAnimationFrame = () => stops++;
+  ui.state.settings.remember = (value) => { bookmark = value; };
+  ui.commands.go(3);
+  ui.commands.seek(100);
+  stops = 0;
+  ui.commands.leave("review");
+  assert.equal(stops, 1);
+  assert.equal(bookmark.position, 100);
+  assert.equal(bookmark.frame, 420);
+  assert.deepEqual(events, [["review", 420]]);
+});
+test("A partial report only reads the cars whose speeds it displays", () => {
+  const { ui, nodes } = desk(recordingSession(video, { ...fixture(), chrono: null }));
+  const reads = [];
+  const sample = ui.currentSample;
+  ui.currentSample = (i) => {
+    reads.push(i);
+    return sample(i);
+  };
+  nodes.delete("chart");
+  for (const id of ["slider", "speed", "rfocus0", "rfocus1"]) nodes.set(id, {});
+  ui.commands.seek(400);
+  ui.paintTimeline();
+  assert.deepEqual(reads, [0]);
+  assert.equal(nodes.get("speed").textContent, "10.0");
+  reads.length = 0;
+  ui.commands.go(2);
+  ui.paintTimeline();
+  assert.deepEqual(reads, [0, 1]);
+  assert.equal(nodes.get("rfocus0").textContent, "10.0 mph");
+  assert.equal(nodes.get("rfocus1").textContent, "— mph");
 });
 test("Untracked clips allow replay while comparison and telemetry remain disabled", () => {
   const { ui, nodes } = desk(recordingSession(video, null));
-  ui.go(2);
-  ui.go(3);
-  ui.go(4);
+  ui.commands.go(2);
+  ui.commands.go(3);
+  ui.commands.go(4);
   assert.equal(ui.state.page, 2);
   assert.match(nodes.get("main").innerHTML, /id="cam"/);
   assert.doesNotMatch(nodes.get("main").innerHTML, /id="bird"/);
@@ -306,7 +346,7 @@ test("full and partial reports return to Runs without archive controls", () => {
     const { ui, nodes, events } = desk(recordingSession(video, result));
     assert.match(nodes.get("ctx").innerHTML, /aria-label="Run"/);
     assert.doesNotMatch(nodes.get("ctx").innerHTML, /Save report|Save session/);
-    ui.go(0);
+    ui.commands.home();
     assert.deepEqual(events, ["home"]);
   }
 });

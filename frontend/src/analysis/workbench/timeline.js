@@ -27,12 +27,12 @@ export function createTimeline(desk) {
             ? "Two complete laps are needed for comparison."
             : "Some laps have incomplete distance data. All recorded times are shown.";
     const action = !state.data.hasCalibration
-      ? btn("Track setup", ["go", 5], "action")
+      ? btn("Track setup", ["leave", "scale"], "action")
       : !tracked
-        ? btn("Choose cars", ["go", 6], "action")
+        ? btn("Choose cars", ["leave", "select"], "action")
         : !state.data.hasFinish
           ? btn("Place the line", ["leave", "finish"], "action")
-          : btn("Review tracking", ["go", 6]);
+          : btn("Review tracking", ["leave", "select"]);
     desk.context("Run report", (tracked ? desk.carSelect() : "") + action);
     const cameraView = block(
       head(
@@ -122,9 +122,9 @@ export function createTimeline(desk) {
         "</div>" +
         (!tracked
           ? add(
-              btn("Choose cars", ["go", 6]) +
+              btn("Choose cars", ["leave", "select"]) +
                 " " +
-                btn("Track setup", ["go", 5]),
+                btn("Track setup", ["leave", "scale"]),
               "detail",
             )
           : ""),
@@ -155,20 +155,25 @@ export function createTimeline(desk) {
     );
     desk.go(2);
   }
+  function speedAt(i) {
+    return num(desk.speed(desk.currentSample(i)?.speed), 1);
+  }
   function paintTimeline() {
-    const data = state.data.cars.length
-      ? desk.currentSample(state.activeCar)
-      : null;
     desk.put(
       "where",
       desk.frameTime(state.frame) + " / " + num(state.data.duration) + " s",
     );
     desk.$("slider").value = state.frame;
-    desk.put("speed", num(desk.speed(data?.speed), 1));
     if (!state.data.cars.length) return;
+    const speed = speedAt(state.activeCar);
+    desk.put("speed", speed);
     const j = desk.lapIndexAt(state.activeCar, state.frame);
     desk.put("nowLap", j < 0 ? "—" : desk.lapsFor(state.activeCar)[j].n);
-    desk.paintFocusSpeeds();
+    if (state.page === 2)
+      state.data.cars.forEach((_, i) => {
+        const value = i === state.activeCar ? speed : speedAt(i);
+        desk.put("rfocus" + i, value + " " + state.unit);
+      });
     if (desk.$("bird")) desk.overhead("bird");
     const selected = desk.$("lap" + state.activeCar + j);
     const prev = root.querySelector("tr[id^=lap].sel");

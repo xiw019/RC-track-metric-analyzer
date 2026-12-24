@@ -3,14 +3,6 @@ import { clamp, sec, num, sg } from "./measurements.js";
 
 export function createPlayback(desk) {
   const { state, root, env } = desk;
-  function paintFocusSpeeds() {
-    state.data.cars.forEach((_, i) =>
-      put(
-        "rfocus" + i,
-        num(desk.speed(desk.currentSample(i)?.speed), 1) + " " + state.unit,
-      ),
-    );
-  }
   function usesFrames() {
     return state.page !== 3;
   }
@@ -231,11 +223,11 @@ export function createPlayback(desk) {
         : btn("Lap Analysis", ["go", 3], state.page === 3 ? "on" : ""));
     desk.$("tools").innerHTML =
       btn("Run data", "runData", "") +
-      btn("Track setup", ["go", 5], "") +
-      btn("Tracking", ["go", 6], "") +
+      btn("Track setup", ["leave", "scale"], "") +
+      btn("Tracking", ["leave", "select"], "") +
       btn("All tools", ["leave", "review"], "") +
       '<button data-language translate="no" data-action="changeLanguage">简体中文</button>' +
-      '<button class="back" data-action="go" data-args="[0]"><span aria-hidden="true">← </span><span>Back to runs</span></button>';
+      '<button class="back" data-action="home"><span aria-hidden="true">← </span><span>Back to runs</span></button>';
     const main = desk.$("main");
     const next = state.data.basic
       ? "basic"
@@ -293,7 +285,7 @@ export function createPlayback(desk) {
       tag !== "SELECT"
     ) {
       e.preventDefault();
-      desk.go(0);
+      desk.commands.home();
       return;
     }
     if (!desk.$("play") || ["INPUT", "SELECT"].includes(tag)) return;
@@ -307,7 +299,6 @@ export function createPlayback(desk) {
     }
   }
   return {
-    paintFocusSpeeds,
     put,
     paint,
     halt,
