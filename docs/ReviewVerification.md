@@ -1,5 +1,14 @@
 # Timing and identity verification
 
+## Windows 0.4.19 candidate
+
+Local source `7593568` passed `python -B dev.py release` in 899.9 seconds on Windows x64. All 770 Python and 232 Node tests passed, including the disposable upgrade check. TypeScript, Vite and all Chrome exercises passed. Logs and comparison outputs stay under ignored local_data. This is preflight evidence only. Repeat the gate on the actual integration commit.
+
+* Built a local candidate with the fresh web build, pinned WebView2 SDK and the existing 0.4.18 CPU runtime, ONNX model and license. Setup SHA-256 was `c7d1de383d498208c64d678ddc73499d5104628419c15b5dab0281d8f44ca87d`. Setup /extract matched all 897 ZIP entries. Engine check reported 106 routes. A second process reopened the same Session, Run and vehicle.
+* Imported A (901 frames) and B (1,800 frames) into separate empty libraries. Each exercised CPU Find, supplied manual boxes, cancellation, a fresh 13-frame tracking job, media range access and identical samples after restart. Chrome against the extracted engine verified forward and backward steps, advancing playback and language switching at frames 39 and 622. Automatic calibration on the synthetic floor used 96 points with 0.192 cm RMS. These checks do not establish full-video accuracy or physical camera behavior.
+* Separately replayed saved observations using the extracted application code and the same test harness as the installed 0.4.18 control. Both reports, JSON exports and overhead metadata matched after excluding generated image URLs only. All six laps, samples, trajectories and telemetry matched. Both CSV files and four JPEGs matched byte for byte. A and B do not establish the required 0174, white car and Hong Kong comparisons.
+* Both official v0.3.0 GPU streams matched their published part digests. Concatenated SHA-256 was `92c06b3d1a2935566e6cd64230c4a2de388011066e0371d9518b01c10d4bad2f`. Setup tests exercised small split and joined fixtures, corruption in each part, truncation and trailing data. CUDA inference, native installed launch and the public download remain unverified.
+
 ## Shared vehicle directory and report recovery
 
 **Peer edits and vehicle choices through 9048214.** At 9048214 the branch added 1,780 and removed 1,951 production lines since 84b3b26. Python 18,841, TS 8,255, TSX 19,207 and JS 2,546 total 48,849. CSS 9,996, tests 28,907 and Markdown 5,209 are separate. The additional 28 production lines since 3622cbc disambiguate names, restore focus and retire stale Run routing. The client has 241 state calls, 64 effects, 63 refs, 24 layout effects and 854 import edges.
