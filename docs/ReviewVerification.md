@@ -153,6 +153,18 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Analysis readiness
+
+At `390399e`, Frame data enabled Track again and Scan gaps while the first outline response was held. With an unsaved grid draft, switching to Cars also enabled Find cars and Follow before the first outline was accepted. The same scenario on the candidate offers a direct return to the calibration draft, preserves its corners and allows manual selection.
+
+The [limits exercise](../frontend/tests/limits.browser.mjs) holds the first check while the driver clears the corners, visits Cars and returns to the draft. Two Reset transitions reuse the original request. The [correction exercise](../frontend/tests/correction.browser.mjs) supplies a gap at frame 20. Reselect car remains enabled while both analysis actions wait. A saved outline followed by refreshed measurements and a failed optional check each restore the actions without launching a job. A separate Chinese Chrome pass covered the draft message, direct grid return, manual selection and Frame data controls before and after an optional failure. [Engine checks](../frontend/tests/engine.test.mjs) distinguish device discovery from detection preferences and bidirectional recovery.
+
+Chrome also opened temporary Runs with the original media and stored observations at frame 39 of A and frame 622 of B. Test calibration and a held outline response simulated an optional check that returned 503. Each editor made one outline request and no analysis request. Track again became available and Reselect car stayed available. Scan gaps stayed disabled because these sparse tracks omit frames entirely. The correction exercise above covers a recorded row marked unobserved, which can be scanned.
+
+Follow-up measurement on the same local Node runtime used the panel's current lookup expressions. At 30 fps, generate 180,000 frames with every third row unobserved, every twentieth row reidentified, no long gaps and the detail panel closed. Visit 200 frames counting backwards from the end in steps of 17, wrapping within the final tenth. After one warmup, the median of five batches was 1.69 ms per lookup for 60,000 gaps and 9,000 matches. The same lookup on stored observations for A car 5 and B car 17 took less than 0.001 ms per visit with 8 and 16 gaps respectively. This measures lookup cost only, excluding rendering and decoding.
+
+To roll back, restore the client at `390399e`. The API, stored files and tracked results are unchanged.
+
 ## Scan and selection ownership
 
 At `d091430`, Find cars returned candidates for missing, stale and foreign setup versions. A peer edit while the worker waited or while detection ran also returned HTTP 200. The [API checks](../tests/test_report_reopen.py) use controlled detections, real frame reads and projection. Stale requests and queued work now stop before the first frame read. An edit during detection discards the result, leaves saved tracks unchanged and releases capture admission. Suggestion confirmation covers missing, stale and wrong-owner headers plus a matching 204 response without reading metadata or tracking data.

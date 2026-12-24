@@ -59,6 +59,12 @@ The editor sends the setup version from metadata on `GET /api/videos/{id}/result
 
 [Opening a Run](../frontend/src/library/recording.ts) retries the metadata and report together once when the setup changes between requests. A later conflict in an active editor asks the driver to reopen. A transient failure offers a read-only retry with the version returned by the successful save. [Report state](../frontend/src/calibration/useReportRefresh.ts) publishes the setup and measurements together, including the first automatic limits check. [Job polling](../frontend/src/analysis/useTrackingJob.ts) suspends while a foreground edit is busy and resumes with the accepted setup. See [report read checks](ReviewVerification.md#consistent-report-reads).
 
+### When recorded analysis can start
+
+[Analysis controls](../frontend/src/analysis/engine.ts) combine the hardware probe, recovery preferences and first outline status for Cars and Frame data. An outstanding automatic outline can be checking or suspended by calibration edits. [The limits hook](../frontend/src/calibration/useBackfillLimits.ts) keeps the original request separate from delivery to the editor. Editing suspends delivery. Reset resumes it without issuing a second write. Failure or a null result releases the check for the same setup.
+
+Only operations that start analysis depend on these inputs. Finding a car requires an available detector. Explicit searches do not require automatic recovery to be enabled. Scanning gaps needs missed samples and an enabled recovery method. Normal tracking can proceed after the hardware probe fails using the available engine. Manual selection, Reselect car, playback and draft edits stay available. See [analysis readiness checks](ReviewVerification.md#analysis-readiness).
+
 ### Finding and selecting cars
 
 The editor sends the setup version on `POST /api/videos/{id}/find`. The queue checks the source and setup before admission, before the worker builds the projection and after detection. It captures the same driving inputs used by tracking. A successful linked response echoes the setup alongside the Session, Run and source. Decoding and inference happen outside the recording lock.

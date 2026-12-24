@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import type { LimitsStatus } from "../analysis/engine";
 import type { Video } from "../types";
 import type { SavedSetup } from "../library/recording";
 import type { useCalibration } from "./useCalibration";
@@ -8,11 +9,12 @@ export function useBackfillLimits(
   video: Video,
   calibration: ReturnType<typeof useCalibration>,
   blocked: boolean,
-) {
-  const { editor, setup, saved, cal, updated, refreshReport, setCal } = calibration;
+): LimitsStatus {
+  const { editor, setup, saved, cal, calibrated, updated, refreshReport, setCal } = calibration;
   const [settled, setSettled] = useState<SavedSetup>();
-  const pending = !blocked && !updated && !!saved.points.length &&
-    !saved.limits_checked && !saved.drive_mask && settled !== setup;
+  // Suspending delivery does not make the unchecked setup ready for analysis.
+  const waiting = calibrated && !saved.limits_checked && !saved.drive_mask && settled !== setup;
+  const canDeliver = waiting && !blocked && !updated;
   // Editing suspends delivery. Reset can reuse the same check, even if the server
   // already committed its outline while we were waiting for updated results.
   const check = useRef<{
@@ -27,7 +29,7 @@ export function useBackfillLimits(
   }, [editor, video, setup]);
 
   useLayoutEffect(() => {
-    if (!pending) return;
+    if (!canDeliver) return;
 
     const controller = new AbortController();
     const { signal } = controller;
@@ -54,6 +56,7 @@ export function useBackfillLimits(
       if (!signal.aborted) setSettled(setup);
     });
     return () => controller.abort();
-  }, [editor, video, pending, setup, cal, refreshReport, setCal]);
-  return pending;
+  }, [editor, video, canDeliver, setup, cal, refreshReport, setCal]);
+  if (!waiting) return "ready";
+  return updated ? "draft" : "checking";
 }

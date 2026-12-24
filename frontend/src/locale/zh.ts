@@ -408,7 +408,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Save grid": "保存网格",
   "Looks right, back to Run analysis": "确认并返回出车分析",
   "Looks right, choose cars": "确认并选车",
-  "Wait for the hardware check to finish.": "请等待硬件检测完成。",
+  "Checking track limits. You can still select cars manually.": "正在检查赛道边界，仍可手动选车。",
+  "Save or reset your calibration to continue.": "请保存或重置标定草稿后继续。",
   "How much of the video": "视频分析区间",
   "First 30 s": "前 30 秒",
   "Move the playhead and use Set start (I) and Set end (O) to mark the range.":

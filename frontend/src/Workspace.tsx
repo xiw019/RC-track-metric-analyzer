@@ -1,5 +1,5 @@
 import { reviewFrame, trackingNotice } from "./analysis/outcome";
-import { effectiveEngine } from "./analysis/engine";
+import { analysisControls } from "./analysis/engine";
 import { useRecordingPlayback } from "./replay/useRecordingPlayback";
 import TechnicalFooter from "./flow/TechnicalFooter";
 import RangePresets from "./analysis/RangePresets";
@@ -11,6 +11,7 @@ import { useWorkspaceNavigation } from "./flow/useWorkspaceNavigation";
 import { useTrackingJob } from "./analysis/useTrackingJob";
 import type { TrackingAction } from "./analysis/trackingRequest";
 import {
+  AnalysisStatus,
   SelectionActions,
   TrackingProgress,
 } from "./analysis/TrackingControls";
@@ -207,10 +208,6 @@ export default function Workspace({
     returnTo,
   ]);
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
-  const { options, info: device, error: probeError } = settings;
-  const checking = !device && !probeError;
-  const analysis = effectiveEngine(options, device);
-  const canScan = !checking && (analysis.rf_detr || analysis.bidirectional);
   const [notice, setNotice] = useState(
     initial.draftRejected ? draftWarning : draft ? "Restored your setup from this session." : "",
   );
@@ -229,11 +226,12 @@ export default function Workspace({
       clearLap,
       openAnalysis,
     });
-  const checkingLimits = useBackfillLimits(
+  const limits = useBackfillLimits(
     v,
     calibration,
     !!job || external || busy || !!nameTarget || !!limitsView || !!finishView || reportStale,
   );
+  const controls = analysisControls(settings, limits);
   const {
     scanned,
     suggestions,
@@ -260,9 +258,7 @@ export default function Workspace({
     editing: editing && !reportStale,
     mode,
     playing,
-    checking: checking || checkingLimits,
-    device,
-    engine: analysis.device,
+    controls,
     blocked: !!job || busy || external,
     drawing: !!boxTool,
     seek,
@@ -464,11 +460,13 @@ export default function Workspace({
     clearLap();
     edit("select");
   }
-  const startJob = (action: TrackingAction) =>
-    task(() => submit(action, {
-      analysis, learnAppearance: options.learn_appearance,
+  function startJob(action: TrackingAction) {
+    if (locked || !controls.ready || (action === "recover" && !controls.canRecover)) return;
+    return task(() => submit(action, {
+      analysis: controls.engine, learnAppearance: settings.options.learn_appearance,
       result, cars, start, end, savedEnd, correcting,
     }, confirmAction));
+  }
   const applyCalibration = async (candidate: Cal, stay = false) => {
     const { data: value, refreshed } = await storeCalibration(candidate);
     trackGrid.manual();
@@ -771,7 +769,7 @@ export default function Workspace({
       return (
         <MonitorPanel
           {...{ frame, seek, locked }}
-          rf={canScan}
+          controls={controls}
           fps={v.fps}
           car={focus}
           result={result}
@@ -779,11 +777,7 @@ export default function Workspace({
           rename={openName}
           records={records}
           recover={() => startJob("recover")}
-          retry={() =>
-            checking
-              ? setNotice("Wait for the hardware check to finish.")
-              : startJob("retry")
-          }
+          retry={() => startJob("retry")}
           reselect={reselect}
           savedEnd={savedEnd}
         />
@@ -1087,7 +1081,7 @@ export default function Workspace({
             cars: cars.length,
             tracking: !!job,
             laps: focus?.laps.length ?? 0,
-            detector: !!device?.rf_detr,
+            detector: !!settings.info?.rf_detr,
           }}
           grid={adjustGrid}
           finish={openFinish}
@@ -1101,6 +1095,9 @@ export default function Workspace({
         </div>
       )}
       {banner}
+      {!locked && !controls.ready && (mode === "select" || mode === "review") && (
+        <AnalysisStatus limits={limits} adjust={adjustGrid} />
+      )}
       {job && (
         <TrackingProgress
           job={job}
@@ -1151,7 +1148,7 @@ export default function Workspace({
           redraw={redraw?.name}
           drawing={!!boxTool}
           canAdd={!busy && !external && scanFrame < end}
-          canTrack={!checking && !checkingLimits && !locked}
+          canTrack={controls.ready && !locked}
           cancel={() => {
             cancelBox();
             setError("");

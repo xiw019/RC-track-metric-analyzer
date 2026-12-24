@@ -19,7 +19,7 @@ import {
   Timer,
 } from "lucide-react";
 import type { Result, ResultCar } from "../types";
-import { appearanceSummary } from "../analysis/engine";
+import { appearanceSummary, type AnalysisControls } from "../analysis/engine";
 import { carColor, sampleAtFrame } from "./paths";
 import { nearbyFrames, summarizeFrames } from "./frameData";
 import { trackingStatus } from "./tracking";
@@ -34,7 +34,7 @@ interface Props {
   seek: (frame: number) => void;
   onCar: (n: number) => void;
   rename: () => void;
-  rf: boolean;
+  controls: AnalysisControls;
   locked: boolean;
   records: ReactNode;
   recover: () => void;
@@ -76,7 +76,7 @@ export default function MonitorPanel({
   onCar,
   rename,
   locked,
-  rf,
+  controls,
   records,
   recover,
   retry,
@@ -94,6 +94,11 @@ export default function MonitorPanel({
   const measured = s?.observed ? s : undefined;
   const status = frame < first || frame > savedEnd ? "Out of range" : trackingStatus(s);
   const emptyScan = omitted ? "No recorded gaps to scan" : "No gaps to scan";
+  function recoveryTitle() {
+    if (!controls.ready) return undefined;
+    if (!controls.canRecover) return "Check the recovery options under Track";
+    return missing ? "Review missing frames using the recovery options under Track" : emptyScan;
+  }
   const nextMatch = matches.find(n => n > frame) ?? matches[0];
   const { unit } = useReplayDisplay();
   const speed = displaySpeed(measured?.speed ?? null, unit);
@@ -374,7 +379,7 @@ export default function MonitorPanel({
             </div>
             <div className="actions">
               <button
-                disabled={locked}
+                disabled={locked || !controls.ready}
                 onClick={retry}
                 title={`Track all cars again from F${result.start_frame} using the original boxes`}
               >
@@ -412,14 +417,8 @@ export default function MonitorPanel({
           )}
         </button>
         <button
-          disabled={!rf || locked || !missing}
-          title={
-            !rf
-              ? "Check the recovery options under Track"
-              : !missing
-                ? emptyScan
-                : "Review missing frames using the recovery options under Track"
-          }
+          disabled={!controls.canRecover || locked || !missing}
+          title={recoveryTitle()}
           onClick={recover}
         >
           <ScanSearch size={15} />

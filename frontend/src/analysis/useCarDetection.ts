@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { requestConflict, type EditorSource, type SavedSetup } from "../library/recording";
 import { scanAtFrame, selectionTarget, visibleScan, type Suggestion } from "./selection";
 import type { Car, Result } from "../types";
-import type { DeviceInfo } from "./engine";
+import type { AnalysisControls } from "./engine";
 import type { Mode } from "../flow/navigation";
 
 type Search = { frame: number; version: string; candidates: Suggestion[] };
@@ -21,9 +21,7 @@ type Input = {
   editing: boolean;
   mode: Mode;
   playing: boolean;
-  checking: boolean;
-  device: DeviceInfo | null;
-  engine: string;
+  controls: AnalysisControls;
   blocked: boolean;
   drawing: boolean;
   seek: (frame: number) => void;
@@ -43,9 +41,7 @@ export function useCarDetection({
   editing,
   mode,
   playing,
-  checking,
-  device,
-  engine,
+  controls,
   blocked,
   drawing,
   seek,
@@ -69,7 +65,7 @@ export function useCarDetection({
     setSearch((current) => scanAtFrame(current, frame));
   }
   const canFind = editing && mode === "select" && !playing && !drawing &&
-    !locked && !checking && !!device?.rf_detr && scanFrame < end;
+    !locked && controls.canFind && scanFrame < end;
   async function run(kind: Pending["kind"], action: (signal: AbortSignal) => Promise<void>) {
     setError("");
     setNotice("");
@@ -91,7 +87,7 @@ export function useCarDetection({
     seek(scanFrame);
     setSearch(null);
     const params = new URLSearchParams({
-      frame: String(scanFrame), start_frame: String(start), end_frame: String(end), device: engine,
+      frame: String(scanFrame), start_frame: String(start), end_frame: String(end), device: controls.engine.device,
     });
     return run("find", async (signal) => {
       const candidates = await source.findCars(setup, params, signal);

@@ -11,6 +11,9 @@ export async function uncheckedRecording(route) {
 
 export async function checkLimits({ page, results, result, frame, openRun, button, writes, errors }) {
   // Delay the optional check until the driver has started changing the grid.
+  await page.route("**/api/device", (route) => route.fulfill({
+    json: { recommended: "cpu", cuda_available: false, rf_detr: true, reason: "fixture" },
+  }), { times: 1 });
   await page.reload();
   const version = (await results).headers()["x-rc-tracks"];
   assert.ok(version);
@@ -37,6 +40,14 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
   const tools = page.locator("fieldset.tools");
   await button("Clear corners", tools).click();
   const unsaved = tools.getByText("Unsaved", { exact: true });
+  await unsaved.waitFor({ timeout: 3000 });
+  const steps = page.locator("nav.stepper");
+  await button("Cars", steps).click();
+  assert.ok(await button("Add manually").isEnabled());
+  assert.equal(await button("Find cars").count(), 0);
+  assert.ok(await button("Follow 1 car").isDisabled());
+  const draft = page.getByRole("status").filter({ hasText: "Save or reset your calibration" });
+  await button("Adjust the grid", draft).click();
   await unsaved.waitFor({ timeout: 3000 });
   delayed.resolve();
   await delivered.promise;
