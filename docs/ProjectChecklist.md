@@ -37,7 +37,7 @@ Favor a single business rule over small latency improvements. Use focused checks
 
 * [x] R7 · 8a5be08 and d4e8260 consolidate editor publication and remove the job hook's separate report failure, completion ref and callback synchronization effect. Cover cancellation, changed calibration, a replacement on retry and a terminal conflict.
 * [x] R11 · b4223df and 2275570 share vehicle input rules, creation, directory rows and options across both workflows. Verify the same identity, new Session numbering, anonymous visibility, name conflicts, failed creation and undo. A successful creation selects the returned ID.
-* [ ] Continue by checking whether Run review and Session standings can consume the same car label and grouping rules. Retain the separation between a recording alias, an owner identity and an unassigned track. Check language changes and reassignment without resetting playback.
+* [x] R12 · 1388941 keeps literal names and anonymous numbers distinct in Live, recordings and standings. The legend and review dialog share current lap resolution. Group only by the appropriate stable key within each scope.
 
 ### Windows delivery after the refactor
 

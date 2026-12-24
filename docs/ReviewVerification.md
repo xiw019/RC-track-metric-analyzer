@@ -2,6 +2,8 @@
 
 ## Shared vehicle directory and report recovery
 
+R12 at 1388941 added 62 production lines and removed 46 for 48,891 total. The language subscription replaces cached translated labels and the Session's extra identity map is gone. All 26 vehicleChanges, runRows and workbench tests, TypeScript, production build and dashboard_browser_fixture passed. Chrome covered two windows, both languages, anonymous numbers, a literal name matching the dictionary, draft selection and trace reuse. Test the language switch in the directory and Session views. The mounted replay panel covers the underlying switch.
+
 From 55686fb through 2275570, production added 140 lines and removed 136 for 48,875 total. The report consolidation retired parallel state and version checks. Shared vehicle options, common validation and directory projection replaced per-editor variants. Creation now selects the saved identity and prevents unchanged submissions. This increment added four net lines with all callers migrated. The total remains 145 below 84b3b26. No database or installation change was required.
 
 * 34 Python tests passed across test_recording_assignments, test_vehicle_library and test_vehicle_shells. Both routes reject the same invalid names. Live and recording views expose matching vehicle IDs, names and Session numbers. The existing tests cover visibility, reuse, scope, stale writes, overlap and undo.

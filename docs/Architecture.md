@@ -63,6 +63,8 @@ Follow an outing across the following boundaries. Entries in the last column are
 
 ### Shared vehicle directory and report recovery
 
+Keep generated Session numbers numeric until display. Preserve user names and recording aliases verbatim. Run review resolves the current label from the selected lap ID while trace reads stay pinned to the original observation. Session totals group by vehicle ID across Runs. Only confirmed assignments merge recording fragments.
+
 A saved car has an owner-local ID, a library name and a number issued separately in each Session. Live and recording editors share [identifier and name validation](../src/web/schemas.py), [creation, numbering and directory projection](../src/web/services/vehicle_directory.py) and [option labels](../frontend/src/VehicleOptions.tsx). Both show named vehicles first, then visible anonymous numbers. A reserved number alone does not prove visibility. Live can reuse the Stints already read in its transaction. A recording-only Session needs no camera to manage the directory.
 
 A recording alias remains a label for one tracked object. Creating a library vehicle from a recording assigns the selected tracks in the same transaction. Clearing a recording assignment removes the link. Splitting Live Stints can instead issue one new number for the selection. Keep the two overlap checks on their original clocks and preserve the distinct undo histories. Photo sharing and shell changes stay explicit library operations.
