@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { untrackedEditor } from "./limits.browser.mjs";
 import { editorHeaders } from "./manualLimits.browser.mjs";
 
 const enableDetector = (page) => page.route("**/api/device", (route) => route.fulfill({
@@ -7,13 +8,7 @@ const enableDetector = (page) => page.route("**/api/device", (route) => route.fu
 
 export async function checkFirstScan(page, origin) {
   await enableDetector(page);
-  await page.route("**/api/videos/*", async (route) => {
-    const response = await route.fetch();
-    const video = await response.json();
-    video.calibration.limits_checked = false;
-    video.calibration.drive_mask = null;
-    await route.fulfill({ response, json: { ...video, tracked: false } });
-  });
+  await page.route("**/api/videos/*/editor", (route) => untrackedEditor(route, true));
   const scans = [];
   await page.route("**/api/videos/*/find?*", (route) => {
     scans.push(route.request().headers()["x-rc-setup"]);
@@ -75,7 +70,7 @@ export async function checkSelectionScan(page, origin) {
   });
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   await page.goto(origin);
-  const opened = page.waitForResponse("**/api/videos/*/results");
+  const opened = page.waitForResponse("**/api/videos/*/editor");
   await page.locator(".actRun .actOpen").first().click();
   const setup = (await opened).headers()["x-rc-setup"];
   await button("Tracking", page.locator("[data-analysis-desk]")).click();
@@ -177,7 +172,7 @@ export async function checkSelectionScan(page, origin) {
   await page.locator(".cp-remove").first().click();
   await cards.first().waitFor();
   await checkSuggestion("#1");
-  const url = (await opened).url().replace(/\/results$/, "");
+  const url = (await opened).url().replace(/\/editor$/, "");
   const original = (await (await page.request.get(url)).json()).calibration;
   const peer = await page.request.put(url + "/calibration", {
     headers: { "X-RC-Setup": setup },

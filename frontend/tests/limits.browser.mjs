@@ -1,24 +1,38 @@
 import assert from "node:assert/strict";
 import { checkManualLimits, editorHeaders } from "./manualLimits.browser.mjs";
 
+export function clearLimits(video) {
+  video.calibration.limits_checked = false;
+  video.calibration.drive_mask = null;
+}
+
+export async function untrackedEditor(route, unchecked = false) {
+  const response = await route.fetch();
+  const { video } = await response.json();
+  if (unchecked) clearLimits(video);
+  video.tracked = false;
+  const headers = { ...response.headers(), "x-rc-tracks": "none" };
+  delete headers["content-length"];
+  await route.fulfill({ response, headers, json: { video, result: null } });
+}
+
 export async function uncheckedRecording(route) {
   const response = await route.fetch();
   const json = await response.json();
-  json.calibration.limits_checked = false;
-  json.calibration.drive_mask = null;
+  clearLimits(json.video);
   await route.fulfill({ response, json });
 }
 
-export async function checkLimits({ page, results, result, frame, openRun, button, writes, errors }) {
+export async function checkLimits({ page, opened, result, frame, openRun, button, writes, errors }) {
   // Delay the optional check until the driver has started changing the grid.
   await page.route("**/api/device", (route) => route.fulfill({
     json: { recommended: "cpu", cuda_available: false, rf_detr: true, reason: "fixture" },
   }), { times: 1 });
   await page.reload();
-  const version = (await results).headers()["x-rc-tracks"];
+  const version = opened.headers()["x-rc-tracks"];
   assert.ok(version);
-  const recording = (await results).url().replace(/\/results$/, "");
-  await page.route(recording, uncheckedRecording, { times: 2 });
+  const recording = opened.url().replace(/\/editor$/, "");
+  await page.route(opened.url(), uncheckedRecording, { times: 2 });
   const delayed = Promise.withResolvers();
   const delivered = Promise.withResolvers();
   const check = recording + "/calibration/backfill-limits";
@@ -81,17 +95,15 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
   assert.deepEqual(errors, []);
   console.log("A delayed track limits check preserves unsaved corners and Reset.");
 
-  // The initial results request comes first. Hold only the limits refresh.
+  // Hold only the refresh after the editor opens.
   await page.reload();
   const stale = Promise.withResolvers();
   const refreshing = Promise.withResolvers();
-  let reads = 0;
   await page.route(telemetry, async (route) => {
-    if (++reads === 1) return route.continue();
     refreshing.resolve();
     await stale.promise;
     await route.fulfill({ headers: { ...editorHeaders(route), "X-RC-Tracks": version }, json: result });
-  }, { times: 2 });
+  }, { times: 1 });
   await openRun();
   await button("All tools", frame).click();
   await refreshing.promise;
@@ -119,31 +131,34 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
     await departed.promise;
     await route.fulfill({ headers: editorHeaders(route), json: null });
   }, { times: 1 });
-  let opens = 0;
-  await page.route(recording, async (route) => {
-    opens++;
-    if (opens > 2) return route.continue();
-    if (opens === 2) {
-      const current = await page.request.get(recording);
-      const saved = await page.request.put(recording + "/calibration", {
-        headers: { "x-rc-setup": current.headers()["x-rc-setup"] },
-        data: { ...result.calibration, drive_mask: outline },
-      });
-      assert.ok(saved.ok());
-      departed.resolve();
-    }
-    await uncheckedRecording(route);
-  }, { times: 3 });
+  const reads = [];
+  const watch = (request) => {
+    if ([opened.url(), recording].includes(request.url())) reads.push(request.url());
+  };
+  page.on("request", watch);
+  // Keep interception active until both overlapping routes have finished.
+  await page.route(opened.url(), uncheckedRecording);
   const startCheck = page.waitForRequest(check, { timeout: 5000 });
   await openRun();
   await startCheck;
   await button("Back to runs", frame).click();
+  const current = await page.request.get(recording);
+  const saved = await page.request.put(recording + "/calibration", {
+    headers: { "x-rc-setup": current.headers()["x-rc-setup"] },
+    data: { ...result.calibration, drive_mask: outline },
+  });
+  assert.ok(saved.ok());
   const skipped = page.waitForResponse(check, { timeout: 5000 });
+  const reopening = page.waitForRequest(opened.url());
   await openRun();
+  await reopening;
+  departed.resolve();
   assert.equal(await (await skipped).json(), null);
   await button("All tools", frame).click();
   await button("Track limits · On").waitFor({ timeout: 5000 });
-  assert.equal(opens, 3, "Read the current calibration once after a skipped check");
+  await page.unroute(opened.url(), uncheckedRecording);
+  page.off("request", watch);
+  assert.deepEqual(reads, [opened.url(), opened.url(), recording], "Read the current calibration once after a skipped check");
   assert.equal(await car.locator("option:checked").innerText(), "Copper");
   assert.deepEqual(writes.slice(3), Array(2).fill(["POST", new URL(check).pathname]));
   assert.deepEqual(errors, []);
@@ -158,14 +173,19 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
 async function checkReportRetry({ page, recording, telemetry, openRun, button, frame, writes }) {
   // The outline was saved, but the first refresh returns an unreadable report.
   await page.reload();
-  await page.route(recording, uncheckedRecording, { times: 1 });
+  const editor = recording + "/editor";
+  await page.route(editor, uncheckedRecording, { times: 1 });
   const release = Promise.withResolvers();
-  let reads = 0;
+  const reads = [];
+  const watch = (request) => {
+    if ([editor, telemetry].includes(request.url())) reads.push(request.url());
+  };
+  page.on("request", watch);
   await page.route(telemetry, async (route) => {
-    if (++reads === 2) return route.fulfill({ headers: editorHeaders(route), contentType: "application/json", body: "{" });
-    if (reads === 3) await release.promise;
+    if (reads.length === 2) return route.fulfill({ headers: editorHeaders(route), contentType: "application/json", body: "{" });
+    await release.promise;
     await route.continue();
-  }, { times: 3 });
+  }, { times: 2 });
   const before = writes.length;
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: 360, height: 740 });
@@ -197,7 +217,8 @@ async function checkReportRetry({ page, recording, telemetry, openRun, button, f
   await button("English", frame).click();
   await button("All tools", frame).click();
   await button("Track limits · On").waitFor({ timeout: 3000 });
-  assert.equal(reads, 3);
+  page.off("request", watch);
+  assert.deepEqual(reads, [editor, telemetry, telemetry]);
   assert.deepEqual(writes.slice(before), [["POST", new URL(recording).pathname + "/calibration/backfill-limits"]]);
   console.log("A failed automatic refresh can retry without replaying a save.");
 }
@@ -264,10 +285,10 @@ async function checkFinishReturn({ page, frame, button, writes, recording, telem
 
   // A committed line replaces the mounted report even when its limits are unchanged.
   await button("Back to runs", frame).click();
-  await page.route(telemetry, async (route) => {
+  await page.route(recording + "/editor", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    delete json.bird;
+    delete json.result.bird;
     await route.fulfill({ response, json });
   }, { times: 1 });
   await page.locator(".actRun .actOpen").first().click();

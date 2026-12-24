@@ -34,6 +34,7 @@ class ReportReopenTests(unittest.TestCase):
         self.folder = workspace.home / 'studio' / link.id
         self.video = workspace.home / 'videos' / 'Oval.avi'
         self.editor = f'/api/videos/{link.id}'
+        self.open_editor = self.editor + '/editor'
         self.online = self.editor + '/results'
         self.saved = f'/api/activities/{self.session.id}/runs/{run.id}/sources/{link.id}/report'
         self.headers = {'X-RC-Session': self.session.id, 'X-RC-Run': run.id, 'X-RC-Source': link.id}
@@ -346,6 +347,61 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(updated['cars'][0]['name'], 'Recovered')
         self.assertEqual(updated['calibration']['finish'], line)
         self.assertAlmostEqual(updated['cars'][0]['laps'][0]['lap_time'], 8.375, places=3)
+
+    def test_editor_snapshot_matches_both_reads_and_keeps_the_cached_report_bytes(self):
+        metadata = self.client.get(self.editor, headers=self.headers).raise_for_status()
+        report = self.client.get(self.online, headers=self.headers).raise_for_status()
+        with patch.object(result_service, 'analyse', side_effect=AssertionError('recomputed report')), \
+                patch.object(self.store, 'listing', wraps=self.store.listing) as listing:
+            opened = self.client.get(self.open_editor, headers=self.headers).raise_for_status()
+        listing.assert_called_once()
+        self.assertEqual(opened.json(), dict(video=metadata.json(), result=report.json()))
+        self.assertIn(report.content, opened.content)
+        self.assertEqual(opened.headers['Cache-Control'], 'no-store')
+        for key, value in self.headers.items():
+            self.assertEqual(opened.headers[key], value)
+        self.assertEqual(opened.headers['X-RC-Setup'], metadata.headers['X-RC-Setup'])
+        self.assertEqual(opened.headers['X-RC-Tracks'], report.headers['X-RC-Tracks'])
+
+    def test_untracked_editor_does_not_read_results_or_allow_unbound_requests(self):
+        (self.folder / 'tracks.json').unlink()
+        with patch.object(result_service.ResultService, 'read', side_effect=AssertionError('read missing tracks')):
+            opened = self.client.get(self.open_editor, headers=self.headers).raise_for_status()
+            metadata = self.client.get(self.editor, headers=self.headers).raise_for_status()
+            self.assertFalse(opened.json()['video']['tracked'])
+            self.assertEqual(opened.json(), dict(video=metadata.json(), result=None))
+            self.assertEqual(opened.headers['Cache-Control'], 'no-store')
+            self.assertEqual(opened.headers['X-RC-Setup'], metadata.headers['X-RC-Setup'])
+            self.assertEqual(opened.headers['X-RC-Tracks'], 'none')
+            self.assertEqual(self.client.get(self.open_editor).status_code, 404)
+            for key in self.headers:
+                incomplete = self.headers.copy()
+                incomplete.pop(key)
+                for headers in (incomplete, {**self.headers, key: 'wrong'}):
+                    self.assertEqual(self.client.get(self.open_editor, headers=headers).status_code, 404)
+            self.video.unlink()
+            missing = self.client.get(self.open_editor, headers=self.headers)
+            self.assertEqual(missing.status_code, 404)
+            self.assertEqual(missing.headers['Cache-Control'], 'no-store')
+
+    def test_editor_rejects_peer_setup_change_after_metadata_before_warm_read(self):
+        first = self.client.get(self.open_editor, headers=self.headers).raise_for_status()
+        self.assertTrue(first.json()['result']['cars'][0]['laps'])
+        read = result_service.ResultService.read
+
+        def change_finish(service, *args, **kwargs):
+            self.assertFalse(self.store.lock.locked())
+            self.change_job_calibration(finish=[])
+            return read(service, *args, **kwargs)
+
+        with patch.object(result_service.ResultService, 'read', change_finish):
+            stale = self.client.get(self.open_editor, headers=self.headers)
+        self.assert_setup_conflict(stale)
+        self.assertEqual(stale.headers['Cache-Control'], 'no-store')
+        fresh = self.client.get(self.open_editor, headers=self.headers).raise_for_status()
+        self.assertNotEqual(first.headers['X-RC-Setup'], fresh.headers['X-RC-Setup'])
+        self.assertEqual(fresh.json()['video']['calibration']['finish'], [])
+        self.assertEqual(fresh.json()['result']['cars'][0]['laps'], [])
 
     def test_peer_finish_change_between_metadata_and_report_rejects_even_a_warm_hit(self):
         previous = self.setup_headers()
@@ -682,8 +738,11 @@ class ReportReopenTests(unittest.TestCase):
         entry, _ = self.catalogue.move_to_trash(self.session, self.version, 0)
         for url in (self.online, self.saved):
             self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.get(self.open_editor, headers=self.headers).status_code, 404)
         self.catalogue.restore(entry)
         self.read(self.online)
+        self.client.get(self.open_editor, headers=self.headers).raise_for_status()
         self.video.unlink()
+        self.assertEqual(self.client.get(self.open_editor, headers=self.headers).status_code, 404)
         self.assertEqual(self.client.get(self.online).status_code, 404)
         self.assertEqual(len(self.read(self.saved)['cars'][0]['laps']), 2)

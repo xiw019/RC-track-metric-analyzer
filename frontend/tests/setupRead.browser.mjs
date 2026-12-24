@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { untrackedEditor } from "./limits.browser.mjs";
 import { drawLimits } from "./manualLimits.browser.mjs";
 
 const version = "x-rc-setup";
@@ -57,12 +58,13 @@ async function retryDraft(page, url, label) {
 
 export async function checkDialogSaves(page, origin) {
   await page.goto(origin);
-  const read = page.waitForResponse("**/api/videos/*");
+  const read = page.waitForResponse("**/api/videos/*/editor");
   await page.locator(".actRun .actOpen").first().click();
   const metadata = await read;
-  const original = (await metadata.json()).calibration;
+  const original = (await metadata.json()).video.calibration;
+  const url = metadata.url().replace(/\/editor$/, "");
   const dialog = page.getByRole("dialog");
-  const calibration = metadata.url() + "/calibration";
+  const calibration = url + "/calibration";
   try {
     await button(page.locator("[data-analysis-desk]"), "All tools").click();
     await page.locator("button.track-limits-toggle").click();
@@ -72,52 +74,56 @@ export async function checkDialogSaves(page, origin) {
     await page.getByRole("button", { name: /Move the finish line/ }).click();
     await button(dialog, "Clear line").click();
     await retryDraft(page, calibration + "/finish", "Remove finish line");
-    const saved = (await (await page.request.get(metadata.url())).json()).calibration;
+    const saved = (await (await page.request.get(url)).json()).calibration;
     assert.equal(saved.drive_mask.outer.length, 4);
     assert.deepEqual(saved.finish, []);
     console.log("Pending saves resist Escape. Limits and finish drafts survive 503 and retry once.");
   } finally {
-    await saveFromPeer(page, metadata.url(), original);
+    await saveFromPeer(page, url, original);
   }
 }
 
 export async function checkSetupRead(page, origin) {
   await page.goto(origin);
   const open = page.locator(".actRun .actOpen").first();
-  const metadata = [], reports = [], writes = [];
+  const snapshots = [], reports = [], metadata = [], writes = [];
   page.on("response", (response) => {
     const path = new URL(response.url()).pathname;
     if (!path.startsWith("/api/videos/")) return;
     if (response.request().method() !== "GET") writes.push(path);
     else if (path.endsWith("/results")) reports.push(response);
-    else if (/^\/api\/videos\/[^/]+$/.test(path)) metadata.push(response);
+    else if (path.endsWith("/editor")) snapshots.push(response);
+    else if (/^\/api\/videos\/[^/]+$/.test(path)) metadata.push(path);
   });
 
-  // Hold the first report until the peer has removed the line on the server.
-  let original, url, cleared;
-  await page.route("**/api/videos/*/results", async (route) => {
-    url = metadata[0].url();
-    original = (await metadata[0].json()).calibration;
+  // Simulate the server rejecting the first snapshot after a real concurrent save.
+  let original, url, prior, cleared;
+  const editor = "**/api/videos/*/editor";
+  await page.route(editor, async (route) => {
+    const response = await route.fetch();
+    url = response.url().replace(/\/editor$/, "");
+    original = (await response.json()).video.calibration;
     assert.equal(original.finish.length, 2);
+    prior = response.headers()[version];
     cleared = await saveFromPeer(page, url, { ...original, finish: [] });
-    await route.continue();
+    await route.fulfill({ status: 409, headers: { "X-RC-Conflict": "setup" }, json: { detail: "Peer edit" } });
   }, { times: 1 });
   try {
-    const first = page.waitForResponse("**/api/videos/*/results");
+    const first = page.waitForResponse(editor);
     await open.click();
-    assertConflict(await first, metadata[0].headers()[version]);
+    assert.equal((await first).status(), 409);
     const frame = page.locator("[data-analysis-desk]");
     const place = button(frame, "Place the line");
     await place.waitFor();
     await frame.getByText("No complete laps", { exact: true }).waitFor();
-    assert.equal(metadata.length, 2);
-    assert.equal(reports.length, 2);
-    assert.ok(cleared && cleared !== metadata[0].headers()[version]);
-    assert.equal(metadata[1].headers()[version], cleared);
-    assert.equal(reports[1].request().headers()[version], cleared);
-    assert.equal(reports[1].headers()[version], cleared);
-    assert.deepEqual((await reports[1].json()).calibration.finish, []);
-    assert.deepEqual((await metadata[1].json()).calibration.finish, []);
+    assert.equal(snapshots.length, 2);
+    assert.equal(reports.length, 0);
+    assert.ok(prior && cleared && cleared !== prior);
+    assert.equal(snapshots[1].headers()[version], cleared);
+    assert.equal(snapshots[1].url(), snapshots[0].url());
+    const { video, result } = await snapshots[1].json();
+    assert.deepEqual(result.calibration.finish, []);
+    assert.deepEqual(video.calibration.finish, []);
     assert.deepEqual(writes, []);
 
     // The driver has no line to clear in the freshly opened editor.
@@ -149,8 +155,9 @@ export async function checkSetupRead(page, origin) {
     await button(alert, "Back to runs").and(page.locator(":focus")).waitFor();
     await page.keyboard.press("Enter");
     await open.waitFor();
-    assert.equal(metadata.length, 2);
-    assert.equal(reports.length, 3);
+    assert.equal(snapshots.length, 2);
+    assert.equal(reports.length, 1);
+    assert.deepEqual(metadata, []);
     assert.deepEqual(writes, [new URL(finish).pathname]);
     assert.deepEqual((await (await page.request.get(url)).json()).calibration, original);
     original = null; // The peer has already restored the original fixture.
@@ -162,15 +169,15 @@ export async function checkSetupRead(page, origin) {
 
 export async function checkJobBoundary(page, origin) {
   await page.goto(origin);
-  const loaded = page.waitForResponse("**/api/videos/*/results");
+  const loaded = page.waitForResponse("**/api/videos/*/editor");
   await page.locator(".actRun .actOpen").first().click();
   await button(page.locator("[data-analysis-desk]"), "Tracking").click();
   const report = await loaded;
-  const url = report.url().replace(/\/results$/, "");
-  const { calibration: original, video } = await report.json();
+  const url = report.url().replace(/\/editor$/, "");
+  const { calibration: original, video } = (await report.json()).result;
   const requests = [];
   page.on("request", (request) => {
-    if (request.url().startsWith(url) && /\/(track|recover|results|find)$/.test(new URL(request.url()).pathname))
+    if (request.url().startsWith(url) && /\/(track|recover|editor|results|find)$/.test(new URL(request.url()).pathname))
       requests.push(request.url());
   });
   const alert = page.locator(".report-refresh");
@@ -205,14 +212,11 @@ export async function checkJobBoundary(page, origin) {
   }));
   await page.reload();
   await button(page, "Move it").waitFor();
-  assert.deepEqual(requests, [url + "/track", url + "/results"]);
+  assert.deepEqual(requests, [url + "/track", report.url()]);
   failed = true;
-  await blocked([url + "/track", url + "/results"]);
+  await blocked([url + "/track", report.url()]);
   // On first analysis there is no saved car yet. Never auto-scan behind the alert.
-  await page.route(url, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), tracked: false } });
-  });
+  await page.route(report.url(), (route) => untrackedEditor(route));
   await page.route("**/api/device", (route) => route.fulfill({
     json: { recommended: "cpu", cuda_available: false, rf_detr: true, reason: "fixture" },
   }));
@@ -222,10 +226,10 @@ export async function checkJobBoundary(page, origin) {
   await page.reload();
   await polling;
   failed = true;
-  await blocked([url + "/track", url + "/results"]);
+  await blocked([url + "/track", report.url(), report.url()]);
   await page.keyboard.press("Enter");
   await page.locator(".actRun .actOpen").first().waitFor();
-  assert.deepEqual(requests, [url + "/track", url + "/results"]);
+  assert.deepEqual(requests, [url + "/track", report.url(), report.url()]);
   console.log("Stale admission and delayed conflicts stopped the editor without a rescan or resubmission.");
 }
 
@@ -244,7 +248,7 @@ export async function checkSetupDuringJob(page, origin) {
   // Finish the simulated job while the real finish-line save is in flight.
   const readings = [];
   page.on("response", (r) => {
-    if (r.url() === url + "/results") readings.push(r);
+    if (r.url() === url + "/editor" || r.url() === url + "/results") readings.push(r);
   });
   try {
     await page.goto(origin);
@@ -260,10 +264,12 @@ export async function checkSetupDuringJob(page, origin) {
     const committed = await write;
     assert.ok(committed.ok());
     const current = committed.headers()[version];
+    assert.equal(readings[0].url(), url + "/editor");
     assert.ok(current && current !== readings[0].headers()[version]);
     await button(page.locator("[data-analysis-desk]"), "Place the line").waitFor();
     assert.ok(readings.length >= 2);
     for (const response of readings.slice(1)) {
+      assert.equal(response.url(), url + "/results");
       assert.equal(response.request().headers()[version], current);
       assert.equal(response.headers()[version], current);
       assert.deepEqual((await response.json()).calibration.finish, []);

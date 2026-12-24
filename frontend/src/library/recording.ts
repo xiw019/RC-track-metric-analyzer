@@ -91,14 +91,14 @@ export function editorSource(choice: AnalysisChoice) {
   async function request<T>(suffix: string, init?: RequestInit): Promise<T> {
     return (await exchange<T>(suffix, init)).data;
   }
-  async function metadata(signal?: AbortSignal) {
-    const { data: video, headers } = await exchange<Video>("", { signal });
+  function savedSetup(video: Video, headers: Headers): SavedSetup {
     if (video?.id !== id || video.source_start == null)
       throw new Error("Run source unavailable.");
-    return {
-      video,
-      setup: { data: recordingCal(video), version: requireVersion(headers.get(setupHeader), setupChanged) },
-    };
+    return { data: recordingCal(video), version: requireVersion(headers.get(setupHeader), setupChanged) };
+  }
+  async function metadata(signal?: AbortSignal) {
+    const { data: video, headers } = await exchange<Video>("", { signal });
+    return { video, setup: savedSetup(video, headers) };
   }
   // Bind each write to the displayed calibration, even if a newer read has finished.
   function writeSetup<T>(current: SavedSetup, suffix: string, init: RequestInit) {
@@ -140,10 +140,13 @@ export function editorSource(choice: AnalysisChoice) {
   async function checkSetup(setup: SavedSetup, signal: AbortSignal) {
     await readSetup<void>(setup, "/setup", { method: "HEAD", signal, cache: "no-store" });
   }
-  async function report(setup: SavedSetup, signal?: AbortSignal): Promise<EditorReport> {
-    const { data, headers } = await readSetup<Result>(setup, "/results", { signal });
+  function pinnedReport(data: Result, headers: Headers, setup: SavedSetup): EditorReport {
     return { ...checkedReport(data, id), [tracksVersion]: requireVersion(headers.get(versionHeader)),
       [setupVersion]: setup.version };
+  }
+  async function report(setup: SavedSetup, signal?: AbortSignal) {
+    const { data, headers } = await readSetup<Result>(setup, "/results", { signal });
+    return pinnedReport(data, headers, setup);
   }
   async function download(current: EditorReport, format: "json" | "csv") {
     checkedReport(current, id);
@@ -155,17 +158,20 @@ export function editorSource(choice: AnalysisChoice) {
     return response.blob();
   }
   async function open(signal: AbortSignal) {
-    async function read() {
-      const { video, setup } = await metadata(signal);
-      const result = video.tracked ? await report(setup, signal) : null;
-      return { video, setup, result };
-    }
-    // Nothing is on screen yet. Restart the pair once if a peer saved between reads.
-    try {
-      return await read();
-    } catch (error) {
-      if (!(error instanceof SetupChanged)) throw error;
-      return read();
+    type Snapshot = { video: Video; result: Result | null };
+    // Only a setup conflict during the initial read can restart automatically.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const { data, headers } = await exchange<Snapshot>("/editor", { signal });
+        const { video, result } = data;
+        const setup = savedSetup(video, headers);
+        if (video.tracked !== (result !== null) || (!video.tracked && headers.get(versionHeader) !== "none"))
+          throw new Error(mismatchedReport);
+        return { video, setup, result: result === null ? null : pinnedReport(result, headers, setup) };
+      } catch (error) {
+        if (requestConflict(error) !== "setup") throw error;
+        if (attempt) throw new SetupChanged();
+      }
     }
   }
   async function refresh(current: EditorReport | null, setup: SavedSetup, signal?: AbortSignal): Promise<ReportRefresh> {

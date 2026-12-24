@@ -70,34 +70,43 @@ async function checkJobRecovery(page) {
     json: [{ ...job, id: "old", video_id: link.asset_id }, job],
   }));
   await page.route("**/api/jobs/active", (r) => r.fulfill({ json: job }));
+  const view = origin + "/api/videos/" + link.id;
+  const editor = view + "/editor";
   const opened = [];
   page.on("request", (req) => {
-    if (req.url().endsWith("/results")) opened.push(req.url());
+    if (/^\/api\/videos\/[^/]+(\/(results|editor))?$/.test(new URL(req.url()).pathname))
+      opened.push(req.url());
   });
-  const view = origin + "/api/videos/" + link.id;
-  await page.route(view, async (route) => {
-    const response = await route.fetch();
-    const video = await response.json();
-    await route.fulfill({ response, json: { ...video, id: link.asset_id } });
-  }, { times: 1 });
-  await page.goto(origin);
-  await page.getByText("Run source unavailable.", { exact: true }).waitFor();
-  assert.deepEqual(opened, []);
-  await page.route(view + "/results", async (route) => {
-    const response = await route.fetch();
-    const report = await response.json();
-    report.video.id = link.asset_id;
-    await route.fulfill({ response, json: report });
-  }, { times: 1 });
-  await page.reload();
-  await page.getByText("The saved report does not match this Run source.", { exact: true }).waitFor();
-  assert.equal(await page.locator(".editorName").count(), 0);
-  assert.deepEqual(opened, [view + "/results"]);
-  opened.length = 0;
+  for (const [part, message] of [
+    ["metadata", "Run source unavailable."],
+    ["report", "The saved report does not match this Run source."],
+  ]) {
+    await page.route(editor, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const video = part === "metadata" ? json.video : json.result.video;
+      video.id = link.asset_id;
+      await route.fulfill({ response, json });
+    }, { times: 1 });
+    await page.goto(origin);
+    await page.getByText(message, { exact: true }).waitFor();
+    assert.equal(await page.locator(".editorName").count(), 0);
+    assert.deepEqual(opened.splice(0), [editor]);
+  }
   const resumed = page.waitForRequest("**/api/jobs/active");
+  const read = page.waitForResponse(editor);
   await page.reload();
   await resumed;
-  assert.deepEqual(opened, [view + "/results"]);
+  assert.deepEqual(opened, [editor]);
+  const response = await read;
+  for (const [key, value] of [["session", session.id], ["run", run.id], ["source", link.id]]) {
+    assert.equal(response.request().headers()["x-rc-" + key], value);
+    assert.equal(response.headers()["x-rc-" + key], value);
+  }
+  for (const name of ["x-rc-setup", "x-rc-tracks"]) {
+    assert.ok(response.headers()[name]);
+    assert.notEqual(response.headers()[name], "none");
+  }
   assert.equal(await page.locator(".editorName").innerText(), session.name + " / " + run.name);
 }
 
@@ -115,13 +124,16 @@ try {
     if (path.startsWith("/api/") && request.method() !== "GET")
       writes.push([request.method(), path]);
   });
-  const results = page.waitForResponse((r) => r.url().endsWith("/results"));
+  const editor = page.waitForResponse("**/api/videos/*/editor");
   async function openRun() {
     await page.locator(".actRun .actOpen").first().click();
   }
   await page.goto(origin);
   await openRun();
-  const result = await (await results).json();
+  const opened = await editor;
+  const { video, result } = await opened.json();
+  assert.equal(result.video.id, video.id);
+  assert.equal(opened.url(), origin + "/api/videos/" + video.id + "/editor");
   const stats = await checkDesk(page);
   checkTelemetry(stats, result);
   assert.deepEqual(writes, []);
@@ -144,7 +156,7 @@ try {
   await frame.locator("#slider").fill(String(atFrame));
   const rereads = [];
   const watchReport = (request) => {
-    if (request.url().endsWith("/results")) rereads.push(request.url());
+    if (/\/(results|editor)$/.test(request.url())) rereads.push(request.url());
   };
   page.on("request", watchReport);
   await frame.getByRole("button", { name: "All tools", exact: true }).click();
@@ -216,11 +228,11 @@ try {
   const gap = result.cars[0].samples[atFrame];
   assert.equal(gap.observed, true);
   await page.route(
-    "**/api/videos/*/results",
+    opened.url(),
     async (route) => {
       const response = await route.fetch();
       const json = await response.json();
-      json.cars[0].samples[atFrame].observed = false;
+      json.result.cars[0].samples[atFrame].observed = false;
       await route.fulfill({ response, json });
     },
     { times: 1 },
@@ -251,7 +263,7 @@ try {
   await answerReselect(true);
   await empty.waitFor();
   assert.ok(await reselect.isHidden());
-  const original = await page.request.get((await results).url());
+  const original = await page.request.get(opened.url().replace(/editor$/, "results"));
   assert.deepEqual((await original.json()).cars[0].samples[atFrame], gap);
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
@@ -269,7 +281,7 @@ try {
   await checkFresh(checkGridPreview);
   await checkFresh(checkDialogSaves);
   await checkFresh(checkTrackingReconnect);
-  await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
+  await checkLimits({ page, opened, result, frame, openRun, button, writes, errors });
   for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkReviewReadiness, checkSparseReplay, checkLapReview, checkFeedback, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
     await checkFresh(check);
   }

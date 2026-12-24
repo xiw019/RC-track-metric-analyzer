@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { uncheckedRecording } from "./limits.browser.mjs";
+import { clearLimits } from "./limits.browser.mjs";
 import { editorHeaders } from "./manualLimits.browser.mjs";
 
 export async function checkReviewReadiness(page, origin) {
@@ -9,11 +9,13 @@ export async function checkReviewReadiness(page, origin) {
   page.on("request", (request) => {
     if (/\/(find|track|recover)$/.test(new URL(request.url()).pathname)) launches.push(request.url());
   });
-  await page.route("**/api/videos/*", uncheckedRecording);
-  await page.route("**/api/videos/*/results", async (route) => {
+  await page.route("**/api/videos/*/{editor,results}", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    json.cars[0].samples.find((sample) => sample.frame === 20).observed = false;
+    const opening = response.url().endsWith("/editor");
+    if (opening) clearLimits(json.video);
+    const result = opening ? json.result : json;
+    result.cars[0].samples.find((sample) => sample.frame === 20).observed = false;
     await route.fulfill({ response, json });
   });
   for (const outcome of ["success", "failure"]) {
@@ -64,11 +66,11 @@ export async function checkCorrection(page, origin) {
     return route.abort();
   });
   let original;
-  await page.route("**/api/videos/*/results", async (route) => {
+  await page.route("**/api/videos/*/editor", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    assert.equal(json.cars.length, 1);
-    [original] = json.cars;
+    assert.equal(json.result.cars.length, 1);
+    [original] = json.result.cars;
     original.samples.find((sample) => sample.frame === 20).observed = false;
     await route.fulfill({ response, json });
   });

@@ -10,9 +10,11 @@ const sources = [first, second];
 test("Only the open editor owns the current report, even after reopening the same link", async (t) => {
   t.mock.method(globalThis, "fetch", async (url, { headers }) => {
     const id = headers["X-RC-Source"];
-    const data = url.endsWith("/results")
-      ? { video: { id }, cars: [{ samples: [1, 2] }] }
-      : { id, tracked: true, source_start: 0 };
+    assert.equal(url, "/api/videos/" + id + "/editor");
+    const data = {
+      video: { id, tracked: true, source_start: 0 },
+      result: { video: { id }, cars: [{ samples: [1, 2] }] },
+    };
     return Response.json(data, {
       headers: { ...headers, "X-RC-Setup": "map", "X-RC-Tracks": "first" },
     });
@@ -70,7 +72,7 @@ test("Camera takeover during a slow read leaves drafts and the current page unto
   const drafts = new Map([["other", { start: 7 }]]);
   t.mock.method(globalThis, "fetch", async (_, { headers }) => {
     controller.abort();
-    return Response.json({ id: first.id, tracked: false, source_start: 0 }, {
+    return Response.json({ video: { id: first.id, tracked: false, source_start: 0 }, result: null }, {
       headers: { ...headers, "X-RC-Setup": "map" },
     });
   });

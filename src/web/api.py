@@ -102,6 +102,9 @@ def create_api(
         ):
             return Response('Cross-origin request rejected', status_code=403)
         response = await call_next(request)
+        # A failed source read can become valid again on restore or reconnect.
+        if response.status_code >= 400 and request.url.path.startswith('/api/videos/'):
+            response.headers['Cache-Control'] = 'no-store'
         response.headers['X-Frame-Options'] = 'DENY'
         response.headers['Cross-Origin-Resource-Policy'] = 'same-origin'
         return response

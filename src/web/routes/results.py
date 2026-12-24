@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi.responses import JSONResponse
 
 from ..schemas import CarName
 from ..services.recording_store import RecordingStore, ReportSource
 from ..services.result_service import ResultService
 from ..services.tracking_jobs import TrackingJobs
-from .recordings import SETUP_HEADER, TRACKS_HEADER, edit_version, editor_recording, setup_header
+from .recordings import SETUP_HEADER, TRACKS_HEADER, edit_version, editor_recording, recording_info, setup_header
 
 
 def _versioned(headers, snapshot):
@@ -51,6 +52,19 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
             return Response(body, media_type='application/json', headers=response.headers)
         except ValueError as exc:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
+
+    @app.get('/api/videos/{video_id}/editor')
+    def editor(response: Response, recording=editor_recording(user, store, require_source=True)):
+        headers = response.headers
+        video = recording_info(store, recording, headers)
+        if video['tracked']:
+            result = report_body(service, recording, headers, headers[SETUP_HEADER])
+        else:
+            headers[TRACKS_HEADER] = 'none'
+            result = b'null'
+        # Keep the validated report bytes intact, including on warm reads.
+        body = b''.join((b'{"video":', JSONResponse(video).body, b',"result":', result, b'}'))
+        return Response(body, media_type='application/json', headers=headers)
 
     @app.get('/api/videos/{video_id}/results')
     def results(response: Response, recording=selected, setup: str | None = setup_header,

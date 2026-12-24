@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { untrackedEditor } from "./limits.browser.mjs";
 import { editorHeaders } from "./manualLimits.browser.mjs";
 
 const version = "x-rc-setup";
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
 
 async function editLine(page) {
-  const metadata = page.waitForResponse("**/api/videos/*");
+  const metadata = page.waitForResponse("**/api/videos/*/editor");
   await page.locator(".actRun .actOpen").first().click();
   await button(page.locator("[data-analysis-desk]"), "All tools").click();
   await page.locator(".track-menu .pop-btn").click();
@@ -23,14 +24,7 @@ async function save(page, label) {
 async function checkPendingOutline(page, url, original) {
   // A newly mapped source can have a saved outline before the browser sees
   // the response. Opening Track must wait for that version to arrive.
-  await page.route(url, async (route) => {
-    const response = await route.fetch();
-    const video = await response.json();
-    video.tracked = false;
-    video.calibration.limits_checked = false;
-    video.calibration.drive_mask = null;
-    await route.fulfill({ response, json: video });
-  }, { times: 1 });
+  await page.route(url + "/editor", (route) => untrackedEditor(route, true), { times: 1 });
   const release = Promise.withResolvers();
   await page.route(url + "/calibration/backfill-limits", async (route) => {
     const headers = editorHeaders(route);
@@ -58,7 +52,8 @@ async function checkPendingOutline(page, url, original) {
 export async function checkSetupConflict(page, origin) {
   await page.goto(origin);
   const loaded = await editLine(page);
-  const original = (await loaded.json()).calibration;
+  const original = (await loaded.json()).video.calibration;
+  const url = loaded.url().replace(/\/editor$/, "");
   const peer = await page.context().browser().newPage();
   peer.setDefaultTimeout(8500);
   try {
@@ -95,7 +90,7 @@ export async function checkSetupConflict(page, origin) {
     await button(page, "Close finish line").click();
 
     // A preview must not combine the newer projection and the old draft.
-    const check = page.waitForResponse(loaded.url() + "/limits?detect=true");
+    const check = page.waitForResponse(url + "/limits?detect=true");
     await page.locator("button.track-limits-toggle").click();
     const preview = await check;
     assert.equal(preview.status(), 409);
@@ -107,9 +102,9 @@ export async function checkSetupConflict(page, origin) {
     await button(alert, "Back to runs").and(page.locator(":focus")).waitFor();
     await page.keyboard.press("Enter");
     const reopened = await editLine(page);
-    assert.deepEqual((await reopened.json()).calibration, newer);
+    assert.deepEqual((await reopened.json()).video.calibration, newer);
     assert.equal(reopened.headers()[version], latest);
-    const refreshed = page.waitForResponse(loaded.url() + "/results");
+    const refreshed = page.waitForResponse(url + "/results");
     const cleared = await save(page, "Remove finish line");
     assert.ok(cleared.ok());
     assert.equal(cleared.request().headers()[version], latest);
@@ -117,14 +112,14 @@ export async function checkSetupConflict(page, origin) {
     console.log("An older window cannot erase a new finish line or open a mismatched preview. Reopening permits the edit.");
   } finally {
     await peer.close();
-    const current = await page.request.get(loaded.url());
+    const current = await page.request.get(url);
     const token = current.headers()[version];
-    const restored = await page.request.put(loaded.url() + "/calibration", {
+    const restored = await page.request.put(url + "/calibration", {
       headers: token ? { [version]: token } : {},
       data: original,
     });
     assert.ok(restored.ok());
     assert.deepEqual(await restored.json(), original);
   }
-  await checkPendingOutline(page, loaded.url(), original);
+  await checkPendingOutline(page, url, original);
 }

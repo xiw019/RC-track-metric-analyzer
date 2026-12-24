@@ -15,7 +15,7 @@ export async function checkTrackingReconnect(page, origin) {
   page.on("request", (request) => {
     if (request.method() === "POST" || request.url().startsWith(jobs + "/"))
       requests.push(request.url());
-    if (request.url() === result) reads++;
+    if (request.url() === result || request.url() === origin + "/api/videos/" + link.id + "/editor") reads++;
   });
   await page.route(jobs, (route) => route.fulfill({ json: [job] }));
   await page.route(status, (route) => {

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 
 export async function checkSparseReplay(page, origin) {
   // Leave the shared recording intact. F20–24 have no rows, even lost ones.
-  await page.route("**/api/videos/*/results", async (route) => {
+  await page.route("**/api/videos/*/editor", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    const [car] = json.cars;
+    const [car] = json.result.cars;
     car.samples = car.samples.filter(({ frame }) => frame < 20 || frame >= 25);
     for (const frame of [0, 25]) car.samples.find((row) => row.frame === frame).reidentified = true;
     // After the gap, array slots 20 and 25 hold positions on opposite sides of the image.

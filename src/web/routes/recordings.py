@@ -27,7 +27,7 @@ def edit_version(version: str | None) -> str:
     return version
 
 
-def editor_recording(user, store: RecordingStore):
+def editor_recording(user, store: RecordingStore, *, require_source=False):
     """Resolve once and pin the caller's selection throughout the operation."""
     def resolve(
         video_id: str,
@@ -38,7 +38,7 @@ def editor_recording(user, store: RecordingStore):
         link: str | None = Header(None, alias='X-RC-Source'),
     ) -> Recording:
         recording = store.recording(username, video_id)
-        if session is None and run is None and link is None:
+        if not require_source and session is None and run is None and link is None:
             return recording
         owner = recording.source
         if (session, run, link) != (owner.session_id, owner.run_id, recording.video_id):
@@ -50,6 +50,32 @@ def editor_recording(user, store: RecordingStore):
         return recording
 
     return Depends(resolve)
+
+
+def recording_info(store: RecordingStore, recording: Recording, headers):
+    path, view, meta = recording.analysis_source()
+    folder = recording.folder
+    with store.lock:
+        cal, timing = recording.report_setup()
+        grid = read_optional(folder / 'floor.json')
+        lens = read_optional(folder / 'lens.json')
+        headers[SETUP_HEADER] = recording.setup_version()
+        tracked = recording.tracks_path.is_file()
+    info = dict(
+        id=recording.video_id,
+        name=path.name,
+        **meta,
+        source_start=view.first,
+        source_end=view.last,
+        calibration=cal.model_dump() if cal else None,
+        timing=timing.model_dump() if timing else None,
+        grid=grid['shape'] if grid and grid.get('file') == file_key(path) else None,
+        lens=lens,
+        tracked=tracked,
+        camera=camera_info(path),
+    )
+    recording.verify_current()
+    return info
 
 
 def register_recordings(app: FastAPI, user, store: RecordingStore):
@@ -100,28 +126,7 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
 
     @app.get('/api/videos/{video_id}')
     def info(response: Response, recording=selected):
-        path, view, meta = recording.analysis_source()
-        folder = recording.folder
-        with store.lock:
-            cal, timing = recording.report_setup()
-            grid = read_optional(folder / 'floor.json')
-            lens = read_optional(folder / 'lens.json')
-            response.headers[SETUP_HEADER] = recording.setup_version()
-        info = dict(
-            id=recording.video_id,
-            name=path.name,
-            **meta,
-            source_start=view.first,
-            source_end=view.last,
-            calibration=cal.model_dump() if cal else None,
-            timing=timing.model_dump() if timing else None,
-            grid=grid['shape'] if grid and grid.get('file') == file_key(path) else None,
-            lens=lens,
-            tracked=recording.tracks_path.is_file(),
-            camera=camera_info(path),
-        )
-        recording.verify_current()
-        return info
+        return recording_info(store, recording, response.headers)
 
     def reset_mask(recording):
         cal = recording.calibration()

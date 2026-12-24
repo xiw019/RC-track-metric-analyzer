@@ -2,17 +2,17 @@ import assert from "node:assert/strict";
 
 export async function checkGridPreview(page, origin) {
   // Seed a regular tile fit on the oval without changing the stored setup.
-  await page.route("**/api/videos/*", async (route) => {
+  await page.route("**/api/videos/*/editor", async (route) => {
     const response = await route.fetch();
-    const video = await response.json();
+    const json = await response.json();
     const marks = [0, 2, 4, 6].flatMap((row) =>
       [0, 4, 8, 12].map((col) => [10 + 25 * col, 10 + 25 * row, col, row]),
     );
-    Object.assign(video.calibration, {
+    Object.assign(json.video.calibration, {
       width: 6, height: 3, points: [[10, 10], [310, 10], [310, 160], [10, 160]],
       tile_points: marks, use_grid: false,
     });
-    await route.fulfill({ response, json: video });
+    await route.fulfill({ response, json });
   }, { times: 1 });
   const writes = [];
   page.on("request", (r) => { if (r.method() === "PUT") writes.push(r.url()); });

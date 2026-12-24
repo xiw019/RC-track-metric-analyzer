@@ -14,9 +14,11 @@ export async function checkStartup(page, origin) {
   };
   const orphan = { ...job, id: "old", video_id: link.asset_id };
   const open = page.getByRole("button", { name: "Open run", exact: true });
+  const video = origin + "/api/videos/" + link.id;
+  const editor = video + "/editor";
   const results = [];
   page.on("request", (request) => {
-    if (request.url().endsWith("/results")) results.push(request.url());
+    if ([video, editor, video + "/results"].includes(request.url())) results.push(request.url());
   });
   await page.route(jobs + "/active", (r) => r.fulfill({ json: job }));
 
@@ -68,9 +70,7 @@ export async function checkStartup(page, origin) {
         await page.locator(".editorName").innerText(),
         session.name + " / " + run.name,
       );
-      assert.deepEqual(results, [
-        origin + "/api/videos/" + link.id + "/results",
-      ]);
+      assert.deepEqual(results, [editor]);
     }
     assert.equal(reads, mode === "retry" ? 2 : 1, mode);
     await page.unroute(jobs);
@@ -79,14 +79,13 @@ export async function checkStartup(page, origin) {
 
   // A late camera takes precedence over both job recovery and manual opens.
   const live = origin + "/api/live";
-  const video = origin + "/api/videos/" + link.id;
   await page.route(live + "/devices", (r) =>
     r.fulfill({ json: { devices: [] } }),
   );
-  for (const mode of ["job", "manual metadata", "manual results"]) {
+  for (const mode of ["job", "manual request", "manual response"]) {
     const camera = Promise.withResolvers();
     const recording = Promise.withResolvers();
-    const held = mode === "manual results" ? video + "/results" : video;
+    const entered = Promise.withResolvers();
     await page.route(jobs, (r) =>
       r.fulfill({ json: mode === "job" ? [job] : [] }),
     );
@@ -98,21 +97,23 @@ export async function checkStartup(page, origin) {
       },
       { times: 1 },
     );
-    await page.route(held, async (route) => {
+    await page.route(editor, async (route) => {
+      const response = mode === "manual response" ? await route.fetch() : undefined;
+      entered.resolve();
       await recording.promise;
-      await route.continue();
+      if (response) await route.fulfill({ response });
+      else await route.continue();
     }, { times: 1 });
     results.length = 0;
-    const cancelled = page.waitForEvent("requestfailed", (r) => r.url() === held);
-    const started = page.waitForRequest(held);
+    const cancelled = page.waitForEvent("requestfailed", (r) => r.url() === editor);
     await page.goto(origin);
     if (mode !== "job") await open.click();
-    await started;
+    await entered.promise;
     camera.resolve();
     await page.locator("#timingMode").waitFor();
     recording.resolve();
     await cancelled;
-    assert.deepEqual(results, held === video ? [] : [held], mode);
+    assert.deepEqual(results, [editor], mode);
     assert.equal(await page.locator(".editorName, [role=alert]").count(), 0);
     await page.unroute(jobs);
   }
@@ -134,11 +135,11 @@ export async function checkStartup(page, origin) {
       // The finish-line exercise can leave this recording with zero completed laps.
       await page.locator("[data-analysis-desk]").getByRole("button", { name: "Back to runs", exact: true }).waitFor();
       assert.equal(await page.locator(".editorName").innerText(), session.name + " / " + run.name);
-      assert.deepEqual(results, [video + "/results", video + "/results"]);
+      assert.deepEqual(results, [editor, video + "/results"]);
     } else {
       await page.getByText("Tracking status does not match this Run source.", { exact: true }).waitFor();
       await page.clock.fastForward(1000);
-      assert.deepEqual(results, [video + "/results"]);
+      assert.deepEqual(results, [editor]);
     }
     assert.deepEqual(polls, [jobs + "/active"]);
     assert.deepEqual(writes, []);
@@ -149,23 +150,23 @@ export async function checkStartup(page, origin) {
   for (const tracked of [false, true]) {
     polls.length = results.length = 0;
     await page.route(jobs + "/*", (r) => r.fulfill({ json: done }), { times: 1 });
-    await page.route(video, async (r) => {
+    if (!tracked) await page.route(editor, async (r) => {
       const response = await r.fetch();
-      await r.fulfill({ response, json: { ...await response.json(), tracked } });
+      const { video } = await response.json();
+      await r.fulfill({ response, headers: { ...response.headers(), "x-rc-tracks": "none" },
+        json: { video: { ...video, tracked: false }, result: null } });
     }, { times: 1 });
-    let reads = 0;
     await page.route(video + "/results", async (r) => {
-      if (tracked && ++reads === 1) return r.continue();
       const response = await r.fetch();
       assert.equal(response.headers()["x-rc-run"], run.id);
       await r.fulfill({ response, headers: { ...response.headers(), "x-rc-run": "other" } });
-    }, { times: tracked ? 2 : 1 });
+    }, { times: 1 });
     await page.goto(origin);
     await page.getByText("Tracking finished. The report could not be opened.").waitFor();
     assert.equal(await page.locator("[data-analysis-desk]").count(), 0);
     await page.getByRole("button", { name: "Refresh report" }).click();
     await page.locator("[data-analysis-desk]").getByRole("button", { name: "Back to runs" }).waitFor();
-    assert.deepEqual(results, Array(tracked ? 3 : 2).fill(video + "/results"));
+    assert.deepEqual(results, [editor, video + "/results", video + "/results"]);
     assert.deepEqual(polls, [jobs + "/active"]);
     assert.deepEqual(writes, []);
   }

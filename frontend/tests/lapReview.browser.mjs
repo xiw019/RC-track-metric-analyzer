@@ -24,10 +24,10 @@ async function checkTheaterFallback(page, camera) {
 }
 
 export async function checkLapReview(page, origin) {
-  const response = page.waitForResponse((r) => r.url().endsWith("/results"));
+  const response = page.waitForResponse("**/api/videos/*/editor");
   await page.goto(origin);
   await page.locator(".actRun .actOpen").first().click();
-  const { cars: [car], video } = await (await response).json();
+  const { cars: [car], video } = (await (await response).json()).result;
   const [first, second] = car.laps;
   assert.equal(first.end_frame, second.start_frame);
   await page.locator("[data-analysis-desk]").getByRole("button", { name: "All tools", exact: true }).click();

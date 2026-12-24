@@ -11,7 +11,7 @@ const input = (page) => dialog(page).getByLabel("Car name", { exact: true });
 
 async function open(page, origin) {
   await page.goto(origin);
-  const loaded = page.waitForResponse("**/api/videos/*/results");
+  const loaded = page.waitForResponse("**/api/videos/*/editor");
   await page.locator(".actRun .actOpen").first().click();
   await button(page.locator("[data-analysis-desk]"), "All tools").click();
   return loaded;
@@ -35,16 +35,19 @@ export async function checkRefreshConflict(page, origin) {
   for (const status of [409, 200, "empty outline"]) {
     const empty = status === "empty outline";
     await page.goto(origin);
-    await page.route("**/api/videos/*", uncheckedRecording, { times: 1 });
+    await page.route("**/api/videos/*/editor", uncheckedRecording, { times: 1 });
     await page.route("**/api/videos/*/calibration/backfill-limits", (route) =>
       route.fulfill({
         headers: { ...editorHeaders(route), ...(empty && { "x-rc-setup": "checked-empty" }) },
         json: { ...route.request().postDataJSON(), limits_checked: true,
           drive_mask: empty ? null : { outer: [[0, 0], [6, 0], [6, 3], [0, 3]], holes: [] } },
       }), { times: 1 });
-    let reads = 0;
+    const reads = [];
+    const watch = (request) => {
+      if (/\/api\/videos\/[^/]+\/(editor|results)$/.test(request.url())) reads.push(request.url().split("/").at(-1));
+    };
+    page.on("request", watch);
     await page.route("**/api/videos/*/results", async (route) => {
-      if (++reads === 1) return route.continue();
       if (empty) {
         // The simulated check completed with no mask. The real server has a different setup.
         assert.equal(route.request().headers()["x-rc-setup"], "checked-empty");
@@ -55,7 +58,7 @@ export async function checkRefreshConflict(page, origin) {
       });
       const response = await route.fetch();
       await route.fulfill({ response, headers: { ...response.headers(), [version]: "replacement" } });
-    }, { times: 2 });
+    }, { times: 1 });
     await page.locator(".actRun .actOpen").first().click();
     const alert = page.locator(".report-refresh");
     const message = empty ? "Calibration changed. Reopen this Run before editing." : conflict;
@@ -63,14 +66,15 @@ export async function checkRefreshConflict(page, origin) {
     assert.equal(await button(alert, "Refresh report").count(), 0);
     await button(alert, "Back to runs").click();
     await page.locator(".actRun .actOpen").first().waitFor();
-    assert.equal(reads, 2);
+    page.off("request", watch);
+    assert.deepEqual(reads, ["editor", "results"]);
   }
   console.log("A replaced report cannot silently rebase a calibration refresh or trigger another save.");
 }
 
 export async function checkReportConflict(page, origin) {
   const loaded = await open(page, origin);
-  const [car] = (await loaded.json()).cars;
+  const [car] = (await loaded.json()).result.cars;
   const original = loaded.headers()[version];
   const peer = await page.context().browser().newPage();
   peer.setDefaultTimeout(8500);
@@ -142,10 +146,10 @@ export async function checkReportConflict(page, origin) {
     console.log("Two windows rejected stale edits and reopened the same car with a fresh version.");
   } finally {
     await peer.close();
-    const current = await page.request.get(loaded.url());
+    const current = await page.request.get(loaded.url().replace(/editor$/, "results"));
     if ((await current.json()).cars[0].name !== car.name) {
       const token = current.headers()[version];
-      const restored = await page.request.patch(loaded.url().replace(/results$/, "cars/" + car.id), {
+      const restored = await page.request.patch(loaded.url().replace(/editor$/, "cars/" + car.id), {
         headers: token ? { [version]: token } : {},
         data: { name: car.name },
       });

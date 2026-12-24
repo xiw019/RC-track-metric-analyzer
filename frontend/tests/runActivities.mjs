@@ -368,11 +368,11 @@ try {
 
   const [result] = await Promise.all([
     page.waitForResponse(
-      (r) => r.url() === origin + "/api/videos/" + full.id + "/results",
+      (r) => r.url() === origin + "/api/videos/" + full.id + "/editor",
     ),
     button("Open run", run("Warmup")).click(),
   ]);
-  assert.equal((await result.json()).cars[0].samples.length, 46);
+  assert.equal((await result.json()).result.cars[0].samples.length, 46);
   await home.waitFor({ state: "hidden" });
   assert.equal(
     await frame.locator("#ctx > select option:checked").innerText(),
@@ -386,7 +386,7 @@ try {
   assert.equal(await button("Save report", frame).count(), 0);
   // This camera file also belongs to Warmup. Its other clip must come back
   // under Test tires before the original editor can give up the selection.
-  const clipUrl = origin + "/api/videos/" + clip.id;
+  const clipUrl = origin + "/api/videos/" + clip.id + "/editor";
   const beforeSwitch = opened.length;
   const pending = Promise.withResolvers();
   const releaseSwitch = Promise.withResolvers();
@@ -747,8 +747,8 @@ try {
   const [source] = created.runs[0].sources;
   assert.notEqual(source.id, source.asset_id);
   assert.equal(firstScan, origin + "/api/videos/" + source.id + "/calibration/auto?reference=0");
-  assert.ok(opened.includes(origin + "/api/videos/" + source.id));
-  assert.ok(!opened.includes(origin + "/api/videos/" + source.asset_id));
+  assert.ok(opened.includes(origin + "/api/videos/" + source.id + "/editor"));
+  assert.ok(!opened.some((url) => url.startsWith(origin + "/api/videos/" + source.asset_id)));
   await page.reload();
   await heading("Session 3").waitFor();
   const writes = [];
@@ -797,7 +797,7 @@ try {
     const [linked] = added.sources;
     assert.notEqual(linked.id, linked.asset_id);
     assert.equal(scanURL, origin + "/api/videos/" + linked.id + "/calibration/auto?reference=0");
-    assert.ok(opened.includes(origin + "/api/videos/" + linked.id));
+    assert.ok(opened.includes(origin + "/api/videos/" + linked.id + "/editor"));
     await button("Back to runs", page).click();
     await heading("Session 3").waitFor();
     previous = current;

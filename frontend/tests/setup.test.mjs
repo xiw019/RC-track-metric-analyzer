@@ -163,27 +163,25 @@ test("Opening reads a matching setup and report pair with at most one restart", 
   let version = 0;
   let conflicts = 1;
   t.mock.method(globalThis, "fetch", async (url, { headers }) => {
-    if (!url.endsWith("/results")) {
-      const next = String(++version);
-      requests.push("metadata " + next);
-      return Response.json({ ...video, tracked: true, source_start: 0, calibration: { ...cal, width: version } },
-        { headers: { ...headers, "X-RC-Setup": next } });
-    }
-    requests.push("report " + headers["X-RC-Setup"]);
+    requests.push(url);
+    version++;
     if (conflicts-- > 0)
       return Response.json({}, { status: 409, headers: { "X-RC-Conflict": "setup" } });
-    return Response.json({ video, cars: [], start_frame: version },
-      { headers: { ...headers, "X-RC-Tracks": "tracks" } });
+    return Response.json({
+      video: { ...video, tracked: true, source_start: 0, calibration: { ...cal, width: version } },
+      result: { video, cars: [], start_frame: version },
+    }, { headers: { ...headers, "X-RC-Setup": String(version), "X-RC-Tracks": "tracks" } });
   });
+  const endpoint = "/api/videos/" + video.id + "/editor";
   const opened = await read();
   assert.equal(opened.setup.version, "2");
   assert.equal(opened.video.calibration.width, 2);
   assert.equal(opened.result.start_frame, 2);
-  assert.deepEqual(requests, ["metadata 1", "report 1", "metadata 2", "report 2"]);
+  assert.deepEqual(requests, [endpoint, endpoint]);
   requests.length = 0;
   conflicts = 2;
   await assert.rejects(read(), /Calibration changed/);
-  assert.deepEqual(requests, ["metadata 3", "report 3", "metadata 4", "report 4"]);
+  assert.deepEqual(requests, [endpoint, endpoint]);
 });
 
 test("An opening restart respects cancellation and never retries unrelated errors", async (t) => {
@@ -192,14 +190,11 @@ test("An opening restart respects cancellation and never retries unrelated error
   let status = 503;
   let kind = "setup";
   const controller = new AbortController();
-  t.mock.method(globalThis, "fetch", async (url, { headers }) => {
-    if (url.endsWith("/results")) {
-      if (status === 409 && kind === "setup") controller.abort();
-      return Response.json({ detail: "Read failed" }, { status, headers: { "X-RC-Conflict": kind } });
-    }
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.ok(url.endsWith("/editor"));
     reads++;
-    return Response.json({ ...video, tracked: true, source_start: 0 },
-      { headers: { ...headers, "X-RC-Setup": "initial" } });
+    if (status === 409 && kind === "setup") controller.abort();
+    return Response.json({ detail: "Read failed" }, { status, headers: { "X-RC-Conflict": kind } });
   });
   await assert.rejects(source.open(controller.signal), /Read failed/);
   status = 409;
@@ -272,7 +267,7 @@ test("A draft follows a renamed Run but cannot move with a reassigned link", asy
   const metadata = { ...video, source_start: 0, source_end: 299, calibration: cal, tracked: false };
   let version = "first";
   t.mock.method(globalThis, "fetch", async (_, init) =>
-    Response.json(metadata, { headers: { ...init.headers, "X-RC-Setup": version } }));
+    Response.json({ video: metadata, result: null }, { headers: { ...init.headers, "X-RC-Setup": version, "X-RC-Tracks": "none" } }));
   const draft = captureDraft(metadata, null, snapshot(cal), { ...initial, cars: [green] });
   const drafts = new Map([[editorSource(choice).key, draft]]);
   const open = (changes) => openRecording(
