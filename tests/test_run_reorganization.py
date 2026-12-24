@@ -132,6 +132,10 @@ class MixedRunTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200, response.text)
             initial = response.json()
             self.assertEqual((initial['session_id'], initial['run_id']), self.owner)
+            sources = client.get(self.home).raise_for_status().json()['runs'][0]['sources']
+            cameras = [{k: v for k, v in source.items() if k not in ('available', 'tracked')} for source in sources]
+            self.assertEqual(initial['sources'], cameras)
+            self.assertEqual([c['id'] for c in cameras], [self.a, self.b])
             self.assertCountEqual([(r['id'], r['kind']) for r in initial['results']],
                                   [('live', 'live'), (self.a, 'recording'), (self.b, 'recording')])
             self.assertEqual(initial['adopted'], 'live')
@@ -142,13 +146,15 @@ class MixedRunTests(unittest.TestCase):
             self.assertEqual(client.put(url, json=dict(adopted=self.shared, version=version)).status_code, 404)
             self.assertEqual(client.get(url).json(), initial)
             client.get('/api/videos/' + self.b + '/results').raise_for_status()
-            client.put(url, json=dict(adopted=self.b, version=version)).raise_for_status()
+            adopted = client.put(url, json=dict(adopted=self.b, version=version)).raise_for_status().json()
+            self.assertEqual(adopted['sources'], cameras)
             self.assertEqual(client.put(url, json=dict(adopted=self.a, version=version)).status_code, 409)
 
         self.media.rename(self.root / 'disconnected')
         with self.desktop() as client:
             selected = client.get(url).raise_for_status().json()
             self.assertEqual(selected['adopted'], self.b)
+            self.assertEqual(selected['sources'], cameras)
             self.assertEqual(self.recording(client, self.run, selected['adopted'])[0], 'Side')
             self.assertEqual(self.live_laps(client), laps)
             self.assertEqual(client.get(self.other + '/results').json()['adopted'], self.shared)

@@ -88,11 +88,6 @@ export default function ActivityWorkspace({
   const [actionError, setActionError] = useState("");
   const canBrowse = tab === "sessions" && catalogue !== undefined;
   const readOnly = canBrowse && !homeReady;
-  const reviewProps = {
-    readOnly,
-    sources: view && "runId" in view && session?.id === view.sessionId
-      ? session.runs.find((run) => run.id === view.runId)?.sources : undefined,
-  };
   const error = loadError || actionError;
   const awaitingDetail = canBrowse && !!item && !session;
   // Live can resolve its exact owner once the catalogue arrives, even if empty.
@@ -538,12 +533,14 @@ export default function ActivityWorkspace({
       {(view?.kind === "results" || view?.kind === "report") && (
         <Suspense fallback={<p role="status">Working…</p>}>
           {view.kind === "results" ? (
-            <RunResults key={view.runId} owner={view} {...reviewProps} back={() => backToRuns()} />
+            <RunResults key={view.runId} owner={view} readOnly={readOnly} back={() => backToRuns()} />
           ) : (
             <SavedReport
               key={view.linkId}
               source={view}
-              {...reviewProps}
+              readOnly={readOnly}
+              sources={session?.id === view.sessionId
+                ? session.runs.find((run) => run.id === view.runId)?.sources : undefined}
               back={(refresh) => {
                 backToRuns();
                 if (refresh) refreshCatalogue();

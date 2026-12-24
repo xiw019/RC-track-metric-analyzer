@@ -34,7 +34,7 @@ def _candidates(run, inputs, reports, index):
         if tracks == 'none':
             continue
         setup = report.setup_version()
-        results.append(dict(id=key, kind='recording', name=link.view.name, revision=tracks + '.' + setup,
+        results.append(dict(id=key, kind='recording', revision=tracks + '.' + setup,
                             published=bool(indexed and indexed['setup'] == setup)))
     return results
 
@@ -42,7 +42,7 @@ def _candidates(run, inputs, reports, index):
 def _snapshot(workspace, db, session, run):
     inputs = workspace.catalogue.result_inputs(db, session, run)[run]
     reports, index = _reports(workspace, db, inputs.cameras)
-    return _candidates(run, inputs, reports, index), inputs.choice, reports
+    return _candidates(run, inputs, reports, index), inputs, reports
 
 
 def _measurement(result):
@@ -155,16 +155,17 @@ def run_results(workspace, session, run, *, change=None, service=None):
     # A cold measurement may require the original media. Never hold the writer
     # transaction or publication lock during video decoding or measurement.
     with workspace.store.lock, workspace.catalogue.transaction() as db:
-        results, choice, reports = _snapshot(workspace, db, session, run)
-        current = _present(session, run, results, choice)
+        results, inputs, reports = _snapshot(workspace, db, session, run)
+        current = _present(session, run, results, inputs.choice)
     if change is None:
-        return current
+        return dict(current, sources=[link.camera() for link in inputs.cameras])
     selected = _select(current, change)
     if selected['kind'] == 'recording':
         tracks, setup = selected['revision'].split('.')
         service.read(reports[selected['id']], setup, tracks)
     with workspace.store.lock, workspace.catalogue.transaction(write=True) as db:
-        results, choice, checked = _snapshot(workspace, db, session, run)
+        results, inputs, checked = _snapshot(workspace, db, session, run)
+        choice = inputs.choice
         selected = _select(_present(session, run, results, choice), change)
         if checked.get(selected['id']) != reports.get(selected['id']):
             raise Conflict('Run results changed. Refresh before choosing a result.')
@@ -174,4 +175,4 @@ def run_results(workspace, session, run, *, change=None, service=None):
             checked[selected['id']].verify_tracks(tracks)
         updated = (selected['id'], _measurement(selected), choice[2] + 1 if choice else 1)
         db.execute('INSERT OR REPLACE INTO run_result_choices VALUES (?,?,?,?,?)', (session, run, *updated))
-        return _present(session, run, results, updated)
+    return dict(_present(session, run, results, updated), sources=[link.camera() for link in inputs.cameras])

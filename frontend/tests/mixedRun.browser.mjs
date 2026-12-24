@@ -336,12 +336,17 @@ try {
   for (const source of session.runs[0].sources) source.tracked = false;
   // Start from a stale catalogue that predates the other window's adoption.
   await b.route(origin + "/api/activities", (r) => r.fulfill({ json: [{
-    ...session, runs: [{ ...session.runs[0], has_choice: false }],
+    ...session, runs: [{ ...session.runs[0], sources: [], has_choice: false }],
   }] }), { times: 1 });
   await b.reload();
+  await b.route(url, (route) => route.fulfill({ status: 503, json: { detail: "Busy" } }), { times: 1 });
   await button(b, "Open run").click();
-  await picker(b).waitFor();
+  await button(b, "Reload").click();
+  await picker(b).and(b.locator(":focus")).waitFor();
   assert.equal(await picker(b).inputValue(), front.id);
+  await button(b, "Front").click();
+  assert.deepEqual(await b.locator(".runReplay select option").evaluateAll((options) =>
+    options.map((option) => option.value)), ["", front.id, side.id]);
   await button(b, "Back to runs").click();
   const currentIndex = await read();
   for (const live of [true, false]) {

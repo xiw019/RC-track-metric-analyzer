@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import { cameraName, type Source } from "../../activity/model";
+import { cameraName, type ReplaySource } from "../../activity/model";
 import RunWorkbench from "./RunWorkbench";
 import SavedReport from "./SavedReport";
 import { useRunWrite } from "./runWrite";
@@ -8,11 +8,12 @@ import { useRunWrite } from "./runWrite";
 type Owner = { sessionId: string; runId: string; title: string };
 type Measurement =
   | { kind: "live"; id: "live"; revision: string }
-  | { kind: "recording"; id: string; name: string; revision: string };
+  | { kind: "recording"; id: string; revision: string };
 type Results = {
   session_id: string;
   run_id: string;
   results: Measurement[];
+  sources: ReplaySource[];
   adopted: string | null;
   has_choice: boolean;
   publication: "ready" | "pending" | "review" | "empty";
@@ -20,9 +21,8 @@ type Results = {
 };
 
 // Previewing another source never changes the Run's timing or adds its laps.
-export default function RunResults({ owner, readOnly, sources, back }: {
+export default function RunResults({ owner, readOnly, back }: {
   owner: Owner;
-  sources?: Source[];
   readOnly: boolean;
   back: () => void;
 }) {
@@ -34,7 +34,11 @@ export default function RunResults({ owner, readOnly, sources, back }: {
   const { saving, write } = useRunWrite();
   const [error, setError] = useState("");
   const picker = useRef<HTMLSelectElement>(null);
-  const positions = useMemo(() => new Map(sources?.map(({ id }, i) => [id, i])), [sources]);
+  const recovering = useRef(false);
+  useLayoutEffect(() => {
+    if (recovering.current && !error) picker.current?.focus();
+    recovering.current = !!error;
+  }, [error]);
 
   function accept(data: Results) {
     if (data.session_id !== sessionId || data.run_id !== runId)
@@ -42,7 +46,6 @@ export default function RunResults({ owner, readOnly, sources, back }: {
     setIndex(data);
     setPreview((id) => data.results.some((r) => r.id === id) ? id : undefined);
     setError("");
-    if (error) picker.current?.focus();
   }
 
   function reload() {
@@ -91,6 +94,8 @@ export default function RunResults({ owner, readOnly, sources, back }: {
     </div>
   );
 
+  const { sources } = index;
+  const cameras = new Map(sources.map((source, i) => [source.id, cameraName(source, i)]));
   const onlyLive = selected?.kind === "live" && index.adopted === "live" && index.results.length === 1;
   return <>
     {!onlyLive && <div className="actBar runResultChoice">
@@ -100,7 +105,7 @@ export default function RunResults({ owner, readOnly, sources, back }: {
           {!selected && <option value="" disabled>Choose a result</option>}
           {index.results.map((result) => (
             <option key={result.id} value={result.id} translate={result.kind === "live" ? "yes" : "no"}>
-              {result.kind === "live" ? "Live timing" : cameraName(result, positions.get(result.id))}
+              {result.kind === "live" ? "Live timing" : cameras.get(result.id)}
             </option>
           ))}
         </select>
@@ -112,7 +117,7 @@ export default function RunResults({ owner, readOnly, sources, back }: {
         <span role="status">{index.results.length
           ? "Review the timing source before using these results."
           : "Return to the Run list to check the recordings and analyze them again."}</span>
-        <button onClick={back}>Back to runs</button>
+        <button autoFocus={!index.results.length} onClick={back}>Back to runs</button>
       </> : pending ? (
         <span role="status">Timing summary pending.</span>
       ) : selected.id === index.adopted ? (
@@ -123,7 +128,7 @@ export default function RunResults({ owner, readOnly, sources, back }: {
     </div>}
     {warning}
     {selected?.kind === "live" && (
-      <RunWorkbench title={title} source={{ kind: "timing", sessionId, runId }}
+      <RunWorkbench title={title} focusBack={onlyLive} source={{ kind: "timing", sessionId, runId }}
         sources={sources} back={back} confirm={confirm} readOnly={readOnly} />
     )}
     {selected?.kind === "recording" && (

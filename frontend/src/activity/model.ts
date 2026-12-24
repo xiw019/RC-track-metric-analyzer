@@ -9,14 +9,13 @@ export const sessionKinds = {
 };
 
 type Named = { id: string; name: string };
-export type Source = Named & {
+export type ReplaySource = Named & {
   asset_id: string;
   offset_s?: number | null;
-  available: boolean;
-  tracked: boolean;
   start_frame: number | null;
   end_frame: number | null;
 };
+export type Source = ReplaySource & { available: boolean; tracked: boolean };
 export type Run = Named & {
   timing?: boolean;
   has_choice?: boolean;

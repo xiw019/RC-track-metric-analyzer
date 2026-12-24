@@ -10,7 +10,11 @@ export async function checkRunReplay(browser, origin, sessions) {
       const [front, side] = fixtures.find((s) => s.name === "Morning").runs[0].sources;
       front.offset_s = 0;
       side.offset_s = offset;
-      await page.route("**/api/activities", (route) => route.fulfill({ json: fixtures }));
+      await page.route("**/api/activities/*/runs/*/results", async (route) => {
+        const response = await route.fetch();
+        const index = await response.json();
+        await route.fulfill({ response, json: { ...index, sources: [front, side] } });
+      });
       const writes = [], media = [];
       page.on("request", (r) => {
         if (r.method() === "PUT") writes.push(r.url());

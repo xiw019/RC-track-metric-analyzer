@@ -71,6 +71,9 @@ class RunRecording:
     link: SourceLink
     view: RecordingView
 
+    def camera(self):
+        return dict(asdict(self.link), name=self.view.name)
+
 
 @dataclass(slots=True)
 class RunInputs:

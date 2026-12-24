@@ -1,17 +1,17 @@
 import { createRef, useMemo, useState, type RefObject } from "react";
-import { cameraName, clipRange, type Source } from "../../activity/model";
+import { cameraName, clipRange, type ReplaySource } from "../../activity/model";
 import { editorSource } from "../../library/recording";
 import { LapPlayer, SavedLap, Unavailable, type LapPosition } from "../../live/LapVideo";
 import { useSnapshot } from "../../useSnapshot";
 import type { Lap, RunSource } from "./runData";
 import "./runReplay.css";
 
-type Props = { source: RunSource; lap: Lap; sources: Source[] };
+type Props = { source: RunSource; lap: Lap; sources: ReplaySource[] };
 type Owner = { sessionId: string; runId: string };
 
 // A source offset converts its media time to Run time. Never assume that
 // independently imported cameras started together.
-function shift(lap: Lap, origin: Source | undefined, camera: Source) {
+function shift(lap: Lap, origin: ReplaySource | undefined, camera: ReplaySource) {
   if ("path" in lap) return;
   if (lap.replay.key === camera.id || origin?.asset_id === camera.asset_id) return 0;
   if (origin?.offset_s != null && camera.offset_s != null) return origin.offset_s - camera.offset_s;
@@ -19,7 +19,7 @@ function shift(lap: Lap, origin: Source | undefined, camera: Source) {
 
 function Camera({ owner, camera, lap, delta, position }: {
   owner: Owner;
-  camera: Source;
+  camera: ReplaySource;
   lap: Lap;
   delta?: number;
   position: RefObject<LapPosition | null>;
@@ -70,10 +70,8 @@ export default function RunReplay({ source, lap, sources }: Props) {
         </select>
       </label>
       {selected === "live" && live && <SavedLap path={lap.path + "/video"} />}
-      {camera && (camera.available
-        ? <Camera key={camera.id} owner={owner} camera={camera} lap={lap}
-            delta={shift(lap, origin, camera)} position={position} />
-        : <p role="status">Video unavailable</p>)}
+      {camera && <Camera key={camera.id} owner={owner} camera={camera} lap={lap}
+        delta={shift(lap, origin, camera)} position={position} />}
     </section>
   );
 }

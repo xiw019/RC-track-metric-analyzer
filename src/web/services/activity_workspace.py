@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import secrets
-from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
@@ -67,7 +66,7 @@ class ActivityWorkspace:
         if not source or (source.session_id, source.run_id, source.link) != (session_id, run_id, link):
             raise CatalogueUnavailable('Missing recording view. Check the activity library.')
         view = source.view
-        return dict(asdict(link), name=view.name, available=view.available(files.get(view.asset_id)),
+        return dict(source.camera(), available=view.available(files.get(view.asset_id)),
                     tracked=(self.home / 'studio' / view.id / 'tracks.json').is_file())
 
     def import_session(self, name: str, day: date, asset_id: str) -> tuple[ActivitySession, int]:

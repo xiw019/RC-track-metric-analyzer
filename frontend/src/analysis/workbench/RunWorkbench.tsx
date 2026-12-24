@@ -2,7 +2,7 @@ import { vehicleLabel } from "../../VehicleOptions";
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, Activity } from "lucide-react";
 import { ApiError } from "../../api";
-import type { Source } from "../../activity/model";
+import type { ReplaySource } from "../../activity/model";
 import RunReplay from "./RunReplay";
 import { lapStats, seconds as time } from "../../lapStats";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
@@ -171,11 +171,12 @@ const Comparison = memo(function Comparison({
 
 type Props = {
   source: RunSource;
-  sources?: Source[];
+  sources?: ReplaySource[];
   title: string;
   cars?: Car[];
   setup?: boolean;
   focusCapture?: boolean;
+  focusBack?: boolean;
   children?: ReactNode;
   confirm?: ReactNode;
   readOnly?: boolean;
@@ -201,6 +202,7 @@ function RunView({
   readOnly,
   setup,
   focusCapture,
+  focusBack = source.kind !== "timing",
   back,
   refresh,
 }: Props) {
@@ -226,7 +228,7 @@ function RunView({
     <section className="runWorkbench" aria-label="Run data">
       <header>
         {back && (
-          <button className="backToRuns" disabled={saving} onClick={back} autoFocus={source.kind !== "timing"}>
+          <button className="backToRuns" disabled={saving} onClick={back} autoFocus={focusBack}>
             <ArrowLeft size={17} />
             {source.kind === "recording" ? "Back to replay" : "Back to runs"}
           </button>

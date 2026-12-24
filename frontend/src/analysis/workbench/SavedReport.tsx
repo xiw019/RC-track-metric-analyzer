@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { useSnapshot } from "../../useSnapshot";
 import { ApiError } from "../../api";
-import type { Source } from "../../activity/model";
+import type { ReplaySource } from "../../activity/model";
 import { fetchSavedSummary, type ReportOwner } from "../../library/recording";
 import RunWorkbench from "./RunWorkbench";
 
 type Props = {
   source: ReportOwner & { title: string };
-  sources?: Source[];
+  sources?: ReplaySource[];
   revision?: string;
   confirm?: ReactNode;
   readOnly?: boolean;
@@ -27,6 +27,7 @@ export default function SavedReport({ source, sources, back, revision, confirm, 
   return (
     <RunWorkbench
       title={source.title}
+      focusBack={!revision}
       sources={sources}
       confirm={confirm}
       readOnly={readOnly}
