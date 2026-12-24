@@ -1,10 +1,12 @@
-import { useMemo } from "react";
-import { Flag, MapPin, Plus, Radio, Trash2, Trophy } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Flag, MapPin, Plus, Radio, ScanSearch, Trash2, Trophy } from "lucide-react";
 import VideoPicker from "../library/VideoPicker";
 import {
   revisions,
+  runChoices,
   sessionKinds,
   type Activity,
+  type AnalysisChoice,
   type RaceEvent,
   type Run,
   type RunReview,
@@ -12,8 +14,8 @@ import {
 } from "./model";
 import { LinkForm, RunForm } from "./ActivityForms";
 import { TrackMap } from "./MetricMap";
-import { RecordingMatch } from "./TrackMatch";
-import CameraAlignment from "./CameraAlignment";
+import { TrackMatch } from "./TrackMatch";
+import CameraView from "./CameraAlignment";
 import PracticeHistory from "../live/PracticeHistory";
 import RunList from "./RunList";
 
@@ -40,6 +42,43 @@ type Props = {
   review: (run: Run, target: RunReview) => void;
 };
 
+function RecordingTool({ choices, tool, children }: {
+  choices: AnalysisChoice[];
+  tool: "identify" | "align";
+  children: (linkId: string) => ReactNode;
+}) {
+  const [linkId, select] = useState("");
+  const identify = tool === "identify";
+  if (!linkId) {
+    const open = () => select(choices[0].id);
+    if (!identify) return <div><button onClick={open}>Align camera</button></div>;
+    return (
+      <button onClick={open}>
+        <ScanSearch size={15} />
+        Identify track
+      </button>
+    );
+  }
+  return (
+    <section className="actRun">
+      <div className="actBar">
+        <label>
+          {identify ? "Recording to identify" : "Camera source"}
+          <select value={linkId} onChange={(e) => select(e.target.value)}>
+            {choices.map(({ id, name }) => (
+              <option key={id} translate="no" value={id}>{name}</option>
+            ))}
+          </select>
+        </label>
+        <button onClick={() => select("")}>
+          {identify ? "Close matching" : "Close alignment"}
+        </button>
+      </div>
+      {children(linkId)}
+    </section>
+  );
+}
+
 function Overview({
   session,
   readOnly,
@@ -59,6 +98,10 @@ function Overview({
     [tracks, revisionId],
   );
   const editing = !!panel;
+  const choices = useMemo(
+    () => editing || readOnly ? [] : runChoices(session),
+    [editing, readOnly, session],
+  );
   return (
     <>
       <div className="actBar actOverview">
@@ -109,16 +152,18 @@ function Overview({
           </>
         )}
       </div>
-      {!editing && !readOnly && (
-        <RecordingMatch key={"identify/" + session.version} session={session} />
+      {choices.length > 0 && (
+        <RecordingTool key={"identify/" + session.version} choices={choices} tool="identify">
+          {(id) => <TrackMatch key={id} url={`/track-library/matches/${session.id}/${id}`} />}
+        </RecordingTool>
       )}
-      {map && !editing && !readOnly && (
-        <CameraAlignment
-          key={session.version}
-          session={session}
-          revision={map.revision}
-          act={act}
-        />
+      {map && choices.length > 0 && (
+        <RecordingTool key={"align/" + session.version} choices={choices} tool="align">
+          {(id) => {
+            const url = `/track-library/registrations/${session.id}/${map.id}/${id}`;
+            return <CameraView key={url} url={url} revision={map.revision} act={act} />;
+          }}
+        </RecordingTool>
       )}
       {session.notes && (
         <p className="actNotes" translate="no">

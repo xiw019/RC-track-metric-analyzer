@@ -128,8 +128,7 @@ export const recordingName = (name: string) =>
   name.replace(/^[a-f0-9]{8}_/i, "");
 
 // Keep the Run's numbering even when a picker omits offline or untimed links.
-export function cameraName(source: Named, sources?: Source[]) {
-  const index = sources?.findIndex((s) => s.id === source.id) ?? -1;
+export function cameraName(source: Named, index = -1) {
   return (index < 0 ? "" : (index + 1) + " · ") + recordingName(source.name);
 }
 
@@ -140,22 +139,20 @@ export function viewName(session: Activity, run: Run, source: Source) {
 export type AnalysisChoice = Named & { sessionId: string; runId: string };
 
 export function runChoices(session: Activity): AnalysisChoice[] {
-  return session.runs.flatMap((run) =>
-    run.sources
-      .filter((source) => source.available)
-      .map((source) => ({
+  const choices: AnalysisChoice[] = [];
+  for (const run of session.runs) {
+    const name = [session.name, run.name].join(" / ");
+    for (const [index, source] of run.sources.entries()) {
+      if (!source.available) continue;
+      choices.push({
         id: source.id,
         sessionId: session.id,
         runId: run.id,
-        name: [
-          session.name,
-          run.name,
-          ...(run.sources.length > 1
-            ? [cameraName(source, run.sources)]
-            : []),
-        ].join(" / "),
-      })),
-  );
+        name: run.sources.length > 1 ? name + " / " + cameraName(source, index) : name,
+      });
+    }
+  }
+  return choices;
 }
 
 export function chooseSource(sources: AnalysisChoice[], id: string) {

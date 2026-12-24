@@ -237,11 +237,18 @@ try {
   assert.equal(clip.tracked, false);
   await calibrateOval(clip.id);
   await button("Identify track").click();
+  await button("Align camera").click();
+  const cameraSource = select("Camera source");
   await select("Recording to identify").selectOption(clip.id);
   await home.locator(".trackMatch polygon").first().waitFor();
+  assert.equal(await cameraSource.inputValue(), full.id);
   await button("Confirm match").click();
   await home.getByText("Camera match confirmed", { exact: true }).waitFor();
+  await cameraSource.selectOption(clip.id);
+  await home.locator(".alignmentOverlay path").waitFor();
   await button("Close matching").click();
+  assert.equal(await cameraSource.inputValue(), clip.id);
+  await button("Close alignment").click();
   const reviewed = await read(
     "track-library/registrations/" +
       [activity.id, activity.track_revision_id, clip.id].join("/"),

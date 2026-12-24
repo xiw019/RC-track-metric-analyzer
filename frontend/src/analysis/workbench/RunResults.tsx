@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { cameraName, type Source } from "../../activity/model";
 import RunWorkbench from "./RunWorkbench";
@@ -34,6 +34,7 @@ export default function RunResults({ owner, readOnly, sources, back }: {
   const { saving, write } = useRunWrite();
   const [error, setError] = useState("");
   const picker = useRef<HTMLSelectElement>(null);
+  const positions = useMemo(() => new Map(sources?.map(({ id }, i) => [id, i])), [sources]);
 
   function accept(data: Results) {
     if (data.session_id !== sessionId || data.run_id !== runId)
@@ -98,7 +99,7 @@ export default function RunResults({ owner, readOnly, sources, back }: {
           {!selected && <option value="" disabled>Choose a result</option>}
           {index.results.map((result) => (
             <option key={result.id} value={result.id} translate={result.kind === "live" ? "yes" : "no"}>
-              {result.kind === "live" ? "Live timing" : cameraName(result, sources)}
+              {result.kind === "live" ? "Live timing" : cameraName(result, positions.get(result.id))}
             </option>
           ))}
         </select>

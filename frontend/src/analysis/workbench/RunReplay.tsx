@@ -76,8 +76,8 @@ export default function RunReplay({ source, lap, sources }: Props) {
         <select value={selected} onChange={(e) => select(e.target.value)}>
           <option value="">No video</option>
           {live && <option value="live">Live recording</option>}
-          {sources.map((item) => (
-            <option key={item.id} value={item.id} translate="no">{cameraName(item, sources)}</option>
+          {sources.map((item, index) => (
+            <option key={item.id} value={item.id} translate="no">{cameraName(item, index)}</option>
           ))}
         </select>
       </label>

@@ -1,7 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { ScanSearch } from "lucide-react";
 import { api } from "../api";
-import { runChoices, type Activity } from "./model";
 import "./trackMatch.css";
 
 type Point = [number, number];
@@ -42,40 +40,6 @@ type Props = {
   live?: { "X-RC-Capture": string };
   disabled?: boolean;
 };
-
-export function RecordingMatch({ session }: { session: Activity }) {
-  const choices = runChoices(session);
-  const [video, select] = useState("");
-  if (!choices.length) return null;
-  if (!video)
-    return (
-      <button onClick={() => select(choices[0].id)}>
-        <ScanSearch size={15} />
-        Identify track
-      </button>
-    );
-  return (
-    <section className="actRun">
-      <div className="actBar">
-        <label>
-          Recording to identify
-          <select value={video} onChange={(e) => select(e.target.value)}>
-            {choices.map((c) => (
-              <option key={c.id} translate="no" value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button onClick={() => select("")}>Close matching</button>
-      </div>
-      <TrackMatch
-        key={video}
-        url={`/track-library/matches/${session.id}/${video}`}
-      />
-    </section>
-  );
-}
 
 export function TrackMatch({ url, live, disabled }: Props) {
   const [result, setResult] = useState<Result>();

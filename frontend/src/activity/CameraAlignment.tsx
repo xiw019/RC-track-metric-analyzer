@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { BirdProjection } from "../types";
 import { Boundary, extent, metricPoint, type Revision } from "./MetricMap";
-import { runChoices, type Activity } from "./model";
 
 type Pair = { local: number[]; target: number[] };
 type Fit = {
@@ -26,47 +25,13 @@ type View = {
   previous_id: string | null;
   saved: RecordData | null;
 };
-type Props = {
-  session: Activity;
+type CameraProps = {
+  url: string;
   revision: Revision;
   act: (job: () => Promise<void>) => Promise<void>;
 };
 
-export default function CameraAlignment({ session, revision, act }: Props) {
-  const choices = runChoices(session);
-  const [video, setVideo] = useState("");
-  if (!choices.length) return null;
-  if (!video)
-    return (
-      <div>
-        <button onClick={() => setVideo(choices[0].id)}>Align camera</button>
-      </div>
-    );
-  const url =
-    "/track-library/registrations/" +
-    [session.id, revision.id, video].join("/");
-  return (
-    <section className="actRun">
-      <div className="actBar">
-        <label>
-          Camera source
-          <select value={video} onChange={(e) => setVideo(e.target.value)}>
-            {choices.map((choice) => (
-              <option key={choice.id} value={choice.id} translate="no">
-                {choice.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button onClick={() => setVideo("")}>Close alignment</button>
-      </div>
-      <CameraView key={url} url={url} revision={revision} act={act} />
-    </section>
-  );
-}
-
-type CameraProps = Pick<Props, "act" | "revision"> & { url: string };
-function CameraView({ url, ...props }: CameraProps) {
+export default function CameraView({ url, ...props }: CameraProps) {
   const [view, setView] = useState<View>();
   const [error, setError] = useState("");
   useEffect(() => {

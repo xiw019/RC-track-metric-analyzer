@@ -175,6 +175,22 @@ test("Run choices preserve split recordings and multiple views without inventing
     assert.equal(chooseSource(sources, id), undefined);
 });
 
+test("Run choices skip offline cameras without renumbering or rescanning links", () => {
+  let reads = 0;
+  const sources = Array.from({ length: 8 }, (_, index) => ({
+    get id() { reads++; return "link" + index; },
+    available: index !== 0 && index !== 3,
+    name: "A.mov",
+  }));
+  const runs = [{ id: "r", name: "Heat", sources }];
+  const choices = runChoices({ id: "s", name: "Club", runs });
+  assert.deepEqual(choices, [2, 3, 5, 6, 7, 8].map((number) => ({
+    id: "link" + (number - 1), sessionId: "s", runId: "r",
+    name: "Club / Heat / " + number + " · A.mov",
+  })));
+  assert.ok(reads <= 2 * sources.length, `Read ${reads} IDs for ${sources.length} links`);
+});
+
 test("direct imports pick a free Session name without relabeling older visits", () => {
   assert.equal(nextSessionName([]), "Session 1");
   assert.equal(nextSessionName([{ name: " session 2 " }]), "Session 3");
