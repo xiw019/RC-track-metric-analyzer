@@ -19,7 +19,7 @@ export async function checkGridPreview(page, origin) {
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   await page.goto(origin);
   await page.locator(".actRun .actOpen").first().click();
-  await button("Track setup", page.frameLocator("iframe")).click();
+  await button("Track setup", page.locator("[data-analysis-desk]")).click();
   await button("Adjust the grid").click();
   await page.getByRole("button", { name: /Edit tile fit/ }).click();
   const outer = page.locator("dialog.tf-modal");

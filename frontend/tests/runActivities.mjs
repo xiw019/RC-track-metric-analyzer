@@ -36,7 +36,7 @@ try {
     }
     errors.push(message.text() + " " + message.location().url);
   });
-  const frame = page.frameLocator("iframe").first();
+  const frame = page.locator("[data-analysis-desk]");
   const home = page.locator("section.activities");
   const button = (name, scope = home) =>
     scope.getByRole("button", { name, exact: true });
@@ -92,7 +92,7 @@ try {
   }
   async function expectHome() {
     await button("New session").waitFor();
-    assert.equal(await page.locator("iframe").count(), 0);
+    assert.equal(await page.locator("[data-analysis-desk]").count(), 0);
   }
   async function createSession(name) {
     await button("New session").click();
@@ -337,7 +337,9 @@ try {
   assert.equal(await button("Save report", frame).count(), 0);
   // This camera file also belongs to Warmup. Its other clip must come back
   // under Test tires before the original editor can give up the selection.
-  await page.route(origin + "/api/videos/" + clip.id, async (route) => {
+  const clipUrl = origin + "/api/videos/" + clip.id;
+  const beforeSwitch = opened.length;
+  await page.route(clipUrl, async (route) => {
     const response = await route.fetch();
     const headers = response.headers();
     assert.equal(headers["x-rc-session"], activity.id);
@@ -345,11 +347,20 @@ try {
     assert.equal(headers["x-rc-source"], clip.id);
     await route.fulfill({ response, headers: { ...headers, "x-rc-run": activity.runs[0].id } });
   }, { times: 1 });
-  await switcher.selectOption("1");
+  // Two changes in one event turn must share one pending source read.
+  await switcher.evaluate((select) => {
+    for (let i = 0; i < 2; i++) {
+      select.value = "1";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
   await page.getByText("Run source unavailable.", { exact: true }).waitFor();
+  assert.deepEqual(opened.slice(beforeSwitch).filter((url) => url === clipUrl), [clipUrl]);
   assert.equal(await switcher.inputValue(), "0");
   assert.equal(await page.locator(".editorName").innerText(), "Thursday Practice / Warmup");
   await switcher.selectOption("1");
+  await frame.waitFor({ state: "detached" });
+  assert.equal(await page.locator(".editorName").innerText(), "Thursday Practice / Test tires");
   await button("Back to runs", page).waitFor();
   await button("简体中文", page).click();
   const back = button("返回出车记录", page);

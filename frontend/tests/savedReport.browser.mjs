@@ -33,7 +33,7 @@ export async function checkSavedReport(page, origin) {
   await page.locator(".runLaps .lapBlock button").first().click();
   for (const selector of [".runPath", '[aria-label="Speed by elapsed time"]'])
     await page.locator(selector + " path").nth(1).waitFor();
-  assert.equal(await page.locator("video, iframe").count(), 0);
+  assert.equal(await page.locator("video, iframe, [data-analysis-desk]").count(), 0);
   await back.press("Enter");
   await page.locator("[data-link-id]:focus").waitFor();
 

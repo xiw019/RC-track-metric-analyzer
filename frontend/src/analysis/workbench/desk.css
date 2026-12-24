@@ -1,7 +1,12 @@
 * {
   box-sizing: border-box;
 }
-body {
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: 2400;
+  overflow: auto;
+  outline: none;
   margin: 0;
   background: var(--bg);
   color: var(--text);

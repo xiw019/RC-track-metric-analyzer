@@ -132,7 +132,7 @@ export async function checkStartup(page, origin) {
     await page.goto(origin);
     if (update === done) {
       // The finish-line exercise can leave this recording with zero completed laps.
-      await page.frameLocator("iframe").getByRole("button", { name: "Back to runs", exact: true }).waitFor();
+      await page.locator("[data-analysis-desk]").getByRole("button", { name: "Back to runs", exact: true }).waitFor();
       assert.equal(await page.locator(".editorName").innerText(), session.name + " / " + run.name);
       assert.deepEqual(results, [video + "/results", video + "/results"]);
     } else {
@@ -162,9 +162,9 @@ export async function checkStartup(page, origin) {
     }, { times: tracked ? 2 : 1 });
     await page.goto(origin);
     await page.getByText("Tracking finished. The report could not be opened.").waitFor();
-    assert.equal(await page.locator("iframe").count(), 0);
+    assert.equal(await page.locator("[data-analysis-desk]").count(), 0);
     await page.getByRole("button", { name: "Refresh report" }).click();
-    await page.frameLocator("iframe").getByRole("button", { name: "Back to runs" }).waitFor();
+    await page.locator("[data-analysis-desk]").getByRole("button", { name: "Back to runs" }).waitFor();
     assert.deepEqual(results, Array(tracked ? 3 : 2).fill(video + "/results"));
     assert.deepEqual(polls, [jobs + "/active"]);
     assert.deepEqual(writes, []);

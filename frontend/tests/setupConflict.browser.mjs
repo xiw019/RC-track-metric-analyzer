@@ -6,7 +6,7 @@ const button = (scope, name) => scope.getByRole("button", { name, exact: true })
 async function editLine(page) {
   const metadata = page.waitForResponse("**/api/videos/*");
   await page.locator(".actRun .actOpen").first().click();
-  await button(page.frameLocator("iframe"), "All tools").click();
+  await button(page.locator("[data-analysis-desk]"), "All tools").click();
   await page.locator(".track-menu .pop-btn").click();
   await page.getByRole("button", { name: /Move the finish line/ }).click();
   await button(page.getByRole("dialog"), "Clear line").click();

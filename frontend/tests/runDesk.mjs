@@ -127,7 +127,7 @@ try {
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
 
-  const frame = page.frameLocator("iframe").first();
+  const frame = page.locator("[data-analysis-desk]");
   await frame.getByRole("button", { name: "Run data", exact: true }).click();
   const shared = page.locator(".replayInsights");
   await shared.getByText("Lap Analysis", { exact: true }).click();
@@ -173,19 +173,18 @@ try {
   const slider = frame.locator("#slider");
   await slider.fill("50");
   await frame.locator("#play").click();
-  const desk = await page.locator("iframe").elementHandle();
-  const player = await desk.contentFrame();
-  await player.waitForFunction(
-    () => Number(document.getElementById("slider").value) > 50,
-    null,
+  const desk = await frame.elementHandle();
+  await page.waitForFunction(
+    (host) => Number(host.shadowRoot.getElementById("slider").value) > 50,
+    desk,
     { timeout: 5000 },
   );
   await frame.locator("#play").click();
-  await player.waitForFunction(() =>
-    [...document.querySelectorAll("video")].every(
-      (v) => v.readyState >= 2 && !v.seeking,
-    ),
-  );
+  await page.waitForFunction((host) => {
+    const videos = [...host.shadowRoot.querySelectorAll("video[src]")];
+    return videos.length === 2 && videos.every((v) => v.readyState >= 2 && !v.seeking);
+  }, desk);
+  await desk.dispose();
   await frame.locator("#primary button").first().click();
   assert.equal(await frame.locator("video[src]").count(), 1);
   assert.equal(
@@ -202,7 +201,7 @@ try {
   await openRun();
   await frame.locator("#lap0_0").waitFor();
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
-  assert.equal(await page.locator("iframe").count(), 1);
+  assert.equal(await page.locator("[data-analysis-desk]").count(), 1);
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
   console.log(

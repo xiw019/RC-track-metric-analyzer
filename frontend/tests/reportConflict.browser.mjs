@@ -13,7 +13,7 @@ async function open(page, origin) {
   await page.goto(origin);
   const loaded = page.waitForResponse("**/api/videos/*/results");
   await page.locator(".actRun .actOpen").first().click();
-  await button(page.frameLocator("iframe"), "All tools").click();
+  await button(page.locator("[data-analysis-desk]"), "All tools").click();
   return loaded;
 }
 
@@ -77,7 +77,7 @@ export async function checkReportConflict(page, origin) {
   try {
     const box = page.getByLabel("Name of car " + car.id, { exact: true });
     const cars = button(page.locator("nav.stepper"), "Cars");
-    const report = page.frameLocator("iframe");
+    const report = page.locator("[data-analysis-desk]");
     async function reopen(expected) {
       // Use the same in-memory draft map. Reloading the whole page would clear it.
       await button(page, "Back to runs").click();

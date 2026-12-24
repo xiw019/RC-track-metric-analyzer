@@ -213,12 +213,12 @@
   }
 }
 
-.studio:has(.shell > iframe) > .mast { display:none; }
-.shell:has(> iframe) > .banner {
+.studio:has(.shell > [data-analysis-desk]) > .mast { display:none; }
+.shell:has(> [data-analysis-desk]) > .banner {
   position: fixed;
   top: 54px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 2500;
 }
-.shell:has(> [role="status"]) iframe { pointer-events: none; }
+.shell:has(> [role="status"]) [data-analysis-desk] { pointer-events: none; }

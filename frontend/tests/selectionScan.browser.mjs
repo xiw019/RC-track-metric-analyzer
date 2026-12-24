@@ -75,7 +75,7 @@ export async function checkSelectionScan(page, origin) {
   const opened = page.waitForResponse("**/api/videos/*/results");
   await page.locator(".actRun .actOpen").first().click();
   const setup = (await opened).headers()["x-rc-setup"];
-  await button("Tracking", page.frameLocator("iframe")).click();
+  await button("Tracking", page.locator("[data-analysis-desk]")).click();
   await button("Find cars").click();
   const cards = page.locator(".cp-suggestion");
   const slider = page.getByRole("slider", { name: "Playback position" });

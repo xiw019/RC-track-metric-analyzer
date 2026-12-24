@@ -90,9 +90,11 @@ export function tr(value: string): string {
   return translated ? value.replace(original, () => translated!) : value;
 }
 
-// The editor and the analysis document both update labels during playback.
+// The editor and the analysis shadow tree both update labels during playback.
 // Remember original strings per node. Never replace elements, focus, or input values.
-export function attachLanguage(doc: Document, names: string[] = []) {
+export function attachLanguage(doc: Document | ShadowRoot, names: string[] = []) {
+  const owner = "host" in doc ? doc.ownerDocument : doc;
+  const host = "host" in doc ? doc.host : doc.documentElement;
   const labels = new WeakMap<Node, { source: string; rendered: string }>();
   const attrs = ["title", "aria-label", "placeholder", "alt"];
   const withLabels = attrs.map((name) => `[${name}]`).join(",");
@@ -131,15 +133,16 @@ export function attachLanguage(doc: Document, names: string[] = []) {
     // Most nodes in a long Run are layout, numbers and whitespace. Check
     // ancestors only for possible translations or labels we need to restore.
     (node as Element).querySelectorAll(withLabels).forEach(translate);
-    const tree = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const tree = owner.createTreeWalker(node, NodeFilter.SHOW_TEXT);
     for (let text = tree.nextNode(); text; text = tree.nextNode()) {
       if (labels.has(text) || (chinese && /[a-zA-Z]/.test((text as Text).data)))
         translate(text);
     }
   }
   function apply() {
-    doc.documentElement.lang = chinese ? "zh-Hans" : "en";
-    if (doc.body) scan(doc.body);
+    host.setAttribute("lang", chinese ? "zh-Hans" : "en");
+    if ("host" in doc) Array.from(doc.children).forEach(scan);
+    else if (doc.body) scan(doc.body);
     doc.querySelectorAll("[data-language]").forEach((node) => {
       node.textContent = chinese ? "English" : "简体中文";
     });

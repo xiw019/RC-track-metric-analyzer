@@ -172,7 +172,7 @@ async function checkReportRetry({ page, recording, telemetry, openRun, button, f
   await openRun();
   const alert = page.getByRole("alert").filter({ has: button("Refresh report") });
   await alert.waitFor({ timeout: 5000 });
-  assert.equal(await page.locator("iframe").count(), 0);
+  assert.equal(await page.locator("[data-analysis-desk]").count(), 0);
   assert.match(await alert.innerText(), /Changes saved\. The report could not be refreshed\./);
   await button("Back to runs", alert).waitFor();
   await button("Quick guide").click();
@@ -234,10 +234,17 @@ async function checkFinishReturn({ page, frame, button, writes, recording, telem
   await slider.fill("51");
   await place.press("Enter");
   await button("Camera view").waitFor();
-  await page.keyboard.press("Escape");
-  await place.and(frame.locator(":focus")).waitFor({ timeout: 3000 });
+  assert.ok(await frame.evaluate((host) => host.inert));
+  await page.keyboard.press("ArrowRight");
   assert.equal(await slider.inputValue(), "51");
-  assert.ok(await page.locator("iframe").evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    (trigger) => trigger.getRootNode().activeElement === trigger,
+    await place.elementHandle(),
+    { timeout: 3000 },
+  );
+  assert.equal(await slider.inputValue(), "51");
+  assert.ok(await frame.evaluate((el) => !el.inert && el === document.activeElement));
   await page.keyboard.press("Enter");
   await button("Camera view").click();
   await page.locator("nav.stepper [aria-current=step]:focus").waitFor({ timeout: 3000 });
@@ -273,7 +280,7 @@ async function checkFinishReturn({ page, frame, button, writes, recording, telem
   await place.click();
   await pending;
   try {
-    await page.locator("iframe[inert]").waitFor({ timeout: 3000 });
+    await page.locator("[data-analysis-desk][inert]").waitFor({ timeout: 3000 });
   } finally {
     release.resolve();
   }

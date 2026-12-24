@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { editorHeaders } from "./manualLimits.browser.mjs";
 
 export async function checkCarEdits(page, origin) {
-  const report = page.frameLocator("iframe");
+  const report = page.locator("[data-analysis-desk]");
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   const telemetry = page.getByLabel("Select car for telemetry").locator("option:checked");
   const dialog = page.getByRole("dialog", { name: "Rename car" });
@@ -57,7 +57,7 @@ export async function checkCarEdits(page, origin) {
 
 export async function checkCarFocus(page, origin) {
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
-  const report = page.frameLocator("iframe");
+  const report = page.locator("[data-analysis-desk]");
   const cars = button("Cars", page.locator("nav.stepper"));
   const telemetry = page.getByLabel("Select car for telemetry");
   const highlighted = page.locator('.rp-overlay g[opacity="1"] text');

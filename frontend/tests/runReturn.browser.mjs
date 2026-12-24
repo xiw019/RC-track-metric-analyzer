@@ -16,7 +16,7 @@ export async function checkRunReturn(page, origin) {
   let catalogue;
   await page.route(url, (route) => route.fulfill({ json: [catalogue] }));
   const back = page
-    .frameLocator("iframe")
+    .locator("[data-analysis-desk]")
     .getByRole("button", { name: "Back to runs" });
 
   async function visit(next, events) {
@@ -126,7 +126,7 @@ export async function checkLibraryReuse(page, origin) {
   });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const open = button("Open report").and(page.locator(":enabled")).first();
-  const back = page.frameLocator("iframe").getByRole("button", { name: "Back to runs" });
+  const back = page.locator("[data-analysis-desk]").getByRole("button", { name: "Back to runs" });
   const create = async (path, data) => {
     const response = await page.request.post(api + path, { data });
     assert.equal(response.status(), 201);

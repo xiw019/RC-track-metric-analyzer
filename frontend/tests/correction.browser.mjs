@@ -21,7 +21,7 @@ export async function checkReviewReadiness(page, origin) {
     await page.route("**/api/videos/*/calibration/backfill-limits", (route) => pending.resolve(route), { times: 1 });
     await page.goto(origin);
     await page.locator(".actRun .actOpen").first().click();
-    const report = page.frameLocator("iframe");
+    const report = page.locator("[data-analysis-desk]");
     await report.locator("#slider").fill("20");
     await button("All tools", report).click();
     await button("Frame data").click();
@@ -74,7 +74,7 @@ export async function checkCorrection(page, origin) {
   });
   await page.goto(origin);
   await page.locator(".actRun .actOpen").first().click();
-  const report = page.frameLocator("iframe");
+  const report = page.locator("[data-analysis-desk]");
   await report.locator("#slider").fill("20");
   await button("All tools", report).click();
   await button("Frame data").click();

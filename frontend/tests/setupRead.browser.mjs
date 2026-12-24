@@ -64,7 +64,7 @@ export async function checkDialogSaves(page, origin) {
   const dialog = page.getByRole("dialog");
   const calibration = metadata.url() + "/calibration";
   try {
-    await button(page.frameLocator("iframe"), "All tools").click();
+    await button(page.locator("[data-analysis-desk]"), "All tools").click();
     await page.locator("button.track-limits-toggle").click();
     await drawLimits(page, dialog);
     await retryDraft(page, calibration, "Save limits");
@@ -106,7 +106,7 @@ export async function checkSetupRead(page, origin) {
     const first = page.waitForResponse("**/api/videos/*/results");
     await open.click();
     assertConflict(await first, metadata[0].headers()[version]);
-    const frame = page.frameLocator("iframe");
+    const frame = page.locator("[data-analysis-desk]");
     const place = button(frame, "Place the line");
     await place.waitFor();
     await frame.getByText("No complete laps", { exact: true }).waitFor();
@@ -164,7 +164,7 @@ export async function checkJobBoundary(page, origin) {
   await page.goto(origin);
   const loaded = page.waitForResponse("**/api/videos/*/results");
   await page.locator(".actRun .actOpen").first().click();
-  await button(page.frameLocator("iframe"), "Tracking").click();
+  await button(page.locator("[data-analysis-desk]"), "Tracking").click();
   const report = await loaded;
   const url = report.url().replace(/\/results$/, "");
   const { calibration: original, video } = await report.json();
@@ -261,7 +261,7 @@ export async function checkSetupDuringJob(page, origin) {
     assert.ok(committed.ok());
     const current = committed.headers()[version];
     assert.ok(current && current !== readings[0].headers()[version]);
-    await button(page.frameLocator("iframe"), "Place the line").waitFor();
+    await button(page.locator("[data-analysis-desk]"), "Place the line").waitFor();
     assert.ok(readings.length >= 2);
     for (const response of readings.slice(1)) {
       assert.equal(response.request().headers()[version], current);
@@ -281,7 +281,7 @@ export async function checkSetupDuringJob(page, origin) {
     const alert = page.locator(".report-refresh");
     await alert.getByText("Calibration changed. Reopen this Run before editing.", { exact: true }).waitFor();
     assert.equal(await button(alert, "Refresh report").count(), 0);
-    assert.equal(await page.locator("iframe").count(), 0);
+    assert.equal(await page.locator("[data-analysis-desk]").count(), 0);
     console.log("Job completion used the driver's new finish and rejected a peer setup change.");
   } finally {
     const final = (await (await page.request.get(url)).json()).calibration;

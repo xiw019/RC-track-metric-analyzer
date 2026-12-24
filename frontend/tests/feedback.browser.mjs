@@ -48,7 +48,7 @@ export async function checkFeedback(page, origin) {
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   await page.goto(origin);
   await page.locator(".actRun .actOpen").first().click();
-  await button("Tracking", page.frameLocator("iframe")).click();
+  await button("Tracking", page.locator("[data-analysis-desk]")).click();
   const hint = page.getByRole("status").filter({ hasText: "Move the playhead and use Set start" });
   const choose = button("Choose part");
   await choose.click();

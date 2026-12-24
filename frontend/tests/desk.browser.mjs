@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // Run against an isolated library whose first Run has two comparable laps.
 // The caller owns the Playwright browser, login, artifacts and test data.
 export async function checkDesk(page, capture = async () => {}) {
-  const frame = page.frameLocator("iframe").first();
+  const frame = page.locator("[data-analysis-desk]");
   const get = (selector) => frame.locator(selector);
   const tab = async (n) => {
     await get("#primary button").nth(n).click();
@@ -16,6 +16,11 @@ export async function checkDesk(page, capture = async () => {}) {
     await page.waitForTimeout(350);
   };
   await get("#lap0_0").waitFor({ timeout: 45000 });
+  assert.equal(await page.locator("iframe").count(), 0);
+  assert.ok(await frame.evaluate((host) =>
+    host.shadowRoot?.getElementById("app")?.ownerDocument === document &&
+    !("desk" in window) && !("mountDesk" in window),
+  ));
   assert.equal(await get("#primary button").count(), 2);
   await get("#lap0_0 input").check();
   await get(".overviewTables input").nth(1).check();
@@ -27,6 +32,10 @@ export async function checkDesk(page, capture = async () => {}) {
   page.on("request", listen);
   const stats = [];
   try {
+    // A rebuilt tab must keep keyboard control without another click or focus().
+    await frame.getByRole("button", { name: "Lap Analysis", exact: true }).click();
+    await page.keyboard.press("ArrowRight");
+    assert.ok(Number(await get("#slider").inputValue()) > 0);
     for (const [width, height] of [
       [1080, 720],
       [1366, 768],
@@ -36,7 +45,7 @@ export async function checkDesk(page, capture = async () => {}) {
       await page.setViewportSize({ width, height });
       for (const n of [0, 1]) {
         await tab(n);
-        assert.equal(await page.locator("iframe").count(), 1);
+        assert.equal(await frame.count(), 1);
         assert.equal(await page.locator(".stepper,.race-player").count(), 0);
         if (n === 0) await get("#slider").fill("355");
         if (n === 1) await get("#slider").fill("84");
@@ -55,9 +64,13 @@ export async function checkDesk(page, capture = async () => {}) {
       const position = await get("#slider").inputValue();
       await frame.getByRole("button", { name: unit, exact: true }).click();
       assert.equal(await get("#slider").inputValue(), position);
+      await page.keyboard.press("ArrowLeft");
+      assert.ok(Number(await get("#slider").inputValue()) < Number(position));
+      await get("#slider").fill(position);
       const readings = await get("#slider").evaluate((input) => {
         const w = input.ownerDocument.defaultView;
-        const canvas = input.ownerDocument.getElementById("chart");
+        const root = input.getRootNode();
+        const canvas = root.getElementById("chart");
         const ctx = canvas.getContext("2d");
         let strokes = 0;
         const start = ctx.stroke;
@@ -75,7 +88,7 @@ export async function checkDesk(page, capture = async () => {}) {
             delays.push(w.performance.now() - t);
             trace.push(
               ["speed", "dist", "gap", "lat", "long", "where"].map(
-                (id) => input.ownerDocument.getElementById(id).textContent,
+                (id) => root.getElementById(id).textContent,
               ),
             );
           }
@@ -91,13 +104,30 @@ export async function checkDesk(page, capture = async () => {}) {
     const position = await get("#slider").inputValue();
     await get("[data-language]").click();
     await frame.getByRole("button", { name: "English", exact: true }).waitFor();
+    await frame.getByRole("button", { name: "逐圈分析", exact: true }).waitFor();
+    await frame.getByRole("slider", { name: "回放位置", exact: true }).waitFor();
     assert.equal(await get("[data-language]").innerText(), "English");
     assert.equal(await get("#slider").inputValue(), position);
     await capture("zh");
     await get("[data-language]").click();
+    await frame.getByRole("button", { name: "Lap Analysis", exact: true }).waitFor();
+    await frame.getByRole("slider", { name: "Position", exact: true }).waitFor();
+    const videos = await get("video[src]").elementHandles();
+    assert.equal(videos.length, 2);
     await get("#slider").press("Escape");
+    await frame.waitFor({ state: "detached" });
+    for (const video of videos) {
+      await page.waitForFunction((v) => !v.isConnected && !v.hasAttribute("src"), video, { timeout: 3000 });
+      await video.dispose();
+    }
     await page.locator(".actRun .actOpen").first().click();
     await get("#lap0_0").waitFor();
+    // A remount must install exactly one keyboard handler.
+    await get("#slider").fill("100");
+    await get("#play").press("ArrowRight");
+    assert.equal(await get("#slider").inputValue(), "101");
+    await get("#play").press("ArrowLeft");
+    assert.equal(await get("#slider").inputValue(), "100");
     assert.deepEqual(requests, []);
   } finally {
     page.off("request", listen);

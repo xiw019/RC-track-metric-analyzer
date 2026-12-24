@@ -19,7 +19,7 @@ export async function checkSparseReplay(page, origin) {
   }, { times: 1 });
   await page.goto(origin);
   await page.locator(".actRun .actOpen").first().click();
-  await page.frameLocator("iframe").getByRole("button", { name: "All tools", exact: true }).click();
+  await page.locator("[data-analysis-desk]").getByRole("button", { name: "All tools", exact: true }).click();
   await page.getByRole("button", { name: "Frame data", exact: true }).click();
 
   const slider = page.getByRole("slider", { name: /playback position/i });

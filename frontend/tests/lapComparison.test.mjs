@@ -1,28 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { createDesk } from "../src/analysis/workbench/desk.js";
 import * as selection from "../src/analysis/workbench/selection.ts";
 import * as alignment from "../src/analysis/workbench/alignment.ts";
 import { recordingSession } from "../src/analysis/workbench/session.ts";
 
-// Exercise the same scripts that the desktop embeds. Layout and media decoding
-// belong to browser tests, but routing and alignment need no device or video.
-const source = [
-  "controls",
-  "visuals",
-  "channels",
-  "views",
-  "timeline",
-  "playback",
-]
-  .map((name) =>
-    readFileSync(
-      new URL("../src/analysis/workbench/" + name + ".js", import.meta.url),
-      "utf8",
-    ),
-  )
-  .join("\n");
+// Exercise the production controller with a small DOM and a controllable clock.
+// Layout and media decoding are checked in the browser.
 function desk(input) {
   const canvas = () => {
     const ctx = new Proxy({}, { get: (obj, k) => obj[k] ?? (() => {}) });
@@ -35,20 +19,26 @@ function desk(input) {
   const context = {
     paints: [],
     devicePixelRatio: 1,
-    Image: class {},
-    window: { addEventListener() {} },
+    Image: class { removeAttribute() {} },
+    window: new EventTarget(),
     getComputedStyle: () => ({ getPropertyValue: () => "#aaaaaa" }),
     cancelAnimationFrame() {},
     document: {
       createElement(tag) {
         if (tag === "canvas") return canvas();
+        if (tag === "video") return {
+          removeAttribute(name) { delete this[name]; },
+          load() {},
+          remove() {},
+        };
         return {
           get innerHTML() {
             return this.textContent;
           },
         };
       },
-      body: { appendChild() {} },
+      appendChild() {},
+      addEventListener() {},
       documentElement: {},
       querySelector() {
         return null;
@@ -60,12 +50,9 @@ function desk(input) {
   };
   for (const id of ["main", "ctx", "tools", "primary", "foot"])
     nodes.set(id, { style: {} });
-  const ui = runInNewContext(
-    '(()=>{"use strict";' +
-      source +
-      '\npaint=()=>paints.push(usesFrames()?frame:q);return ({draw:(x)=>{q=x;chart("chart",[4,5,7,0])},mount:window.mountDesk,go,openRow,channelAt,loc,elapsed,page:()=>page,unavailable,turnSign,meter,drawTimeline});})()',
-    context,
-  );
+  context.document.host = context.document.documentElement;
+  const ui = createDesk(context.document, context);
+  ui.paint = () => context.paints.push(ui.state.page === 3 ? ui.state.q : ui.state.frame);
   ui.mount({
     data: input,
     library: [
@@ -85,8 +72,8 @@ function desk(input) {
     },
   });
   if (!input.basic) {
-    context.window.desk.toggleLap(0, 0);
-    context.window.desk.toggleLap(1, 0);
+    ui.commands.toggleLap(0, 0);
+    ui.commands.toggleLap(1, 0);
   }
   nodes.set("chart", canvas());
   return {
@@ -195,7 +182,7 @@ test("The speed chart breaks at missing frames and absent speeds", () => {
 });
 
 function slowPlayback(result) {
-  const { context, nodes } = desk(recordingSession(video, result));
+  const { ui, context, nodes } = desk(recordingSession(video, result));
   nodes.set("map", {});
   let next;
   context.performance = { now: () => 0 };
@@ -211,10 +198,32 @@ function slowPlayback(result) {
     next = undefined;
     callback(ms);
   }
-  const controls = context.window.desk;
+  const controls = ui.commands;
   controls.changeRate(0.25);
-  return { controls, paints: context.paints, tick, pending: () => !!next };
+  return { ui, context, controls, paints: context.paints, tick, pending: () => !!next };
 }
+
+test("Disposing a playing desk cancels its clock, media callbacks and resize listener", () => {
+  const { ui, context, controls, paints, pending } = slowPlayback(fixture());
+  controls.go(3);
+  controls.play();
+  assert.ok(pending());
+  paints.length = 0;
+  context.window.dispatchEvent(new Event("resize"));
+  assert.equal(paints.length, 1);
+  ui.dispose();
+  ui.dispose();
+  assert.equal(pending(), false);
+  paints.length = 0;
+  context.window.dispatchEvent(new Event("resize"));
+  assert.deepEqual(paints, []);
+  for (const video of ui.videos) {
+    assert.equal(video.src, undefined);
+    assert.equal(video.onloadeddata, null);
+    assert.equal(video.onseeked, null);
+    assert.equal(video.onerror, null);
+  }
+});
 
 test("Quarter speed paints each changed frame once and stops on the last picture", () => {
   const { controls, paints, tick, pending } = slowPlayback(null);
@@ -264,7 +273,7 @@ test("A reversed time axis leaves all cars in the workspace", () => {
   const data = fixture();
   data.chrono.cars[7].laps[1].time[10] = 0;
   const { ui, nodes } = desk(recordingSession(video, data));
-  assert.equal(ui.page(), 1);
+  assert.equal(ui.state.page, 1);
   assert.match(nodes.get("main").innerHTML, /Car 1/);
   assert.ok(ui.unavailable(3));
 });
@@ -275,7 +284,7 @@ test("Opening another recording never exits into the editor", () => {
     assert.deepEqual(calls, ["next"]);
     assert.deepEqual(events, []);
     ui.openRow(0);
-    assert.equal(ui.page(), 1);
+    assert.equal(ui.state.page, 1);
     ui.go(0);
     assert.deepEqual(events, ["home"]);
     ui.go(5);
@@ -288,7 +297,7 @@ test("Untracked clips allow replay while comparison and telemetry remain disable
   ui.go(2);
   ui.go(3);
   ui.go(4);
-  assert.equal(ui.page(), 2);
+  assert.equal(ui.state.page, 2);
   assert.match(nodes.get("main").innerHTML, /id="cam"/);
   assert.doesNotMatch(nodes.get("main").innerHTML, /id="bird"/);
 });
@@ -318,14 +327,16 @@ test("Telemetry reuses only the current sector and display settings", () => {
   );
   const canvas = nodes.get("chart");
   const layer = (x) => {
-    ui.draw(x);
-    return canvas.background.layer;
+    ui.state.q = x;
+    ui.chart("chart", [4, 5, 7, 0]);
+    return canvas.background?.layer;
   };
   canvas.clientWidth = 0;
-  ui.draw(0);
+  layer(0);
   assert.equal(canvas.background, undefined);
   canvas.clientWidth = 500;
   const first = layer(0);
+  assert.ok(first);
   assert.equal(layer(12), first);
   const second = layer(70);
   assert.notEqual(second, first);
@@ -335,11 +346,11 @@ test("Telemetry reuses only the current sector and display settings", () => {
   context.devicePixelRatio = 2;
   assert.notEqual(layer(73), larger);
   const scaled = layer(74);
-  context.window.desk.changeLanguage();
+  ui.commands.changeLanguage();
   assert.equal(languageChanges(), 1);
   context.document.documentElement.lang = "zh";
   const translated = layer(75);
   assert.notEqual(translated, scaled);
-  context.window.desk.setUnits(0);
+  ui.commands.setUnits(0);
   assert.notEqual(layer(75), translated);
 });

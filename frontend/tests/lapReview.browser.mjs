@@ -7,7 +7,7 @@ export async function checkLapReview(page, origin) {
   const { cars: [car], video } = await (await response).json();
   const [first, second] = car.laps;
   assert.equal(first.end_frame, second.start_frame);
-  await page.frameLocator("iframe").getByRole("button", { name: "All tools", exact: true }).click();
+  await page.locator("[data-analysis-desk]").getByRole("button", { name: "All tools", exact: true }).click();
   await page.locator("summary").filter({ hasText: "Session details" }).click();
   const bars = page.locator(".lap-bars button");
   assert.equal(await bars.first().getAttribute("data-kind"), "top");
