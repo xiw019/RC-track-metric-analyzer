@@ -23,12 +23,10 @@ import { api } from "../api";
 import { useRunWrite } from "../analysis/workbench/runWrite";
 import type { Job } from "../types";
 import {
-  hasRuns,
   localDate,
   nextSessionName,
   runTarget,
   type RunReview,
-  updated,
   type Activity,
   type RaceEvent,
   type Run,
@@ -78,12 +76,14 @@ export default function ActivityWorkspace({
     view, review, showLive, backToRuns,
   } = navigation;
   const {
-    catalogue, item, session, recoverable, setItems, events, eventsById, tracks, updateEvent, updateTrack,
+    catalogue, item, session, loaded, lookingUpJob, updateSession, replaceSession, removeSession,
+    events, eventsById, tracks, updateEvent, updateTrack,
     homeReady, loadError, refreshCatalogue,
   } = useActivityCatalogue(libraryCache, selected, jobs, !view && tab === "sessions");
   const items = catalogue ?? [];
-  const [panel, setPanel] = useState<Panel>();
-  const [trash, setTrash] = useState<TrashPanel>();
+  const [active, setActive] = useState<Panel | TrashPanel>();
+  const inTrash = active?.kind === "confirm" || active?.kind === "list";
+  const panel = inTrash ? undefined : active;
   const live = view?.kind === "live";
   const { saving, write } = useRunWrite();
   const [undo, setUndo] = useState<{ id: string; name: string }>();
@@ -94,28 +94,22 @@ export default function ActivityWorkspace({
   const awaitingDetail = canBrowse && !!item && !session;
   // Live can resolve its exact owner once the catalogue arrives, even if empty.
   const cameraReady = live && catalogue !== undefined;
-  const cameraItem = cameraReady && catalogue.find((item) => item.id === view.sessionId);
-  const owner = cameraItem && hasRuns(cameraItem) ? cameraItem : undefined;
+  const owner = live ? loaded?.find((item) => item.id === view.sessionId) : undefined;
   const missing = cameraReady && !owner ? view.sessionId : undefined;
 
   useEffect(() => {
-    if (recoverable && !live) recover?.(recoverable);
-  }, [recoverable, live, recover]);
+    if (loaded && !lookingUpJob && !live) recover?.(loaded);
+  }, [loaded, lookingUpJob, live, recover]);
 
   const rejoin = useCallback((sessionId?: string) => {
     if (!sessionId) return showLive();
     cancelRecovery();
-    setPanel(undefined);
-    setTrash(undefined);
+    setActive(undefined);
     showLive(sessionId);
   }, [cancelRecovery, showLive]);
 
-  const updateSession = useCallback((item: Activity) => {
-    setItems((prev = []) => updated(prev, item));
-  }, []);
-
   const edit = useCallback((next?: Panel) => {
-    setPanel(next);
+    setActive(next);
     setActionError("");
   }, []);
 
@@ -159,7 +153,7 @@ export default function ActivityWorkspace({
   }
 
   function moveToTrash(target: Activity, run?: Run) {
-    setTrash(undefined);
+    setActive(undefined);
     void act(async () => {
       const path =
         "/activities/" + target.id + (run ? "/runs/" + run.id : "") + "/trash";
@@ -170,14 +164,10 @@ export default function ActivityWorkspace({
         method: "POST",
         body: JSON.stringify({ version: target.version }),
       });
-      if (remaining) {
-        setItems((prev = []) =>
-          prev.map((item) => (item.id === target.id ? remaining : item)),
-        );
-      } else {
-        const next = items.filter((item) => item.id !== target.id);
-        setItems(next);
-        select(next[0]?.id ?? "");
+      if (remaining) replaceSession(remaining);
+      else {
+        removeSession(target.id);
+        select(items.find((item) => item.id !== target.id)?.id ?? "");
         search.set("");
       }
       setUndo({ id, name: run?.name ?? target.name });
@@ -185,7 +175,7 @@ export default function ActivityWorkspace({
   }
 
   function restore(id: string) {
-    setTrash(undefined);
+    setActive(undefined);
     void act(async () => {
       const restored = await api<Activity>(
         "/activity-trash/" + id + "/restore",
@@ -196,8 +186,8 @@ export default function ActivityWorkspace({
     });
   }
 
-  const locked = disabled || saving || !homeReady || !!trash || !!view;
-  const blocked = locked || !!panel || awaitingDetail;
+  const locked = disabled || saving || !homeReady || inTrash || !!view;
+  const blocked = locked || !!active || awaitingDetail;
   const main = useRef<HTMLDivElement>(null);
   const provisionalFocus = useRef<(() => boolean) | null>(null);
   // A camera recovery or a different Session takes precedence over a return.
@@ -210,7 +200,7 @@ export default function ActivityWorkspace({
     if (saving || disabled || awaitingDetail) return;
     const previous = provisionalFocus.current;
     provisionalFocus.current = null;
-    if (view || panel || trash || session?.id !== target.sessionId) {
+    if (view || active || session?.id !== target.sessionId) {
       returnTo.current = null;
       return;
     }
@@ -222,7 +212,7 @@ export default function ActivityWorkspace({
     const focused = focusRun(main.current, target);
     if (!homeReady) provisionalFocus.current = focused?.unchanged ?? null;
     return focused?.stop;
-  }, [returnTo, canBrowse, homeReady, saving, disabled, awaitingDetail, session, view, panel, trash]);
+  }, [returnTo, canBrowse, homeReady, saving, disabled, awaitingDetail, session, view, active]);
 
   const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
@@ -354,7 +344,7 @@ export default function ActivityWorkspace({
         edit={edit}
         act={act}
         save={save}
-        remove={(run) => setTrash({ kind: "confirm", session, run })}
+        remove={(run) => setActive({ kind: "confirm", session, run })}
         camera={desktop ? openCamera : undefined}
         importRun={(file) => {
           close();
@@ -460,7 +450,7 @@ export default function ActivityWorkspace({
               onClick={() =>
                 void act(async () => {
                   const entries = await api<TrashEntry[]>("/activity-trash");
-                  setTrash({ kind: "list", entries });
+                  setActive({ kind: "list", entries });
                 })
               }
             >
@@ -478,11 +468,11 @@ export default function ActivityWorkspace({
           onLoaded={updateSession}
         />
       )}
-      {trash && (
+      {inTrash && (
         <ActivityTrash
-          panel={trash}
+          panel={active}
           sessions={items}
-          close={() => setTrash(undefined)}
+          close={() => setActive(undefined)}
           move={moveToTrash}
           restore={restore}
         />

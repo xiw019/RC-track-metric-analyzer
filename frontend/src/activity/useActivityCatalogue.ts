@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
 import { api, apiResponse } from "../api";
 import type { Job } from "../types";
 import {
@@ -50,6 +50,13 @@ export function useActivityCatalogue(
   cache: LibraryCache, selected: string | undefined, jobs: Job[], browsing: boolean,
 ) {
   const [catalogue, setItems] = useState<SessionItem[]>();
+  const updateSession = useCallback((item: Activity) => {
+    setItems((prev = []) => updated(prev, item));
+  }, []);
+  // A detail read and a Run deletion both preserve the Session rail order.
+  const replaceSession = useCallback((item: Activity) => {
+    setItems((prev) => prev?.map((row) => row.id === item.id ? item : row));
+  }, []);
   const [requestedSources, setRequestedSources] = useState("");
   const sources = jobSources(jobs);
   const [libraries, setLibraries] = useState<Libraries>();
@@ -135,13 +142,13 @@ export function useActivityCatalogue(
       if (!detailId) return;
       const detail = await readSession(detailId, signal);
       if (signal.aborted) return;
-      setItems((previous) => previous?.map((row) => row.id === detailId ? detail : row));
+      replaceSession(detail);
     }
     void load().catch((error) => {
       if (!signal.aborted) setReadError(error.message);
     });
     return () => controller.abort();
-  }, [lookup, detailId, selected]);
+  }, [lookup, detailId, selected, replaceSession]);
 
   const { events, tracks } = libraries ?? empty;
   const eventsById = useMemo(
@@ -152,8 +159,13 @@ export function useActivityCatalogue(
     catalogue,
     item,
     session,
-    recoverable: lookup ? undefined : loaded,
-    setItems,
+    loaded,
+    lookingUpJob: !!lookup,
+    updateSession,
+    replaceSession,
+    removeSession(id: string) {
+      setItems((prev) => prev?.filter((item) => item.id !== id));
+    },
     events,
     eventsById,
     tracks,

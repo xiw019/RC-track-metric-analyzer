@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import type {
   Cal,
-  GridInspection,
+  Point,
   BirdProjection,
   Video,
 } from "../types";
@@ -9,7 +9,7 @@ import { requestConflict, withoutLimits, type EditorState, type SavedSetup } fro
 import { calibrationDraft } from "../library/drafts";
 import type { DriveMaskData } from "./maskGeometry";
 import type { useReportRefresh } from "./useReportRefresh";
-import type { floorLine } from "./finishLine";
+import { floorLine } from "./finishLine";
 import { useTrackGrid } from "./useTrackGrid";
 import type { Mode } from "../flow/navigation";
 
@@ -46,7 +46,6 @@ export function useCalibration(
 ) {
   const [adjusting, setAdjusting] = useState(false);
 
-  const [inspection, setInspection] = useState<GridInspection | null>(null);
   const [tiles, setTiles] = useState(
     () =>
       draft?.tiles ??
@@ -131,11 +130,10 @@ export function useCalibration(
     hasLine: saved.finish.length === 2,
     adjusting,
     setAdjusting,
-    inspection,
-    setInspection,
     storeCalibration: (candidate: Cal) => saveCalibration("/calibration?auto_limits=true", candidate),
     saveLimits: (mask: DriveMaskData | null) => saveCalibration("/calibration", { ...saved, drive_mask: mask }),
-    saveFinish: (line: ReturnType<typeof floorLine>) => saveCalibration("/calibration/finish", line),
+    saveFinish: (view: BirdProjection, points: Point[]) =>
+      saveCalibration("/calibration/finish", floorLine(view, points)),
     saveTiming,
     saveLens,
     mappingNotice,

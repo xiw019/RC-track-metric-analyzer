@@ -48,6 +48,8 @@ import {
   type Draft,
 } from "./library/drafts";
 import type {
+  BirdProjection,
+  GridInspection,
   Cal,
   Car,
   Job,
@@ -63,8 +65,6 @@ const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
 import { useCalibration, useTrackPreview } from "./calibration/useCalibration";
 import { useBackfillLimits } from "./calibration/useBackfillLimits";
 import { addMark } from "./calibration/marks";
-import { useFinishLine } from "./calibration/useFinishLine";
-import type { BirdProjection } from "./types";
 import { GridShortcut } from "./calibration/AutoTiles";
 
 import GridInspector from "./calibration/GridInspector";
@@ -86,6 +86,11 @@ import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 import { AnalysisDesk } from "./editorViews";
 const confirmAction = (message: string) => window.confirm(tr(message));
+
+type EditorDialog =
+  | { kind: "name"; car: Car }
+  | { kind: "inspect"; data: GridInspection }
+  | { kind: "finish" | "limits"; view: BirdProjection };
 
 export default function Workspace({
   leave,
@@ -165,8 +170,6 @@ export default function Workspace({
     updated,
     adjusting,
     setAdjusting,
-    inspection,
-    setInspection,
     storeCalibration,
     mappingNotice,
   } = calibration;
@@ -186,23 +189,42 @@ export default function Workspace({
     leave(draft, nextId);
   }
   const showActivities = () => leaveEditor();
-  const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
-  const [nameTarget, setNameTarget] = useState<Car>();
-  const { finishView, setFinishView, openFinish, saveOverheadFinish } =
-    useFinishLine({
-      calibration,
-      result,
-      blocked: waiting,
-      job: !!job,
-      task,
-      switchMode,
-      notify: feedback.notify,
-      clearLap,
-      openAnalysis,
+  const [dialog, setDialog] = useState<EditorDialog>();
+  const closeDialog = () => setDialog(undefined);
+  const finishView = dialog?.kind === "finish" ? dialog.view : undefined;
+
+  function openFinish() {
+    if (waiting) return;
+    if (!canUseMap) {
+      switchMode("finish");
+      if (calibrated) feedback.notify("Save or reset the current draft before using the overhead view.");
+      return;
+    }
+    void task(async () => {
+      try {
+        const view = result?.bird ?? await source.projection(setup, "/overhead");
+        setDialog({ kind: "finish", view });
+      } catch (error) {
+        if (requestConflict(error) === "setup") throw error;
+        switchMode("finish");
+        feedback.notify("Overhead view unavailable. Mark the line on the camera image.");
+      }
     });
+  }
+
+  async function saveOverheadFinish(points: Point[]) {
+    if (!finishView) return;
+    const { refreshed } = await calibration.saveFinish(finishView, points);
+    clearLap();
+    if (result && !job) openAnalysis();
+    if (result && !refreshed) return;
+    if (!points.length) return feedback.notify("Finish line cleared.");
+    feedback.notify(result ? "Finish line saved. Lap times updated for all cars." : "Finish line saved.");
+  }
+
   const limits = useBackfillLimits(
     calibration,
-    blocked || !!nameTarget || !!limitsView || !!finishView || reportStale,
+    blocked || !!dialog || reportStale,
   );
   const controls = analysisControls(settings, limits);
   const trackBird = useTrackPreview(source, reports, mapping && canUseMap && !busy && limits === "ready");
@@ -235,10 +257,11 @@ export default function Workspace({
   }, [boxTool, mode, frame, playing, locked]);
   function openName() {
     setPlaying(false);
-    setNameTarget(focus);
+    if (focus) setDialog({ kind: "name", car: focus });
   }
   async function saveName(name: string) {
-    if (!nameTarget) return;
+    if (dialog?.kind !== "name") return;
+    const { car: nameTarget } = dialog;
     await renameResult(nameTarget.id, name);
     syncSavedName(nameTarget.id, nameTarget.name, name);
   }
@@ -428,7 +451,7 @@ export default function Workspace({
       feedback.notify(finish.length ? "Finish line saved." : "Finish line cleared.");
     });
   const inspect = (candidate: Cal) =>
-    task(async () => setInspection(await inspectGrid(source, candidate)));
+    task(async () => setDialog({ kind: "inspect", data: await inspectGrid(source, candidate) }));
   const applyTiles = (candidate: Cal) =>
     exclusive(async () => {
       setPlaying(false);
@@ -460,7 +483,7 @@ export default function Workspace({
     });
   const openLimits = () =>
     task(async () => {
-      setLimitsView(await source.projection(setup, "/limits?detect=true"));
+      setDialog({ kind: "limits", view: await source.projection(setup, "/limits?detect=true") });
     });
   const sessionData = useMemo(() => {
     if (editing || reportStale) return null;
@@ -475,7 +498,7 @@ export default function Workspace({
   const proposal =
     trackGrid.state.kind === "ready" ? trackGrid.edits?.cal : undefined;
   useEffect(() => {
-    if (!mapping || !proposal || proposal.finish.length === 1 || !autoMap.current) return;
+    if (!mapping || busy || dialog || !proposal || proposal.finish.length === 1 || !autoMap.current) return;
     if (calibrated && autoMap.current === "initial") return;
     autoMap.current = null;
     void task(async () => {
@@ -485,7 +508,7 @@ export default function Workspace({
       seek(value.reference ?? 0);
       feedback.notify(mappingNotice(value));
     });
-  }, [proposal, mapping]);
+  }, [proposal, mapping, busy, dialog]);
   function scanAgain() {
     setShowGrid(true);
     autoMap.current = "rescan";
@@ -543,7 +566,7 @@ export default function Workspace({
   );
   // Keep dialogs opened during retry mounted until the driver closes them.
   const reportDialog = !editing && (settingsOpen || guide.open);
-  if ((reportStale || reportDialog) && !job && !finishView && !limitsView && !inspection) {
+  if ((reportStale || reportDialog) && !job && !dialog) {
     const messages = {
       setup: setupChanged,
       changed: tracksChanged,
@@ -582,9 +605,9 @@ export default function Workspace({
       car={result?.bird ? focus : undefined}
       cars={result?.bird === finishView ? result.cars : undefined}
       hasLine={hasLine}
-      onClose={() => setFinishView(null)}
+      onClose={closeDialog}
       onCamera={() => {
-        setFinishView(null);
+        closeDialog();
         switchMode("finish");
       }}
       onSave={(points) => exclusive(() => saveOverheadFinish(points))}
@@ -772,33 +795,33 @@ export default function Workspace({
   return (
     <>
       <Suspense fallback={<p>Loading session…</p>}>
-        {nameTarget && (
+        {dialog?.kind === "name" && (
           <CarNameDialog
-            car={nameTarget}
+            car={dialog.car}
             save={saveName}
-            close={() => setNameTarget(undefined)}
+            close={closeDialog}
           />
         )}
         {finishDialog}
-        {limitsView && (
+        {dialog?.kind === "limits" && (
           <DriveMask
-            view={limitsView}
+            view={dialog.view}
             value={saved.drive_mask}
-            onClose={() => setLimitsView(null)}
+            onClose={closeDialog}
             onSave={saveLimits}
           />
         )}
-        {inspection && (
+        {dialog?.kind === "inspect" && (
           <GridInspector
             editor={source}
             video={v}
-            data={inspection}
+            data={dialog.data}
             correction={
               cal.finish.length !== 1 && !(mode === "review" && updated)
                 ? { cal: mode === "review" ? saved : cal, apply: applyTiles }
                 : undefined
             }
-            onClose={() => setInspection(null)}
+            onClose={closeDialog}
           />
         )}
       </Suspense>
