@@ -2,6 +2,10 @@
 
 ## Shared vehicle directory and report recovery
 
+At 6700b53 production totals 48,885 lines, down 135 since 84b3b26. Since 2946d78 the 59 additions and 80 removals include the retirement of direct historical Live navigation and the separate camera Session request. Opening a previously Live-only Run now costs one additional results GET to check peer adoption. The Session index uses the same number of database reads.
+
+Before the fix a missing adopted recording left standings pending while navigation chose Live. At 6700b53 all 36 focused Python tests, 232 Node tests, TypeScript, build and the dashboard Chrome fixtures passed. The camera checks cover a 503, a wrong owner, a matching summary without Runs and a late response after switching. The mixed Run check simulates a stale list and zero or one remaining candidates. An additional Chrome check at 360 by 800 used a disposable mixed Run with both tracks files physically moved aside. Preview and back preserved the original selection, focus and pending standings. Explicit adoption restored Live laps of 3 and 4 seconds. No physical camera or fresh model inference was involved.
+
 At 7433f63 production totals 48,906 lines, down 114 since 84b3b26. The two client commits after 603b689 added 99 and removed 113. Extra imports share one time formatter. Five readers now share cancellation and retry. All 232 Node tests, TypeScript, production build and dashboard Chrome fixtures passed. The latter exercised Live pagination after a 503, a failed standings refresh followed by delayed undo, rotated clips, two windows and recording-only identities.
 
 On the same client build, real clips A and B each passed six Analysis Desk close and reopen cycles using saved observations and fixture calibration. Car IDs, lap counts, assignments, replay position and single calibration writes matched the controls. Two video references remained per clip at samples 1, 3 and 6. This is a short regression check without fresh tracking or a long-run memory claim.

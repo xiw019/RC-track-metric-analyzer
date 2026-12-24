@@ -67,6 +67,10 @@ The driver reviews a particular version of each selection. A refresh may preserv
 
 Saved reports, recording cameras, Live lap clips, paged Session laps and standings use useSnapshot. The host key scopes data to its owner. A page or roster change cancels the previous read. Keep the last page navigable after failure, but hide failed standings until a fresh response arrives. Retrying a player drops the old media first. The playback clock detaches the media URL and resets the element when its ref is released, even during a pending load.
 
+The Session catalogue and Run results read Live presence and explicit choices from the same visible Run joins. A has_choice flag survives missing recording analyses. It is a navigation hint, never an adopted source. Opening a saved timing Run reads the current result index even when the list showed only Live. A peer may have adopted a recording. Suppress the selector for a lone adopted Live clock. If the chosen measurement disappeared, previewing another source must leave the Run out of totals until explicit adoption. Active capture still reads its journal directly.
+
+Catalogue browsing and camera recovery both validate Session identity and the presence of Run details in readSession. The recovery view owns the timeout and rechecks camera ownership before using the result.
+
 VehicleLibrary needs only the owner workspace and Session ID. It owns the edit transaction and Stint revision check. PracticeStore manages capture. Both use practice_identity.history inside the caller's snapshot and resolve clips through ActivityWorkspace. Standings chooses each Run's clock before reading Stints. An empty Live selection still checks Session visibility.
 
 A VehicleDirectory lives for one SQLite transaction. It reads names and photo sharing together and loads Session numbers on first use. Recompute visibility from current assignments after a write. A Live split issues one number per batch and indexes it by the new vehicle ID. The same directory can read that car before commit.
