@@ -10,9 +10,22 @@ import {
   rangeInput,
   resumeJob,
   runChoices,
+  timingView,
   revisions,
   updated,
 } from "../src/activity/model.ts";
+
+test("the Run opens a timing view only when it has timing or competing sources", () => {
+  const raw = { available: true, tracked: false };
+  const report = { available: false, tracked: true };
+  for (const sources of [[], [raw], [raw, raw]]) {
+    assert.equal(timingView({ sources }), undefined);
+    assert.equal(timingView({ sources, timing: true }), "timing");
+  }
+  assert.equal(timingView({ sources: [report] }), undefined);
+  assert.equal(timingView({ sources: [report], timing: true }), "results");
+  assert.equal(timingView({ sources: [raw, report] }), "results");
+});
 
 test("a track can use the calibration of an available Run independently of its original recording", () => {
   const sources = [

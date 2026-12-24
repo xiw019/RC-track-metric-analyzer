@@ -125,7 +125,7 @@ export async function checkLibraryReuse(page, origin) {
       reads.push(path);
   });
   const button = (name) => page.getByRole("button", { name, exact: true });
-  const open = button("Open report").and(page.locator(":enabled")).first();
+  const open = button("Open run").and(page.locator(":enabled")).first();
   const back = page.locator("[data-analysis-desk]").getByRole("button", { name: "Back to runs" });
   const create = async (path, data) => {
     const response = await page.request.post(api + path, { data });

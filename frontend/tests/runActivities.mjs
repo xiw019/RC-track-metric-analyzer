@@ -185,7 +185,8 @@ try {
   await calibrateOval(warmup.id);
   await measure(warmup.id);
   await page.reload();
-  await button("Open report", run("Warmup")).waitFor();
+  await button("Open run", run("Warmup")).waitFor();
+  await run("Warmup").getByText("Report ready", { exact: true }).waitFor();
   await button("Track library").click();
   await field("Track name").fill("A Track");
   await button("Create track").click();
@@ -345,7 +346,7 @@ try {
     page.waitForResponse(
       (r) => r.url() === origin + "/api/videos/" + full.id + "/results",
     ),
-    button("Open report", run("Warmup")).click(),
+    button("Open run", run("Warmup")).click(),
   ]);
   assert.equal((await result.json()).cars[0].samples.length, 46);
   await home.waitFor({ state: "hidden" });
@@ -424,7 +425,7 @@ try {
   await page.setViewportSize({ width: 1366, height: 768 });
   await button("English", page).click();
 
-  await button("Open report", run("Warmup")).click();
+  await button("Open run", run("Warmup")).click();
   await button("Back to runs", frame).click();
   await expectHome();
   await createSession("Race");
@@ -481,6 +482,19 @@ try {
   await run("Run 1").locator(".actSource").nth(1).waitFor();
   const race = (await read("activities")).find((s) => s.name === "Race");
   assert.ok(race.runs[0].sources.every((s) => !s.tracked));
+  const raceRun = run("Run 1");
+  assert.equal(await raceRun.locator(".actOpen").count(), 1);
+  assert.ok(await button("Open run", run("Run 2")).isDisabled());
+  const sources = raceRun.locator(".actAssets");
+  await sources.locator("summary").press("Enter");
+  assert.equal(await sources.getAttribute("open"), null);
+  const beforeChoice = opened.length;
+  await button("Open run", raceRun).press("Enter");
+  const setup = button("Set up video", raceRun);
+  await setup.first().and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Tab");
+  await setup.last().and(page.locator(":focus")).waitFor();
+  assert.equal(opened.length, beforeChoice, "Choosing a source cannot open a video implicitly");
   await measure(race.runs[0].sources[0].id);
   await page.reload();
   await search.fill("RaCE");
@@ -850,7 +864,8 @@ try {
     dialog.locator("li").filter({ hasText: "Thursday Practice" }),
   ).click();
   await heading("Thursday Practice").waitFor();
-  await button("Open report", run("Warmup")).waitFor();
+  await button("Open run", run("Warmup")).waitFor();
+  await run("Warmup").getByText("Report ready", { exact: true }).waitFor();
   assert.deepEqual(
     (await read("activities"))[0].runs,
     prior.find((s) => s.name === "Thursday Practice").runs,
@@ -1101,10 +1116,10 @@ try {
   console.log(
     "Automatic entry, reload, data only Run and vehicle assignment passed.",
   );
-  await button("Run data", run("Run 2")).click();
+  await button("Open run", run("Run 2")).click();
   await home.locator(".runSummary tbody tr").first().waitFor();
   await button("Back to runs").click();
-  await button("Run data", run("Run 2")).and(page.locator(":focus")).waitFor();
+  await button("Open run", run("Run 2")).and(page.locator(":focus")).waitFor();
   await button("Live run").click();
   await camera.selectOption({ label: "2 · Track camera" });
   await checkPhotoLimit({ page, home, button, select, field, read });
@@ -1152,8 +1167,8 @@ try {
   await stopDuringReview({ page, home, button, all });
   assert.equal(await home.locator(".runLegend b").count(), 2);
   await button("Back to runs").click();
-  await button("Run data", run("Afternoon")).and(page.locator(":focus")).waitFor();
-  await button("Run data", run("Afternoon")).click();
+  await button("Open run", run("Afternoon")).and(page.locator(":focus")).waitFor();
+  await button("Open run", run("Afternoon")).click();
   await button("Lap Analysis").click();
   await laps.nth(1).waitFor();
   const timedRun = await read(

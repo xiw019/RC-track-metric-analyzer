@@ -15,7 +15,7 @@ export async function checkEditorNavigation({
 
   async function enterWarmup() {
     await button("Back to runs", page).press("Enter");
-    await button("Open report", run("Warmup"))
+    await button("Open run", run("Warmup"))
       .and(page.locator(":enabled"))
       .press("Enter");
     await button("Tracking", frame).press("Enter");

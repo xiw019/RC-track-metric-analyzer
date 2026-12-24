@@ -353,8 +353,7 @@ export default function ActivityWorkspace({
           close();
           importVideo(file, session);
         }}
-        review={(run) => review(session, run)}
-        saved={(run, link) => review(session, run, link)}
+        review={(run, target) => review(session, run, target)}
         open={(id) => void act(() => open(id, session))}
       />
     );

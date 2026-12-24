@@ -21,7 +21,8 @@ export async function checkSavedReport(page, origin) {
   const saved = page.locator(`button[data-link-id="${link.id}"]`);
   const back = page.locator(".backToRuns");
   await page.goto(origin);
-  assert.equal(await saved.innerText(), "Saved report");
+  assert.equal(await saved.innerText(), "Open run");
+  await page.getByText("Saved report", { exact: true }).waitFor();
   await saved.press("Enter");
   const row = page.locator(".runSummary tbody tr");
   await row.waitFor();

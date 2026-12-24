@@ -22,7 +22,7 @@ export async function checkSavedTiming(page, origin) {
   const selected = page.getByRole("heading", { name: owner.name, exact: true });
   const timing = page.locator(`[data-run-id="${run.id}"] [data-run-timing]`);
   const actions = page.getByRole("button", {
-    name: /^(Edit |Delete |New |Add run|Live |Link video|Open run|Open report|Move run|Trash|Track library)/,
+    name: /^(Edit |Delete |New |Add run|Live |Link video|Set up video|Open report|Move run|Trash|Track library)/,
     disabled: false,
   });
   for (const library of ["events", "track-library"]) {

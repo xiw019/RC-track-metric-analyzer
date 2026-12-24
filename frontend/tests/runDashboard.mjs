@@ -34,7 +34,7 @@ async function checkLateCameraRecovery(page) {
   }, { times: 1 });
   await page.route("**/api/live/devices", (r) => r.fulfill({ json: { devices: [] } }));
   await page.goto(origin);
-  await page.getByRole("button", { name: "Run data", exact: true }).first().click();
+  await page.getByRole("button", { name: "Open run", exact: true }).first().click();
   await page.locator(".runSummary tbody tr").first().waitFor();
   release();
   await page.locator("#timingMode").waitFor();

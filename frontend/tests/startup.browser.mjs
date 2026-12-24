@@ -13,7 +13,7 @@ export async function checkStartup(page, origin) {
     progress: 0,
   };
   const orphan = { ...job, id: "old", video_id: link.asset_id };
-  const open = page.getByRole("button", { name: "Open report", exact: true });
+  const open = page.getByRole("button", { name: "Open run", exact: true });
   const results = [];
   page.on("request", (request) => {
     if (request.url().endsWith("/results")) results.push(request.url());

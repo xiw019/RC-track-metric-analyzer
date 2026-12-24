@@ -22,8 +22,13 @@ export type Run = Named & {
   sources: Source[];
 };
 
-export function hasResultChoice(run: Run) {
-  return (run.timing || run.sources.length > 1) && run.sources.some((link) => link.tracked);
+export type RunReview = "timing" | "results" | Source;
+
+// A recording without measurements is a setup option, never a timing choice.
+export function timingView(run: Run) {
+  if ((run.timing || run.sources.length > 1) && run.sources.some((link) => link.tracked))
+    return "results";
+  if (run.timing) return "timing";
 }
 export type Activity = Named & {
   version: number;

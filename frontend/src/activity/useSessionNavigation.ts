@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import type { ReportOwner } from "../library/recording";
-import { hasResultChoice, viewName, type Activity, type Run, type Source } from "./model";
+import { viewName, type Activity, type Run, type RunReview } from "./model";
 import type { RunReturn } from "./runReturn";
 import { createSessionSearch } from "./sessionSearch";
 
@@ -25,11 +25,11 @@ export function useSessionNavigation() {
     setView(sessionId ? { kind: "live", sessionId } : undefined);
   }, []);
 
-  function review(session: Activity, run: Run, link?: Source) {
+  function review(session: Activity, run: Run, target: RunReview) {
     const owner = { sessionId: session.id, runId: run.id };
-    setView(link
-      ? { kind: "report", ...owner, linkId: link.id, title: viewName(session, run, link) }
-      : { kind: hasResultChoice(run) ? "results" : "timing", ...owner, title: run.name });
+    setView(typeof target === "string"
+      ? { kind: target, ...owner, title: run.name }
+      : { kind: "report", ...owner, linkId: target.id, title: viewName(session, run, target) });
   }
 
   function returnToRun(sessionId: string, runId?: string, linkId?: string) {

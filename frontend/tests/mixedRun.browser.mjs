@@ -45,7 +45,7 @@ try {
     await page.goto(origin);
     if (page === b) await page.getByLabel("Choose a session").selectOption(owner.id);
     else await page.locator(".sessionRail .actPick").filter({ hasText: "Morning" }).click();
-    await button(page, "Run data").click();
+    await button(page, "Open run").click();
     await rows(page).nth(1).waitFor();
     assert.equal(await picker(page).inputValue(), "live");
     assert.deepEqual(await rows(page).locator("td:nth-child(2)").allTextContents(), ["1", "1"]);
@@ -93,7 +93,7 @@ try {
   await picker(a).selectOption(side.id);
   await button(a, "Side").waitFor();
   await button(a, "Back to runs").click();
-  await button(a, "Run data").click();
+  await button(a, "Open run").click();
   await button(a, "Side").waitFor();
   assert.equal(await picker(a).inputValue(), side.id);
   let traceReads = 0;
@@ -126,7 +126,7 @@ try {
   await summary.getByText("Car 1", { exact: true }).waitFor();
   assert.equal(await summary.count(), 1, "The original Live stints must not be counted again");
   assert.equal(await summary.locator(".dashBest").evaluate((el) => el.lastChild.textContent), "8.001");
-  await button(a, "Run data").click();
+  await button(a, "Open run").click();
   await button(a, "Car 1").waitFor();
   await panel(a).locator("summary").click();
   await panel(a).getByRole("checkbox").check();
@@ -141,7 +141,7 @@ try {
   }, { times: 1 });
   await a.route(directory.replace("/assignments", "/summary"), (route) =>
     route.fulfill({ status: 503, json: { detail: "Publication temporarily unavailable" } }), { times: 1 });
-  await button(a, "Run data").click();
+  await button(a, "Open run").click();
   await a.getByText("Timing summary pending.").waitFor();
   assert.equal(await a.getByText("Current Run result").count(), 0);
   await button(a, "Retry").click();

@@ -276,6 +276,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Create run": "创建出车",
   "Edit run": "编辑出车",
   "Open run": "打开出车",
+  "Set up video": "设置录像",
+  "Choose a recording to set up.": "请选择要设置的录像。",
   "Link video": "关联录像",
   "Add source": "添加数据源",
   "First frame": "起始帧",

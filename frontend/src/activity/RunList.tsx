@@ -7,13 +7,12 @@ import {
   Timer,
   Trash2,
 } from "lucide-react";
-import { hasResultChoice, recordingName, type Run, type Source } from "./model";
+import { recordingName, timingView, type Run, type RunReview, type Source } from "./model";
 
 type Props = {
   runs: Run[];
   readOnly: boolean;
-  timing: (run: Run) => void;
-  saved: (run: Run, link: Source) => void;
+  review: (run: Run, target: RunReview) => void;
   move: (index: number) => void;
   edit: (run: Run) => void;
   trash: (run: Run) => void;
@@ -22,6 +21,11 @@ type Props = {
 };
 
 const measuredTail = 24;
+
+function sourceStatus(link: Source) {
+  if (!link.available) return "Video unavailable";
+  return link.tracked ? "Report ready" : "Setup needed";
+}
 
 // A smooth End scroll can stop short as previously unseen Runs get measured.
 // Start at the measured tail and let the browser finish its normal key action.
@@ -38,8 +42,7 @@ function jumpToTail(event: KeyboardEvent) {
 export default function RunList({
   runs,
   readOnly,
-  timing,
-  saved,
+  review,
   move,
   edit,
   trash,
@@ -52,27 +55,33 @@ export default function RunList({
     return () => document.removeEventListener("keydown", jumpToTail);
   }, [runs.length]);
 
-  function recordingButton(run: Run, link: Source, showIcon = false) {
-    const offline = !link.available && link.tracked;
-    const Icon = link.tracked ? Timer : ChevronRight;
-    return (
-      <button
-        className="actOpen"
-        data-link-id={link.id}
-        disabled={!offline && (readOnly || !link.available)}
-        onClick={() => offline ? saved(run, link) : open(link.id)}
-      >
-        {showIcon && <Icon size={15} />}
-        {offline ? "Saved report" : link.tracked ? "Open report" : "Open run"}
-      </button>
-    );
+  function canOpen(link: Source) {
+    return link.available ? !readOnly : link.tracked;
+  }
+
+  function openSource(run: Run, link: Source) {
+    if (link.available) open(link.id);
+    else if (link.tracked) review(run, link);
+  }
+
+  function chooseSource(id: string) {
+    const sources = document.getElementById(id);
+    if (!(sources instanceof HTMLDetailsElement)) return;
+    sources.open = true;
+    const first = sources.querySelector<HTMLButtonElement>("button:enabled");
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }
 
   return (
     <>
       {runs.map((run, i) => {
-        const single = run.sources.length === 1 && run.sources[0];
-        const choice = hasResultChoice(run);
+        const single = run.sources.length === 1 ? run.sources[0] : undefined;
+        const timing = timingView(run);
+        const direct = timing ? undefined : single;
+        const picker = !timing && run.sources.length > 1;
+        const sourceId = "sources-" + run.id;
+        const Icon = timing || direct?.tracked ? Timer : ChevronRight;
         return (
           <section
             key={run.id}
@@ -112,17 +121,21 @@ export default function RunList({
                 <Plus size={14} />
                 Link video
               </button>
-              {(run.timing || choice) && (
-                <button
-                  className="actOpen"
-                  data-run-timing
-                  onClick={() => timing(run)}
-                >
-                  <Timer size={15} />
-                  Run data
-                </button>
-              )}
-              {single && !choice && (single.available || single.tracked) && recordingButton(run, single, true)}
+              <button
+                className="actOpen"
+                data-run-timing={timing ? "" : undefined}
+                data-link-id={direct?.id}
+                aria-controls={picker ? sourceId : undefined}
+                disabled={!timing && !run.sources.some(canOpen)}
+                onClick={() => {
+                  if (timing) review(run, timing);
+                  else if (direct) openSource(run, direct);
+                  else chooseSource(sourceId);
+                }}
+              >
+                <Icon size={15} />
+                Open run
+              </button>
             </div>
             {run.notes && (
               <p className="actNotes" translate="no">
@@ -133,25 +146,20 @@ export default function RunList({
               !run.timing && <p>No sources yet</p>
             ) : (
               <details
+                id={sourceId}
                 className="actAssets"
-                open={choice || !single || !single.available}
+                open={!direct?.available}
               >
                 <summary>
                   <span>Sources</span> {run.sources.length}
                   {single && (
-                    <span
-                      className={
-                        single.available && single.tracked ? "actReady" : ""
-                      }
-                    >
-                      {!single.available
-                        ? "Video unavailable"
-                        : single.tracked
-                          ? "Report ready"
-                          : "Setup needed"}
+                    <span className={single.available && single.tracked ? "actReady" : ""}>
+                      {sourceStatus(single)}
                     </span>
                   )}
+                  {direct?.tracked && !direct.available && <span>Saved report</span>}
                 </summary>
+                {picker && <p className="actHint">Choose a recording to set up.</p>}
                 {run.sources.map((link) => (
                   <div className="actSource" key={link.id}>
                     <FileVideo size={16} />
@@ -169,21 +177,18 @@ export default function RunList({
                             </span>
                           </>
                         )}
-                        {!single && (
-                          <>
-                            {" · "}
-                            <span>
-                              {!link.available
-                                ? "Video unavailable"
-                                : link.tracked
-                                  ? "Tracked"
-                                  : "Setup needed"}
-                            </span>
-                          </>
-                        )}
+                        {!single && <>{" · "}<span>{sourceStatus(link)}</span></>}
                       </small>
                     </div>
-                    {(!single || choice) && recordingButton(run, link)}
+                    {!direct && (
+                      <button
+                        data-link-id={link.id}
+                        disabled={!canOpen(link)}
+                        onClick={() => openSource(run, link)}
+                      >
+                        {!link.tracked ? "Set up video" : link.available ? "Open report" : "Saved report"}
+                      </button>
+                    )}
                   </div>
                 ))}
               </details>
