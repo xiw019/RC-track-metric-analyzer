@@ -26,9 +26,10 @@ export type Run = Named & {
 export type RunReview = "results" | Source;
 
 // A peer may have adopted a recording since the Session list loaded.
-export function timingView(run: Run) {
+export function runTarget(run: Run): RunReview | undefined {
   if (run.timing || run.has_choice || (run.sources.length > 1 && run.sources.some((link) => link.tracked)))
     return "results";
+  if (run.sources.length === 1) return run.sources[0];
 }
 export type Activity = Named & {
   version: number;

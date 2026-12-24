@@ -36,7 +36,6 @@ type Props = {
   act: (job: () => Promise<void>) => Promise<void>;
   save: (path: string, body: object, method?: "POST" | "PUT") => void;
   remove: (run?: Run) => void;
-  open: (id: string) => void;
   importRun: (file: File) => void;
   camera?: () => void;
   review: (run: Run, target: RunReview | "open") => void;
@@ -202,7 +201,7 @@ function RunActions({ camera, importRun, panel, readOnly }: Props) {
 }
 
 function Runs(props: Props) {
-  const { session, readOnly, edit, save, act, open, remove, review, camera } =
+  const { session, readOnly, edit, save, act, remove, review, camera } =
     props;
   const panel = readOnly ? undefined : props.panel;
   const { runs } = session;
@@ -276,7 +275,6 @@ function Runs(props: Props) {
         edit={(run) => edit({ kind: "run", run })}
         trash={remove}
         linkVideo={(run) => edit({ kind: "link", run })}
-        open={open}
       />
     </>
   );

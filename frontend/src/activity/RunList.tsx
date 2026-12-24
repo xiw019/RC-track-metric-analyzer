@@ -7,7 +7,7 @@ import {
   Timer,
   Trash2,
 } from "lucide-react";
-import { recordingName, timingView, type Run, type RunReview, type Source } from "./model";
+import { recordingName, runTarget, type Run, type RunReview, type Source } from "./model";
 
 type Props = {
   runs: Run[];
@@ -17,7 +17,6 @@ type Props = {
   edit: (run: Run) => void;
   trash: (run: Run) => void;
   linkVideo: (run: Run) => void;
-  open: (id: string) => void;
 };
 
 const measuredTail = 24;
@@ -47,7 +46,6 @@ export default function RunList({
   edit,
   trash,
   linkVideo,
-  open,
 }: Props) {
   useEffect(() => {
     if (runs.length <= measuredTail) return;
@@ -57,11 +55,6 @@ export default function RunList({
 
   function canOpen(link: Source) {
     return link.available ? !readOnly : link.tracked;
-  }
-
-  function openSource(run: Run, link: Source) {
-    if (link.available) open(link.id);
-    else if (link.tracked) review(run, link);
   }
 
   function chooseSource(id: string) {
@@ -77,9 +70,10 @@ export default function RunList({
     <>
       {runs.map((run, i) => {
         const single = run.sources.length === 1 ? run.sources[0] : undefined;
-        const timing = timingView(run);
-        const direct = timing ? undefined : single;
-        const picker = !timing && run.sources.length > 1;
+        const target = runTarget(run);
+        const timing = target === "results";
+        const direct = timing ? undefined : target;
+        const picker = !target && run.sources.length > 1;
         const sourceId = "sources-" + run.id;
         const Icon = timing || direct?.tracked ? Timer : ChevronRight;
         return (
@@ -128,7 +122,7 @@ export default function RunList({
                 aria-controls={picker ? sourceId : undefined}
                 disabled={!timing && !run.sources.some(canOpen)}
                 onClick={() => {
-                  if (timing) review(run, timing);
+                  if (timing) review(run, target);
                   else if (direct) review(run, readOnly ? direct : "open");
                   else chooseSource(sourceId);
                 }}
@@ -184,7 +178,7 @@ export default function RunList({
                       <button
                         data-link-id={link.id}
                         disabled={!canOpen(link)}
-                        onClick={() => openSource(run, link)}
+                        onClick={() => review(run, link)}
                       >
                         {!link.tracked ? "Set up video" : link.available ? "Open report" : "Saved report"}
                       </button>

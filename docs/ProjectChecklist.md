@@ -1,5 +1,11 @@
 # Activity workspace delivery checklist
 
+## Workspace consolidation from feeb978
+
+* [ ] R38 Coordinator and Architecture. Share Run destinations and remove explicit-source forwarding. Keep offline reports and peer changes safe.
+* [ ] R39 Coordinator. Unify foreground operations and vehicle picks across camera and recording workflows.
+* [ ] R40 Coordinator, Quality and QA. Give editor dialogs and Session panels a single owner. Check navigation, recovery and drafts.
+
 ## Retirement from c2095b4
 
 * [x] R26 Client and QA. Shared plot layers and removed the per-frame overhead index. Checked sparse tracks and correction boundaries.

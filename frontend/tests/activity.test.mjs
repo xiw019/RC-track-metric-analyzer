@@ -10,7 +10,7 @@ import {
   rangeInput,
   resumeJob,
   runChoices,
-  timingView,
+  runTarget,
   revisions,
   updated,
 } from "../src/activity/model.ts";
@@ -19,14 +19,14 @@ test("all saved Live clocks recheck adoption while unmeasured recordings stay in
   const raw = { available: true, tracked: false };
   const report = { available: false, tracked: true };
   for (const sources of [[], [raw], [raw, raw]]) {
-    assert.equal(timingView({ sources }), undefined);
-    assert.equal(timingView({ sources, timing: true }), "results");
-    assert.equal(timingView({ sources, timing: true, has_choice: true }), "results");
-    assert.equal(timingView({ sources, has_choice: true }), "results");
+    assert.equal(runTarget({ sources }), sources.length === 1 ? raw : undefined);
+    assert.equal(runTarget({ sources, timing: true }), "results");
+    assert.equal(runTarget({ sources, timing: true, has_choice: true }), "results");
+    assert.equal(runTarget({ sources, has_choice: true }), "results");
   }
-  assert.equal(timingView({ sources: [report] }), undefined);
-  assert.equal(timingView({ sources: [report], timing: true }), "results");
-  assert.equal(timingView({ sources: [raw, report] }), "results");
+  assert.equal(runTarget({ sources: [report] }), report);
+  assert.equal(runTarget({ sources: [report], timing: true }), "results");
+  assert.equal(runTarget({ sources: [raw, report] }), "results");
 });
 
 test("track references and reports share labels without generated recording prefixes", () => {
