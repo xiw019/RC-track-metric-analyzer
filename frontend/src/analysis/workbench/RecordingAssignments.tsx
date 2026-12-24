@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
-import { tr } from "../../locale/Language";
-import type { Identity } from "../../live/vehicleChanges";
+import { vehicleLabel, VehicleOptions } from "../../VehicleOptions";
+import type { Vehicle } from "../../types";
 import type { RecordedView } from "./runRows";
 import { useRunWrite } from "./runWrite";
 
-type Vehicle = Pick<Identity, "id" | "name" | "number">;
 type Track = { id: number; vehicle: string | null; revision: number; can_undo: boolean };
 type Directory = {
   session_id: string;
@@ -16,21 +15,17 @@ type Directory = {
   identities: Vehicle[];
 };
 
-function label(car: Vehicle) {
-  return car.name || tr("Car") + " " + car.number;
-}
-
 function indexVehicles(data?: Directory, initial?: Record<string, Vehicle>) {
   const rows = new Map<number, { id: string; name: string }>();
   if (!data) {
     for (const [track, car] of Object.entries(initial ?? {}))
-      rows.set(Number(track), { id: car.id, name: label(car) });
+      rows.set(Number(track), { id: car.id, name: vehicleLabel(car) });
     return rows;
   }
   const vehicles = new Map(data.identities.map((car) => [car.id, car]));
   for (const track of data.tracks) {
     const car = track.vehicle && vehicles.get(track.vehicle);
-    if (car) rows.set(track.id, { id: car.id, name: label(car) });
+    if (car) rows.set(track.id, { id: car.id, name: vehicleLabel(car) });
   }
   return rows;
 }
@@ -75,11 +70,14 @@ export function useRecordedVehicles(replay?: RecordedView, readOnly = false, tra
     if (!path || saving || readOnly || failure || !selected.length) return;
     try {
       const changes = selected.map(({ id, revision }) => ({ track: id, revision, vehicle, undo }));
+      let created: string | null | undefined;
       await write(async () => {
         const next = await api<Directory>(path, { method: "PATCH",
           body: JSON.stringify({ tracks_version: version, changes, new_name: name }) });
         accept(next);
+        if (name) created = next.tracks.find((row) => row.id === selected[0].id)?.vehicle;
       });
+      return created;
     } catch (e) {
       setFailure((e as Error).message);
     }
@@ -110,7 +108,7 @@ type Props = {
   assigned: ReturnType<typeof indexVehicles>;
   track?: number;
   disabled: boolean;
-  save: (tracks: Track[], vehicle: string | null, name?: string, undo?: boolean) => Promise<void>;
+  save: (tracks: Track[], vehicle: string | null, name?: string, undo?: boolean) => Promise<string | null | undefined>;
 };
 
 function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props) {
@@ -122,6 +120,13 @@ function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props
   const selected = single ? tracks : tracks.filter(({ id }) => picked.includes(id));
   const aliases = new Map(replay.cars.map((car) => [car.id, car.name]));
   const create = target === "new";
+  async function assign() {
+    const created = await save(selected, create ? null : target, create ? name.trim() : undefined);
+    if (created) {
+      choose(created);
+      edit("");
+    }
+  }
   return <fieldset disabled={disabled}>
     <legend>{single ? "All laps on this recording track move together." : "Select recording tracks"}</legend>
     <p className="actHint">Vehicle assignments are saved immediately.</p>
@@ -136,12 +141,12 @@ function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props
     <div className="actBar">
       <select aria-label="Vehicle identity" autoFocus={single} value={target} onChange={(e) => choose(e.target.value)}>
         <option value="">Choose a vehicle</option>
-        {data.identities.map((car) => <option key={car.id} value={car.id} translate="no">{label(car)}</option>)}
+        <VehicleOptions cars={data.identities} />
         <option value="new">New identity</option>
       </select>
       {create && <input aria-label="Car name" maxLength={60} value={name} onChange={(e) => edit(e.target.value)} />}
-      <button disabled={!selected.length || !target || (create && !name.trim())}
-        onClick={() => save(selected, create ? null : target, create ? name.trim() : undefined)}>Assign</button>
+      <button disabled={!target || (create && !name.trim()) || !selected.some((t) => t.vehicle !== target)}
+        onClick={assign}>Assign</button>
       <button disabled={!selected.some((track) => track.vehicle)}
         onClick={() => save(selected, null)}>Clear assignment</button>
       <button disabled={!selected.length || !selected.every((track) => track.can_undo)}

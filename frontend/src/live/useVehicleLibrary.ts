@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import { tr } from "../locale/Language";
+import { vehicleLabel } from "../VehicleOptions";
 import type { useRunWrite } from "../analysis/workbench/runWrite";
 import {
   assignments,
@@ -85,10 +85,7 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
   const counts = ready
     ? { cars: identities.length, stints: entries.length }
     : result;
-  const label = (id: string) => {
-    const car = byId.get(id);
-    return car?.name || tr("Car") + " " + (car?.number ?? "?");
-  };
+  const label = (id: string) => vehicleLabel(byId.get(id));
   function toggle(id: string) {
     setNotice("");
     select((current) => {

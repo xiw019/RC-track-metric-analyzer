@@ -265,6 +265,36 @@ try {
   await panel(a).getByRole("combobox").selectOption({ label: "Car 1" });
   await delayedWrite(a, directory, "Assign", "Back to replay");
   await button(a, "Car 1").waitFor();
+  // A failed creation keeps the draft. Only a confirmed write selects the saved identity.
+  const identity = panel(a).getByRole("combobox");
+  const assign = button(panel(a), "Assign");
+  const name = panel(a).getByLabel("Car name");
+  await identity.selectOption({ label: "New identity" });
+  await name.fill("Side racer");
+  await a.route(directory, (route) => route.fulfill({ status: 503,
+    json: { detail: "Creation unavailable" } }), { times: 1 });
+  await assign.click();
+  await a.getByText("Creation unavailable", { exact: true }).waitFor();
+  await button(a, "Reload").click();
+  await assign.and(a.locator(":enabled")).waitFor();
+  assert.equal(await name.inputValue(), "Side racer");
+  assert.ok(await panel(a).getByRole("checkbox").isChecked());
+  assert.ok(await button(a, "Car 1").isVisible());
+  const saved = a.waitForResponse((r) => r.url() === directory && r.request().method() === "PATCH");
+  await assign.click();
+  const { identities, tracks } = await (await saved).json();
+  const created = identities.filter((v) => v.name === "Side racer");
+  assert.equal(created.length, 1);
+  assert.equal(tracks.find((t) => t.id === 7).vehicle, created[0].id);
+  await button(a, "Side racer").waitFor();
+  await identity.and(a.locator(":enabled")).waitFor();
+  assert.equal(await identity.inputValue(), created[0].id);
+  assert.equal(await name.count(), 0);
+  assert.ok(await assign.isDisabled());
+  await identity.selectOption({ label: "Car 1" });
+  assert.ok(await assign.isEnabled());
+  await identity.selectOption(created[0].id);
+  assert.ok(await assign.isDisabled(), "Re-selecting the assigned car cannot create another revision");
   await button(a, "Back to replay").click();
   await button(desk, "Run data").and(a.locator(":focus")).waitFor();
   assert.equal(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

@@ -1,3 +1,4 @@
+import { VehicleOptions } from "../VehicleOptions";
 import { Plus, Undo2 } from "lucide-react";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 
@@ -9,7 +10,6 @@ export function VehicleControls({ library }: Props) {
     identities,
     groups,
     chosen,
-    label,
     filter,
     filterBy,
     clear,
@@ -25,13 +25,7 @@ export function VehicleControls({ library }: Props) {
           onChange={(e) => filterBy(e.target.value)}
         >
           <option value="">All cars</option>
-          {identities
-            .filter((c) => groups.has(c.id))
-            .map((c) => (
-              <option key={c.id} value={c.id} translate="no">
-                {label(c.id)}
-              </option>
-            ))}
+          <VehicleOptions cars={identities.filter((car) => groups.has(car.id))} />
         </select>
       )}
       {!!groups.size && (

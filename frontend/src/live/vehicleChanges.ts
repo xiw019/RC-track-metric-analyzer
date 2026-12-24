@@ -1,3 +1,4 @@
+import type { Vehicle } from "../types";
 import { lapStats } from "../lapStats.ts";
 
 export type Stint = {
@@ -27,13 +28,10 @@ export type Stint = {
   reason: string | null;
   laps: { number: number; duration: number }[];
 };
-export type Identity = {
+export type Identity = Vehicle & {
   shell_revision?: number;
   cross_session: boolean;
   examples?: number;
-  id: string;
-  name: string;
-  number: number | null;
 };
 export type Library = {
   entries: Stint[];

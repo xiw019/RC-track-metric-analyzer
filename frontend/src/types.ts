@@ -183,6 +183,8 @@ export type Result = {
   end_frame?: number;
   calibration: Cal | null;
 };
+export type Vehicle = { id: string; name: string; number: number | null };
+
 export type Job = {
   id: string;
   tracks_version?: string;

@@ -1,3 +1,4 @@
+import { VehicleOptions } from "../VehicleOptions";
 import type { Stint } from "./vehicleChanges";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 
@@ -10,7 +11,7 @@ export default function StintEditor({
   row: Stint;
   compact?: boolean;
 }) {
-  const { identities, label, assign, busy } = library;
+  const { identities, assign, busy } = library;
   return (
     <div className="actBar">
       <label>
@@ -22,11 +23,7 @@ export default function StintEditor({
           value={e.vehicle_id}
           onChange={(ev) => assign([e], ev.target.value || null)}
         >
-          {identities.map((c) => (
-            <option key={c.id} value={c.id} translate="no">
-              {label(c.id)}
-            </option>
-          ))}
+          <VehicleOptions cars={identities} />
           <option value="">New car identity</option>
         </select>
       </label>
