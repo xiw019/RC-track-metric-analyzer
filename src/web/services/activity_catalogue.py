@@ -265,7 +265,7 @@ class ActivityCatalogue:
     def result_inputs(db, session, run=None):
         """Read visible Runs, choices and ordered source bindings in the caller's snapshot."""
         if db is None:
-            raise NotFound('Run not found.')
+            raise NotFound('Session not found.' if run is None else 'Run not found.')
         params = (session,) if run is None else (session, run)
         runs = db.execute("""SELECT r.id, p.id IS NOT NULL, c.source, c.revision, c.generation
             FROM visible_runs r LEFT JOIN practice_runs p ON p.session=r.session AND p.id=r.id

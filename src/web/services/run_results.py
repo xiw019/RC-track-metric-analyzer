@@ -85,12 +85,20 @@ def _select(current, change):
     return selected
 
 
-def _live_rows(journal, directory, shells):
-    for row in journal:
+def _live_rows(db, workspace, session, runs):
+    rows = history(db, session, runs)
+    journal = {}
+    if not rows:
+        return journal
+    directory = VehicleDirectory(db, workspace, session)
+    shells = Shells(db, rows)
+    for row in rows:
         identity = row['vehicle_id']
-        yield dict(id=row['id'], run=row['run'], vehicle=row['vehicle'], vehicle_id=identity,
-                   name=directory.name(identity), reason=row['reason'], review=row['review'],
-                   previous_shell=not shells.current(row['id'], identity), laps=row['laps'])
+        journal.setdefault(row['run'], []).append(dict(
+            id=row['id'], run=row['run'], vehicle=row['vehicle'], vehicle_id=identity,
+            name=directory.name(identity), reason=row['reason'], review=row['review'],
+            previous_shell=not shells.current(row['id'], identity), laps=row['laps']))
+    return journal
 
 
 def _recorded_rows(run, link, analysis, cars, assigned):
@@ -130,17 +138,11 @@ def standings(workspace, session):
                   for run, result in selected.items() if result['kind'] == 'recording']
         assignments = assigned_vehicles(db, session, scopes)
         live = [run for run, result in selected.items() if result['kind'] == 'live']
-        journal = {}
-        for row in history(db, session, live):
-            journal.setdefault(row['run'], []).append(row)
-        if journal:
-            directory = VehicleDirectory(db, workspace, session)
-            shells = Shells(db, session)
+        journal = _live_rows(db, workspace, session, live)
         for run, result in selected.items():
             link = result['id']
             if link == 'live':
-                if run in journal:
-                    entries.extend(_live_rows(journal[run], directory, shells))
+                entries.extend(journal.get(run, ()))
                 continue
             summary = measurement_index.read(index[link], reports[link], *result['revision'].split('.'))
             if summary['damaged_names']:

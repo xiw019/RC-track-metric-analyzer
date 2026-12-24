@@ -40,7 +40,7 @@ class VehicleLibrary:
             rows = history(db, self.session)
             directory = VehicleDirectory(db, self.workspace, self.session)
             identities = directory.identities(rows)
-            shells = vehicle_shells.Shells(db, self.session)
+            shells = vehicle_shells.Shells(db, rows)
             for row in rows:
                 if not shells.current(row['id'], row['vehicle_id']):
                     row['previous_shell'] = True

@@ -12,9 +12,18 @@ from browser_fixture import save_oval, seed
 from mixed_run_fixture import seed_mixed
 from src.web.api import create_api
 from src.web.services.activity_catalogue import ActivityCatalogue
+from src.web.services.practice_store import PracticeStore
 
 
 class StandingsScaleTests(unittest.TestCase):
+    def test_empty_catalogue_reports_missing_session(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict('os.environ', RC_STUDIO_DATA=root):
+            app = create_api(desktop=True, serve_frontend=False)
+            with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)) as client:
+                response = client.get('/api/activities/' + 'a' * 24 + '/standings')
+                self.assertEqual(response.status_code, 404)
+                self.assertIn('Session not found.', response.text)
+
     def read_board(self, *, recorded_only=False):
         queries = []
         transaction = ActivityCatalogue.transaction
@@ -30,6 +39,7 @@ class StandingsScaleTests(unittest.TestCase):
         if recorded_only:
             for sql in queries:
                 self.assertNotRegex(sql.lower(), r"\b(stints|passages|practice_tracks|assignments)\b")
+        self.queries = queries
         reads = sum(sql.lstrip().upper().startswith(('SELECT', 'WITH')) for sql in queries)
         self.assertGreater(reads, 0)
         self.assertEqual(board['pending'], [])
@@ -104,3 +114,18 @@ class StandingsScaleTests(unittest.TestCase):
         camera, *others = self.read_board(recorded_only=True)[0]
         self.assertEqual(camera['link'], link)
         self.assertEqual(others, recorded)
+
+        # A fresh Live clock must not bring the other Run's shell history back.
+        url = f'/api/practice/{session.id}/identities'
+        edit = dict(vehicle=target['vehicle_id'], name='Copper', new_shell=True, previous_shell_revision=1)
+        self.client.post(url, json=edit).raise_for_status()
+        journal = PracticeStore(workspace, session.id)
+        journal.prepare()
+        run, stint, _ = journal.admit(None, 0, {}, vehicle=target['vehicle'])
+        journal.flush(leaving=[stint], reason='stopped', run=run)
+        rows, _ = self.read_board()
+        self.assertEqual((rows[-1]['name'], rows[-1]['previous_shell']), ('Copper', False))
+        shells, = [sql for sql in self.queries if 'FROM stint_shells' in sql]
+        self.assertIn(stint, shells)
+        for old in live:
+            self.assertNotIn(old['id'], shells)

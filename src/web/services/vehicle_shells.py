@@ -1,5 +1,7 @@
 """Owner-local shell changes and the generation at which each Stint was admitted."""
 
+import json
+
 from .activity_catalogue import Conflict
 
 
@@ -23,14 +25,14 @@ CURRENT_SHELL = """AND COALESCE((SELECT event FROM stint_shells WHERE stint=s.id
 class Shells:
     """Read once per library snapshot. A reassignment changes the target, never the capture event."""
 
-    def __init__(self, db, session):
+    def __init__(self, db, rows):
         self.changes = {car: (revision, event) for car, revision, event in db.execute(
             'SELECT vehicle_id, MAX(revision), MAX(event) FROM vehicle_shells GROUP BY vehicle_id')}
-        if not self.changes:
-            self.captured = {}
-            return
-        self.captured = dict(db.execute("""SELECT s.id, c.event FROM practice_runs r
-            JOIN stints s ON s.run=r.id JOIN stint_shells c ON c.stint=s.id WHERE r.session=?""", (session,)))
+        self.captured = {}
+        if self.changes and rows:
+            ids = json.dumps([row['id'] for row in rows])
+            self.captured = dict(db.execute("""SELECT stint, event FROM stint_shells
+                WHERE stint IN (SELECT value FROM json_each(?))""", (ids,)))
 
     def revision(self, vehicle):
         return self.changes.get(vehicle, (1, 0))[0]
