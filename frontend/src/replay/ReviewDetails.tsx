@@ -1,13 +1,12 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
-import type { Result } from "../types";
+import type { Lap, Result, ResultCar } from "../types";
+import { fastest } from "./records";
 import RaceCharts from "./RaceCharts";
 import BirdView from "./BirdView";
 import LapTiming from "./LapTiming";
-import type { Lap, ResultCar } from "../types";
 
 import {
-  bestLap,
   defaultComparison,
   floorToOverhead,
   gainColors,
@@ -77,20 +76,19 @@ export default function ReviewDetails({
   showFrame,
   onCalibrate,
 }: Props) {
-  const fastestLap = useMemo(() => focus && bestLap(focus), [focus]);
+  const fastestLap = useMemo(() => fastest(focus), [focus]);
   const shownLap = selectedLap ?? fastestLap;
-  const shownRef =
-    focus && shownLap ? { car: focus.id, lap: shownLap.lap_number } : undefined;
+  const shownRef = shownLap ? { car: focus.id, lap: shownLap.lap_number } : undefined;
   const compare = useMemo(
-    () => (result ? defaultComparison(result.cars, shownRef) : undefined),
-    [result, shownRef?.car, shownRef?.lap],
+    () => defaultComparison(result.cars, shownRef),
+    [result.cars, shownRef?.car, shownRef?.lap],
   );
   const toOverhead = useMemo(
-    () => (result?.bird ? floorToOverhead(result.cars) : undefined),
+    () => (result.bird ? floorToOverhead(result.cars) : undefined),
     [result],
   );
   const marks = useMemo<Marks | undefined>(() => {
-    const chrono = result?.chrono;
+    const chrono = result.chrono;
     const a = trace(chrono, shownRef),
       b = trace(chrono, compare);
     if (!toOverhead || !chrono?.path || !a || !b) return undefined;
@@ -121,6 +119,7 @@ export default function ReviewDetails({
           onShowFrame={showFrame}
           result={result}
           focus={focus}
+          personalBest={fastestLap}
           shown={shownLap}
           compare={compare}
           onCar={focusCar}

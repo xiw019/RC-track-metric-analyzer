@@ -3,8 +3,8 @@ import type { CarChrono, Chrono, Lap, LapTrace, Result, ResultCar } from "../typ
 import { carColor } from "./paths";
 import { displaySpeed, speedLabel } from "./speedColors";
 import { useReplayDisplay } from "./ReplayDisplay";
+import { fastest } from "./records";
 import {
-  bestLap,
   gapTrace,
   positionAt,
   sectorStart,
@@ -19,6 +19,7 @@ import {
 type Props = {
   result: Result;
   focus: ResultCar;
+  personalBest: Lap | undefined;
   shown?: Lap;
   compare?: LapRef;
   onInspect: (lap: Lap, elapsed: number) => void;
@@ -70,7 +71,7 @@ function stats(result: Result, car: ResultCar): CarChrono | undefined {
   return result.chrono?.cars[car.id];
 }
 
-function LapsTab({ result, focus, shown, onCar, onLap }: Props) {
+function LapsTab({ result, focus, shown, personalBest, onCar, onLap }: Props) {
   const { unit } = useReplayDisplay();
   const rows = result.cars
     .filter((c) => c.laps.length)
@@ -93,14 +94,19 @@ function LapsTab({ result, focus, shown, onCar, onLap }: Props) {
   const cell = (value: number | null | undefined, top: number | undefined, text: string) => (
     <td className={value != null && value === top ? "top" : undefined}>{value == null ? "—" : text}</td>
   );
-  const all = result.cars.flatMap((c) => c.laps.map((l) => l.lap_time));
-  const fastest = Math.min(...all);
+  const sessionBest = Math.min(...rows.map(({ car }) =>
+    (car === focus ? personalBest : fastest(car))?.lap_time ?? Infinity,
+  ));
   const mine = focus.laps;
-  const own = bestLap(focus);
   const clean = stats(result, focus)?.stats?.clean ?? [];
   // Bars start below the fastest lap so small differences stay visible.
-  const hi = Math.max(...mine.map((l) => l.lap_time)),
-    base = Math.min(...mine.map((l) => l.lap_time)) * 0.9;
+  const hi = mine.reduce((max, lap) => Math.max(max, lap.lap_time), -Infinity);
+  const base = (personalBest?.lap_time ?? 0) * 0.9;
+  function barKind(lap: Lap, index: number) {
+    if (lap.lap_time === sessionBest) return "top";
+    if (lap === personalBest) return "best";
+    return clean[index] === false || lap.estimated ? "check" : "clean";
+  }
   return (
     <>
       {rows.length > 0 ? (
@@ -170,17 +176,12 @@ function LapsTab({ result, focus, shown, onCar, onLap }: Props) {
           </div>
           <div className="lap-bars">
             {mine.map((lap, i) => {
-              const kind =
-                lap.lap_time === fastest ? "top"
-                  : lap === own ? "best"
-                    : clean[i] === false || lap.estimated ? "check"
-                      : "clean";
               const h = 16 + ((lap.lap_time - base) / (hi - base)) * 104;
               return (
                 <button
                   key={lap.lap_number}
                   type="button"
-                  data-kind={kind}
+                  data-kind={barKind(lap, i)}
                   aria-pressed={lap === shown}
                   aria-label={`Replay lap ${lap.lap_number}, ${seconds(lap.lap_time)} s`}
                   onClick={() => onLap(focus.id, lap)}
@@ -385,7 +386,7 @@ function BrakingTab({ result, focus, compare }: Props) {
   );
 }
 
-function ConsistencyTab({ result, focus, onLap, onInspect, onShowFrame }: Props) {
+function ConsistencyTab({ result, focus, personalBest, onLap, onInspect, onShowFrame }: Props) {
   const ch = result.chrono;
   const cars = result.cars.filter((c) => c.laps.length);
   if (!cars.length)
@@ -404,7 +405,6 @@ function ConsistencyTab({ result, focus, onLap, onInspect, onShowFrame }: Props)
   const topScore = Math.max(...scores.filter((s): s is number => s != null));
   const mine = ch?.cars[focus.id];
   const ideal = mine?.ideal;
-  const own = bestLap(focus);
   return (
     <div className="consistency">
       <div className="rt-card">
@@ -454,11 +454,11 @@ function ConsistencyTab({ result, focus, onLap, onInspect, onShowFrame }: Props)
           <h3>Ideal lap for {focus.name}</h3>
           <p>Pick a sector to see where your best time came from.</p>
         </div>
-        {ideal && own ? (
+        {ideal && personalBest ? (
           <>
             <div className="ideal-time">
               <strong>{seconds(ideal.time)}</strong>
-              <span>{(own.lap_time - ideal.time).toFixed(3)} s quicker than your best</span>
+              <span>{(personalBest.lap_time - ideal.time).toFixed(3)} s quicker than your best</span>
             </div>
             <div className="ideal-parts">
               {ideal.sectors.map((s, k) => {

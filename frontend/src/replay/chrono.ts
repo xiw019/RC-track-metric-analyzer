@@ -1,4 +1,5 @@
 import type { Chrono, Lap, LapTrace, ResultCar } from "../types";
+import { fastest } from "./records.ts";
 
 export type LapRef = { car: number; lap: number };
 
@@ -11,27 +12,24 @@ export function trace(chrono: Chrono | undefined, ref?: LapRef) {
   return ref ? chrono?.cars[ref.car]?.laps[ref.lap] : undefined;
 }
 
-export function bestLap(car: ResultCar) {
-  return car.laps.reduce<Lap | undefined>(
-    (best, lap) => (!best || lap.lap_time < best.lap_time ? lap : best),
-    undefined,
-  );
-}
-
-/** Every lap of every car, fastest first. */
-export function allLaps(cars: ResultCar[]) {
-  return cars
-    .flatMap((car) => car.laps.map((lap) => ({ car, lap })))
-    .sort((a, b) => a.lap.lap_time - b.lap.lap_time);
-}
-
-/** Compare with the fastest lap of the session, or the next fastest when it is the lap itself. */
+/** Prefer another car. Only search the shown car's laps when no other car has a lap. */
 export function defaultComparison(cars: ResultCar[], shown?: LapRef): LapRef | undefined {
-  const laps = allLaps(cars);
-  const other =
-    laps.find(({ car }) => car.id !== shown?.car) ??
-    laps.find(({ car, lap }) => car.id !== shown?.car || lap.lap_number !== shown?.lap);
-  return other && { car: other.car.id, lap: other.lap.lap_number };
+  let owner: ResultCar | undefined;
+  let best: Lap | undefined;
+  for (const car of cars) {
+    if (car.id === shown?.car) {
+      owner ??= car;
+      continue;
+    }
+    const lap = fastest(car);
+    if (lap && (!best || lap.lap_time < best.lap_time)) {
+      owner = car;
+      best = lap;
+    }
+  }
+  if (!owner) return;
+  best ??= fastest(owner, shown?.lap);
+  return best && { car: owner.id, lap: best.lap_number };
 }
 
 // The analysis engine spreads lap time across the inclusive frame interval.

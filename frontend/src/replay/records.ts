@@ -1,14 +1,20 @@
 import type { Lap, ResultCar } from "../types";
 
+// Playback starts at zero. The timing panel and charts keep the fractional
+// time between the interpolated gate crossing and the first recorded frame.
 export function lapElapsed(lap: Lap, frame: number, fps: number) {
   if (frame <= lap.start_frame) return 0;
-  if (frame >= lap.end_frame) return lap.lap_time;
+  return frame > lap.end_frame ? lap.lap_time : crossingElapsed(lap, frame, fps);
+}
+
+export function crossingElapsed(lap: Lap, frame: number, fps: number) {
+  if (frame === lap.end_frame) return lap.lap_time;
   const start = lap.start_time ?? lap.start_frame / fps;
   return Math.min(lap.lap_time, Math.max(0, frame / fps - start));
 }
 
 // The shared crossing belongs to the new lap, except during a single lap replay.
-export function lapAt(car: ResultCar, frame: number, selected?: Lap) {
+export function lapAt(car: Pick<ResultCar, "laps">, frame: number, selected?: Lap) {
   return (
     selected ??
     car.laps.find((l) => frame >= l.start_frame && frame < l.end_frame) ??
@@ -16,11 +22,13 @@ export function lapAt(car: ResultCar, frame: number, selected?: Lap) {
   );
 }
 
-export function fastest(car: ResultCar) {
-  return car.laps.reduce<Lap | undefined>(
-    (best, lap) => (!best || lap.lap_time < best.lap_time ? lap : best),
-    undefined,
-  );
+export function fastest(car: Pick<ResultCar, "laps">, exceptNumber?: number) {
+  let best: Lap | undefined;
+  for (const lap of car.laps) {
+    if (exceptNumber !== undefined && lap.lap_number === exceptNumber) continue;
+    if (!best || lap.lap_time < best.lap_time) best = lap;
+  }
+  return best;
 }
 
 function nameCell(car: ResultCar) {

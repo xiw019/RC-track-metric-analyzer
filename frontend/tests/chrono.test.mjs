@@ -28,6 +28,21 @@ test("the default comparison is the fastest lap by another car", () => {
   assert.deepEqual(defaultComparison([car(1, [10, 9])], { car: 1, lap: 2 }), { car: 1, lap: 1 });
 });
 
+test("comparison prefers another car even when slower and keeps input order on ties", () => {
+  const shown = { car: 1, lap: 0 };
+  const mine = { ...car(1, []), laps: [lap(0, 6), lap(7, 7), lap(2, 7)] };
+  const rival = { ...car(9, []), laps: [{ ...lap(0, 8), estimated: true }, lap(1, 8)] };
+  const cars = [mine, car(3, []), rival, car(2, [8])];
+  const original = structuredClone(cars);
+  assert.deepEqual(defaultComparison(cars), shown);
+  assert.deepEqual(defaultComparison(cars, shown), { car: 9, lap: 0 });
+  assert.deepEqual(defaultComparison(cars.slice(0, 2), shown), { car: 1, lap: 7 });
+  assert.deepEqual(cars, original);
+  assert.equal(defaultComparison([car(1, [6])], { car: 1, lap: 1 }), undefined);
+  assert.equal(defaultComparison([car(1, [])]), undefined);
+  assert.equal(defaultComparison([]), undefined);
+});
+
 test("the live gap compares the time at the same place on the track", () => {
   // Five points along the lap. The other lap is half a second quicker by the middle.
   const mine = { sectors: [3, 3, 4], time: [0, 2.5, 5, 7.5, 10], speed: [], brakes: [] };

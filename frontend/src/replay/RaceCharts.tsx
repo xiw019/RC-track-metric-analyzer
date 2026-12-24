@@ -4,6 +4,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { Activity, ChevronDown, Route, Ruler } from "lucide-react";
 import type { Lap, ResultCar, Sample } from "../types";
+import { crossingElapsed } from "./records";
 import { bySamples, frameRange } from "./paths";
 import "./race-charts.css";
 
@@ -362,12 +363,7 @@ export default function RaceCharts({
       samples.length > 0 && cursor >= chart.first && cursor <= chart.last,
     here = map?.byFrame.get(cursor);
   const value = chart.values.get(cursor);
-  // Lap timing uses interpolated gate crossings, not whole frame intervals.
-  const elapsed = lap
-    ? cursor === lap.end_frame
-      ? lap.lap_time
-      : clamp(cursor / fps - offset, 0, lap.lap_time)
-    : cursor / fps;
+  const elapsed = lap ? crossingElapsed(lap, cursor, fps) : cursor / fps;
   const time = (lap ? "Lap +" : "") + elapsed.toFixed(3) + " s";
   function choose(f: number) {
     setHover(null);
