@@ -42,7 +42,7 @@ export default function CarNameDialog({ car, save, close }: {
         {error || !valid ? (
           <p role="alert">{error || "Enter a name of 1 to 40 characters on one line."}</p>
         ) : (
-          <p>This updates the saved name. Tracks and lap times stay the same.</p>
+          <p>This name applies only to this recording in this Run. The vehicle library, tracks and lap times stay the same.</p>
         )}
         <div className="line">
           <button type="button" className="text-btn" disabled={busy} onClick={close}>Cancel</button>

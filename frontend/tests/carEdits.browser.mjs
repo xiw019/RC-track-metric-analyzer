@@ -61,9 +61,21 @@ export async function checkCarEdits(page, origin) {
   await button("All tools", report).click();
   assert.equal(await telemetry.innerText(), "Ruby");
   await opener.click();
+  await dialog.getByText("This name applies only to this recording in this Run. The vehicle library, tracks and lap times stay the same.").waitFor();
   await name.fill("Discard me");
   await page.keyboard.press("Escape");
   await opener.and(page.locator(":focus")).waitFor();
+  await button("简体中文").click();
+  await button("修改车名").click();
+  const translated = page.getByRole("dialog", { name: "修改车名" });
+  await translated.getByText("仅修改本次出车这段录像中的车名。车辆库、轨迹和圈速保持不变。").waitFor();
+  const alias = translated.getByPlaceholder("车手、车号或昵称");
+  assert.equal(await alias.inputValue(), "Ruby");
+  await alias.fill("");
+  await translated.getByText("请输入 1 到 40 个字符的单行车名。").waitFor();
+  await page.keyboard.press("Escape");
+  await button("修改车名").and(page.locator(":focus")).waitFor();
+  await button("English").click();
   try {
     await opener.click();
     await name.fill("Rejected");
