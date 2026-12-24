@@ -16,6 +16,10 @@ from . import activity_rows, catalogue_schema
 # Timing evidence survives Trash. Only a visible Run under the original Session can expose it.
 VISIBLE_RUNS = "practice_runs r JOIN visible_runs u ON u.id=r.id AND u.session=r.session"
 
+_RUN_CLOCKS = """visible_runs r
+    LEFT JOIN practice_runs p ON p.session=r.session AND p.id=r.id
+    LEFT JOIN run_result_choices c ON c.session=r.session AND c.run=r.id"""
+
 _RECORDINGS = """SELECT v.*, s.session, s.run, s.kind, s.asset_id AS source_asset,
     s.start_frame, s.end_frame, s.offset_s FROM recording_views v
     JOIN visible_sources s ON s.id=v.id"""
@@ -156,7 +160,7 @@ class ActivityCatalogue:
             summaries = activity_rows.summaries(db) if index else {}
             if index:
                 if not summaries:
-                    return {}, [], set(), {}
+                    return {}, [], {}, {}
                 # A job selected before the media probe must still own exactly that link.
                 current = bound_recordings(db, [r.link.id for r in recovery])
                 fallback = key if key in summaries else next(iter(summaries))
@@ -267,10 +271,8 @@ class ActivityCatalogue:
         if db is None:
             raise NotFound('Session not found.' if run is None else 'Run not found.')
         params = (session,) if run is None else (session, run)
-        runs = db.execute("""SELECT r.id, p.id IS NOT NULL, c.source, c.revision, c.generation
-            FROM visible_runs r LEFT JOIN practice_runs p ON p.session=r.session AND p.id=r.id
-            LEFT JOIN run_result_choices c ON c.session=r.session AND c.run=r.id
-            WHERE r.session=?""" + ('' if run is None else ' AND r.id=?') + ' ORDER BY r.position', params)
+        runs = db.execute(f"""SELECT r.id, p.id IS NOT NULL, c.source, c.revision, c.generation
+            FROM {_RUN_CLOCKS} WHERE r.session=?""" + ('' if run is None else ' AND r.id=?') + ' ORDER BY r.position', params)
         inputs = {key: RunInputs(bool(live), (source, revision, generation) if source else None)
                   for key, live, source, revision, generation in runs}
         if run is not None and not inputs:
@@ -285,11 +287,17 @@ class ActivityCatalogue:
         """Read only timing and recording bindings visible under the requested parents."""
         session_ids = [s.id for s, _ in records if s.runs]
         link_ids = [link.id for s, _ in records for run in s.runs for link in run.sources]
-        timing = set()
+        timing = {}
         if session_ids:
-            rows = db.execute(f"""SELECT r.session, r.id FROM {VISIBLE_RUNS}
-                WHERE r.session IN (SELECT value FROM json_each(?))""", (json.dumps(session_ids),))
-            timing = {(row['session'], row['id']) for row in rows}
+            rows = db.execute(f"""SELECT r.session, r.id, p.id, c.source FROM {_RUN_CLOCKS}
+                WHERE r.session IN (SELECT value FROM json_each(?))
+                AND (p.id IS NOT NULL OR c.source IS NOT NULL)""", (json.dumps(session_ids),))
+            for session, run, live, choice in rows:
+                flags = timing[session, run] = {}
+                if live:
+                    flags['timing'] = True
+                if choice:
+                    flags['has_choice'] = True
         return timing, bound_recordings(db, link_ids)
 
 

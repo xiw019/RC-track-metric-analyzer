@@ -21,6 +21,8 @@ test("the Run opens a timing view only when it has timing or competing sources",
   for (const sources of [[], [raw], [raw, raw]]) {
     assert.equal(timingView({ sources }), undefined);
     assert.equal(timingView({ sources, timing: true }), "timing");
+    assert.equal(timingView({ sources, timing: true, has_choice: true }), "results");
+    assert.equal(timingView({ sources, has_choice: true }), "results");
   }
   assert.equal(timingView({ sources: [report] }), undefined);
   assert.equal(timingView({ sources: [report], timing: true }), "results");

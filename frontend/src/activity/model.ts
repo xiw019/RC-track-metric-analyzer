@@ -19,6 +19,7 @@ export type Source = Named & {
 };
 export type Run = Named & {
   timing?: boolean;
+  has_choice?: boolean;
   notes: string;
   sources: Source[];
 };
@@ -27,6 +28,8 @@ export type RunReview = "timing" | "results" | Source;
 
 // A recording without measurements is a setup option, never a timing choice.
 export function timingView(run: Run) {
+  // Only the result index can decide whether a saved choice still exists.
+  if (run.has_choice) return "results";
   if ((run.timing || run.sources.length > 1) && run.sources.some((link) => link.tracked))
     return "results";
   if (run.timing) return "timing";

@@ -157,6 +157,26 @@ class MixedRunTests(unittest.TestCase):
             client.post(restore).raise_for_status()
             self.assertEqual(client.get(url).json()['adopted'], self.b)
 
+    def test_missing_adopted_camera_requires_review_even_without_any_tracking_files(self):
+        url = self.run + '/results'
+        with self.desktop() as client:
+            initial = client.get(url).raise_for_status().json()
+            client.put(url, json=dict(adopted=self.a, version=initial['version'])).raise_for_status()
+        for link in (self.a, self.b):
+            (self.tracks.parent.parent / link / 'tracks.json').unlink()
+        with self.desktop() as client:
+            result = client.get(url).raise_for_status().json()
+            self.assertEqual((result['publication'], result['adopted']), ('review', None))
+            board = client.get(self.home + '/standings').raise_for_status().json()
+            self.assertEqual((board['entries'], board['pending']), ([], [self.owner[1]]))
+            run, = client.get(self.home).raise_for_status().json()['runs']
+            self.assertTrue(run['timing'])
+            self.assertFalse(any(source['tracked'] for source in run['sources']))
+            self.assertTrue(run.get('has_choice'))
+            client.put(url, json=dict(adopted='live', version=result['version'])).raise_for_status()
+            restored = client.get(self.home + '/standings').raise_for_status().json()
+            self.assertEqual([row['laps'][0]['duration'] for row in restored['entries']], [3, 4])
+
     def test_reanalysis_requires_review_and_invalidates_a_pending_adoption(self):
         url = self.run + '/results'
         with self.desktop() as client:

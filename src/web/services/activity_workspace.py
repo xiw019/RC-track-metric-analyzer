@@ -54,10 +54,8 @@ class ActivityWorkspace:
         def present_run(session_id: str, run: Run) -> dict:
             links = tuple(self._present_link(session_id, run.id, link, sources.get(link.id), files)
                           for link in run.sources)
-            item = dict(id=run.id, name=run.name, notes=run.notes, sources=links)
-            if (session_id, run.id) in timing:
-                item['timing'] = True
-            return item
+            return dict(id=run.id, name=run.name, notes=run.notes, sources=links,
+                        **timing.get((session_id, run.id), {}))
 
         # Build the public shape once. Never copy the whole tree and reconstruct links to check ownership.
         return [dict(id=s.id, name=s.name, date=s.date, kind=s.kind, event_id=s.event_id, track_name=s.track_name,
