@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 
 import cv2
@@ -30,8 +31,11 @@ class ResultService:
                 raise TracksChanged()
             before = revision(source, versions)
         body = self.cache.get(source, before) if before else None
+        publish = isinstance(source, Recording) or bool(expected_setup and expected_tracks)
         if body is not None:
             source.verify_current()
+            if publish:
+                self._index(source, versions, body)
             return body, versions
 
         tracks = versions.tracks
@@ -48,15 +52,29 @@ class ResultService:
             source.verify_tracks(versions.tracks)
             after = revision(source, versions) if before else None
             self.cache.remember(source, before, after, products, report, body)
-            if isinstance(source, Recording) and 'bird_error' not in report:
-                # Keep offline reads side-effect free. A busy Live writer may defer
-                # this derived index until the next measurement or explicit adoption.
-                try:
-                    with ActivityCatalogue(source.owner_root).transaction(write=True, timeout=0) as db:
-                        measurement_index.publish(db, source, versions, report)
-                except CatalogueUnavailable:
-                    pass
+        if publish and 'bird_error' not in report:
+            self._index(source, versions, body, report)
         return body, versions
+
+    def _index(self, source, versions, body, report=None):
+        """Retry a missing publication on a warm read without repeating measurement."""
+        catalogue = ActivityCatalogue(source.owner_root)
+        try:
+            with catalogue.transaction(timeout=0) as db:
+                if measurement_index.matches(measurement_index.lookup(db, source), versions):
+                    return
+            if report is None:
+                report = json.loads(body)
+            facts = measurement_index.compact(report.get('result', report))
+            with self.store.lock:
+                source.verify_setup(versions.setup)
+                source.verify_tracks(versions.tracks)
+                with catalogue.transaction(write=True, timeout=0) as db:
+                    measurement_index.publish(db, source, versions, facts)
+        except CatalogueUnavailable:
+            # Live owns the writer. Run and Session both show publication as
+            # pending until a validated reread or explicit adoption succeeds.
+            return
 
     def _prepare_projection(self, source, raw, cal, unavailable):
         """Prepare just the missing measurement geometry, without rendering an editor preview."""

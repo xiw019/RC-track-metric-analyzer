@@ -1,6 +1,7 @@
 """One outing can have live timing and several analyses of the same driving."""
 
 import json
+import sqlite3
 from pathlib import Path
 import tempfile
 import unittest
@@ -242,6 +243,74 @@ class MixedRunTests(unittest.TestCase):
                 self.media.rename(self.root / 'disconnected')
                 self.assertEqual(client.get(url, headers=headers).raise_for_status().content, first.content)
                 self.assertEqual(measure.call_count, 1)
+
+    def test_busy_writer_defers_publication_and_a_cache_hit_repairs_it_once(self):
+        report = f'/api/videos/{self.shared}/results'
+        board = self.other.split('/runs/')[0] + '/standings'
+        results = self.other + '/results'
+        with self.desktop() as client, patch.object(result_service, 'analyse', wraps=result_service.analyse) as measure:
+            writer = sqlite3.connect(self.media.parent / 'run-library-v2.sqlite3')
+            try:
+                writer.execute('BEGIN IMMEDIATE')
+                first = client.get(report).raise_for_status()
+                pending = client.get(results).raise_for_status().json()
+                self.assertEqual(pending['publication'], 'pending')
+                self.assertEqual(client.get(board).json()['pending'], [pending['run_id']])
+            finally:
+                writer.close()
+            self.assertEqual(client.get(report).raise_for_status().content, first.content)
+            self.assertEqual(client.get(results).json()['publication'], 'ready')
+            self.assertEqual(client.get(report).raise_for_status().content, first.content)
+            self.assertEqual(measure.call_count, 1)
+        self.media.rename(self.root / 'disconnected')
+        with self.desktop() as client:
+            saved = client.get(board).raise_for_status().json()
+            self.assertEqual(saved['pending'], [])
+            row, = saved['entries']
+            self.assertEqual([lap['duration'] for lap in row['laps']],
+                             [lap['lap_time'] for lap in first.json()['cars'][0]['laps']])
+
+    def test_pinned_offline_read_recovers_after_process_loss_during_publication(self):
+        results = self.other + '/results'
+        board = self.other.split('/runs/')[0] + '/standings'
+        with self.desktop() as client:
+            writer = sqlite3.connect(self.media.parent / 'run-library-v2.sqlite3')
+            try:
+                writer.execute('BEGIN IMMEDIATE')
+                client.get(f'/api/videos/{self.shared}/results').raise_for_status()
+            finally:
+                writer.close()
+        self.media.rename(self.root / 'disconnected')
+        with self.desktop() as client:
+            state = client.get(results).raise_for_status().json()
+            self.assertEqual(state['publication'], 'pending')
+            tracks, setup = state['results'][0]['revision'].split('.')
+            client.get(f'{self.other}/sources/{self.shared}/report',
+                       headers={'X-RC-Tracks': tracks, 'X-RC-Setup': setup}).raise_for_status()
+            self.assertEqual(client.get(results).json()['publication'], 'ready')
+            row, = client.get(board).raise_for_status().json()['entries']
+            self.assertEqual(len(row['laps']), 2)
+
+    def test_damaged_alias_is_local_to_one_run_and_does_not_erase_laps(self):
+        with self.desktop() as client:
+            editor = f'/api/videos/{self.a}'
+            report = client.get(editor + '/results').raise_for_status()
+            url = self.run + '/results'
+            initial = client.get(url).json()
+            client.put(url, json=dict(adopted=self.a, version=initial['version'])).raise_for_status()
+            alias = self.tracks.parent / ('names-' + report.headers['X-RC-Tracks'] + '.json')
+            for value in [b'[]', b'{', b'{"7": 4}']:
+                alias.write_bytes(value)
+                board = client.get(self.home + '/standings').raise_for_status().json()
+                self.assertEqual(board['damaged_names'], [self.owner[1]])
+                row, = board['entries']
+                self.assertEqual((row['name'], len(row['laps'])), ('Front', 2))
+                self.assertEqual(client.get(url).json()['publication'], 'ready')
+                self.assertEqual(client.get(editor + '/results').raise_for_status().json()['cars'][0]['name'], 'Front')
+            alias.write_text('{"7":"Blue"}')
+            board = client.get(self.home + '/standings').raise_for_status().json()
+            self.assertEqual(board['damaged_names'], [])
+            self.assertEqual(board['entries'][0]['name'], 'Blue')
 
     def test_published_candidates_and_session_totals_do_not_open_sample_files(self):
         with self.desktop() as client:

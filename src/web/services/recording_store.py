@@ -95,6 +95,19 @@ class ReportSource:
         names = self.artifact_version(self.names_path(analysis).name)
         return analysis if names == 'none' else f'{analysis}:{names}'
 
+    def aliases(self, tracks: str) -> dict[str, str] | None:
+        """None flags a damaged display override. The measurement remains valid."""
+        analysis, separator, _ = tracks.partition(':')
+        if not separator:
+            return {}
+        try:
+            names = json.loads(self.names_path(analysis).read_bytes())
+        except (OSError, ValueError):
+            return None
+        if isinstance(names, dict) and all(isinstance(name, str) for name in names.values()):
+            return names
+        return None
+
     def tracks_version(self) -> str:
         """Editors and exports include aliases. Timing and assignments pin only the measurement."""
         return self.editor_version(self.artifact_version('tracks.json'))
@@ -134,7 +147,7 @@ class ReportSource:
                 version = self.editor_version(analysis)
                 if expected is not None and expected != version:
                     raise TracksChanged()
-                names = json.loads(self.names_path(analysis).read_bytes()) if ':' in version else {}
+                names = self.aliases(version)
             tracks = json.loads(data.decode('utf-8'), parse_constant=_invalid_number)
         except FileNotFoundError as exc:
             raise HTTPException(404, 'No tracking results yet.') from exc
@@ -142,8 +155,6 @@ class ReportSource:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
         if not self._owns_tracks(tracks):
             raise HTTPException(409, 'The saved report does not match this Run source.')
-        if not isinstance(names, dict) or not all(isinstance(name, str) for name in names.values()):
-            raise HTTPException(409, 'Invalid recording names.')
         if names:
             for car in tracks['cars']:
                 if str(car['id']) in names:

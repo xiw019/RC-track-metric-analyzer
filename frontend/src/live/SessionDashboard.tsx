@@ -13,7 +13,7 @@ type Entry = Pick<Stint, "id" | "run" | "vehicle_id" | "laps" | "reason" | "revi
   vehicle: number | null;
   link?: string;
 };
-type Board = { session_id: string; entries: Entry[]; pending: string[] };
+type Board = { session_id: string; entries: Entry[]; pending: string[]; damaged_names: string[] };
 
 export function StintFlags({ row }: { row: Pick<Stint, "reason" | "previous_shell" | "review"> }) {
   return (
@@ -121,6 +121,9 @@ function Standings({
   if (error) return <p role="alert">{error} <button onClick={() => retry(attempt + 1)}>Retry</button></p>;
   if (!board) return <p role="status">Working…</p>;
   return <>
+    {board.damaged_names.map((id) => <p key={id} role="status" className="actHint">
+      <b translate="no">{runNames[id]}</b> · <span>Some recording names could not be read. Lap times are unchanged.</span>
+    </p>)}
     {board.pending.map((id) => <p key={id} className="actHint">
       <b translate="no">{runNames[id]}</b> · <span>Open this Run to review its timing source. It is excluded from totals.</span>
     </p>)}

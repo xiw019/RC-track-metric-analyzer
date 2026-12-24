@@ -27,28 +27,45 @@ def lookup(db, source):
                       (source.video_id, token)).fetchone()
 
 
-def publish(db, source, versions, result):
-    """Persist lap facts without copying telemetry, projected paths or vehicle assignments."""
+def matches(indexed, versions):
+    return bool(indexed and indexed['analysis'] == versions.tracks.partition(':')[0]
+                and indexed['setup'] == versions.setup)
+
+
+def compact(result):
+    """Only immutable timing facts belong here. Resolve vehicle ownership on read."""
+    video = result['video']
+    fps = video['fps']
+    def lap_fact(lap):
+        return dict(number=lap['lap_number'], duration=lap['lap_time'], estimated=bool(lap.get('estimated')),
+                    start=lap.get('start_time', lap['start_frame'] / fps),
+                    end=lap.get('end_time', lap['end_frame'] / fps))
+
     cars = [dict(track=car['id'], name=car.get('name') or f"#{car['id']}",
-                 laps=[dict(number=lap['lap_number'], duration=lap['lap_time'],
-                            estimated=bool(lap.get('estimated'))) for lap in car['laps']])
-            for car in result['cars']]
-    db.execute('DELETE FROM measurements WHERE source=?', (source.video_id,))
-    db.execute('''INSERT INTO measurements VALUES(?,?,?,?,?)''',
+                 laps=[lap_fact(lap) for lap in car['laps']]) for car in result['cars']]
+    setup = result.get('calibration') or result.get('timing') or {}
+    return json.dumps(dict(cars=cars, has_finish=bool(setup.get('finish')), fps=fps), allow_nan=False)
+
+
+def publish(db, source, versions, facts):
+    # An active worker may have staged the next generation before the old
+    # report was reopened. Only retire the previous published projection.
+    db.execute('DELETE FROM measurements WHERE source=? AND setup IS NOT NULL', (source.video_id,))
+    db.execute('INSERT OR REPLACE INTO measurements VALUES(?,?,?,?,?)',
                (source.video_id, stamp(source.tracks_path), versions.tracks.partition(':')[0],
-                versions.setup, json.dumps(cars, allow_nan=False)))
+                versions.setup, facts))
 
 
 def read(db, source, revision):
     tracks, setup = revision.split('.')
-    analysis = tracks.partition(':')[0]
     row = db.execute('SELECT laps FROM measurements WHERE source=? AND analysis=? AND setup=?',
-                     (source.video_id, analysis, setup)).fetchone()
+                     (source.video_id, tracks.partition(':')[0], setup)).fetchone()
     if not row:
         return None
-    cars = json.loads(row[0])
-    if ':' in tracks:
-        names = json.loads(source.names_path(analysis).read_bytes())
-        for car in cars:
-            car['name'] = names.get(str(car['track']), car['name'])
-    return cars
+    summary = json.loads(row[0])
+    aliases = source.aliases(tracks)
+    summary['damaged_names'] = aliases is None
+    if aliases:
+        for car in summary['cars']:
+            car['name'] = aliases.get(str(car['track']), car['name'])
+    return summary

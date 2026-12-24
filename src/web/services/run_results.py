@@ -4,7 +4,7 @@ import hashlib
 import json
 
 from . import measurement_index
-from .activity_catalogue import Conflict, NotFound
+from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from .practice_store import PracticeStore
 from .recording_assignments import assigned_vehicles
 from .vehicle_directory import names
@@ -16,7 +16,7 @@ def _snapshot(workspace, db, session, run):
     results = []
     if live:
         # A live journal grows by committed passages. Its identity survives each append.
-        results.append(dict(id='live', kind='live', revision=run))
+        results.append(dict(id='live', kind='live', revision=run, published=True))
     reports = {}
     for link in links:
         report = workspace.store.bound_report(workspace.home, link)
@@ -25,8 +25,9 @@ def _snapshot(workspace, db, session, run):
         if tracks == 'none':
             continue
         reports[link.link.id] = report
+        setup = report.setup_version()
         results.append(dict(id=link.link.id, kind='recording', name=link.view.name,
-                            revision=tracks + '.' + report.setup_version()))
+                            revision=tracks + '.' + setup, published=bool(indexed and indexed['setup'] == setup)))
 
     choice = db.execute('SELECT source, revision, generation FROM run_result_choices '
                         'WHERE session=? AND run=?', (session, run)).fetchone()
@@ -49,11 +50,17 @@ def _present(session, run, results, choice):
         adopted = results[0]['id']
     else:
         adopted = None
-    # Include every candidate and the edit counter so even A -> B -> A invalidates old forms.
-    token = json.dumps([session, run, results, list(choice) if choice else None])
+    # Filling a missing index should not invalidate the preview that prepared it.
+    candidates = [(r['id'], r['revision']) for r in results]
+    token = json.dumps([session, run, candidates, list(choice) if choice else None])
     version = int.from_bytes(hashlib.blake2b(token.encode(), digest_size=6).digest(), 'big') + 1
+    selected = next((r for r in results if r['id'] == adopted), None)
+    if selected:
+        publication = 'ready' if selected['published'] else 'pending'
+    else:
+        publication = 'review' if choice or results else 'empty'
     return dict(session_id=session, run_id=run, version=version, results=results, adopted=adopted,
-                needs_review=adopted is None and bool(choice or results))
+                publication=publication, needs_review=publication == 'review')
 
 
 def _select(current, change):
@@ -73,11 +80,8 @@ def _live_rows(journal, directory, shells):
                    previous_shell=not shells.current(row['id'], identity), laps=row['laps'])
 
 
-def _recorded_rows(db, session, run, selected, report):
+def _recorded_rows(db, session, run, selected, cars):
     link, revision = selected['id'], selected['revision']
-    cars = measurement_index.read(db, report, revision)
-    if cars is None:
-        return None
     tracks = revision.split('.')[0]
     assigned = assigned_vehicles(db, session, run, link, tracks)
     rows = []
@@ -93,7 +97,7 @@ def _recorded_rows(db, session, run, selected, report):
 
 def standings(workspace, session):
     """Read one clock per Run. The unfiltered Live journal stays independently accessible."""
-    entries, pending = [], []
+    entries, pending, damaged = [], [], []
     with workspace.catalogue.transaction() as db:
         activity = workspace.catalogue.session(db, session)
         directory = names(db)
@@ -108,18 +112,20 @@ def standings(workspace, session):
             results, choice, reports = _snapshot(workspace, db, session, run.id)
             current = _present(session, run.id, results, choice)
             chosen = current['adopted']
-            if current['needs_review']:
+            if current['publication'] in ('pending', 'review'):
                 pending.append(run.id)
             elif chosen == 'live':
                 entries.extend(_live_rows(journal.get(run.id, ()), directory, shells))
             elif chosen:
                 selected = next(r for r in results if r['id'] == chosen)
-                rows = _recorded_rows(db, session, run.id, selected, reports[chosen])
-                if rows is None:
+                summary = measurement_index.read(db, reports[chosen], selected['revision'])
+                if summary is None:
                     pending.append(run.id)
-                else:
-                    entries.extend(rows)
-    return dict(session_id=session, entries=entries, pending=pending)
+                    continue
+                if summary['damaged_names']:
+                    damaged.append(run.id)
+                entries.extend(_recorded_rows(db, session, run.id, selected, summary['cars']))
+    return dict(session_id=session, entries=entries, pending=pending, damaged_names=damaged)
 
 
 def run_results(workspace, session, run, *, change=None, service=None):
@@ -133,17 +139,16 @@ def run_results(workspace, session, run, *, change=None, service=None):
     selected = _select(current, change)
     if selected['kind'] == 'recording':
         tracks, setup = selected['revision'].split('.')
-        body, versions = service.read(reports[selected['id']], setup, tracks)
-        measured = json.loads(body)['result']
+        service.read(reports[selected['id']], setup, tracks)
     with workspace.store.lock, workspace.catalogue.transaction(write=True) as db:
         results, choice, checked = _snapshot(workspace, db, session, run)
         selected = _select(_present(session, run, results, choice), change)
         if checked.get(selected['id']) != reports.get(selected['id']):
             raise Conflict('Run results changed. Refresh before choosing a result.')
+        if not selected['published']:
+            raise CatalogueUnavailable('Timing summary pending. Try again.')
         if selected['kind'] == 'recording':
-            source = checked[selected['id']]
-            source.verify_tracks(versions.tracks)
-            measurement_index.publish(db, source, versions, measured)
+            checked[selected['id']].verify_tracks(tracks)
         updated = (selected['id'], _measurement(selected), choice[2] + 1 if choice else 1)
         db.execute('INSERT OR REPLACE INTO run_result_choices VALUES (?,?,?,?,?)', (session, run, *updated))
         return _present(session, run, results, updated)
