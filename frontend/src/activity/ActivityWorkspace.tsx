@@ -19,8 +19,9 @@ import {
 import VideoPicker from "../library/VideoPicker";
 import { uploadVideo } from "../library/videoUpload";
 import { api } from "../api";
+import type { Job } from "../types";
 import {
-  mapSources,
+  hasRuns,
   localDate,
   nextSessionName,
   updated,
@@ -52,6 +53,7 @@ type Props = {
   desktop: boolean;
   navigation: SessionNavigation;
   libraryCache: LibraryCache;
+  jobs: Job[];
   disabled: boolean;
   onSaving: (saving: boolean) => void;
   recover?: (activities: Activity[]) => void;
@@ -63,6 +65,7 @@ export default function ActivityWorkspace({
   desktop,
   navigation,
   libraryCache,
+  jobs,
   disabled,
   onSaving,
   recover,
@@ -74,9 +77,9 @@ export default function ActivityWorkspace({
     view, review, showLive, backToRuns,
   } = navigation;
   const {
-    catalogue, setItems, events, eventsById, tracks, updateEvent, updateTrack,
+    catalogue, item, session, recoverable, setItems, events, eventsById, tracks, updateEvent, updateTrack,
     homeReady, loadError, refreshCatalogue,
-  } = useActivityCatalogue(libraryCache);
+  } = useActivityCatalogue(libraryCache, selected, jobs, !view && tab === "sessions");
   const items = catalogue ?? [];
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
@@ -87,17 +90,16 @@ export default function ActivityWorkspace({
   const canBrowse = tab === "sessions" && catalogue !== undefined;
   const readOnly = canBrowse && !homeReady;
   const error = loadError || actionError;
-  const session = items.find((item) => item.id === selected) ?? items[0];
+  const awaitingDetail = canBrowse && !!item && !session;
   // Live can resolve its exact owner once the catalogue arrives, even if empty.
   const cameraReady = live && catalogue !== undefined;
-  const owner = cameraReady
-    ? catalogue.find((item) => item.id === view.sessionId)
-    : undefined;
+  const cameraItem = cameraReady && catalogue.find((item) => item.id === view.sessionId);
+  const owner = cameraItem && hasRuns(cameraItem) ? cameraItem : undefined;
   const missing = cameraReady && !owner ? view.sessionId : undefined;
 
   useEffect(() => {
-    if (catalogue && !live) recover?.(catalogue);
-  }, [catalogue, live, recover]);
+    if (recoverable && !live) recover?.(recoverable);
+  }, [recoverable, live, recover]);
 
   const rejoin = useCallback((sessionId?: string) => {
     if (!sessionId) return showLive();
@@ -150,7 +152,8 @@ export default function ActivityWorkspace({
 
   function save(path: string, body: object, method: "POST" | "PUT" = "POST") {
     void act(async () => {
-      const data = path ? { ...body, version: session.version } : body;
+      if (path && !session) throw new Error("Run source unavailable.");
+      const data = path && session ? { ...body, version: session.version } : body;
       const next = await api<Activity>("/activities" + path, {
         method,
         body: JSON.stringify(data),
@@ -201,7 +204,7 @@ export default function ActivityWorkspace({
   }
 
   const locked = disabled || saving || !homeReady || !!trash || !!view;
-  const blocked = locked || !!panel;
+  const blocked = locked || !!panel || awaitingDetail;
   const main = useRef<HTMLDivElement>(null);
   const provisionalFocus = useRef<(() => boolean) | null>(null);
   // A camera recovery or a different Session takes precedence over a return.
@@ -211,7 +214,7 @@ export default function ActivityWorkspace({
       provisionalFocus.current = null;
       return;
     }
-    if (saving || disabled) return;
+    if (saving || disabled || awaitingDetail) return;
     const previous = provisionalFocus.current;
     provisionalFocus.current = null;
     if (view || panel || trash || session?.id !== target.sessionId) {
@@ -226,7 +229,7 @@ export default function ActivityWorkspace({
     const focused = focusRun(main.current, target);
     if (!homeReady) provisionalFocus.current = focused?.unchanged ?? null;
     return focused?.stop;
-  }, [returnTo, canBrowse, homeReady, saving, disabled, session, view, panel, trash]);
+  }, [returnTo, canBrowse, homeReady, saving, disabled, awaitingDetail, session, view, panel, trash]);
 
   const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
@@ -341,6 +344,7 @@ export default function ActivityWorkspace({
         />
       );
     }
+    if (!session) return error ? null : <p role="status">Loading session…</p>;
     return (
       <SessionView
         key={session.id}
@@ -370,7 +374,7 @@ export default function ActivityWorkspace({
       return (
         <TrackLibrary
           tracks={tracks}
-          library={mapSources(items)}
+          sessions={items}
           publish={(path, body, done) =>
             void act(async () => {
               const track = await api<Track>("/track-library" + path, {
@@ -384,15 +388,15 @@ export default function ActivityWorkspace({
         />
       );
     const create = () => edit({ kind: "new" });
-    if (!session && !panel) return <Welcome create={create} readOnly={readOnly} />;
+    if (!item && !panel) return <Welcome create={create} readOnly={readOnly} />;
     return (
       <>
-        {session && (
+        {item && (
           <SessionRail
-            readOnly={readOnly}
+            readOnly={readOnly || awaitingDetail}
             items={items}
             events={eventsById}
-            session={session}
+            session={item}
             creating={panel?.kind === "new"}
             locked={!!panel}
             search={search}

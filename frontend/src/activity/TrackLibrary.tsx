@@ -1,20 +1,48 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Map as MapIcon, Plus } from "lucide-react";
-import type { Track } from "./model";
+import { api } from "../api";
+import { hasRuns, mapSources, type Activity, type SessionItem, type Track } from "./model";
 
 import LayoutEditor from "./LayoutEditor";
 export { TrackMap } from "./MetricMap";
 
 type Props = {
   tracks: Track[];
-  library: { id: string; name: string }[];
+  sessions: SessionItem[];
   publish: (path: string, body: object, done?: () => void) => void;
 };
 
-export default function TrackLibrary({ tracks, library, publish }: Props) {
+export default function TrackLibrary({ tracks, sessions, publish }: Props) {
+  const [library, setLibrary] = useState(() =>
+    sessions.every(hasRuns) ? mapSources(sessions) : undefined,
+  );
+  const [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
+  // This is the only screen that needs sources from every Session.
+  useEffect(() => {
+    if (library) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setError("");
+    api<Activity[]>("/activities", { signal })
+      .then((all) => {
+        if (!signal.aborted) setLibrary(mapSources(all));
+      })
+      .catch((error) => {
+        if (!signal.aborted) setError(error.message);
+      });
+    return () => controller.abort();
+  }, [attempt, library]);
   const [selected, select] = useState("");
   const track = tracks.find((t) => t.id === selected) ?? tracks[0];
   const [trackName, setTrackName] = useState("");
+  if (!library)
+    return error ? (
+      <div className="banner warn" role="alert">
+        <span>{error}</span>
+        <button onClick={() => retry((n) => n + 1)}>Retry</button>
+      </div>
+    ) : <p role="status">Working…</p>;
   return (
     <>
       <div className="actRail">

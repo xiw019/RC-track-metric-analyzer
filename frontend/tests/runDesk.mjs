@@ -15,6 +15,7 @@ import { checkDesk } from "./desk.browser.mjs";
 import { checkSavedReport } from "./savedReport.browser.mjs";
 import { checkLibraryReuse, checkRunReturn } from "./runReturn.browser.mjs";
 import { checkStartup, checkStartupReload } from "./startup.browser.mjs";
+import { checkActivityIndex } from "./activityIndex.browser.mjs";
 import { checkTrackingReconnect } from "./trackingReconnect.browser.mjs";
 
 // Compare the rendered text against the API, independently of the display helpers.
@@ -264,6 +265,7 @@ try {
     await check(fresh, origin);
     await fresh.close();
   }
+  await checkFresh(checkActivityIndex);
   await checkFresh(checkSavedReport);
   await checkFresh(checkGridPreview);
   await checkFresh(checkDialogSaves);

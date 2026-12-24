@@ -35,6 +35,22 @@ export type Activity = Named & {
   notes: string;
   runs: Run[];
 };
+// An omitted collection is unknown. An empty array is a loaded Session with no Runs.
+export type SessionItem = Activity | (Omit<Activity, "runs"> & {
+  runs?: undefined;
+  run_count: number;
+});
+
+export function hasRuns(item: SessionItem): item is Activity {
+  return Array.isArray(item.runs);
+}
+
+export function jobSources(jobs: Job[]) {
+  return jobs
+    .filter((job) => validJobId(job?.id) && /^[a-f0-9]{24}$/.test(job.video_id))
+    .map((job) => job.video_id)
+    .join(",");
+}
 export type Track = Named & {
   layouts: (Named & {
     revisions: {
@@ -64,8 +80,8 @@ export function nextSessionName(items: Pick<Activity, "name">[]) {
   return "Session " + number;
 }
 
-export function matchingSessions(
-  items: Activity[],
+export function matchingSessions<T extends SessionItem>(
+  items: T[],
   events: Map<string, RaceEvent>,
   query: string,
 ) {
@@ -135,7 +151,7 @@ export function chooseSource(sources: AnalysisChoice[], id: string) {
   return source && { source, sources };
 }
 
-function hasView(session: Activity, id: string) {
+export function hasView(session: Activity, id: string) {
   return session.runs.some((run) =>
     run.sources.some((link) => link.id === id && link.available),
   );

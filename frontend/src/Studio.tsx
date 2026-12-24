@@ -341,6 +341,7 @@ export default function App() {
               onSaving={setSaving}
               navigation={navigation}
               libraryCache={libraryCache}
+              jobs={jobs}
               disabled={loading || settingsOpen || jobs.length > 0}
               cancelRecovery={cancelRecovery}
               recover={jobs.length ? recover : undefined}

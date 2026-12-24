@@ -4,7 +4,7 @@ import type { SessionSearch } from "./sessionSearch";
 import {
   matchingSessions,
   sessionKinds,
-  type Activity,
+  type SessionItem,
   type RaceEvent,
 } from "./model";
 
@@ -66,9 +66,9 @@ export function Welcome({
 }
 
 type Props = {
-  items: Activity[];
+  items: SessionItem[];
   events: Map<string, RaceEvent>;
-  session: Activity;
+  session: SessionItem;
   creating: boolean;
   locked: boolean;
   readOnly: boolean;

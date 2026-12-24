@@ -18,7 +18,7 @@ export type TrashPanel =
 
 type Props = {
   panel: TrashPanel;
-  sessions: Activity[];
+  sessions: Pick<Activity, "id" | "date" | "name">[];
   close: () => void;
   move: (session: Activity, run?: Run) => void;
   restore: (id: string) => void;

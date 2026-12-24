@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState, type RefObject } from "react";
-import { apiResponse } from "../api";
-import { updated, type Activity, type RaceEvent, type Track } from "./model";
+import { api, apiResponse } from "../api";
+import type { Job } from "../types";
+import {
+  hasRuns, hasView, jobSources, updated,
+  type Activity, type RaceEvent, type SessionItem, type Track,
+} from "./model";
 
 type Libraries = { events: RaceEvent[]; tracks: Track[] };
 const empty: Libraries = { events: [], tracks: [] };
@@ -26,9 +30,21 @@ async function readLibraries(
   return { events, tracks };
 }
 
+function indexHeaders(selected: string | undefined, sources: string) {
+  return {
+    "X-RC-Index": "1",
+    ...(selected && { "X-RC-Selected": selected }),
+    ...(sources && { "X-RC-Source": sources }),
+  };
+}
+
 /** Session navigation can start before the libraries needed for editing. */
-export function useActivityCatalogue(cache: LibraryCache) {
-  const [catalogue, setItems] = useState<Activity[]>();
+export function useActivityCatalogue(
+  cache: LibraryCache, selected: string | undefined, jobs: Job[], browsing: boolean,
+) {
+  const [catalogue, setItems] = useState<SessionItem[]>();
+  const [requestedSources, setRequestedSources] = useState("");
+  const sources = jobSources(jobs);
   const [libraries, setLibraries] = useState<Libraries>();
   const [loadError, setLoadError] = useState("");
   const [attempt, reload] = useState(0);
@@ -61,11 +77,15 @@ export function useActivityCatalogue(cache: LibraryCache) {
 
     apiResponse("/activities", {
       signal,
-      headers: previous ? { "X-Check-Libraries": "1" } : undefined,
+      headers: {
+        ...indexHeaders(selected, sources),
+        ...(previous && { "X-Check-Libraries": "1" }),
+      },
     })
       .then(async (response) => {
-        const items: Activity[] = await response.json();
+        const items: SessionItem[] = await response.json();
         if (signal.aborted) return;
+        setRequestedSources(sources);
         setItems(items);
         if (previous) refreshLibraries(response.headers);
       })
@@ -75,7 +95,48 @@ export function useActivityCatalogue(cache: LibraryCache) {
     // Cold starts and explicit retries keep all three reads parallel.
     if (!previous) refreshLibraries();
     return () => controller.abort();
+    // Later selection and job changes fetch only the missing owner below.
   }, [attempt, cache]);
+
+  const item = catalogue?.find((row) => row.id === selected) ?? catalogue?.[0];
+  const session = item && hasRuns(item) ? item : undefined;
+  const loaded = useMemo(() => catalogue?.filter(hasRuns), [catalogue]);
+  // Jobs can arrive after the home index. Ask the server for the first
+  // usable link in queue order unless that owner is already known.
+  const first = sources.split(",", 1)[0];
+  const lookup = first && requestedSources !== sources &&
+    loaded && loaded.length !== catalogue?.length && !loaded.some((s) => hasView(s, first))
+    ? sources : "";
+  const detailId = browsing && !session && !jobs.length ? item?.id : undefined;
+  const [readError, setReadError] = useState("");
+  useEffect(() => {
+    setReadError("");
+    if (!lookup && !detailId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      if (lookup) {
+        const items = await api<SessionItem[]>("/activities", {
+          signal, headers: indexHeaders(selected, lookup),
+        });
+        if (!signal.aborted) {
+          setRequestedSources(lookup);
+          setItems(items);
+        }
+        return;
+      }
+      if (!detailId) return;
+      const detail = await api<Activity>("/activities/" + encodeURIComponent(detailId), { signal });
+      if (signal.aborted) return;
+      if (detail?.id !== detailId || !hasRuns(detail))
+        throw new Error("Run source unavailable.");
+      setItems((previous) => previous?.map((row) => row.id === detailId ? detail : row));
+    }
+    void load().catch((error) => {
+      if (!signal.aborted) setReadError(error.message);
+    });
+    return () => controller.abort();
+  }, [lookup, detailId, selected]);
 
   const { events, tracks } = libraries ?? empty;
   const eventsById = useMemo(
@@ -84,11 +145,14 @@ export function useActivityCatalogue(cache: LibraryCache) {
   );
   return {
     catalogue,
+    item,
+    session,
+    recoverable: lookup ? undefined : loaded,
     setItems,
     events,
     eventsById,
     tracks,
-    loadError,
+    loadError: readError || loadError,
     refreshCatalogue,
     homeReady: catalogue !== undefined && libraries !== undefined,
     updateEvent(event: RaceEvent) {
