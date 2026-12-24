@@ -61,10 +61,13 @@ try {
     if (req.url().startsWith(origin + "/api/videos/")) opened.push(req.url());
   });
   async function measure(id) {
+    const url = origin + "/api/videos/" + id;
+    const metadata = await page.request.get(url);
+    assert.ok(metadata.ok());
     const response = await page.request.post(
-      origin + "/api/videos/" + id + "/track",
+      url + "/track",
       {
-        headers: { "X-RC-Tracks": "none" },
+        headers: { "X-RC-Tracks": "none", "X-RC-Setup": metadata.headers()["x-rc-setup"] },
         data: {
           frame: 0,
           end_frame: 45,

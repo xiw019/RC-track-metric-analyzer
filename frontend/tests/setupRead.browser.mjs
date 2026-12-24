@@ -100,6 +100,75 @@ export async function checkSetupRead(page, origin) {
   }
 }
 
+export async function checkJobBoundary(page, origin) {
+  await page.goto(origin);
+  const loaded = page.waitForResponse("**/api/videos/*/results");
+  await page.locator(".actRun .actOpen").first().click();
+  await button(page.frameLocator("iframe"), "Tracking").click();
+  const report = await loaded;
+  const url = report.url().replace(/\/results$/, "");
+  const { calibration: original, video } = await report.json();
+  const requests = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(url) && /\/(track|recover|results|find)$/.test(new URL(request.url()).pathname))
+      requests.push(request.url());
+  });
+  const alert = page.locator(".report-refresh");
+  async function blocked(expected) {
+    await alert.getByText("Calibration changed. Reopen this Run before editing.", { exact: true }).waitFor();
+    await button(alert, "Back to runs").and(page.locator(":focus")).waitFor();
+    assert.equal(await button(alert, "Refresh report").count(), 0);
+    assert.equal(await button(page, "Follow 1 car").count(), 0);
+    assert.deepEqual(requests, expected);
+  }
+  try {
+    const drive_mask = { outer: [[0, 0], [6, 0], [6, 3], [0, 3]], holes: [] };
+    await saveFromPeer(page, url, { ...original, drive_mask });
+    page.once("dialog", (dialog) => dialog.accept());
+    const rejected = page.waitForResponse(url + "/track");
+    await button(page, "Follow 1 car").click();
+    const response = await rejected;
+    assertConflict(response, report.headers()[version]);
+    assert.equal(response.request().headers()["x-rc-tracks"], report.headers()["x-rc-tracks"]);
+    await blocked([url + "/track"]);
+  } finally {
+    await saveFromPeer(page, url, original);
+  }
+
+  // Resume a job that reports a conflict after admission. No new report was published.
+  const job = { id: "boundary", video_id: video.id, status: "running", progress: 0 };
+  const jobs = origin + "/api/jobs";
+  let failed = false;
+  await page.route(jobs, (route) => route.fulfill({ json: [job] }));
+  await page.route(jobs + "/" + job.id, (route) => route.fulfill({
+    json: failed ? { ...job, status: "error", conflict: "setup", message: "Peer edit" } : job,
+  }));
+  await page.reload();
+  await button(page, "Move it").waitFor();
+  assert.deepEqual(requests, [url + "/track", url + "/results"]);
+  failed = true;
+  await blocked([url + "/track", url + "/results"]);
+  // On first analysis there is no saved car yet. Never auto-scan behind the alert.
+  await page.route(url, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), tracked: false } });
+  });
+  await page.route("**/api/device", (route) => route.fulfill({
+    json: { recommended: "cpu", cuda_available: false, rf_detr: true, reason: "fixture" },
+  }));
+  await page.route(url + "/find?*", (route) => route.abort());
+  failed = false;
+  const polling = page.waitForRequest(jobs + "/" + job.id);
+  await page.reload();
+  await polling;
+  failed = true;
+  await blocked([url + "/track", url + "/results"]);
+  await page.keyboard.press("Enter");
+  await page.locator(".actRun .actOpen").first().waitFor();
+  assert.deepEqual(requests, [url + "/track", url + "/results"]);
+  console.log("Stale admission and delayed conflicts stopped the editor without a rescan or resubmission.");
+}
+
 export async function checkSetupDuringJob(page, origin) {
   const jobs = origin + "/api/jobs";
   const [session] = await (await page.request.get(origin + "/api/activities")).json();

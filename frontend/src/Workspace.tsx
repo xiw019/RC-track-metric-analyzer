@@ -233,7 +233,7 @@ export default function Workspace({
     scanFrame,
     cars,
     result,
-    editing,
+    editing: editing && !reportStale,
     mode,
     playing,
     checking,

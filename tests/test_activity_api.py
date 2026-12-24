@@ -406,7 +406,7 @@ class ActivityApiTests(unittest.TestCase):
 
     def track_headers(self, key):
         recording = RecordingStore(self.root).recording('alice', key)
-        return {'X-RC-Tracks': recording.tracks_version()}
+        return {'X-RC-Tracks': recording.tracks_version(), 'X-RC-Setup': recording.setup_version()}
 
     def track(self, key, frame, **options):
         url = '/api/videos/' + key

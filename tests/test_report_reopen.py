@@ -126,6 +126,128 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(response.headers['X-RC-Conflict'], 'setup')
         self.assertNotIn('cars', response.json())
 
+    def change_job_calibration(self, **changes):
+        opened = self.client.get(self.editor, headers=self.headers).raise_for_status()
+        headers = {**self.headers, 'X-RC-Setup': opened.headers['X-RC-Setup']}
+        body = dict(opened.json()['calibration'], **changes)
+        return self.client.put(self.editor + '/calibration', headers=headers, json=body).raise_for_status()
+
+    def draw_job_limits(self):
+        # The manual rectangle is centred at (10, 15) metres.
+        self.change_job_calibration(drive_mask=dict(outer=[[7, 13], [13, 13], [13, 17], [7, 17]]))
+
+    def test_jobs_require_the_displayed_setup_even_when_tracks_are_current(self):
+        current = self.edit_headers()
+        stale = {**current, **self.setup_headers()}
+        self.draw_job_limits()
+        self.assertEqual(self.edit_headers()['X-RC-Tracks'], current['X-RC-Tracks'])
+        track = dict(frame=20, end_frame=389, cars=[dict(id=7, name='Amber', bbox=[101, 36, 14, 14])])
+        with patch('src.web.services.tracking_jobs.TrackingJobs._execute') as worker:
+            for suffix, body in (('/recover', dict(rf_detr=False)), ('/track', track),
+                                 ('/track', dict(track, keep_prefix=True))):
+                for headers in (stale, current):
+                    reply = self.client.post(self.editor + suffix, headers=headers, json=body)
+                    self.assert_setup_conflict(reply)
+            worker.assert_not_called()
+        self.assertEqual(self.read('/api/jobs'), [])
+
+    def held_recovery(self):
+        from concurrent.futures import Future
+        from src.web.services.tracking_jobs import TrackingJobs
+
+        # Hold the real HTTP job at worker entry, then replay it deterministically.
+        pending = Future()
+
+        def hold(queue, job, body):
+            pending.set_result((queue, job, body))
+
+        headers = {**self.edit_headers(), **self.setup_headers()}
+        with patch.object(TrackingJobs, '_execute', hold):
+            response = self.client.post(self.editor + '/recover', headers=headers, json=dict(rf_detr=False))
+            job_id = response.raise_for_status().json()['id']
+            queue, job, body = pending.result(timeout=5)
+        self.assertEqual(self.read('/api/jobs/' + job_id)['status'], 'queued')
+
+        def run():
+            queue._execute(job, body)
+            return self.read('/api/jobs/' + job_id)
+
+        return run
+
+    def assert_boundary_rejected(self, job, original):
+        self.assertEqual(job['status'], 'error', job)
+        self.assertEqual(job['conflict'], 'setup')
+        self.assertIn('Calibration changed', job['message'])
+        self.assertTrue((self.folder / 'tracks.json').read_bytes() == original)
+        self.assertFalse((self.folder / 'previous.json').exists())
+
+    def test_queued_job_cannot_start_with_a_new_boundary(self):
+        original = (self.folder / 'tracks.json').read_bytes()
+        run = self.held_recovery()
+        self.draw_job_limits()
+        with patch('src.web.services.tracking_jobs.review_gaps') as review:
+            job = run()
+            self.assertEqual(review.call_count, 0)
+        self.assert_boundary_rejected(job, original)
+
+    def change_job_lens(self):
+        lens = dict(K=[[160, 0, 160], [0, 160, 90], [0, 0, 1]], D=[0.5, 0, 0, 0, 0], width=320, height=180)
+        self.store.atomic_json(self.folder / 'lens.json', lens)
+
+    def test_temporary_lens_during_projection_does_not_move_the_admitted_boundary(self):
+        self.draw_job_limits()
+        run = self.held_recovery()
+
+        @contextmanager
+        def temporary_lens():
+            self.change_job_lens()
+            try:
+                yield
+            finally:
+                (self.folder / 'lens.json').unlink()
+
+        with patch.object(self.store, 'projection_lock', temporary_lens()), \
+                patch('src.web.services.tracking_jobs.review_gaps') as review:
+            job = run()
+        self.assertEqual(job['status'], 'done', job)
+        # The temporary lens would map this point to x=13.107 m, outside the 13 m edge.
+        self.assertTrue(review.call_args.kwargs['allowed']((308, 90), 0))
+
+    def test_recovery_cannot_publish_after_limits_or_their_projection_change(self):
+        original = (self.folder / 'tracks.json').read_bytes()
+        path = self.folder / 'calibration.json'
+
+        def change_scale():
+            # Keep the mask identical to isolate the projection from polygon edits.
+            self.store.atomic_json(path, dict(json.loads(path.read_bytes()), width=7))
+
+        for change in (lambda: self.change_job_calibration(drive_mask=None), change_scale, self.change_job_lens):
+            with self.subTest(change=change):
+                self.draw_job_limits()
+                run = self.held_recovery()
+                with patch('src.web.services.tracking_jobs.review_gaps', side_effect=lambda *a, **kw: change()):
+                    job = run()
+                self.assert_boundary_rejected(job, original)
+
+    def test_finish_edit_during_recovery_keeps_the_boundary_and_the_new_line(self):
+        self.draw_job_limits()
+        run = self.held_recovery()
+        line = [[160, 110], [160, 165]]
+
+        def review(path, result, *args, allowed, **kwargs):
+            self.assertTrue(allowed((110, 40), 0))
+            self.assertFalse(allowed((319, 179), 0))
+            self.change_job_calibration(finish=line, finish_reference=120)
+            result['cars'][0]['name'] = 'Recovered'
+
+        with patch('src.web.services.tracking_jobs.review_gaps', side_effect=review):
+            job = run()
+        self.assertEqual(job['status'], 'done', job)
+        updated = self.read(self.online)
+        self.assertEqual(updated['cars'][0]['name'], 'Recovered')
+        self.assertEqual(updated['calibration']['finish'], line)
+        self.assertAlmostEqual(updated['cars'][0]['laps'][0]['lap_time'], 8.375, places=3)
+
     def test_peer_finish_change_between_metadata_and_report_rejects_even_a_warm_hit(self):
         previous = self.setup_headers()
         before = self.client.get(self.online, headers=previous).raise_for_status()
@@ -241,7 +363,7 @@ class ReportReopenTests(unittest.TestCase):
                     patch('src.web.services.tracking_jobs.review_gaps', side_effect=replace) as review:
                 # Hold the executor so another publisher can replace the tracks after admission.
                 with patch.object(queue._executor, 'submit') as submit:
-                    job = queue.enqueue(recording, options)
+                    job = queue.enqueue(recording, options, setup=recording.setup_version())
                 if queued:
                     replace()
                 run, pending, body = submit.call_args.args
@@ -250,6 +372,7 @@ class ReportReopenTests(unittest.TestCase):
                 finished = queue.status(recording.owner, job['id'])
                 self.assertEqual(finished['status'], 'error', finished)
                 self.assertIn('saved tracks changed', finished['message'])
+                self.assertEqual(finished['conflict'], 'tracks')
                 self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Green')
                 self.assertFalse((self.folder / 'previous.json').exists())
                 self.replace_bytes('tracks.json', b'Green', b'Amber')

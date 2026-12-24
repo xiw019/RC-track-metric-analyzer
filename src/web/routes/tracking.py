@@ -16,7 +16,7 @@ from ..schemas import (
 from ..services import media
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
-from .recordings import TRACKS_HEADER, edit_version, editor_recording
+from .recordings import TRACKS_HEADER, edit_version, editor_recording, setup_header
 
 
 def register_tracking(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs):
@@ -58,7 +58,7 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
 
     @app.post('/api/videos/{video_id}/track')
     def track(body: TrackRequest, recording=selected,
-              version: str | None = Header(None, alias=TRACKS_HEADER)):
+              version: str | None = Header(None, alias=TRACKS_HEADER), setup: str | None = setup_header):
         _, view, meta = recording.analysis_source(
             default_end=body.end_frame is None and not body.keep_prefix,
         )
@@ -102,17 +102,17 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
                     422, 'Select each car only once. Choose a frame where the cars are separate.'
                 )
             centers.append(center)
-        return queue.enqueue(recording, body, expected=expected)
+        return queue.enqueue(recording, body, expected=expected, setup=setup)
 
     @app.post('/api/videos/{video_id}/recover')
     def detect_gaps(body: AnalysisOptions | None = None, recording=selected,
-                    version: str | None = Header(None, alias=TRACKS_HEADER)):
+                    version: str | None = Header(None, alias=TRACKS_HEADER), setup: str | None = setup_header):
         if not recording.tracks_path.is_file():
             raise HTTPException(404, 'Track the recording first.')
         options = body or AnalysisOptions()
         if not options.rf_detr and not options.bidirectional:
             raise HTTPException(422, 'Enable RF-DETR or bidirectional tracking first.')
-        return queue.enqueue(recording, options, expected=edit_version(recording, version))
+        return queue.enqueue(recording, options, expected=edit_version(recording, version), setup=setup)
 
     @app.get('/api/jobs')
     def active_jobs(username=current_user):

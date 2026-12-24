@@ -8,6 +8,8 @@ The starting point was `d2d9063`. Commit `062226f` captured HTTP behaviour befor
 
 Each application instance has one worker. Public snapshots contain id, video_id, status, progress and message. Only the owner may see or cancel a job. Cancellation requests set an event. The worker publishes a terminal state once it observes the request. A queued job that never starts during shutdown also reaches a cancelled state.
 
+For linked recording jobs, a terminal error may also carry `conflict` to distinguish a changed setup or track publication from a processing failure. See [the Run input contract](Architecture.md#driving-boundaries-for-recorded-jobs).
+
 ### Terminal status retention
 
 The queue now keeps up to 32 completed, failed or cancelled snapshots per owner for 15 minutes from completion. The limit and expiry bound memory and accommodate delayed polls. Expiry uses a monotonic clock. Reads never extend it. Expired entries become inaccessible immediately and are pruned on the next completion. Restarting the service clears history. Missing, expired and foreign IDs all return the same 404.

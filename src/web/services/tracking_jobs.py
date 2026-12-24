@@ -12,16 +12,16 @@ from time import monotonic
 import numpy as np
 from fastapi import HTTPException
 
-from ...core.bird import TrackPlane
+from ...core.bird import ProjectionInputs, TrackPlane
 from ...core.drivable import drive_guard
 from ...core.frame_reader import median_background, read_frames, tracking_frames
 from ...core.refinement import review_gaps
 from ...core.rf_recovery import available
 from ...core.tracker_factory import create_tracker
 from ..measurements import matrix_for
-from ..schemas import AnalysisOptions, TrackRequest
+from ..schemas import AnalysisOptions, Calibration, TrackRequest
 from . import media
-from .recording_store import Recording, RecordingStore
+from .recording_store import Recording, RecordingStore, SetupChanged
 from .track_publication import publish_tracks
 from .tracking_samples import restore_prefix
 
@@ -29,15 +29,42 @@ _HISTORY_LIMIT = 32
 _HISTORY_SECONDS = 15 * 60
 
 
+@dataclass(frozen=True, slots=True)
+class _Boundary:
+    """Only inputs that affect whether a camera point can be driven on."""
+
+    calibration: Calibration | None = None
+    inputs: ProjectionInputs | None = None
+
+    @classmethod
+    def read(cls, recording: Recording):
+        try:
+            cal = recording.calibration()
+            if not cal or not cal.drive_mask or not cal.drive_mask.outer:
+                return cls()
+            # A finish outside the tracking interval can add a motion registration.
+            # Keep that extra frame out of the driving test as well as the comparison.
+            cal = cal.model_copy(update={'finish': [], 'finish_reference': 0, 'limits_checked': False})
+            return cls(cal, ProjectionInputs.read(recording.path, recording.folder, cal.use_grid))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            raise SetupChanged() from exc
+
+    def verify(self, recording: Recording):
+        if self != self.read(recording):
+            raise SetupChanged()
+
+
 @dataclass(slots=True)
 class _Job:
     recording: Recording
     tracks_version: str
+    boundary: _Boundary
     id: str = field(default_factory=lambda: secrets.token_hex(12))
     cancel: threading.Event = field(default_factory=threading.Event)
     status: str = 'queued'
     progress: float = 0
     message: str = 'Queued'
+    conflict: str | None = None
 
     def snapshot(self) -> dict:
         return {
@@ -46,6 +73,7 @@ class _Job:
             'status': self.status,
             'progress': self.progress,
             'message': self.message,
+            **({'conflict': self.conflict} if self.conflict else {}),
         }
 
 
@@ -165,7 +193,12 @@ class TrackingJobs:
 
     def _fail(self, job: _Job, exc: Exception):
         # Keep API messages identical when the worker detects a conflict after admission.
-        self._finish(job, 'error', exc.detail if isinstance(exc, HTTPException) else str(exc))
+        with self.store.lock:
+            if isinstance(exc, HTTPException):
+                job.conflict = (exc.headers or {}).get('X-RC-Conflict')
+                self._finish_locked(job, 'error', exc.detail)
+            else:
+                self._finish_locked(job, 'error', str(exc))
 
     def _progress(self, job: _Job, message: str, progress: float):
         with self.store.lock:
@@ -173,9 +206,13 @@ class TrackingJobs:
             job.message = message
             job.progress = progress
 
-    def tracking_guard(self, recording: Recording, frame_range):
-        cal = recording.calibration()
-        if not cal or not cal.drive_mask:
+    def tracking_guard(self, recording: Recording, frame_range, *, boundary: _Boundary | None = None):
+        if boundary is None:
+            # A one-frame search has no queued job to supply a snapshot.
+            with self.store.lock:
+                boundary = _Boundary.read(recording)
+        cal = boundary.calibration
+        if cal is None:
             return None
         with self.store.projection_lock:
             recording.verify_current()
@@ -185,6 +222,7 @@ class TrackingJobs:
                 cal,
                 matrix_for(cal),
                 frame_range=frame_range,
+                inputs=boundary.inputs,
             )
         return drive_guard(plane, cal.drive_mask)
 
@@ -210,6 +248,7 @@ class TrackingJobs:
             # Do not retarget a completed analysis if the link changed hands during processing.
             job.recording.verify_current()
             job.recording.verify_tracks(job.tracks_version)
+            job.boundary.verify(job.recording)
             job.recording.folder.mkdir(parents=True, exist_ok=True)
             publish_tracks(job.recording.tracks_path, result)
             job.progress = 1
@@ -220,13 +259,15 @@ class TrackingJobs:
             # A frame scan can hold the worker after this job has been admitted.
             recording = job.recording
             recording.verify_current()
-            if isinstance(body, TrackRequest):
-                with self.store.lock:
+            with self.store.lock:
+                job.boundary.verify(recording)
+                if isinstance(body, TrackRequest):
                     recording.verify_tracks(job.tracks_version)
+            if isinstance(body, TrackRequest):
                 self._run_job(job, body)
                 return
             result = recording.read_tracks(guard=self.store.lock, expected=job.tracks_version)
-            allowed = self.tracking_guard(recording, media.tracked_range(result))
+            allowed = self.tracking_guard(recording, media.tracked_range(result), boundary=job.boundary)
             self._publish(job, result, body, 0, allowed)
         except Exception as exc:  # noqa: BLE001  Every worker failure must reach the polling client.
             self._fail(job, exc)
@@ -248,7 +289,7 @@ class TrackingJobs:
         background = median_background(images)
         first = images[0]
         del images
-        allowed = self.tracking_guard(recording, (first_index, last))
+        allowed = self.tracking_guard(recording, (first_index, last), boundary=job.boundary)
         boxes = [car.bbox for car in request.cars]
         if allowed and any(not allowed((x + w / 2, y + h / 2), request.frame) for x, y, w, h in boxes):
             raise ValueError(
@@ -301,7 +342,8 @@ class TrackingJobs:
             result['association'] = association
         self._publish(job, result, request, offset, allowed, request.frame)
 
-    def enqueue(self, recording: Recording, body: AnalysisOptions, *, expected: str | None = None) -> dict:
+    def enqueue(self, recording: Recording, body: AnalysisOptions, *,
+                expected: str | None = None, setup: str | None = None) -> dict:
         detector_ready = not body.rf_detr or available()
         with self.store.lock:
             self._check_admission_locked('Another tracking job is running. Wait or cancel it first.')
@@ -311,9 +353,10 @@ class TrackingJobs:
                 expected = recording.tracks_version()
             else:
                 recording.verify_tracks(expected)
+            recording.verify_setup(setup)
             if not detector_ready:
                 raise HTTPException(422, 'RF-DETR Small weights or dependencies are unavailable.')
-            job = _Job(recording, expected)
+            job = _Job(recording, expected, _Boundary.read(recording))
             self._executor.submit(self._execute, job, body)
             self._job = job
             return job.snapshot()

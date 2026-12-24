@@ -185,6 +185,7 @@ export type Result = {
 };
 export type Job = {
   id: string;
+  conflict?: "setup" | "tracks";
   video_id: string;
   status: string;
   progress: number;

@@ -90,7 +90,8 @@ class ServiceTests(unittest.TestCase):
         queue = TrackingJobs(self.store)
         self.addCleanup(queue.shutdown)
         with patch('src.web.services.tracking_jobs.review_gaps') as review:
-            job = queue.enqueue(self.store.recording('driver', link), AnalysisOptions(rf_detr=False))
+            recording = self.store.recording('driver', link)
+            job = queue.enqueue(recording, AnalysisOptions(rf_detr=False), setup=recording.setup_version())
             # The single worker completes recovery before this barrier.
             queue._executor.submit(lambda: None).result(timeout=5)
             review.assert_not_called()
@@ -123,7 +124,7 @@ class ServiceTests(unittest.TestCase):
         queue = TrackingJobs(self.store)
         self.addCleanup(queue.shutdown)
         with patch('src.web.services.tracking_jobs.review_gaps', rebind):
-            job = queue.enqueue(recording, AnalysisOptions(rf_detr=False))
+            job = queue.enqueue(recording, AnalysisOptions(rf_detr=False), setup=recording.setup_version())
             queue._executor.submit(lambda: None).result(timeout=5)
         self.assertEqual(self.store.recording('driver', link).source.run_id, other.id)
         status = queue.status('driver', job['id'])
@@ -131,7 +132,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(tracks.read_bytes(), before)
         self.assertFalse(tracks.with_name('previous.json').exists())
         with self.assertRaises(HTTPException) as stale:
-            queue.enqueue(recording, AnalysisOptions(rf_detr=False))
+            queue.enqueue(recording, AnalysisOptions(rf_detr=False), setup=recording.setup_version())
         self.assertEqual(stale.exception.status_code, 404)
         self.assertEqual(queue.active('driver'), [])
 
@@ -239,7 +240,7 @@ class ServiceTests(unittest.TestCase):
         path.touch()
         recording = self.store.recording('driver', self.store.asset_id(path.name))
         with self.assertRaises(RuntimeError):
-            queue.enqueue(recording, AnalysisOptions(rf_detr=False))
+            queue.enqueue(recording, AnalysisOptions(rf_detr=False), setup=recording.setup_version())
         with self.assertRaises(RuntimeError):
             queue.detect(lambda: {})
         self.assertEqual(queue.active('driver'), [])

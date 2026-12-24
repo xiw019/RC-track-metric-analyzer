@@ -44,8 +44,8 @@ class ReviewTests(unittest.TestCase):
         client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         session = client.get('/api/activities').json()[0]
         url = '/api/videos/' + session['runs'][0]['sources'][0]['id'] + '/track'
-        version = client.get(url.removesuffix('/track') + '/results').headers['X-RC-Tracks']
-        headers = {'X-RC-Tracks': version}
+        versions = client.get(url.removesuffix('/track') + '/results').headers
+        headers = {key: versions[key] for key in ('X-RC-Tracks', 'X-RC-Setup')}
         job = dict(frame=0, end_frame=45, bidirectional=False, device='cpu',
                    cars=[dict(id=7, name='Amber', bbox=[101, 36, 14, 14])])
         start = dict(activity_id=session['id'], automatic='data', scope='all')

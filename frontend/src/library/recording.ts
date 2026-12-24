@@ -19,9 +19,14 @@ class SetupChanged extends Error {
   constructor() { super(setupChanged); }
 }
 
-function conflict(error: unknown, kind: "tracks" | "setup") {
-  return error instanceof ApiError && error.response.status === 409 &&
-    error.response.headers.get("X-RC-Conflict") === kind;
+export function reportConflict(kind: unknown): ReportConflict | undefined {
+  if (kind === "setup") return "setup";
+  if (kind === "tracks") return "changed";
+}
+
+export function requestConflict(error: unknown) {
+  if (error instanceof ApiError && error.response.status === 409)
+    return reportConflict(error.response.headers.get("X-RC-Conflict"));
 }
 
 function requireVersion(value?: string | null, message = tracksChanged) {
@@ -114,7 +119,7 @@ export function editorSource(choice: AnalysisChoice) {
       const { data, headers } = await exchange<Result>("/results", { signal }, { [setupHeader]: expected });
       return { ...checkedReport(data, id), [tracksVersion]: requireVersion(headers.get(versionHeader)) };
     } catch (error) {
-      if (conflict(error, "setup")) throw new SetupChanged();
+      if (requestConflict(error) === "setup") throw new SetupChanged();
       throw error;
     }
   }
@@ -139,8 +144,7 @@ export function editorSource(choice: AnalysisChoice) {
       return !current || next[tracksVersion] === current[tracksVersion] ? next : "changed";
     } catch (error) {
       if (error instanceof SetupChanged) return "setup";
-      if (conflict(error, "tracks")) return "changed";
-      return null;
+      return requestConflict(error) ?? null;
     }
   }
   async function rename(current: EditorReport, car: number, name: string) {
@@ -150,11 +154,15 @@ export function editorSource(choice: AnalysisChoice) {
     }, { [versionHeader]: requireVersion(current[tracksVersion]) });
     return requireVersion(headers.get(versionHeader));
   }
-  async function track(current: EditorReport | null, path: string, body: unknown) {
+  async function track(current: EditorReport | null, setup: SavedSetup, path: string, body: unknown) {
     const version = current === null && path === "/track"
       ? "none"
       : requireVersion(current?.[tracksVersion]);
-    return (await exchange<Job>(path, { method: "POST", body: JSON.stringify(body) }, { [versionHeader]: version })).data;
+    const headers = {
+      [versionHeader]: version,
+      [setupHeader]: requireVersion(setup.version, setupChanged),
+    };
+    return (await exchange<Job>(path, { method: "POST", body: JSON.stringify(body) }, headers)).data;
   }
   return {
     ...choice, base, key: JSON.stringify([sessionId, runId, id]),

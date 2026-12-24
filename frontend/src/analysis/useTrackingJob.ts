@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { EditorReport, EditorState, ReportConflict, SavedSetup } from "../library/recording";
+import {
+  reportConflict, requestConflict,
+  type EditorReport, type EditorState, type ReportConflict, type SavedSetup,
+} from "../library/recording";
 import type { Job } from "../types";
 import { checkedJob } from "./trackingJob";
 import { trackingRequest, type TrackingAction } from "./trackingRequest";
@@ -22,12 +25,18 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
     callbacks.current = handlers;
   }, [handlers]);
 
-  async function submit(action: TrackingAction, setup: Parameters<typeof trackingRequest>[1],
+  async function submit(action: TrackingAction, selection: Parameters<typeof trackingRequest>[1],
                         confirm: (message: string) => boolean) {
-    const { path, body, confirmation } = trackingRequest(action, setup);
+    const { path, body, confirmation } = trackingRequest(action, selection);
     if (confirmation && !confirm(confirmation)) return;
-    const submitted = await source.track(setup.result, path, body);
-    setJob(checkedJob(submitted, source.id));
+    try {
+      const submitted = await source.track(selection.result, setup, path, body);
+      setJob(checkedJob(submitted, source.id));
+    } catch (error) {
+      const conflict = requestConflict(error);
+      if (!conflict) throw error;
+      setPendingReport(conflict);
+    }
   }
 
   async function cancel() {
@@ -62,9 +71,12 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
           case "done":
             await loadCompleted(signal);
             break;
-          case "error":
-            callbacks.current.failed(update.message);
+          case "error": {
+            const conflict = reportConflict(update.conflict);
+            if (conflict) setPendingReport(conflict);
+            else callbacks.current.failed(update.message);
             break;
+          }
           case "cancelled":
             callbacks.current.cancelled();
             break;

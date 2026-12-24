@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+from dataclasses import dataclass
 from pathlib import Path
 import tempfile
 from zipfile import BadZipFile
@@ -85,13 +86,27 @@ def _rectify(points, lens):
     return cv2.undistortPoints(pts[:, None, :], k, d, P=k).reshape(-1, 2)
 
 
+@dataclass(frozen=True, slots=True)
+class ProjectionInputs:
+    """The lens and matching floor grid used by one camera projection."""
+
+    lens: dict | None
+    grid: dict | None
+
+    @classmethod
+    def read(cls, video, folder, use_grid):
+        lens = read_optional(folder / 'lens.json')
+        grid = read_optional(folder / 'floor.json') if use_grid else None
+        return cls(lens, grid if grid and grid['file'] == file_key(video) else None)
+
+
 class FloorProjection:
     """Reference image geometry, independent of the replay crop and camera motion."""
-    def __init__(self, video, folder, cal, manual_matrix):
+    def __init__(self, video, folder, cal, manual_matrix, *, inputs: ProjectionInputs | None = None):
         self.video, self.folder = video, folder
-        self.lens = read_optional(folder / 'lens.json')
-        grid = read_optional(folder / 'floor.json') if cal.use_grid else None
-        self.grid = grid if grid and grid['file'] == file_key(video) else None
+        if inputs is None:
+            inputs = ProjectionInputs.read(video, folder, cal.use_grid)
+        self.lens, self.grid = inputs.lens, inputs.grid
         self.reference = 0 if self.grid else cal.reference
         self.fit = None
         marks = self.grid.get('intersections') if self.grid else cal.tile_points
@@ -169,8 +184,8 @@ class GroundMotion:
 
 
 class TrackPlane(FloorProjection):
-    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None):
-        super().__init__(video, folder, cal, manual_matrix)
+    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None, inputs=None):
+        super().__init__(video, folder, cal, manual_matrix, inputs=inputs)
         transforms, ok = motion(video, folder, self.reference, cal.points, frame_range,
                                 cal.finish_reference if cal.finish else None)
         self.first, self.last = frame_range or (0, len(ok)-1)

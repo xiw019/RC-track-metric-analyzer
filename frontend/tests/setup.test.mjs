@@ -57,7 +57,7 @@ test("Each edit uses its displayed report version after another read or a succes
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const headers = { ...init.headers, "X-RC-Tracks": version };
     if (init.method) {
-      edits.push([init.method, url.split("/").at(-1), init.headers["X-RC-Tracks"]]);
+      edits.push([init.method, url.split("/").at(-1), init.headers["X-RC-Tracks"], init.headers["X-RC-Setup"]]);
       return Response.json({ id: 1 }, { headers });
     }
     return Response.json(report, { headers });
@@ -71,16 +71,16 @@ test("Each edit uses its displayed report version after another read or a succes
   assert.equal(await source.refresh(before, snapshot(cal)), "changed");
   assert.equal(restoreDraft(draft, video, after, snapshot(cal)), undefined);
   assert.deepEqual(restoreDraft(draft, video, before, snapshot(cal)).cars, [red]);
-  await source.track(before, "/track", { keep_prefix: true });
-  await source.track(after, "/recover", {});
+  await source.track(before, snapshot(cal), "/track", { keep_prefix: true });
+  await source.track(after, snapshot(cal, "second"), "/recover", {});
   version = "renamed";
   const next = await source.rename(before, 1, "Blue");
   assert.equal(next, "renamed");
-  await source.track({ ...before, [tracksVersion]: next }, "/track", {});
-  await source.track(null, "/track", {});
+  await source.track({ ...before, [tracksVersion]: next }, snapshot(cal), "/track", {});
+  await source.track(null, snapshot(cal, "new"), "/track", {});
   assert.deepEqual(edits, [
-    ["POST", "track", "original"], ["POST", "recover", "other"],
-    ["PATCH", "1", "original"], ["POST", "track", "renamed"], ["POST", "track", "none"],
+    ["POST", "track", "original", "first"], ["POST", "recover", "other", "second"],
+    ["PATCH", "1", "original", undefined], ["POST", "track", "renamed", "first"], ["POST", "track", "none", "new"],
   ]);
 });
 
@@ -118,8 +118,11 @@ test("Missing or invalid track versions cannot authorize edits or silently refre
     assert.equal(await source.refresh(current, snapshot(cal)), null);
     const report = { video, [tracksVersion]: version };
     await assert.rejects(source.rename(report, 1, "Blue"), invalid);
-    await assert.rejects(source.track(report, "/track", {}), invalid);
-    await assert.rejects(source.track(null, "/recover", {}), invalid);
+    await assert.rejects(source.track(report, snapshot(cal), "/track", {}), invalid);
+    await assert.rejects(source.track(null, snapshot(cal), "/recover", {}), invalid);
+    const missing = { data: cal, version };
+    await assert.rejects(source.track(null, missing, "/track", {}), /Calibration changed/);
+    await assert.rejects(source.track(current, missing, "/recover", {}), /Calibration changed/);
   }
   assert.equal(writes, 0);
   await assert.rejects(source.rename(current, 1, "Blue"), invalid);

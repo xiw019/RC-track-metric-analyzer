@@ -59,6 +59,14 @@ The editor sends the setup version from metadata on `GET /api/videos/{id}/result
 
 [Opening a Run](../frontend/src/library/recording.ts) retries the metadata and report together once when the setup changes between requests. A later conflict in an active editor asks the driver to reopen. A transient failure offers a read-only retry with the version returned by the successful save. [Report state](../frontend/src/calibration/useReportRefresh.ts) publishes the setup and measurements together, including the first automatic limits check. [Job polling](../frontend/src/analysis/useTrackingJob.ts) suspends while a foreground edit is busy and resumes with the accepted setup. See [report read checks](ReviewVerification.md#consistent-report-reads).
 
+### Driving boundaries for recorded jobs
+
+The editor sends the displayed `X-RC-Setup` and `X-RC-Tracks` together for tracking, correction, retry and gap recovery. The queue validates both under the recording lock. A stale or missing setup on a linked recording returns HTTP 409 with `X-RC-Conflict: setup` before a worker starts.
+
+Once accepted, the job owns the driving boundary, including any active camera projection, lens and matching floor grid. It uses that snapshot during projection and compares the effective boundary again on worker entry and immediately before rotating the saved tracks. Camera fitting and decoding take place outside the recording lock. Without an outline, the driving test is unrestricted. Finish marks and automatic check flags do not affect the driving test. The driver can change the finish while tracking and the resulting report uses the accepted finish.
+
+A late conflict leaves the tracks and undo copy in place. The terminal job snapshot carries `conflict` with value `setup` or `tracks`. Both the admission and polling paths ask the driver to reopen the Run. Neither path repeats the job. See [verification and recovery](ReviewVerification.md#recorded-job-boundaries).
+
 ### Editing a saved track
 
 The Session, Run and source identify the recording. A separate publication version identifies the tracks the driver actually reviewed. [Report reads and renames](../src/web/routes/results.py) return this opaque value in `X-RC-Tracks`. Send it with `PATCH /cars/{id}`, `POST /track` and `POST /recover` under the same recording. The first analysis sends `none` to assert that no result exists. Every linked write requires a version, including requests without editor headers. A conflict returns HTTP 409 with `X-RC-Conflict: tracks`. Reopen the Run and review the current cars before making another change.
