@@ -29,7 +29,7 @@ def lookup(db, source):
 
 def publish(db, source, versions, result):
     """Persist lap facts without copying telemetry, projected paths or vehicle assignments."""
-    cars = [dict(track=car['id'], name=car['name'],
+    cars = [dict(track=car['id'], name=car.get('name') or f"#{car['id']}",
                  laps=[dict(number=lap['lap_number'], duration=lap['lap_time'],
                             estimated=bool(lap.get('estimated'))) for lap in car['laps']])
             for car in result['cars']]

@@ -117,6 +117,10 @@ class TimingTests(unittest.TestCase):
                 self.assertIsNone(result['calibration'])
                 self.assertEqual(result['timing'], gate)
                 self.assertEqual([len(c['laps']) for c in result['cars']], [2, 1])
+                session = client.links[video_id].source.session_id
+                board = client.get(f'/api/activities/{session}/standings').raise_for_status().json()
+                self.assertEqual([(row['name'], len(row['laps'])) for row in board['entries']],
+                                 [('#1', 2), ('#6', 1)])
                 self.assertEqual([c['stats']['best_lap_number'] for c in result['cars']], [2, 1])
                 self.assertIsNone(result['cars'][0]['stats']['measured_distance'])
                 self.assertTrue(all(s['speed'] is None for c in result['cars'] for s in c['samples']))
