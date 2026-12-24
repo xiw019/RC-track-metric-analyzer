@@ -4,7 +4,21 @@ The comparison starts at `12492e7`. Stage 1 (`02a3de6`) covers crossing geometry
 
 ## Integrated Run workspace
 
-The integrated build was `c58df3d`. The latest [client cleanup](#shared-replay-and-report-controls) is `bfcc3e2` on the development branch. Use an empty library. A rollback requires the matching program and its own catalogue. The new `run-library-v3.sqlite3` leaves earlier libraries untouched. No import, release or installation is part of this check.
+The integrated build was `c58df3d`. The latest [client cleanup](#editor-and-session-recording-tools) is `14fc404` on the development branch. Use an empty library. A rollback requires the matching program and its own catalogue. The new `run-library-v3.sqlite3` leaves earlier libraries untouched. No import, release or installation is part of this check.
+
+### Editor and Session recording tools
+
+Against `f54b00c`, the three changes removed 183 net lines across 26 production files (373 added, 556 deleted). Five test files gained 69 net lines. A TypeScript syntax tree comparison counted 71 → 69 calls to `useState`, 27 → 23 effect and layout effect calls, and 6 → 1 calls to `showModal` in the affected files. Maximum nesting of if statements, conditional expressions, loops, switches and try blocks fell from 3 to 2 in [Workspace](../frontend/src/Workspace.tsx) and 5 to 4 in the language adapter. It rose from 2 to 3 in the Session model because one traversal of Runs and their links now replaces repeated searches.
+
+* `b4ef282` removed 135 net lines. The editor and offline player use the same playback controls. Calibration owns map readiness and the saved finish line. [Car selection](../frontend/src/analysis/useCarDetection.ts) supplies one list for cards, video overlays and click targets. Previously a hidden candidate could intercept a click where it overlapped a visible box. The [Chrome regression](../frontend/tests/selectionScan.browser.mjs) clicks at x = 56, outside the selected box but inside both detections. Only the visible second candidate can be added. A stale setup still blocks the write.
+* `7f5058f` removed 20 net lines. The [shared dialog hook](../frontend/src/useModalDialog.ts) closes before removal. Chrome returned focus to Rename car after Escape and Cancel and to Quick guide after Close. The baseline dropped focus to the page. [Rename checks](../frontend/tests/carEdits.browser.mjs) also covered reopening, a pending save, HTTP 409, draft isolation and bilingual accessible names. Each form retains its own save and retry rules.
+* `14fc404` removed 28 net lines. [Identify track and Align camera](../frontend/src/activity/SessionView.tsx) share a list of available recordings and keep independent selections. Replay uses the original camera index. Results look up indexes by link ID so omitted cameras leave gaps. With every fourth link offline, [runChoices](../frontend/src/activity/model.ts) read source IDs 7,575 → 75 times for 100 links and 187,875 → 375 times for 500. The full returned lists matched. These counts measure property reads. The [small regression](../frontend/tests/activity.test.mjs) also omits the first camera.
+
+Both recording controls used local copies and saved detections. A (cars 4 and 5) and B (14 and 17) each completed 20 exits and reopens. Car IDs, assignments, lap counts and position matched. Each right arrow advanced frame 80 to 81. No active player remained after exit and two video objects remained reachable at each sampled checkpoint. Boundary edits produced one write per recording with the same payload as before. Offline HTML exports started at frames 44 and 461. Both preserved 0.25× speed on lap exit, cleared the lap on a car change and stepped one frame without HTTP requests or script errors. No detection, ReID or physical camera test ran.
+
+The first dashboard check timed out waiting for a Run summary while another build replaced the test assets. The cause was not isolated. With a fixed build, two independent executions of [the 240 Run test](../frontend/tests/longRuns.browser.mjs) passed at 1366 and 360 pixels with the original timeout. The final `python dev.py changed --base f54b00c` also passed in 322.9 seconds, including all 226 Node tests, TypeScript, the production build and all three Chrome fixtures. The activity fixture intentionally failed a final timing write and verified recovery. Hardware capture and packaging remain separate.
+
+To undo this round, revert `14fc404`, `7f5058f` and `b4ef282` in that order. No API, stored data or installation changed.
 
 ### Shared replay and report controls
 
