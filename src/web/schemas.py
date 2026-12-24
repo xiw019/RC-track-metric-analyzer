@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.drivable import DriveMask
+
+
+VehicleId = Annotated[str, Field(pattern='^[a-f0-9]{24}$')]
+VehicleLabel = Annotated[str, Field(min_length=1, max_length=60, pattern=r'^[^\x00-\x1f\x7f]+$')]
 
 
 class Credentials(BaseModel):

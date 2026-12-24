@@ -38,26 +38,26 @@ class VehicleLibrary:
         names = vehicle_directory.names(db)
         shared = _shared(db)
         numbers = vehicle_directory.numbers(db, self.store.session)
-        _, visible = vehicle_directory.visible(db, self.store.workspace, self.store.session, names)
+        identities = vehicle_directory.identities(db, self.store.workspace, self.store.session,
+                                                  names, numbers, stints=rows)
         for row in rows:
             if not shells.current(row['id'], row['vehicle_id']):
                 row['previous_shell'] = True
-        identities = [dict(id=k, name=names.get(k, ''), number=numbers.get(k), cross_session=k in shared,
-                           shell_revision=shells.revision(k))
-                      for k in dict.fromkeys([*names, *numbers]) if k in visible]
+        for car in identities:
+            car.update(cross_session=car['id'] in shared, shell_revision=shells.revision(car['id']))
         return dict(entries=rows, identities=identities)
 
     def save_name(self, vehicle, name, previous, *, cross_session=None, previous_cross_session=None,
                   new_shell=False, previous_shell_revision=None):
         if previous_cross_session is not None and cross_session is None:
             raise Conflict('Refresh the vehicle library and try again.')
-        with self.store.catalogue.transaction(write=True) as db:
-            self.store._session(db)
+        with self.store.assignment_batch() as db:
             session = self.store.session
             names = vehicle_directory.names(db)
             if vehicle is not None:
-                _, visible = vehicle_directory.visible(db, self.store.workspace, session, names)
-                if (vehicle not in visible or names.get(vehicle, '') != previous or
+                known = vehicle in names or vehicle in vehicle_directory.visible(
+                    db, self.store.workspace, session, names)[1]
+                if (not known or names.get(vehicle, '') != previous or
                         cross_session is not None and previous_cross_session != (vehicle in _shared(db))):
                     raise Conflict('Refresh the vehicle library and try again.')
             vehicle_shells.apply_shell_change(db, vehicle, previous_shell_revision, new_shell)

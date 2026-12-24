@@ -74,7 +74,6 @@ def _apply(db, scope, states, spans, names, numbers, batch):
         if any(c.undo or c.vehicle is not None for c in batch.changes):
             raise Conflict('Choose one new car for the selection.')
         new_vehicle = vehicle_directory.save_name(db, None, batch.new_name, names)
-        names[new_vehicle] = batch.new_name.strip()
     for change in batch.changes:
         track = change.track
         if track not in states:
@@ -114,9 +113,7 @@ def _snapshot(db, workspace, scope, spans, change):
     if change:
         vehicle_directory.require_targets(db, workspace, session, (c.vehicle for c in change.changes), names, numbers)
         _apply(db, scope, states, spans, names, numbers, change)
-    _, visible = vehicle_directory.visible(db, workspace, session, names)
-    identities = [dict(id=k, name=names.get(k, ''), number=numbers.get(k))
-                  for k in dict.fromkeys([*numbers, *names]) if k in visible]
+    identities = vehicle_directory.identities(db, workspace, session, names, numbers)
     tracks = [dict(id=k, vehicle=s.vehicle, revision=s.revision, can_undo=s.undo_to is not None)
               for k, s in states.items()]
     return identities, tracks

@@ -4,12 +4,13 @@ from collections import defaultdict
 import secrets
 
 from . import measurement_index
-from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound, bound_recordings
+from .activity_catalogue import Conflict, NotFound, bound_recordings
+from .practice_identity import VISIBLE_STINTS
 
 
-def _create(db):
+def _create(db, name=None, shared=True):
     vehicle = secrets.token_hex(12)
-    db.execute('INSERT INTO practice_vehicles(id) VALUES(?)', (vehicle,))
+    db.execute('INSERT INTO practice_vehicles(id, name, shared) VALUES(?,?,?)', (vehicle, name, shared))
     return vehicle
 
 
@@ -41,18 +42,29 @@ def names(db):
     return dict(db.execute('SELECT id, name FROM practice_vehicles WHERE name IS NOT NULL ORDER BY name COLLATE NOCASE'))
 
 
-def visible(db, workspace, session, named):
+def visible(db, workspace, session, named, *, stints=None):
     """Named cars belong to the owner. Anonymous numbers need current Session evidence."""
     cars = set(named)
-    stints = 0
-    for vehicle, count in db.execute(f"""SELECT e.vehicle_id, count(*) FROM {VISIBLE_RUNS}
-        JOIN stints s ON s.run=r.id
-        JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
-        WHERE r.session=? GROUP BY e.vehicle_id""", (session,)):
-        cars.add(vehicle)
-        stints += count
+    if stints is None:
+        total = 0
+        for vehicle, count in db.execute(f"""SELECT e.vehicle_id, count(*) FROM {VISIBLE_STINTS}
+            JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+            WHERE r.session=? GROUP BY e.vehicle_id""", (session,)):
+            cars.add(vehicle)
+            total += count
+    else:
+        # Live history already resolved the visible Runs in this transaction.
+        total = len(stints)
+        cars.update(row['vehicle_id'] for row in stints)
     cars.update(_recorded(db, workspace, session, cars))
-    return stints, cars
+    return total, cars
+
+
+def identities(db, workspace, session, named, issued, *, stints=None):
+    """Project the same owner names and Session numbers for either editor."""
+    _, cars = visible(db, workspace, session, named, stints=stints)
+    return [dict(id=k, name=named.get(k, ''), number=issued.get(k))
+            for k in dict.fromkeys([*named, *issued]) if k in cars]
 
 
 def require_targets(db, workspace, session, targets, named, issued):
@@ -85,7 +97,9 @@ def save_name(db, vehicle, name, existing, *, cross_session=False):
     if not name or any(k != vehicle and n.casefold() == name.casefold() for k, n in existing.items()):
         raise Conflict('Choose a unique car name.')
     if vehicle is None:
-        vehicle = _create(db)
-    db.execute('UPDATE practice_vehicles SET name=?, shared=COALESCE(?, shared) WHERE id=?',
-               (name, cross_session, vehicle))
+        vehicle = _create(db, name, True if cross_session is None else cross_session)
+    else:
+        db.execute('UPDATE practice_vehicles SET name=?, shared=COALESCE(?, shared) WHERE id=?',
+                   (name, cross_session, vehicle))
+    existing[vehicle] = name
     return vehicle

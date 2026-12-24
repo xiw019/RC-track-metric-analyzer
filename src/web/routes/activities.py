@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...domain.activity import ActivitySession, Event, Run
+from ..schemas import VehicleId, VehicleLabel
 from ..services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.recording_assignments import recording_assignments
@@ -84,7 +85,7 @@ class TrackChange(BaseModel):
     model_config = ConfigDict(extra='forbid')
     track: int = Field(strict=True, ge=1)
     revision: int = Field(strict=True, ge=0)
-    vehicle: str | None = Field(pattern='^[a-f0-9]{24}$')
+    vehicle: VehicleId | None
     undo: bool = Field(False, strict=True)
 
 
@@ -92,7 +93,7 @@ class TrackBatch(BaseModel):
     model_config = ConfigDict(extra='forbid')
     tracks_version: str = Field(min_length=1, max_length=160)
     changes: list[TrackChange] = Field(min_length=1, max_length=500)
-    new_name: str | None = Field(None, min_length=1, max_length=60, pattern=r'^[^\x00-\x1f\x7f]+$')
+    new_name: VehicleLabel | None = None
 
 
 def register_activities(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs, reports):

@@ -21,7 +21,7 @@ from ...live.continuous import Continuous
 from ...live.devices import cameras
 from ...live.receiver import HEIGHT, WIDTH, finish_recording
 from ...live.session import CAPTURE_CHANGED, TIMING_STOPPED, LiveSession, storage_full
-from ..schemas import Car
+from ..schemas import Car, VehicleId, VehicleLabel
 from ..services import practice_archive
 from ..services.activity_catalogue import CatalogueUnavailable
 from ..services.activity_workspace import ActivityWorkspace
@@ -79,9 +79,9 @@ class LiveCars(BaseModel):
 
 class VehicleName(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    vehicle: str | None = Field(default=None, pattern='^[a-f0-9]{24}$')
+    vehicle: VehicleId | None = None
     previous: str = Field('', max_length=60)
-    name: str = Field(min_length=1, max_length=60, pattern=r'^[^\x00-\x1f\x7f]+$')
+    name: VehicleLabel
     cross_session: bool = Field(default=False, strict=True)
     previous_cross_session: bool = Field(default=False, strict=True)
     new_shell: bool = Field(default=False, strict=True)
@@ -95,7 +95,7 @@ class StintMove(BaseModel):
     revision: int = Field(ge=0, strict=True)
     learn: bool = Field(default=True, strict=True)
     undo: bool = Field(default=False, strict=True)
-    target: str | None = Field(pattern='^[a-f0-9]{24}$')
+    target: VehicleId | None
 
 
 class StintBatch(BaseModel):

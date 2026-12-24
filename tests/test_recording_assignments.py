@@ -77,6 +77,9 @@ class RecordedAssignments(unittest.TestCase):
         library = f'/api/practice/{other[0]}/identities'
         with self.desktop() as client:
             self.assertEqual(self.read(client, self.live + '/summary'), dict(cars=0, stints=0))
+            for invalid in ('A' * 61, 'Car\n1'):
+                self.assertEqual(client.post(self.live, json=dict(name=invalid)).status_code, 422)
+                self.save(client, self.read(client), change(), new_name=invalid, status=422)
             first = self.save(client, self.read(client), change(), new_name='Copper')
             car, = first['identities']
             self.assertEqual(self.read(client, self.live + '/summary'), dict(cars=1, stints=0))
@@ -204,6 +207,9 @@ class RecordedAssignments(unittest.TestCase):
             shared = next(i for i in live['identities'] if i['id'] == car['id'])
             self.assertEqual(shared['number'], 1)
             self.assertFalse(shared['cross_session'])
+            self.assertEqual(self.read(client)['identities'], [
+                {k: identity[k] for k in ('id', 'name', 'number')} for identity in live['identities']
+            ])
             live_id = live['entries'][0]['vehicle_id']
             self.save(client, empty, change(revision=4, vehicle=live_id))
             self.assertEqual(self.assigned(version), {7: dict(id=live_id, name='', number=2)})
