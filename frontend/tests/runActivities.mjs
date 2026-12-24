@@ -404,12 +404,12 @@ try {
   const playhead = frame.locator("#slider");
   await playhead.fill("20");
   await switcher.focus();
-  await switcher.evaluate((select) => {
+  await switcher.evaluate((select, id) => {
     for (let i = 0; i < 2; i++) {
-      select.value = "1";
+      select.value = id;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     }
-  });
+  }, clip.id);
   await pending.promise;
   try {
     await page.keyboard.press("Escape");
@@ -424,11 +424,11 @@ try {
   }
   await page.getByText("Run source unavailable.", { exact: true }).waitFor();
   assert.deepEqual(opened.slice(beforeSwitch).filter((url) => url === clipUrl), [clipUrl]);
-  assert.equal(await switcher.inputValue(), "0");
+  assert.equal(await switcher.inputValue(), full.id);
   assert.equal(await playhead.inputValue(), "20");
   assert.ok(await switcher.evaluate((el) => el.getRootNode().activeElement === el));
   assert.equal(await page.locator(".editorName").innerText(), "Thursday Practice / Warmup");
-  await switcher.selectOption("1");
+  await switcher.selectOption(clip.id);
   await frame.waitFor({ state: "detached" });
   assert.equal(await page.locator(".editorName").innerText(), "Thursday Practice / Test tires");
   await button("Back to runs", page).waitFor();

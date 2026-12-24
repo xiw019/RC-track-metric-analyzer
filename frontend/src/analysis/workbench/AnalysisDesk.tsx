@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { Component, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { Component, type SyntheticEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft } from "lucide-react";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
@@ -127,6 +127,9 @@ function ReportHost(props: Props) {
     trigger.current = null;
   }, [blocked, insights]);
 
+  // Inert blocks user input but a control can still receive a queued click during a Run switch.
+  const inactive = insights || blocked;
+  const guard = inactive ? (event: SyntheticEvent) => event.stopPropagation() : undefined;
   return (
     <>
       <section
@@ -134,9 +137,14 @@ function ReportHost(props: Props) {
         aria-label="Run analysis"
         ref={attach}
         tabIndex={-1}
-        inert={insights || blocked}
+        inert={inactive}
+        onClickCapture={guard}
+        onChangeCapture={guard}
+        onInputCapture={guard}
+        onPointerDownCapture={guard}
+        onPointerMoveCapture={guard}
         onKeyDown={(e) => {
-          if (!desk || blocked || insights || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (!desk || inactive || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
           const tag = (e.nativeEvent.composedPath()[0] as Element).tagName;
           if (e.key === "Escape" && !document.fullscreenElement && tag !== "SELECT") {
             e.preventDefault();

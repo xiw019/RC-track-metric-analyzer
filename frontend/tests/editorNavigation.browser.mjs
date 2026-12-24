@@ -45,7 +45,7 @@ export async function checkEditorNavigation({
   assert.ok(await car.isVisible());
 
   await button("Analysis report", page).press("Enter");
-  await switcher.selectOption("1");
+  await switcher.selectOption({ label: "Thursday Practice / Test tires" });
   await start.waitFor();
   assert.equal(await start.inputValue(), "00:06.000");
   assert.equal(await end.inputValue(), "00:10.000");
