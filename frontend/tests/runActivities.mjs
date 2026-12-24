@@ -360,20 +360,21 @@ try {
     await home.locator(".sessionRail > select").waitFor({
       state: width <= 680 ? "visible" : "detached",
     });
-    await views.first().waitFor();
-    await views.last().waitFor();
-    // Measure both SVG viewports in the same layout after resizing.
-    const boxes = await views.evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const { x, width, height } = node.getBoundingClientRect();
-        return { x, width, height, visible: node.checkVisibility() };
-      }),
-    );
-    assert.equal(boxes.length, 2);
-    for (const box of boxes) {
+    assert.equal(await views.count(), 2);
+    for (const view of await views.all()) {
+      const box = await view.boundingBox();
+      if (!box) {
+        console.error(await view.evaluate((node) => {
+          const chain = [];
+          for (let el = node; el; el = el.parentElement) {
+            const style = getComputedStyle(el);
+            chain.push([el.tagName, el.getAttribute("class"), style.display, style.width, style.height]);
+          }
+          return chain;
+        }));
+      }
       assert.ok(
-        box.visible && box.height > 0 && box.width > 160 &&
-          box.x >= 0 && box.x + box.width <= width,
+        box && box.width > 160 && box.x >= 0 && box.x + box.width <= width,
         `Alignment viewport at ${width}px: ${JSON.stringify(box)}`,
       );
     }

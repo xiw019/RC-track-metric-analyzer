@@ -450,9 +450,13 @@ form.actBar {
   font-size: 13px;
 }
 .alignmentViews {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
+}
+.alignmentViews > div {
+  flex: 1 1 300px;
+  min-width: 0;
 }
 .alignmentViews svg {
   margin-top: 8px;
