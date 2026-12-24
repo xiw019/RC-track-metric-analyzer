@@ -27,7 +27,7 @@ import {
   trends,
 } from "./speedColors";
 import { useReplayDisplay } from "./ReplayDisplay";
-import { carColor, frameRange } from "./paths";
+import { carColor, sampleAtFrame } from "./paths";
 import { traceSeconds, seconds } from "./chrono";
 import type { Circuit } from "./circuit";
 import { drawCircuit } from "./circuitLayer";
@@ -322,7 +322,7 @@ export default function MetricMap({
           )}
           <canvas ref={canvas} />
           {(photo ? cars : [car]).map((other) => {
-            const row = frameRange(other.samples, frame, frame)[0];
+            const row = sampleAtFrame(other.samples, frame);
             const estimated = !row?.observed;
             const where = estimated
               ? estimatedPosition(estimates.get(other.id) ?? [], frame)

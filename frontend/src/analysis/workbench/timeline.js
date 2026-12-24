@@ -179,12 +179,12 @@ function drawTimeline(chart, ctx, w, h) {
     ctx.strokeStyle = cols[i];
     ctx.lineWidth = i === a ? 2 : 1;
     ctx.globalAlpha = i === a ? 1 : 0.55;
-    let connected = false;
+    let previous = -2;
     ctx.beginPath();
-    for (let f = d.first; f <= d.last; f++) {
-      const v = curr(i, f)?.speed;
-      if (Number.isFinite(v)) ctx[connected ? "lineTo" : "moveTo"](x(f), y(v));
-      connected = Number.isFinite(v);
+    for (const { frame, speed } of c(i).samples.range(d.first, d.last + 1)) {
+      if (!Number.isFinite(speed)) continue;
+      ctx[frame === previous + 1 ? "lineTo" : "moveTo"](x(frame), y(speed));
+      previous = frame;
     }
     ctx.stroke();
     ctx.globalAlpha = 1;

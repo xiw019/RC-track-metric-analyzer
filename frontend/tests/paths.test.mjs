@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bySamples, frameRange, sessionTrace } from "../src/replay/paths.ts";
+import { bySamples, frameRange, sampleAtFrame, sessionTrace } from "../src/replay/paths.ts";
 
 const point = (frame) => ({ frame, x: frame, y: 7, observed: true });
+
+test("Metric map lookup returns an exact raw row even for an unobserved frame", () => {
+  const rows = [point(900), { ...point(901), observed: false }, point(1400)];
+  for (const frame of [899, 900, 901, 902, 1399, 1400, 1401])
+    assert.equal(sampleAtFrame(rows, frame), frameRange(rows, frame, frame)[0] ?? null);
+  const repeated = [point(0), point(2), { ...point(2), observed: false }, point(3)];
+  assert.equal(sampleAtFrame(repeated, 2), repeated[1]);
+  assert.equal(sampleAtFrame([], 0), null);
+});
 
 test("Range selection preserves inclusive bounds and sparse frame numbers", () => {
   const rows = [10, 11, 14, 17, 18, 32].map(point);

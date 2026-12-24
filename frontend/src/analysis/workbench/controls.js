@@ -92,7 +92,7 @@ const c = (i) => d.cars[i],
   car = (i) => c(selection[i].car),
   who = (i) => car(i).name + " L" + race(i).n,
   co = (i) => colors[i],
-  curr = (i, f = frame) => c(i).samples[clamp(f, 0, d.frames - 1)],
+  curr = (i, f = frame) => c(i).samples.atFrame(clamp(f, 0, d.frames - 1)),
   at = (i, f = frame) =>
     laps(i).findIndex((l) => f / d.fps >= l.start && f / d.fps < l.end);
 const elapsed = (i, x) => settings.alignment.elapsedAt(race(i), x);

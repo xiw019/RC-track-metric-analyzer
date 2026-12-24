@@ -110,6 +110,20 @@ The desktop list still mounts all matches. Clearing a narrow filter can exceed o
 
 On `c71c42c`, [frameIndex](../frontend/src/analysis/workbench/session.ts) allocates a full source-length array per car. Create 1,800 observed samples per car for eight cars. Compare a 30-second recording at 60 FPS with the final 30 seconds of a three-hour recording at the same frame rate. Keep the observations and resulting indices alive, collect garbage before and after indexing and compare Node heap use. Across five separate processes the median increase was 202,864 bytes for the short source and 40,673,592 bytes for the long source. The latter allocated 5,184,000 slots to address 14,400 samples. This isolates index storage from the browser and decoder.
 
+Repeated in Chrome 159 on Windows against `17f07ee`. Each cell below gives the median of five fresh pages after warmup. Keep the input samples alive and measure the additional heap retained by all eight indices after garbage collection. Times cover index construction. These synthetic measurements exclude source data, decoding and rendering. Small heap differences are noisy.
+
+| Eight cars at 60 FPS | Previous extra heap | Current extra heap | Previous time | Current time |
+| --- | ---: | ---: | ---: | ---: |
+| Continuous 30 seconds | 58,332 B | 1,340 B | 0.6 ms | 0.5 ms |
+| Last 30 seconds of three hours | 20,737,096 B | 1,340 B | 25.9 ms | 0.4 ms |
+| First and last 15 seconds of three hours with missed observations | 20,737,072 B | 63,964 B | 25.2 ms | 0.7 ms |
+
+Five separate Node runs with a drawing stub showed the cost of each access pattern. For the split recording, median trace generation fell from 16.06 to 0.17 ms, chart drawing from 73.32 to 0.66 ms and trails from 92.57 to 0.84 ms. For 10,800 consecutive samples per car, 14,400 random seeks took 1.02 ms against 0.49 ms previously and full traces took 1.17 ms against 0.84 ms. These timings measure code paths in isolation.
+
+Independent comparisons matched the previous drawing operations, trace points and timing on 240 generated clips, plus 8,520 dense G sampling cases. On [recordings A and B](#recording-checks), all 36 camera and focus hashes matched at six positions per recording. JSON and CSV exports matched byte for byte. Reopening without the media kept both saved reports readable without writes or media requests. These checks used saved detections. All 169 frontend tests, the production build and three Chrome exercises passed.
+
+To roll back, revert the recording adapter, replay helpers, consumers and their tests together and rebuild the frontend. Stored data is unchanged.
+
 ## Reopening a measured report
 
 At `c71c42c`, even an unchanged report repeated measurement and JSON serialization on every visit. The [reopen tests](../tests/test_report_reopen.py) counted one extra measurement in all four combinations of online or offline and calibrated or uncalibrated. Repeating each read now skips both steps. [Storage tests](../tests/test_report_cache.py) check owner and parent identity, separate online and offline entries, replacement and eviction by count and bytes.

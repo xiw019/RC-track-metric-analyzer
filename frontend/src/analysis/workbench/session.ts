@@ -1,30 +1,48 @@
-import { bySamples } from "../../replay/paths.ts";
+import { bySamples, sampleAtFrame, samplesBetween } from "../../replay/paths.ts";
 import { speedCeiling } from "../../replay/speedColors.ts";
 import { clipRange } from "../../activity/model.ts";
 import type { Result, Sample, Video } from "../../types";
 
-// Keep the source clock even for sparse clips. A correction replaces the sample
-// array. Renaming a car or revisiting the editor can reuse its frame index.
-export function frameIndex(frames: number) {
-  return bySamples((rows) => {
-    const samples = new Array<Readonly<Sample> | null>(frames).fill(null);
-    let hasSpeed = false;
-    for (const sample of rows) {
-      if (!sample.observed) continue;
-      samples[sample.frame] = sample;
-      hasSpeed ||= Number.isFinite(sample.speed);
-    }
-    return { samples, hasSpeed };
-  });
-}
+// Source frame numbers belong to the observations, independent of video
+// duration or playback rate. A correction replaces the sample array.
+export const frameIndex = bySamples((rows) => {
+  let ordered = true;
+  let complete = true;
+  let hasSpeed = false;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (i && row.frame <= rows[i - 1].frame) ordered = false;
+    if (!row.observed) complete = false;
+    else hasSpeed ||= Number.isFinite(row.speed);
+  }
+
+  let observed = complete ? rows : rows.filter((row) => row.observed);
+  if (!ordered) {
+    // Preserve the last observed value at a repeated frame without editing the report.
+    const latest = new Map<number, Sample>();
+    for (const row of observed) latest.set(row.frame, row);
+    observed = [...latest.values()].sort((a, b) => a.frame - b.frame);
+  }
+  // Retain direct lookup on dense timelines even when a car was temporarily lost.
+  const timeline = ordered ? rows : observed;
+  const first = timeline[0]?.frame ?? 0;
+  const dense = timeline.at(-1)?.frame === first + timeline.length - 1;
+  return {
+    observed,
+    contiguous: dense && observed === timeline,
+    hasSpeed,
+    atFrame(frame: number) {
+      const row = dense ? timeline[frame - first] : sampleAtFrame(timeline, frame);
+      return row?.observed ? row : null;
+    },
+    range: (first: number, endExclusive: number) =>
+      samplesBetween(observed, first, endExclusive),
+  };
+});
 
 // All recordings share one timeline. Aligned traces unlock comparison only
 // when every recorded lap is represented, including laps from slower cars.
-export function recordingSession(
-  v: Video,
-  r: Result | null,
-  index = frameIndex(v.frames),
-) {
+export function recordingSession(v: Video, r: Result | null) {
   const chrono = r?.chrono,
     bird = r?.bird,
     calibration = r?.calibration ?? v.calibration;
@@ -34,8 +52,8 @@ export function recordingSession(
     hasSpeed = false;
   const cars = (r?.cars ?? []).map((car) => {
     const measured = chrono?.cars?.[String(car.id)];
-    const frames = index(car.samples);
-    hasSpeed ||= frames.hasSpeed;
+    const samples = frameIndex(car.samples);
+    hasSpeed ||= samples.hasSpeed;
     if (!car.laps.length) complete = false;
     const laps = car.laps.map((l) => {
       count++;
@@ -66,7 +84,7 @@ export function recordingSession(
     return {
       name: car.name,
       stats: car.stats,
-      samples: frames.samples,
+      samples,
       laps,
       average: measured?.stats?.average,
       consistency: measured?.stats?.consistency,

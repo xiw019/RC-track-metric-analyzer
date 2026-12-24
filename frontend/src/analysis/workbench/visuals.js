@@ -73,9 +73,10 @@ function hasWorld(s) {
 }
 function trail(ctx, i, f0, f1, xy, color, width, fade = false, cam = false) {
   let prev, old;
-  for (let f = Math.max(0, f0); f <= Math.min(d.frames - 1, f1); f++) {
-    let s = curr(i, f);
-    if (!s || (!cam && !hasWorld(s))) continue;
+  const rows = c(i).samples.range(Math.max(0, f0), Math.min(d.frames, f1 + 1));
+  for (const s of rows) {
+    if (!cam && !hasWorld(s)) continue;
+    const f = s.frame;
     const p = xy(cam ? [s.x, s.y] : s.world);
     if (prev && f - old < d.fps * 0.45) {
       ctx.globalAlpha = fade ? 0.08 + (0.92 * (f - f0)) / (f1 - f0) : 1;
@@ -420,12 +421,18 @@ function paceGraph() {
 function turnSign(i) {
   const car = c(i);
   if (car.turnSign) return car.turnSign;
-  const n = Math.max(2, Math.round(d.fps * 0.12)),
-    s = car.samples;
+  const n = Math.max(2, Math.round(d.fps * 0.12));
+  const { observed, atFrame, contiguous } = car.samples;
+  // Keep the stride anchored to the camera clock across gaps and clip starts.
+  const start = contiguous ? n + (3 - (observed[0].frame % 3)) % 3 : 0;
   let vote = 0;
-  for (let f = n; f < s.length - n; f += 3) {
-    const p = s[f - n], m = s[f], q = s[f + n];
-    if (!p || !q || m?.g_lat == null || Math.abs(m.g_lat) < 0.5) continue;
+  for (let j = start; j < observed.length; j += contiguous ? 3 : 1) {
+    const m = observed[j];
+    if (!contiguous && (m.frame - n) % 3) continue;
+    if (m.g_lat == null || Math.abs(m.g_lat) < 0.5) continue;
+    const p = contiguous ? observed[j - n] : atFrame(m.frame - n);
+    const q = contiguous ? observed[j + n] : atFrame(m.frame + n);
+    if (!p || !q) continue;
     const turn =
       (m.x - p.x) * (q.y - m.y) - (m.y - p.y) * (q.x - m.x);
     if (turn) vote += Math.sign(turn) === Math.sign(m.g_lat) ? 1 : -1;
@@ -450,7 +457,7 @@ function liveG() {
     x = w / 2,
     y = h / 2;
   if (!c(a).gScale) {
-    const peak = c(a).samples.reduce(
+    const peak = c(a).samples.observed.reduce(
       (m, s) => (hasG(s) ? Math.max(m, Math.hypot(s.g_long, s.g_lat)) : m),
       1,
     );
@@ -470,8 +477,7 @@ function liveG() {
   text(ctx, "R", x + r + 3, y + 4, "#888", 10);
   const xy = (s) => feltG(s, sign, x, y, r / max);
   const trail = [];
-  for (let f = frame - Math.round(d.fps * 0.6); f <= frame; f++) {
-    const s = c(a).samples[f];
+  for (const s of c(a).samples.range(frame - Math.round(d.fps * 0.6), frame + 1)) {
     if (hasG(s)) trail.push(xy(s));
   }
   if (trail.length > 1) line(ctx, trail, cols[a] + "88", 2);
@@ -495,9 +501,10 @@ function meter() {
     x = w / 2,
     y = h / 2;
   if (!el.samples) {
-    el.samples = car(0)
-      .samples.slice(fl(race(0).start), fl(race(0).end))
-      .filter(hasG);
+    el.samples = [];
+    for (const s of car(0).samples.range(fl(race(0).start), fl(race(0).end))) {
+      if (hasG(s)) el.samples.push(s);
+    }
     el.peak = el.samples.reduce(
       (m, s) => Math.max(m, Math.ceil(Math.hypot(s.g_long, s.g_lat))),
       1,

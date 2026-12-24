@@ -63,7 +63,7 @@ function desk(input) {
   const ui = runInNewContext(
     '(()=>{"use strict";' +
       source +
-      '\npaint=()=>paints.push(usesFrames()?frame:q);return ({draw:(x)=>{q=x;chart("chart",[4,5,7,0])},mount:window.mountDesk,go,openRow,channelAt,loc,elapsed,page:()=>page,unavailable});})()',
+      '\npaint=()=>paints.push(usesFrames()?frame:q);return ({draw:(x)=>{q=x;chart("chart",[4,5,7,0])},mount:window.mountDesk,go,openRow,channelAt,loc,elapsed,page:()=>page,unavailable,turnSign,meter,drawTimeline});})()',
     context,
   );
   ui.mount({
@@ -145,6 +145,54 @@ function fixture() {
     },
   };
 }
+
+test("G direction uses absolute camera frame steps and the lap excludes its finish", () => {
+  const result = fixture();
+  result.start_frame = 397;
+  const car = result.cars[0];
+  car.samples = [397, 400, 402, 404, 405, 406, 439, 440].map((frame) => ({
+    frame, observed: frame !== 405, x: frame, y: frame === 406 ? 1 : 0,
+    g_lat: frame === 404 ? -1 : 0, g_long: frame === 440 ? 20 : 0,
+  }));
+  const { ui, nodes } = desk(recordingSession(video, result));
+  // At 10 FPS the old stride starts at frame 2 and votes every third frame.
+  assert.equal(ui.turnSign(0), -1);
+  nodes.set("meter", nodes.get("chart"));
+  ui.meter();
+  const meter = nodes.get("meter");
+  assert.deepEqual(Array.from(meter.samples, (s) => s.frame), [400, 402, 404, 406, 439]);
+  assert.equal(meter.peak, 1);
+});
+
+test("A dense clip keeps the G sampling phase for every possible start offset", () => {
+  for (const start of [396, 397, 398]) {
+    const result = fixture();
+    result.start_frame = start;
+    result.cars[0].samples = Array.from({ length: 20 }, (_, i) => ({
+      frame: start + i, observed: true, x: i, y: i * i,
+      g_lat: (start + i - 2) % 3 === 0 ? -1 : 1,
+    }));
+    const { ui } = desk(recordingSession(video, result));
+    assert.equal(ui.turnSign(0), -1);
+  }
+});
+
+test("The speed chart breaks at missing frames and absent speeds", () => {
+  const result = fixture();
+  result.start_frame = 400;
+  result.end_frame = 411;
+  result.cars[0].samples = [399, 400, 401, 403, 404, 405, 406, 407, 411, 412].map(
+    (frame) => ({ frame, speed: frame === 405 ? null : 1, observed: frame !== 407 }),
+  );
+  const { ui, nodes } = desk(recordingSession(video, result));
+  const ctx = nodes.get("chart").getContext("2d");
+  const strokes = [];
+  ctx.moveTo = () => strokes.push("start");
+  ctx.lineTo = () => strokes.push("join");
+  ui.drawTimeline({}, ctx, 500, 360);
+  // Ignore the four horizontal grid lines.
+  assert.deepEqual(strokes.slice(8), ["start", "join", "start", "join", "start", "start"]);
+});
 
 function slowPlayback(result) {
   const { context, nodes } = desk(recordingSession(video, result));

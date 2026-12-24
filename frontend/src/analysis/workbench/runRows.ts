@@ -1,4 +1,5 @@
 import type { recordingSession } from "./session";
+import { lowerBound } from "../../replay/paths.ts";
 
 export type Replay = ReturnType<typeof recordingSession>;
 export type Car = {
@@ -112,21 +113,19 @@ export function timingRows(base: string, data: Summary, prior: Row[] = []): Row[
 }
 
 export function recordedTrace({ replay, car, start, end }: RecordedLap): Trace {
-  const samples = replay.cars[car].samples;
+  const rows = replay.cars[car].samples.observed;
   const first = Math.max(0, Math.ceil(start * replay.fps));
-  const last = Math.min(samples.length - 1, Math.floor(end * replay.fps));
+  const last = Math.min(replay.frames - 1, Math.floor(end * replay.fps));
   const step = Math.max(1, Math.ceil((last - first) / 600));
   const points: Point[] = [];
-  let gap = true;
-  for (let i = first; i <= last; i++) {
-    const sample = samples[i];
-    if (!sample) {
-      gap = true;
-      continue;
-    }
-    if (!gap && (i - first) % step && i !== last) continue;
-    points.push([i / replay.fps - start, sample.speed, sample.x, sample.y, gap]);
-    gap = false;
+  let previous = -2;
+  for (let i = lowerBound(rows, first); i < rows.length; i++) {
+    const { frame, speed, x, y } = rows[i];
+    if (frame > last) break;
+    const gap = frame !== previous + 1;
+    previous = frame;
+    if (!gap && (frame - first) % step && frame !== last) continue;
+    points.push([frame / replay.fps - start, speed, x, y, gap]);
   }
   return {
     points,

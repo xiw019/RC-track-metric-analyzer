@@ -12,7 +12,7 @@ export function bySamples<T>(build: (samples: Sample[]) => T) {
 
 // A portable review may omit missing frames. Search ordered frame numbers
 // instead of assuming that array offsets always equal elapsed frames.
-function lowerBound(rows: Sample[], frame: number) {
+export function lowerBound(rows: Sample[], frame: number) {
   let lo = 0,
     hi = rows.length;
   while (lo < hi) {
@@ -21,6 +21,25 @@ function lowerBound(rows: Sample[], frame: number) {
     else hi = mid;
   }
   return lo;
+}
+
+// Keep the first exact match, including an unobserved row used for estimates.
+export function sampleAtFrame(rows: Sample[], frame: number) {
+  const row = rows[lowerBound(rows, frame)];
+  return row?.frame === frame ? row : null;
+}
+
+function* partialRange(rows: Sample[], first: number, end: number) {
+  for (let i = lowerBound(rows, first); i < rows.length && rows[i].frame < end; i++)
+    yield rows[i];
+}
+
+// A whole timeline can iterate its array directly. A moving trail can visit
+// just its own interval without slicing another array for every video frame.
+export function samplesBetween(rows: Sample[], first: number, end: number) {
+  if (!rows.length || (first <= rows[0].frame && end > rows.at(-1)!.frame))
+    return rows;
+  return partialRange(rows, first, end);
 }
 
 export function frameRange(rows: Sample[], first: number, last: number) {

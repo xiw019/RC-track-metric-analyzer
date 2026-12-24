@@ -15,7 +15,7 @@ import {
   TrackingProgress,
 } from "./analysis/TrackingControls";
 
-import { frameIndex, recordingSession } from "./analysis/workbench/session";
+import { recordingSession } from "./analysis/workbench/session";
 import { tr } from "./locale/Language";
 import { inspectGrid } from "./calibration/useGridEdits";
 import { useVerifiedGrid } from "./calibration/VerifiedGrid";
@@ -611,15 +611,13 @@ export default function Workspace({
     acceptReport,
     !!job || external || busy || renaming || !!limitsView || !!finishView || reportStale,
   );
-  const indexFrames = useMemo(() => frameIndex(v.frames), [v.frames]);
   const sessionData = useMemo(() => {
     if (editing || finishView || reportStale) return null;
     return recordingSession(
       { ...v, calibration: calibrated ? saved : null },
       result,
-      indexFrames,
     );
-  }, [editing, finishView, reportStale, v, result, calibrated, saved, indexFrames]);
+  }, [editing, finishView, reportStale, v, result, calibrated, saved]);
   // Map the track as soon as the floor tiles are found, so the driver sees it happen.
   const proposal =
     trackGrid.state.kind === "ready" ? trackGrid.edits?.cal : undefined;

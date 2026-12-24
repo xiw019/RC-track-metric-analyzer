@@ -114,3 +114,21 @@ test("Recording laps stay with their linked view, local car and fractional clock
     });
   }
 });
+
+test("Long laps preserve the downsampling phase and resume immediately after gaps", () => {
+  const first = 642001, last = first + 1800;
+  const samples = [0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 1799, 1800].map((offset) => ({
+    frame: first + offset, x: offset, y: 0, speed: 1, observed: offset !== 10,
+  }));
+  const replay = recordingSession(
+    { id: "late", name: "Final", fps: 1, frames: 648000 },
+    { cars: [{ id: 5, name: "Green", samples, stats: {}, laps: [
+      { lap_number: 1, start_frame: first, end_frame: last, lap_time: last - first },
+    ] }] },
+  );
+  const trace = recordedTrace(recordedRows(replay)[0].laps[0]);
+  assert.deepEqual(trace.points.map(([time, , , , gap]) => [time, gap]), [
+    [0, true], [3, false], [8, true], [9, false], [11, true], [12, false],
+    [1799, true], [1800, false],
+  ]);
+});
