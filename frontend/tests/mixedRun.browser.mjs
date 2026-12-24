@@ -58,7 +58,7 @@ try {
     assert.deepEqual(await rows(page).locator("td:nth-child(2)").allTextContents(), ["1", "1"]);
   }
   const liveDirectory = origin + "/api/practice/" + owner.id + "/identities";
-  const review = (page) => page.getByRole("dialog", { name: "Check identity" });
+  const review = (page) => page.getByRole("dialog", { name: "Review identity" });
   const car = (page) => review(page).getByRole("combobox");
   const liveReads = [];
   a.on("request", (r) => {
@@ -67,7 +67,7 @@ try {
   for (const page of [a, b]) {
     await button(page, "Car 1").click();
     await page.locator(".runLaps section").nth(1).locator("button").click();
-    await button(page, "Check identity").press("Enter");
+    await button(page, "Review identity").press("Enter");
     await car(page).and(page.locator(":focus")).waitFor();
     assert.equal(await car(page).locator(":checked").innerText(), "Car 2");
     assert.match(await review(page).innerText(), /Car 2 · 1 · 4.000 s/);
@@ -89,7 +89,7 @@ try {
   assert.equal(await selected(a).count(), 2);
   for (const page of [a, b]) {
     await page.keyboard.press("Escape");
-    await button(page, "Check identity").and(page.locator(":focus")).waitFor();
+    await button(page, "Review identity").and(page.locator(":focus")).waitFor();
   }
   await button(b, "简体中文").click();
   await button(b, "核对归属").press("Enter");
@@ -119,8 +119,8 @@ try {
   }, { times: 1 });
   await picker(b).selectOption("live");
   await button(b, "Car 1").click();
-  assert.equal(await button(b, "Check identity").count(), 0, "A Run still timing elsewhere is read-only");
-  await button(b, "Check identity").waitFor(); // The other window has now stopped timing.
+  assert.equal(await button(b, "Review identity").count(), 0, "A Run still timing elsewhere is read-only");
+  await button(b, "Review identity").waitFor(); // The other window has now stopped timing.
   await picker(b).selectOption(side.id);
   await button(b, "Side").waitFor();
   await delayedWrite(b, url, "Use this result");
@@ -165,7 +165,7 @@ try {
   await panel(a).getByRole("checkbox").check();
   await panel(a).getByRole("combobox").selectOption({ label: "Car 2" });
   await panel(a).locator("summary").click();
-  await button(a, "Check identity").press("Enter");
+  await button(a, "Review identity").press("Enter");
   await car(a).and(a.locator(":focus")).waitFor();
   assert.match(await review(a).innerText(), /#7 · Side/);
   await car(a).selectOption({ label: "Car 1" });
@@ -184,7 +184,7 @@ try {
   await button(a, "Assign").press("Enter");
   await a.locator(".runLegend").getByText(/Car 1/).waitFor();
   await button(a, "Close").click();
-  await button(a, "Check identity").and(a.locator(":focus")).waitFor();
+  await button(a, "Review identity").and(a.locator(":focus")).waitFor();
   await panel(a).locator("summary").click();
   assert.ok(await panel(a).getByRole("checkbox").isChecked());
   assert.equal(await panel(a).getByRole("combobox").locator(":checked").innerText(), "Car 2");

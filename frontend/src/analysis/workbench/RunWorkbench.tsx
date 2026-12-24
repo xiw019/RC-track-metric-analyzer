@@ -245,7 +245,7 @@ function RunView({
               Lap Analysis
             </button>
             {canCheck && <button aria-haspopup="dialog" disabled={saving} onClick={() => setReview(true)}>
-              Check identity
+              Review identity
             </button>}
           </>
         )}

@@ -64,7 +64,7 @@ export async function checkLongLaps(page, origin) {
   assert.ok(await focused(selected));
   await page.keyboard.press("Enter");
   await page.getByText("Green · 768", { exact: true }).waitFor();
-  assert.equal(await button("Check identity").count(), 0, "An active capture must stay read-only");
+  assert.equal(await button("Review identity").count(), 0, "An active capture must stay read-only");
   const paths = page.locator(".runPath path");
   await paths.first().waitFor({ state: "attached" });
   const offset = await list.evaluate((el) => el.scrollTop);

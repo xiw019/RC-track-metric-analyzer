@@ -29,7 +29,7 @@ export function LapIdentity({ lap, children, close }: {
   return (
     <dialog ref={modal} className="guide lapReview" aria-labelledby="reviewLap"
       onCancel={(e) => { e.preventDefault(); if (!saving) close(); }}>
-      <h2 id="reviewLap">Check identity</h2>
+      <h2 id="reviewLap">Review identity</h2>
       <strong translate="no">{lap.name} · {lap.number} · {lapTime(lap.duration)} s</strong>
       <div className="recordedAssignments">{children}</div>
       {saving && <span role="status">Saving…</span>}
