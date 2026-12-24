@@ -22,7 +22,9 @@ run. Studio records video without audio. Open the saved Run for analysis.
 @STEPS@
 Installed recordings and sessions are stored locally in
 %LOCALAPPDATA%\RC Track Studio\Library. In portable mode (portable.flag next
-to the executable), use the Library folder next to the executable.
+to the executable), use a writable folder. This copy keeps Library, WebView
+preferences and the startup log next to the executable. Portable preferences
+start fresh and persist in that copy. Keep the WebView folder private.
 Close the app before copying or backing up these folders. Reinstalling the
 app does not erase your library.
 
