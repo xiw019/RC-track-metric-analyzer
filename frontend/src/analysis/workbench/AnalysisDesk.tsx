@@ -5,6 +5,7 @@ import { measuredSpeedColor, speedTicks, speedStops, trendFor, trends } from "..
 import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
 import { attachLanguage, toggleLanguage, tr } from "../../locale/Language";
 import { useRef, useEffect, useState } from "react";
+import type { Mode } from "../../flow/navigation";
 import type { AnalysisChoice } from "../../activity/model";
 import type { recordingSession } from "./session";
 import RunWorkbench from "./RunWorkbench";
@@ -37,11 +38,12 @@ const historyFor = replayHistory();
 
 type Props = {
   historyKey: string;
+  blocked: boolean;
   onActivities: () => void;
   data: ReturnType<typeof recordingSession>;
   library: AnalysisChoice[];
   choose: (id: string) => void;
-  exit: (mode: "scale" | "select" | "review" | "finish", frame: number) => void;
+  exit: (mode: Mode, frame: number) => void;
 };
 type Desk = Window & {
   mountDesk: (
@@ -55,6 +57,14 @@ export default function AnalysisDesk(props: Props) {
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
+  // The finish dialog belongs to the parent document. A native dialog cannot
+  // put focus back on the specific button inside this frame.
+  const finishTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (props.blocked) return;
+    finishTrigger.current?.focus();
+    finishTrigger.current = null;
+  }, [props.blocked]);
   const disconnect = useRef<() => void>(() => {});
   useEffect(() => () => disconnect.current(), []);
   return failed ? (
@@ -76,7 +86,7 @@ export default function AnalysisDesk(props: Props) {
   ) : (
     <>
       <iframe
-        inert={insights}
+        inert={insights || props.blocked}
         key={attempt}
         ref={frame}
         title="Run analysis"
@@ -100,6 +110,11 @@ export default function AnalysisDesk(props: Props) {
           try {
             child.mountDesk({
               ...props,
+              exit(mode, position) {
+                if (mode === "finish")
+                  finishTrigger.current = child.document.querySelector<HTMLElement>(":focus");
+                props.exit(mode, position);
+              },
               onRunData: () => setInsights(true),
               display: {
                 ...historyFor(props.data, props.historyKey),

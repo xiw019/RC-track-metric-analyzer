@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { EditorSource } from "../library/recording";
 import type { Car, Result, ResultCar } from "../types";
-import type { Mode } from "../replay/RacePlayer";
+import type { Mode } from "../flow/navigation";
 
 type Props = {
   source: EditorSource;

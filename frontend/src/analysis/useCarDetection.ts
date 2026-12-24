@@ -3,7 +3,7 @@ import type { EditorSource } from "../library/recording";
 import { selectionTarget, type Suggestion } from "./selection";
 import type { Car, Result } from "../types";
 import type { DeviceInfo } from "./engine";
-import type { Mode } from "../replay/RacePlayer";
+import type { Mode } from "../flow/navigation";
 type SearchResult = {
   candidates: Suggestion[];
   device: "cpu" | "cuda";

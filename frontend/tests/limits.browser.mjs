@@ -209,4 +209,69 @@ async function checkFinishRetry({ page, button, recording, telemetry, writes, fr
   await frame.getByText("No complete laps", { exact: true }).waitFor({ timeout: 5000 });
   assert.equal(await frame.locator("#lap0_0").count(), 0);
   console.log("Finish-line retry opens the refreshed report without a second save.");
+  await checkFinishReturn({ page, frame, button, writes, recording, telemetry });
+}
+
+async function checkFinishReturn({ page, frame, button, writes, recording, telemetry }) {
+  const before = writes.length;
+  const place = button("Place the line", frame);
+  const slider = frame.locator("#slider");
+  await slider.fill("51");
+  await place.press("Enter");
+  await button("Camera view").waitFor();
+  await page.keyboard.press("Escape");
+  await place.and(frame.locator(":focus")).waitFor({ timeout: 3000 });
+  assert.equal(await slider.inputValue(), "51");
+  assert.ok(await page.locator("iframe").evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Enter");
+  await button("Camera view").click();
+  await page.locator("nav.stepper [aria-current=step]:focus").waitFor({ timeout: 3000 });
+  await button("Set on overhead map").waitFor();
+  assert.equal(await page.getByRole("slider", { name: "Playback position" }).inputValue(), "51");
+  await button("Analysis report").click();
+
+  await button("Tracking", frame).click();
+  await button("Track").click();
+  await button("Looks right, choose cars").click();
+  await button("Analysis report").click();
+  await button("Track setup", frame).first().click();
+  await button("Looks right, back to Run analysis").click();
+  await place.waitFor();
+  assert.deepEqual(writes.slice(before), []);
+
+  // A committed line replaces the mounted report even when its limits are unchanged.
+  await button("Back to runs", frame).click();
+  await page.route(telemetry, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    delete json.bird;
+    await route.fulfill({ response, json });
+  }, { times: 1 });
+  await page.locator(".actRun .actOpen").first().click();
+  const release = Promise.withResolvers();
+  const overhead = recording + "/overhead";
+  await page.route(overhead, async (route) => {
+    await release.promise;
+    await route.continue();
+  }, { times: 1 });
+  const pending = page.waitForRequest(overhead, { timeout: 5000 });
+  await place.click();
+  await pending;
+  try {
+    await page.locator("iframe[inert]").waitFor({ timeout: 3000 });
+  } finally {
+    release.resolve();
+  }
+  const plane = page.locator(".of-plane");
+  await plane.locator("img").evaluate((img) => img.decode());
+  const { width, height } = await plane.boundingBox();
+  for (const y of [0.2, 0.4])
+    await plane.click({ position: { x: width / 2, y: height * y } });
+  const read = page.waitForResponse(telemetry, { timeout: 5000 });
+  await button("Save finish line").click();
+  assert.equal((await (await read).json()).calibration.finish.length, 2);
+  await button("Back to runs", frame).waitFor({ timeout: 5000 });
+  await place.waitFor({ state: "hidden", timeout: 5000 });
+  assert.deepEqual(writes.slice(before), [["PUT", new URL(recording).pathname + "/calibration/finish"]]);
+  console.log("Finish cancellation preserved the frame and focus. Saving replaced the report once.");
 }

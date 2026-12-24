@@ -10,7 +10,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import type { Video, Cal } from "../types";
-import { type Mode } from "../replay/RacePlayer";
+import { type Mode } from "../flow/navigation";
 import LensPanel from "./LensPanel";
 import type { BirdProjection } from "../types";
 import TileFit from "./TileFit";
@@ -27,7 +27,7 @@ type Props = {
   fitMode: string;
   locked: boolean;
   lineOnly: boolean;
-  switchMode: (mode: Mode) => void;
+  switchMode: (mode: Exclude<Mode, "review">) => void;
   pause: () => void;
   seek: (n: number) => void;
   inspect: (value: Cal) => void;

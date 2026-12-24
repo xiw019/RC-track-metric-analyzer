@@ -3,6 +3,7 @@ import { checkPreviewReconnect } from "./previewReconnect.browser.mjs";
 import { stopDuringReview } from "./liveReview.browser.mjs";
 import { checkTimingBoard } from "./timingBoard.browser.mjs";
 import { checkTimingFailure } from "./timingFailure.browser.mjs";
+import { checkEditorNavigation } from "./editorNavigation.browser.mjs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -524,6 +525,7 @@ try {
   await button("Open run", run("Test tires")).click();
   await home.waitFor({ state: "hidden" });
   await checkLinkedRange();
+  await checkEditorNavigation({ page, frame, button, run, switcher });
   await button("Back to runs", page).click();
   await heading("Thursday Practice").waitFor();
   assert.deepEqual(calibrationWrites, []);

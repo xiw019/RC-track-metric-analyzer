@@ -153,6 +153,18 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Editor navigation and return
+
+At `0651835`, opening Tracking with Enter left focus on the page body. Opening Place the line at frame 51 and pressing Escape removed the report. The guided grid offered to return to analysis even when entered from Cars. The manual save path could instead send the driver from a report to the Cars step hidden behind it.
+
+The [finish checks](../frontend/tests/limits.browser.mjs) use a measured oval. Clear the line, fail the first refresh and retry without a second write. At frame 51, press Enter, Escape and Enter again. Confirm keyboard focus, the preserved report position and the frame in Camera view. Enter the grid from both Cars and the report and follow the corresponding button. Delay the overhead request on a report without a cached map. The report must ignore input while waiting. Saving the replacement line sends one write and loads the updated report even when the track limits stay unchanged.
+
+The [two-Run exercise](../frontend/tests/editorNavigation.browser.mjs) links one file to Warmup and Test tires. Edit the ranges to F0–F40 and F120–F200, decline a move to F20 in Warmup, switch Runs and return with the keyboard. Check both ranges, the playhead and the car selection separately. Independent checks covered 119,499 navigation transitions, 132,300 range decisions and 72 draft and reference-frame cases.
+
+On [recordings A and B](#recording-checks), compare six positions per recording across the camera and both car views using saved observations. All 36 hashes, both result bodies and JSON and CSV exports matched the baseline. Set the end to F50, decline a move to F20 and reopen. Both selections and the edited end survived for each recording, without writes. Reopening both saved reports with the media copies removed made no media requests.
+
+Revert navigation, draft handling, range edits, report refresh and their consumers and tests together and rebuild the frontend. Drafts last only for the open Studio window. This change does not convert persisted data.
+
 ## Editor source ownership
 
 At `54d10e1`, two links covered the same frames of the same asset. In a temporary database, move one link to another Run while an old editor is open. The original selection could still rename a car or write calibration. Moving it during boundary detection also published the old request. This uses an injected catalogue change. The normal UI does not offer reparenting.

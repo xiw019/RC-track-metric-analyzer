@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { clipRange } from "../activity/model";
-import { rangeDetails } from "./range";
+import { editRange, rangeDetails, selectionStart } from "./range";
 import type { EditorState } from "../library/recording";
 import type { Result, Video } from "../types";
 export function useAnalysisRange(
@@ -11,9 +11,12 @@ export function useAnalysisRange(
   carCount: number,
 ) {
   const { first, last: savedEnd } = clipRange(v, result);
-  const [start, setStart] = useState(draft?.start ?? first),
-    [end, setEnd] = useState(draft?.end ?? savedEnd),
-    [correcting, setCorrecting] = useState(draft?.correcting ?? false);
+  const [range, setRange] = useState(() => ({
+    start: draft?.start ?? first,
+    end: draft?.end ?? savedEnd,
+    correcting: draft?.correcting ?? false,
+  }));
+  const { start, end, correcting } = range;
   const ranged = start > 0 || end < v.frames - 1;
   const awayFromStart = frame !== start && (ranged || carCount > 0);
   const resume =
@@ -21,22 +24,26 @@ export function useAnalysisRange(
     carCount === 1 &&
     end === savedEnd &&
     start > first;
-  function resetRange(first: number, last: number, correct = false) {
-    setStart(first);
-    setEnd(last);
-    setCorrecting(correct);
+  function resetRange(start: number, end: number, correcting = false) {
+    setRange({ start, end, correcting });
+  }
+  function setSelectionStart(frame: number) {
+    setRange((current) => selectionStart(current, frame));
+  }
+  function changeRange(first: number, last: number, confirmClear: () => boolean) {
+    const next = editRange(v, range, first, last, carCount, confirmClear);
+    if (next.range !== range) setRange(next.range);
+    return next.status;
   }
   return {
-    start,
-    end,
-    correcting,
-    setStart,
-    setCorrecting,
+    ...range,
+    setSelectionStart,
+    changeRange,
     resetRange,
     savedEnd,
     ranged,
     awayFromStart,
     resume,
-    details: rangeDetails(v, { start, end }),
+    details: rangeDetails(v, range),
   };
 }

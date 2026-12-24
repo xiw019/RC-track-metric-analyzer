@@ -9,7 +9,7 @@ import type {
 import { recordingCal, type EditorState } from "../library/recording";
 import type { DriveMaskData } from "./DriveMask";
 import { useTrackGrid } from "./useTrackGrid";
-import type { Mode } from "../replay/RacePlayer";
+import type { Mode } from "../flow/navigation";
 
 export function useCalibration(
   { draft, source: editor }: EditorState,

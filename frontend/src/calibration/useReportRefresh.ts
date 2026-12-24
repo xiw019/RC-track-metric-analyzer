@@ -8,12 +8,16 @@ export function readReport(editor: EditorSource, signal?: AbortSignal) {
 }
 
 export function useReportRefresh(editor: EditorSource, initial: Result | null) {
-  const [{ result, stale }, setReport] = useState({ result: initial, stale: false });
+  const [{ result, stale, revision }, setReport] = useState({
+    result: initial, stale: false, revision: 0,
+  });
   const acceptReport = useCallback((next: Result | null) => {
     // Keep the editing baseline on failure. Ignore reads superseded by a rename or job.
-    setReport((prior) =>
-      prior.result === result ? { result: next ?? result, stale: !next } : prior,
-    );
+    setReport((prior) => {
+      if (prior.result !== result) return prior;
+      if (!next) return { ...prior, stale: true };
+      return { result: next, stale: false, revision: prior.revision + 1 };
+    });
   }, [result]);
 
   async function refreshReport() {
@@ -28,8 +32,8 @@ export function useReportRefresh(editor: EditorSource, initial: Result | null) {
   }
 
   function completeReport(next: Result) {
-    setReport({ result: next, stale: false });
+    setReport((prior) => ({ result: next, stale: false, revision: prior.revision + 1 }));
   }
 
-  return { result, stale, acceptReport, refreshReport, renameResult, completeReport };
+  return { result, stale, revision, acceptReport, refreshReport, renameResult, completeReport };
 }

@@ -21,7 +21,7 @@ type Props = {
   scanAgain: () => void;
   adjustGrid: () => void;
   saveGrid: (cal: Cal) => void;
-  hasReport: boolean;
+  returnToReport: boolean;
   proceed: () => void;
 };
 
@@ -38,7 +38,7 @@ export default function GuidedGrid({
   scanAgain,
   adjustGrid,
   saveGrid,
-  hasReport,
+  returnToReport,
   proceed,
 }: Props) {
   const { saved, calibrated, mapFailed, trackGrid } = calibration;
@@ -50,7 +50,7 @@ export default function GuidedGrid({
   function actionLabel() {
     if (verified?.pending) return "Checking grid…";
     if (verified?.changed) return "Save grid";
-    return hasReport
+    return returnToReport
       ? "Looks right, back to Run analysis"
       : "Looks right, choose cars";
   }

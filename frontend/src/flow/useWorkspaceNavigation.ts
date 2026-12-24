@@ -1,31 +1,24 @@
-import { useReducer, useRef } from "react";
-import { initialNavigation, navigate } from "./navigation";
+import { useLayoutEffect, useRef, useState } from "react";
+import { enterEditor, initialNavigation, showAnalysis, type Mode } from "./navigation";
 import type { EditorState } from "../library/recording";
-import type { Mode } from "../replay/RacePlayer";
 
-export function useWorkspaceNavigation(initial: EditorState) {
-  const [{ surface, mode }, dispatch] = useReducer(
-    navigate,
-    initial,
-    initialNavigation,
-  );
-  const calibrationReturn = useRef<"select" | "review">(
-    initial.draft?.returnTo ?? (initial.result ? "review" : "select"),
-  );
-  function setMode(next: Mode) {
-    if (
-      (next === "scale" || next === "finish") &&
-      (mode === "select" || mode === "review")
-    )
-      calibrationReturn.current = mode;
-    dispatch({ mode: next });
-  }
+export function useWorkspaceNavigation(initial: EditorState, hasReport: boolean) {
+  const [state, setState] = useState(() => initialNavigation(initial));
+  const editing = state.surface === "editor";
+  const step = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(editing);
+  useLayoutEffect(() => {
+    if (editing && !wasEditing.current && !document.querySelector("dialog[open]"))
+      step.current?.focus({ preventScroll: true });
+    wasEditing.current = editing;
+  }, [editing]);
+
   return {
-    surface,
-    mode,
-    calibrationReturn,
-    setMode,
-    editing: surface === "editor",
-    setSurface: (target: typeof surface) => dispatch({ surface: target }),
+    mode: state.mode,
+    returnTo: state.returnTo,
+    editing,
+    step,
+    edit: (mode: Mode) => setState((prior) => enterEditor(prior, mode, hasReport)),
+    report: (step?: "review") => setState((prior) => showAnalysis(prior, step)),
   };
 }

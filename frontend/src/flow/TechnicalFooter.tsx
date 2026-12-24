@@ -1,5 +1,5 @@
 import type { Result, Video } from "../types";
-import type { Mode } from "../replay/RacePlayer";
+import type { Mode } from "./navigation";
 import { recoverySummary } from "../analysis/outcome";
 
 type Props = {

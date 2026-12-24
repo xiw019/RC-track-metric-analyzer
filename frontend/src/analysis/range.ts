@@ -2,6 +2,7 @@ import { clipRange } from "../activity/model.ts";
 import type { Video } from "../types";
 
 type Source = Pick<Video, "frames" | "fps" | "source_start" | "source_end">;
+type AnalysisRange = { start: number; end: number; correcting: boolean };
 
 // Frame numbers stay absolute and both endpoints are included.
 export function validRange(video: Source, start: number, end: number) {
@@ -13,6 +14,33 @@ export function validRange(video: Source, start: number, end: number) {
     start < end &&
     end <= last
   );
+}
+
+// Redrawing a car on the correction frame keeps the pending resume.
+export function selectionStart(range: AnalysisRange, start: number) {
+  return start === range.start ? range : { start, end: range.end, correcting: false };
+}
+
+export function editRange(
+  video: Source,
+  current: AnalysisRange,
+  start: number,
+  end: number,
+  carCount: number,
+  confirmClear: () => boolean,
+): {
+  status: "rejected" | "unchanged" | "changed" | "cleared";
+  range: AnalysisRange;
+} {
+  if (!validRange(video, start, end)) return { status: "rejected", range: current };
+  if (start === current.start && end === current.end)
+    return { status: "unchanged", range: current };
+  const clear = start !== current.start && carCount > 0;
+  if (clear && !confirmClear()) return { status: "rejected", range: current };
+  return {
+    status: clear ? "cleared" : "changed",
+    range: { start, end, correcting: false },
+  };
 }
 
 export const durationFrames = (fps: number, seconds: number) =>

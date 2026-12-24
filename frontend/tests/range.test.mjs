@@ -1,9 +1,52 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { durationEnd, rangeDetails, validRange } from "../src/analysis/range.ts";
+import {
+  durationEnd, editRange, rangeDetails, selectionStart, validRange,
+} from "../src/analysis/range.ts";
 
 const video = { frames: 3600, fps: 20, duration: 180 };
 const clip = { ...video, source_start: 1000, source_end: 2800 };
+const correction = Object.freeze({ start: 1200, end: 2700, correcting: true });
+
+test("redrawing on the correction frame preserves resume until the start moves", () => {
+  assert.equal(selectionStart(correction, 1200), correction);
+  assert.deepEqual(selectionStart(correction, 1201), {
+    start: 1201, end: 2700, correcting: false,
+  });
+});
+
+test("invalid and unchanged ranges keep the correction without asking to clear cars", () => {
+  for (const [start, end] of [[999, 1200], [1210, 2801], [1300, 1300], [1200.5, 2700]]) {
+    const edit = editRange(clip, correction, start, end, 1, assert.fail);
+    assert.equal(edit.status, "rejected");
+    assert.equal(edit.range, correction);
+  }
+  const same = editRange(clip, correction, 1200, 2700, 1, assert.fail);
+  assert.equal(same.status, "unchanged");
+  assert.equal(same.range, correction);
+});
+
+test("moving the start with cars asks once and applies only after approval", () => {
+  for (const approved of [false, true]) {
+    let requests = 0;
+    const edit = editRange(clip, correction, 1000, 2800, 2, () => {
+      requests++;
+      return approved;
+    });
+    assert.equal(requests, 1);
+    assert.equal(edit.status, approved ? "cleared" : "rejected");
+    if (approved) assert.deepEqual(edit.range, { start: 1000, end: 2800, correcting: false });
+    else assert.equal(edit.range, correction);
+  }
+});
+
+test("editing only the end or moving an empty start ends correction without clearing cars", () => {
+  for (const [start, end, count] of [[1200, 2600, 1], [1300, 2700, 0]]) {
+    const edit = editRange(clip, correction, start, end, count, assert.fail);
+    assert.equal(edit.status, "changed");
+    assert.deepEqual(edit.range, { start, end, correcting: false });
+  }
+});
 
 test("a short Run inside a long recording starts on its entire clip", () => {
   const short = { ...clip, source_end: 1199 };

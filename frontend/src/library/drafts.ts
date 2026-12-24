@@ -1,3 +1,4 @@
+import { calibrationFrame, type EditorStep } from "../flow/navigation.ts";
 import { calibrationInputs } from "./recording.ts";
 import { clipRange } from "../activity/model.ts";
 import type { Cal, Car, Result, Video } from "../types";
@@ -5,7 +6,7 @@ import type { Cal, Car, Result, Video } from "../types";
 export const savedBoxes = (result: Result) =>
   result.cars.map(({ id, name, bbox }) => ({ id, name, bbox }));
 
-type Setup = {
+type Setup = EditorStep & {
   start: number;
   end: number;
   cars: Car[];
@@ -13,8 +14,6 @@ type Setup = {
   correcting: boolean;
   tiles: boolean;
   cal: Cal;
-  mode: "select" | "review" | "scale" | "finish";
-  returnTo: "select" | "review";
 };
 
 export type Draft = Setup & { basis: ReturnType<typeof basis> };
@@ -97,11 +96,6 @@ export function restoreDraft(
     }
   }
   const mode = draft.mode === "review" ? "select" : draft.mode;
-  const frame =
-    mode === "scale"
-      ? cal.reference
-      : mode === "finish"
-        ? cal.finish_reference
-        : draft.start;
+  const frame = calibrationFrame(mode, cal);
   return { ...draft, basis: current, cal, mode, frame: frame ?? draft.start };
 }

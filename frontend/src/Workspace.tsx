@@ -3,7 +3,7 @@ import { effectiveEngine } from "./analysis/engine";
 import { useCarName } from "./analysis/useCarName";
 import TechnicalFooter from "./flow/TechnicalFooter";
 import RangePresets from "./analysis/RangePresets";
-import { validRange } from "./analysis/range";
+import { calibrationFrame, type Mode } from "./flow/navigation";
 import { useCarDetection } from "./analysis/useCarDetection";
 import { useCarSelection } from "./analysis/useCarSelection";
 import { useAnalysisRange } from "./analysis/useAnalysisRange";
@@ -55,7 +55,7 @@ import type {
   Car,
   Point,
 } from "./types";
-import RacePlayer, { type Mode } from "./replay/RacePlayer";
+import RacePlayer from "./replay/RacePlayer";
 import { placeSelection, type Suggestion } from "./analysis/selection";
 import DriveMask, { type DriveMaskData } from "./calibration/DriveMask";
 import { useReportRefresh } from "./calibration/useReportRefresh";
@@ -116,7 +116,7 @@ export default function Workspace({
   const [v, setVideo] = useState(initial.video);
   const { draft, source, sources } = initial;
   const {
-    result, stale, acceptReport, refreshReport, renameResult, completeReport,
+    result, revision, stale, acceptReport, refreshReport, renameResult, completeReport,
   } = useReportRefresh(source, initial.result);
   const { job, submit, cancel, pendingReport, retryReport } = useTrackingJob(initial, {
     failed: (message) => setError(message),
@@ -124,13 +124,13 @@ export default function Workspace({
     complete: showCompleted,
   });
   const reportStale = stale || pendingReport;
-  const { mode, calibrationReturn, setMode, editing, setSurface } =
-    useWorkspaceNavigation(initial);
-  function openAnalysis() {
+  const { mode, returnTo, editing, edit, report, step } =
+    useWorkspaceNavigation(initial, !!result);
+  function openAnalysis(step?: "review") {
     cancelScan();
     setBoxTool(null);
     setPlaying(false);
-    setSurface("analysis");
+    report(step);
   }
   const [frame, setFrame] = useState(
     () =>
@@ -156,8 +156,8 @@ export default function Workspace({
     start,
     end,
     correcting,
-    setStart,
-    setCorrecting,
+    setSelectionStart,
+    changeRange: editRange,
     resetRange,
     savedEnd,
     ranged,
@@ -198,7 +198,7 @@ export default function Workspace({
       tiles,
       cal,
       mode,
-      returnTo: calibrationReturn.current,
+      returnTo,
     });
     if (next) drafts.set(source.key, next);
     else drafts.delete(source.key);
@@ -216,6 +216,7 @@ export default function Workspace({
     tiles,
     cal,
     mode,
+    returnTo,
   ]);
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
   const { options, info: device, error: probeError } = settings;
@@ -329,8 +330,7 @@ export default function Workspace({
   }, [job, busy, finding]);
   function showCompleted(res: NonNullable<EditorState["result"]>) {
     completeReport(res);
-    openAnalysis();
-    setMode("review");
+    openAnalysis("review");
     restoreCars(res);
     const { first, last } = clipRange(v, res);
     resetRange(first, last);
@@ -352,25 +352,34 @@ export default function Workspace({
       setBusy(false);
     }
   };
-  function switchMode(next: Mode) {
-    if (next !== "review") setLap(undefined);
+  function switchMode(next: Exclude<Mode, "review">) {
+    setLap(undefined);
     setError("");
     setNotice("");
     setPlaying(false);
-    setMode(next);
-    if (next === "scale" && previewGrid) seek(previewGrid.reference);
-    else if (next === "scale" && cal.points.length) seek(cal.reference ?? 0);
-    if (next === "finish" && cal.finish.length) seek(cal.finish_reference ?? 0);
+    edit(next);
+    const reference = calibrationFrame(next, cal, previewGrid?.reference);
+    if (reference !== undefined) seek(reference);
     if (next === "select") {
       if (cars.length || ranged) seek(start);
       setActive(cars.find((c) => c.id === active)?.id ?? cars[0]?.id ?? 0);
     }
-    if (next === "review") {
-      openAnalysis();
-      setActive(focus?.id ?? 0);
-      if (result && (frame < result.start_frame || frame > savedEnd))
-        seek(result.start_frame);
+  }
+  function leaveCalibration() {
+    if (returnTo === "select") return switchMode("select");
+    setActive(focus?.id ?? 0);
+    openAnalysis("review");
+  }
+  function leaveReport(next: Mode, position: number) {
+    setAdjusting(false);
+    if (next === "finish") {
+      seek(position);
+      return openFinish();
     }
+    if (next !== "review") return switchMode(next);
+    if (!result) return switchMode(calibrated ? "select" : "scale");
+    edit("review");
+    seek(position);
   }
   function openGridSetup() {
     switchMode("scale");
@@ -378,24 +387,19 @@ export default function Workspace({
     else if (trackGrid.state.kind === "searching") trackGrid.manual();
   }
   function changeRange(first: number, last: number, seekTo: number) {
-    if (locked || !validRange(v, first, last)) return;
-    if (first !== start && cars.length) {
-      if (
-        !confirmAction(
-          "Moving the start clears the current car boxes. Select cars again on the new start frame? Saved results will stay intact.",
-        )
-      )
-        return;
+    if (locked) return;
+    const status = editRange(first, last, () => confirmAction(
+      "Moving the start clears the current car boxes. Select cars again on the new start frame? Saved results will stay intact.",
+    ));
+    if (status === "rejected") return;
+    if (status === "cleared") {
       setCars([]);
       setActive(0);
     }
     setError("");
     setNotice("");
     setBoxTool(null);
-    if (first !== start || last !== end) {
-      setSearch(null);
-      resetRange(first, last);
-    }
+    if (status !== "unchanged") setSearch(null);
     seek(seekTo);
   }
   function drawCar(id?: number) {
@@ -475,8 +479,7 @@ export default function Workspace({
     if (!next.cars) return setError(next.error);
     setBoxTool(null);
     setCars(next.cars);
-    if (!sameFrame) setCorrecting(false);
-    setStart(frame);
+    setSelectionStart(frame);
     setActive(next.active);
   }
   function reselect() {
@@ -495,7 +498,8 @@ export default function Workspace({
     setSearch(null);
     setCars([]);
     setActive(0);
-    setMode("select");
+    setLap(undefined);
+    edit("select");
   }
   const startJob = (action: TrackingAction) =>
     task(() => submit(action, {
@@ -516,7 +520,7 @@ export default function Workspace({
     )
       seek(reviewFrame(refreshed, v.fps));
     setAdjusting(false);
-    if (!stay) switchMode(calibrationReturn.current);
+    if (!stay) leaveCalibration();
     setNotice(
       saved.points.length ? "Calibration saved." : mappingNotice(value),
     );
@@ -528,7 +532,7 @@ export default function Workspace({
       if (!lineOnly) return applyCalibration(cal);
       const { finish } = await calibration.saveTiming();
       await refreshReport();
-      switchMode(calibrationReturn.current);
+      leaveCalibration();
       setNotice(finish.length ? "Finish line saved." : "Finish line cleared.");
     });
   const inspect = (candidate: Cal) =>
@@ -612,12 +616,12 @@ export default function Workspace({
     !!job || external || busy || renaming || !!limitsView || !!finishView || reportStale,
   );
   const sessionData = useMemo(() => {
-    if (editing || finishView || reportStale) return null;
+    if (editing || reportStale) return null;
     return recordingSession(
       { ...v, calibration: calibrated ? saved : null },
       result,
     );
-  }, [editing, finishView, reportStale, v, result, calibrated, saved]);
+  }, [editing, reportStale, v, result, calibrated, saved]);
   // Map the track as soon as the floor tiles are found, so the driver sees it happen.
   const proposal =
     trackGrid.state.kind === "ready" ? trackGrid.edits?.cal : undefined;
@@ -740,33 +744,35 @@ export default function Workspace({
       </>
     );
   }
+  const finishDialog = finishView && (
+    <OverheadFinish
+      view={finishView}
+      car={result?.bird ? focus : undefined}
+      cars={result?.bird === finishView ? result.cars : undefined}
+      hasLine={saved.finish.length === 2}
+      onClose={() => setFinishView(null)}
+      onCamera={() => {
+        setFinishView(null);
+        switchMode("finish");
+      }}
+      onSave={saveOverheadFinish}
+    />
+  );
   if (sessionData) {
     return (
       <Suspense fallback={<p>Opening report…</p>}>
         <AnalysisDesk
-          // The desk reads its data once. Limits detected after opening an
-          // older recording remount it, so the virtual circuit can appear.
-          key={sessionData.limits?.length ? "limits" : "plain"}
+          // The iframe reads its report once. Keep it mounted on cancel.
+          key={revision}
+          blocked={busy || !!finishView}
           historyKey={source.key}
           data={sessionData}
           library={sources}
           onActivities={showActivities}
           choose={openRecording}
-          exit={(next, position) => {
-            setSurface("editor");
-            setAdjusting(false);
-            if (next === "finish") {
-              openFinish();
-            } else if (next === "review" && result) {
-              setMode("review");
-              seek(position);
-            } else {
-              switchMode(
-                next === "review" ? (calibrated ? "select" : "scale") : next,
-              );
-            }
-          }}
+          exit={leaveReport}
         />
+        <Suspense fallback={null}>{finishDialog}</Suspense>
       </Suspense>
     );
   }
@@ -976,8 +982,8 @@ export default function Workspace({
           saveGrid={(candidate) =>
             task(() => applyCalibration(candidate, true))
           }
-          hasReport={!!result}
-          proceed={() => switchMode(result ? "review" : "select")}
+          returnToReport={returnTo === "review"}
+          proceed={leaveCalibration}
         >
           {player}
         </GuidedGrid>
@@ -1006,21 +1012,7 @@ export default function Workspace({
             close={() => setRenaming(false)}
           />
         )}
-        {finishView && (
-          <OverheadFinish
-            view={finishView}
-            car={result?.bird ? focus : undefined}
-            cars={result?.bird === finishView ? result.cars : undefined}
-            hasLine={saved.finish.length === 2}
-            onClose={() => setFinishView(null)}
-            onCamera={() => {
-              setSurface("editor");
-              setFinishView(null);
-              switchMode("finish");
-            }}
-            onSave={saveOverheadFinish}
-          />
-        )}
+        {finishDialog}
         {limitsView && (
           <DriveMask
             view={limitsView}
@@ -1052,6 +1044,7 @@ export default function Workspace({
             return (
               <button
                 key={key}
+                ref={current ? step : undefined}
                 type="button"
                 aria-current={current ? "step" : undefined}
                 data-done={done || undefined}
@@ -1146,7 +1139,7 @@ export default function Workspace({
             changed: updated,
             longVideo: rangeDetails.firstEnd !== undefined,
             trackGuided,
-            hasReplay: !!result,
+            returnToReport: returnTo === "review",
             grid: trackGrid.state.kind,
             corners: cal.points.length,
             finishPoints: cal.finish.length,
@@ -1162,7 +1155,7 @@ export default function Workspace({
           }}
           grid={adjustGrid}
           finish={openFinish}
-          track={() => switchMode(result ? "review" : "select")}
+          track={leaveCalibration}
         />
       )}
       {busy && !job && !finding && (

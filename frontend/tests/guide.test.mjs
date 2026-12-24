@@ -69,7 +69,7 @@ test("The shared desktop guide teaches the same steps in the same order", () => 
 const fresh = {
   mode: "select",
   trackGuided: false,
-  hasReplay: false,
+  returnToReport: false,
   longVideo: false,
   ranged: false,
   grid: "searching",
@@ -99,7 +99,7 @@ test("Lessons follow the recording workflow, including finish placement during t
   ];
   assert.deepEqual(sequence, [...steps]);
   assert.equal(hint(map).action, "track");
-  assert.equal(hint({ ...map, hasReplay: true }).label, "Back to Run analysis");
+  assert.equal(hint({ ...map, returnToReport: true }).label, "Back to Run analysis");
   assert.equal(hint({ ...scale, tracking: true }).action, undefined);
   assert.equal(hint({ ...timed, tracking: true }).step, "Cars");
 });

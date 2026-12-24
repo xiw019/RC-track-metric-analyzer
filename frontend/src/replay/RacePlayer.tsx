@@ -1,3 +1,4 @@
+import type { Mode } from "../flow/navigation";
 import { clipRange } from "../activity/model";
 import {clamp} from "./clamp";
 import {usePlaybackClock} from "./usePlaybackClock";
@@ -45,7 +46,6 @@ import {
   useCameraOverlays,
 } from "./CameraOverlays";
 
-export type Mode = "review" | "select" | "scale" | "finish";
 type Props = {
   playbackRate?: number;
   onRate?: (rate: number) => void;

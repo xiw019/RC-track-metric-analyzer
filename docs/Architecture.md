@@ -134,7 +134,11 @@ On return, an `IntersectionObserver` watches the single focused control. If layo
 
 ### Opening a recording
 
-[Studio](../frontend/src/Studio.tsx) opens the editor with a selected source and the available sources in its Session. Each [choice](../frontend/src/activity/model.ts) carries the Session ID, Run ID, link ID and display name. Results and drafts use the link ID so two clips from the same file remain independent. The original filename stays on the video.
+[Studio](../frontend/src/Studio.tsx) opens the editor with a selected source and the available sources in its Session. Each [choice](../frontend/src/activity/model.ts) carries the Session ID, Run ID, link ID and display name. The editor and its in-memory draft use the full Session, Run and link key. The original filename stays on the video.
+
+[Editor navigation](../frontend/src/flow/navigation.ts) owns the visible screen, the current tool and the destination after calibration. A report can cover a pending selection. Starting calibration from that report leads back to the report, while starting in Cars leads back to Cars. Switching between Scale and Finish preserves that decision. The guide, grid controls and save actions use the same destination. [Range edits](../frontend/src/analysis/range.ts) store both endpoints and the correction flag together. A rejected edit leaves the car boxes and playhead untouched.
+
+The finish dialog can open over an existing report. While loading the map or editing the line, the report stays mounted and ignores input. Cancel restores the triggering control and playback position. A successful refresh advances the [report revision](../frontend/src/calibration/useReportRefresh.ts) so the iframe loads the new measurements. See [editor navigation checks](ReviewVerification.md#editor-navigation-and-return).
 
 The two report requests still use `/videos/{video_id}`. In Studio the parameter identifies a source link. For each request, [RecordingStore](../src/web/services/recording_store.py) resolves that link in the owner's catalogue before looking for its exact filename and checking the asset ID and file stamp. The resulting `Recording` supplies the original path and the link's private settings and result directory. Metadata and results resolve independently. A replacement between requests, or a Run removed while waiting for projection, invalidates the read. See the [paired checks](ReviewVerification.md#linked-report-open).
 
