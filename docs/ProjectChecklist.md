@@ -31,6 +31,14 @@ The coordinator integrated three batches after e8535eb. The user moved large com
 | 3 · R8 Performance and Core | 97679b8 replaces sequential detail and report opens with a versioned snapshot. Preserve the separate metadata and pinned refresh callers. | Verify actual latency on a quiet machine. Request count fell, elapsed time varied. Retain the peer-write check before considering any fast path. |
 | 4 · R9 QA and Core | ff7a844 adds fixture-only diagnostics for catalogue errors. An exclusive lock explains a controlled 503. Normal overlap preserved both laps. | Keep the summary assertion. Record the cause if the original contention returns during mixed activity. No production retry or locking change without a reproduction. |
 
+### Windows delivery after the refactor
+
+Keep delivery pending until the system refactor goal is complete. Shorter development checks do not replace [release verification](../RELEASING.md#release-verification).
+
+* [ ] Verify the reviewed candidate, prepare the Windows version and release notes, push the development branch and confirm CI. Integrate through a reviewed pull request into main.
+* [ ] Run the release suite on the exact source to be packaged. Verify the Windows x64 package in isolation. Tag the verified main commit, push the tag and publish the installer on GitHub.
+* [ ] Verify the public download against the tested package. Preserve the existing installation and library for rollback before reinstalling locally. Check the installed version, shortcuts, cold launch, GPU extension, library and Run reopening.
+
 ## Current client priorities
 
 ### Application reorganization
