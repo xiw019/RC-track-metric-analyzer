@@ -67,6 +67,12 @@ The driver reviews a particular version of each selection. A refresh may preserv
 
 Saved reports, recording cameras, Live lap clips, paged Session laps and standings use useSnapshot. The host key scopes data to its owner. A page or roster change cancels the previous read. Keep the last page navigable after failure, but hide failed standings until a fresh response arrives. Retrying a player drops the old media first. The playback clock detaches the media URL and resets the element when its ref is released, even during a pending load.
 
+Run result reads and adoption responses include the ordered camera links from the same RunInputs snapshot as the clock candidates. RunRecording.camera owns the stable public link fields. Both the timing picker and replay picker use those names and positions. File availability and tracking flags belong to Session discovery. Replay checks media when the driver selects a camera so disconnecting a disk leaves saved timing unchanged. Retry reads that camera again.
+
+In a writable Session the Open run action rechecks a previously single-source Run against current Session detail. A newly adopted clock or a second tracked source can change the destination. Explicit recording actions keep their selected link. Preserve the read-only fallback when catalogue recovery fails.
+
+A library name can equal a generated Session number. In an assignment selector, append the localized library marker to the named option only while its literal name matches a displayed anonymous number. Neither stored names nor assignment IDs change.
+
 Recording playback owns the focused car and selected lap. Ordinary laps and fastest laps in Car records use the same showLap action as the comparison table. Online and offline hosts pass the playback object. Only the online host can offer finish-line editing.
 
 The playback clock owns readiness per media URL, video failure and the end of a playback interval. RacePlayer waits for decoded data before dismissing the still frame. LapPlayer can seek on metadata and offers a successor only for a complete multipart lap. The last frame and native ended event enter the same handler. Finish a part once, then either advance directly or stop at the final frame. Ignore interrupted play promises and notifications from detached elements.

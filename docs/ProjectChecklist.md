@@ -51,6 +51,10 @@ Favor a single business rule over small latency improvements. Use focused checks
 
 * [x] R22 · 3622cbc retires the two-step car and lap callbacks in Car records. Keep both online and offline selection aligned with the timing panel and preserve memoized rows.
 
+* [x] R23 · Product and Client found ambiguous named and anonymous assignment options. be5411b distinguishes them in both languages. Verify keyboard selection and undo by ID.
+* [x] R24 · QA reproduced missing replay cameras after another window added and adopted a recording. a81f849 removes the cached Session camera prop from RunResults and the redundant candidate name. Recheck the selected media on retry and restore keyboard focus after a failed index read.
+* [x] R25 · Architecture identified a direct single-camera entry that could still follow the old camera. 9048214 validates the current Session before opening that Run. Keep explicit source selection direct. The additional Session read is a cost to track.
+
 ### Windows delivery after the refactor
 
 Keep delivery pending until the system refactor goal is complete. Shorter development checks do not replace [release verification](../RELEASING.md#release-verification).
