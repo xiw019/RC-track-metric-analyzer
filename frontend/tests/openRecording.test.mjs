@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { trackPending, unfinishedJob } from "../src/analysis/trackingJob.ts";
 import { openRecording, updateReport } from "../src/library/openRecording.ts";
 
 const first = { id: "front", runId: "one", sessionId: "s", name: "Warmup" };
@@ -32,6 +33,36 @@ test("Only the open editor owns the current report, even after reopening the sam
   for (const other of [undefined, await open(second), await open(first)]) {
     assert.equal(updateReport(other, editor.source, () => assert.fail("old report delivered")), other);
   }
+});
+
+test("A restart reads only the last pending job for this source and never replays it", async (t) => {
+  const local = new Map();
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (key) => local.get(key), setItem: (key, value) => local.set(key, value),
+    removeItem: (key) => local.delete(key),
+  }});
+  t.after(() => {
+    if (prior) Object.defineProperty(globalThis, "localStorage", prior);
+    else delete globalThis.localStorage;
+  });
+  const signal = new AbortController().signal;
+  const receipt = { id: "job-2", video_id: "camera", status: "error", interrupted: true };
+  let reads = 0;
+  const source = { id: "camera", key: "run-a/camera", request: async (path, options) => {
+    assert.equal(path, "/last-job");
+    assert.equal(options.method, undefined);
+    reads++;
+    return receipt;
+  }};
+  trackPending(source.key, "job-1");
+  trackPending(source.key, receipt.id);
+  trackPending(source.key, "job-1", true);
+  assert.equal(await unfinishedJob({ ...source, key: "run-b/camera" }, signal), undefined);
+  assert.equal(await unfinishedJob(source, signal), receipt);
+  trackPending(source.key, receipt.id, true);
+  assert.equal(await unfinishedJob(source, signal), undefined);
+  assert.equal(reads, 1);
 });
 
 test("Camera takeover during a slow read leaves drafts and the current page untouched", async (t) => {

@@ -118,6 +118,12 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
     def active_jobs(username=current_user):
         return queue.active(username)
 
+    @app.get('/api/videos/{video_id}/last-job')
+    def last_job(response: Response, recording=selected):
+        """An interrupted job has no confirmed publication and is never resubmitted automatically."""
+        response.headers['Cache-Control'] = 'private, no-store'
+        return queue.last(recording)
+
     @app.get('/api/jobs/{jid}')
     def job_status(jid: str, username=current_user):
         return queue.status(username, jid)

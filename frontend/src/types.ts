@@ -185,6 +185,8 @@ export type Result = {
 };
 export type Job = {
   id: string;
+  tracks_version?: string;
+  interrupted?: boolean;
   conflict?: "setup" | "tracks";
   video_id: string;
   status: string;

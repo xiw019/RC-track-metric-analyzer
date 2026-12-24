@@ -1,4 +1,5 @@
 import type { AnalysisChoice } from "../activity/model";
+import { unfinishedJob } from "../analysis/trackingJob.ts";
 import { restoreDraft, type Draft } from "./drafts.ts";
 import { editorSource, type EditorState, type ReportConflict } from "./recording.ts";
 
@@ -30,12 +31,15 @@ export async function openRecording(
   signal.throwIfAborted();
   if (!choice) throw new Error("Run source unavailable.");
   const source = editorSource(choice.source);
-  const { video, setup, result } = await source.open(signal);
+  const [{ video, setup, result }, job] = await Promise.all([
+    source.open(signal),
+    choice.job ?? unfinishedJob(source, signal),
+  ]);
   signal.throwIfAborted();
-  const previous = choice.job ? undefined : drafts.get(source.key);
+  const previous = job ? undefined : drafts.get(source.key);
   const draft = restoreDraft(previous, video, result, setup);
   return {
-    ...choice, source, video, setup, result, draft, stale: null, revision: 0,
+    ...choice, job, source, video, setup, result, draft, stale: null, revision: 0,
     draftRejected: !!previous && !draft, fresh: !video.tracked,
   };
 }

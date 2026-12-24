@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import {
-  reportConflict, requestConflict,
+  reportConflict, requestConflict, tracksVersion,
   type EditorReport, type EditorState, type ReportConflict, type SavedSetup,
 } from "../library/recording";
 import type { Job } from "../types";
-import { checkedJob, type TrackingProgressJob } from "./trackingJob";
+import { checkedJob, trackPending, type TrackingProgressJob } from "./trackingJob";
 import { trackingRequest, type TrackingAction } from "./trackingRequest";
 
 type Handlers = {
@@ -27,6 +27,7 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
   const [job, setJob] = useState<TrackingProgressJob | undefined>(initial.job);
   const [pendingReport, setPendingReport] = useState<"failed" | ReportConflict | null>(null);
   const id = job?.id;
+  const completed = useRef<Job | undefined>(undefined);
   const callbacks = useRef(handlers);
   useEffect(() => {
     callbacks.current = handlers;
@@ -39,7 +40,9 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
     if (confirmation && !confirm(confirmation)) return;
     try {
       const submitted = await source.track(selection.result, setup, path, body);
-      setJob(checkedJob(submitted, source.id));
+      const next = checkedJob(submitted, source.id);
+      trackPending(source.key, next.id);
+      setJob(next);
     } catch (error) {
       const conflict = requestConflict(error);
       if (!conflict) throw error;
@@ -68,6 +71,13 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
       setPendingReport(data ?? "failed");
       return;
     }
+    const receipt = completed.current;
+    if (receipt?.tracks_version && receipt.tracks_version !== data[tracksVersion]) {
+      setPendingReport("changed");
+      trackPending(source.key, receipt.id, true);
+      return;
+    }
+    if (receipt) trackPending(source.key, receipt.id, true);
     setPendingReport(null);
     callbacks.current.complete(data);
   }
@@ -76,6 +86,8 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
     // A finish saved while tracking replaces the setup used for completion.
     // Abort older reads until the foreground task has accepted its new version.
     if (!id || busy) return;
+    const activeId = id;
+    trackPending(source.key, id);
     const controller = new AbortController();
     const { signal } = controller;
     let timer = 0;
@@ -95,20 +107,24 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
           return;
         }
         callbacks.current.failed((error as Error).message);
+        trackPending(source.key, activeId, true);
         setJob(undefined);
         return;
       }
       switch (update.status) {
         case "done":
+          completed.current = update;
           await loadCompleted(signal);
           break;
         case "error": {
+          trackPending(source.key, update.id, true);
           const conflict = reportConflict(update.conflict);
           if (conflict) setPendingReport(conflict);
           else callbacks.current.failed(update.message);
           break;
         }
         case "cancelled":
+          trackPending(source.key, update.id, true);
           callbacks.current.cancelled();
           break;
         default:
