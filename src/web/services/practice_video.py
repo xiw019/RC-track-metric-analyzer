@@ -17,7 +17,7 @@ def linked(db, workspace, session, run, start, end):
         return []
     # Reject ambiguous links before checking whether their files are available.
     rows = db.execute("""WITH whole AS (
-        SELECT min(id) AS id, asset_id FROM run_sources WHERE run=? AND kind='video'
+        SELECT min(id) AS id, asset_id FROM visible_sources WHERE run=? AND kind='video'
           AND start_frame IS NULL AND end_frame IS NULL AND offset_s IS NULL
         GROUP BY asset_id HAVING count(*)=1)
         SELECT v.*, c.started FROM whole

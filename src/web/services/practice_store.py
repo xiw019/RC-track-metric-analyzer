@@ -149,7 +149,7 @@ class PracticeStore:
         return has_table(db, 'practice_runs')
 
     def _session(self, db):
-        if db is None or not db.execute('SELECT 1 FROM activities WHERE id=?', (self.session,)).fetchone():
+        if db is None or not db.execute('SELECT 1 FROM visible_activities WHERE id=?', (self.session,)).fetchone():
             raise NotFound('Session not found.')
 
     def _start_run(self, db, at, marks, name=''):

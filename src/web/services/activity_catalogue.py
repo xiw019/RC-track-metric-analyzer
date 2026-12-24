@@ -7,7 +7,6 @@ import secrets
 import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, replace
-from datetime import date
 from pathlib import Path
 
 from ...domain.activity import ActivitySession, Event, Run, SourceLink
@@ -15,12 +14,11 @@ from . import activity_rows
 
 
 # Timing evidence survives Trash. Only a visible Run under the original Session can expose it.
-VISIBLE_RUNS = """practice_runs r JOIN runs u ON u.id=r.id AND u.session=r.session
-    JOIN activities a ON a.id=r.session"""
+VISIBLE_RUNS = "practice_runs r JOIN visible_runs u ON u.id=r.id AND u.session=r.session"
 
-_RECORDINGS = """SELECT v.*, u.session, u.id AS run, s.kind, s.asset_id AS source_asset,
+_RECORDINGS = """SELECT v.*, s.session, s.run, s.kind, s.asset_id AS source_asset,
     s.start_frame, s.end_frame, s.offset_s FROM recording_views v
-    JOIN run_sources s ON s.id=v.id JOIN runs u ON u.id=s.run JOIN activities a ON a.id=u.session"""
+    JOIN visible_sources s ON s.id=v.id"""
 
 
 class NotFound(Exception):
@@ -76,28 +74,11 @@ def has_table(db, name: str) -> bool:
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
 
 
-def _trashed_session(document: str) -> ActivitySession:
-    data = json.loads(document)
-    data['date'] = date.fromisoformat(data['date'])
-    runs = []
-    for item in data.pop('runs'):
-        sources = tuple(SourceLink(**s) for s in item.pop('sources'))
-        runs.append(Run(**item, sources=sources))
-    return ActivitySession(**data, runs=tuple(runs))
-
-
-def _snapshot(activity: ActivitySession) -> str:
-    # Timing observations stay in versioned analysis artifacts.
-    data = asdict(activity)
-    data['date'] = activity.date.isoformat()
-    return json.dumps(data, ensure_ascii=False, allow_nan=False)
-
-
 class ActivityCatalogue:
-    """Only Trash holds snapshots. All active reads use the same relational ownership chain."""
+    """All active reads use the same relational ownership and archive visibility rules."""
 
     def __init__(self, home: Path):
-        self.path = home / 'run-library.sqlite3'
+        self.path = home / 'run-library-v2.sqlite3'
 
     @contextmanager
     def transaction(self, *, write=False, timeout=3):
@@ -118,8 +99,6 @@ class ActivityCatalogue:
                         yield None
                         return
                     activity_rows.install(db)
-                if write and not has_table(db, 'run_result_choices'):
-                    activity_rows.install_result_choices(db)
                 yield db
         except (sqlite3.Error, OSError, json.JSONDecodeError) as exc:
             raise CatalogueUnavailable('Could not access the activity library.') from exc
@@ -190,7 +169,8 @@ class ActivityCatalogue:
     @staticmethod
     def append_run(db, session_id: str, run: Run):
         """Admit a live Run in the transaction that starts its timing journal."""
-        if not db.execute('UPDATE activities SET version=version+1 WHERE id=?', (session_id,)).rowcount:
+        if not db.execute('''UPDATE activities SET version=version+1 WHERE id=?
+            AND EXISTS (SELECT 1 FROM visible_activities WHERE id=activities.id)''', (session_id,)).rowcount:
             raise NotFound('Session not found.')
         position = db.execute('SELECT COALESCE(MAX(position)+1,0) FROM runs WHERE session=?',
                               (session_id,)).fetchone()[0]
@@ -219,40 +199,30 @@ class ActivityCatalogue:
 
     def trash_items(self) -> list[dict]:
         with self.transaction() as db:
-            if db is None or not db.execute("SELECT 1 FROM sqlite_master WHERE name='activity_trash'").fetchone():
+            if db is None:
                 return []
-            items = []
-            for row in db.execute('SELECT id, body, position, removed FROM activity_trash ORDER BY rowid DESC'):
-                saved = _trashed_session(row['body'])
-                run = saved.runs[0] if row['position'] is not None else None
-                items.append(dict(id=row['id'], session_id=saved.id, session_name=saved.name,
-                                  date=saved.date, run_name=run.name if run else None,
-                                  run_count=len(saved.runs), removed=row['removed']))
-            return items
+            return [dict(row) for row in db.execute('''SELECT t.id, t.session AS session_id,
+                a.name AS session_name, a.date, u.name AS run_name, t.removed,
+                CASE WHEN t.run IS NOT NULL THEN 1 ELSE
+                    (SELECT count(*) FROM runs r WHERE r.session=t.session AND NOT EXISTS
+                        (SELECT 1 FROM activity_trash hidden WHERE hidden.run=r.id)) END AS run_count
+                FROM activity_trash t JOIN activities a ON a.id=t.session
+                LEFT JOIN runs u ON u.id=t.run ORDER BY t.rowid DESC''')]
 
     def move_to_trash(self, session: ActivitySession, version: int, position: int | None):
-        """Detach only the selected views. Files stay in their original directories."""
+        """Hide the selected tree without rewriting any Run, measurement or media binding."""
         entry = secrets.token_hex(12)
         with self.transaction(write=True) as db:
             current, actual = self._get(db, session.id)
             if actual != version or current != session:
                 raise Conflict('This session changed. Reopen it before saving.')
-            saved, remaining = session, None
+            runs = current.runs
+            run = runs[position].id if position is not None else None
+            db.execute('INSERT INTO activity_trash (id, session, run) VALUES (?,?,?)', (entry, session.id, run))
+            remaining = None
             if position is not None:
-                runs = session.runs
-                saved = replace(session, runs=(runs[position],))
-                remaining = replace(session, runs=runs[:position] + runs[position + 1:])
-            links = [link for run in saved.runs for link in run.sources]
-            sources = _recordings(db, [link.id for link in links])
-            if len(sources) != len(links):
-                raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-            bindings = [asdict(source.view) for source in sources.values()]
-            if remaining is None:
-                db.execute('DELETE FROM activities WHERE id=?', (session.id,))
-            else:
-                self._update(db, remaining, version, current)
-            db.execute('INSERT INTO activity_trash (id, body, version, position, bindings) VALUES (?, ?, ?, ?, ?)',
-                       (entry, _snapshot(saved), version, position, json.dumps(bindings)))
+                db.execute('UPDATE activities SET version=version+1 WHERE id=?', (session.id,))
+                remaining = replace(current, runs=runs[:position] + runs[position + 1:])
         return entry, remaining
 
     def restore(self, entry: str) -> tuple[ActivitySession, int]:
@@ -260,25 +230,12 @@ class ActivityCatalogue:
             row = db.execute('SELECT * FROM activity_trash WHERE id=?', (entry,)).fetchone()
             if row is None:
                 raise NotFound('This item is no longer in Trash.')
-            saved = _trashed_session(row['body'])
-            index = row['position']
-            if index is None:
-                version = row['version'] + 1
-                activity_rows.insert_session(db, saved, version)
-            else:
-                # Merge into the latest parent so subsequent edits and new Runs survive.
-                try:
-                    current, version = self._get(db, saved.id)
-                except NotFound as exc:
-                    raise Conflict('Restore the session first.') from exc
-                runs = current.runs
-                saved = replace(current, runs=runs[:index] + saved.runs + runs[index:])
-                self._update(db, saved, version, current)
-                version += 1
-            db.executemany('''INSERT INTO recording_views VALUES
-                (:id, :asset_id, :name, :size, :modified, :first, :last)''', json.loads(row['bindings']))
+            session = row['session']
+            if row['run'] and not db.execute('SELECT 1 FROM visible_activities WHERE id=?', (session,)).fetchone():
+                raise Conflict('Restore the session first.')
             db.execute('DELETE FROM activity_trash WHERE id=?', (entry,))
-        return saved, version
+            db.execute('UPDATE activities SET version=version+1 WHERE id=?', (session,))
+            return self._get(db, session)
 
     def recording(self, key: str) -> RunRecording | None:
         """Read the media index and the owning Run in one catalogue snapshot."""
@@ -296,12 +253,12 @@ class ActivityCatalogue:
     def result_sources(db, session: str, run: str):
         """The Run must be visible under this Session, including during a change of result."""
         if db is None or not db.execute(
-                'SELECT 1 FROM runs u JOIN activities a ON a.id=u.session WHERE u.session=? AND u.id=?',
+                'SELECT 1 FROM visible_runs WHERE session=? AND id=?',
                 (session, run)).fetchone():
             raise NotFound('Run not found.')
         live = has_table(db, 'practice_runs') and db.execute(
             'SELECT 1 FROM practice_runs WHERE session=? AND id=?', (session, run)).fetchone() is not None
-        rows = db.execute(_RECORDINGS + ' WHERE u.session=? AND u.id=? ORDER BY s.position', (session, run))
+        rows = db.execute(_RECORDINGS + ' WHERE s.session=? AND s.run=? ORDER BY s.position', (session, run))
         return live, [_recording(row) for row in rows]
 
     @staticmethod

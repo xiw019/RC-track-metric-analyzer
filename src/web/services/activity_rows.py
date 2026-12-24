@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from datetime import date
+from itertools import count
 
 from ...domain.activity import ActivitySession, Run, SourceLink
 
@@ -10,7 +11,8 @@ def install_result_choices(db):
     # Like the live journal, a choice survives Trash but is accessible only via a visible Run.
     db.execute('''CREATE TABLE run_result_choices (
         session TEXT NOT NULL, run TEXT NOT NULL, source TEXT NOT NULL,
-        revision TEXT NOT NULL, generation INTEGER NOT NULL, PRIMARY KEY(session, run))''')
+        revision TEXT NOT NULL, generation INTEGER NOT NULL, PRIMARY KEY(session, run),
+        FOREIGN KEY(session, run) REFERENCES runs(session, id))''')
 
 
 def install(db):
@@ -22,7 +24,7 @@ def install(db):
         track_revision_id TEXT, version INTEGER NOT NULL)''')
     db.execute('''CREATE TABLE runs (
         id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
-        position INTEGER NOT NULL, name TEXT NOT NULL, notes TEXT NOT NULL)''')
+        position INTEGER NOT NULL, name TEXT NOT NULL, notes TEXT NOT NULL, UNIQUE(session, id))''')
     db.execute('CREATE INDEX session_runs ON runs(session, position)')
     db.execute('''CREATE TABLE run_sources (
         id TEXT NOT NULL PRIMARY KEY, run TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -34,8 +36,21 @@ def install(db):
         asset_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
         modified INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL)''')
     db.execute('''CREATE TABLE activity_trash (
-        id TEXT PRIMARY KEY, body TEXT NOT NULL, version INTEGER NOT NULL,
-        position INTEGER, bindings TEXT NOT NULL, removed TEXT DEFAULT CURRENT_TIMESTAMP)''')
+        id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL REFERENCES activities(id),
+        run TEXT UNIQUE, removed TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(session, run) REFERENCES runs(session, id))''')
+    db.execute('CREATE UNIQUE INDEX hidden_sessions ON activity_trash(session) WHERE run IS NULL')
+    # A Session marker hides its entire tree. A Run marker remains independent
+    # so restoring its parent cannot also restore a previously hidden Run.
+    db.execute('''CREATE VIEW visible_activities AS
+        SELECT a.rowid AS ordinal, a.* FROM activities a WHERE NOT EXISTS
+        (SELECT 1 FROM activity_trash t WHERE t.session=a.id AND t.run IS NULL)''')
+    db.execute('''CREATE VIEW visible_runs AS
+        SELECT r.* FROM runs r JOIN visible_activities a ON a.id=r.session
+        WHERE NOT EXISTS (SELECT 1 FROM activity_trash t WHERE t.run=r.id)''')
+    db.execute('''CREATE VIEW visible_sources AS
+        SELECT s.*, r.session FROM run_sources s JOIN visible_runs r ON r.id=s.run''')
+    install_result_choices(db)
 
 
 def summaries(db):
@@ -43,8 +58,8 @@ def summaries(db):
     if db is None:
         return {}
     rows = db.execute('''SELECT a.id, a.name, a.date, a.kind, a.event_id, a.track_name, a.notes,
-        a.track_revision_id, a.version, (SELECT count(*) FROM runs WHERE session=a.id) AS run_count
-        FROM activities a ORDER BY a.rowid DESC''')
+        a.track_revision_id, a.version, (SELECT count(*) FROM visible_runs WHERE session=a.id) AS run_count
+        FROM visible_activities a ORDER BY a.ordinal DESC''')
     return {row['id']: dict(row) for row in rows}
 
 
@@ -53,14 +68,13 @@ def sessions(db, key=None):
     if db is None:
         return []
     if key is None:
-        activities = db.execute('SELECT * FROM activities ORDER BY rowid DESC')
-        runs = db.execute('SELECT * FROM runs ORDER BY session, position')
-        links = db.execute('SELECT * FROM run_sources ORDER BY run, position')
+        activities = db.execute('SELECT * FROM visible_activities ORDER BY ordinal DESC')
+        runs = db.execute('SELECT * FROM visible_runs ORDER BY session, position')
+        links = db.execute('SELECT * FROM visible_sources ORDER BY run, position')
     else:
-        activities = db.execute('SELECT * FROM activities WHERE id=?', (key,))
-        runs = db.execute('SELECT * FROM runs WHERE session=? ORDER BY position', (key,))
-        links = db.execute('''SELECT * FROM run_sources WHERE run IN
-            (SELECT id FROM runs WHERE session=?) ORDER BY run, position''', (key,))
+        activities = db.execute('SELECT * FROM visible_activities WHERE id=?', (key,))
+        runs = db.execute('SELECT * FROM visible_runs WHERE session=? ORDER BY position', (key,))
+        links = db.execute('SELECT * FROM visible_sources WHERE session=? ORDER BY run, position', (key,))
     sources = defaultdict(list)
     for row in links:
         sources[row['run']].append(SourceLink(row['id'], row['asset_id'], row['kind'],
@@ -87,7 +101,8 @@ def insert_session(db, session, version):
 
 def update_session(db, session, version):
     return db.execute('''UPDATE activities SET name=?, date=?, kind=?, event_id=?, track_name=?,
-        notes=?, track_revision_id=?, version=version+1 WHERE id=? AND version=?''',
+        notes=?, track_revision_id=?, version=version+1 WHERE id=? AND version=?
+        AND EXISTS (SELECT 1 FROM visible_activities WHERE id=activities.id)''',
                       (*_metadata(session), version)).rowcount
 
 
@@ -117,14 +132,19 @@ def insert_run(db, session_id, position, run):
 
 def sync_runs(db, session, previous=()):
     """A rename or reorder must never remove and recreate existing links or their file stamps."""
+    # Archived Runs keep their slots even if several are restored out of order.
+    reserved = {row[0] for row in db.execute('''SELECT r.position FROM activity_trash t
+        JOIN runs r ON r.id=t.run WHERE t.session=?''', (session.id,))}
+    slots = (i for i in count() if i not in reserved)
     old = {run.id: (i, run) for i, run in enumerate(previous)}
-    for position, run in enumerate(session.runs):
+    for visible_index, run in enumerate(session.runs):
+        position = next(slots)
         before = old.pop(run.id, None)
         if before is None:
             insert_run(db, session.id, position, run)
             continue
         index, prior = before
-        if (position, run.name, run.notes) != (index, prior.name, prior.notes):
+        if (visible_index, run.name, run.notes) != (index, prior.name, prior.notes):
             db.execute('UPDATE runs SET position=?,name=?,notes=? WHERE id=? AND session=?',
                        (position, run.name, run.notes, run.id, session.id))
         if run.sources != prior.sources:

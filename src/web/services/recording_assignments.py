@@ -46,7 +46,7 @@ def assigned_vehicles(db, session, run, link, tracks_version):
     rows = db.execute(_LATEST + f"""
         SELECT h.track, h.vehicle, {name}, e.number FROM history h
         JOIN practice_entries e ON e.session=h.session AND e.vehicle_id=h.vehicle
-        JOIN runs r ON r.session=h.session AND r.id=h.run
+        JOIN visible_runs r ON r.session=h.session AND r.id=h.run
         JOIN run_sources s ON s.run=r.id AND s.id=h.source
         {join} WHERE h.rank=1""", _scope(session, run, link, tracks_version))
     return {track: dict(id=vehicle, name=name, number=number) for track, vehicle, name, number in rows}

@@ -679,7 +679,7 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(self.url).json(), before)
         with conn:
             conn.execute('DROP TRIGGER fail')
-            conn.execute("""CREATE TRIGGER fail BEFORE INSERT ON recording_views
+            conn.execute("""CREATE TRIGGER fail BEFORE DELETE ON activity_trash
                             BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
         entry = self.client.post(self.url + '/trash', json=dict(version=3)).json()['id']
         restore = '/api/activity-trash/' + entry + '/restore'
