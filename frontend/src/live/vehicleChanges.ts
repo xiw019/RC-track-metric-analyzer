@@ -98,14 +98,15 @@ export function undoChanges(
   return undo;
 }
 
-export function interrupted(row: Stint) {
+export function interrupted(row: Pick<Stint, "reason">) {
   return ["interrupted", "disconnected", "gap", "track_lost"].includes(
     row.reason ?? "",
   );
 }
 
-export function compareStints(entries: Stint[], run = "", reviewOnly = false) {
-  const cars = new Map<string, { row: Stint; ordinal: number }[]>();
+type TimedEntry = Pick<Stint, "run" | "vehicle_id" | "reason" | "review" | "laps">;
+export function compareStints<T extends TimedEntry>(entries: T[], run = "", reviewOnly = false) {
+  const cars = new Map<string, { row: T; ordinal: number }[]>();
   entries.forEach((row, i) => {
     if (run && row.run !== run) return;
     if (reviewOnly && !row.review && !interrupted(row)) return;

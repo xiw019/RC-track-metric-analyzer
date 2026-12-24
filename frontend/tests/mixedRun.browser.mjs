@@ -62,6 +62,11 @@ try {
   await button(a, "Car 1").waitFor();
   assert.equal(await rows(a).locator("td:nth-child(2)").innerText(), "2");
   await button(a, "Back to runs").click();
+  await a.locator(".sessionDashboard > summary").click();
+  const summary = a.locator(".dashCar > summary");
+  await summary.getByText("Car 1", { exact: true }).waitFor();
+  assert.equal(await summary.count(), 1, "The original Live stints must not be counted again");
+  assert.equal(await summary.locator(".dashBest").evaluate((el) => el.lastChild.textContent), "8.001");
   await button(a, "Run data").click();
   await button(a, "Car 1").waitFor();
   await panel(a).locator("summary").click();

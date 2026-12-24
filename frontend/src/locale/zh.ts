@@ -148,6 +148,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Review the timing source before using these results.": "请先确认本次出车采用哪份计时结果。",
   "Preview only. Lap times are not combined.": "当前仅预览，不会合并圈速。",
   "Saved measurements": "已保存的测量数据",
+  "Open this Run to review its timing source. It is excluded from totals.": "请打开这次出车核对计时来源。当前未计入汇总。",
   "Original video unavailable. Saved measurements are read-only.": "原始录像不可用。已保存的测量数据只供查看。",
   "Vehicle assignments": "车辆归属",
   "Select recording tracks": "选择录像中的车辆轨迹",
@@ -1489,7 +1490,6 @@ export const zh: Readonly<Record<string, string>> = {
   "Open report": "打开报告",
   "Saved report": "查看已保存的报告",
   "No finish line is set. Lap times are unavailable.": "未设置终点线，无法计算圈速。",
-  "Original video unavailable. This report is read-only.": "原视频不可用。此报告仅供查看。",
   "Reconnect the original video and open its report to prepare offline analysis.":
     "请重新连接原视频并打开报告，以便离线分析。",
   Before: "之前",

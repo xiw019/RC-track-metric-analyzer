@@ -194,6 +194,41 @@ class MixedRunTests(unittest.TestCase):
             self.assertEqual(response.status_code, 409)
             self.assertEqual(client.get(url).json(), before)
 
+    def test_standings_follow_adoption_and_vehicle_corrections_without_counting_live_twice(self):
+        url = self.run + '/results'
+        standings = self.home + '/standings'
+        with self.desktop() as client:
+            initial = client.get(standings).raise_for_status().json()
+            self.assertEqual([r['laps'][0]['duration'] for r in initial['entries']], [3, 4])
+            version = client.get(url).json()['version']
+            client.put(url, json=dict(adopted=self.b, version=version)).raise_for_status()
+            name, measured = self.recording(client, self.run, self.b)
+            self.assertEqual(name, 'Side')
+            assignments = f'{self.run}/sources/{self.b}/assignments'
+            source = client.get(assignments).raise_for_status().json()
+            target = initial['entries'][0]['vehicle_id']
+            body = dict(tracks_version=source['tracks_version'],
+                        changes=[dict(track=source['tracks'][0]['id'], revision=0, vehicle=target)])
+            client.patch(assignments, json=body).raise_for_status()
+        self.media.rename(self.root / 'disconnected')
+        with self.desktop() as client:
+            with patch.object(result_service, 'analyse', side_effect=AssertionError('Recomputed standings')):
+                board = client.get(standings).raise_for_status().json()
+            row, = board['entries']
+            self.assertEqual(board['pending'], [])
+            self.assertEqual((row['link'], row['vehicle_id']), (self.b, target))
+            self.assertEqual([lap['duration'] for lap in row['laps']], [l['lap_time'] for l in measured])
+            self.live_laps(client)
+            restore = self.trash(client)
+            self.assertEqual(client.get(standings).json()['entries'], [])
+            client.post(restore).raise_for_status()
+            self.assertEqual(client.get(standings).json(), board)
+            side = self.tracks.parent.parent / self.b / 'tracks.json'
+            self.store.atomic_json(side, json.loads(side.read_bytes()))
+            stale = client.get(standings).raise_for_status().json()
+            self.assertEqual(stale['entries'], [])
+            self.assertEqual(stale['pending'], [self.owner[1]])
+
     def test_cold_pinned_preview_measures_once_and_caches_the_prepared_geometry(self):
         with self.desktop() as client:
             index = client.get(self.run + '/results').raise_for_status().json()
@@ -207,6 +242,24 @@ class MixedRunTests(unittest.TestCase):
                 self.media.rename(self.root / 'disconnected')
                 self.assertEqual(client.get(url, headers=headers).raise_for_status().content, first.content)
                 self.assertEqual(measure.call_count, 1)
+
+    def test_published_candidates_and_session_totals_do_not_open_sample_files(self):
+        with self.desktop() as client:
+            for link in (self.a, self.b):
+                client.get('/api/videos/' + link + '/results').raise_for_status()
+            url = self.run + '/results'
+            version = client.get(url).json()['version']
+            client.put(url, json=dict(adopted=self.a, version=version)).raise_for_status()
+            original = Path.open
+
+            def check(path, *args, **kwargs):
+                self.assertNotEqual(path.name, 'tracks.json')
+                return original(path, *args, **kwargs)
+
+            with patch.object(Path, 'open', check):
+                self.assertEqual(client.get(url).raise_for_status().json()['adopted'], self.a)
+                row, = client.get(self.home + '/standings').raise_for_status().json()['entries']
+                self.assertEqual(len(row['laps']), 2)
 
     def test_implicit_selection_counts_results_not_attached_cameras(self):
         url = self.other + '/results'

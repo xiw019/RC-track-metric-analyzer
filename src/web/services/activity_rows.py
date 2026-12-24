@@ -35,6 +35,10 @@ def install(db):
         id TEXT NOT NULL PRIMARY KEY REFERENCES run_sources(id) ON DELETE CASCADE,
         asset_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
         modified INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL)''')
+    db.execute('''CREATE TABLE measurements (
+        source TEXT NOT NULL REFERENCES recording_views(id) ON DELETE CASCADE,
+        stamp TEXT NOT NULL, analysis TEXT NOT NULL, setup TEXT, laps TEXT,
+        PRIMARY KEY(source, stamp)) WITHOUT ROWID''')
     db.execute('''CREATE TABLE activity_trash (
         id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL REFERENCES activities(id),
         run TEXT UNIQUE, removed TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,

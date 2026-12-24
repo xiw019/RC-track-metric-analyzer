@@ -5,6 +5,7 @@ import json
 import logging
 
 from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, has_table
+from . import measurement_index
 from .recording_store import Recording, RecordingStore, TracksChanged
 
 
@@ -31,6 +32,7 @@ def prepare(recording, job_id, candidate):
         changed = db.execute('UPDATE tracking_receipts SET candidate=? WHERE id=?', (version, job_id))
         if changed.rowcount != 1:
             raise CatalogueUnavailable('Could not save the tracking result reference.')
+        measurement_index.stage(db, recording.video_id, candidate, version)
     return version
 
 

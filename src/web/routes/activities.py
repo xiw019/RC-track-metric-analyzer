@@ -18,7 +18,7 @@ from ..services.activity_catalogue import CatalogueUnavailable, Conflict, NotFou
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.recording_assignments import recording_assignments
 from ..services.recording_store import RecordingStore
-from ..services.run_results import run_results
+from ..services.run_results import run_results, standings
 from ..services.track_library import TrackLibrary
 from ..services.tracking_jobs import TrackingJobs
 
@@ -241,6 +241,11 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         return save(ws, ordered, body.version)
+
+    @app.get('/api/activities/{key}/standings')
+    def session_standings(key: str, response: Response, ws=current):
+        response.headers['Cache-Control'] = 'private, no-store'
+        return standings(ws, key)
 
     @app.get('/api/activities/{key}/runs/{run_id}/results')
     def results(key: str, run_id: str, response: Response, ws=current):

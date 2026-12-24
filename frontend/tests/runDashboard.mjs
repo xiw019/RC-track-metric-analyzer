@@ -82,7 +82,7 @@ try {
   assert.equal(detailReads, 0);
   await heading.press("Enter");
   await summaries.nth(2).waitFor();
-  assert.equal(detailReads, 1);
+  assert.equal(detailReads, 0, "Standings should not load identity history or training data");
   assert.equal(lookups, 0);
   await expectTotals(0, ["2", "3", "2.000", "4.000"]);
   await expectTotals(2, ["1", "0", "—", "—"]);

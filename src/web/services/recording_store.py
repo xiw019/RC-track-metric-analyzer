@@ -89,7 +89,7 @@ class ReportSource:
             raise HTTPException(409, 'Invalid recording names.')
         return path
 
-    def _editor_version(self, analysis: str) -> str:
+    def editor_version(self, analysis: str) -> str:
         if analysis == 'none':
             return analysis
         names = self.artifact_version(self.names_path(analysis).name)
@@ -97,7 +97,7 @@ class ReportSource:
 
     def tracks_version(self) -> str:
         """Editors and exports include aliases. Timing and assignments pin only the measurement."""
-        return self._editor_version(self.artifact_version('tracks.json'))
+        return self.editor_version(self.artifact_version('tracks.json'))
 
     def setup_version(self) -> str:
         """Pin the editable inputs, independently of tracks and derived projections."""
@@ -131,7 +131,7 @@ class ReportSource:
                 data = stream.read()
             analysis = self._version(stamp, hashlib.sha256(data))
             with guard or nullcontext():
-                version = self._editor_version(analysis)
+                version = self.editor_version(analysis)
                 if expected is not None and expected != version:
                     raise TracksChanged()
                 names = json.loads(self.names_path(analysis).read_bytes()) if ':' in version else {}

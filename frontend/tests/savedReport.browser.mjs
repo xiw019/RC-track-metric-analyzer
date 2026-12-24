@@ -77,7 +77,7 @@ export async function checkSavedReport(page, origin) {
   await button("Retry").press("Enter");
   await row.waitFor();
   await button("简体中文").click();
-  await page.getByText("原视频不可用。此报告仅供查看。").waitFor();
+  await page.getByText("原始录像不可用。已保存的测量数据只供查看。").waitFor();
   assert.ok(await page.locator(".runWorkbench").evaluate((el) => el.scrollWidth <= el.clientWidth));
   await back.press("Enter");
   await saved.and(page.locator(":focus")).waitFor();

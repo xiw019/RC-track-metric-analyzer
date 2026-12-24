@@ -10,7 +10,8 @@ import numpy as np
 from ...core.bird import TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for
-from . import media
+from . import media, measurement_index
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable
 from .recording_store import Recording, RecordingStore, ReportSource, SetupChanged, TracksChanged
 from .report_cache import ReportCache, revision
 from .report_projection import ProjectionFiles, alignment_stamp, load_projection, projection_key, save_projection
@@ -47,6 +48,14 @@ class ResultService:
             source.verify_tracks(versions.tracks)
             after = revision(source, versions) if before else None
             self.cache.remember(source, before, after, products, report, body)
+            if isinstance(source, Recording) and 'bird_error' not in report:
+                # Keep offline reads side-effect free. A busy Live writer may defer
+                # this derived index until the next measurement or explicit adoption.
+                try:
+                    with ActivityCatalogue(source.owner_root).transaction(write=True, timeout=0) as db:
+                        measurement_index.publish(db, source, versions, report)
+                except CatalogueUnavailable:
+                    pass
         return body, versions
 
     def _prepare_projection(self, source, raw, cal, unavailable):

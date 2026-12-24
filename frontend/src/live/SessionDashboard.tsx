@@ -1,13 +1,21 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Play } from "lucide-react";
 import { lapStats, lapTime } from "../lapStats";
-import type { VehicleLibrary } from "./useVehicleLibrary";
+import { api } from "../api";
+import { tr } from "../locale/Language";
 import { compareStints, interrupted, type Stint } from "./vehicleChanges";
 import Disclosure from "./Disclosure";
 import LapVideo, { lapVideoPath } from "./LapVideo";
 import "./sessionDashboard.css";
 
-export function StintFlags({ row }: { row: Stint }) {
+type Entry = Pick<Stint, "id" | "run" | "vehicle_id" | "laps" | "reason" | "review" | "previous_shell"> & {
+  name: string;
+  vehicle: number | null;
+  link?: string;
+};
+type Board = { session_id: string; entries: Entry[]; pending: string[] };
+
+export function StintFlags({ row }: { row: Pick<Stint, "reason" | "previous_shell" | "review"> }) {
   return (
     <>
       {interrupted(row) && <strong>Interrupted</strong>}
@@ -24,7 +32,7 @@ function StintLaps({
   session,
   name,
 }: {
-  row: Stint;
+  row: Entry;
   ordinal: number;
   run: string;
   session: string;
@@ -46,7 +54,11 @@ function StintLaps({
         <StintFlags row={row} />
       </div>
       <div className="vlBar">
-        {row.laps.map((l) => (
+        {row.laps.map((l) => row.link ? (
+          <span key={l.number} className={l.duration === best ? "dashBest" : ""}>
+            <span>Lap</span> {l.number} · <b>{lapTime(l.duration)} s</b>
+          </span>
+        ) : (
           <button
             key={l.number}
             className={l.duration === best ? "dashBest" : ""}
@@ -76,16 +88,49 @@ function StintLaps({
 
 type Props = {
   session: string;
-  library: VehicleLibrary;
+  history?: Stint[];
   runNames: Record<string, string>;
 };
 
-export default function SessionDashboard({
+export default function SessionDashboard(props: Props) {
+  return <Disclosure className="sessionDashboard" title={<b>Session dashboard</b>}>
+    <Standings {...props} />
+  </Disclosure>;
+}
+
+function Standings({
   session,
-  library,
+  history,
   runNames,
 }: Props) {
-  const { comparison, entries, byId, groups, label } = library;
+  const [board, setBoard] = useState<Board>();
+  const [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api<Board>(`/activities/${session}/standings`, { signal }).then((next) => {
+      if (next.session_id !== session) throw new Error("Run not found.");
+      if (!signal.aborted) {
+        setBoard(next);
+        setError("");
+      }
+    }).catch((e) => { if (!signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, [session, history, attempt]);
+  if (error) return <p role="alert">{error} <button onClick={() => retry(attempt + 1)}>Retry</button></p>;
+  if (!board) return <p role="status">Working…</p>;
+  return <>
+    {board.pending.map((id) => <p key={id} className="actHint">
+      <b translate="no">{runNames[id]}</b> · <span>Open this Run to review its timing source. It is excluded from totals.</span>
+    </p>)}
+    <Totals session={session} runNames={runNames} entries={board.entries} />
+  </>;
+}
+
+function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
+  const comparison = useMemo(() => compareStints(entries), [entries]);
+  const groups = useMemo(() => new Map(entries.map((row) => [row.vehicle_id, row])), [entries]);
   const [run, setRun] = useState("");
   const [car, setCar] = useState("");
   const [review, setReview] = useState(false);
@@ -96,10 +141,10 @@ export default function SessionDashboard({
   );
   const visible = car ? cars.filter((c) => c.id === car) : cars;
   const name = (id: string) => {
-    const identity = byId.get(id);
-    return identity?.name
-      ? "#" + identity.number + " · " + identity.name
-      : label(id);
+    const identity = groups.get(id);
+    if (!identity) return "";
+    if (!identity.vehicle) return identity.name;
+    return identity.name ? "#" + identity.vehicle + " · " + identity.name : tr("Car") + " " + identity.vehicle;
   };
   function reset() {
     setCar("");
@@ -184,7 +229,7 @@ export default function SessionDashboard({
             </>
           }
         >
-          {!!laps && (
+          {stints.some(({ row }) => !row.link && row.laps.length) && (
             <p className="actHint">
               Choose a lap to review its video. Times are in seconds.
             </p>

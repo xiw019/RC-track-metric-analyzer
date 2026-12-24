@@ -101,7 +101,8 @@ export default function PracticeHistory({
       </button>
     </div>
   );
-  if (!counts.stints) return warning || null;
+  const dashboard = <SessionDashboard session={session} history={entries} runNames={runNames} />;
+  if (!counts.stints) return <section className="practiceHistory vl">{warning}{dashboard}</section>;
   const loading = !entries.length && !error && (
     <span>Loading vehicle library...</span>
   );
@@ -159,21 +160,7 @@ export default function PracticeHistory({
         {loading}
         <StintList library={library} runNames={runNames} />
       </Disclosure>
-      <Disclosure
-        className="sessionDashboard"
-        onOpen={load}
-        title={<b>Session dashboard</b>}
-      >
-        {warning}
-        {loading}
-        {!!entries.length && (
-          <SessionDashboard
-            session={session}
-            library={library}
-            runNames={runNames}
-          />
-        )}
-      </Disclosure>
+      {dashboard}
     </section>
   );
 }
