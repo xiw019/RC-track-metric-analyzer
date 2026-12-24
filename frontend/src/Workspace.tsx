@@ -229,16 +229,8 @@ export default function Workspace({
     feedback.clearError();
   }
   useEffect(() => {
-    if (!boxTool) return;
-    if (mode !== "select" || playing || locked || frame !== boxTool.frame) {
+    if (boxTool && (mode !== "select" || playing || locked || frame !== boxTool.frame))
       cancelBox();
-      return;
-    }
-    const cancel = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector("dialog[open]")) cancelDrawing();
-    };
-    window.addEventListener("keydown", cancel);
-    return () => window.removeEventListener("keydown", cancel);
   }, [boxTool, mode, frame, playing, locked]);
   function openName() {
     setPlaying(false);
@@ -645,6 +637,7 @@ export default function Workspace({
         click,
         active,
       }}
+      cancelDrawing={boxTool ? cancelDrawing : undefined}
       onBox={(box) => place(box[0] + box[2] / 2, box[1] + box[3] / 2, box)}
       disabled={locked || autoScale || trackGuided}
       video={v}

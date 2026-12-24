@@ -1,3 +1,5 @@
+import { dragBox } from "../box";
+import { useBoxDrag } from "../useBoxDrag";
 import type { Mode } from "../flow/navigation";
 import { clipRange } from "../activity/model";
 import {clamp} from "./clamp";
@@ -63,26 +65,12 @@ type Props = {
   cal: Cal;
   gridPreview?: GridEdits;
   click: (p: Point) => void;
+  cancelDrawing?: () => void;
   onBox?: (bbox: Car["bbox"]) => void;
   active: number;
   disabled: boolean;
 };
 const pad = (n: number, size = 2) => String(n).padStart(size, "0");
-function boxBetween(a: Point, b: Point): Car["bbox"] {
-  return [
-    Math.min(a[0], b[0]),
-    Math.min(a[1], b[1]),
-    Math.abs(a[0] - b[0]),
-    Math.abs(a[1] - b[1]),
-  ].map(Math.round) as Car["bbox"];
-}
-type Selection = {
-  origin: Point;
-  cursor: Point;
-  id: number;
-  frame: number;
-  mode: Mode;
-};
 type Stroke = ReactPointer<SVGSVGElement>;
 export default function RacePlayer({
   playback,
@@ -98,6 +86,7 @@ export default function RacePlayer({
   gridPreview,
   click,
   onBox,
+  cancelDrawing,
   active,
   disabled,
 }: Props) {
@@ -116,10 +105,7 @@ export default function RacePlayer({
   const { unit: speedUnit } = useReplayDisplay();
   const [zoom, setZoom] = useState(false),
     [loop, setLoop] = useState(false);
-  const [lens, setLens] = useState(false),
-    [drag, setDrag] = useState<Selection | null>(null);
-  // Pointer events can arrive before React has rendered the canceled preview.
-  const stroke = useRef<Selection | null>(null);
+  const [lens, setLens] = useState(false);
   const [previewRange, setPreviewRange] = useState(false);
   const interval = previewRange && playing ? range : undefined;
   useEffect(() => {
@@ -188,15 +174,10 @@ export default function RacePlayer({
   const fallback = previewState === "failed";
   const stillState = image?.frame === frame ? image.status : "loading";
   const canPlay = preview || (fallback && !previewUrl && stillState !== "failed");
-  const draft =
-    drag &&
-    drag.frame === frame &&
-    drag.mode === mode &&
-    mode === "select" &&
-    onBox
-      ? boxBetween(drag.origin, drag.cursor)
-      : null;
   const editable = !review && !disabled && !playing;
+  const scope = editable ? [v.id, mode, frame].join("/") : undefined;
+  const { point, drag, begin, move, end, cancel, interrupted } = useBoxDrag(scope, v, "pixel");
+  const draft = drag && mode === "select" && onBox ? dragBox(...drag) : null;
   const inFrame = () =>
     preview
       ? !!el.current &&
@@ -220,8 +201,14 @@ export default function RacePlayer({
     setPlaying(!playing);
   };
   const shortcut = useEffectEvent((e: KeyboardEvent) => {
-    if (theater && e.key === "Escape") {
-      void toggle();
+    if (e.defaultPrevented || document.querySelector("dialog[open],[aria-modal=true]")) return;
+    if (e.key === "Escape") {
+      if (drag) {
+        cancel();
+        hideLens();
+      }
+      if (cancelDrawing) cancelDrawing();
+      else if (!drag && theater) void toggle();
       return;
     }
     const target = e.target instanceof Element ? e.target : null;
@@ -231,12 +218,10 @@ export default function RacePlayer({
       e.altKey ||
       e.metaKey ||
       e.shiftKey ||
-      e.defaultPrevented ||
       drag ||
       target?.closest(
         "input:not([type=range]),select,textarea,a,[contenteditable=true],[role=dialog]",
-      ) ||
-      document.querySelector("dialog[open],[aria-modal=true]")
+      )
     )
       return;
     if (range && !disabled && !e.repeat) {
@@ -258,29 +243,17 @@ export default function RacePlayer({
       if (!e.repeat) play();
     }
   });
-  function point(e: Stroke): Point {
-    const r = e.currentTarget.getBoundingClientRect();
-    return [
-      clamp(((e.clientX - r.left) * v.width) / r.width, 0, v.width - 1),
-      clamp(((e.clientY - r.top) * v.height) / r.height, 0, v.height - 1),
-    ];
+  function interrupt(e: Stroke) {
+    if (interrupted(e)) hideLens();
   }
   function hideLens() {
     if (canvas.current) canvas.current.hidden = true;
   }
-  function cancelStroke() {
-    stroke.current = null;
-    setDrag(null);
-    hideLens();
-  }
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && stroke.current) cancelStroke();
-    }, { capture: true, signal });
     window.addEventListener("keydown", shortcut, { signal });
-    window.addEventListener("blur", cancelStroke, { signal });
+    window.addEventListener("blur", hideLens, { signal });
     return () => controller.abort();
   }, []);
   function showLens(e: Stroke) {
@@ -338,23 +311,10 @@ export default function RacePlayer({
     }
     glass.hidden = false;
   }
-  function down(e: Stroke) {
-    if (!e.isPrimary || e.button !== 0 || !editable || !inFrame()) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const origin = point(e);
-    stroke.current = { origin, cursor: origin, frame, id: e.pointerId, mode };
-    setDrag(stroke.current);
-    showLens(e);
-  }
   function complete(e: Stroke) {
-    const start = stroke.current;
-    if (!start || e.pointerId !== start.id) return;
-    stroke.current = null;
-    setDrag(null);
-    if (!editable || !inFrame() || start.frame !== frame || start.mode !== mode)
-      return;
-    const end = point(e),
-      bbox = boxBetween(start.origin, end);
+    const selection = end(e);
+    if (!selection || !editable || !inFrame()) return;
+    const bbox = dragBox(...selection).map(Math.round) as Car["bbox"];
     if (
       mode === "select" &&
       onBox &&
@@ -363,7 +323,7 @@ export default function RacePlayer({
       Math.max(bbox[2], bbox[3]) > 3 * unit
     )
       onBox(bbox);
-    else click(end);
+    else click(selection[1]);
   }
   const error = (!preview && stillState === "failed") || (previewUrl && fallback);
   const indexLength = Math.max(3, String(v.frames - 1).length);
@@ -515,22 +475,17 @@ export default function RacePlayer({
                     : "default",
                 touchAction: editable ? "none" : "auto",
               }}
-              onPointerDown={down}
+              onPointerDown={(e) => {
+                if (editable && inFrame()) begin(e);
+                showLens(e);
+              }}
               onPointerMove={(e) => {
                 showLens(e);
-                if (
-                  e.pointerId === stroke.current?.id &&
-                  onBox &&
-                  mode === "select"
-                ) {
-                  setDrag({ ...stroke.current, cursor: point(e) });
-                }
+                if (onBox && mode === "select") move(e);
               }}
               onPointerLeave={hideLens}
-              onPointerCancel={cancelStroke}
-              onLostPointerCapture={(e) => {
-                if (stroke.current?.id === e.pointerId) cancelStroke();
-              }}
+              onPointerCancel={interrupt}
+              onLostPointerCapture={interrupt}
               onPointerUp={complete}
               onClick={() => {
                 if (review || playing) play();

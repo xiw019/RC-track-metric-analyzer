@@ -50,7 +50,7 @@ function TimeField({ label, value, fps, accepts, commit }: {
         setDraft(undefined);
       }}
       onKeyDown={e => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && draft !== undefined) {
           setDraft(undefined);
           e.preventDefault();
         } else if (e.key === "Enter") {

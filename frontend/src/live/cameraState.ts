@@ -1,6 +1,8 @@
 import type { Choice, Track } from "./LiveMetric";
-export type Point = [number, number];
-export type Box = [number, number, number, number];
+import { dragBox } from "../box.ts";
+import type { Car, Point } from "../types";
+export type { Point } from "../types";
+export type Box = Car["bbox"];
 type Lap = { number: number; time: number; estimated: boolean };
 export type LiveCar = {
   id: number;
@@ -183,15 +185,6 @@ export function emptyBoard(s: Status) {
   if (s.preview_id)
     return "You can check the camera angle and mark the track without recording.";
   return "Lap times appear here once cars are selected.";
-}
-
-export function dragBox([x, y]: Point, [endX, endY]: Point): Box {
-  return [
-    Math.min(x, endX),
-    Math.min(y, endY),
-    Math.abs(endX - x),
-    Math.abs(endY - y),
-  ];
 }
 
 export function selectedBox(start: Point, end: Point, found: Box[]) {

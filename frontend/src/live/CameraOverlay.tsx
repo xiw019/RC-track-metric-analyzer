@@ -1,8 +1,10 @@
-import { useState, type PointerEvent } from "react";
+import type { PointerEvent } from "react";
+import { dragBox } from "../box";
+import { useBoxDrag } from "../useBoxDrag";
+import { useCaptureEscape } from "./useCaptureEscape";
 import { Candidate } from "./LiveMetric";
 import {
   colors,
-  dragBox,
   selectedBox,
   type Status,
   type Box,
@@ -81,36 +83,24 @@ export default function CameraOverlay({
   choose,
   chooseCar,
 }: Props) {
-  const [drag, setDrag] = useState<[Point, Point]>();
+  const scope = mode === "cars" && !busy ? status.preview_id ?? status.capture_id : undefined;
+  const { point: at, drag, begin, move, end, interrupted, cancel } = useBoxDrag(scope, status, "edge");
+  useCaptureEscape(drag ? cancel : undefined);
   const choices = status.choices ?? [];
-  function at(e: PointerEvent<SVGSVGElement>): Point {
-    const box = e.currentTarget.getBoundingClientRect();
-    const clamp = (v: number, high: number) => Math.min(high, Math.max(0, v));
-    return [
-      clamp(((e.clientX - box.left) / box.width) * status.width, status.width),
-      clamp(
-        ((e.clientY - box.top) / box.height) * status.height,
-        status.height,
-      ),
-    ];
-  }
 
   function down(e: PointerEvent<SVGSVGElement>) {
-    if (!mode || busy) return;
+    if (mode === "cars") return begin(e);
+    if (!mode || busy || !e.isPrimary || e.button !== 0) return;
     const point = at(e);
-    if (mode === "cars") {
-      e.currentTarget.setPointerCapture(e.pointerId);
-      setDrag([point, point]);
-    } else if (mode === "area") setPoints([...points, point]);
+    if (mode === "area") setPoints([...points, point]);
     else if (!points.length) setPoints([point]);
     else saveMarks({ area: status.area, finish: [points[0], point] });
   }
 
-  function up() {
-    if (!drag) return;
-    const [a, b] = drag;
-    setDrag(undefined);
-    const box = selectedBox(a, b, found);
+  function up(e: PointerEvent<SVGSVGElement>) {
+    const selection = end(e);
+    if (!selection) return;
+    const box = selectedBox(...selection, found);
     if (box) choose(box);
   }
 
@@ -120,11 +110,10 @@ export default function CameraOverlay({
       viewBox={`0 0 ${status.width} ${status.height}`}
       className={mode ? "marking" : ""}
       onPointerDown={down}
-      onPointerMove={(e) => {
-        if (drag) setDrag([drag[0], at(e)]);
-      }}
+      onPointerMove={move}
       onPointerUp={up}
-      onPointerCancel={() => setDrag(undefined)}
+      onPointerCancel={interrupted}
+      onLostPointerCapture={interrupted}
     >
       <polygon
         className="liveArea"

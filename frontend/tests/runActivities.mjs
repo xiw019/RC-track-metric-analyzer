@@ -1017,6 +1017,24 @@ try {
     });
   }
   await button("Select cars").click();
+  await button("Select cars").and(page.locator(":enabled")).waitFor();
+  await overlay.scrollIntoViewIfNeeded();
+  const view = await overlay.boundingBox();
+  const move = (x) => page.mouse.move(view.x + x * view.width, view.y + x * view.height);
+  const names = home.getByLabel("Car name", { exact: true });
+  await move(0.25);
+  await page.mouse.down();
+  await move(0.45);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.equal(await names.count(), 0);
+  await move(0.25);
+  await page.mouse.down();
+  await move(0.45);
+  await overlay.dispatchEvent("pointercancel", { pointerId: 999, pointerType: "touch" });
+  await page.mouse.up();
+  await names.waitFor();
+  assert.equal(await names.count(), 1);
   await button("Select cars").click();
   await page.reload();
   await home.locator(".livePicture canvas").waitFor();

@@ -102,6 +102,12 @@ export async function checkSelectionScan(page, origin) {
   await button("Add manually").click();
   await late.fulfill({ status: 409, headers: { "X-RC-Conflict": "setup" }, json: { detail: "Late" } });
   await button("Cancel").waitFor();
+  const draftTime = page.getByLabel("Analysis start time", { exact: true });
+  const initial = await draftTime.inputValue();
+  await draftTime.fill("F32");
+  await draftTime.press("Escape");
+  assert.equal(await draftTime.inputValue(), initial);
+  assert.ok(await button("Cancel").isVisible(), "Time input Escape must preserve manual selection");
   await page.keyboard.press("Escape");
   await button("Find cars").waitFor();
   assert.equal(await cards.count(), 0);
