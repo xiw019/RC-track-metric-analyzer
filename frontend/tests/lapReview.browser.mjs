@@ -49,8 +49,18 @@ export async function checkLapReview(page, origin) {
   assert.equal(await laps.nth(1).getAttribute("aria-pressed"), "true");
   await camera.getByRole("button", { name: "Pause", exact: true }).waitFor();
   await page.waitForFunction(() => document.querySelector(".race-player video")?.playbackRate === 0.25);
-  await page.locator(".lt-best").press("Enter");
   const slider = page.getByRole("slider", { name: /playback position/i });
+  const loop = camera.getByRole("button", { name: "Loop", exact: true });
+  await slider.fill(String(second.end_frame - 3));
+  await loop.click();
+  await camera.getByRole("button", { name: "Play", exact: true }).click();
+  await page.waitForFunction(({ start_frame, end_frame, fps }) => {
+    const v = document.querySelector(".race-player video");
+    return !v.paused && !v.seeking && v.currentTime * fps >= start_frame &&
+      v.currentTime * fps < (start_frame + end_frame) / 2;
+  }, { ...second, fps: video.fps });
+  await loop.click();
+  await page.locator(".lt-best").press("Enter");
   await slider.fill(String(first.end_frame));
   await camera.getByRole("button", { name: "Play", exact: true }).waitFor();
   assert.equal(await laps.first().getAttribute("aria-current"), "time");

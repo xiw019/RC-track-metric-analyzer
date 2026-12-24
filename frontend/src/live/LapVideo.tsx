@@ -1,6 +1,5 @@
 import { seconds as formatSeconds } from "../lapStats";
 import {
-  useCallback,
   useEffect,
   useState,
   type ReactNode,
@@ -10,7 +9,7 @@ import { api } from "../api";
 import { useSnapshot } from "../useSnapshot";
 import { useModalDialog } from "../useModalDialog";
 import { runPath } from "../activity/model";
-import { usePlaybackClock, type PreviewState } from "../replay/usePlaybackClock";
+import { usePlaybackClock } from "../replay/usePlaybackClock";
 import { clamp } from "../replay/clamp";
 
 type Part = { source: string; start: number; end: number; offset: number };
@@ -44,31 +43,16 @@ export function LapPlayer({
   const [frame, setFrame] = useState(() => position?.current
     ? clamp(Math.round((origin + position.current.seconds) * fps), playFrom, playUntil)
     : playFrom);
-  const [previewState, setPreviewState] = useState<PreviewState>("loading");
-  const ready = previewState === "ready";
   const [playing, setPlaying] = useState(() => position?.current?.playing ?? true);
   const seconds = frame / fps - origin;
   const elapsed = formatSeconds(Math.max(part.offset, seconds), 2) + " s";
-  useEffect(() => {
-    if (position && ready) position.current = { seconds, playing };
-  }, [position, seconds, playing, ready]);
-  const select = useCallback(
-    (i: number) => {
-      if (i !== index) setPreviewState("loading");
-      setIndex(i);
-      setFrame(firstFrame(parts[i], fps));
-      setPlaying(true);
-    },
-    [parts, index, fps],
-  );
-  const finish = useCallback(() => {
-    if (complete && index + 1 < parts.length) select(index + 1);
-    else setPlaying(false);
-  }, [complete, index, parts, select]);
-  const { attach } = usePlaybackClock({
+  function select(i: number) {
+    setIndex(i);
+    setFrame(firstFrame(parts[i], fps));
+    setPlaying(true);
+  }
+  const { video, ready, failed, loaded } = usePlaybackClock({
     src: "/api" + path + "/" + part.source,
-    previewState,
-    setPreviewState,
     rate: 1,
     frame,
     playing,
@@ -79,9 +63,12 @@ export function LapPlayer({
     loop: false,
     setFrame,
     setPlaying,
-    onLimit: parts.length > 1 ? finish : undefined,
+    nextPart: complete && index + 1 < parts.length ? () => select(index + 1) : undefined,
   });
-  if (previewState === "failed") return <Unavailable retry={retry} />;
+  useEffect(() => {
+    if (position && ready) position.current = { seconds, playing };
+  }, [position, seconds, playing, ready]);
+  if (failed) return <Unavailable retry={retry} />;
   function toggle() {
     if (!playing && frame >= playUntil) select(complete ? 0 : index);
     else setPlaying(!playing);
@@ -108,16 +95,7 @@ export function LapPlayer({
         </div>
       )}
       {!ready && <p role="status">Loading lap video…</p>}
-      <video
-        key={part.source}
-        ref={attach}
-        muted
-        playsInline
-        aria-label="Lap video"
-        onLoadedMetadata={() => setPreviewState("ready")}
-        onError={() => setPreviewState("failed")}
-        onEnded={finish}
-      />
+      <video key={part.source} {...video} aria-label="Lap video" onLoadedMetadata={loaded} />
       <div className="vlBar">
         <button onClick={toggle}>{playing ? "Pause" : "Play"}</button>
         <input

@@ -4,7 +4,7 @@ import type { Mode } from "../flow/navigation";
 import { clipRange } from "../activity/model";
 import {clamp} from "./clamp";
 import type { RecordingPlayback } from "./useRecordingPlayback";
-import { usePlaybackClock, type PreviewState } from "./usePlaybackClock";
+import { usePlaybackClock } from "./usePlaybackClock";
 import { useReplayScreen, useViewWidth } from "./useReplayScreen";
 import TrackingBox from "./TrackingBox";
 import { useReplayDisplay } from "./ReplayDisplay";
@@ -98,7 +98,6 @@ export default function RacePlayer({
   const [viewport, displayWidth] = useViewWidth({ initial: 900, ignoreZero: true });
   const still = useRef<HTMLImageElement>(null),
     canvas = useRef<HTMLCanvasElement>(null);
-  const [previewState, setPreviewState] = useState<PreviewState>("loading");
   const [image, setImage] = useState<{ frame: number; status: "ready" | "failed" }>();
   const [layers, changeLayers] = useCameraOverlays();
   const { unit: speedUnit } = useReplayDisplay();
@@ -169,9 +168,16 @@ export default function RacePlayer({
         bottom: ((100 - panY) * v.height) / (100 * scale),
       })
     : undefined;
-  const preview = previewState === "ready";
-  const fallback = previewState === "failed";
   const stillState = image?.frame === frame ? image.status : "loading";
+  // Keep the original timebase, even when replay is limited to a range or lap.
+  useEffect(() => {
+    if (bounded && (frame < first || frame > last)) seek(first);
+  }, [frame, first, last, bounded]);
+  const { el, video, ready: preview, failed: fallback, loaded } = usePlaybackClock({
+    src: previewUrl ?? base + "/preview",
+    stillReady: stillState === "ready",
+    rate, frame, playing, fps: v.fps, playFrom, playUntil, limited, loop, setFrame, setPlaying,
+  });
   const canPlay = preview || (fallback && !previewUrl && stillState !== "failed");
   const editable = !review && !disabled && !playing;
   const scope = editable ? [v.id, mode, frame].join("/") : undefined;
@@ -183,15 +189,6 @@ export default function RacePlayer({
         !el.current.seeking &&
         Math.floor(el.current.currentTime * v.fps) === frame
       : stillState === "ready";
-  // Keep the original timebase, even when replay is limited to a range or lap.
-  useEffect(() => {
-    if (bounded && (frame < first || frame > last)) seek(first);
-  }, [frame, first, last, bounded]);
-  const { el, attach } = usePlaybackClock({
-    src: previewUrl ?? base + "/preview",
-    previewState, setPreviewState, stillReady: stillState === "ready",
-    rate, frame, playing, fps: v.fps, playFrom, playUntil, limited, loop, setFrame, setPlaying,
-  });
   const play = () => {
     if (!canPlay) return;
     if (!playing && (frame >= last || frame < first)) {
@@ -424,28 +421,11 @@ export default function RacePlayer({
           <div className="rp-scene" style={{ transform }}>
             {!fallback && (
               <video
-                ref={attach}
+                {...video}
                 preload="auto"
-                playsInline
-                muted
-                loop={loop && !limited}
                 onLoadedData={() => {
-                  setPreviewState("ready");
+                  loaded();
                   setImage(undefined);
-                }}
-                onEnded={() => {
-                  if (limited && loop && el.current && playing) {
-                    el.current.currentTime = (playFrom + 0.2) / v.fps;
-                    setFrame(playFrom);
-                    el.current.play().catch(() => setPlaying(false));
-                  } else {
-                    setPlaying(false);
-                    setFrame(playUntil);
-                  }
-                }}
-                onError={() => {
-                  setPreviewState("failed");
-                  setPlaying(false);
                 }}
               />
             )}

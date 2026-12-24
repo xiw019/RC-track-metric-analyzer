@@ -106,6 +106,7 @@ try {
   const video = dialog.locator("video");
   const slider = dialog.getByRole("slider");
   await video.waitFor();
+  const firstPart = await video.elementHandle();
   assert.equal(await slider.getAttribute("min"), "15");
   const pause = button("Pause", dialog);
   await pause.focus();
@@ -113,6 +114,8 @@ try {
     .locator('button[aria-pressed="true"]')
     .filter({ hasText: "1.50 s" })
     .waitFor();
+  assert.ok(await firstPart.evaluate((v) => !v.isConnected && !v.hasAttribute("src") && v.paused));
+  await firstPart.dispose();
   assert.ok(await pause.evaluate((el) => el === document.activeElement));
   await button("Play", dialog).waitFor();
   assert.equal(await slider.getAttribute("max"), "44");
