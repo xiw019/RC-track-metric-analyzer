@@ -6,16 +6,20 @@ export async function checkCarEdits(page, origin) {
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   const telemetry = page.getByLabel("Select car for telemetry").locator("option:checked");
   const dialog = page.getByRole("dialog", { name: "Rename car" });
+  const opener = button("Rename car");
   const name = dialog.getByLabel("Car name", { exact: true });
   const patches = [];
-  await page.route("**/api/videos/*/cars/*", (route) => {
+  const release = Promise.withResolvers();
+  await page.route("**/api/videos/*/cars/*", async (route) => {
     const request = route.request();
     const headers = editorHeaders(route);
     const { name } = request.postDataJSON();
     const id = Number(request.url().split("/").at(-1));
     patches.push([request.method(), id, name]);
-    if (name === "Rejected")
+    if (name === "Rejected") {
+      await release.promise;
       return route.fulfill({ status: 409, headers, json: { detail: "Rename rejected" } });
+    }
     return route.fulfill({ headers: { ...headers, "X-RC-Tracks": "edit-" + id + "-" + name }, json: { id, name } });
   });
   await page.goto(origin);
@@ -24,9 +28,10 @@ export async function checkCarEdits(page, origin) {
   const id = Number(await page.getByLabel("Select car for telemetry").inputValue());
   const boxName = page.getByLabel("Name of car " + id, { exact: true });
   async function rename(next) {
-    await button("Rename car").click();
+    await opener.click();
     assert.equal(await name.inputValue(), await telemetry.innerText());
-    await name.fill(next);
+    await page.keyboard.insertText(next);
+    assert.equal(await name.inputValue(), next);
     await button("Save name", dialog).click();
   }
   async function checkSaved(next) {
@@ -39,15 +44,38 @@ export async function checkCarEdits(page, origin) {
   await rename("Ruby");
   await checkSaved("Ruby");
   assert.equal(await boxName.inputValue(), "Ruby");
-  await boxName.fill("Pending car");
+  await boxName.fill("  Pending car  ");
   await boxName.press("Enter");
+  assert.equal(await boxName.inputValue(), "Pending car");
+  await boxName.fill("   ");
+  await boxName.press("Enter");
+  assert.equal(await boxName.inputValue(), "Pending car");
+  await button("Stop following Pending car").waitFor();
+  await button("简体中文").click();
+  await button("停止追踪 Pending car").waitFor();
+  assert.equal(await page.getByLabel("车名 " + id, { exact: true }).inputValue(), "Pending car");
+  await button("English").click();
+  await button("Stop following Pending car").waitFor();
+  assert.equal(await boxName.inputValue(), "Pending car");
   await button("Analysis report").click();
   await button("All tools", report).click();
   assert.equal(await telemetry.innerText(), "Ruby");
-  await rename("Rejected");
+  await opener.click();
+  await name.fill("Discard me");
+  await page.keyboard.press("Escape");
+  await opener.and(page.locator(":focus")).waitFor();
+  try {
+    await rename("Rejected");
+    await page.keyboard.press("Escape");
+    assert.ok(await button("Cancel", dialog).isDisabled());
+  } finally {
+    release.resolve();
+  }
   await dialog.getByText("Rename rejected", { exact: true }).waitFor();
+  assert.equal(await name.inputValue(), "Rejected");
   assert.equal(await telemetry.innerText(), "Ruby");
   await button("Cancel", dialog).click();
+  await opener.and(page.locator(":focus")).waitFor();
   await rename("Azure");
   await checkSaved("Azure");
   assert.equal(await boxName.inputValue(), "Pending car");

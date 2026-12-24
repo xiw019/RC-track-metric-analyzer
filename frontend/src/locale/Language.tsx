@@ -10,9 +10,7 @@ try {
 }
 function subscribe(fn: () => void) {
   listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
+  return () => listeners.delete(fn);
 }
 export function toggleLanguage() {
   chinese = !chinese;
@@ -23,11 +21,18 @@ export function toggleLanguage() {
   }
   for (const fn of listeners) fn();
 }
+function languageLabel() {
+  return chinese ? "English" : "简体中文";
+}
+function syncLanguageButton(node: Element) {
+  const label = languageLabel();
+  if (node.textContent !== label) node.textContent = label;
+}
 export function LanguageSwitch() {
-  const active = useSyncExternalStore(subscribe, () => chinese);
+  const label = useSyncExternalStore(subscribe, languageLabel);
   return (
     <button className="language-toggle" translate="no" onClick={toggleLanguage}>
-      {active ? "English" : "简体中文"}
+      {label}
     </button>
   );
 }
@@ -69,7 +74,8 @@ const patterns: [RegExp, string][] = [
   [/^(\d+) points$/, "$1 个点"],
   [/^Redraw box for (.+)$/, "重新框选 $1"],
   [/^Remove exclusion (\d+)$/, "移除排除区 $1"],
-  [/^Remove (.+) from selection$/, "取消选择 $1"],
+  [/^Stop following (.+)$/, "停止追踪 $1"],
+  [/^Name of car (\d+)$/, "车名 $1"],
   [/^Select (.+) for telemetry$/, "查看 $1 的 Telemetry"],
   [/^(\d+) laps$/, "$1 圈"],
 ];
@@ -77,15 +83,12 @@ export function tr(value: string): string {
   if (!chinese || !/[a-zA-Z]/.test(value)) return value;
   const original = value.trim(),
     s = original.replace(/\s+/g, " ");
-  if (!s) return value;
   let translated = Object.hasOwn(zh, s) ? zh[s] : undefined;
-  if (!translated)
-    for (const [regex, replacement] of patterns) {
-      if (regex.test(s)) {
-        translated = s.replace(regex, replacement);
-        break;
-      }
-    }
+  if (!translated) {
+    const match = patterns.find(([regex]) => regex.test(s));
+    // Keep spaces inside captured car names when the original label matches.
+    if (match) translated = (original !== s && match[0].test(original) ? original : s).replace(...match);
+  }
   return translated ? value.replace(original, () => translated!) : value;
 }
 
@@ -142,27 +145,25 @@ export function attachLanguage(doc: Document | ShadowRoot, names: string[] = [])
     host.setAttribute("lang", chinese ? "zh-Hans" : "en");
     if ("host" in doc) Array.from(doc.children).forEach(scan);
     else if (doc.body) scan(doc.body);
-    doc.querySelectorAll("[data-language]").forEach((node) => {
-      node.textContent = chinese ? "English" : "简体中文";
-    });
+    doc.querySelectorAll("[data-language]").forEach(syncLanguageButton);
   }
   const observer = new MutationObserver((records) => {
     const added = new Set<Node>();
     const changed = new Set<Node>();
-    for (const r of records) {
-      if (r.type === "childList") {
-        for (const n of Array.from(r.addedNodes)) {
-          if (n.nodeType === 1 && (n as Element).matches("[data-language]")) {
-            n.textContent = chinese ? "English" : "简体中文";
-          }
-          if (chinese) added.add(n);
-        }
-      } else if (chinese) {
-        // A translated text node also emits a mutation. Only process a newer edit.
-        if (r.type === "characterData" && labels.get(r.target)?.rendered === (r.target as Text).data)
-          continue;
-        changed.add(r.target);
+    function onAdd(node: Node) {
+      if (node instanceof Element && node.hasAttribute("data-language")) syncLanguageButton(node);
+      if (chinese) added.add(node);
+    }
+    for (const { type, target, addedNodes } of records) {
+      if (type === "childList") {
+        addedNodes.forEach(onAdd);
+        continue;
       }
+      if (!chinese) continue;
+      // A translated text node also emits a mutation. Only process a newer edit.
+      if (type === "characterData" && labels.get(target)?.rendered === (target as Text).data)
+        continue;
+      changed.add(target);
     }
     // One render can insert a subtree and also update its descendants.
     function covered(node: Node) {

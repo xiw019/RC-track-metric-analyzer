@@ -45,24 +45,15 @@ export function effective(p: Preferences): Preferences {
   return { ...p, dotted: p.experimental && p.dotted };
 }
 
-export function usePreferences() {
-  return effective(
-    useSyncExternalStore(
-      (l) => {
-        listeners.add(l);
-        return () => listeners.delete(l);
-      },
-      () => current,
-    ),
-  );
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 export function useStoredPreferences() {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => current,
-  );
+  return useSyncExternalStore(subscribe, () => current);
+}
+
+export function usePreferences() {
+  return effective(useStoredPreferences());
 }

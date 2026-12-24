@@ -177,6 +177,7 @@ async function checkReportRetry({ page, recording, telemetry, openRun, button, f
   await button("Back to runs", alert).waitFor();
   await button("Quick guide").click();
   await button("Close guide").click();
+  await button("Quick guide").and(page.locator(":focus")).waitFor({ timeout: 3000 });
   await page.locator(".mast .tour-link").last().click();
   await button("Done", page.getByRole("dialog")).click();
   await button("简体中文").click();

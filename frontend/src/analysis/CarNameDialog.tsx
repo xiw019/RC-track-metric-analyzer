@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Pencil } from "lucide-react";
+import { useModalDialog } from "../useModalDialog";
 import type { Car } from "../types";
 import { carColor } from "../replay/paths";
 
@@ -8,7 +9,7 @@ export default function CarNameDialog({ car, save, close }: {
   save: (name: string) => Promise<void>;
   close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModalDialog();
   const [draft, setDraft] = useState(car.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -16,9 +17,8 @@ export default function CarNameDialog({ car, save, close }: {
   const length = Array.from(name).length;
   const valid = length > 0 && length <= 40 && !/[\x00-\x1f\x7f]/.test(name);
   useEffect(() => {
-    dialog.current?.showModal();
     dialog.current?.querySelector("input")?.select();
-  }, []);
+  }, [dialog]);
   return (
     <dialog className="guide name-editor car-name" aria-labelledby="rename-heading" ref={dialog}
       onCancel={e => { e.preventDefault(); if (!busy) close(); }}>

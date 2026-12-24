@@ -537,8 +537,6 @@ export const zh: Readonly<Record<string, string>> = {
   "How much of the video?": "要分析哪段视频？",
   "Follow this car": "追踪这台车",
   "Redraw box for": "重新框选",
-  "Stop following": "停止追踪",
-  "Name of car": "车名",
   "Finish line set": "终点线已设置",
   "While you wait, set the finish line": "等待期间可以设置终点线",
   "Laps are timed each time a car crosses it.": "车辆每次过线都会计时。",

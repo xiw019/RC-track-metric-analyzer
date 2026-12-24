@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { api } from "../api";
+import { useModalDialog } from "../useModalDialog";
 import { runPath } from "../activity/model";
 import { usePlaybackClock } from "../replay/usePlaybackClock";
 import { clamp } from "../replay/clamp";
@@ -212,12 +213,7 @@ export default function LapVideo({
   close: () => void;
   children: ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    return () => modal.close();
-  }, []);
+  const dialog = useModalDialog();
   return (
     <dialog
       className="guide lapVideo"

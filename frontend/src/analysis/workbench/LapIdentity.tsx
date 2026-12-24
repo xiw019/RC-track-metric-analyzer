@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
+import { useModalDialog } from "../../useModalDialog";
 import { lapTime } from "../../lapStats";
 import StintEditor from "../../live/StintEditor";
 import { useVehicleLibrary } from "../../live/useVehicleLibrary";
@@ -11,13 +12,8 @@ export function LapIdentity({ lap, children, close }: {
   children: ReactNode;
   close: () => void;
 }) {
-  const modal = useRef<HTMLDialogElement>(null);
+  const modal = useModalDialog();
   const { saving } = useRunWrite();
-  useLayoutEffect(() => {
-    const dialog = modal.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
   useLayoutEffect(() => {
     if (saving) return;
     const dialog = modal.current!;
