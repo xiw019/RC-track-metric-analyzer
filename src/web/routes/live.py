@@ -496,7 +496,7 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore, camera:
 def register_vehicles(app: FastAPI, current_user, store: RecordingStore, camera: LiveCamera | None):
     """Offer the owner's directory even when device access is unavailable."""
     def library(key, username):
-        return VehicleLibrary(PracticeStore(ActivityWorkspace(store, username), key))
+        return VehicleLibrary(ActivityWorkspace(store, username), key)
 
     @app.get('/api/practice/{key}/identities/summary')
     def identity_summary(key: str, username=current_user):

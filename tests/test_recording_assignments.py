@@ -75,7 +75,9 @@ class RecordedAssignments(unittest.TestCase):
     def test_recording_only_directory_survives_undo_reopen_and_cross_session_rename(self):
         other = self.import_session()
         library = f'/api/practice/{other[0]}/identities'
-        with self.desktop() as client:
+        with self.desktop() as client, patch.object(
+            PracticeStore, '__init__', side_effect=AssertionError('Recording identity edits opened a capture store')
+        ):
             self.assertEqual(self.read(client, self.live + '/summary'), dict(cars=0, stints=0))
             for invalid in ('A' * 61, 'Car\n1'):
                 self.assertEqual(client.post(self.live, json=dict(name=invalid)).status_code, 422)

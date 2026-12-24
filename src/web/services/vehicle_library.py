@@ -1,4 +1,5 @@
 """Explicit, owner-local vehicle identities. Assignments keep all original measurements."""
+from contextlib import contextmanager
 import re
 
 import cv2
@@ -10,42 +11,51 @@ from .vehicle_directory import VehicleDirectory
 
 
 class VehicleLibrary:
-    def __init__(self, store):
-        self.store = store
+    def __init__(self, workspace, session):
+        self.workspace = workspace
+        self.session = session
+
+    @contextmanager
+    def assignment_batch(self):
+        with self.workspace.catalogue.transaction(write=True) as db:
+            require_session(db, self.session)
+            yield db
+
+    def editable_stint(self, db, stint, revision):
+        row = visible_stint(db, self.session, stint)
+        if row['reason'] is None or db.execute(
+                'SELECT count(*) FROM assignments WHERE stint=?', (stint,)).fetchone()[0] != revision:
+            raise Conflict('Refresh the vehicle library and try again.')
+        return row
 
     def summary(self):
         """The closed library needs no photos, lap details or model fit."""
-        with self.store.catalogue.transaction() as db:
-            require_session(db, self.store.session)
-            stints, cars = VehicleDirectory(db, self.store.workspace, self.store.session).visible()
+        with self.workspace.catalogue.transaction() as db:
+            require_session(db, self.session)
+            stints, cars = VehicleDirectory(db, self.workspace, self.session).visible()
             return dict(stints=stints, cars=len(cars))
 
     def read(self):
-        with self.store.catalogue.transaction() as db:
-            if db is None:
-                raise NotFound('Session not found.')
-            shells = vehicle_shells.Shells(db, self.store.session)
-            data = self._snapshot(db, shells)
-            training = reid_feedback.collect(db, self.store.session, data)
+        with self.workspace.catalogue.transaction() as db:
+            rows = history(db, self.session)
+            directory = VehicleDirectory(db, self.workspace, self.session)
+            identities = directory.identities(rows)
+            shells = vehicle_shells.Shells(db, self.session)
+            for row in rows:
+                if not shells.current(row['id'], row['vehicle_id']):
+                    row['previous_shell'] = True
+            for car in identities:
+                car.update(cross_session=directory.shared(car['id']), shell_revision=shells.revision(car['id']))
+            data = dict(entries=rows, identities=identities)
+            training = reid_feedback.collect(db, self.session, data)
         return reid_feedback.recommend(data, *training, shells=shells)
-
-    def _snapshot(self, db, shells):
-        rows = history(db, self.store.session)
-        directory = VehicleDirectory(db, self.store.workspace, self.store.session)
-        identities = directory.identities(rows)
-        for row in rows:
-            if not shells.current(row['id'], row['vehicle_id']):
-                row['previous_shell'] = True
-        for car in identities:
-            car.update(cross_session=directory.shared(car['id']), shell_revision=shells.revision(car['id']))
-        return dict(entries=rows, identities=identities)
 
     def save_name(self, vehicle, name, previous, *, cross_session=None, previous_cross_session=None,
                   new_shell=False, previous_shell_revision=None):
         if previous_cross_session is not None and cross_session is None:
             raise Conflict('Refresh the vehicle library and try again.')
-        with self.store.assignment_batch() as db:
-            directory = VehicleDirectory(db, self.store.workspace, self.store.session)
+        with self.assignment_batch() as db:
+            directory = VehicleDirectory(db, self.workspace, self.session)
             if vehicle is not None:
                 known = vehicle in directory.named or vehicle in directory.visible()[1]
                 if (not known or directory.name(vehicle) != previous or
@@ -55,16 +65,16 @@ class VehicleLibrary:
             directory.save_name(vehicle, name, cross_session=cross_session)
 
     def move(self, changes):
-        with self.store.assignment_batch() as db:
+        with self.assignment_batch() as db:
             if len({c.stint for c in changes}) != len(changes):
                 raise Conflict('Select each stint once.')
-            directory = VehicleDirectory(db, self.store.workspace, self.store.session)
+            directory = VehicleDirectory(db, self.workspace, self.session)
             directory.require_targets(c.target for c in changes if not c.undo)
             # All Stints split by this edit belong to the same new car.
             targets = dict.fromkeys(c.target for c in changes)
             numbers = {target: directory.ensure_number(target) for target in targets}
             for change in changes:
-                row = self.store.editable_stint(db, change.stint, change.revision)
+                row = self.editable_stint(db, change.stint, change.revision)
                 if row['vehicle'] != change.previous:
                     raise Conflict('Reopen the completed Stint before assigning a car.')
                 number = numbers[change.target]
@@ -75,10 +85,10 @@ class VehicleLibrary:
                 record_change(db, change.stint, change.previous, number, learn=change.learn, undo=change.undo)
 
     def delete_photo(self, stint, revision, shell_revision):
-        with self.store.assignment_batch() as db:
-            row = self.store.editable_stint(db, stint, revision)
+        with self.assignment_batch() as db:
+            row = self.editable_stint(db, stint, revision)
             vehicle = db.execute('SELECT vehicle_id FROM practice_entries WHERE session=? AND number=?',
-                                 (self.store.session, row['vehicle'])).fetchone()
+                                 (self.session, row['vehicle'])).fetchone()
             vehicle_shells.apply_shell_change(db, vehicle[0] if vehicle else None, shell_revision, new_shell=False)
             if not db.execute('DELETE FROM practice_photos WHERE stint=?', (stint,)).rowcount:
                 raise NotFound('Saved photo not found.')
@@ -87,10 +97,10 @@ class VehicleLibrary:
             db.execute('INSERT INTO practice_deleted_photos VALUES(?)', (stint,))
 
     def photo(self, stint):
-        with self.store.catalogue.transaction() as db:
+        with self.workspace.catalogue.transaction() as db:
             if db is None:
                 raise NotFound('Stint not found.')
-            row = visible_stint(db, self.store.session, stint)
+            row = visible_stint(db, self.session, stint)
             if db.execute('SELECT 1 FROM practice_deleted_photos WHERE stint=?', (stint,)).fetchone():
                 return None
             photo = db.execute('SELECT jpeg FROM practice_photos WHERE stint=?', (stint,)).fetchone()
@@ -98,7 +108,7 @@ class VehicleLibrary:
                 return photo[0]
             # Legacy recordings use the regular 30 Hz clip clock. Never decode under the DB lock.
             if not db.execute("""SELECT 1 FROM practice_clips WHERE session=? AND run=? AND state='saved'""",
-                              (self.store.session, row['run'])).fetchone():
+                              (self.session, row['run'])).fetchone():
                 return None
             sample = db.execute("""SELECT at,x,y,width,height FROM positions WHERE stint=?
                 ORDER BY width*height DESC LIMIT 1""", (stint,)).fetchone()
@@ -106,10 +116,10 @@ class VehicleLibrary:
                 return None
             clip = db.execute("""SELECT name, started FROM practice_clips
                 WHERE session=? AND run=? AND state='saved' AND started<=? ORDER BY started DESC LIMIT 1""",
-                              (self.store.session, row['run'], sample['at'])).fetchone()
+                              (self.session, row['run'], sample['at'])).fetchone()
         if not clip or not re.fullmatch(r'[0-9a-f]{16}_Practice\.mp4', clip['name']):
             return None
-        path = self.store.target(clip['name'])
+        path = self.workspace.clip_path(clip['name'])
         if not path.is_file() or path.is_symlink():
             return None
         reader = cv2.VideoCapture(str(path))

@@ -121,7 +121,7 @@ def verify_clips(store):
         names = db.execute('SELECT name FROM practice_clips ORDER BY rowid').fetchall()
     counts = []
     for name, in names:
-        video = cv2.VideoCapture(str(store.target(name)))
+        video = cv2.VideoCapture(str(store.workspace.clip_path(name)))
         try:
             count = 0
             while video.read()[0]:

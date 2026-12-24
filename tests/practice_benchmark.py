@@ -56,7 +56,7 @@ def practice_fixture(workspace, runs, cars):
                                ((stint, lap, lap * 10) for lap in range(1, SECONDS // 10 + 1)))
             db.execute('UPDATE stints SET seen=? WHERE run=?', (SECONDS, run))
         store.flush(leaving=stints, run=run, reason='stopped')
-        VehicleLibrary(store).move([StintMove(stint=stints[0], previous=2, target=target, revision=0)])
+        VehicleLibrary(workspace, SESSION).move([StintMove(stint=stints[0], previous=2, target=target, revision=0)])
     return store
 
 

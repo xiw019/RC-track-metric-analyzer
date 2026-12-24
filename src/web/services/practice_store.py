@@ -7,8 +7,6 @@ import logging
 import secrets
 import shutil
 import time
-from contextlib import contextmanager
-from pathlib import Path
 from threading import Event, Lock
 
 from ...domain.activity import Run
@@ -101,7 +99,7 @@ class PracticeStore:
                 WHERE session=? AND state='writing'""", (self.session,)).fetchall()
         for name, run in clips:
             try:
-                if self.target(name).is_file():
+                if self.workspace.clip_path(name).is_file():
                     self.publish(name, run)
                 else:
                     self.clip_state(name, 'interrupted')
@@ -217,19 +215,6 @@ class PracticeStore:
         with self.catalogue.transaction() as db:
             return identity.recall_profiles(db, self.session)
 
-    @contextmanager
-    def assignment_batch(self):
-        with self.catalogue.transaction(write=True) as db:
-            identity.require_session(db, self.session)
-            yield db
-
-    def editable_stint(self, db, stint, revision):
-        row = identity.visible_stint(db, self.session, stint)
-        if row['reason'] is None or db.execute(
-                'SELECT count(*) FROM assignments WHERE stint=?', (stint,)).fetchone()[0] != revision:
-            raise Conflict('Refresh the vehicle library and try again.')
-        return row
-
     def history(self):
         with self.catalogue.transaction() as db:
             return identity.history(db, self.session)
@@ -256,17 +241,12 @@ class PracticeStore:
                      session=self.session, size=limit+1)).fetchall()
         return dict(laps=[dict(row) for row in rows[:limit]], more=len(rows) > limit)
 
-    def target(self, name) -> Path:
-        if Path(name).name != name:
-            raise ValueError('Invalid clip name.')
-        return self.workspace.store.videos_dir(self.workspace.owner) / name
-
     def reserve(self, run, at):
         name = f'{secrets.token_hex(8)}_Practice.mp4'
         with self.catalogue.transaction(write=True) as db:
             db.execute("""INSERT INTO practice_clips(name,session,run,started,state)
                 VALUES(?,?,?,?,'writing')""", (name, self.session, run, at))
-        return self.target(name)
+        return self.workspace.clip_path(name)
 
     def clip_state(self, name, state):
         with self.catalogue.transaction(write=True) as db:

@@ -136,7 +136,7 @@ class ReviewTests(unittest.TestCase):
         run, key, number = self.store.admit(None, 0, {}, profile=profile)
         self.store.flush(leaving=[key], run=run, reason='absent')
         target = self.store.history()[0]['vehicle_id']
-        VehicleLibrary(self.store).move([StintMove(stint=key, previous=number, target=target, revision=0)])
+        VehicleLibrary(self.workspace, self.key).move([StintMove(stint=key, previous=number, target=target, revision=0)])
         self.assertEqual(self.store.profiles(), [(number, profile)])
         session, version = self.workspace.catalogue.get(self.key)
         trash, _ = self.workspace.catalogue.move_to_trash(session, version, 0)
@@ -157,16 +157,16 @@ class ReviewTests(unittest.TestCase):
         session, version = self.workspace.catalogue.get(self.key)
         trash, _ = self.workspace.catalogue.move_to_trash(session, version, 1)
         self.assertEqual(self.store.profiles(), [(number, profile)])
-        self.assertEqual(VehicleLibrary(self.store).summary(), dict(stints=1, cars=1))
+        self.assertEqual(VehicleLibrary(self.workspace, self.key).summary(), dict(stints=1, cars=1))
         self.workspace.catalogue.restore(trash)
         self.assertEqual(len(self.store.profiles()), 100)
-        self.assertEqual(VehicleLibrary(self.store).summary(), dict(stints=103, cars=103))
+        self.assertEqual(VehicleLibrary(self.workspace, self.key).summary(), dict(stints=103, cars=103))
 
     def test_review_is_restored_by_server_only_for_latest_edit(self):
         profile = [[.55, .45], 16]
         run, key, number = self.store.admit(None, 0, {}, review=True, profile=profile)
         self.store.flush(leaving=[key], run=run, reason='absent')
-        library = VehicleLibrary(self.store)
+        library = VehicleLibrary(self.workspace, self.key)
         target = self.store.history()[0]['vehicle_id']
         library.move([StintMove(stint=key, previous=number, target=None, revision=0)])
         self.assertFalse(self.store.history()[0]['review'])

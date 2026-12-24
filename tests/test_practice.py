@@ -513,7 +513,7 @@ class PracticeTests(unittest.TestCase):
         _, b, _ = self.store.admit(run, 0, {}, profile=plain)
         self.store.flush(lap=(a, 1, 5, 4), leaving=[a, b], run=run, reason='absent')
         self.assertEqual(returning_vehicle(paint, self.store.profiles(), set()), car)
-        library = VehicleLibrary(self.store)
+        library = VehicleLibrary(self.ws, self.key)
         other = self.store.history()[1]['vehicle_id']
         with self.assertRaises(Conflict):
             library.move([StintMove(stint=a, previous=car, target=other, revision=0)])
@@ -1207,7 +1207,7 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(later['entry_id'], original['entry_id'])
         self.assertEqual(later['vehicle_id'], original['vehicle_id'])
         self.assertNotEqual(later['tracks'][0]['id'], original['tracks'][0]['id'])
-        VehicleLibrary(self.store).move([StintMove(stint=stint, previous=car, target=None, revision=0)])
+        VehicleLibrary(self.ws, self.key).move([StintMove(stint=stint, previous=car, target=None, revision=0)])
         revised = self.store.history()[0]
         self.assertNotEqual(revised['entry_id'], original['entry_id'])
         self.assertNotEqual(revised['vehicle_id'], original['vehicle_id'])
@@ -1224,7 +1224,7 @@ class PracticeTests(unittest.TestCase):
         self.store.flush(leaving=[stint], reason='stopped', run=run)
         old, = self.store.history()
         self.assertTrue(old['review'])
-        VehicleLibrary(self.store).move([StintMove(stint=stint, previous=car, target=old['vehicle_id'], revision=0)])
+        VehicleLibrary(self.ws, self.key).move([StintMove(stint=stint, previous=car, target=old['vehicle_id'], revision=0)])
         saved, = self.store.history()
         self.assertFalse(saved['review'])
         session, version = self.ws.catalogue.get(self.key)
@@ -1242,7 +1242,7 @@ class PracticeTests(unittest.TestCase):
         with self.assertRaises(Conflict):
             other.resume(stint, 2, None)
         with self.assertRaises(NotFound):
-            VehicleLibrary(other).move([StintMove(stint=stint, previous=local, target=None, revision=0)])
+            VehicleLibrary(self.ws, key).move([StintMove(stint=stint, previous=local, target=None, revision=0)])
 
     def test_stream_backpressure_and_lap_barrier(self):
         run, stint, _ = self.store.admit(None, 1, {})

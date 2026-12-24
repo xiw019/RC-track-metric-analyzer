@@ -67,7 +67,7 @@ class PracticeStorageTests(unittest.TestCase):
     def test_history_and_corrections_before_first_capture(self):
         self.assertEqual(self.store.history(), [])
         with self.assertRaises(NotFound):
-            VehicleLibrary(self.store).move([StintMove(stint='f' * 24, previous=1, target=None, revision=0)])
+            VehicleLibrary(self.workspace, self.key).move([StintMove(stint='f' * 24, previous=1, target=None, revision=0)])
         with self.assertRaises(NotFound):
             PracticeStore(self.workspace, 'missing').history()
 
@@ -76,7 +76,7 @@ class PracticeStorageTests(unittest.TestCase):
         run, first, number = self.store.admit(None, 0, {}, review=True)
         self.store.resume(first, 2, None)
         self.store.flush(leaving=[first], reason='absent')
-        library = VehicleLibrary(self.store)
+        library = VehicleLibrary(self.workspace, self.key)
         vehicle = self.store.history()[0]['vehicle_id']
         library.move([StintMove(stint=first, previous=number, target=vehicle, revision=0)])
         library.move([StintMove(stint=first, previous=number, target=None, revision=1)])
@@ -119,7 +119,7 @@ class PracticeStorageTests(unittest.TestCase):
         session, version = self.catalogue.get(self.key)
         item, _ = self.catalogue.move_to_trash(session, version, 0)
         with self.assertRaises(NotFound):
-            VehicleLibrary(self.store).move([StintMove(stint=stint, previous=car, target=None, revision=0)])
+            VehicleLibrary(self.workspace, self.key).move([StintMove(stint=stint, previous=car, target=None, revision=0)])
         self.assertEqual(self.store.history(), [])
         self.catalogue.restore(item)
         self.assertEqual(self.store.history()[0]['corrections'], [])

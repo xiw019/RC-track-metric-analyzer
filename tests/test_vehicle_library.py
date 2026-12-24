@@ -94,7 +94,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
         from src.web.services.vehicle_directory import VehicleDirectory
 
         _, stint, previous = self.add(0)
-        with self.store.assignment_batch() as db:
+        with self.workspace.catalogue.transaction(write=True) as db:
             directory = VehicleDirectory(db, self.workspace, self.store.session)
             number = directory.ensure_number(None)
             record_change(db, stint, previous, number, learn=False, undo=False)

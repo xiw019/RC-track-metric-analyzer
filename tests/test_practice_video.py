@@ -25,7 +25,7 @@ class PracticeVideoTests(VehicleLibraryCase):
         return next(r for r in session.runs if r.id == run).sources[-count:]
 
     def path(self, link):
-        return self.store.target(self.catalogue.view(link.id).name)
+        return self.store.workspace.clip_path(self.catalogue.view(link.id).name)
 
     def manifest(self):
         response = self.client.get(self.video)
@@ -77,7 +77,7 @@ class PracticeVideoTests(VehicleLibraryCase):
 
     def test_a_saved_row_cannot_turn_an_imported_video_into_practice_media(self):
         original, = self.clips(10)
-        path = self.store.target('imported.mp4')
+        path = self.store.workspace.clip_path('imported.mp4')
         path.write_bytes(self.path(original).read_bytes())
         _, version = self.catalogue.get(self.store.session)
         asset = self.workspace.store.asset_id(path.name)

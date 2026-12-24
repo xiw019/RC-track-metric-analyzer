@@ -20,6 +20,11 @@ class ActivityWorkspace:
         self.home = store.data_root / 'users' / owner
         self.catalogue = ActivityCatalogue(self.home)
 
+    def clip_path(self, name) -> Path:
+        if Path(name).name != name:
+            raise ValueError('Invalid clip name.')
+        return self.store.videos_dir(self.owner) / name
+
     def read(self, key=None, *, index=False, jobs=()) -> list[dict]:
         recovery = []
         if index and jobs:
