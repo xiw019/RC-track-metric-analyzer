@@ -12,6 +12,13 @@ type Snapshot<T> = { items: T[]; version: string | null };
 type LibrarySnapshot = { events: Snapshot<RaceEvent>; tracks: Snapshot<Track> };
 export type LibraryCache = RefObject<LibrarySnapshot | null>;
 
+export async function readSession(id: string, signal: AbortSignal) {
+  const session = await api<Activity>("/activities/" + encodeURIComponent(id), { signal, cache: "no-store" });
+  signal.throwIfAborted();
+  if (session?.id !== id || !hasRuns(session)) throw new Error("Run source unavailable.");
+  return session;
+}
+
 async function readLibraries(
   signal: AbortSignal,
   previous: LibrarySnapshot | null,
@@ -126,10 +133,8 @@ export function useActivityCatalogue(
         return;
       }
       if (!detailId) return;
-      const detail = await api<Activity>("/activities/" + encodeURIComponent(detailId), { signal });
+      const detail = await readSession(detailId, signal);
       if (signal.aborted) return;
-      if (detail?.id !== detailId || !hasRuns(detail))
-        throw new Error("Run source unavailable.");
       setItems((previous) => previous?.map((row) => row.id === detailId ? detail : row));
     }
     void load().catch((error) => {

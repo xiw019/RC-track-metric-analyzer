@@ -330,6 +330,22 @@ try {
   await button(a, "Back to replay").click();
   await button(desk, "Run data").and(a.locator(":focus")).waitFor();
   assert.equal(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  // The driver chose a recording. Losing all track files must not select Live.
+  const session = await (await b.request.get(origin + "/api/activities/" + owner.id)).json();
+  assert.equal(session.runs[0].has_choice, true);
+  for (const source of session.runs[0].sources) source.tracked = false;
+  await b.route(origin + "/api/activities", (r) => r.fulfill({ json: [session] }), { times: 1 });
+  const currentIndex = await read();
+  await b.route(url, (r) => r.fulfill({ json: {
+    ...currentIndex, adopted: null, publication: "review",
+    results: currentIndex.results.filter((result) => result.kind === "live"),
+  } }), { times: 1 });
+  await b.reload();
+  await button(b, "Open run").click();
+  await b.getByText("Review the timing source before using these results.").waitFor();
+  assert.equal(await picker(b).inputValue(), "");
+  assert.equal(await rows(b).count(), 0);
+  assert.equal((await read()).adopted, front.id);
   assert.deepEqual(errors, []);
   console.log("Two-window Run result preview, selection, conflict and reopen passed.");
 } finally {

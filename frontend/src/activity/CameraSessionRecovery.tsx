@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { useSnapshot } from "../useSnapshot";
+import { readSession } from "./useActivityCatalogue";
 import { cameraRead } from "../live/cameraRead";
 import type { Activity } from "./model";
 
@@ -16,9 +17,9 @@ export default function CameraSessionRecovery({
   rejoin,
   onLoaded,
 }: Props) {
-  const [attempt, retry] = useState(0);
-  const [failed, setFailed] = useState(false);
-  const [session, setSession] = useState<Activity>();
+  const { data: session, error, retry } = useSnapshot(async (signal) => {
+    if (sessionId) return readSession(sessionId, AbortSignal.any([signal, AbortSignal.timeout(10000)]));
+  });
   const [retrying, setRetrying] = useState(false);
 
   // Discover immediately. While the Session is missing, only watch for a
@@ -38,42 +39,18 @@ export default function CameraSessionRecovery({
     );
   }, [sessionId, session, rejoin, onLoaded]);
 
-  useEffect(() => {
-    if (!sessionId) return;
-    const controller = new AbortController();
-    const signal = AbortSignal.any([
-      controller.signal,
-      AbortSignal.timeout(10000),
-    ]);
-    setFailed(false);
-    api<Activity>("/activities/" + encodeURIComponent(sessionId), {
-      signal,
-      cache: "no-store",
-    })
-      .then((session) => {
-        if (signal.aborted) return;
-        if (session?.id !== sessionId || !Array.isArray(session.runs))
-          return setFailed(true);
-        setSession(session);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [sessionId, attempt]);
-
-  if (retrying && showStatus && !failed)
+  if (retrying && showStatus && !error)
     return (
       <p role="status" className="actStatus">
         Camera service unavailable. Retrying…
       </p>
     );
   if (!sessionId) return null;
-  if (failed)
+  if (error)
     return (
       <div className="banner warn" role="alert">
         <span>Could not load the live camera’s session.</span>
-        <button onClick={() => retry((n) => n + 1)}>Retry</button>
+        <button onClick={retry}>Retry</button>
       </div>
     );
   return (
