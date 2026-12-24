@@ -23,7 +23,7 @@ export function useCaptureView(
 
   useEffect(() => {
     setView("camera");
-  }, [active, status?.activity_id, status?.run_id]);
+  }, [active, status?.capture_id, status?.run_id]);
 
   const back = useCallback(() => {
     setView(history ? previous.current : "camera");

@@ -16,11 +16,19 @@ Stabilize the camera and frame the whole track. Confirm to calibrate. Show camer
 
 The camera lease owns one writer. SQLite owns the Session, Run, Stints, passages and samples. The browser owns view selection only. Raw recording and driving clips remain separate assets. Do not rewrite completed positions when a map changes. Do not compare positions across unrelated projections. Reject reads from other Sessions or trashed Runs.
 
+### Capture commands across windows
+
+Every active status carries a `capture_id`. The client sends it as `X-RC-Capture` on record, stop, track detection, map decisions, marks, arm, choose, find and car selection. Take the ID from the view that issued the action. Never replace it with a later status when retrying. The server rejects missing and obsolete IDs with 409 on an active capture before a stop can release the camera. An idle camera returns 404. Starting a new capture uses its own admission check.
+
+A manual preview uses its preview ID. A recording uses a separate ID, even on the same device in the same Session. Accepting Start recording immediately invalidates the preview controls while the receiver switches. JPEG responses carry the capture ID. A window discards mismatched pictures and clears its frame cursor and unfinished marks when the ID changes. Timing board and history continue to receive status independently of pictures.
+
+Closing a preview is safe without confirmation. Discarding a manual recording requires confirmation even if the last status said it was too short to save. A lost stop response triggers a status read. If the camera is off, review the updated Run list before assuming the save succeeded. A failed import can leave the only video in the recovery folder shown in the warning.
+
 ### Manual preview reconnect
 
 Each manual preview frame carries `X-Preview-Id` from the same locked snapshot as the image and frame number. The [preview hook](../frontend/src/live/useCameraPreview.ts) waits until a matching frame has been drawn before enabling recording, detection or drawing. Status and image requests may arrive in either order. A new preview clears the old cursor and unfinished edits. The [camera tools](../frontend/src/live/CameraTools.tsx) share the same visibility gate as the overlay.
 
-A local retry sets `retrying_camera` until the first new picture or a terminal failure. Disconnecting a manual preview that delivered frames rotates `preview_id` and clears the in-memory marks. An empty format fallback does neither. The saved defaults on disk are unchanged. Recording requires the current preview ID. The client sends the same ID on manual preview requests to `/live/track` and `/live/marks`. They reject stale IDs with HTTP 409. Older clients may omit this optional query parameter and cannot get that extra protection. An intentional handoff retains the approved marks and starts a new recording clock. If the command response is missing, reconcile with a read before showing controls again.
+A local retry sets `retrying_camera` until the first new picture or a terminal failure. Disconnecting a manual preview that delivered frames rotates `preview_id` and clears the in-memory marks. An empty format fallback does neither. The saved defaults on disk are unchanged. Recording requires the current preview ID. The preview ID on a drawing or scan request must agree with the capture header. The receiver rechecks the active preview under its frame lock. An intentional handoff retains the approved marks and starts a new recording clock. If the command response is missing, reconcile with a read before showing controls again.
 
 See the [disconnect regression](../tests/test_windows_camera.py) and [browser checks](../frontend/tests/previewReconnect.browser.mjs). Keep the served assets paired with their backend. A client expecting tagged frames will wait on an older server that omits the header. Revert this change as a unit to restore earlier behavior. No storage migration is required.
 

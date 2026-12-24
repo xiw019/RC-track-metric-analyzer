@@ -14,6 +14,7 @@ export async function checkCameraSession(page, origin) {
   const detail = list + "/" + owner.id;
   const camera = {
     state: "waiting",
+    capture_id: "1".repeat(24),
     activity_id: owner.id,
     run_id: run.id,
     run_name: run.name,
@@ -66,6 +67,7 @@ export async function checkCameraSession(page, origin) {
   const timing = page.locator(`[data-run-id="${run.id}"] [data-run-timing]`);
   async function stopAndReturn(end) {
     await page.route(live + "/stop", (r) => {
+      assert.equal(r.request().headers()["x-rc-capture"], camera.capture_id);
       status = { state: "off" };
       return r.fulfill({ json: { session: owner } });
     }, { times: 1 });

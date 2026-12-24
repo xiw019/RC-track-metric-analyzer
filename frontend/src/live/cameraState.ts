@@ -16,6 +16,7 @@ export type TimingIssue = "interrupted" | "unconfirmed" | "storage_full";
 export type Status = {
   state: "waiting" | "live";
   activity_id: string;
+  capture_id: string;
   device: string | null;
   preview_id?: string;
   retrying_camera?: boolean;

@@ -64,9 +64,12 @@ class ReviewTests(unittest.TestCase):
                 release.set()
             self.assertEqual(opening.result().status_code, 503)
         with patch.object(LiveSession, '_receive', return_value=None):
-            self.assertEqual(client.post('/api/live/start', json=start).status_code, 201)
+            opened = client.post('/api/live/start', json=start)
+            self.assertEqual(opened.status_code, 201)
+            capture = {'X-RC-Capture': opened.json()['capture_id']}
+            self.assertEqual(client.post('/api/live/stop', json={'save': True}).status_code, 409)
             self.assertEqual(client.post(url, json=job, headers=headers).status_code, 409)
-            client.post('/api/live/stop', json={'save': True}).raise_for_status()
+            client.post('/api/live/stop', json={'save': True}, headers=capture).raise_for_status()
         release.clear()
         try:
             with patch('src.web.services.tracking_jobs.read_frames', side_effect=lambda *a: (release.wait(5), [])[1]):
@@ -79,10 +82,12 @@ class ReviewTests(unittest.TestCase):
     def test_camera_command_rechecks_session_and_releases_lock_on_failure(self):
         from fastapi import HTTPException
         from src.web.routes.live import LiveCamera
+        from unittest.mock import Mock
         camera = LiveCamera(None)
-        camera.session = object()
+        camera.session = Mock(spec=LiveSession)
+        capture = 'a' * 24
         with self.assertRaises(HTTPException) as changed:
-            with camera.command(expected=object()):
+            with camera.command(capture, expected=object()):
                 self.fail('A replaced camera must not receive the command.')
         self.assertEqual(changed.exception.status_code, 409)
         with self.assertRaises(HTTPException) as busy:
@@ -90,8 +95,9 @@ class ReviewTests(unittest.TestCase):
                 self.fail('An open camera must prevent identity edits.')
         self.assertEqual(busy.exception.status_code, 409)
         with self.assertRaises(HTTPException) as failed:
-            with camera.command(expected=camera.session):
+            with camera.command(capture, expected=camera.session):
                 raise ValueError('stale preview')
+        camera.session.require_capture.assert_called_with(capture)
         self.assertEqual((failed.exception.status_code, failed.exception.detail), (409, 'stale preview'))
         self.assertFalse(camera.lock.locked())
 

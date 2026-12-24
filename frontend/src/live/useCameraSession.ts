@@ -28,6 +28,8 @@ export function useCameraSession(
   busy: boolean,
 ) {
   const [status, setStatus] = useState<Status | null>();
+  // Commands belong to the camera shown when the driver clicked.
+  const headers = status ? { "X-RC-Capture": status.capture_id } : undefined;
   const [retrying, setRetrying] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   const checking = outcome === "checking-stop" || outcome === "checking-record";
@@ -68,6 +70,7 @@ export function useCameraSession(
     try {
       const next = await api<Status>("/live/record", {
         method: "POST",
+        headers,
         body: JSON.stringify({ preview_id: previewId }),
       });
       setStatus(next);
@@ -82,6 +85,7 @@ export function useCameraSession(
     try {
       const result = await api<{ session: Activity }>("/live/stop", {
         method: "POST",
+        headers,
         body: JSON.stringify({ save }),
       });
       if (status?.run_id) setOutcome(result.session);
@@ -97,7 +101,7 @@ export function useCameraSession(
         return;
       }
       // Reconcile a lost response with a read before offering another stop.
-      if (status?.automatic) setOutcome("checking-stop");
+      setOutcome("checking-stop");
       throw e;
     }
   }
@@ -105,6 +109,7 @@ export function useCameraSession(
   return {
     status,
     setStatus,
+    headers,
     retrying,
     checking,
     record,

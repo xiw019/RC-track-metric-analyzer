@@ -997,14 +997,24 @@ try {
   await page.reload();
   await home.locator(".livePicture canvas").waitFor();
   await button("简体中文", page).click();
-  // A slow save response must not leave the preview requesting retired frames.
+  // The save commits, but its response is lost. Reconcile with a read and
+  // return to the refreshed Session without issuing a second stop.
+  let manualStops = 0;
   await page.route("**/api/live/stop", async (route) => {
+    manualStops++;
+    assert.equal(route.request().headers()["x-rc-capture"], capture.capture_id);
     const response = await route.fetch();
+    assert.equal(response.status(), 200);
     await page.waitForTimeout(500);
-    await route.fulfill({ response });
+    await failProbe(route);
   });
   await button("停止并保存出车").click();
+  await home.getByText("相机已关闭，请核对出车数据以确认保存结果。", { exact: true }).waitFor();
+  await button("返回出车记录").click();
   await run("Run 1").waitFor();
+  assert.equal(manualStops, 1);
+  assert.equal((await read("activities/" + capture.activity_id)).runs.length, 1);
+  await page.unroute("**/api/live/stop");
   assert.equal((await read("live")).state, "off");
   await button("实时相机").click();
   await select("Windows 摄像头").waitFor();
@@ -1077,6 +1087,7 @@ try {
   await home.locator(".runSummary tbody tr").first().waitFor();
   const duplicate = await page.request.post(
     origin + "/api/live/choose/" + token,
+    { headers: { "X-RC-Capture": waiting.capture_id } },
   );
   assert.equal(duplicate.status(), 409);
   console.log("Track fallback and explicit car admission passed.");

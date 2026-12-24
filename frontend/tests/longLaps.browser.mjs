@@ -11,7 +11,7 @@ export async function checkLongLaps(page, origin) {
   const late = Promise.withResolvers();
   await page.route("**/api/live", (route) => route.fulfill({
     json: {
-      state: "live", automatic: true, activity_id: activity, run_id: run,
+      state: "live", capture_id: "3".repeat(24), automatic: true, activity_id: activity, run_id: run,
       run_name: "Endurance", tracking: true, seconds: 12000,
       cars: [{ id: 5, name, laps: [], count, best: 10, current: 2 }],
       width: 320, height: 180, recordings: 0, behind: 0, device: "Test",

@@ -18,19 +18,19 @@ function drawBoxes(ctx: CanvasRenderingContext2D, boxes: FrameBox[]) {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function useCameraPreview(enabled: boolean, previewId?: string) {
-  const [drawnPreview, setDrawnPreview] = useState<string>();
+export function useCameraPreview(enabled: boolean, captureId?: string, previewId?: string) {
+  const [drawn, setDrawn] = useState<string>();
   const picture = useRef<HTMLCanvasElement>(null);
   const preview = useRef<AbortController | null>(null);
   const shown = useRef({ connection: 0, frame: -1 });
 
   useLayoutEffect(() => {
     shown.current = { connection: 0, frame: -1 };
-    setDrawnPreview(undefined);
-  }, [previewId]);
+    setDrawn(undefined);
+  }, [captureId, previewId]);
 
   useLayoutEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !captureId) return;
     const controller = new AbortController();
     const { signal } = controller;
     preview.current = controller;
@@ -38,9 +38,12 @@ export function useCameraPreview(enabled: boolean, previewId?: string) {
     let matched = false;
     async function draw(reply: Response) {
       // Status and JPEG requests can see opposite sides of a reconnect.
-      if (previewId && reply.headers.get("X-Preview-Id") !== previewId) {
+      if (
+        reply.headers.get("X-RC-Capture") !== captureId ||
+        (previewId && reply.headers.get("X-Preview-Id") !== previewId)
+      ) {
         matched = false;
-        setDrawnPreview(undefined);
+        setDrawn(undefined);
         await reply.body?.cancel();
         return wait(200);
       }
@@ -51,9 +54,9 @@ export function useCameraPreview(enabled: boolean, previewId?: string) {
         if (signal.aborted || !canvas) return;
         const ctx = canvas.getContext("2d")!;
         ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        if (previewId && !matched) {
+        if (!matched) {
           matched = true;
-          setDrawnPreview(previewId);
+          setDrawn(captureId);
         }
         const boxes = reply.headers.get("X-Timed-Cars");
         if (boxes) drawBoxes(ctx, JSON.parse(boxes));
@@ -88,14 +91,14 @@ export function useCameraPreview(enabled: boolean, previewId?: string) {
       controller.abort();
       preview.current = null;
     };
-  }, [enabled, previewId]);
+  }, [enabled, captureId, previewId]);
   return {
     picture,
     shown,
-    ready: !previewId || drawnPreview === previewId,
+    ready: !!captureId && drawn === captureId,
     pause: () => {
       preview.current?.abort();
-      if (previewId) setDrawnPreview(undefined);
+      if (previewId) setDrawn(undefined);
     },
   };
 }

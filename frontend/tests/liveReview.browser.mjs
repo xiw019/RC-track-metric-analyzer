@@ -9,6 +9,7 @@ export async function checkLiveReview({ page, home, button }) {
   const key = "a".repeat(24);
   let status = {
     state: "live",
+    capture_id: "2".repeat(24),
     automatic: true,
     activity_id: key,
     tracking: true,
@@ -131,26 +132,20 @@ export async function stopDuringReview({ page, home, button, all }) {
   assert.equal(await home.locator(".runLegend").count(), 0);
   assert.ok((await review.innerText()).includes("Afternoon"));
   const history = "**/api/practice/" + all.activity_id + "/laps";
-  let release;
-  const slow = new Promise((resolve) => {
-    release = resolve;
-  });
-  await page.route(history, async (route) => {
-    await slow;
-    await route.continue();
-  });
+  const held = Promise.withResolvers();
+  await page.route(history, (route) => held.resolve(route), { times: 1 });
+  await button("Latest laps").click();
+  const route = await held.promise;
   try {
-    const pending = page.waitForRequest(history);
-    await button("Latest laps").click();
-    await pending;
     await review.getByText("Loading laps…").waitFor();
     const next = await page.waitForResponse("**/api/live");
     assert.equal((await next.json()).run_id, all.run_id);
+    const cancelled = page.waitForEvent("requestfailed", (r) => r === route.request());
     await button("End run").click();
     await button("Back to runs").waitFor();
+    await cancelled;
     assert.equal(await review.count(), 0);
   } finally {
-    release();
-    await page.unroute(history);
+    await route.continue();
   }
 }

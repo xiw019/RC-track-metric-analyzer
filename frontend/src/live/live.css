@@ -49,6 +49,7 @@
 }
 .liveCamera .liveWarn {
   color: var(--amber);
+  overflow-wrap: anywhere;
 }
 .liveGrid {
   display: grid;

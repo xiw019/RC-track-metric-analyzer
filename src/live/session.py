@@ -23,6 +23,7 @@ from .track import TrackMap, scan_track
 BUFFER_SECONDS = 30
 MINIMUM_SECONDS = 2
 TIMING_STOPPED = 'Timing stopped. Check storage and restart automatic timing.'
+CAPTURE_CHANGED = 'The camera changed. Check the current view and try again.'
 log = logging.getLogger(__name__)
 
 
@@ -69,6 +70,7 @@ class LiveSession:
         self._clock = deque(maxlen=60)
         self._boxes = ()
         self._elapsed = self._offset = 0.
+        self.recording_id = secrets.token_hex(12)
         self._preview_id = secrets.token_hex(12) if preview else None
         self._switching = False
         self._retrying_camera = False
@@ -319,16 +321,23 @@ class LiveSession:
         if self.practice:
             self.practice.marks = None
 
+    def require_capture(self, capture_id):
+        """A preview Close must expire as soon as recording is requested."""
+        with self._change:
+            if self._switching or capture_id != (self._preview_id or self.recording_id):
+                raise ValueError(CAPTURE_CHANGED)
+            return self._preview_id
+
     def _require_preview(self, preview_id):
         """Check the displayed view under the same lock as the requested change."""
         if (not self._preview_id or preview_id != self._preview_id or self._switching
                 or self._stopping or not self._frames or not self._receiver):
             raise ValueError('Wait for a live camera picture.')
 
-    def detect_track(self, *, reuse_finish=True, preview_id=None):
+    def detect_track(self, *, reuse_finish=True, capture_id=None):
         with self._change:
-            if preview_id is not None:
-                self._require_preview(preview_id)
+            if self._preview_id:
+                self._require_preview(capture_id)
             if (not self._frames or self._stopping or self._switching or self._tracker
                     or (self.practice and self.practice.marks)
                     or (self._scan and self._scan.is_alive())):
@@ -441,10 +450,10 @@ class LiveSession:
                 raise ValueError('Car no longer available. Click a visible car.')
             engine.choices.choose(token)
 
-    def set_marks(self, area, finish, *, track_id=None, begin=False, preview_id=None):
+    def set_marks(self, area, finish, *, track_id=None, begin=False, capture_id=None):
         with self._change:
-            if preview_id is not None:
-                self._require_preview(preview_id)
+            if self._preview_id:
+                self._require_preview(capture_id)
             if self.run and self._map and track_id != self._map.id:
                 raise ValueError('Track lost or changed. Detect the track again.')
             if track_id and (not self._map or self._map.id != track_id):
@@ -529,6 +538,7 @@ class LiveSession:
             rate = frame_rate(self._times) if live else None
             result = dict(
                 state='live' if live else 'waiting', activity_id=self.activity_id,
+                capture_id=self._preview_id or self.recording_id,
                 device=self.device.name if self.device else None,
                 addresses=[] if self.device else lan_addresses(), port=self.port, key=self.key, refused=self.refused,
                 can_save=bool(self.parts) or (live and now - self._times[0] >= MINIMUM_SECONDS),

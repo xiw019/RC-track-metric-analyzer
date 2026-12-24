@@ -64,18 +64,21 @@ const timingMessages: Record<TimingIssue, string> = {
 export function TimingFailure({
   released,
   issue,
+  detail,
   back,
   ...props
 }: TimingProps & {
   released: boolean;
   issue: TimingIssue;
+  detail?: string;
   back: () => void;
 }) {
   return (
     <section className="liveCamera" aria-label="Live camera">
       <div className="liveBar">
         <p className="liveWarn" role="alert">
-          {timingMessages[issue]}
+          <span>{timingMessages[issue]}</span>
+          {detail && <> <span>{detail}</span></>}
         </p>
         {!released && <EndTiming {...props} />}
         {released && !props.status.run_id && (
@@ -117,7 +120,7 @@ function CaptureActions({
   return (
     <>
       <button disabled={busy} onClick={() => stop(false)}>
-        {status.can_save || live ? "Discard" : "Close"}
+        Discard
       </button>
       <button
         className="cta"
@@ -294,10 +297,10 @@ export function CameraConnection({ status }: { status: Status }) {
   if (status.retrying_camera) return null;
   if (status.device) {
     let hint = "Waiting for the first frame…";
-    if (!status.automatic && status.error)
-      hint = status.can_save
-        ? "Save the video before leaving."
-        : "Close and choose a camera again.";
+    if (!status.automatic && status.error) {
+      if (status.can_save) hint = "Save the video before leaving.";
+      else hint = status.preview_id ? "Close and choose a camera again." : "Discard this attempt and choose a camera again.";
+    }
     return (
       <div className="liveConnect" role="status">
         {hint}

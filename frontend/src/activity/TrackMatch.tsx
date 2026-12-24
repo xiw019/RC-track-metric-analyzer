@@ -39,7 +39,7 @@ type Result = {
 type Action = "confirm" | "decline" | "remember";
 type Props = {
   url: string;
-  live?: boolean;
+  live?: { "X-RC-Capture": string };
   disabled?: boolean;
 };
 
@@ -111,6 +111,7 @@ export function TrackMatch({ url, live, disabled }: Props) {
     try {
       await api(url, {
         method: "POST",
+        headers: live,
         body: JSON.stringify({ action, token: result.token }),
         signal,
       });

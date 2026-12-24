@@ -114,7 +114,9 @@ class LiveCameraTests(unittest.TestCase):
     def start(self):
         reply = self.client.post('/api/live/start', json={'activity_id': self.activity['id']})
         self.assertEqual(reply.status_code, 201, reply.text)
-        return reply.json()
+        status = reply.json()
+        self.client.headers['X-RC-Capture'] = status['capture_id']
+        return status
 
     def stream(self, info, key=None):
         url = f"rtmp://127.0.0.1:{info['port']}/live/{key or info['key']}"

@@ -141,8 +141,29 @@ export async function checkTimingFailure({
   await button("Live run").waitFor();
   assert.equal(stops, 4);
   assert.equal(missFirstRead, false);
-  await page.unroute(live);
   await page.unroute(stop);
+
+  // A failed manual import leaves the only recording in the recovery folder.
+  // Keep the location visible after the status probe reports an idle camera.
+  const folder = "C:\\Studio\\" + "recording-".repeat(12) + "live";
+  current = { ...all, state: "waiting", automatic: false, run_id: undefined, can_save: true };
+  await page.route(stop, (route) => {
+    assert.equal(route.request().headers()["x-rc-capture"], current.capture_id);
+    current = undefined;
+    expectedFailures.push({ url, status: 500 });
+    return route.fulfill({ status: 500, json: { detail: "The received video is in " + folder } });
+  }, { times: 1 });
+  await button("Live run").click();
+  await button("Stop and save run").click();
+  await page.setViewportSize({ width: 360, height: 800 });
+  const recovery = home.getByRole("alert").filter({ hasText: folder });
+  await recovery.waitFor();
+  assert.ok(await recovery.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await button("Back to runs").click();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await button("Live run").waitFor();
+  assert.equal(stops, 5);
+  await page.unroute(live);
   console.log(
     "Timing failure, committed Run review, phone recovery and uncertain stop passed.",
   );

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import CameraTools from "./CameraTools";
 import { tr } from "../locale/Language";
 import { api } from "../api";
@@ -36,6 +36,7 @@ export default function LiveCamera(props: CameraProps) {
   const {
     status,
     setStatus,
+    headers,
     retrying,
     checking,
     record,
@@ -60,6 +61,7 @@ export default function LiveCamera(props: CameraProps) {
   const previewId = status?.preview_id;
   const { picture, shown, pause, ready } = useCameraPreview(
     live && !panel && !busy && mode !== "cars",
+    status?.capture_id,
     previewId,
   );
   const visible = live && ready && !status?.retrying_camera;
@@ -71,9 +73,9 @@ export default function LiveCamera(props: CameraProps) {
     if (track?.state === "lost") enter();
   }, [track?.state]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (status) enter();
-  }, [status?.activity_id, status?.run_id, previewId]);
+  }, [status?.capture_id, status?.run_id, previewId]);
 
   function open(
     device?: string,
@@ -81,7 +83,6 @@ export default function LiveCamera(props: CameraProps) {
     scope?: string,
     name?: string,
   ) {
-    shown.current = { connection: 0, frame: -1 };
     enter();
     updateCamera("/start", {
       activity_id: session.id,
@@ -102,6 +103,7 @@ export default function LiveCamera(props: CameraProps) {
     void act(async () => {
       const next = await api<Status>("/live" + path, {
         method,
+        headers,
         body: JSON.stringify(body),
       });
       setStatus(next);
@@ -135,6 +137,7 @@ export default function LiveCamera(props: CameraProps) {
         setFound(
           await api<Box[]>(
             `/live/find?connection=${connection}&frame=${frame}`,
+            { headers },
           ),
         ),
       );
@@ -168,7 +171,7 @@ export default function LiveCamera(props: CameraProps) {
   function chooseCar(token: string) {
     if (busy || mode) return;
     void act(async () => {
-      await api(`/live/choose/${token}`, { method: "POST" });
+      await api(`/live/choose/${token}`, { method: "POST", headers });
     });
   }
 
@@ -180,7 +183,7 @@ export default function LiveCamera(props: CameraProps) {
   function stop(save: boolean) {
     if (
       !save &&
-      status?.can_save &&
+      !previewId &&
       !window.confirm(tr("Discard this recording?"))
     )
       return;
@@ -228,13 +231,14 @@ export default function LiveCamera(props: CameraProps) {
       stop={stop}
       released={!!ended}
       issue={issue}
+      detail={issue === "unconfirmed" ? error : undefined}
       back={back}
     />
   ) : (
     <section className="liveCamera" aria-label="Live camera">
       <CameraBar
         status={status}
-        live={visible}
+        live={previewId ? visible : live && !status.retrying_camera}
         busy={busy}
         marking={!!mode}
         stale={retrying}
@@ -263,9 +267,9 @@ export default function LiveCamera(props: CameraProps) {
         !status.tracking &&
         !mode && (
           <TrackMatch
-            key={metric.id + "/" + status.area.length}
+            key={status.capture_id + "/" + metric.id + "/" + status.area.length}
             url={"/live/matches/" + metric.id}
-            live
+            live={headers}
             disabled={busy}
           />
         )}

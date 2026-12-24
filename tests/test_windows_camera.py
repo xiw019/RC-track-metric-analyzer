@@ -32,6 +32,18 @@ class CameraTests(unittest.TestCase):
         self.session = self.client.post('/api/activities', json={'name': 'Club', 'date': '2026-12-17'}).json()
         self.request = dict(activity_id=self.session['id'], device_id=self.camera.id)
 
+    def start_capture(self, body):
+        response = self.client.post('/api/live/start', json=body)
+        self.assertEqual(response.status_code, 201, response.text)
+        status = response.json()
+        self.client.headers['X-RC-Capture'] = status['capture_id']
+        return status
+
+    def peer(self):
+        client = TestClient(self.app, base_url='http://127.0.0.1', client=('127.0.0.1', 5001))
+        self.addCleanup(client.close)
+        return client
+
     def wait_for(self, predicate):
         end = time.monotonic() + 15
         while time.monotonic() < end:
@@ -53,7 +65,7 @@ class CameraTests(unittest.TestCase):
         def start(device, image):
             self.devices.return_value = [device]
             body = dict(self.request, automatic='data', scope='all', device_id=device.id)
-            self.client.post('/api/live/start', json=body).raise_for_status()
+            self.start_capture(body)
             session = self.app.state.live.session
             session._arrived(0, 0., image)
             track = TrackMap(image, plane, SimpleNamespace(outer=boundary))
@@ -113,8 +125,8 @@ class CameraTests(unittest.TestCase):
 
         def detect(activity, *, reuse=True, expected=None, set_line=None, image=None):
             image = scene() if image is None else image
-            live = create('/api/live/start', activity_id=activity, device_id=self.camera.id,
-                          automatic='data', scope='selected')
+            live = self.start_capture(dict(activity_id=activity, device_id=self.camera.id,
+                                           automatic='data', scope='selected'))
             self.assertFalse(live['tracking'])
             session = self.app.state.live.session
             session._arrived(0, 0., image)
@@ -191,10 +203,11 @@ class CameraTests(unittest.TestCase):
         for automatic in (None, 'data', 'activity', 'continuous'):
             with self.subTest(automatic=automatic), patch.object(WindowsReceiver, 'source', return_value=source):
                 body = dict(self.request, preview=automatic is None, automatic=automatic)
-                self.client.post('/api/live/start', json=body).raise_for_status()
+                self.start_capture(body)
                 live = self.wait_for(lambda s: s['state'] == 'live')
                 first = self.client.get('/api/live/frame')
                 self.assertEqual(first.status_code, 200)
+                self.assertEqual(first.headers['X-RC-Capture'], live['capture_id'])
                 second = self.client.get('/api/live/frame', params={
                     'connection': first.headers['X-Connection'], 'after': first.headers['X-Frame']})
                 self.assertEqual(second.status_code, 200)
@@ -231,7 +244,8 @@ class CameraTests(unittest.TestCase):
                 frames[i].set()
                 disconnect[i].wait(10)
 
-            return SimpleNamespace(run=run, stop=disconnect[i].set)
+            # Hold the second preview open until the handoff rejection has been checked.
+            return SimpleNamespace(run=run, stop=(lambda: None) if i == 1 else disconnect[i].set)
 
         def retry(timeout):
             retrying.set()
@@ -247,7 +261,7 @@ class CameraTests(unittest.TestCase):
 
         self.enterContext(patch('src.live.session.WindowsReceiver', side_effect=receiver))
         self.addCleanup(self.app.state.live.close)
-        self.client.post('/api/live/start', json=dict(self.request, preview=True)).raise_for_status()
+        self.start_capture(dict(self.request, preview=True))
         session = self.app.state.live.session
         self.assertTrue(frames[0].wait(5))
         old = dict(preview_id=self.client.get('/api/live').json()['preview_id'])
@@ -264,6 +278,9 @@ class CameraTests(unittest.TestCase):
         self.assertTrue(frames[1].wait(5))
         live = self.client.get('/api/live').json()
         fresh = dict(preview_id=live['preview_id'])
+        self.assertEqual(live['capture_id'], fresh['preview_id'])
+        self.assertEqual(self.client.post('/api/live/stop', json={'save': False}).status_code, 409)
+        self.client.headers['X-RC-Capture'] = live['capture_id']
         self.assertEqual(self.client.post('/api/live/record', json=old).status_code, 409)
         self.assertEqual(targets, [None, None])
         self.assertFalse(disconnect[1].is_set())
@@ -276,15 +293,24 @@ class CameraTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/live').json()['finish'], [])
 
         self.client.put('/api/live/marks', params=fresh, json=marks).raise_for_status()
-        self.client.post('/api/live/record', json=fresh).raise_for_status()
+        try:
+            self.client.post('/api/live/record', json=fresh).raise_for_status()
+            self.assertFalse(frames[2].is_set())
+            self.assertEqual(self.client.post('/api/live/stop', json={'save': False}).status_code, 409)
+            self.assertIs(self.app.state.live.session, session)
+        finally:
+            disconnect[1].set()
         self.assertTrue(frames[2].wait(5))
         self.assertIsNotNone(targets[2])
-        reject_edits(fresh)
         recording = self.client.get('/api/live').json()
+        self.assertNotEqual(recording['capture_id'], live['capture_id'])
+        self.client.headers['X-RC-Capture'] = recording['capture_id']
+        reject_edits(fresh)
         self.assertEqual((recording['area'], recording['finish']), (marks['area'], marks['finish']))
         self.assertNotIn('preview_id', recording)
         frame = self.client.get('/api/live/frame')
         self.assertEqual(frame.status_code, 200)
+        self.assertEqual(frame.headers['X-RC-Capture'], recording['capture_id'])
         self.assertNotIn('X-Preview-Id', frame.headers)
         disconnect[2].set()
         session._threads[0].join(5)
@@ -299,7 +325,7 @@ class CameraTests(unittest.TestCase):
                      dict(self.request, preview=True, automatic='data')]:
             self.assertEqual(self.client.post('/api/live/start', json=body).status_code, 422)
         with patch.object(WindowsReceiver, 'source', return_value=source):
-            self.client.post('/api/live/start', json=dict(self.request, preview=True)).raise_for_status()
+            self.start_capture(dict(self.request, preview=True))
             preview = self.wait_for(lambda s: s['seconds'] > 2.1)
             self.assertFalse(preview['can_save'])
             self.assertFalse(list((self.root / 'users/local/live').iterdir()))
@@ -307,23 +333,72 @@ class CameraTests(unittest.TestCase):
             marks = dict(finish=[[50, 5], [50, 100]])
             self.client.put('/api/live/marks', json=marks).raise_for_status()
             request = dict(preview_id=preview['preview_id'])
-            self.client.post('/api/live/record', json=request).raise_for_status()
+            other = self.peer()
+            self.assertEqual(other.post('/api/live/record', json=request).status_code, 409)
+            other.headers['X-RC-Capture'] = preview['capture_id']
+            other.post('/api/live/record', json=request).raise_for_status()
             self.assertEqual(self.client.post('/api/live/record', json=request).status_code, 409)
             live = self.wait_for(lambda s: s['can_save'])
             self.assertNotIn('preview_id', live)
+            self.assertNotEqual(live['capture_id'], preview['capture_id'])
             self.assertEqual(live['finish'], marks['finish'])
-            reply = self.client.post('/api/live/stop', json={'save': True})
+            # An old Close from the preview must never discard the recording.
+            self.assertEqual(self.client.post('/api/live/stop', json={'save': False}).status_code, 409)
+            self.assertTrue(other.get('/api/live').json()['can_save'])
+            other.headers['X-RC-Capture'] = live['capture_id']
+            reply = other.post('/api/live/stop', json={'save': True})
             self.assertEqual(len(reply.json()['session']['runs']), 1)
             path, = (self.root / 'users/local/videos').glob('*.mp4')
             self.assertAlmostEqual(video_metadata(path)['duration'], live['seconds'], delta=.65)
+
+    def test_stale_or_missing_capture_cannot_edit_or_discard_a_reopened_camera(self):
+        source = ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=30']
+        with patch.object(WindowsReceiver, 'source', return_value=source):
+            old = self.start_capture(self.request)
+            other = self.peer()
+            other.post('/api/live/stop', json={'save': False},
+                       headers={'X-RC-Capture': old['capture_id']}).raise_for_status()
+            new = other.post('/api/live/start', json=self.request).json()
+            self.assertNotEqual(old['capture_id'], new['capture_id'])
+            current = self.wait_for(lambda s: s['can_save'])
+            self.assertEqual(current['capture_id'], new['capture_id'])
+            marks = dict(finish=[[10, 10], [80, 10]])
+            commands = [
+                ('PUT', 'marks', marks),
+                ('POST', 'record', dict(preview_id=old['capture_id'])),
+                ('POST', 'track', None),
+                ('POST', 'arm', None),
+                ('POST', 'choose/old', None),
+                ('POST', 'matches/old', dict(action='decline', token='a' * 64)),
+                ('GET', 'find?connection=1&frame=0', None),
+                ('POST', 'cars', dict(connection=1, frame=0, cars=[dict(id=1, name='Blue', bbox=[1, 1, 9, 9])])),
+                ('POST', 'stop', dict(save=False)),
+            ]
+            for client in (self.client, other):  # Stale window, then no precondition.
+                for method, action, body in commands:
+                    with self.subTest(action=action, pinned=client is self.client):
+                        reply = client.request(method, '/api/live/' + action, json=body)
+                        self.assertEqual(reply.status_code, 409, reply.text)
+                        self.assertIn('The camera changed', reply.json()['detail'])
+            still_live = other.get('/api/live').json()
+            self.assertEqual(still_live['finish'], current['finish'])
+            self.assertTrue(still_live['can_save'])
+            other.headers['X-RC-Capture'] = new['capture_id']
+            other.put('/api/live/marks', json=marks).raise_for_status()
+            saved = other.post('/api/live/stop', json={'save': True}).json()
+            self.assertEqual(len(saved['sources']), 1)
+            reopened = self.client.get('/api/activities/' + self.session['id']).json()
+            self.assertEqual(reopened['runs'], saved['session']['runs'])
+            self.assertEqual(len(reopened['runs']), 1)
+            path, = (self.root / 'users/local/videos').glob('*.mp4')
+            self.assertGreaterEqual(video_metadata(path)['duration'], 2)
 
     def test_save_local_camera_to_run_without_network_or_sound(self):
         source = ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=30']
         with patch.object(WindowsReceiver, 'source', return_value=source), \
                 patch('src.live.session.free_port') as port, patch('src.live.session.lan_addresses') as lan:
-            start = self.client.post('/api/live/start', json=self.request)
-            self.assertEqual(start.status_code, 201, start.text)
-            self.assertFalse(start.json()['can_save'])
+            start = self.start_capture(self.request)
+            self.assertFalse(start['can_save'])
             live = self.wait_for(lambda s: s['can_save'])
             self.assertEqual(live['device'], self.camera.name)
             self.assertFalse(live['key'])
@@ -344,7 +419,7 @@ class CameraTests(unittest.TestCase):
     def test_unsupported_mode_falls_back_and_unplug_does_not_reconnect(self):
         modes = [['-f', 'lavfi', '-i', 'invalidtest'], ['-f', 'lavfi', '-i', 'color=s=320x240:r=15:d=3']]
         with patch.object(WindowsReceiver, 'source', side_effect=modes) as source:
-            self.client.post('/api/live/start', json=self.request).raise_for_status()
+            self.start_capture(self.request)
             status = self.wait_for(lambda s: s['error'])
             self.assertEqual(status['recordings'], 1)
             self.assertTrue(status['can_save'])
@@ -355,7 +430,7 @@ class CameraTests(unittest.TestCase):
 
     def test_failed_camera_returns_to_idle_without_an_empty_run(self):
         with patch.object(WindowsReceiver, 'source', return_value=['-f', 'lavfi', '-i', 'invalidtest']):
-            self.client.post('/api/live/start', json=self.request).raise_for_status()
+            self.start_capture(self.request)
             state = self.wait_for(lambda s: s['error'])
             self.assertFalse(state['can_save'])
             self.assertEqual(self.client.post('/api/live/stop', json={}).json()['session']['runs'], [])
@@ -374,7 +449,7 @@ class CameraTests(unittest.TestCase):
         self.assertEqual(self.client.get(url).json(), [])
         with patch.object(WindowsReceiver, 'source', return_value=['-stream_loop', '-1', '-i', str(source)]):
             body = dict(self.request, automatic='activity')
-            self.client.post('/api/live/start', json=body).raise_for_status()
+            self.start_capture(body)
             self.wait_for(lambda s: s['state'] == 'live')
             self.assertEqual(self.client.post('/api/live/arm').status_code, 409)
             self.assertEqual(self.client.post('/api/live/stop', json={'save': False}).status_code, 409)
@@ -436,7 +511,7 @@ class CameraTests(unittest.TestCase):
         body = dict(activity_id=self.session['id'], automatic=policy, scope='all')
         if windows:
             body['device_id'] = self.camera.id
-        self.client.post('/api/live/start', json=body).raise_for_status()
+        self.start_capture(body)
         return self.app.state.live.session, send, receiver
 
     def assert_timing_stopped(self, response, failure=None):
@@ -583,7 +658,7 @@ class CameraTests(unittest.TestCase):
     def test_automatic_reconnect_does_not_invent_a_run(self):
         source = ['-f', 'lavfi', '-i', 'color=s=320x240:r=20:d=1']
         with patch.object(WindowsReceiver, 'source', return_value=source) as camera:
-            self.client.post('/api/live/start', json=dict(self.request, automatic='data')).raise_for_status()
+            self.start_capture(dict(self.request, automatic='data'))
             status = self.wait_for(lambda s: s['error'] and camera.call_count >= 2)
             self.assertNotIn('timing_failed', status)
             reply = self.client.post('/api/live/stop', json={})
