@@ -10,6 +10,49 @@ Design each module from the driver's task and the records that must survive it. 
 
 For example, a driver can time a Run without recording it, link one clip to two Runs, or review saved laps after disconnecting the camera drive. Test those cases alongside normal import and replay. Compare lap times, selected cars, replay positions and recovery after interruption. Preserve intentional behavior and document any old result that was wrong.
 
+## System review from 84b3b26
+
+Follow an outing across the following boundaries. Entries in the last column are projections, temporary controls or invalidation rules. They do not create additional owners. The [delivery register](ProjectChecklist.md#system-review-from-84b3b26) identifies the replacement work and its tests.
+
+| Concept | Who creates or changes durable evidence | Consumers and lifetime |
+| --- | --- | --- |
+| Event | Organizer edits optional grouping in catalogue events | Sessions reference the event. Changing a label does not rewrite Runs. |
+| Track | Owner saves a venue through TrackLibrary | Session and map selection reuse it. A typed visit label does not create a track. |
+| Track Layout | Owner groups a course under a track | The library and recognition compare courses. Candidate selection stays in the editor. |
+| Track Revision | Publishing stores a specific map in the track library | Session pins and matching refer to that revision. Publishing again preserves earlier geometry. |
+| Session | User creates a dated visit through ActivityWorkspace. The catalogue checks the version on save. | SessionView reads ordered Runs. Standings uses visible results. Trash masks the visit. |
+| Run | User adds or imports an outing, or Live admits one in the same transaction as its journal | RunList, review and timing keep the same parent through renames, reorder and Trash. |
+| Recording | Attach or clip creation writes a source link and pinned view under one Run | Editing, playback and jobs use link ID and inclusive frames. Another Run can link the same asset independently. |
+| Media Asset | Import or capture publishes a file in the owner video directory | The library discovers files. Missing or replaced bytes block media access without destroying saved laps. |
+| Camera Source | The device probe or phone receiver provides a transient input | Capture owns the stream. A selected device is UI state. Confirmed finish presets have their own device and view scope. |
+| Live Capture | The receiver starts, admits cars, flushes evidence and closes or recovers a journal | Polling consumes progress. Track loss or interruption ends acquisition. Optional clips can survive it. |
+| Calibration | Editor saves checked marks and limits for one link. Live confirms a camera finish separately. | Draft marks can be cancelled. A changed setup invalidates measured projections and requires review of a pinned result. |
+| Tracking Result | TrackingJobs verifies the binding before publishing samples for one generation | Analysis, export and replay read original tracks. Replacing tracks invalidates old measurement and assignment keys. |
+| Timing Result | Live commits passages. ResultService projects recorded tracks and setup. The Run records explicit adoption. | Run review and standings share the selection rule. A broken or stale choice stays pending. Rebuild derived facts only from verified evidence. |
+| Vehicle | Vehicle directory creates a library ID and records its optional name and photo scope | Vehicle Library edits the car. Each Session reserves its own number. Trash filters contributing evidence. |
+| Vehicle Identity | A user confirms a Stint correction or a generation-specific track assignment with a revision | Current assignments feed display and standings. Undo preserves history. Detection IDs and display aliases never identify a library car on their own. |
+| Driver | No independent driver record is required by the current workflows | A label on a car or trace does not assert driver ownership. No identity join uses a person's name. |
+| Lap | Live records a crossing or analysis derives an interval in one measured clock | Timing, comparison and CSV use original boundaries. Changing a name or number leaves lap keys intact. |
+| Stint | PracticeStore opens and closes a continuous visit by one car and journals samples and passages | A correction can change attribution without moving the clock. Recording-only cars do not need a synthetic Stint. |
+| Telemetry | Capture commits positions or the analyser derives channels from measured samples | Charts and BirdView project requested data. Screen coordinates, cursor and comparison selections expire with the view. |
+| Analysis | ResultService validates a report. RecordedAnalysis exposes a read-only view. | The desk and RunWorkbench consume report or journal data. Filters and comparison choices are local. No second Session object. |
+| Replay | Player opens a selected observation clock and owns playback callbacks | Seek, rate and lap range are transient. Switching camera alone never adopts timing. Dispose resources on exit. |
+| Export | The export route verifies editor selection and versions. Direct download reads current evidence. | JSON, trajectory CSV and offline review are independent copies. They never write back to the catalogue. |
+
+### Module decisions
+
+| Decision | Boundary and rationale | Remaining constraint |
+| --- | --- | --- |
+| REWRITE | Catalogue initialization replaces per-writer DDL and optional schema branches. Practice Store, vehicle directory and recording assignments share it. | Reinitialize experimental data. Do not mix schema snapshots. |
+| MERGE | Store vehicle name and photo scope together. Queue a Live crop with its timestamp and camera. Share current assignment selection and adopted timing. | Preserve independent source clocks, user corrections and recording-only admission. |
+| REFACTOR | Result Service validates compact evidence. Activity Catalogue batches ordered standings inputs. Recording Store validates IDs before projection. | Still stat selected files. Keep expensive measurement outside writer transactions. |
+| SIMPLIFY | Studio owns navigation and one operation per load or save. ActivityWorkspace owns Session selection and import. SessionView and RunList render current data. | Workspace still coordinates editor drafts, job recovery and publication. Split a write only when its failure and retry can be tested independently. |
+| MERGE | Track Library, CameraAlignment and TrackMatch share cancellation and stale read handling. The API supplies compact source options. | Keep separate map decisions, writes, error recovery and calibration drafts. |
+| KEEP | Recording Library manages files. Camera Session and Live own stream and shutdown. Tracking Jobs owns cancellation and receipts. | A media asset cannot authorize a Run edit. Test camera hardware separately. |
+| KEEP | Car Selection, calibration geometry, Analysis Desk, Run Workbench, Replay, RacePlayer, BirdView, telemetry and charts use different interaction or clock boundaries. | Share measured evidence and display settings. Avoid making the analysis clock control capture. |
+| SIMPLIFY | Localization and settings stay in the existing providers. Retry controls reuse localized actions and focus behavior. | Language changes must preserve unsaved work. |
+| DELETE | Remove snapshot Session aliases, duplicate review flags, optional vehicle tables, unused auth and CSS paths and the editor import cycle. | Keep the full activities API for the export tool. No compatibility reader for retired tables. |
+
 ## Reorganization review
 
 The review at `85ef227` recommends replacing the coordination around an outing while keeping its measurement engines. The [failure cases](ReviewVerification.md#reorganization-review-at-85ef227) drive the [implementation order](ProjectChecklist.md#application-reorganization). The following table summarizes the ownership decisions.
@@ -46,7 +89,9 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 ## Session and Run ownership
 
-The experimental branch starts a fresh `run-library-v3.sqlite3` for each library owner. It leaves `activities.sqlite3`, `run-library.sqlite3` and `run-library-v2.sqlite3` alone. The first Live session creates the entire timing and correction journal in one transaction. Subsequent opens recover interrupted capture without rewriting historical identities. Old Sessions, journals, identities and Trash entries do not appear in the new library. Original media remains available to link. Keep the complete original library for rollback.
+The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v4.sqlite3` per owner. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. Use a fresh directory for intermediate v4 development snapshots made before the measurement checksum was finalized.
+
+A Session save cannot drop a Run or detach a recording by omission. Only explicit Trash changes Run visibility. A stale version or incomplete tree rolls back the whole transaction. Hiding a Session also hides the original Run evidence from photo learning and standings. Restoration keeps independently hidden children hidden.
 
 The domain already defines Sessions, Runs and links. The timing journal and the recording workbench already represent the same driving in different clocks. Keep those components and the existing user workflow. Replace the part that previously let a media index entry authorize a report independently of its Run.
 
@@ -59,7 +104,7 @@ The domain already defines Sessions, Runs and links. The timing journal and the 
 | Live evidence | `practice_runs`, Stints and passages | A Run can have timing without any media. Trash hides its journal until restoration. |
 | Recorded report | `studio/{link_id}/tracks.json` | Each link owns its tracks, calibration and backup. A file name cannot identify an outing. |
 
-The [active tables](../src/web/services/activity_rows.py) enforce parent keys. The [catalogue](../src/web/services/activity_catalogue.py) reads a link, its pinned view and both parents in one indexed query. A rename does not rewrite its children. Live admission inserts a Run and its timing row in the same transaction. A timing page, identity lookup or lap replay checks that the Run still belongs to the Session that recorded it. Trash stores a marker against the original parent keys. The visible Session, Run and source views exclude those markers. Restoring a parent retains any earlier child markers.
+The [row writer](../src/web/services/activity_rows.py) preserves parent keys. The [catalogue](../src/web/services/activity_catalogue.py) reads a link, its pinned view and both parents in one indexed query. A rename does not rewrite its children. Live admission inserts a Run and its timing row in the same transaction. A timing page, identity lookup or lap replay checks that the Run still belongs to the Session that recorded it. Trash stores a marker against the original parent keys. The visible Session, Run and source views exclude those markers. Restoring a parent retains any earlier child markers.
 
 The [tracking queue](../src/web/services/tracking_jobs.py) retains the recording selected at validation. Admission, worker startup and publication check the original binding. A Session rename or reorder keeps the binding valid. Changing the owning Run or the selected interval invalidates it. `video_id` in the Studio API continues to mean the link ID. The `find` route defaults to the selected clip's first and last frames and rejects an explicit range outside them.
 
@@ -358,7 +403,7 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 
 ```text
 users/{owner}/
-    run-library-v3.sqlite3     events, activities, runs, run_sources, recording_views, activity_trash, timing and identities
+    run-library-v4.sqlite3     events, activities, runs, run_sources, recording_views, activity_trash, timing and identities
     tracks.sqlite3          tracks, layouts, revisions
     videos/                 original media
     studio/{video_id}/      setup, projection cache, tracks.json, previous.json

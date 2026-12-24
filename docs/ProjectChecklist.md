@@ -13,6 +13,19 @@ Coordinator owns the contracts, evidence and integration below. Keep original me
 | R5 Coordinator and Quality | RecordedAnalysis still exposes snapshot Session aliases. The editor imports its own loader. | Retire obsolete consumers, aliases and unused selectors. Break the lazy import cycle. | Verify report identity, CSV, offline playback and production chunks. |
 | R6 QA and Performance | Earlier integration records refer to different builds. | Recheck one fixed candidate and compare with the original controls. | Full Python, Node, TypeScript, production build, Chrome and 20 reopens per recording. Record limitations separately. |
 
+### Integrated decisions
+
+* R1 and R2 landed together locally in `3826012`. The architecture review reproduced a cross-source summary substitution. Quality reproduced non-text generation fields. `341cf86` binds facts to source and generation and isolates damage. `8349d8a` and `6fa549b` prevent silent removal of children. No migration is planned.
+* R3 landed in `341cf86` and `8349d8a`. Keep per-Run write revalidation. The read path has a [query budget test](../tests/test_standings_scale.py). Live and recorded timing share adoption and display rules while retaining distinct clocks.
+* R4 and R5 landed in `6c71dac`, `1e942bf` and `a503d37`. The client no longer loads full activity trees to draw maps. Keyboard retry and accessible import labels followed in `58f9b71` and `8867fa2`. The export tool still uses the full endpoint. One keyed reader owns cancellation for map choices and camera reviews. Alignment image errors can retry without closing the tool.
+* R6 compares the [integrated results](ReviewVerification.md#system-review-from-84b3b26) against the starting branch. The earlier plans below are historical where they disagree with the [current ownership table](Architecture.md#system-review-from-84b3b26).
+
+| Follow-up and owner | Current constraint | Retirement gate |
+| --- | --- | --- |
+| R7 Client and QA | Workspace still owns editor navigation, unsaved changes, jobs and publication. A blanket state move could silently repeat writes. | Trace one failed save and subsequent refresh through each editor. Replace duplicated write lifetimes only after proving one write, recoverable drafts and stale-window rejection. |
+| R8 Performance and Core | Standings reads are bounded but selected reports still require file verification. Open and reopen also read two endpoints. | After the 30-context check, profile the remaining 5.2 ms median reopen difference in the browser. Drop a read only if the selection and both versions stay consistent through concurrent edits and offline playback. |
+| R9 QA and Core | A concurrent stress run returned one unexpected 503 on the Live summary poll. The client retried. The HTTP log alone cannot identify the failing operation. | Preserve the browser assertion. Capture timing and the underlying catalogue exception during concurrent replay before changing transaction or retry policy. |
+
 ## Current client priorities
 
 ### Application reorganization

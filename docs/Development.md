@@ -66,6 +66,8 @@ Grid detection, broad API changes, dependency installation and full verification
 
 For a change to live storage, use `python dev.py changed`. The storage tests cover atomic journal setup, repeated preparation, rollback, history batching, concurrent reading and recovery of a SQLite snapshot. They need no recording. The larger benchmark runs separately to keep the daily loop short.
 
+Run `python tests/standings_benchmark.py` for the [standings comparison](ReviewVerification.md#session-scale). Use the same harness in both checkouts. It creates a new temporary owner for each size and reports statement counts separately from warmed read times. Keep the browser and other benchmark suites idle when comparing elapsed time.
+
 Run `python tests/practice_benchmark.py` from the project root using the Python environment with the engine dependencies installed. The [benchmark](../tests/practice_benchmark.py) creates temporary catalogues for two and six cars, each with ten hours of synthetic timestamps. Allow several GB of free space in the temporary directory. It copies only test databases and verifies historical samples, identities, corrections and laps after two recovery passes. Read the [measurement notes](IdentityStorage.md#historical-storage-verification) before interpreting timings. The benchmark never opens the installed library.
 
 ### Capture under storage pressure

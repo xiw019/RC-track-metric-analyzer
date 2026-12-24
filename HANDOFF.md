@@ -1,6 +1,8 @@
 # RC Track Studio engineering handoff
 
-**Experimental Run catalogue.** From `5186a9e`, prioritize [ownership](docs/Architecture.md#session-and-run-ownership) over report caching. A fresh `run-library-v3.sqlite3` keeps archived Sessions and Runs in place and creates the Live journal atomically. The three earlier experimental databases remain untouched. This branch does not import them. Use disposable libraries to compare workflows. A branch push does not update an installed copy of Studio.
+**System review from `84b3b26`.** Start with the [decisions](docs/Architecture.md#system-review-from-84b3b26), [delivery register](docs/ProjectChecklist.md#system-review-from-84b3b26) and [measured checks](docs/ReviewVerification.md#system-review-from-84b3b26). This branch now creates `run-library-v4.sqlite3` in one transaction. Keep all older libraries intact. Use a fresh folder for a development build before `341cf86` that used an intermediate v4 checksum. There is no migration. Use the matching old checkout and library together for rollback. No release or installed copy has changed.
+
+**Next engineering work.** Trace the report open and return requests before adding a cache. Preserve the shared adoption rule, pin edits to the owning Run and generation, and keep recording-only cars in the directory. Exercise independent drafts, publication and failure recovery before simplifying Workspace further. Physical camera work, tracking research and model training remain paused. The notes below describe earlier milestones.
 
 **Track recognition** · D3 and reviewed D4 build on `2df2d8c`. See `b0222e6` for controls, `3005e73` for matching, `941ba12` for decisions and `2cac68e` for review. Read the [plan](docs/DigitalTrack.md) and [checklist](docs/ProjectChecklist.md#assisted-track-recognition). Never treat matching grid indices as common landmarks. Keep review separate from identification, preserve map history and recheck every input before writing. Test the two calibrated private camera views as well as the three recording regressions. Keep all media outside Git.
 
@@ -48,7 +50,7 @@ git show HEAD:VERSION
 
 Read [Development](docs/Development.md) for setup, [frontend notes](frontend/README.md) for module ownership and [Releasing](RELEASING.md) before release work. Keep the tracking lab separate.
 
-## Next task for an agent
+## Deferred research from the earlier handoff
 
 **P0.5e and P0.5f · Continuous learning.** Read the [learning plan](docs/IdentityStorage.md#continuous-learning-plan), [verification and rollback](docs/IdentityStorage.md#live-learning-verification) and [checklist](docs/ProjectChecklist.md). From `7705bdd`, `e1119bb` keeps bounded appearance evidence in each open Stint. Commit `fcf6c8a` confirms staggered arrivals and freezes learning after a gap. Tracks 45 and 54 in the Hong Kong window starting at second 10 now resume numbers 1 and 5. Both individual and simultaneous reference masks retained 28 of 28 dominant numbers. This is one camera with controlled gaps. Durable recognition, correction examples and model training remain separate stages.
 

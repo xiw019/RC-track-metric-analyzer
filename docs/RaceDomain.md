@@ -14,18 +14,18 @@ The adapter borrows sample rows, distance channels and the reference path. Treat
 * The [CSV writer](../src/analysis/trajectory_csv.py) reads original pixel coordinates and recovery fields. For ordered frames it assigns each lap from its first frame up to the next crossing, excluding the end frame. Frames outside completed laps keep empty timing cells. This convention applies to CSV. The measurement engine retains its own sampling rules.
 * JSON responses and exports preserve the measured payload, including unfamiliar fields. Historical version 1 archives are left untouched. The [result routes](../src/web/routes/results.py) check the selected recording and versions.
 
-Opening an archive still reads stored JSON directly. To analyze the same data in Python, pass the snapshot ID separately. The recording ID continues to identify the source when present.
+For a measured JSON export, pass the selected link ID separately. Studio no longer registers an archive reader or writer.
 
 ```python
 from src.analysis.recorded import RecordedAnalysis
 
-analysis = RecordedAnalysis(snapshot["result"], report_id=snapshot["metadata"]["id"])
+analysis = RecordedAnalysis(result, report_id=link_id)
 for vehicle in analysis.report.vehicles:
     for lap in vehicle.laps:
         print(vehicle.id, lap.number, lap.duration_s)
 ```
 
-For an open Studio report, `report.id` is the verified link ID and `report.recording_id` comes from `video.id` in the payload. An archived report uses the snapshot ID and retains its original source ID when present. Older results may have no source ID. Leave it absent. Resolve the owning visit and outing from the activity catalogue.
+For an open Studio report, `report.id` is the verified link ID and `report.recording_id` comes from `video.id` in the payload. Older results may have no source ID. Leave it absent. Resolve the owning visit and outing from the activity catalogue.
 
 Use `report_id` and `analysis.report` for measured data. A Session identifies the visit in the activity catalogue. The former snapshot aliases have been removed.
 
@@ -49,6 +49,6 @@ On the white car result, 30 alternating calls per CSV implementation gave median
 
 This pass used existing calibration data and isolated local libraries. It did not cover CUDA, macOS, native installers or prolonged use.
 
-## Rollback
+## Historical rollback for the original adapter
 
 Revert the consumer change first. This restores the original routes and snapshot writer while keeping the domain and characterization tests available. Revert the model change next if needed. Neither step requires a data migration.

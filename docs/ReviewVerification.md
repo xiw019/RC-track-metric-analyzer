@@ -1,5 +1,87 @@
 # Timing and identity verification
 
+## System review from 84b3b26
+
+The starting checkout was clean on `refactor/simplify-live-workflows`. Fetch found no incoming commits from the same remote branch (`7f61efc`, 56 local commits ahead) or main (`aefd826`, 171 ahead). Use fresh libraries for both checkouts. Roll back by selecting the matching build and its original catalogue. Do not attach an intermediate v4 database or copy individual journal tables between versions. No installed files, source clips or model weights changed.
+
+### Decisions checked independently
+
+* Architecture and Core verified catalogue installation, parent visibility, assignment scope and publication. A failed schema installation rolls back. Incomplete writes retain children and their media stamps. Earlier catalogues stay isolated.
+* Research compared transaction rollback and batched reads with single-scope reads. Retain the individual selection check on writes. Quality challenged invalid generation bytes and redundant exports. QA reproduced duplicated track IDs and bad summaries and tested recovery, revision isolation and ordered mixed standings. Invalid observations now fail before projection. An invalid index leaves one Run pending until a verified read repairs it.
+* Client and Product exercised keyed camera and map reads, manual map editing during a lookup failure, retry, keyboard focus and stale drafts. Performance checked indexed assignment joins and separately measured browser navigation. See [ownership](Architecture.md#system-review-from-84b3b26) and [remaining work](ProjectChecklist.md#system-review-from-84b3b26).
+
+### Size and complexity
+
+Count physical lines including blanks in tracked `src/` and `frontend/src/` files using UTF-8 and `splitlines()`. Exclude dependencies, builds, generated files, media, models and developer utilities. Count CSS separately. Tests include source and browser fixtures under `tests/` and `frontend/tests/`. Documentation includes tracked Markdown. Use `git diff --numstat 84b3b26 -- src frontend/src` and exclude CSS for production churn.
+
+| Measure | Start | Integrated |
+| --- | ---: | ---: |
+| Python | 18,852 | 18,791 |
+| TypeScript | 8,103 | 8,089 |
+| TSX | 19,501 | 19,466 |
+| JavaScript | 2,564 | 2,564 |
+| Production | 49,020 | 48,910 |
+| CSS | 10,095 | 10,091 |
+| Test and benchmark code | 27,848 | 28,210 |
+| Markdown | 4,864 | 5,021 |
+| Python functions / over 100 lines | 1,119 / 7 | 1,109 / 7 |
+| Client functions / over 100 lines | 2,522 / 70 | 2,510 / 70 |
+| Uppercase named TSX functions over 200 lines | 16 | 16 |
+| Maximum branch nesting, Python / client | 11 / 5 | 11 / 5 |
+| Python from-import edges / client import edges | 531 / 803 | 530 / 807 |
+| useState / useEffect / useRef / useLayoutEffect | 271 / 73 / 65 / 22 | 262 / 71 / 64 / 22 |
+
+Production added 613 lines and removed 723. The net reduction of 110 leaves 1,305 above the older 47,605 reference. No entire production file disappeared. The 131-line schema replaces scattered DDL, optional table handling and multiple vehicle records. The 37-line keyed read replaces request and cancellation code in three tools. All production callers moved. Removed snapshot aliases, redundant review flags, unused auth helpers and selectors, separate Live crop metadata and the editor loader cycle. The root of the editor remains large at 1,060 lines with a 972-line Workspace function.
+
+Count distinct importing file and import specifier pairs, including client type imports. For Python include the relative level. Count conditional, loop, switch or match and try nesting in syntax trees. Exact body matches of functions spanning six or more lines were zero on both sides using Python AST and whitespace-normalized client text. This misses semantic duplication. The largest Python branch proxy remained 67 in register_live including handlers. The client maximum stayed 42 in RacePlayer. The batched standings function grew from 10 to 18 on the Python decision proxy including comprehensions and boolean expressions, while maximum nesting in its module fell from five to three. Revisit it if more result kinds appear.
+
+### Session scale
+
+Run `python tests/standings_benchmark.py` in each checkout using the same harness. Windows, Python 3.11.14 and SQLite 3.51.1. Each Run has one link to a shared offline file. The published case has 20 laps per Run. Count SELECT and WITH statements separately, then discard three warm-ups and measure 19 calls in process. Check names, ordering, laps and result equality. The following paired workload used the local prototype of the committed benchmark. Times include filesystem probes and vary with machine load.
+
+| Runs and laps per Run | Reads before / after | Median ms before / after | P90 ms before / after |
+| --- | ---: | ---: | ---: |
+| 1 / 0 | 12 / 5 | 4.38 / 3.45 | 12.58 / 3.78 |
+| 20 / 0 | 88 / 5 | 30.13 / 21.39 | 36.95 / 33.07 |
+| 240 / 0 | 968 / 5 | 471.43 / 196.52 | 1090.19 / 237.34 |
+| 1 / 20 | 15 / 7 | 7.97 / 4.20 | 19.84 / 4.45 |
+| 20 / 20 | 148 / 7 | 73.08 / 24.02 | 155.72 / 25.73 |
+| 240 / 20 | 1688 / 7 | 819.39 / 267.71 | 943.86 / 348.44 |
+
+The independent mixed board test reads 11 statements with either one or six recording Runs plus Live. The previous path grew from 23 to 58. The 502-Stint history check went from ten to six. An intermediate batched query still used 1,207,700 SQLite VM steps for 480 scopes with three revisions each. Driving the indexed join from the requested keys took 67,800. This last comparison only evaluates the two batch designs.
+
+### Verification levels
+
+* Empty catalogue and real HTTP uploads through TestClient. The two source containers reported 919 and 2,044 frames. Normalization produced 901 and 1,800 frames. Attach a second view of A to B's Run at frames 10 through 21. Verify three distinct links, hide and restore the first Run, reopen the app and compare source file hashes. Seed saved observations, save fixture calibration and verify selected IDs in JSON and one CSV row per sample for each recording. This checks the export contract, not physical accuracy.
+* Real playback in isolated Chrome libraries. Copy the original clips with their timestamps. Reuse 900 and 1,799 frames of stored observations, cars 4 and 5 with 664 and 676 samples, and 14 and 17 with 289 and 771 samples. Add a second Session, another view and a simulated Live result. Compare 20 exits and reopens per clip, frame 80 to 81, identity, laps, assignments, drag, Escape and one map save. Check that no active videos remain after exit. The final JS heap samples changed from 6,015,844 to 6,038,776 bytes on A and 5,923,588 to 5,900,456 on B. The two retained weak references at sample 20 are a bound for this run, not a leak guarantee. Map save fingerprints remained `ac3d03be043f9c86` and `bb332eff14403e12`.
+* Offline playback. Rebundle two existing measured fixtures and their preview media. Load each HTML file locally. Verify quarter speed, a single lap, full-session return, car switch, next frame, play and pause, with no HTTP requests or page errors.
+* Synthetic storage. `python tests/practice_benchmark.py` exercised 100 Runs with two and six cars, 1.44 and 4.32 million positions, concurrent commits, online backup, digest comparison, foreign keys and repeated interrupted-capture recovery. Snapshots took 3.35 and 3.28 seconds. The last two-second process sample recorded 73.4 CPU seconds and a peak working set of 96,186,368 bytes. These are storage-process samples, not whole-app or GPU figures.
+
+### Integration and interactive timing
+
+At `84b3b26`, `python dev.py check` passed 757 Python and 226 Node checks, TypeScript and the production build. At `a503d37` it passed 762 Python and 226 Node checks. After the incomplete-link regression, 762 of 763 Python tests passed in one run. Windows Application Control blocked the temporary upgrade test executable with WinError 4551. The unchanged `python -B -m unittest -v test_windows_upgrade` then passed in 2.42 seconds. No policy change, skipped assertion or installation was needed. At `8867fa2` all 226 Node checks, TypeScript and Vite passed again. React and its type declarations now require at least 19.2. The locked 19.3 packages did not change.
+
+The Track Library source selector returned the same 2,000 available links and labels in the same order as filtering 100 full Sessions with 20 Runs each. TestClient response sizes were 554,092 and 206,941 bytes respectively. Alternating nine pairs on the integrated backend, omitting the first two, gave medians of 540.76 and 188.10 ms. These compare two endpoints on the same build. Opening the library without layouts makes no reference request.
+
+One concurrent Chrome pass saw an unexpected 503 on a Live summary poll with cursor 2. A separate dashboard request lost its loopback connection. A new focus assertion also failed against an earlier bundle and passed against the rebuilt client. Retain the original error assertions. All three final Chrome runners passed sequentially on the production build, including simulated capture and stop failure, linked clip bounds, camera image retry, keyboard focus, multi-window conflicts, bilingual views, 2,412 telemetry values, replay and dashboard recovery. The Windows event loop logged a connection reset during teardown without failing the final desk assertions. In a controlled follow-up, two readers made 40 polls each during 80 short write transactions without errors. An intentionally held exclusive lock produced SQLITE_BUSY and a 503. Releasing it restored the exact cursor response and both original laps. This demonstrates one failure mode. The concurrent pass did not capture its underlying exception, so its cause remains open.
+
+### Browser navigation
+
+Compare `84b3b26` and `8867fa2` on the same Windows i7-12700K with Chrome 159, Node 24.24 and a fixed CPU probe. Seed 100 Sessions of 20 Runs with one shared media asset. Use a fresh 1366 by 768 context per trial. Measure visible home, two displayed lap controls after opening the first measured Run, return to the link and the same lap controls on reopen. The server is already running. This is not native process startup or first decoded frame latency. The hot report read uses two warm-ups and 15 fetches per server.
+
+| Stage | Requests / non-media body bytes on both | Median ms before / after |
+| --- | ---: | ---: |
+| Home | 8 / 25,125 | 492.55 / 493.20 |
+| Open | 2 / 177,756 | 188.70 / 186.00 |
+| Return | 3 / 24,988 | 59.45 / 62.25 |
+| Reopen | 2 / 177,756 | 62.75 / 67.95 |
+
+Use ABBA groups of five, then BAAB groups of ten, for 30 contexts per build. A is the original build. The first ten suggested slower opening (178.75 to 197.40 ms) and reopening (62.60 to 70.60 ms). Combined results show no consistent improvement across the UI. Reopen still took 5.20 ms longer at the median. The ranges overlapped at 47.9 to 141.8 ms and 50.4 to 108.1 ms. Median reopen time to first byte for metadata was 27.62 to 26.84 ms and results 11.95 to 12.60 ms. The median hot report read was 9.94 to 11.06 ms. Median peak JS heap per context was 7,343,860 to 7,333,491 bytes. Do not infer a rendering cause or an end-to-end speedup from these results.
+
+No new detection, accuracy experiment, physical camera, installed startup, macOS test, GPU sampling, React commit count or overnight soak was run. The existing model was checked in place. Treat simulated time, JS heap snapshots and process samples as separate evidence.
+
+### Earlier verification
+
 The comparison starts at `12492e7`. Stage 1 (`02a3de6`) covers crossing geometry, manual car continuity, identity and feedback undo, video recovery, projection failure and storage policy. Stage 2 shares the tracking, foreground, sample conversion, encoder and asset ID paths. Live and recorded work reserve the same queue. History, online recall, photos and feedback use the same visible Runs.
 
 ## Integrated Run workspace
