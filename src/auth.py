@@ -22,11 +22,29 @@ class UserManager:
         except FileNotFoundError:
             return {}
 
-    def _save(self, users):
+    def _store(self, username, account, previous=None):
+        """Serialize CLI registration and first-login upgrades across processes."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_name(self.path.name + '.tmp')
-        temp.write_text(json.dumps(users, indent=2), encoding='utf-8')
-        temp.replace(self.path)
+        try:
+            output = temp.open('x', encoding='utf-8')
+        except FileExistsError:
+            return False
+        try:
+            with output:
+                users = self._read()
+                current = users.get(username) == previous
+                if current:
+                    users[username] = account
+                    json.dump(users, output, indent=2)
+            if not current:
+                temp.unlink()
+                return False
+            temp.replace(self.path)
+            return True
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
 
     def register(self, username: str, password: str) -> tuple[bool, str]:
         username = username.strip().lower()
@@ -34,14 +52,14 @@ class UserManager:
             return False, 'Use 3 to 20 letters, numbers or underscores.'
         if len(password) < 8:
             return False, 'Password must be at least 8 characters'
-        users = self._read()
-        if username in users:
+        if username in self._read():
             return False, 'Username already taken'
 
         salt = secrets.token_hex(16)
-        users[username] = dict(username=username, salt=salt, password_hash=_password_hash(password, salt),
-                               created_at=datetime.now().isoformat(), last_login=None)
-        self._save(users)
+        account = dict(username=username, salt=salt, password_hash=_password_hash(password, salt),
+                       created_at=datetime.now().isoformat())
+        if not self._store(username, account):
+            return False, 'Account store changed or busy. Try again.'
         return True, f"User '{username}' registered successfully!"
 
     def login(self, username: str, password: str) -> str | None:
@@ -66,7 +84,7 @@ class UserManager:
         if not secrets.compare_digest(stored, expected):
             return None
         if legacy:
-            user['password_hash'] = _password_hash(password, salt)
-        user['last_login'] = datetime.now().isoformat()
-        self._save(users)
+            upgraded = dict(user, password_hash=_password_hash(password, salt))
+            if not self._store(username, upgraded, user):
+                return None
         return username

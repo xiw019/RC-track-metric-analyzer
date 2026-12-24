@@ -97,7 +97,7 @@ def _photo_sources(db, session, entries):
         if kind is None:
             continue
         row['photo'] = kind
-        if kind != 'saved' or at is None:
+        if kind != 'saved' or not segment:
             continue
         source = dict(at=at, segment=segment, descriptor_version=version)
         if photo_camera(camera):

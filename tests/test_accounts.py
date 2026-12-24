@@ -25,7 +25,19 @@ class AccountTests(unittest.TestCase):
         self.assertIsNone(self.accounts.login("racer", "incorrect"))
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(self.accounts.login(" RACER ", "test-only"), "racer")
-        self.assertTrue(json.loads(self.path.read_bytes())["racer"]["last_login"])
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertNotIn("last_login", json.loads(before)["racer"])
+
+    def test_concurrent_registration_cannot_overwrite_another_writer(self):
+        self.accounts.register("first", "test-only")
+        before = self.path.read_bytes()
+        pending = self.path.with_name("users.json.tmp")
+        pending.write_text("other writer")
+        self.assertFalse(self.accounts.register("second", "test-only")[0])
+        self.assertEqual(pending.read_text(), "other writer")
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.accounts.login("first", "test-only"), "first")
+        self.assertFalse(self.accounts.login("second", "test-only"))
 
     def test_preexisting_account_upgrades_only_on_success(self):
         digest = hashlib.sha256(b"test-onlysalt").hexdigest()

@@ -104,6 +104,18 @@ class PhotoSourceTests(VehicleLibraryCase):
         self.assertNotIn('photo_source', data['entries'][0])
         self.assertNotIn(read_history(self.store)[0]['tracks'][1]['id'], str(data))
 
+    def test_a_track_from_another_stint_cannot_supply_photo_provenance(self):
+        row = self.capture(camera="stream")
+        self.add(12)
+        other = read_history(self.store)[-1]
+        self.assertNotEqual(row["id"], other["id"])
+        with self.store.catalogue.transaction(write=True) as db:
+            db.execute("UPDATE practice_photo_sources SET track=? WHERE stint=?",
+                       (other["tracks"][0]["id"], row["id"]))
+        current = self.client.get(self.url).raise_for_status().json()["entries"][0]
+        self.assertEqual(current["photo"], "saved")
+        self.assertNotIn("photo_source", current)
+
     def test_data_only_never_records_photo_provenance(self):
         row = self.capture('data')
         self.assertNotIn('photo', row)
