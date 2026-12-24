@@ -106,6 +106,39 @@ The [resize exercise](../frontend/tests/sessionRail.browser.mjs) covers 680 and 
 
 The desktop list still mounts all matches. Clearing a narrow filter can exceed one frame. Phone widths used desktop Chrome. Revert Studio, ActivityWorkspace, SessionRail, sessionSearch and the associated CSS together. No persisted data changed.
 
+## Short clip on a long recording
+
+On `c71c42c`, [frameIndex](../frontend/src/analysis/workbench/session.ts) allocates a full source-length array per car. Create 1,800 observed samples per car for eight cars. Compare a 30-second recording at 60 FPS with the final 30 seconds of a three-hour recording at the same frame rate. Keep the observations and resulting indices alive, collect garbage before and after indexing and compare Node heap use. Across five separate processes the median increase was 202,864 bytes for the short source and 40,673,592 bytes for the long source. The latter allocated 5,184,000 slots to address 14,400 samples. This isolates index storage from the browser and decoder.
+
+## Reopening a measured report
+
+At `c71c42c`, even an unchanged report repeated measurement and JSON serialization on every visit. The [reopen tests](../tests/test_report_reopen.py) counted one extra measurement in all four combinations of online or offline and calibrated or uncalibrated. Repeating each read now skips both steps. [Storage tests](../tests/test_report_cache.py) check owner and parent identity, separate online and offline entries, replacement and eviction by count and bytes.
+
+Use the [390-frame oval](../tests/browser_fixture.py) with two laps. Prepare the alignment and offline geometry once and copy the same library with timestamps preserved. Compare desktop TestClient GETs in baseline, candidate, candidate, baseline order. Start a fresh app for each mode, discard the initial read and two warm-ups, then measure 12 requests per block. Delete the video in the disposable copy before the offline block. The uncalibrated variant omits the calibration and timing files. Times are medians in milliseconds over 24 reads per version. They exclude client JSON parsing. Run the measurements after the other checks finish.
+
+| Repeated GET | Baseline | Updated |
+| --- | ---: | ---: |
+| Calibrated online | 41.37 | 6.51 |
+| Calibrated offline | 31.27 | 5.98 |
+| Uncalibrated online | 9.60 | 5.55 |
+| Uncalibrated offline | 10.81 | 5.32 |
+
+For the calibrated online baseline, measurement took 17.30 ms, plane setup 1.44 ms, rendering 4.04 ms, geometry persistence 0.78 ms and JSON serialization 5.64 ms. Offline measurement took 16.94 ms, loading geometry 1.26 ms and serialization 5.24 ms. These are separate medians. The updated warm reads made no calls to these stages. All four response bodies matched byte for byte and the working files kept the same sizes and modification times.
+
+The first request pays for input checks and cache admission. With the same prepared files and a fresh app for each of 12 reads per version, the median went from 46.02 to 46.62 ms online and from 32.68 to 33.52 ms offline. This excludes starting the app and preparing geometry for a new recording.
+
+In Chrome at 1366 × 768, press Enter on the report and return with the keyboard. Record from the button click to the animation frame after the analysis back button or the first offline summary row has visible dimensions. Exclude two visits per block and measure eight in the same four-block order. Both lap records and return focus were checked on every visit. The online median went from 92.05 to 56.50 ms and the offline median from 59.40 to 29.20 ms over 16 visits per version. This measures control readiness. It does not wait for a decoded video frame.
+
+On [recordings A and B](#recording-checks), replay saved observations and compare six positions in three views per recording. All 36 image hashes, results and JSON and CSV exports matched. Reopening from the keyboard preserved the selected Run and source headers. With the original video moved out of each disposable library, two visits to each saved report at 360 × 800 preserved all 1,340 and 1,060 samples respectively. There were no media, live timing or write requests in these offline visits. Windows logged connection resets during preview teardown.
+
+During development, changing a car name and undoing it during measurement could retain the temporary name. Replacing the saved projection during serialization could also prevent a later online read from repairing it. Both reproductions now pass. Other checks cover edits with unchanged size and timestamp, Trash, recalibration, a missing preview, a failed render, truncated alignment and damaged calibration. A broken alignment is rebuilt from the recording. Invalid calibration returns 409 and leaves the file intact.
+
+For the Windows concurrency check, run separate desktop TestClient threads for 28 online and 28 offline reads while a third thread alternates 30 car names. An early baseline run lost one rename to WinError 5. An early cache implementation lost three. Track reads and fingerprints now share the publication lock with renames. Parsing, measurement, serialization and rendering run outside it. A temporary Windows sharing failure retries only replacement of the staged JSON. Six independent runs passed all 336 reads and 180 renames with the final name in both views. A persistent failure test verifies the previous file stays intact.
+
+`python dev.py changed` passed 680 of 681 Python tests, 160 frontend tests and the production build. Windows Application Control blocked execution of the temporary installer test with WinError 4551, including on an isolated rerun. All three Chrome exercises passed separately. After the Windows concurrency fix, 163 targeted Python tests passed and both recording checks passed again online and offline.
+
+Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
+
 ## Editor source ownership
 
 At `54d10e1`, two links covered the same frames of the same asset. In a temporary database, move one link to another Run while an old editor is open. The original selection could still rename a car or write calibration. Moving it during boundary detection also published the old request. This uses an injected catalogue change. The normal UI does not offer reparenting.

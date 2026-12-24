@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import json
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -50,10 +52,14 @@ class ReportSource:
     def tracks_path(self) -> Path:
         return self.folder / 'tracks.json'
 
-    def read_tracks(self) -> dict:
+    def read_tracks(self, *, guard=None) -> dict:
         """Check the saved link before using a report, even for another clip of the same file."""
         try:
-            tracks = json.loads(self.tracks_path.read_text(encoding='utf-8'), parse_constant=_invalid_number)
+            # Windows cannot replace an open file. Release the publication
+            # lock before parsing and checking a potentially long recording.
+            with guard or nullcontext():
+                data = self.tracks_path.read_bytes()
+            tracks = json.loads(data.decode('utf-8'), parse_constant=_invalid_number)
         except FileNotFoundError as exc:
             raise HTTPException(404, 'No tracking results yet.') from exc
         except ValueError as exc:
@@ -82,7 +88,14 @@ class ReportSource:
         path = self.folder / 'timing.json'
         return TimingLine.model_validate_json(path.read_text()) if path.exists() else None
 
-    def verify_binding(self) -> None:
+    def report_setup(self) -> tuple[Calibration | None, TimingLine | None]:
+        try:
+            cal = self.calibration()
+            return cal, None if cal else self.timing_line()
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, 'The saved report does not match this Run source.') from exc
+
+    def verify_current(self) -> None:
         if self.source and ActivityCatalogue(self.owner_root).recording(self.video_id) != self.source:
             raise HTTPException(404, 'Recording not found.')
 
@@ -112,7 +125,7 @@ class Recording(ReportSource):
         """Recheck the binding after a slow operation without another directory scan."""
         if not self._matches_media():
             raise HTTPException(404, 'Recording not found.')
-        self.verify_binding()
+        ReportSource.verify_current(self)
 
     def analysis_source(self, *, default_end=False):
         """Intersect a saved view with visible frames without changing the original link."""
@@ -243,6 +256,16 @@ class RecordingStore:
     def atomic_json(path, value):
         temp = path.with_suffix('.tmp')
         temp.write_text(json.dumps(value, allow_nan=False), encoding='utf-8')
+        # Windows readers outside Studio's publication lock can briefly
+        # prevent replacement. Retry only the commit of the same staged bytes.
+        for delay in (0.001, 0.004, 0.016):
+            try:
+                temp.replace(path)
+                return
+            except PermissionError as exc:
+                if getattr(exc, 'winerror', None) not in (5, 32):
+                    raise
+                time.sleep(delay)
         temp.replace(path)
 
     def calibration(self, username, video_id):

@@ -118,7 +118,10 @@ RULES = (
      "src/web/routes/track_library.py src/web/services/track_library.py", ACTIVITY),
     ("src/analysis/*.py src/domain/race.py src/web/measurements.py src/web/services/result_service.py "
      "src/web/routes/exports.py src/web/routes/results.py src/core/bird.py src/core/chrono.py "
-     "src/core/lap_detector.py src/web/services/report_projection.py", RESULTS + " offline_report"),
+     "src/core/lap_detector.py src/web/services/report_projection.py src/web/services/report_cache.py",
+     RESULTS + " offline_report report_cache report_reopen"),
+    ("src/web/services/recording_store.py src/web/routes/calibration.py src/web/routes/recordings.py",
+     "report_reopen"),
     ("src/web/services/recording_store.py src/web/services/activity_catalogue.py "
      "src/web/routes/calibration.py src/core/track_alignment.py", "offline_report"),
     ("src/domain/race.py", "activity"),

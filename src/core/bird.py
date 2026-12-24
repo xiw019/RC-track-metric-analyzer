@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import tempfile
+from zipfile import BadZipFile
 
 import cv2
 import numpy as np
@@ -52,10 +53,10 @@ def motion(path, folder, reference, anchors, frame_range, finish_frame):
     cache = folder / 'alignment.npz'
     if cache.exists():
         try:
-            with np.load(cache, allow_pickle=False) as f:
+            with cache.open('rb') as handle, np.load(handle, allow_pickle=False) as f:
                 if f['key'].item() == tag:
                     return f['matrices'], f['ok']
-        except (OSError, KeyError, ValueError):
+        except (OSError, EOFError, BadZipFile, KeyError, ValueError, TypeError):
             pass
     matrices, ok = align_frames(path, reference, anchors, frame_range=frame_range, finish_frame=finish_frame)
     with tempfile.NamedTemporaryFile(dir=folder, delete=False) as handle:

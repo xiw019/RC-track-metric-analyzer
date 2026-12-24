@@ -126,8 +126,7 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
     def info(recording=selected):
         path, view, meta = recording.analysis_source()
         folder = recording.folder
-        cal = recording.calibration()
-        timing = None if cal else recording.timing_line()
+        cal, timing = recording.report_setup()
         grid = read_optional(folder / 'floor.json')
         info = dict(
             id=recording.video_id,

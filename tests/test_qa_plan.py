@@ -148,6 +148,9 @@ class PlanTests(unittest.TestCase):
             ("src/live/receiver.py", "practice_pressure"),
             ("src/web/services/practice_writer.py", "pressure_trace"),
             ("src/web/measurements.py", "session_laps"),
+            ("src/web/services/report_cache.py", "report_cache"),
+            ("src/web/services/report_projection.py", "report_reopen"),
+            ("src/web/routes/results.py", "report_reopen"),
             ("apps/windows/Upgrade.cs", "windows_upgrade"),
             ("export_session.py", "export_session"),
         ]:

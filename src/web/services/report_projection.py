@@ -5,6 +5,8 @@ import hashlib
 from io import BytesIO
 import json
 import logging
+from pathlib import Path
+from typing import NamedTuple
 from zipfile import BadZipFile
 
 import cv2
@@ -16,8 +18,29 @@ from .media import tracked_range
 from .recording_store import ReportSource
 
 
-_FILE = 'report-motion.npz'
+MOTION_FILE = 'report-motion.npz'
 _RECONNECT = 'Reconnect the original video and open its report to prepare offline analysis.'
+
+
+def file_digest(path: Path) -> bytes | None:
+    try:
+        with path.open('rb') as stream:
+            return hashlib.file_digest(stream, 'sha256').digest()
+    except FileNotFoundError:
+        return None
+
+
+class ProjectionFiles(NamedTuple):
+    motion: bytes | None
+    alignment: bytes | None
+    modified: int | None
+
+
+def alignment_stamp(folder: Path):
+    # The preview URL incorporates the timestamp even if the alignment is unchanged.
+    path = folder / 'alignment.npz'
+    digest = file_digest(path)
+    return digest, path.stat().st_mtime_ns if digest else None
 
 
 def projection_key(source: ReportSource, raw, cal) -> str:
@@ -32,26 +55,28 @@ def projection_key(source: ReportSource, raw, cal) -> str:
     return digest.hexdigest()
 
 
-def save_projection(source, raw, cal, key, motion: GroundMotion):
+def save_projection(source, raw, cal, key, motion: GroundMotion) -> bytes | None:
     try:
         if key != projection_key(source, raw, cal):
-            return
+            return None
         data = BytesIO()
         np.savez(data, key=key, matrix=motion.matrix, lens=json.dumps(motion.lens),
                  transforms=motion.transforms, ok=motion.ok)
-        path = source.folder / _FILE
+        path = source.folder / MOTION_FILE
         if not path.is_file() or path.read_bytes() != data.getvalue():
             atomic_bytes(path, data.getvalue())
+        return hashlib.sha256(data.getvalue()).digest()
     except OSError:
         # A storage failure must not discard the measurements already made online.
         logging.getLogger(__name__).warning('Could not save report geometry for %s', source.video_id, exc_info=True)
+        return None
 
 
 def load_projection(source, raw, cal) -> GroundMotion:
     try:
         # Release the file before parsing. A damaged ZIP can fail before NumPy
         # creates its context manager, leaving Windows unable to replace it.
-        with np.load(BytesIO((source.folder / _FILE).read_bytes()), allow_pickle=False) as saved:
+        with np.load(BytesIO((source.folder / MOTION_FILE).read_bytes()), allow_pickle=False) as saved:
             if saved['key'].item() != projection_key(source, raw, cal):
                 raise ValueError('Stale report geometry')
             matrix, transforms, ok = saved['matrix'], saved['transforms'], saved['ok']

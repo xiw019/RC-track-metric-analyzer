@@ -4,7 +4,8 @@ from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
 
 from ..schemas import CarName
-from ..services.recording_store import RecordingStore
+from ..services.recording_store import Recording, RecordingStore, ReportSource
+from ..services.report_cache import ReportCache, revision
 from ..services.result_service import ResultService
 from ..services.tracking_jobs import TrackingJobs
 from .recordings import editor_recording
@@ -13,18 +14,37 @@ from .recordings import editor_recording
 def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs, service: ResultService):
     current_user = Depends(user)
     selected = editor_recording(user, store)
+    cache = ReportCache()
+
+    def report_response(source: ReportSource, headers=None):
+        # Use the same short file guard as car edits and track publication.
+        with store.lock:
+            before = revision(source)
+        body = cache.get(source, before) if before else None
+        if body is not None:
+            source.verify_current()
+            return Response(body, media_type='application/json', headers=headers)
+
+        if isinstance(source, Recording):
+            report, products = service.measure(source)
+        else:
+            report, products = service.saved_report(source), None
+        response = JSONResponse(report, headers=headers)
+        with store.lock:
+            cache.remember(source, before, products, report, response.body)
+        return response
 
     @app.get('/api/activities/{session_id}/runs/{run_id}/sources/{link_id}/report')
     def saved_report(session_id: str, run_id: str, link_id: str, username=current_user):
-        report = service.saved_report(username, session_id, run_id, link_id)
+        source = store.report_source(username, session_id, run_id, link_id)
         try:
-            return JSONResponse(report)
+            return report_response(source)
         except ValueError as exc:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
 
     @app.get('/api/videos/{video_id}/results')
     def results(response: Response, recording=selected):
-        return JSONResponse(service.measure(recording), headers=response.headers)
+        return report_response(recording, response.headers)
 
     @app.patch('/api/videos/{video_id}/cars/{car_id}')
     def rename_car(car_id: int, body: CarName, recording=selected):
