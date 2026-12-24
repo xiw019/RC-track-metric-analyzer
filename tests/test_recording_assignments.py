@@ -11,6 +11,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from browser_fixture import seed
+from src.auth import UserManager
 from src.web.api import create_api
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
@@ -69,6 +70,88 @@ class RecordedAssignments(unittest.TestCase):
     def assigned(self, version, owner=None):
         with self.ws.catalogue.transaction() as db:
             return assigned_vehicles(db, *(owner or self.owner), version)
+
+    def test_recording_only_directory_survives_undo_reopen_and_cross_session_rename(self):
+        other = self.import_session()
+        library = f'/api/practice/{other[0]}/identities'
+        with self.desktop() as client:
+            self.assertEqual(self.read(client, self.live + '/summary'), dict(cars=0, stints=0))
+            first = self.save(client, self.read(client), change(), new_name='Copper')
+            car, = first['identities']
+            self.assertEqual(self.read(client, self.live + '/summary'), dict(cars=1, stints=0))
+            self.assertEqual(self.read(client, self.live)['identities'][0]['number'], 1)
+            elsewhere, = self.read(client, library)['identities']
+            self.assertEqual((elsewhere['id'], elsewhere['number']), (car['id'], None))
+            self.assertFalse(elsewhere['cross_session'])
+            another = self.save(client, self.read(client, self.path(*other)), change(), new_name='First')
+            self.save(client, another, change(revision=1, vehicle=car['id']))
+            rename = dict(vehicle=car['id'], previous='Copper', name='Indigo', previous_cross_session=False,
+                          cross_session=True, previous_shell_revision=1, new_shell=True)
+            client.post(library, json=rename).raise_for_status()
+            self.assertEqual(client.post(self.live, json=rename).status_code, 409)
+            self.save(client, first, change(revision=1, undo=True))
+        with self.desktop() as client:
+            for path, number in [(self.live, 1), (library, 2)]:
+                directory = self.read(client, path)
+                self.assertEqual(directory['entries'], [])
+                current = next(x for x in directory['identities'] if x['id'] == car['id'])
+                self.assertEqual((current['name'], current['number']), ('Indigo', number))
+                self.assertTrue(current['cross_session'])
+                self.assertEqual(current['shell_revision'], 2)
+            self.assertIsNone(self.read(client)['tracks'][0]['vehicle'])
+            with self.ws.catalogue.transaction() as db:
+                self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='stints'").fetchone())
+            journal = PracticeStore(self.ws, self.session)
+            journal.prepare()
+            run, stint, _ = journal.admit(None, 0, {}, vehicle=1)
+            journal.flush(leaving=[stint], run=run, reason='stopped')
+            self.assertFalse(self.read(client, self.live)['entries'][0].get('previous_shell'))
+
+    def test_anonymous_car_needs_current_visible_evidence(self):
+        journal = PracticeStore(self.ws, self.session)
+        journal.prepare()
+        run, stint, _ = journal.admit(None, 0, {})
+        journal.flush(leaving=[stint], run=run, reason='stopped')
+        with self.desktop() as client:
+            car, = self.read(client)['identities']
+            first = self.save(client, self.read(client), change(vehicle=car['id']))
+            self.ws.catalogue.move_to_trash(*self.ws.catalogue.get(self.session), 1)
+            self.assertEqual(self.read(client, self.live + '/summary'), dict(stints=0, cars=1))
+            self.assertEqual(self.read(client, self.live)['identities'][0]['id'], car['id'])
+            trash, _ = self.ws.catalogue.move_to_trash(*self.ws.catalogue.get(self.session), 0)
+            self.assertEqual(self.read(client, self.live)['identities'], [])
+            self.ws.catalogue.restore(trash)
+            cleared = self.save(client, first, change(revision=1))
+            self.assertEqual(self.read(client, self.live)['identities'], [])
+            self.save(client, cleared, change(revision=2, undo=True))
+            self.assertEqual(len(self.read(client, self.live)['identities']), 1)
+            self.publish(self.link, self.car)
+            self.assertEqual(self.read(client, self.live + '/summary'), dict(stints=0, cars=0))
+            self.assertEqual(self.read(client, self.live)['identities'], [])
+            self.assertEqual(self.read(client)['identities'], [])
+            self.assertEqual(client.post(self.live, json=dict(vehicle=car['id'], name='Stale')).status_code, 409)
+
+    def test_authenticated_directory_is_independent_of_camera_access(self):
+        users = UserManager(str(self.root / 'users.json'))
+        for name in ('local', 'other'):
+            users.register(name, 'test-password-123')
+        with TestClient(create_api(self.root, serve_frontend=False)) as client:
+            self.assertEqual(client.get(self.live).status_code, 401)
+            for name, status in [('other', 404), ('local', 200)]:
+                client.post('/api/login', json=dict(username=name, password='test-password-123')).raise_for_status()
+                self.assertEqual(client.get(self.live).status_code, status)
+                self.assertEqual(client.post(self.live, json=dict(name='Mint', cross_session=False)).status_code, status)
+            car, = self.read(client, self.live)['identities']
+            self.assertIsNone(car['number'])
+            self.save(client, self.read(client), change(vehicle=car['id']))
+            self.assertEqual(self.read(client, self.live)['identities'][0]['number'], 1)
+            self.assertEqual(client.get('/api/live/status').status_code, 404)
+            self.assertEqual(client.patch(self.live, json={}).status_code, 405)
+            trash, _ = self.ws.catalogue.move_to_trash(*self.ws.catalogue.get(self.session), None)
+            self.assertEqual(client.get(self.live).status_code, 404)
+            self.assertEqual(client.post(self.live, json=dict(name='Other')).status_code, 404)
+            self.ws.catalogue.restore(trash)
+            self.assertEqual(self.read(client, self.live)['identities'][0]['name'], 'Mint')
 
     def test_alias_changes_edit_version_but_retains_identity_and_undo(self):
         with self.desktop() as client:

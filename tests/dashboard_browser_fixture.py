@@ -37,3 +37,4 @@ def seed_dashboard(root):
 if __name__ == '__main__':
     main('frontend/tests/runDashboard.mjs', setup=seed_dashboard)
     main('frontend/tests/mixedRun.browser.mjs', setup=seed_mixed)
+    main('frontend/tests/recordingDirectory.browser.mjs')

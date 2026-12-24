@@ -15,7 +15,6 @@ import { TrackMap } from "./MetricMap";
 import { RecordingMatch } from "./TrackMatch";
 import CameraAlignment from "./CameraAlignment";
 import PracticeHistory from "../live/PracticeHistory";
-import SessionDashboard from "../live/SessionDashboard";
 import RunList from "./RunList";
 
 type RunPanel = { kind: "run"; run?: Run } | { kind: "link"; run: Run };
@@ -163,7 +162,6 @@ function Runs(props: Props) {
     props;
   const panel = readOnly ? undefined : props.panel;
   const { runs } = session;
-  const Results = camera ? PracticeHistory : SessionDashboard;
   const close = () => edit();
   const path = "/" + session.id + "/runs";
   if (panel?.kind === "link")
@@ -222,8 +220,8 @@ function Runs(props: Props) {
           Add one run for each outing. Link clips or cameras to the same run.
         </p>
       )}
-      {!readOnly && runs.length > 0 && (
-        <Results key={session.id + "/" + session.version} session={session.id}
+      {!readOnly && (
+        <PracticeHistory key={session.id + "/" + session.version} session={session.id}
           runNames={Object.fromEntries(runs.map((run) => [run.id, run.name]))} />
       )}
       <RunList

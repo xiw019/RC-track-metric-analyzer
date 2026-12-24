@@ -20,12 +20,14 @@ type IdentityDraft = {
   newShell: boolean;
 };
 
+const empty: Library = { entries: [], identities: [] };
 export type VehicleLibrary = ReturnType<typeof useVehicleLibrary>;
 export function useVehicleLibrary(session: string) {
   const path = "/practice/" + session;
-  const [data, setData] = useState<Library>({ entries: [], identities: [] });
+  const [result, setResult] = useState<Library | Summary>();
+  const ready = !!result && "entries" in result;
+  const data = ready ? result : empty;
   const { entries, identities } = data;
-  const [summary, setSummary] = useState<Summary>();
   const [requested, requestDetails] = useState(false);
   const [error, setError] = useState<{ message: string; editing?: boolean }>();
   const [busy, setBusy] = useState(false);
@@ -51,9 +53,8 @@ export function useVehicleLibrary(session: string) {
         const result = await api<Library | Summary>(url, { signal: c.signal });
         if (c.signal.aborted) return;
         setError(undefined);
-        if ("stints" in result) return setSummary(result);
-        setSummary(undefined);
-        setData(result);
+        setResult(result);
+        if ("stints" in result) return;
         filterBy("");
         setUndo([]);
         setDraft(undefined);
@@ -68,12 +69,17 @@ export function useVehicleLibrary(session: string) {
     return () => c.abort();
   }, [path, revision, requested]);
 
-  const { groups, byId, comparison } = useMemo(() => indexLibrary(data), [data]);
+  const { groups, byId, comparison } = useMemo(
+    () => indexLibrary(data),
+    [data],
+  );
   const chosen = useMemo(
     () => entries.filter((row) => selected.has(row.id)),
     [entries, selected],
   );
-  const counts = summary ?? { cars: groups.size, stints: entries.length };
+  const counts = ready
+    ? { cars: identities.length, stints: entries.length }
+    : result;
   const label = (id: string) => {
     const car = byId.get(id);
     return car?.name || tr("Car") + " " + (car?.number ?? "?");
@@ -102,7 +108,7 @@ export function useVehicleLibrary(session: string) {
         method,
         body: JSON.stringify(body),
       });
-      setData(result);
+      setResult(result);
       return result;
     } catch (e) {
       setError({ message: (e as Error).message, editing: method === "POST" });
@@ -185,6 +191,7 @@ export function useVehicleLibrary(session: string) {
     byId,
     label,
     counts,
+    ready,
     notice,
     error: error?.message,
     busy,

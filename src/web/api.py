@@ -21,7 +21,7 @@ from .measurements import analyse, matrix_for
 from .routes.activities import register_activities
 from .routes.calibration import register_calibration
 from .routes.exports import register_exports
-from .routes.live import register_live
+from .routes.live import register_live, register_vehicles
 from .routes.recordings import register_recordings
 from .routes.results import register_results
 from .routes.track_library import register_track_library
@@ -153,6 +153,7 @@ def create_api(
     register_activities(app, user, store, queue, results)
     if desktop:
         live = register_live(app, user, store, queue)
+    register_vehicles(app, current_user, store, live)
     register_track_library(app, user, store)
     register_calibration(app, user, store)
     register_tracking(app, user, store, queue)

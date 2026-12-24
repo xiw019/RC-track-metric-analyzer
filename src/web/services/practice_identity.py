@@ -6,7 +6,7 @@ import secrets
 
 from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound
 from .vehicle_directory import add_entry, install as install_directory
-from .vehicle_shells import current_filter
+from .vehicle_shells import capture_shells, current_filter
 
 
 # These aliases are shared by history, car photos, labels and live recall.
@@ -68,6 +68,7 @@ def _install_photo_sources(db):
 def install(db):
     """Backfill existing Stints once without rewriting their measurements."""
     install_directory(db)
+    capture_shells(db)
     db.execute("""CREATE TABLE IF NOT EXISTS practice_tracks (
         id TEXT PRIMARY KEY, stint TEXT NOT NULL REFERENCES stints(id),
         started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,

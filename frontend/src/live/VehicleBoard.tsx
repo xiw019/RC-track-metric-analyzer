@@ -126,10 +126,12 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
         )}
         <div>
           <b translate="no">{label(c.id)}</b>
-          <small>
-            {c.name && c.number && "#" + c.number + " · "}
-            {group?.laps ?? 0} <span>laps</span>
-          </small>
+          {c.name && c.number && <small>#{c.number}</small>}
+          {group && (
+            <small>
+              <span>Live timing</span> · {group.laps} <span>laps</span>
+            </small>
+          )}
           {(c.shell_revision ?? 1) > 1 && (
             <small>
               <span>Body shell</span> {c.shell_revision}
@@ -168,6 +170,10 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
     );
   }
 
+  if (!entries.length)
+    return (
+      <div className="vlTargets vlDirectory">{identities.map(target)}</div>
+    );
   return (
     <div className="vlLayout">
       <div className="vlGrid">{entries.map(tile)}</div>

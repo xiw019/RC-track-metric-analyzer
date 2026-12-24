@@ -1,7 +1,7 @@
 """Control a local camera or a live phone stream through the desktop API."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 import json
 import logging
@@ -466,13 +466,20 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore, camera:
     def journal_for(key, username):
         return PracticeStore(ActivityWorkspace(store, username), key)
 
-    def library(key, username):
-        return VehicleLibrary(journal_for(key, username))
-
     @app.get('/api/practice/{key}/laps')
     def laps(key: str, before: int | None = Query(None, gt=0, le=2**63 - 1),
              limit: int = Query(25, ge=1, le=100), username=current_user):
         return journal_for(key, username).laps(before, limit)
+
+    @app.get('/api/practice/{key}')
+    def history(key: str, username=current_user):
+        return journal_for(key, username).history()
+
+
+def register_vehicles(app: FastAPI, current_user, store: RecordingStore, camera: LiveCamera | None):
+    """Offer the owner's directory even when device access is unavailable."""
+    def library(key, username):
+        return VehicleLibrary(PracticeStore(ActivityWorkspace(store, username), key))
 
     @app.get('/api/practice/{key}/identities/summary')
     def identity_summary(key: str, username=current_user):
@@ -481,6 +488,17 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore, camera:
     @app.get('/api/practice/{key}/identities')
     def identities(key: str, username=current_user):
         return library(key, username).read()
+
+    @app.post('/api/practice/{key}/identities')
+    def name_vehicle(key: str, body: VehicleName, username=current_user):
+        with camera.editing_identities() if camera else nullcontext():
+            vehicles = library(key, username)
+            options = body.model_dump(exclude={'vehicle', 'name', 'previous'}, exclude_unset=True)
+            vehicles.save_name(body.vehicle, body.name, body.previous, **options)
+        return vehicles.read()
+
+    if camera is None:
+        return
 
     @app.get('/api/practice/{key}/photos/{stint}')
     def photo(key: str, stint: str, username=current_user):
@@ -496,21 +514,9 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore, camera:
             vehicles.delete_photo(stint, revision, shell_revision)
         return vehicles.read()
 
-    @app.post('/api/practice/{key}/identities')
-    def name_vehicle(key: str, body: VehicleName, username=current_user):
-        with camera.editing_identities():
-            vehicles = library(key, username)
-            options = body.model_dump(exclude={'vehicle', 'name', 'previous'}, exclude_unset=True)
-            vehicles.save_name(body.vehicle, body.name, body.previous, **options)
-        return vehicles.read()
-
     @app.patch('/api/practice/{key}/identities')
     def move_stints(key: str, body: StintBatch, username=current_user):
         with camera.editing_identities():
             vehicles = library(key, username)
             vehicles.move(body.changes)
         return vehicles.read()
-
-    @app.get('/api/practice/{key}')
-    def history(key: str, username=current_user):
-        return journal_for(key, username).history()

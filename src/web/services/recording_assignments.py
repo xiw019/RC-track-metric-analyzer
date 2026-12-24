@@ -123,7 +123,7 @@ def _apply(db, scope, states, spans, names, numbers, batch):
     _check_overlap(states, spans)
 
 
-def _snapshot(db, scope, spans, change):
+def _snapshot(db, workspace, scope, spans, change):
     session = scope[0]
     if change and not has_table(db, 'recording_assignments'):
         _install(db)
@@ -137,9 +137,13 @@ def _snapshot(db, scope, spans, change):
                 raise Conflict('Assignment history does not match this recording.')
             states[track] = _Assignment(vehicle, revision, undo_to)
     if change:
+        targets = {c.vehicle for c in change.changes if c.vehicle in numbers and c.vehicle not in names}
+        if targets and not targets <= vehicle_directory.visible(db, workspace, session, names)[1]:
+            raise NotFound('Car not found.')
         _apply(db, scope, states, spans, names, numbers, change)
+    _, visible = vehicle_directory.visible(db, workspace, session, names)
     identities = [dict(id=k, name=names.get(k, ''), number=numbers.get(k))
-                  for k in dict.fromkeys([*numbers, *names])]
+                  for k in dict.fromkeys([*numbers, *names]) if k in visible]
     tracks = [dict(id=k, vehicle=s.vehicle, revision=s.revision, can_undo=s.undo_to is not None)
               for k, s in states.items()]
     return identities, tracks
@@ -158,6 +162,6 @@ def recording_assignments(workspace, session, run, link, *, change=None):
         with workspace.catalogue.transaction(write=change is not None) as db:
             if report.source not in workspace.catalogue.result_sources(db, session, run)[1]:
                 raise NotFound('Recording not found.')
-            identities, tracks = _snapshot(db, scope, spans, change)
+            identities, tracks = _snapshot(db, workspace, scope, spans, change)
     return dict(session_id=session, run_id=run, link_id=link, tracks_version=version,
                 identities=identities, tracks=tracks)

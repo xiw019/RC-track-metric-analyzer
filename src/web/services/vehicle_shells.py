@@ -9,6 +9,14 @@ def _install(db):
         event INTEGER PRIMARY KEY AUTOINCREMENT,
         vehicle_id TEXT NOT NULL REFERENCES practice_vehicles(id), revision INTEGER NOT NULL,
         UNIQUE(vehicle_id, revision))""")
+    if has_table(db, 'stints'):
+        capture_shells(db)
+
+
+def capture_shells(db):
+    """The first body change and first Live capture can happen in either order."""
+    if not has_table(db, 'vehicle_shells') or has_table(db, 'stint_shells'):
+        return
     db.execute("""CREATE TABLE stint_shells (
         stint TEXT PRIMARY KEY REFERENCES stints(id), event INTEGER NOT NULL REFERENCES vehicle_shells(event))""")
     db.execute("""CREATE TRIGGER capture_shell_event AFTER INSERT ON stints BEGIN
@@ -51,6 +59,8 @@ class Shells:
             return
         self.changes = {car: (revision, event) for car, revision, event in db.execute(
             'SELECT vehicle_id, MAX(revision), MAX(event) FROM vehicle_shells GROUP BY vehicle_id')}
+        if not has_table(db, 'stint_shells'):
+            return
         self.captured = dict(db.execute("""SELECT s.id, c.event FROM practice_runs r
             JOIN stints s ON s.run=r.id JOIN stint_shells c ON c.stint=s.id WHERE r.session=?""", (session,)))
 

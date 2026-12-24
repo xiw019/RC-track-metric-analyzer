@@ -92,6 +92,10 @@
 .vlGrid {
   grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
 }
+.vlDirectory {
+  margin-top: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+}
 .vl .vlTile > * {
   flex-shrink: 0;
 }

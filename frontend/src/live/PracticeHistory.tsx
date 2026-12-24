@@ -92,7 +92,8 @@ export default function PracticeHistory({
   runNames: Record<string, string>;
 }) {
   const library = useVehicleLibrary(session);
-  const { load, counts, entries, error, busy, refresh, notice } = library;
+  const { load, counts, ready, entries, error, busy, refresh, notice } =
+    library;
   const warning = error && (
     <div className="vlBar" role="alert">
       <span className="vlError">{error}</span>
@@ -101,11 +102,7 @@ export default function PracticeHistory({
       </button>
     </div>
   );
-  const dashboard = <SessionDashboard session={session} history={entries} runNames={runNames} />;
-  if (!counts.stints) return <section className="practiceHistory vl">{warning}{dashboard}</section>;
-  const loading = !entries.length && !error && (
-    <span>Loading vehicle library...</span>
-  );
+  const loading = !ready && !error && <span>Loading vehicle library...</span>;
   return (
     <section className="practiceHistory vl">
       <Disclosure
@@ -114,53 +111,71 @@ export default function PracticeHistory({
           <>
             <CarFront size={18} />
             <b>Vehicle library</b>
-            <span>
-              {counts.cars} <span>cars</span> · {counts.stints}{" "}
-              <span>Stints</span>
-            </span>
+            {counts && (
+              <span>
+                {counts.cars} <span>cars</span>
+                {!!counts.stints && (
+                  <>
+                    {" "}
+                    · {counts.stints} <span>Stints</span>
+                  </>
+                )}
+              </span>
+            )}
           </>
         }
       >
         {loading}
         {!!entries.length && (
+          <p className="actHint">
+            Drag a stint to a car, or select several and choose Assign. All
+            their laps move together. Eligible photos train local ReID.
+            Suggestions need your approval.
+          </p>
+        )}
+        {ready && <VehicleControls library={library} />}
+        {!!entries.length && (
           <>
-            <p className="actHint">
-              Drag a stint to a car, or select several and choose Assign. All
-              their laps move together. Eligible photos train local ReID.
-              Suggestions need your approval.
-            </p>
-            <VehicleControls library={library} />
             <PhotoArchive
               key={entries.filter((row) => row.has_photo).length}
               disabled={busy}
             />
             <TrainingControls library={library} />
             <SelectedPhoto library={library} runNames={runNames} />
-            <IdentityForm library={library} />
           </>
         )}
-        {warning}
+        <IdentityForm library={library} />
+        {ready && warning}
         <div role="status" className="vlNotice">
           {notice}
         </div>
-        {!!entries.length && (
+        {!!library.identities.length && (
           <VehicleBoard library={library} runNames={runNames} />
         )}
       </Disclosure>
-      <Disclosure
-        className="vlHistory"
-        onOpen={load}
-        title={
-          <>
-            <b>Practice history</b> · {counts.stints} <span>Stints</span>
-          </>
-        }
-      >
-        {warning}
-        {loading}
-        <StintList library={library} runNames={runNames} />
-      </Disclosure>
-      {dashboard}
+      {!ready && warning}
+      {!!counts?.stints && (
+        <Disclosure
+          className="vlHistory"
+          onOpen={load}
+          title={
+            <>
+              <b>Practice history</b> · {counts.stints} <span>Stints</span>
+            </>
+          }
+        >
+          {ready && warning}
+          {loading}
+          <StintList library={library} runNames={runNames} />
+        </Disclosure>
+      )}
+      {!!Object.keys(runNames).length && (
+        <SessionDashboard
+          session={session}
+          history={entries}
+          runNames={runNames}
+        />
+      )}
     </section>
   );
 }

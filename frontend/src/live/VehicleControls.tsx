@@ -18,24 +18,28 @@ export function VehicleControls({ library }: Props) {
   } = library;
   return (
     <div className="vlBar">
-      <select
-        aria-label="Filter by car"
-        value={filter}
-        onChange={(e) => filterBy(e.target.value)}
-      >
-        <option value="">All cars</option>
-        {identities
-          .filter((c) => groups.has(c.id))
-          .map((c) => (
-            <option key={c.id} value={c.id} translate="no">
-              {label(c.id)}
-            </option>
-          ))}
-      </select>
-      <span>
-        {chosen.length} <span>selected</span> ·{" "}
-        {chosen.reduce((n, e) => n + e.laps.length, 0)} <span>laps</span>
-      </span>
+      {!!groups.size && (
+        <select
+          aria-label="Filter by car"
+          value={filter}
+          onChange={(e) => filterBy(e.target.value)}
+        >
+          <option value="">All cars</option>
+          {identities
+            .filter((c) => groups.has(c.id))
+            .map((c) => (
+              <option key={c.id} value={c.id} translate="no">
+                {label(c.id)}
+              </option>
+            ))}
+        </select>
+      )}
+      {!!groups.size && (
+        <span>
+          {chosen.length} <span>selected</span> ·{" "}
+          {chosen.reduce((n, e) => n + e.laps.length, 0)} <span>laps</span>
+        </span>
+      )}
       {!!chosen.length && <button onClick={clear}>Clear selection</button>}
       {undo && (
         <button disabled={busy} onClick={undo}>
@@ -56,7 +60,8 @@ function PhotoPairs({ pairs }: Pick<VehicleLibrary, "pairs">) {
   if (pairs === null)
     return (
       <small>
-        Photo pair counts timed out. You can still assign cars and confirm photos.
+        Photo pair counts timed out. You can still assign cars and confirm
+        photos.
       </small>
     );
   return (
@@ -66,8 +71,8 @@ function PhotoPairs({ pairs }: Pick<VehicleLibrary, "pairs">) {
         <span>Same car</span> <b>{pairs.same_car}</b>
         <span>Different cars seen together</span> <b>{pairs.co_visible}</b>
       </div>
-      Only confirmed training photos count. Different cars must appear at
-      the same time in one run. The photos can come from different frames.
+      Only confirmed training photos count. Different cars must appear at the
+      same time in one run. The photos can come from different frames.
     </details>
   );
 }
