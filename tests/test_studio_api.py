@@ -90,17 +90,23 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len(list(self.root.rglob('*.converting.mp4'))), 0)
 
     def test_preview_range_skips_busy_encoder_but_refreshes_stale_file(self):
+        from src.web.services.recording_store import RecordingStore
         url = f'/api/videos/{self.id}/preview'
         folder = self.root/'users'/'alice'/'studio'/self.id
         folder.mkdir(parents=True, exist_ok=True)
         preview = folder/'preview.mp4'
         preview.write_bytes(b'ready preview')
         with patch('src.web.routes.recordings.make_preview') as encode, patch('src.web.services.media.video_metadata') as probe:
-            response = self.client.get(url, headers={'Range': 'bytes=0-4'})
+            with patch.object(RecordingStore, 'recording', autospec=True, side_effect=RecordingStore.recording) as resolve:
+                response = self.client.get(url, headers={'Range': 'bytes=0-4'})
+                self.assertEqual(resolve.call_count, 1)
             self.assertEqual(response.status_code, 206)
             self.assertEqual(response.content, b'ready')
             encode.assert_not_called()
             probe.assert_not_called()
+            for suffix in ('preview', 'frames/0', 'bird/' + 'a' * 24 + '.jpg'):
+                wrong = self.client.get(f'/api/videos/{self.id}/' + suffix, headers={'X-RC-Run': 'wrong'})
+                self.assertEqual(wrong.status_code, 404)
             os.utime(preview, (10, 10))
             encode.side_effect = ValueError('encoding failed')
             self.assertEqual(self.client.get(url).status_code, 422)

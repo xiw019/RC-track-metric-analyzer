@@ -98,7 +98,7 @@ class TrackLibraryTests(unittest.TestCase):
         first, = self.post(self.revisions, draft)['layouts'][0]['revisions']
         self.assertEqual(first['source_key'], draft['source_key'])
         self.assertEqual(first['holes'], [HOLE])
-        self.assertFalse(self.store.calibration('alice', key).drive_mask.holes)
+        self.assertFalse(self.store.recording('alice', key).calibration().drive_mask.holes)
         for change in (lambda: self.store.atomic_json(path, dict(data, width=7)),
                        lambda: self.store.atomic_json(path.with_name('lens.json'), {})):
             draft = self.client.get(url).json()

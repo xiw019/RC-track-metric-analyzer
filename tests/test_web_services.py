@@ -60,7 +60,7 @@ class ServiceTests(unittest.TestCase):
             return {'frames': 10}
 
         with patch('src.web.services.media.video_metadata', rename), self.assertRaises(HTTPException) as denied:
-            self.store.analysis_source('driver', link)
+            self.store.recording('driver', link).analysis_source()
         self.assertEqual(denied.exception.status_code, 404)
 
     def test_invalid_replacement_preserves_published_results(self):

@@ -175,10 +175,10 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
             response.headers[SETUP_HEADER] = recording.setup_version()
 
     @app.get('/api/videos/{video_id}/bird/{key}.jpg')
-    def bird_image(video_id: str, key: str, username=current_user):
+    def bird_image(key: str, recording=selected):
         if len(key) != 24 or any(c not in '0123456789abcdef' for c in key):
             raise HTTPException(404)
-        path = store.artifact(username, video_id, f'bird-{key}.jpg')
+        path = recording.artifact(f'bird-{key}.jpg')
         if not path.is_file():
             raise HTTPException(404)
         return FileResponse(
@@ -186,21 +186,22 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
         )
 
     @app.get('/api/videos/{video_id}/preview')
-    def preview(video_id: str, username=current_user):
-        path = store.video(username, video_id)
+    def preview(recording=selected):
+        path = recording.path
         try:
-            out = store.artifact(username, video_id, 'preview.mp4')
+            out = recording.artifact('preview.mp4')
             # Only a completed encode is published at this path. A range request
             # can read it while the encoder is busy with a different recording.
             if not preview_ready(path, out):
                 make_preview(path, out, media.video_metadata(path), app.state.stop_previews)
+                recording.verify_current()
         except (OSError, ValueError) as exc:
             raise HTTPException(422, 'Use the original frame preview.') from exc
         return FileResponse(out, media_type='video/mp4', headers={'Cache-Control': 'private, max-age=3600'})
 
     @app.get('/api/videos/{video_id}/frames/{index}')
-    def frame(video_id: str, index: int, username=current_user):
-        path = store.video(username, video_id)
+    def frame(index: int, recording=selected):
+        path = recording.path
         meta = media.video_metadata(path)
         if not 0 <= index < meta['frames']:
             raise HTTPException(422, 'Frame is outside the recording.')

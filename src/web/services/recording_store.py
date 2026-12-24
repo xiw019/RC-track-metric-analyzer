@@ -333,12 +333,6 @@ class RecordingStore:
             raise HTTPException(404, 'Recording not found.')
         return recording
 
-    def analysis_source(self, username, video_id, *, default_end=False):
-        return self.recording(username, video_id).analysis_source(default_end=default_end)
-
-    def video(self, username, video_id):
-        return self.recording(username, video_id).path
-
     def artifact(self, username, video_id, name):
         return self.recording(username, video_id).artifact(name)
 
@@ -357,6 +351,3 @@ class RecordingStore:
                     raise
                 time.sleep(delay)
         temp.replace(path)
-
-    def calibration(self, username, video_id):
-        return self.recording(username, video_id).calibration()
