@@ -6,7 +6,7 @@ import type {
   Video,
 } from "../types";
 import { withoutLimits, type EditorState, type SavedSetup } from "../library/recording";
-import type { DriveMaskData } from "./DriveMask";
+import type { DriveMaskData } from "./maskGeometry";
 import type { useReportRefresh } from "./useReportRefresh";
 import type { floorLine } from "./finishLine";
 import { useTrackGrid } from "./useTrackGrid";

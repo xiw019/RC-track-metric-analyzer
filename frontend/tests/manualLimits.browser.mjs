@@ -8,13 +8,16 @@ export function editorHeaders(route) {
   return Object.fromEntries(keys.map((key) => [key, headers[key]]));
 }
 
-export async function drawLimits(page, dialog) {
-  await dialog.getByRole("button", { name: "Detect boundary", disabled: false }).waitFor();
+async function drawRing(page, dialog, corners) {
   const box = await dialog.locator(".dm-map image").boundingBox();
-  const corners = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]];
   for (const [x, y] of corners)
     await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
   await dialog.getByRole("button", { name: "Close shape" }).click();
+}
+
+export async function drawLimits(page, dialog) {
+  await dialog.getByRole("button", { name: "Detect boundary", disabled: false }).waitFor();
+  await drawRing(page, dialog, [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]);
 }
 
 async function checkBoundaryDrag(page, dialog) {
@@ -36,8 +39,23 @@ async function checkBoundaryDrag(page, dialog) {
   await dialog.getByRole("button", { name: "Detect boundary", disabled: false }).waitFor();
   const saved = await outline();
   assert.equal(saved.length, 4);
+  const warning = dialog.getByRole("alert");
+  const undo = dialog.getByRole("button", { name: "Undo" });
+  async function rejectDrop(x, y) {
+    const box = await dialog.locator(".dm-map image").boundingBox();
+    await drag();
+    await page.mouse.move(box.x + x * box.width, box.y + y * box.height);
+    await page.mouse.up();
+    assert.deepEqual(await outline(), saved, "Invalid drop changed the boundary");
+    assert.ok(await warning.isVisible());
+  }
+
+  await rejectDrop(0.91, 0.49); // Cross the opposite edge.
+  assert.ok(await save.isDisabled());
+  assert.ok(await undo.isDisabled());
   const { left, top } = await drag();
   await page.mouse.up();
+  assert.ok(await warning.isHidden());
   const draft = await outline();
   // Even on a letterboxed map the moved handle should end under the pointer.
   const end = await handles.first().boundingBox();
@@ -64,7 +82,6 @@ async function checkBoundaryDrag(page, dialog) {
     assert.deepEqual(await outline(), draft);
     assert.ok(await save.isEnabled());
   }
-  const undo = dialog.getByRole("button", { name: "Undo" });
   await undo.click();
   assert.deepEqual(await outline(), saved);
   assert.ok(await save.isDisabled());
@@ -84,6 +101,18 @@ async function checkBoundaryDrag(page, dialog) {
   assert.notDeepEqual((await outline())[0], saved[0]);
   await undo.click();
   assert.deepEqual(await outline(), saved);
+
+  await drawRing(page, dialog, [[0.43, 0.43], [0.57, 0.43], [0.5, 0.57]]);
+  const remove = dialog.getByRole("button", { name: "Remove exclusion 1" });
+  await rejectDrop(0.55, 0.55); // Leave part of the exclusion outside.
+  await remove.press("Enter");
+  await remove.waitFor({ state: "hidden" });
+  assert.ok(await dialog.evaluate((node) => node.contains(document.activeElement)));
+  await page.keyboard.press("Control+z");
+  await remove.waitFor();
+  assert.ok(await warning.isHidden());
+  await undo.click();
+  assert.ok(await remove.isHidden(), "A rejected drag consumed an undo step");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
 }

@@ -56,7 +56,8 @@ import type {
 } from "./types";
 import RacePlayer from "./replay/RacePlayer";
 import { placeSelection, type Suggestion } from "./analysis/selection";
-import DriveMask, { type DriveMaskData } from "./calibration/DriveMask";
+import DriveMask from "./calibration/DriveMask";
+import type { DriveMaskData } from "./calibration/maskGeometry";
 import { useReportRefresh } from "./calibration/useReportRefresh";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
 import { useCalibration } from "./calibration/useCalibration";
