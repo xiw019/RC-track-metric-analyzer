@@ -3,7 +3,7 @@ import type { Point, Sample } from "../types";
 // These segments belong only to the display. Never add points to the recorded samples.
 export type Estimate = { start: number; end: number; from: Point; to: Point };
 const maxSeconds = 0.5;
-export const estimatedInk = "#edf3ff";
+const estimatedInk = "#edf3ff";
 
 export function estimateGaps(
   samples: Sample[],

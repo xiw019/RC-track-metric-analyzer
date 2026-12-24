@@ -75,7 +75,9 @@ export default function App() {
   // All entry paths, including an import that is still saving, capture the
   // same read lifetime. A camera takeover invalidates only the pending reads.
   const [reads, setReads] = useState(() => new AbortController());
-  const [saving, setSaving] = useState(false);
+  const [operation, setOperation] = useState<"load" | "save">();
+  const loading = operation === "load";
+  const saving = operation === "save";
   function showActivities() {
     if (pending.current || !editor) return;
     const { source } = editor;
@@ -86,34 +88,25 @@ export default function App() {
   }
   const [drafts] = useState(() => new Map<string, Draft>());
   const [user, setUser] = useState<User | null>();
-  const [error, setError] = useState(""),
-    [loading, setLoading] = useState(false),
-    [locked, setLock] = useState(false);
+  const [error, setError] = useState("");
+  const [locked, setLock] = useState(false);
   const guide = useGuide();
   const prefs = usePreferences();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [appOptions, setAppOptions] = useState(enginePreferences);
-  const [device, setDevice] = useState<DeviceInfo | null>(null);
-  const [probeError, setProbeError] = useState("");
+  const [device, setDevice] = useState<DeviceInfo | null>();
+  const probeError = device === null ? "Hardware check failed. CPU tracking is available." : "";
   useEffect(() => {
     if (!user) return;
-    let live = true;
-    api<DeviceInfo>("/device")
-      .then((info) => {
-        if (live) {
-          setDevice(info);
-          setProbeError("");
-        }
-      })
-      .catch(() => {
-        if (live)
-          setProbeError("Hardware check failed. CPU tracking is available.");
-      });
-    return () => {
-      live = false;
-    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    api<DeviceInfo>("/device", { signal }).then(
+      (info) => { if (!signal.aborted) setDevice(info); },
+      () => { if (!signal.aborted) setDevice(null); },
+    );
+    return () => controller.abort();
   }, [user]);
-  const disabled = locked || loading || saving;
+  const disabled = locked || !!operation;
   async function load(choice: Parameters<typeof openRecording>[0]) {
     const { signal } = reads;
     try {
@@ -127,23 +120,24 @@ export default function App() {
       if (!signal.aborted) throw error;
     }
   }
+  // Guard same-turn submissions before React renders the busy state.
   const pending = useRef(false);
-  async function exclusive(task: () => Promise<void>, busy: (value: boolean) => void) {
+  async function exclusive(task: () => Promise<void>, kind: "load" | "save") {
     if (pending.current) return;
     pending.current = true;
-    busy(true);
+    setOperation(kind);
     try {
       await task();
     } finally {
       pending.current = false;
-      busy(false);
+      setOperation(undefined);
     }
   }
-  const write = (task: () => Promise<void>) => exclusive(task, setSaving);
+  const write = (task: () => Promise<void>) => exclusive(task, "save");
   async function run(fn: () => Promise<void>) {
     setError("");
     try {
-      await exclusive(fn, setLoading);
+      await exclusive(fn, "load");
     } catch (e) {
       if (!(e instanceof DOMException && e.name === "AbortError"))
         setError((e as Error).message);
@@ -229,7 +223,7 @@ export default function App() {
     );
   const settings: StudioSettings = {
     close: () => setSettingsOpen(false),
-    info: device,
+    info: device ?? null,
     error: probeError,
     options: appOptions,
     onOptions(next) {
@@ -314,6 +308,7 @@ export default function App() {
                   setEditor(undefined);
                   navigation.reset();
                   guide.stop();
+                  setDevice(undefined);
                   setUser(null);
                 })
               }

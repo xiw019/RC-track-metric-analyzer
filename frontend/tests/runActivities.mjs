@@ -241,10 +241,18 @@ try {
   await home.getByText("Busy", { exact: true }).waitFor();
   await button("Retry").click();
   await home.getByText("Busy", { exact: true }).waitFor({ state: "hidden" });
+  await page.route("**/api/track-library/registrations/**", async (route) => {
+    const response = await route.fetch();
+    const view = await response.json();
+    view.bird.image = "data:image/png;base64,YQ==";
+    await route.fulfill({ response, json: view });
+  }, { times: 1 });
   await page.route("**/api/track-library/registrations/**", failProbe, { times: 1 });
   await button("Align camera").click();
   await home.getByText("Busy", { exact: true }).waitFor();
   await button("Retry").click();
+  await home.getByText("Could not load the camera image.", { exact: true }).waitFor();
+  await button("Retry").press("Enter");
   await home.getByLabel("Calibrated camera", { exact: true }).waitFor();
   const cameraSource = select("Camera source");
   await select("Recording to identify").selectOption(clip.id);

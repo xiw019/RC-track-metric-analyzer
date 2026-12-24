@@ -18,7 +18,7 @@ export type BirdProjection = {
   threshold: number;
   fixed?: boolean;
 };
-export type TileFitStats = {
+type TileFitStats = {
   rejected?: number[];
   points: number;
   used: number;
@@ -123,7 +123,7 @@ export type ResultCar = Car & {
     observed_fraction: number;
   };
 };
-export type LapStats = {
+type LapStats = {
   best: number;
   average: number | null;
   best5: number | null;

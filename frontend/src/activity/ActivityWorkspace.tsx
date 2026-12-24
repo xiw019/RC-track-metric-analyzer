@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useState,
   useRef,
@@ -257,46 +258,31 @@ export default function ActivityWorkspace({
       }
     });
   }
-  useEffect(() => {
-    function target(e: DragEvent) {
-      if (
-        blocked ||
-        tab !== "sessions" ||
-        document.querySelector("dialog[open]")
-      )
-        return;
-      return session &&
-        e.target instanceof Element &&
-        e.target.closest(".actMain")
-        ? "run"
-        : "session";
+  const dragFile = useEffectEvent((e: DragEvent) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    const allowed = !blocked && tab === "sessions" && !document.querySelector("dialog[open]");
+    const intoRun = session && e.target instanceof Element && e.target.closest(".actMain");
+    if (e.type === "dragover" && allowed) {
+      setDrag(intoRun ? "run" : "session");
+      return;
     }
-    const over = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes("Files")) return;
-      e.preventDefault();
-      setDrag(target(e));
-    };
-    const leave = (e: DragEvent) => {
-      if (!e.relatedTarget) setDrag(undefined);
-    };
-    const drop = (e: DragEvent) => {
-      e.preventDefault();
-      setDrag(undefined);
-      const into = target(e);
-      const files = e.dataTransfer?.files;
-      if (!into || !files?.length) return;
-      if (files.length !== 1) return setActionError("Import one video at a time.");
-      importVideo(files[0], into === "run" ? session : undefined);
-    };
-    window.addEventListener("dragover", over);
-    window.addEventListener("dragleave", leave);
-    window.addEventListener("drop", drop);
-    return () => {
-      window.removeEventListener("dragover", over);
-      window.removeEventListener("dragleave", leave);
-      window.removeEventListener("drop", drop);
-    };
+    setDrag(undefined);
+    const { files } = e.dataTransfer;
+    if (!allowed || e.type !== "drop" || !files.length) return;
+    if (files.length !== 1) return setActionError("Import one video at a time.");
+    importVideo(files[0], intoRun ? session : undefined);
   });
+  useEffect(() => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    window.addEventListener("dragover", dragFile, options);
+    window.addEventListener("drop", dragFile, options);
+    window.addEventListener("dragleave", (e) => {
+      if (!e.relatedTarget) setDrag(undefined);
+    }, options);
+    return () => controller.abort();
+  }, []);
   function openCamera() {
     if (!session) return edit({ kind: "new", camera: true });
     edit();

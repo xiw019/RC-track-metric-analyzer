@@ -78,7 +78,7 @@ export async function checkActivityIndex(page, origin) {
   assert.ok(await heading(oval).isVisible());
   assert.equal(await x.inputValue(), "1");
   await button("Cancel").click();
-  const picker = page.getByLabel("Reference run", { exact: true });
+  const picker = page.getByRole("combobox", { name: "Reference run", exact: true });
   await picker.selectOption(link.id);
   assert.equal(await picker.locator("option:checked").textContent(), "Thursday / Warmup / A.mov");
   assert.equal(references, 2);

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-export type Preferences = {
+type Preferences = {
   /** Experimental features may be switched on one by one. */
   experimental: boolean;
   /** Interlocking foam mats: look only for dotted tile joints. */
@@ -41,7 +41,7 @@ export function setPreferences(next: Partial<Preferences>) {
 }
 
 /** Experimental options only apply while the group is on. */
-export function effective(p: Preferences): Preferences {
+function effective(p: Preferences): Preferences {
   return { ...p, dotted: p.experimental && p.dotted };
 }
 

@@ -33,17 +33,18 @@ type CameraProps = {
 };
 
 export default function CameraView(props: CameraProps) {
-  const { result, warning } = useTrackRead<View>(props.url);
+  const { result, warning, fail } = useTrackRead<View>(props.url);
   if (!result) return warning || <p role="status">Loading camera view…</p>;
-  return <AlignmentReview {...props} view={result.data} />;
+  return <AlignmentReview {...props} view={result.data} fail={fail} />;
 }
 
 function AlignmentReview({
   url,
   view,
+  fail,
   revision,
   act,
-}: CameraProps & { view: View }) {
+}: CameraProps & { view: View; fail: (error: string) => void }) {
   const [record, setRecord] = useState(view.saved);
   const [anchors, setAnchors] = useState(record?.anchors ?? []);
   const [checks, setChecks] = useState(record?.checks ?? []);
@@ -51,7 +52,7 @@ function AlignmentReview({
   const [checking, setChecking] = useState(anchors.length >= 3);
   const [preview, setPreview] = useState(record?.alignment);
   const [confirmed, setConfirmed] = useState(!!record);
-  const [image, setImage] = useState<"ready" | "failed">();
+  const [ready, setReady] = useState(false);
   const { bird } = view;
   const [x, y] = bird.maskOrigin;
   const width = bird.width / bird.ppm,
@@ -98,7 +99,7 @@ function AlignmentReview({
   }
   function mark(local: number[]) {
     if (
-      image !== "ready" ||
+      !ready ||
       confirmed ||
       local[0] < x ||
       local[1] < y ||
@@ -147,7 +148,6 @@ function AlignmentReview({
           the fit.
         </p>
       )}
-      {image === "failed" && <p role="alert">Could not load the camera image.</p>}
       <div className="alignmentViews">
         <div>
           <strong>Calibrated camera</strong>
@@ -171,8 +171,8 @@ function AlignmentReview({
               y={y}
               width={width}
               height={height}
-              onLoad={() => setImage("ready")}
-              onError={() => setImage("failed")}
+              onLoad={() => setReady(true)}
+              onError={() => fail("Could not load the camera image.")}
             />
             {preview && (
               <g className="alignmentOverlay" transform={transform}>
@@ -288,7 +288,7 @@ function AlignmentReview({
             </button>
           ) : (
             <button
-              disabled={!checks.length || !!pending || image !== "ready"}
+              disabled={!checks.length || !!pending || !ready}
               className="cta"
               onClick={() => request(false)}
             >

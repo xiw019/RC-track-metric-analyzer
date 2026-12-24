@@ -1,7 +1,7 @@
 import type { Choice, Track } from "./LiveMetric";
 export type Point = [number, number];
 export type Box = [number, number, number, number];
-export type Lap = { number: number; time: number; estimated: boolean };
+type Lap = { number: number; time: number; estimated: boolean };
 export type LiveCar = {
   id: number;
   name: string;

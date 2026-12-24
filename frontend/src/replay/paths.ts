@@ -61,7 +61,7 @@ const shades = [
   "#8db9ff",
   "#e99dc5",
 ];
-export function traces(samples: Sample[]) {
+function traces(samples: Sample[]) {
   const segments: string[] = [],
     dots: string[] = [];
   let previous = -2;

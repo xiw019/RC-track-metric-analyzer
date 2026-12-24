@@ -39,7 +39,7 @@ export function accelerationText(value: number | null | undefined) {
   );
 }
 
-export function isSpeed(value: number | null | undefined): value is number {
+function isSpeed(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value) && value >= 0;
 }
 

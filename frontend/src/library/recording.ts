@@ -10,7 +10,7 @@ export const tracksVersion = Symbol(versionHeader);
 const setupVersion = Symbol("reportSetup");
 export type EditorReport = Result & { [tracksVersion]: string; [setupVersion]: string };
 export type ReportConflict = "changed" | "setup";
-export type ReportRefresh = EditorReport | ReportConflict | null;
+type ReportRefresh = EditorReport | ReportConflict | null;
 export const tracksChanged = "The saved tracks changed. Reopen this Run before editing.";
 
 const setupHeader = "X-RC-Setup";
@@ -256,7 +256,7 @@ export async function fetchLap(view: SavedSummary, track: number, number: number
 }
 
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
-export const recordingCal = (video: Video): Cal =>
+const recordingCal = (video: Video): Cal =>
   video.calibration ?? { ...emptyCal, ...video.timing };
 
 // A new lens invalidates the outline on disk and in any unfinished setup.
