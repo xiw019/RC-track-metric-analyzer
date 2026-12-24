@@ -296,7 +296,6 @@ export const zh: Readonly<Record<string, string>> = {
   Recording: "录像",
   Reload: "重新加载",
   "Choose a video or drop one here. Uploaded files remain available for other runs.": "选择录像或将文件拖到这里。上传后也可用于其他出车。",
-  "Could not load existing videos. Reopen this form to retry.": "无法载入已有录像，请重新打开此表单重试。",
   "Frames include both endpoints. Leave both blank for the entire video.": "区间包含起始帧和结束帧。全部留空即可使用完整录像。",
   "End on a frame after the start.": "结束帧必须晚于起始帧。",
   "Create a session for your next practice or race. Add a run for each outing, with or without video.": "为练习或比赛创建场次。每次出车都可以单独记录，也可以稍后关联录像。",

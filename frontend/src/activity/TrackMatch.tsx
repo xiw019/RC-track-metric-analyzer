@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useTrackRead } from "./useTrackRead";
+import { useLibraryRead } from "./useLibraryRead";
 import { api } from "../api";
 import "./trackMatch.css";
 
@@ -43,7 +43,7 @@ type Props = {
 };
 
 export function TrackMatch(props: Props) {
-  const { result, warning, fail } = useTrackRead<Result>(props.url);
+  const { result, warning, fail } = useLibraryRead<Result>(props.url);
   if (!result) return warning || <p role="status">Checking known layouts…</p>;
   if (props.live && !result.data.total) return null;
   return <MatchReview {...props} result={result.data} signal={result.signal} fail={fail} />;

@@ -1,7 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import VideoPicker from "../library/VideoPicker";
-import { uploadVideo } from "../library/videoUpload";
-import { api } from "../api";
+import { useLibraryRead } from "./useLibraryRead";
 import type { VideoAsset } from "../types";
 import {
   localDate,
@@ -16,7 +15,10 @@ import {
   type Activity,
 } from "./model";
 
-type Action = (job: () => Promise<void>) => void;
+export type VideoUpload = (
+  files: File | FileList,
+  receive: (asset: VideoAsset) => void | Promise<void>,
+) => void;
 
 function input(form: FormData, name: string) {
   return String(form.get(name) ?? "").trim();
@@ -59,7 +61,7 @@ function Form({
   );
 }
 
-type Props = { close: () => void; save: (data: object) => void; act: Action };
+type Props = { close: () => void; save: (data: object) => void };
 
 export function EventForm({
   event,
@@ -95,13 +97,12 @@ export function SessionForm({
   save,
   tracks,
   events,
-  addEvent,
-  act,
+  createEvent,
 }: Props & {
   current?: Activity;
   tracks: Track[];
   events: RaceEvent[];
-  addEvent: (event: RaceEvent) => void;
+  createEvent: (name: string, select: (id: string) => void) => void;
 }) {
   const [eventId, setEventId] = useState(current?.event_id ?? "");
   const [eventName, setEventName] = useState("");
@@ -132,7 +133,7 @@ export function SessionForm({
           autoFocus
           name="name"
           required
-          maxLength={80}
+          maxLength={120}
           pattern=".*\S.*"
           defaultValue={current?.name}
         />
@@ -175,7 +176,7 @@ export function SessionForm({
           <label>
             Event name
             <input
-              maxLength={80}
+              maxLength={120}
               value={eventName}
               onChange={(e) => setEventName(e.target.value)}
             />
@@ -183,17 +184,10 @@ export function SessionForm({
           <button
             type="button"
             disabled={!eventName.trim()}
-            onClick={() =>
-              act(async () => {
-                const event = await api<RaceEvent>("/events", {
-                  method: "POST",
-                  body: { name: eventName.trim() },
-                });
-                addEvent(event);
-                setEventId(event.id);
-                setEventName("");
-              })
-            }
+            onClick={() => createEvent(eventName.trim(), (id) => {
+              setEventId(id);
+              setEventName("");
+            })}
           >
             Create event
           </button>
@@ -208,7 +202,7 @@ export function SessionForm({
               setTrackName(e.target.value);
               setRevision("");
             }}
-            maxLength={80}
+            maxLength={120}
           />
         </label>
         <label>
@@ -232,7 +226,7 @@ export function SessionForm({
       </div>
       <label>
         Notes
-        <textarea name="notes" maxLength={1000} defaultValue={current?.notes} />
+        <textarea name="notes" maxLength={4000} defaultValue={current?.notes} />
       </label>
     </Form>
   );
@@ -242,7 +236,7 @@ export function RunForm({
   run,
   close,
   save,
-}: Pick<Props, "close" | "save"> & { run?: Run }) {
+}: Props & { run?: Run }) {
   return (
     <Form
       title={run ? "Edit run" : "New run"}
@@ -259,54 +253,36 @@ export function RunForm({
           name="name"
           required={!!run}
           placeholder={run ? undefined : "Automatic"}
-          maxLength={80}
+          maxLength={120}
           pattern={run ? ".*\\S.*" : undefined}
           defaultValue={run?.name}
         />
       </label>
       <label>
         Run notes
-        <textarea name="notes" maxLength={1000} defaultValue={run?.notes} />
+        <textarea name="notes" maxLength={4000} defaultValue={run?.notes} />
       </label>
     </Form>
   );
 }
 
-export function LinkForm({ save, close, act }: Props) {
+export function LinkForm({ save, close, upload }: Props & { upload: VideoUpload }) {
   const [asset, setAsset] = useState("");
-  const [assets, setAssets] = useState<VideoAsset[]>([]);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    api<VideoAsset[]>("/videos", { signal })
-      .then((rows) => {
-        if (signal.aborted) return;
-        setAssets((uploaded) => {
-          if (!uploaded.length) return rows;
-          const known = new Set(uploaded.map((item) => item.id));
-          return [...uploaded, ...rows.filter((v) => !known.has(v.id))];
-        });
-      })
-      .catch(() => {
-        if (!signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, []);
+  const [uploaded, setUploaded] = useState<VideoAsset[]>([]);
+  const { result, warning } = useLibraryRead<VideoAsset[]>("/videos");
+  const assets = useMemo(() => {
+    const rows = result?.data ?? [];
+    if (!uploaded.length) return rows;
+    const known = new Set(uploaded.map((v) => v.id));
+    return [...uploaded, ...rows.filter((v) => !known.has(v.id))];
+  }, [result, uploaded]);
   const [first, setFirst] = useState(""),
     [last, setLast] = useState("");
-  const [transfer, setTransfer] = useState<number>();
   const range = rangeInput(first, last);
-  function addFile(file: File) {
-    act(async () => {
-      setTransfer(0);
-      try {
-        const video = await uploadVideo(file, setTransfer);
-        setAssets((items) => updated(items, video));
-        setAsset(video.id);
-      } finally {
-        setTransfer(undefined);
-      }
+  function addFile(files: File | FileList) {
+    upload(files, (video) => {
+      setUploaded((items) => updated(items, video));
+      setAsset(video.id);
     });
   }
   return (
@@ -323,24 +299,14 @@ export function LinkForm({ save, close, act }: Props) {
         onDrop={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          if (e.currentTarget.closest("fieldset:disabled")) return;
-          const files = e.dataTransfer.files;
-          if (files.length === 1) addFile(files[0]);
-          if (files.length > 1)
-            act(async () => {
-              throw new Error("Import one video at a time.");
-            });
+          if (!e.currentTarget.closest("fieldset:disabled")) addFile(e.dataTransfer.files);
         }}
       >
         <p>
           Choose a video or drop one here. Uploaded files remain available for
           other runs.
         </p>
-        {failed && (
-          <p role="alert">
-            Could not load existing videos. Reopen this form to retry.
-          </p>
-        )}
+        {warning}
         <div className="actBar">
           <label>
             Recording
@@ -357,7 +323,6 @@ export function LinkForm({ save, close, act }: Props) {
             Upload video
           </VideoPicker>
         </div>
-        {transfer != null && <progress aria-label="Upload video" value={transfer} max={1} />}
       </div>
       <p>
         Frames include both endpoints. Leave both blank for the entire video.

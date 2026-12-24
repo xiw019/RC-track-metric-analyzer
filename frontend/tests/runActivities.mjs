@@ -650,8 +650,21 @@ try {
     await target.dispatchEvent("drop", { dataTransfer });
     await dataTransfer.dispose();
   }
+  // A failed library read must not discard the upload or attach it before confirmation.
+  await page.route(origin + "/api/videos", failProbe, { times: 1 });
   await button("Link video", run("Test tires")).click();
-  await drop(home.locator(".actDrop"));
+  const link = home.locator(".actDrop");
+  const retryLibrary = button("Retry", link);
+  await retryLibrary.waitFor();
+  await drop(link);
+  await button("Add source").and(page.locator(":enabled")).waitFor();
+  const uploaded = await select("Recording").inputValue();
+  assert.ok(uploaded);
+  await retryLibrary.click();
+  await select("Recording").locator("option").nth(2).waitFor({ state: "attached" });
+  assert.equal(await select("Recording").inputValue(), uploaded);
+  assert.equal(await select("Recording").locator(`option[value="${uploaded}"]`).count(), 1);
+  assert.deepEqual((await read("activities")).find((s) => s.id === activity.id).runs[1].sources, [clip]);
   await button("Add source").click();
   await run("Test tires").locator(".actSource").nth(1).waitFor();
   const saved = await read("activities");

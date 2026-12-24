@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useTrackRead } from "./useTrackRead";
+import { useLibraryRead } from "./useLibraryRead";
 import { api } from "../api";
 import type { BirdProjection } from "../types";
 import { Boundary, extent, metricPoint, type Revision } from "./MetricMap";
@@ -33,7 +33,7 @@ type CameraProps = {
 };
 
 export default function CameraView(props: CameraProps) {
-  const { result, warning, fail } = useTrackRead<View>(props.url);
+  const { result, warning, fail } = useLibraryRead<View>(props.url);
   if (!result) return warning || <p role="status">Loading camera view…</p>;
   return <AlignmentReview {...props} view={result.data} fail={fail} />;
 }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Map as MapIcon, Plus } from "lucide-react";
-import { useTrackRead } from "./useTrackRead";
+import { useLibraryRead } from "./useLibraryRead";
 import { viewName, type Track } from "./model";
 
 import LayoutEditor from "./LayoutEditor";
@@ -16,7 +16,7 @@ export default function TrackLibrary({ tracks, publish }: Props) {
   const [selected, select] = useState("");
   const track = tracks.find((t) => t.id === selected) ?? tracks[0];
   const [trackName, setTrackName] = useState("");
-  const { result, warning } = useTrackRead<Reference[]>(
+  const { result, warning } = useLibraryRead<Reference[]>(
     "/track-library/sources", !!track?.layouts.length,
   );
   const library = useMemo(() => result?.data.map(({ id, session, run, name }) => ({

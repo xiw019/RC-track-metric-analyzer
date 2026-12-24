@@ -3,7 +3,7 @@ import { api } from "../api";
 
 // Each source is mounted with its own key. A retry replaces its review and
 // aborts any decision that still belongs to the previous response.
-export function useTrackRead<T>(url: string, enabled = true) {
+export function useLibraryRead<T>(url: string, enabled = true) {
   const [response, setResponse] = useState<{ data: T; signal: AbortSignal } | { error: string }>();
   const [attempt, retry] = useState(0);
   const active = enabled || !!response;
@@ -20,7 +20,9 @@ export function useTrackRead<T>(url: string, enabled = true) {
 
   function reload(event: MouseEvent<HTMLButtonElement>) {
     // The host section survives both the retry button and the loading state.
-    event.currentTarget.closest("section")?.focus({ preventScroll: true });
+    const button = event.currentTarget;
+    const target = button.form?.querySelector("select") ?? button.closest("section");
+    target?.focus({ preventScroll: true });
     setResponse(undefined);
     retry((n) => n + 1);
   }

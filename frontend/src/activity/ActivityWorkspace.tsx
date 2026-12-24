@@ -32,7 +32,7 @@ import {
   type Run,
   type Track,
 } from "./model";
-import { SessionForm, EventForm } from "./ActivityForms";
+import { SessionForm, EventForm, type VideoUpload } from "./ActivityForms";
 import TrackLibrary from "./TrackLibrary";
 import SessionView, { type Panel } from "./SessionView";
 import { SessionRail, Welcome } from "./SessionRail";
@@ -60,6 +60,11 @@ type Props = {
   cancelRecovery: () => void;
   open: (id: string, session: Activity) => Promise<void>;
 };
+
+function writeSession(owner: Activity | undefined, path: string, body: object, method: "POST" | "PUT" = "POST") {
+  const base = owner ? "/activities/" + owner.id : "/activities";
+  return api<Activity>(base + path, { method, body: { ...body, version: owner?.version } });
+}
 
 export default function ActivityWorkspace({
   desktop,
@@ -137,17 +142,22 @@ export default function ActivityWorkspace({
     search.set("");
   }
 
-  function save(path: string, body: object, method: "POST" | "PUT" = "POST") {
+  function saveEvent(name: string, done: (id: string) => void, event?: RaceEvent) {
     void act(async () => {
-      if (path && !session) throw new Error("Run source unavailable.");
-      const data = path && session ? { ...body, version: session.version } : body;
-      const next = await api<Activity>("/activities" + path, {
-        method,
-        body: data,
+      const saved = await api<RaceEvent>(event ? "/events/" + event.id : "/events", {
+        method: event ? "PUT" : "POST",
+        body: { name, version: event?.version },
       });
+      updateEvent(saved);
+      done(saved.id);
+    });
+  }
+
+  function save(owner: Activity | undefined, path: string, body: object, method?: "POST" | "PUT") {
+    void act(async () => {
+      const next = await writeSession(owner, path, body, method);
       selectSaved(next);
-      if (panel?.kind === "new" && panel.camera)
-        showLive(next.id);
+      if (panel?.kind === "new" && panel.camera) showLive(next.id);
       edit();
     });
   }
@@ -216,32 +226,31 @@ export default function ActivityWorkspace({
 
   const [drag, setDrag] = useState<"run" | "session">();
   const [transfer, progress] = useState<number>();
-  function importVideo(video: File, into?: Activity) {
+  const upload: VideoUpload = (files, receive) => {
     if (locked) return;
-    const path = into
-      ? "/activities/" + into.id + "/runs/import"
-      : "/activities/import";
-    const draft = into
-      ? { version: into.version }
-      : { name: nextSessionName(items), date: localDate() };
+    const [file, extra] = files instanceof File ? [files] : files;
+    if (!file) return;
+    if (extra) return setActionError("Import one video at a time.");
     void act(async () => {
       progress(0);
       try {
-        const asset = await uploadVideo(video, progress);
-        const saved = await api<Activity>(path, {
-          method: "POST",
-          body: { ...draft, asset_id: asset.id },
-        });
-        // Both import endpoints append one complete Run to the submitted version.
-        const source = saved.runs[into?.runs.length ?? 0]?.sources[0];
-        if (!source || source.asset_id !== asset.id)
-          throw new Error("The new run could not be found.");
-        selectSaved(saved);
-        changeTab("sessions");
-        await open(source.id, saved);
+        const asset = await uploadVideo(file, progress);
+        await receive(asset);
       } finally {
         progress(undefined);
       }
+    });
+  };
+
+  function importVideo(files: File | FileList, into?: Activity) {
+    const draft = into ? {} : { name: nextSessionName(items), date: localDate() };
+    upload(files, async (asset) => {
+      const saved = await writeSession(into, into ? "/runs/import" : "/import", { ...draft, asset_id: asset.id });
+      // Both endpoints append a single Run to the submitted revision.
+      const source = saved.runs[into?.runs.length ?? 0]?.sources[0];
+      if (!source || source.asset_id !== asset.id) throw new Error("The new run could not be found.");
+      selectSaved(saved);
+      await open(source.id, saved);
     });
   }
   const dragFile = useEffectEvent((e: DragEvent) => {
@@ -254,10 +263,7 @@ export default function ActivityWorkspace({
       return;
     }
     setDrag(undefined);
-    const { files } = e.dataTransfer;
-    if (!allowed || e.type !== "drop" || !files.length) return;
-    if (files.length !== 1) return setActionError("Import one video at a time.");
-    importVideo(files[0], intoRun ? session : undefined);
+    if (allowed && e.type === "drop") importVideo(e.dataTransfer.files, intoRun ? session : undefined);
   });
   useEffect(() => {
     const controller = new AbortController();
@@ -299,22 +305,7 @@ export default function ActivityWorkspace({
     const close = () => edit();
     if (panel?.kind === "event") {
       const { event } = panel;
-      return (
-        <EventForm
-          event={event}
-          close={close}
-          save={(name) =>
-            void act(async () => {
-              const updatedEvent = await api<RaceEvent>("/events/" + event.id, {
-                method: "PUT",
-                body: { name, version: event.version },
-              });
-              updateEvent(updatedEvent);
-              close();
-            })
-          }
-        />
-      );
+      return <EventForm event={event} close={close} save={(name) => saveEvent(name, close, event)} />;
     }
     if (panel?.kind === "new" || panel?.kind === "edit") {
       const current = panel.kind === "edit" ? session : undefined;
@@ -324,11 +315,8 @@ export default function ActivityWorkspace({
           close={close}
           tracks={tracks}
           events={events}
-          act={act}
-          addEvent={updateEvent}
-          save={(body) =>
-            current ? save("/" + current.id, body, "PUT") : save("", body)
-          }
+          createEvent={saveEvent}
+          save={(body) => save(current, "", body, current ? "PUT" : "POST")}
         />
       );
     }
@@ -343,7 +331,8 @@ export default function ActivityWorkspace({
         panel={panel}
         edit={edit}
         act={act}
-        save={save}
+        upload={upload}
+        save={(path, body, method) => save(session, path, body, method)}
         remove={(run) => setActive({ kind: "confirm", session, run })}
         camera={desktop ? openCamera : undefined}
         importRun={(file) => {

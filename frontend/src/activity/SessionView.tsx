@@ -12,7 +12,7 @@ import {
   type RunReview,
   type Track,
 } from "./model";
-import { LinkForm, RunForm } from "./ActivityForms";
+import { LinkForm, RunForm, type VideoUpload } from "./ActivityForms";
 import { TrackMap } from "./MetricMap";
 import { TrackMatch } from "./TrackMatch";
 import CameraView from "./CameraAlignment";
@@ -36,6 +36,7 @@ type Props = {
   act: (job: () => Promise<void>) => Promise<void>;
   save: (path: string, body: object, method?: "POST" | "PUT") => void;
   remove: (run?: Run) => void;
+  upload: VideoUpload;
   importRun: (file: File) => void;
   camera?: () => void;
   review: (run: Run, target: RunReview | "open") => void;
@@ -201,18 +202,18 @@ function RunActions({ camera, importRun, panel, readOnly }: Props) {
 }
 
 function Runs(props: Props) {
-  const { session, readOnly, edit, save, act, remove, review, camera } =
+  const { session, readOnly, edit, save, upload, remove, review, camera } =
     props;
   const panel = readOnly ? undefined : props.panel;
   const { runs } = session;
   const close = () => edit();
-  const path = "/" + session.id + "/runs";
+  const path = "/runs";
   if (panel?.kind === "link")
     return (
       <>
         <h3 translate="no">{panel.run.name}</h3>
         <LinkForm
-          act={act}
+          upload={upload}
           close={close}
           save={(body) => save(path + "/" + panel.run.id + "/sources", body)}
         />
@@ -240,7 +241,7 @@ function Runs(props: Props) {
   function move(index: number) {
     const ids = runs.map((run) => run.id);
     [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
-    save("/" + session.id + "/order", { ids }, "PUT");
+    save("/order", { ids }, "PUT");
   }
   return (
     <>
