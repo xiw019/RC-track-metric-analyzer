@@ -121,7 +121,8 @@ class TimingTests(unittest.TestCase):
                 studio = user/'studio'/video_id
                 sample = circuit()
                 sample[20].update(observed=False, state='predicted')
-                raw = dict(video=dict(meta, id=video_id), cars=[dict(id=1, samples=sample), dict(id=6, samples=circuit()[:60])])
+                raw = dict(video=dict(meta, id=video_id), start_frame=0, end_frame=84,
+                           cars=[dict(id=1, samples=sample), dict(id=6, samples=circuit()[:60])])
                 (studio/'tracks.json').write_text(json.dumps(raw))
                 gate = dict(finish=[list(point) for point in GATE], finish_reference=7)
                 for changes in [dict(finish_reference=85), dict(finish=[[5,5]]),
@@ -302,7 +303,8 @@ class TimingTests(unittest.TestCase):
                 samples = circuit()
                 samples[20]['observed'] = False
                 samples[73].update(observed=False, state='lost')
-                raw = dict(video=dict(id=video_id, fps=30), cars=[dict(id=1,samples=samples)])
+                raw = dict(video=dict(id=video_id, fps=30), start_frame=0, end_frame=84,
+                           cars=[dict(id=1,samples=samples)])
                 (studio/'tracks.json').write_text(json.dumps(raw))
                 (studio/'calibration.json').write_text(gate_calibration().model_dump_json())
                 with patch('src.web.services.result_service.TrackPlane', side_effect=ValueError('test image space')):

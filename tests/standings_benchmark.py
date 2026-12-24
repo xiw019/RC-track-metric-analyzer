@@ -36,7 +36,7 @@ def seed(workspace, count, published):
         folder.mkdir(parents=True)
         if published:
             car = dict(id=1, name='Racer', samples=[dict(frame=0), dict(frame=8999)])
-            tracks = dict(video=dict(id=link, fps=30), cars=[car])
+            tracks = dict(video=dict(id=link, fps=30), start_frame=0, end_frame=8999, cars=[car])
             (folder / 'tracks.json').write_text(json.dumps(tracks), encoding='utf8')
             reports.append(workspace.store.report_source('tester', 'visit', run.id, link))
     if published:

@@ -129,7 +129,7 @@ class BirdTests(unittest.TestCase):
             ok[7] = False
             with patch('src.core.bird.align_frames', return_value=(matrices, ok)):
                 plane = TrackPlane(video,folder,cal,matrix_for(cal))
-            raw = dict(video=dict(fps=30),cars=[dict(samples=[
+            raw = dict(video=dict(fps=30),cars=[dict(id=8, samples=[
                 dict(x=150+i,y=90,observed=True,frame=i) for i in range(15)])])
             result = analyse(raw,cal,plane)
             plane.render(result, 'v')

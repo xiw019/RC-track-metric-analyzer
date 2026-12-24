@@ -328,6 +328,31 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.assert_unavailable()
         self.assert_report(1)
 
+    def test_incomplete_bounds_cannot_be_inferred_from_one_car(self):
+        source = self.store.report_source('local', self.session.id, self.session.runs[0].id, self.link.id)
+        raw = json.loads(self.report.read_bytes())
+        raw['cars'][0]['samples'] = [dict(frame=5), dict(frame=14)]
+        for field in ('start_frame', 'end_frame'):
+            with self.subTest(field=field):
+                self.store.atomic_json(self.report, {k: v for k, v in raw.items() if k != field})
+                with self.assertRaises(HTTPException) as error:
+                    source.read_tracks()
+                self.assertEqual(error.exception.status_code, 409)
+
+    def test_saved_observations_must_be_inside_both_inclusive_clip_bounds(self):
+        source = self.store.report_source('local', self.session.id, self.session.runs[0].id, self.link.id)
+        raw = json.loads(self.report.read_bytes())
+        for frame in (4, 15, 3, 16):
+            with self.subTest(frame=frame):
+                raw['cars'][0]['samples'] = [dict(frame=frame)]
+                self.store.atomic_json(self.report, raw)
+                if frame in (4, 15):
+                    self.assertEqual(source.read_tracks(), raw)
+                else:
+                    with self.assertRaises(HTTPException) as error:
+                        source.read_tracks()
+                    self.assertEqual(error.exception.status_code, 409)
+
     def test_view_must_match_the_link_asset_and_inclusive_frame_bounds(self):
         for change in [dict(asset_id='e' * 24), dict(start_frame=3), dict(end_frame=16)]:
             with self.subTest(change=change):

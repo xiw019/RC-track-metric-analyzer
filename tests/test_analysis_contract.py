@@ -55,7 +55,8 @@ class ContractTests(unittest.TestCase):
         self.video.touch()
         self.key = stub_link(store, 'local')
         self.url = '/api/videos/' + self.key
-        store.atomic_json(store.artifact('local', self.key, 'tracks.json'), measured(self.key))
+        tracks = dict(measured(self.key), start_frame=19, end_frame=40)
+        store.atomic_json(store.artifact('local', self.key, 'tracks.json'), tracks)
 
     def test_public_bytes_and_csv_crossings(self):
         result = measured(self.key)

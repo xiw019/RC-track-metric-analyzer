@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from ...core.video_frames import reported_frames
-from . import media
 
 
 def _same_frame_count(saved, current, path):
@@ -19,7 +18,7 @@ def restore_prefix(old, result, frame, *, path=None):
     if (
         len(old['cars']) != 1
         or len(result['cars']) != 1
-        or not old['start_frame'] < frame < media.tracked_range(old)[1]
+        or not old['start_frame'] < frame < old['end_frame']
         or old['video']['id'] != video_id
         or not _same_frame_count(old['video'], meta, path)
     ):

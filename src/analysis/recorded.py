@@ -89,9 +89,8 @@ def recorded_report(result: dict, *, report_id: str | None = None) -> MeasuredRe
     chrono = result.get('chrono') or {}
     profiles = chrono.get('cars') or {}
     vehicles = []
-    for index, car in enumerate(result['cars'], 1):
-        # Match the positional key used by analyse_race for older recordings.
-        car_id = car.get('id', index)
+    for car in result['cars']:
+        car_id = car['id']
         traces = profiles.get(str(car_id), {}).get('laps') or {}
         vehicles.append(Vehicle(
             id=car_id,

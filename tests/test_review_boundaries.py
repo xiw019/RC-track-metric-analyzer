@@ -245,7 +245,8 @@ class ReviewTests(unittest.TestCase):
         (self.media.videos_dir('local') / 'race.mp4').touch()
         key = stub_link(self.media, 'local', frames=11)
         samples = [dict(frame=i, x=10+i, y=10, observed=True, state='tracked') for i in range(11)]
-        raw = dict(video=dict(id=key, fps=10, frames=11), cars=[dict(id=1, name='red', samples=samples)])
+        raw = dict(video=dict(id=key, fps=10, frames=11), start_frame=0, end_frame=10,
+                   cars=[dict(id=1, name='red', samples=samples)])
         self.media.atomic_json(self.media.artifact('local', key, 'tracks.json'), raw)
         cal = dict(points=[[0,0],[100,0],[100,100],[0,100]], width=10, height=10)
         self.media.atomic_json(self.media.artifact('local', key, 'calibration.json'), cal)

@@ -234,7 +234,7 @@ def _report_video(raw, view):
     fps = meta['fps']
     if (type(fps) not in (int, float) or not math.isfinite(fps) or fps <= 0
             or any(type(meta[k]) is not int or meta[k] <= 0 for k in ('width', 'height', 'frames'))
-            or media.tracked_range(raw)[1] >= meta['frames'] or meta['frames'] > 2**32 - 1):
+            or raw['end_frame'] >= meta['frames'] or meta['frames'] > 2**32 - 1):
         raise ValueError('Invalid video metadata')
     return dict(meta, name=view.name, duration=meta['frames'] / fps, tracked=True,
                 source_start=view.first, source_end=view.last)

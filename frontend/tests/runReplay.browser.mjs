@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 
 // Reuse the 20 Hz mixed Run fixture. Only the clock alignment changes.
 export async function checkRunReplay(browser, origin, sessions) {
-  for (const offset of [null, 2]) {
+  for (const [offset, expected] of [
+    [null, null],
+    [0, [172, 347, 223]],
+    [2, [132, 307, 183]],
+    [-1, [192, 367, 243]],
+  ]) {
     const page = await browser.newPage();
     try {
       page.setDefaultTimeout(15000);
@@ -60,7 +65,7 @@ export async function checkRunReplay(browser, origin, sessions) {
         assert.deepEqual((await bounds()).slice(0, 2), [0, 389]);
       } else {
         await scope.getByLabel("Elapsed time in lap").waitFor();
-        assert.deepEqual(await bounds(), [132, 307, 183]);
+        assert.deepEqual(await bounds(), expected);
       }
       await camera.selectOption("");
       assert.equal(await scope.locator("video").count(), 0);

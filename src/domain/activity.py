@@ -61,17 +61,6 @@ class SourceLink:
         ):
             raise ValueError("The clock offset must be finite.")
 
-    def contains_frame(self, frame: int) -> bool:
-        return (
-            self.kind == "video"
-            and frame >= (self.start_frame or 0)
-            and (self.end_frame is None or frame <= self.end_frame)
-        )
-
-    def run_time_s(self, source_time_s: float) -> float | None:
-        """An unknown offset leaves the source unsynchronized."""
-        return None if self.offset_s is None else source_time_s + self.offset_s
-
 
 @dataclass(frozen=True, slots=True)
 class Run:

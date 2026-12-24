@@ -47,24 +47,20 @@ class ActivityTests(unittest.TestCase):
         report = MeasuredReport(second.id, (Vehicle(1, "Red", (lap,)),))
         session = self.session.add_run(Run("1", "First", sources=(first,)))
         session = session.add_run(Run("2", "Second", sources=(second,)))
-        self.assertTrue(first.contains_frame(100))
-        self.assertTrue(first.contains_frame(399))
-        self.assertFalse(first.contains_frame(400))
-        self.assertTrue(second.contains_frame(400))
-        self.assertTrue(second.contains_frame(899))
-        self.assertFalse(second.contains_frame(900))
+        self.assertEqual([(link.start_frame, link.end_frame) for run in session.runs for link in run.sources],
+                         [(100, 399), (400, 899)])
         self.assertEqual(report.id, session.runs[1].sources[0].id)
-        self.assertTrue(second.contains_frame(report.vehicles[0].laps[0].start_frame))
+        self.assertLessEqual(second.start_frame, report.vehicles[0].laps[0].start_frame)
+        self.assertLessEqual(report.vehicles[0].laps[0].end_frame, second.end_frame)
 
     def test_two_clips_for_one_outing_preserve_unknown_sync(self):
         a = SourceLink("a", "first", offset_s=0)
         b = SourceLink("b", "second")
         run = Run("run", "Practice").link_source(a).link_source(b)
         self.assertEqual(run.sources, (a, b))
-        self.assertEqual(a.run_time_s(5.125), 5.125)
-        self.assertIsNone(b.run_time_s(5.125))
-        self.assertEqual(replace(b, offset_s=40).run_time_s(5.125), 45.125)
-        self.assertEqual(replace(b, offset_s=-3).run_time_s(5.125), 2.125)
+        self.assertEqual(a.offset_s, 0)
+        for offset in (40, -3):
+            self.assertEqual(replace(b, offset_s=offset).offset_s, offset)
         self.assertIsNone(b.offset_s)
 
     def test_second_camera_adds_no_runs_or_laps(self):
@@ -84,7 +80,8 @@ class ActivityTests(unittest.TestCase):
         run = Run("run", "Heat", sources=(timing,))
         lap = Lap(1, 9.123456789)
         report = MeasuredReport(run.sources[0].id, (Vehicle(1, "Red", (lap,)),))
-        self.assertFalse(timing.contains_frame(0))
+        with self.assertRaises(ValueError):
+            replace(timing, start_frame=0)
         self.assertIsNone(lap.start_frame)
         self.assertEqual(report.lap_count, 1)
         self.assertEqual(lap.duration_s, 9.123456789)
@@ -97,7 +94,8 @@ class ActivityTests(unittest.TestCase):
         ):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 SourceLink("view", "A", **options)
-        self.assertTrue(SourceLink("view", "A", start_frame=0, end_frame=0).contains_frame(0))
+        single = SourceLink("view", "A", start_frame=0, end_frame=0)
+        self.assertEqual((single.start_frame, single.end_frame), (0, 0))
 
     def test_reject_missing_or_duplicate_identity(self):
         source = SourceLink("view", "A")

@@ -99,13 +99,13 @@ def _progress(xy, ref):
 def analyse_race(cars, fps):
     """Statistics for Replay. Cars carry samples and laps as returned by the API."""
     out = dict(cars={})
-    for index, car in enumerate(cars, 1):
+    for car in cars:
         times = [l['lap_time'] for l in car['laps']]
         stats = lap_stats(times)
         g = [s.get('g_total') for s in car['samples']]
         v = [s.get('speed') for s in car['samples']]
         frames = [s['frame'] for s in car['samples']]
-        out['cars'][str(car.get('id', index))] = dict(
+        out['cars'][str(car['id'])] = dict(
             stats=stats,
             top_speed=held(v, frames, fps),
             max_g=held(g, frames, fps),
@@ -117,11 +117,11 @@ def analyse_race(cars, fps):
 
 def _track(cars, fps, out):
     series = {}
-    for index, car in enumerate(cars, 1):
+    for car in cars:
         for lap in car['laps']:
             s = _lap_series(car['samples'], lap)
             if s is not None:
-                series[car.get('id', index), lap['lap_number']] = (lap, s)
+                series[car['id'], lap['lap_number']] = (lap, s)
     candidates = [(lap['lap_time'], key) for key, (lap, s) in series.items()
                   if s[4] > .9 and not lap.get('estimated') and not np.isnan(s[2]).all()]
     if not candidates:
