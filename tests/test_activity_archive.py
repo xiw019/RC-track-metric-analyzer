@@ -28,6 +28,19 @@ class ArchiveTests(unittest.TestCase):
         entry, _ = self.catalogue.move_to_trash(*self.catalogue.get(self.key), position)
         return entry
 
+    def test_saving_an_incomplete_run_rolls_back_the_session_and_media_binding(self):
+        path = self.ws.store.videos_dir('local') / 'race.avi'
+        path.touch()
+        run = self.original.runs[0]
+        with patch('src.web.services.media.video_metadata', return_value={'frames': 120}):
+            session, version = self.ws.attach(self.key, run.id, self.ws.store.asset_id(path.name), 5, 20, 1)
+        link = session.runs[0].sources[0].id
+        binding = self.catalogue.recordings([link])[link]
+        with self.assertRaisesRegex(ValueError, 'detach'):
+            self.catalogue.save(replace(self.original, name='Incomplete'), version)
+        self.assertEqual(self.catalogue.get(self.key), (session, version))
+        self.assertEqual(self.catalogue.recordings([link])[link], binding)
+
     def test_nested_archive_keeps_the_same_rows_and_blocks_all_parent_operations(self):
         path = self.ws.store.videos_dir('local') / 'race.avi'
         path.touch()

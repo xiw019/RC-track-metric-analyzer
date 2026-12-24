@@ -74,7 +74,8 @@ def _sync_links(db, run, previous):
         else:
             db.execute('''UPDATE run_sources SET position=?,asset_id=?,kind=?,start_frame=?,end_frame=?,
                 offset_s=? WHERE id=? AND run=?''', values)
-    db.executemany('DELETE FROM run_sources WHERE id=? AND run=?', ((key, run.id) for key in old))
+    if old:
+        raise ValueError('Saving a Run cannot detach its recordings.')
 
 
 def insert_run(db, session_id, position, run):

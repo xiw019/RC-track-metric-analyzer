@@ -189,13 +189,6 @@ class ActivityCatalogue:
                               (session_id,)).fetchone()[0]
         activity_rows.insert_run(db, session_id, position, run)
 
-    def _update(self, db, activity, version, previous=None):
-        if not activity_rows.update_session(db, activity, version):
-            raise Conflict('This session changed. Reopen it before saving.')
-        if previous is None:
-            previous = self.session(db, activity.id)
-        activity_rows.sync_runs(db, activity, previous.runs)
-
     def save(self, activity: ActivitySession, version: int | None = None, view: RecordingView | None = None):
         with self.transaction(write=True) as db:
             if activity.event_id is not None:
@@ -204,7 +197,9 @@ class ActivityCatalogue:
             if version is None:
                 activity_rows.insert_session(db, activity, 1)
             else:
-                self._update(db, activity, version)
+                if not activity_rows.update_session(db, activity, version):
+                    raise Conflict('This session changed. Reopen it before saving.')
+                activity_rows.sync_runs(db, activity, self.session(db, activity.id).runs)
             if view is not None:
                 db.execute("""INSERT INTO recording_views VALUES
                     (:id, :asset_id, :name, :size, :modified, :first, :last)""", asdict(view))
