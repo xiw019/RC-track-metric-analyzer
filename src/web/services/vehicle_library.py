@@ -79,6 +79,8 @@ class VehicleLibrary:
                 raise Conflict('Select each stint once.')
             numbers = vehicle_directory.numbers(db, self.store.session)
             names = vehicle_directory.names(db)
+            vehicle_directory.require_targets(db, self.store.workspace, self.store.session,
+                                              (c.target for c in changes if not c.undo), names, numbers)
             for change in changes:
                 row = self.store.editable_stint(db, change.stint, change.revision)
                 if row['vehicle'] != change.previous:

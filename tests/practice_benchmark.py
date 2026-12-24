@@ -39,8 +39,8 @@ def practice_fixture(workspace, runs, cars):
     store = PracticeStore(workspace, SESSION)
     store.prepare()
     with workspace.catalogue.transaction(write=True) as db:
-        vehicle_directory.add_entry(db, SESSION)
-        target, = vehicle_directory.numbers(db, SESSION)
+        target = vehicle_directory.save_name(db, None, 'Reference car', {})
+        vehicle_directory.add_entry(db, SESSION, vehicle=target)
     for n in range(runs):
         run, stints = None, []
         for car in range(cars):

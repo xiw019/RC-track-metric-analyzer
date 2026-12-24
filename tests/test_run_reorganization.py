@@ -101,6 +101,17 @@ class MixedRunTests(unittest.TestCase):
                 car, = client.get(f'/api/videos/{link}/results').raise_for_status().json()['cars']
                 self.assertEqual((car['name'], car['laps']), (name, measured))
 
+    def test_stale_window_cannot_target_a_retired_number_but_undo_can_restore_it(self):
+        with self.desktop() as first, self.desktop() as second:
+            change, undo = self.correction(first)
+            original = second.get(self.library).raise_for_status().json()['entries']
+            retired = original[1]['vehicle_id']
+            stale = dict(stint=original[0]['id'], previous=original[0]['vehicle'], revision=0, target=retired)
+            first.patch(self.library, json=dict(changes=[change])).raise_for_status()
+            self.assertEqual(second.patch(self.library, json=dict(changes=[stale])).status_code, 404)
+            restored = first.patch(self.library, json=dict(changes=[undo])).raise_for_status().json()
+            self.assertEqual([r['vehicle_id'] for r in restored['entries']], [r['vehicle_id'] for r in original])
+
     def test_no_unversioned_assignment_after_undo(self):
         with self.desktop() as client:
             change, undo = self.correction(client)

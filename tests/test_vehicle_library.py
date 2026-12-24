@@ -448,9 +448,11 @@ class VehicleLibraryTests(VehicleLibraryCase):
             run = self.photo_stint(i*5, (40, 210, 80), run)
         rows = self.store.history()
         first, second = rows[0]['vehicle_id'], rows[1]['vehicle_id']
+        # Keep the second target in the directory after all its evidence moves to the first.
+        self.save_identity(self.url, vehicle=second, name='Second')
         changes = [self.change(row, first) for row in rows]
-        result = self.client.patch(self.url, json=dict(changes=changes)).json()
-        self.assertEqual(result['identities'][0]['examples'], MAX_VIEWS)
+        result = self.client.patch(self.url, json=dict(changes=changes)).raise_for_status().json()
+        self.assertEqual({c['id']: c['examples'] for c in result['identities']}, {first: MAX_VIEWS, second: 0})
         self.assert_pairs(result, comb(MAX_VIEWS, 2), 0)
         self.assertTrue(all(row['confirmed'] for row in result['entries']))
         changes = [self.change(row, second) for row in result['entries'][-3:]]

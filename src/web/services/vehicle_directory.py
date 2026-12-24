@@ -70,6 +70,13 @@ def visible(db, workspace, session, named):
     return stints, cars
 
 
+def require_targets(db, workspace, session, targets, named, issued):
+    """Check a batch against one pre-edit directory. Undo validates its own history."""
+    anonymous = {key for key in targets if key in issued and key not in named}
+    if anonymous and not anonymous <= visible(db, workspace, session, named)[1]:
+        raise NotFound('Car not found.')
+
+
 def _recorded(db, workspace, session, known):
     # A reserved number outlives clear, undo, Trash and reanalysis. Resolve only
     # anonymous candidates without a visible Stint, against their current link.

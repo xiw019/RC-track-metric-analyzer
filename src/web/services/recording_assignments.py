@@ -137,9 +137,7 @@ def _snapshot(db, workspace, scope, spans, change):
                 raise Conflict('Assignment history does not match this recording.')
             states[track] = _Assignment(vehicle, revision, undo_to)
     if change:
-        targets = {c.vehicle for c in change.changes if c.vehicle in numbers and c.vehicle not in names}
-        if targets and not targets <= vehicle_directory.visible(db, workspace, session, names)[1]:
-            raise NotFound('Car not found.')
+        vehicle_directory.require_targets(db, workspace, session, (c.vehicle for c in change.changes), names, numbers)
         _apply(db, scope, states, spans, names, numbers, change)
     _, visible = vehicle_directory.visible(db, workspace, session, names)
     identities = [dict(id=k, name=names.get(k, ''), number=numbers.get(k))
