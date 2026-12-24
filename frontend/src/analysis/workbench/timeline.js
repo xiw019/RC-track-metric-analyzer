@@ -13,136 +13,86 @@ import { clamp, num } from "./measurements.js";
 
 export function createTimeline(desk) {
   const { state, root, env } = desk;
+  // Without cars, explain the whole setup but offer calibration first when missing.
+  function guidance({ cars, hasCalibration, hasFinish }, count) {
+    const setup = btn("Track setup", ["leave", "scale"], "action");
+    if (!cars.length) {
+      const choose = btn("Choose cars", ["leave", "select"], "action");
+      return ["Choose the track and cars to start analysis.", hasCalibration ? choose : setup];
+    }
+    if (!hasCalibration) return ["Calibrate the track for speed and distance.", setup];
+    if (!hasFinish)
+      return ["Set a finish line to time laps.", btn("Place the line", ["leave", "finish"], "action")];
+    const message = count < 2
+      ? "Two complete laps are needed for comparison."
+      : "Some laps have incomplete distance data. All recorded times are shown.";
+    return [message, btn("Review tracking", ["leave", "select"])];
+  }
+  const observed = (car) => num(car.stats.observed_fraction * 100, 1);
+  function metrics({ cars, duration, frames, fps, hasSpeed }) {
+    const i = state.activeCar;
+    const car = cars[i];
+    if (!car) return band([
+      ["Duration", num(duration, 1), "s"],
+      ["Frames", frames],
+      ["Frame rate", num(fps, 1), "fps"],
+    ]);
+    return band([
+      ["Speed", "—", state.unit, desk.cols[i], "speed"],
+      ["Peak", hasSpeed ? num(desk.speed(car.stats.top_speed), 1) : "—", state.unit],
+      ["Lap", "—", "", desk.W, "nowLap"],
+      ["Best lap", num(desk.raceBest(i)?.total), "s"],
+      ["Observed", observed(car), "%"],
+    ]);
+  }
+  function reportSide(cars, laps) {
+    const summary = cars.length ? tab(
+      ["Car", "Laps", "Best lap", "Observed"],
+      cars.map((car, i) => row(
+        [desk.label(i), car.laps.length, num(desk.raceBest(i)?.total), observed(car) + "%"],
+        ["selectCar", i], i === state.activeCar, desk.cols[i],
+      )),
+      "tight",
+    ) : "";
+    const times = laps.length ? tab(
+      ["Car", "Lap", "Time", "Missed frames"],
+      laps.map(({ i, j, l }) => row(
+        [desk.label(i), l.n + (l.est ? " ≈" : ""), num(l.total), l.miss],
+        ["jumpToLap", i, j], false, desk.cols[i], "lap" + i + j,
+      )),
+      "tight",
+    ) : add("No complete laps");
+    const setup = cars.length ? "" : add(
+      btn("Choose cars", ["leave", "select"]) + " " + btn("Track setup", ["leave", "scale"]),
+      "detail",
+    );
+    return block(
+      head("Run report") + summary +
+      head("Lap times", laps.length ? "Select a lap to jump" : "") +
+      add(times, "block") + setup,
+    );
+  }
   // Incomplete sessions still have a time axis. Never manufacture distance traces.
   function timelinePage() {
-    const tracked = state.data.cars.length > 0;
-    const lapsTotal = desk.allLaps().length;
-    const reason = !tracked
-      ? "Choose the track and cars to start analysis."
-      : !state.data.hasCalibration
-        ? "Calibrate the track for speed and distance."
-        : !state.data.hasFinish
-          ? "Set a finish line to time laps."
-          : lapsTotal < 2
-            ? "Two complete laps are needed for comparison."
-            : "Some laps have incomplete distance data. All recorded times are shown.";
-    const action = !state.data.hasCalibration
-      ? btn("Track setup", ["leave", "scale"], "action")
-      : !tracked
-        ? btn("Choose cars", ["leave", "select"], "action")
-        : !state.data.hasFinish
-          ? btn("Place the line", ["leave", "finish"], "action")
-          : btn("Review tracking", ["leave", "select"]);
-    desk.context("Run report", (tracked ? desk.carSelect() : "") + action);
-    const cameraView = block(
-      head(
-        "Camera",
-        num(state.data.duration, 1) +
-          " s　 /　 " +
-          num(state.data.fps, 1) +
-          " fps",
-      ) + canvas("cam"),
+    const { cars, duration, fps, image, hasSpeed } = state.data;
+    const replay = state.page === 2 && cars.length > 0;
+    const laps = desk.lapRows();
+    const [reason, action] = guidance(state.data, laps.length);
+    desk.context("Run report", (cars.length ? desk.carSelect() : "") + action);
+    const camera = replay ? desk.cameraPanels() : block(
+      head("Camera", num(duration, 1) + " s　 /　 " + num(fps, 1) + " fps") + canvas("cam"),
     );
-    const message = add("<span>" + reason + "</span>", "detail");
-    const stats = band(
-      tracked
-        ? [
-            ["Speed", "—", state.unit, desk.cols[state.activeCar], "speed"],
-            [
-              "Peak",
-              state.data.hasSpeed
-                ? num(
-                    desk.speed(desk.carAt(state.activeCar).stats.top_speed),
-                    1,
-                  )
-                : "—",
-              state.unit,
-            ],
-            ["Lap", "—", "", desk.W, "nowLap"],
-            ["Best lap", num(desk.raceBest(state.activeCar)?.total), "s"],
-            [
-              "Observed",
-              num(desk.carAt(state.activeCar).stats.observed_fraction * 100, 1),
-              "%",
-            ],
-          ]
-        : [
-            ["Duration", num(state.data.duration, 1), "s"],
-            ["Frames", state.data.frames],
-            ["Frame rate", num(state.data.fps, 1), "fps"],
-          ],
-    );
-    const summary = tracked
-      ? tab(
-          ["Car", "Laps", "Best lap", "Observed"],
-          state.data.cars.map((car, i) =>
-            row(
-              [
-                desk.label(i),
-                car.laps.length,
-                num(desk.raceBest(i)?.total),
-                num(car.stats.observed_fraction * 100, 1) + "%",
-              ],
-              ["selectCar", i],
-              i === state.activeCar,
-              desk.cols[i],
-            ),
-          ),
-          "tight",
-        )
+    const side = replay && image
+      ? block(head("Bird’s eye view") + canvas("bird"))
+      : reportSide(cars, laps);
+    const graph = hasSpeed
+      ? block(head("Speed", state.unit) + canvas("chart", "interact"))
       : "";
-    const times = lapsTotal
-      ? tab(
-          ["Car", "Lap", "Time", "Missed frames"],
-          state.data.cars.flatMap((car, i) =>
-            car.laps.map((l, j) =>
-              row(
-                [
-                  desk.label(i),
-                  l.n + (l.est ? " ≈" : ""),
-                  num(l.total),
-                  l.miss,
-                ],
-                ["jumpToLap", i, j],
-                false,
-                desk.cols[i],
-                "lap" + i + j,
-              ),
-            ),
-          ),
-          "tight",
-        )
-      : add("No complete laps");
-    const side = block(
-      head("Run report") +
-        summary +
-        head("Lap times", lapsTotal ? "Select a lap to jump" : "") +
-        '<div class="block">' +
-        times +
-        "</div>" +
-        (!tracked
-          ? add(
-              btn("Choose cars", ["leave", "select"]) +
-                " " +
-                btn("Track setup", ["leave", "scale"]),
-              "detail",
-            )
-          : ""),
-    );
-    const top = state.page === 2 && tracked ? desk.cameraPanels() : cameraView;
-    const panels = split("1fr 35%", "1fr", [
-      top,
-      tracked && state.data.image && state.page === 2
-        ? block(head("Bird’s eye view") + canvas("bird"))
-        : side,
-    ]);
-    const graph = block(
-      head("Speed", state.unit) + canvas("chart", "interact"),
-    );
     desk.main(
       "1fr",
-      state.data.hasSpeed ? "auto 1fr minmax(132px,25%) auto" : "auto 1fr auto",
-      stats + panels + (state.data.hasSpeed ? graph : "") + message,
+      hasSpeed ? "auto 1fr minmax(132px,25%) auto" : "auto 1fr auto",
+      metrics(state.data) + split("1fr 35%", "1fr", [camera, side]) +
+        graph + add("<span>" + reason + "</span>", "detail"),
     );
     desk.player();
   }

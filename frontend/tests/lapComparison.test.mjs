@@ -341,6 +341,48 @@ test("Untracked clips allow replay while comparison and telemetry remain disable
   assert.match(nodes.get("main").innerHTML, /id="cam"/);
   assert.doesNotMatch(nodes.get("main").innerHTML, /id="bird"/);
 });
+test("The pace graph reads each lap a bounded number of times and keeps the first tied best", () => {
+  const data = recordingSession(video, fixture());
+  let reads = 0;
+  for (const car of data.cars) {
+    const [sample] = car.laps;
+    car.laps = Array.from({ length: 100 }, (_, i) => ({
+      ...sample,
+      n: i + 1,
+      get total() {
+        reads++;
+        return i === 17 || i === 21 ? 3.1 : 4 + i / 1000;
+      },
+    }));
+  }
+  const { ui, nodes } = desk(data);
+  nodes.set("pacegraph", nodes.get("chart"));
+  ui.commands.sort();
+  reads = 0;
+  ui.paceGraph();
+  assert.ok(reads <= 6 * 200, `Read lap times ${reads} times for 200 points`);
+  assert.equal(ui.fastestIndex(0), 17);
+  assert.equal(ui.fastestIndex(1), 17);
+});
+
+test("Incomplete reports explain the missing data and offer the next available editor", () => {
+  const { cars } = fixture();
+  const points = [[0, 0], [10, 0], [10, 5], [0, 5]];
+  const track = { points, finish: [] };
+  const timed = { points, finish: [[2, 0], [2, 2]] };
+  for (const [lineup, calibration, reason, button, mode] of [
+    [[], null, "Choose the track and cars", "Track setup", "scale"],
+    [[], track, "Choose the track and cars", "Choose cars", "select"],
+    [cars, null, "Calibrate the track", "Track setup", "scale"],
+    [cars, track, "Set a finish line", "Place the line", "finish"],
+    [cars.slice(0, 1), timed, "Two complete laps", "Review tracking", "select"],
+    [cars, timed, "incomplete distance data", "Review tracking", "select"],
+  ]) {
+    const { nodes } = desk(recordingSession(video, { cars: lineup, calibration, start_frame: 0 }));
+    assert.ok(nodes.get("main").innerHTML.includes(reason), reason);
+    assert.ok(nodes.get("ctx").innerHTML.includes(`data-action="leave" data-args='["${mode}"]'>${button}</button>`), button);
+  }
+});
 test("full and partial reports return to Runs without archive controls", () => {
   for (const result of [fixture(), { ...fixture(), chrono: null }]) {
     const { ui, nodes, events } = desk(recordingSession(video, result));

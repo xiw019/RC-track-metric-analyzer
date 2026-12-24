@@ -71,7 +71,6 @@ export function createVisuals(desk) {
       l,
       t,
       xy: ([x, y]) => [x * s + l, y * s + t],
-      rev: (x, y) => [(x - l) / s, (y - t) / s],
     };
   };
   /** @returns {[number, number]} */
@@ -131,7 +130,14 @@ export function createVisuals(desk) {
     }
     return circuitShape;
   }
-  function course(id, mode = "compare", run = state.data) {
+  function carMarkers(ctx, xy) {
+    state.data.cars.forEach((_, i) => {
+      const sample = desk.currentSample(i);
+      if (sample && hasWorld(sample))
+        dot(ctx, ...xy(sample.world), i === state.activeCar ? 6 : 4, desk.cols[i]);
+    });
+  }
+  function course(id, mode = "compare") {
     const el = desk.$(id),
       [ctx, w, h] = setup(el),
       track = circuit();
@@ -148,33 +154,23 @@ export function createVisuals(desk) {
       layer.height = el.height;
       const pen = layer.getContext("2d");
       pen.setTransform(ctx.getTransform());
-      el.xy = drawCourse(el, pen, w, h, mode, run, track);
+      el.xy = drawCourse(el, pen, w, h, mode, track);
       el.layer = layer;
       el.track = track;
       el.lang = root.host.lang;
     }
     ctx.drawImage(el.layer, 0, 0, w, h);
-    if (mode === "compare") {
-      for (let i = state.selection.length - 1; i >= 0; i--) {
-        const p = desk.currentSample(state.selection[i].car, desk.vf(i));
-        if (p && hasWorld(p))
-          dot(ctx, ...el.xy(p.world), i === 0 ? 5 : 7, desk.co(i), i === 1);
-      }
-    } else
-      state.data.cars.forEach((_, i) => {
-        const s = desk.currentSample(i);
-        if (s && hasWorld(s))
-          dot(
-            ctx,
-            ...el.xy(s.world),
-            i === state.activeCar ? 6 : 4,
-            desk.cols[i],
-          );
-      });
+    if (mode !== "compare") return carMarkers(ctx, el.xy);
+    for (let i = state.selection.length - 1; i >= 0; i--) {
+      const p = desk.currentSample(state.selection[i].car, desk.vf(i));
+      if (p && hasWorld(p))
+        dot(ctx, ...el.xy(p.world), i === 0 ? 5 : 7, desk.co(i), i === 1);
+    }
   }
-  function drawCourse(el, ctx, w, h, mode, run, track) {
-    const xs = run.path.map((p) => p[0]),
-      ys = run.path.map((p) => p[1]);
+  function drawCourse(el, ctx, w, h, mode, track) {
+    const { path } = state.data;
+    const xs = path.map((p) => p[0]),
+      ys = path.map((p) => p[1]);
     if (track) {
       // Circuit pixels to metres from the grid origin, as used by the path.
       const left = (track.origin[0] - state.data.origin[0]) / state.data.ppm,
@@ -189,7 +185,7 @@ export function createVisuals(desk) {
       vh = Math.max(...ys) - y;
     const trans = fit(w, h, vw, vh, Math.min(w, h) * (track ? 0.05 : 0.105)),
       xy = ([u, v]) => trans.xy([u - x, v - y]),
-      points = run.path.map(xy);
+      points = path.map(xy);
     el.points = points;
     let lw = clamp(trans.s * 0.58, 16, 62);
     if (track) {
@@ -291,29 +287,22 @@ export function createVisuals(desk) {
       ih = desk.image.naturalHeight,
       T = fit(w, h, iw, ih),
       xy = (p) => T.xy(world(p));
-    el.T = T;
     ctx.drawImage(desk.image, T.l, T.t, iw * T.s, ih * T.s);
-    {
-      ctx.fillStyle = "#0006";
-      ctx.fillRect(0, 0, w, h);
-      let j = desk.lapIndexAt(state.activeCar, state.frame);
-      trail(
-        ctx,
-        state.activeCar,
-        j < 0
-          ? Math.max(state.data.first, state.frame - 100)
-          : desk.frameAt(desk.lapsFor(state.activeCar)[j].start),
-        state.frame,
-        xy,
-        (s) => measuredSpeedColor(s.speed, state.data.ceiling),
-        3.3,
-      );
-      state.data.cars.forEach((_, i) => {
-        let s = desk.currentSample(i);
-        if (s && hasWorld(s))
-          dot(ctx, ...xy(s.world), i === state.activeCar ? 6 : 4, desk.cols[i]);
-      });
-    }
+    ctx.fillStyle = "#0006";
+    ctx.fillRect(0, 0, w, h);
+    let j = desk.lapIndexAt(state.activeCar, state.frame);
+    trail(
+      ctx,
+      state.activeCar,
+      j < 0
+        ? Math.max(state.data.first, state.frame - 100)
+        : desk.frameAt(desk.lapsFor(state.activeCar)[j].start),
+      state.frame,
+      xy,
+      (s) => measuredSpeedColor(s.speed, state.data.ceiling),
+      3.3,
+    );
+    carMarkers(ctx, xy);
     const pts = state.data.finish.map(T.xy);
     line(ctx, pts, "#131313", 5);
     line(ctx, pts, desk.A, 2.7);
@@ -517,6 +506,27 @@ export function createVisuals(desk) {
   function feltG(s, sign, x, y, scale) {
     return [x - scale * sign * s.g_lat, y + scale * s.g_long];
   }
+  function gScale(samples) {
+    const peak = samples.reduce(
+      (m, s) => hasG(s) ? Math.max(m, Math.hypot(s.g_long, s.g_lat)) : m,
+      1,
+    );
+    return Math.ceil(peak);
+  }
+  function gAxes(ctx, x, y, r, max, live) {
+    const axis = live ? "#3c3c3c" : "#555";
+    for (let j = 1; j <= max; j++) {
+      const radius = (r * j) / max;
+      ctx.strokeStyle = live ? (j === max ? "#4a4a4a" : "#363636") : "#444";
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      if (live) text(ctx, j + "g", x + 3, y - radius + 11, "#777", 9);
+      else text(ctx, j + "g", x + 4, y + radius - 7, "#aaa", 10);
+    }
+    line(ctx, [[x - r, y], [x + r, y]], axis);
+    line(ctx, [[x, y - r], [x, y + r]], axis);
+  }
   // Live G circle for the selected car: the current reading and a short trail.
   function liveG() {
     const el = desk.$("liveG");
@@ -526,49 +536,18 @@ export function createVisuals(desk) {
       r = Math.min(w, h) / 2 - 14,
       x = w / 2,
       y = h / 2;
-    if (!desk.carAt(state.activeCar).gScale) {
-      const peak = desk
-        .carAt(state.activeCar)
-        .samples.observed.reduce(
-          (m, s) => (hasG(s) ? Math.max(m, Math.hypot(s.g_long, s.g_lat)) : m),
-          1,
-        );
-      desk.carAt(state.activeCar).gScale = Math.ceil(peak);
-    }
-    const max = desk.carAt(state.activeCar).gScale;
-    for (let j = 1; j <= max; j++) {
-      ctx.strokeStyle = j === max ? "#4a4a4a" : "#363636";
-      ctx.beginPath();
-      ctx.arc(x, y, (r * j) / max, 0, Math.PI * 2);
-      ctx.stroke();
-      text(ctx, j + "g", x + 3, y - (r * j) / max + 11, "#777", 9);
-    }
-    line(
-      ctx,
-      [
-        [x - r, y],
-        [x + r, y],
-      ],
-      "#3c3c3c",
-    );
-    line(
-      ctx,
-      [
-        [x, y - r],
-        [x, y + r],
-      ],
-      "#3c3c3c",
-    );
+    const car = desk.carAt(state.activeCar);
+    car.gScale ??= gScale(car.samples.observed);
+    const max = car.gScale;
+    gAxes(ctx, x, y, r, max, true);
     text(ctx, "L", x - r - 10, y + 4, "#888", 10);
     text(ctx, "R", x + r + 3, y + 4, "#888", 10);
     const xy = (s) => feltG(s, sign, x, y, r / max);
     const trail = [];
-    for (const s of desk
-      .carAt(state.activeCar)
-      .samples.range(
-        state.frame - Math.round(state.data.fps * 0.6),
-        state.frame + 1,
-      )) {
+    for (const s of car.samples.range(
+      state.frame - Math.round(state.data.fps * 0.6),
+      state.frame + 1,
+    )) {
       if (hasG(s)) trail.push(xy(s));
     }
     if (trail.length > 1)
@@ -616,36 +595,10 @@ export function createVisuals(desk) {
         )) {
         if (hasG(s)) el.samples.push(s);
       }
-      el.peak = el.samples.reduce(
-        (m, s) => Math.max(m, Math.ceil(Math.hypot(s.g_long, s.g_lat))),
-        1,
-      );
+      el.peak = gScale(el.samples);
     }
-    const samples = el.samples,
-      max = el.peak;
-    for (let j = 1; j <= max; j++) {
-      ctx.strokeStyle = "#444";
-      ctx.beginPath();
-      ctx.arc(x, y, (r * j) / max, 0, Math.PI * 2);
-      ctx.stroke();
-      text(ctx, j + "g", x + 4, y + (r * j) / max - 7, "#aaa", 10);
-    }
-    line(
-      ctx,
-      [
-        [x - r, y],
-        [x + r, y],
-      ],
-      "#555",
-    );
-    line(
-      ctx,
-      [
-        [x, y - r],
-        [x, y + r],
-      ],
-      "#555",
-    );
+    const { samples, peak: max } = el;
+    gAxes(ctx, x, y, r, max, false);
     text(ctx, "Braking", x, 10, "#aaa", 11, "center");
     text(ctx, "Acceleration", x, h - 10, "#aaa", 11, "center");
     text(ctx, "L", x - r - 12, y + 4, "#aaa", 11);

@@ -19,42 +19,30 @@ import { num, sg } from "./measurements.js";
 
 export function createViews(desk) {
   const { state } = desk;
-  const allLaps = () => state.data.cars.flatMap((r) => r.laps),
-    best = () => Math.min(...allLaps().map((l) => l.total)),
-    order = () =>
-      state.data.cars
-        .map((_, i) => i)
-        .sort(
-          (i, j) =>
-            desk.carAt(i).stats.best_lap_time -
-            desk.carAt(j).stats.best_lap_time,
-        ),
-    ideal = (i) => sectorBests(i).reduce((s, t) => s + t, 0);
-  const sectorBests = (i) =>
-    [0, 1, 2].map((k) => Math.min(...desk.lapsFor(i).map((l) => l.sec[k])));
-  function standings() {
+  const lapLabel = (lap) => "L" + lap.n + (lap.est ? " ≈" : lap.miss ? " *" : "");
+  function standings({ order, ideal, minimum }) {
     return tab(
       ["Car", "Laps", "Best lap", "Gap", "Ideal", "Max " + state.unit],
-      order().map((i, n) => {
+      order.map((i, n) => {
         let t = desk.carAt(i).stats;
         return row(
           [
             desk.label(i),
             desk.lapsFor(i).length,
             desk.tint(num(t.best_lap_time), n ? desk.W : desk.G),
-            n ? sg(t.best_lap_time - best()) : "—",
-            num(ideal(i)),
+            n ? sg(t.best_lap_time - minimum) : "—",
+            num(ideal[i]),
             num(desk.speed(t.top_speed), 1),
           ],
           ["selectCar", i],
-          state.page === 1 && state.activeCar === i,
+          state.activeCar === i,
           desk.cols[i],
         );
       }),
     );
   }
-  function check(car, lap) {
-    const index = state.selection.findIndex((item) => same(item, { car, lap }));
+  const slotFor = (car, lap) => state.selection.findIndex((item) => same(item, { car, lap }));
+  function check(car, lap, index = slotFor(car, lap)) {
     return (
       '<input type="checkbox" aria-label="L' +
       desk.lapsFor(car)[lap].n +
@@ -65,12 +53,7 @@ export function createViews(desk) {
       ">"
     );
   }
-  function timing() {
-    const minimum = best(),
-      splits = state.data.cars.map((_, i) => sectorBests(i));
-    const rows = state.data.cars.flatMap((r, i) =>
-      r.laps.map((l, j) => ({ i, j, l })),
-    );
+  function timing({ rows, minimum, splits }) {
     if (state.sorted) rows.sort((x, y) => x.l.total - y.l.total);
     return tab(
       ["", "Car", "Lap", "Time", "S1", "S2", "S3", "Gap"],
@@ -79,7 +62,7 @@ export function createViews(desk) {
           [
             check(i, j),
             desk.label(i),
-            "L" + l.n + (l.est ? " ≈" : l.miss ? " *" : ""),
+            lapLabel(l),
             "<b>" + num(l.total) + "</b>",
             ...l.sec.map((t, k) =>
               desk.tint(num(t), t === splits[i][k] ? desk.G : desk.W),
@@ -107,50 +90,47 @@ export function createViews(desk) {
       "quickCompare",
     );
   // Lap and speed metrics for one car, in the order the summary shows them.
-  function carMetrics(i) {
-    const times = desk.lapsFor(i).map((l) => l.total);
-    const top = times.length ? Math.min(...times) : null;
-    const length =
-      Number.isFinite(state.data.length) && state.data.length > 0
-        ? state.data.length
-        : null;
+  function carMetrics(i, { order, ideal }) {
+    const car = desk.carAt(i);
+    const top = desk.raceBest(i).total;
+    const length = state.data.length;
     return {
       laps: [
-        ["Timed laps", times.length],
-        ["Best lap", num(top), "s", i === order()[0] ? desk.A : desk.W],
-        ["Average lap", num(desk.carAt(i).average), "s"],
-        ["Ideal lap", num(ideal(i)), "s", desk.G],
-        ["Consistency", num(desk.carAt(i).consistency, 1), "%"],
+        ["Timed laps", car.laps.length],
+        ["Best lap", num(top), "s", i === order[0] ? desk.A : desk.W],
+        ["Average lap", num(car.average), "s"],
+        ["Ideal lap", num(ideal[i]), "s", desk.G],
+        ["Consistency", num(car.consistency, 1), "%"],
       ],
       speed: [
-        ["Peak speed", num(desk.speed(desk.carAt(i).peak), 1), state.unit],
+        ["Peak speed", num(desk.speed(car.peak), 1), state.unit],
         [
           "Average speed",
-          num(desk.speed(desk.carAt(i).stats.average_speed), 1),
+          num(desk.speed(car.stats.average_speed), 1),
           state.unit,
         ],
         [
           "Best lap speed",
-          num(desk.speed(length && top && (length / top) * 3.6), 1),
+          num(desk.speed((length / top) * 3.6), 1),
           state.unit,
         ],
         [
           "Distance tracked",
-          num(desk.carAt(i).stats.measured_distance, 1),
+          num(car.stats.measured_distance, 1),
           "m",
         ],
-        ["Peak G", num(desk.carAt(i).maxG, 2), "g"],
+        ["Peak G", num(car.maxG, 2), "g"],
       ],
       length,
     };
   }
   // One table for every case: the fastest car alone, or every car when
   // expanded. Collapsing changes only the number of rows.
-  function summary() {
-    const fastest = order()[0];
+  function summary(stats) {
+    const fastest = stats.order[0];
     const multi = state.data.cars.length > 1;
     const open = multi && state.summaryOpen;
-    const rows = (open ? order() : [fastest]).map((i) => [i, carMetrics(i)]);
+    const rows = (open ? stats.order : [fastest]).map((i) => [i, carMetrics(i, stats)]);
     const heads = rows[0][1];
     const toggle = multi
       ? '<button class="flat summaryToggle" data-action="toggleSummary" aria-expanded="' +
@@ -220,7 +200,21 @@ export function createViews(desk) {
             )
           : ""),
     );
-    const metrics = summary();
+    // Derive rankings and sector minima once for all tables in this report.
+    const { cars } = state.data;
+    const splits = cars.map(({ laps }) =>
+      [0, 1, 2].map((k) => Math.min(...laps.map((l) => l.sec[k]))),
+    );
+    const stats = {
+      rows: desk.lapRows(),
+      splits,
+      ideal: splits.map((times) => times.reduce((sum, t) => sum + t, 0)),
+      order: cars.map((_, i) => i).sort((i, j) =>
+        cars[i].stats.best_lap_time - cars[j].stats.best_lap_time,
+      ),
+      minimum: Math.min(...cars.map((_, i) => desk.raceBest(i).total)),
+    };
+    const metrics = summary(stats);
     // Compact rows for every car, then a live G circle for the selected car.
     const right = block(
       head("Current cars", "Speed") +
@@ -285,11 +279,11 @@ export function createViews(desk) {
         "Lap times",
         btn(state.sorted ? "Lap order" : "Sort by time", "sort"),
       ) +
-        add(timing(), "block") +
+        add(timing(stats), "block") +
         add("Personal best sector　 ·　 * Gaps　 ·　 ≈ Estimated"),
     );
     const rankings = block(
-      head("Classification", "Ranked by best lap") + add(standings(), "block"),
+      head("Classification", "Ranked by best lap") + add(standings(stats), "block"),
     );
     const lapTimes = block(
       head("Lap progression", "Time in seconds") + canvas("pacegraph"),
@@ -302,13 +296,13 @@ export function createViews(desk) {
         '<div id="transport"></div>' +
         add(
           add(times + rankings, "column") +
-            add(lapTimes + block(breakdown()), "column"),
+            add(lapTimes + block(breakdown(stats)), "column"),
           "overviewTables",
         ),
     );
     desk.player();
   }
-  function videoPanel(id, name, color, read = "") {
+  function videoPanel(id, name, color) {
     return (
       '<figure><canvas id="' +
       id +
@@ -318,45 +312,23 @@ export function createViews(desk) {
       name +
       '</span><span class="readout" id="r' +
       id +
-      '">' +
-      read +
-      "</span></figure>"
+      '"></span></figure>'
     );
   }
-  function laplist() {
-    return state.data.cars
-      .map((r, i) =>
-        r.laps
-          .map((l, j) => {
-            const slot = state.selection.findIndex(
-              (k) => k.car === i && k.lap === j,
-            );
-            return (
-              '<div class="rowpick ' +
-              (slot === 0 ? "sel" : "") +
-              '" style="--c:' +
-              (slot < 0 ? desk.cols[i] : desk.co(slot)) +
-              '">' +
-              check(i, j) +
-              btn(
-                "<span>" +
-                  (slot >= 0 ? chip(desk.co(slot)) : "") +
-                  r.name +
-                  " L" +
-                  l.n +
-                  (l.est ? " ≈" : l.miss ? " *" : "") +
-                  "</span><strong>" +
-                  num(l.total) +
-                  "</strong>",
-                ["focusLap", i, j],
-                "pick",
-              ) +
-              "</div>"
-            );
-          })
-          .join(""),
-      )
-      .join("");
+  function laplist(rows) {
+    return rows.map(({ i, j, l }) => {
+      const slot = slotFor(i, j);
+      const color = slot < 0 ? desk.cols[i] : desk.co(slot);
+      const label = (slot < 0 ? "" : chip(color)) + desk.carAt(i).name + " " + lapLabel(l);
+      const pick = btn(
+        "<span>" + label + "</span><strong>" + num(l.total) + "</strong>",
+        ["focusLap", i, j],
+        "pick",
+      );
+      const selected = slot === 0 ? "sel" : "";
+      return '<div class="rowpick ' + selected + '" style="--c:' + color + '">' +
+        check(i, j, slot) + pick + "</div>";
+    }).join("");
   }
   function splits() {
     const many = state.selection.length > 1;
@@ -422,10 +394,11 @@ export function createViews(desk) {
     const turns = state.data.turns
       .map((t, i) => btn(desk.esc(t.name), ["turn", i]))
       .join("");
+    const laps = desk.lapRows();
     const left = add(
       block(
-        head("Select lap", state.selection.length + " / " + allLaps().length) +
-          add(laplist(), "block"),
+        head("Select lap", state.selection.length + " / " + laps.length) +
+          add(laplist(laps), "block"),
       ) +
         (turns ? block(head("Jump to corner") + add(turns, "turns")) : "") +
         block(head("G meter") + canvas("meter")),
@@ -491,12 +464,13 @@ export function createViews(desk) {
       desk.seek(pts.indexOf(Math.min(...pts)));
     });
   }
-  function breakdown() {
-    const pb = raceBest(state.activeCar),
-      fast = sectorBests(state.activeCar),
-      spread =
-        Math.max(...desk.lapsFor(state.activeCar).map((l) => l.total)) -
-        pb.total;
+  function breakdown({ splits, ideal }) {
+    const i = state.activeCar;
+    const pb = desk.raceBest(i);
+    const { laps, consistency } = desk.carAt(i);
+    const spread = consistency == null && laps.length > 1
+      ? num(Math.max(...laps.map((l) => l.total)) - pb.total)
+      : "—";
     return (
       head(
         desk.label(state.activeCar) + "　<span>Sector potential</span>",
@@ -505,17 +479,15 @@ export function createViews(desk) {
       '<div class="sectors">' +
       tab(
         ["Sector", "Best lap", "Fastest split", "From", "Potential"],
-        fast.map((t, j) => {
-          let k = desk
-              .lapsFor(state.activeCar)
-              .findIndex((l) => l.sec[j] === t),
+        splits[i].map((t, j) => {
+          const k = laps.findIndex((l) => l.sec[j] === t),
             z = pb.sec[j] - t;
           return row(
             [
               "S" + (j + 1),
               num(pb.sec[j]),
               num(t),
-              "L" + desk.lapsFor(state.activeCar)[k].n,
+              "L" + laps[k].n,
               z > 0.0005 ? desk.tint(num(z), desk.A) : "—",
             ],
             z > 0.0005 ? ["inspect", j, k] : "",
@@ -526,19 +498,11 @@ export function createViews(desk) {
       "</div>" +
       band([
         ["Best lap", num(pb.total), "s"],
-        ["Ideal lap", num(ideal(state.activeCar)), "s"],
-        ["Potential", num(pb.total - ideal(state.activeCar)), "s", desk.A],
-        [
-          desk.carAt(state.activeCar).consistency == null
-            ? "Lap range"
-            : "Consistency",
-          desk.carAt(state.activeCar).consistency == null
-            ? desk.lapsFor(state.activeCar).length > 1
-              ? num(spread)
-              : "—"
-            : num(desk.carAt(state.activeCar).consistency, 1),
-          desk.carAt(state.activeCar).consistency == null ? "s" : "%",
-        ],
+        ["Ideal lap", num(ideal[i]), "s"],
+        ["Potential", num(pb.total - ideal[i]), "s", desk.A],
+        consistency == null
+          ? ["Lap range", spread, "s"]
+          : ["Consistency", num(consistency, 1), "%"],
       ])
     );
   }
@@ -550,21 +514,19 @@ export function createViews(desk) {
     desk.go(3);
     desk.part(j);
   }
-  const raceBest = (i) => desk.lapsFor(i)[desk.fastestIndex(i)];
 
   function cameraPanels() {
-    return split("1fr " + (state.data.cars.length > 3 ? "31%" : "23%"), "1fr", [
+    const { cars } = state.data;
+    const wide = cars.length > 3;
+    const rows = Math.ceil(cars.length / (wide ? 2 : 1));
+    return split(wide ? "1fr 31%" : "1fr 23%", "1fr", [
       block(head("Camera", "Fading trail　 /　 0.8 s") + canvas("cam")),
       block(
         head("Car focus") +
           split(
-            state.data.cars.length > 3 ? "1fr 1fr" : "1fr",
-            "repeat(" +
-              Math.ceil(
-                state.data.cars.length / (state.data.cars.length > 3 ? 2 : 1),
-              ) +
-              ",1fr)",
-            state.data.cars.map((r, i) =>
+            wide ? "1fr 1fr" : "1fr",
+            "repeat(" + rows + ",1fr)",
+            cars.map((r, i) =>
               videoPanel("focus" + i, r.name, desk.cols[i]),
             ),
             "flex:1",
@@ -573,5 +535,5 @@ export function createViews(desk) {
     ]);
   }
 
-  return { allLaps, report, compare, inspect, raceBest, cameraPanels };
+  return { report, compare, inspect, cameraPanels };
 }

@@ -72,36 +72,23 @@ export function createControls(desk) {
     });
     paletteByLap = retained;
   }
+  function leaveComparison() {
+    state.frame = desk.vf(0);
+    state.activeCar = state.selection[0].car;
+  }
   function go(p) {
     if (p !== 1 && p !== (state.data.basic ? 2 : 3)) return;
     if (p === 3 && !state.selection.length) {
       const j = desk.lapIndexAt(state.activeCar);
-      state.selection = [
-        {
-          car: state.activeCar,
-          lap: j < 0 ? desk.fastestIndex(state.activeCar) : j,
-        },
-      ];
-      state.q =
-        j < 0
-          ? 0
-          : desk.byTime(
-              state.frame / state.data.fps - desk.selectedLap(0).start,
-            );
+      selectLap(state.activeCar, j < 0 ? desk.fastestIndex(state.activeCar) : j, j >= 0);
     }
-    if (state.page === 3 && p === 1 && state.selection.length) {
-      state.frame = desk.vf(0);
-      state.activeCar = state.selection[0].car;
-    }
+    if (state.page === 3 && p === 1 && state.selection.length) leaveComparison();
     state.page = p;
     desk.render();
   }
   function toggleLap(car, lap) {
     if (!state.selection.length) state.q = 0;
-    if (state.page === 3 && state.selection.length === 1) {
-      state.frame = desk.vf(0);
-      state.activeCar = state.selection[0].car;
-    }
+    if (state.page === 3 && state.selection.length === 1) leaveComparison();
     state.selection = selection.toggle(state.selection, {
       car,
       lap,
@@ -121,13 +108,15 @@ export function createControls(desk) {
     );
     desk.render();
   }
-  function singleLap(car, lap, current = false) {
-    const preserve = state.page === 3 && current;
+  function selectLap(car, lap, current) {
     state.selection = [{ car, lap }];
-    if (!preserve)
-      state.q = current
-        ? desk.byTime(state.frame / state.data.fps - desk.selectedLap(0).start)
-        : 0;
+    if (current && state.page === 3) return;
+    state.q = current
+      ? desk.byTime(state.frame / state.data.fps - desk.selectedLap(0).start)
+      : 0;
+  }
+  function singleLap(car, lap, current = false) {
+    selectLap(car, lap, current);
     go(3);
   }
   function quickCompare() {
@@ -168,6 +157,10 @@ export function createControls(desk) {
       )
       .join("") +
     "</select>";
+  const toggle = (key) => () => {
+    state[key] = !state[key];
+    desk.render();
+  };
   function mount({
     data,
     library,
@@ -213,30 +206,15 @@ export function createControls(desk) {
         state.selection = [];
         desk.render();
       },
-      sort() {
-        state.sorted = !state.sorted;
-        desk.render();
-      },
-      toggleSummary() {
-        state.summaryOpen = !state.summaryOpen;
-        desk.render();
-      },
+      sort: toggle("sorted"),
+      toggleSummary: toggle("summaryOpen"),
       setLayer(index) {
         state.trackLayer = index;
         desk.render();
       },
-      toggleSync() {
-        state.distanceSync = !state.distanceSync;
-        desk.render();
-      },
-      toggleFollow() {
-        state.follow = !state.follow;
-        desk.render();
-      },
-      toggleBoxes() {
-        state.boxes = !state.boxes;
-        desk.render();
-      },
+      toggleSync: toggle("distanceSync"),
+      toggleFollow: toggle("follow"),
+      toggleBoxes: toggle("boxes"),
       zoom(id) {
         const target = $(id).parentElement;
         if (env.document.fullscreenElement) env.document.exitFullscreen();
@@ -286,10 +264,7 @@ export function createControls(desk) {
     state.frame =
       prior?.frame ??
       clamp(
-        Math.ceil(
-          desk.lapsFor(state.activeCar)[desk.fastestIndex(state.activeCar)]
-            .start * state.data.fps,
-        ),
+        Math.ceil(desk.raceBest(state.activeCar).start * state.data.fps),
         state.data.first,
         state.data.last,
       );
