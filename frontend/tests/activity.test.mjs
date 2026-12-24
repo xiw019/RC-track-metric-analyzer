@@ -5,7 +5,7 @@ import {
   clipRange,
   nextSessionName,
   localDate,
-  mapSources,
+  viewName,
   matchingSessions,
   rangeInput,
   resumeJob,
@@ -27,15 +27,9 @@ test("the Run opens a timing view only when it has timing or competing sources",
   assert.equal(timingView({ sources: [raw, report] }), "results");
 });
 
-test("a track can use the calibration of an available Run independently of its original recording", () => {
-  const sources = [
-    { id: "camera", name: "12345678_A.mov", available: true },
-    { id: "missing", name: "B.mov", available: false },
-  ];
-  const runs = [{ name: "Warmup", sources }];
-  assert.deepEqual(mapSources([{ name: "Thursday", runs }]), [
-    { id: "camera", name: "Thursday / Warmup / A.mov" },
-  ]);
+test("track references and reports share labels without generated recording prefixes", () => {
+  assert.equal(viewName("Thursday", "Warmup", "12345678_A.mov"), "Thursday / Warmup / A.mov");
+  assert.equal(viewName("Friday", "Run 2", "front_A.mov"), "Friday / Run 2 / front_A.mov");
 });
 
 test("use the driving day even when local time crosses the UTC date", () => {

@@ -29,7 +29,7 @@ export function useSessionNavigation() {
     const owner = { sessionId: session.id, runId: run.id };
     setView(typeof target === "string"
       ? { kind: target, ...owner, title: run.name }
-      : { kind: "report", ...owner, linkId: target.id, title: viewName(session, run, target) });
+      : { kind: "report", ...owner, linkId: target.id, title: viewName(session.name, run.name, target.name) });
   }
 
   function returnToRun(sessionId: string, runId?: string, linkId?: string) {

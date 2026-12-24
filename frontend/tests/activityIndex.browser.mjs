@@ -30,6 +30,20 @@ export async function checkActivityIndex(page, origin) {
     released.resolve();
   });
   await page.route(list + "/" + empty.id, (route) => route.fulfill({ json: empty }));
+  const library = origin + "/api/track-library";
+  const first = { id: "one", name: "New course", layouts: [] };
+  const oval = { id: "two", name: "Club oval", layouts: [{ id: "l", name: "Indoor", revisions: [] }] };
+  let writes = 0;
+  await page.route(library, (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: [first, oval] });
+    if (!writes++) return route.fulfill({ status: 503, json: { detail: "Track not saved" } });
+    return route.fulfill({ json: { ...first, id: "three", name: route.request().postDataJSON().name } });
+  });
+  let references = 0;
+  await page.route(library + "/sources", (route) => {
+    if (!references++) return route.fulfill({ status: 503, json: { detail: "Sources unavailable" } });
+    return route.fulfill({ json: [{ id: link.id, session: "Thursday", run: "Warmup", name: "12345678_A.mov" }] });
+  });
   await page.goto(origin);
   await heading(owner).waitFor();
   await Promise.all([page.waitForRequest(list + "/" + slow.id), pick(slow).click()]);
@@ -45,7 +59,33 @@ export async function checkActivityIndex(page, origin) {
   assert.deepEqual(reads, ["index"]);
   await button("Track library").click();
   await button("Create track").waitFor();
-  assert.deepEqual(reads, ["index", "all"]);
+  await heading(first).waitFor();
+  assert.equal(references, 0);
+  await page.locator(".actPick").filter({ hasText: oval.name }).click();
+  await page.getByText("Sources unavailable", { exact: true }).waitFor();
+  await button("Draw map").click();
+  const x = page.getByLabel("X (m)", { exact: true });
+  await x.fill("1");
+  await button("Retry").click();
+  await page.getByText("Sources unavailable", { exact: true }).waitFor({ state: "hidden" });
+
+  // A failed creation must keep the selected track and its in-progress drawing.
+  const name = page.getByLabel("Track name", { exact: true });
+  await name.fill("Summer");
+  await button("Create track").click();
+  await page.getByText("Track not saved", { exact: true }).waitFor();
+  assert.equal(await name.inputValue(), "Summer");
+  assert.ok(await heading(oval).isVisible());
+  assert.equal(await x.inputValue(), "1");
+  await button("Cancel").click();
+  const picker = page.getByLabel("Reference run", { exact: true });
+  await picker.selectOption(link.id);
+  assert.equal(await picker.locator("option:checked").textContent(), "Thursday / Warmup / A.mov");
+  assert.equal(references, 2);
+  await button("Create track").click();
+  await heading({ name: "Summer" }).waitFor();
+  assert.equal(await name.inputValue(), "");
+  assert.deepEqual(reads, ["index"]);
 
   // A queue that finishes loading after the index must find the real Session.
   await page.goto("about:blank");

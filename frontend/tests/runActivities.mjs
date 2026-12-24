@@ -236,8 +236,16 @@ try {
   assert.equal(full.tracked, true);
   assert.equal(clip.tracked, false);
   await calibrateOval(clip.id);
+  await page.route("**/api/track-library/matches/**", failProbe, { times: 1 });
   await button("Identify track").click();
+  await home.getByText("Busy", { exact: true }).waitFor();
+  await button("Retry").click();
+  await home.getByText("Busy", { exact: true }).waitFor({ state: "hidden" });
+  await page.route("**/api/track-library/registrations/**", failProbe, { times: 1 });
   await button("Align camera").click();
+  await home.getByText("Busy", { exact: true }).waitFor();
+  await button("Retry").click();
+  await home.getByLabel("Calibrated camera", { exact: true }).waitFor();
   const cameraSource = select("Camera source");
   await select("Recording to identify").selectOption(clip.id);
   await home.locator(".trackMatch polygon").first().waitFor();

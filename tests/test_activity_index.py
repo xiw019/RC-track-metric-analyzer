@@ -38,6 +38,31 @@ class ActivityIndexTests(unittest.TestCase):
         headers.extend(('X-RC-Source', job) for job in jobs)
         return self.client.get('/api/activities', headers=headers).raise_for_status().json()
 
+    def test_map_references_preserve_links_and_order_without_reading_session_details(self):
+        def references():
+            with patch.object(ActivityWorkspace, 'read', side_effect=AssertionError('Loaded entire library')):
+                return self.client.get('/api/track-library/sources').raise_for_status().json()
+
+        self.assertEqual(references(), [])
+        key, first, path = self.add('First')
+        _, _, offline = self.add('Missing')
+        offline.unlink()
+        asset = self.ws.store.asset_id(path.name)
+        with patch('src.web.services.media.video_metadata', return_value=dict(frames=24)):
+            shared, version = self.ws.import_session('Later', self.day, asset)
+            shared, version = self.ws.import_run(shared.id, asset, version)
+        expected = [dict(id=run.sources[0].id, session='Later', run=run.name, name=path.name)
+                    for run in shared.runs]
+        original = dict(id=first, session='First', run='Run 1', name=path.name)
+        self.assertEqual(references(), [*expected, original])
+        self.ws.catalogue.move_to_trash(shared, version, 0)
+        self.assertEqual(references(), [expected[1], original])
+        session, version = self.ws.catalogue.get(key)
+        self.ws.catalogue.move_to_trash(session, version, None)
+        self.assertEqual(references(), [expected[1]])
+        path.write_bytes(b'replaced')
+        self.assertEqual(references(), [])
+
     def test_selected_session_matches_detail_without_visiting_other_sources(self):
         self.assertEqual(self.index(), [])
         first, _, _ = self.add('First')

@@ -132,8 +132,8 @@ export function cameraName(source: Named, index = -1) {
   return (index < 0 ? "" : (index + 1) + " · ") + recordingName(source.name);
 }
 
-export function viewName(session: Activity, run: Run, source: Source) {
-  return [session.name, run.name, recordingName(source.name)].join(" / ");
+export function viewName(session: string, run: string, name: string) {
+  return [session, run, recordingName(name)].join(" / ");
 }
 
 export type AnalysisChoice = Named & { sessionId: string; runId: string };
@@ -175,19 +175,6 @@ export function resumeJob(items: Activity[], jobs: Job[]) {
     const match = chooseSource(runChoices(session), job.video_id);
     if (match) return { ...match, job };
   }
-}
-
-export function mapSources(items: Activity[]) {
-  return items.flatMap((session) =>
-    session.runs.flatMap((run) =>
-      run.sources
-        .filter((source) => source.available)
-        .map((source) => ({
-          id: source.id,
-          name: viewName(session, run, source),
-        })),
-    ),
-  );
 }
 
 export function revisions(tracks: Track[]) {

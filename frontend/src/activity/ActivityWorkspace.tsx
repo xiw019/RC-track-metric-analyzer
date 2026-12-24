@@ -369,7 +369,6 @@ export default function ActivityWorkspace({
       return (
         <TrackLibrary
           tracks={tracks}
-          sessions={items}
           publish={(path, body, done) =>
             void act(async () => {
               const track = await api<Track>("/track-library" + path, {

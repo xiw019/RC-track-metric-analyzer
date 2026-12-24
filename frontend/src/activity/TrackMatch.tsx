@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef } from "react";
+import { useState } from "react";
+import { useTrackRead } from "./useTrackRead";
 import { api } from "../api";
 import "./trackMatch.css";
 
@@ -41,36 +42,22 @@ type Props = {
   disabled?: boolean;
 };
 
-export function TrackMatch({ url, live, disabled }: Props) {
-  const [result, setResult] = useState<Result>();
-  const [error, setError] = useState("");
+export function TrackMatch(props: Props) {
+  const { result, warning, fail } = useTrackRead<Result>(props.url);
+  if (!result) return warning || <p role="status">Checking known layouts…</p>;
+  if (props.live && !result.data.total) return null;
+  return <MatchReview {...props} result={result.data} signal={result.signal} fail={fail} />;
+}
+
+function MatchReview({
+  url, live, disabled, result, signal, fail,
+}: Props & { result: Result; signal: AbortSignal; fail: (error: string) => void }) {
   const [written, setWritten] = useState<Action>();
   const [saving, setSaving] = useState(false);
-  const [attempt, refresh] = useState(0);
   const [index, choose] = useState(0);
   const [loaded, ready] = useState(false);
-  const controller = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const c = new AbortController();
-    controller.current = c;
-    setError("");
-    setResult(undefined);
-    choose(0);
-    ready(false);
-    setSaving(false);
-    setWritten(undefined);
-    api<Result>(url, { signal: c.signal, cache: "no-store" })
-      .then((data) => {
-        if (!c.signal.aborted) setResult(data);
-      })
-      .catch((e) => {
-        if (!c.signal.aborted) setError(e.message);
-      });
-    return () => c.abort();
-  }, [url, attempt]);
   async function decide(action: Action) {
-    const signal = controller.current?.signal;
-    if (!result || !signal || signal.aborted || saving) return;
+    if (signal.aborted || saving) return;
     setSaving(true);
     try {
       await api(url, {
@@ -83,18 +70,11 @@ export function TrackMatch({ url, live, disabled }: Props) {
         setWritten(action);
       }
     } catch (e) {
-      if (!signal.aborted) setError((e as Error).message);
+      if (!signal.aborted) fail((e as Error).message);
     } finally {
       if (!signal.aborted) setSaving(false);
     }
   }
-  if (error)
-    return (
-      <p role="alert">
-        <span>{error}</span>{" "}
-        <button onClick={() => refresh((x) => x + 1)}>Retry</button>
-      </p>
-    );
   if (written)
     return (
       <strong role="status">
@@ -105,8 +85,6 @@ export function TrackMatch({ url, live, disabled }: Props) {
             : "Match declined"}
       </strong>
     );
-  if (!result) return <p role="status">Checking known layouts…</p>;
-  if (live && !result.total) return null;
   const { bird, status, candidates } = result;
   const candidate = candidates[index];
   const [x, y] = bird.maskOrigin,
@@ -129,7 +107,7 @@ export function TrackMatch({ url, live, disabled }: Props) {
             width={w}
             height={h}
             onLoad={() => ready(true)}
-            onError={() => setError("Could not load the camera image.")}
+            onError={() => fail("Could not load the camera image.")}
           />
           {candidate?.rings.map((ring, i) => (
             <polygon key={i} points={ring.join(" ")} stroke="#4cf0a2" />

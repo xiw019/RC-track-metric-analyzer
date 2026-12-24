@@ -127,6 +127,18 @@ class ActivityCatalogue:
         with self.transaction() as db:
             return self._sessions(db, key)
 
+    def map_sources(self):
+        """Read reference labels and pins in display order, without constructing the Session tree."""
+        with self.transaction() as db:
+            if db is None:
+                return []
+            rows = db.execute("""SELECT v.*, s.kind, s.asset_id AS source_asset, s.start_frame, s.end_frame,
+                s.offset_s, s.session, s.run, a.name AS visit, r.name AS outing
+                FROM visible_sources s JOIN recording_views v ON v.id=s.id
+                JOIN runs r ON r.id=s.run JOIN activities a ON a.id=s.session
+                ORDER BY a.rowid DESC, r.position, s.position""")
+            return [(row['visit'], row['outing'], _recording(row).view) for row in rows]
+
     def recordings(self, keys):
         with self.transaction() as db:
             return _recordings(db, keys)
