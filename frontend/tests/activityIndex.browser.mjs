@@ -69,6 +69,8 @@ export async function checkActivityIndex(page, origin) {
   await button("Retry").click();
   await page.getByText("Sources unavailable", { exact: true }).waitFor({ state: "hidden" });
 
+  assert.ok(await x.evaluate((el) => el.closest(".actMain") === document.activeElement));
+
   // A failed creation must keep the selected track and its in-progress drawing.
   const name = page.getByLabel("Track name", { exact: true });
   await name.fill("Summer");

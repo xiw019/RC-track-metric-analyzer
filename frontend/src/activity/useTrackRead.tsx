@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { api } from "../api";
 
 // Each source is mounted with its own key. A retry replaces its review and
@@ -18,13 +18,15 @@ export function useTrackRead<T>(url: string, enabled = true) {
     return () => controller.abort();
   }, [url, active, attempt]);
 
-  function reload() {
+  function reload(event: MouseEvent<HTMLButtonElement>) {
+    // The host section survives both the retry button and the loading state.
+    event.currentTarget.closest("section")?.focus({ preventScroll: true });
     setResponse(undefined);
     retry((n) => n + 1);
   }
   const warning = response && "error" in response && (
     <p role="alert">
-      <span>{response.error}</span> <button onClick={reload}>Retry</button>
+      <span>{response.error}</span> <button type="button" onClick={reload}>Retry</button>
     </p>
   );
   return {

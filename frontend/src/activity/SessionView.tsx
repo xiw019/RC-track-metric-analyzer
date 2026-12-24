@@ -60,7 +60,7 @@ function RecordingTool({ choices, tool, children }: {
     );
   }
   return (
-    <section className="actRun">
+    <section className="actRun" tabIndex={-1}>
       <div className="actBar">
         <label>
           {identify ? "Recording to identify" : "Camera source"}

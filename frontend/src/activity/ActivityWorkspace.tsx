@@ -499,7 +499,7 @@ export default function ActivityWorkspace({
             : "Drop a video to create a new session and Run 1."}
         </div>
       )}
-      {transfer != null && <progress max={1} value={transfer} />}
+      {transfer != null && <progress aria-label="Upload video" max={1} value={transfer} />}
       {showHomeStatus && error && (
         <div className="banner warn" role="alert">
           <span>{error}</span>

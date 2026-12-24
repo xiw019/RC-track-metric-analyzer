@@ -255,6 +255,7 @@ try {
   await button("Retry").press("Enter");
   await home.getByLabel("Calibrated camera", { exact: true }).waitFor();
   const cameraSource = select("Camera source");
+  assert.ok(await cameraSource.evaluate((el) => el.closest("section") === document.activeElement));
   await select("Recording to identify").selectOption(clip.id);
   await home.locator(".trackMatch polygon").first().waitFor();
   assert.equal(await cameraSource.inputValue(), full.id);

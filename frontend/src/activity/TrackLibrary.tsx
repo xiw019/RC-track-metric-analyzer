@@ -67,7 +67,7 @@ export default function TrackLibrary({ tracks, publish }: Props) {
           </button>
         ))}
       </div>
-      <div className="actMain">
+      <section className="actMain" tabIndex={-1}>
         <h2 translate="no">{track?.name}</h2>
         <p>
           Review a Run outline or draw a map in metres. Earlier revisions stay
@@ -114,7 +114,7 @@ export default function TrackLibrary({ tracks, publish }: Props) {
             ))}
           </>
         )}
-      </div>
+      </section>
     </>
   );
 }
