@@ -356,6 +356,12 @@ try {
   await home.getByText("独立检验误差", { exact: true }).waitFor();
   for (const width of [390, 768, 1366]) {
     await page.setViewportSize({ width, height: 768 });
+    // Wait for the compact Session rail to replace the desktop list (and back).
+    await home.locator(".sessionRail > select").waitFor({
+      state: width <= 680 ? "visible" : "detached",
+    });
+    await views.first().waitFor();
+    await views.last().waitFor();
     // Measure both SVG viewports in the same layout after resizing.
     const boxes = await views.evaluateAll((nodes) =>
       nodes.map((node) => {
