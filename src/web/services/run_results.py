@@ -7,7 +7,7 @@ from . import measurement_index
 from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from .practice_store import PracticeStore
 from .recording_assignments import assigned_vehicles
-from .vehicle_directory import names
+from .vehicle_directory import VehicleDirectory
 from .vehicle_shells import Shells
 
 
@@ -89,7 +89,7 @@ def _live_rows(journal, directory, shells):
     for row in journal:
         identity = row['vehicle_id']
         yield dict(id=row['id'], run=row['run'], vehicle=row['vehicle'], vehicle_id=identity,
-                   name=directory.get(identity, ''), reason=row['reason'], review=row['review'],
+                   name=directory.name(identity), reason=row['reason'], review=row['review'],
                    previous_shell=not shells.current(row['id'], identity), laps=row['laps'])
 
 
@@ -133,7 +133,7 @@ def standings(workspace, session):
                   for run, result in selected.items() if result['kind'] == 'recording']
         assignments = assigned_vehicles(db, session, scopes)
         if journal:
-            directory = names(db)
+            directory = VehicleDirectory(db, workspace, session)
             shells = Shells(db, session)
         for run, result in selected.items():
             link = result['id']

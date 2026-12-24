@@ -5,11 +5,8 @@ import cv2
 
 from .activity_catalogue import Conflict, NotFound
 from .practice_identity import record_change, visible_stint
-from . import reid_feedback, vehicle_directory, vehicle_shells
-
-
-def _shared(db):
-    return {row[0] for row in db.execute('SELECT id FROM practice_vehicles WHERE name IS NOT NULL AND shared')}
+from . import reid_feedback, vehicle_shells
+from .vehicle_directory import VehicleDirectory
 
 
 class VehicleLibrary:
@@ -20,8 +17,7 @@ class VehicleLibrary:
         """The closed library needs no photos, lap details or model fit."""
         with self.store.catalogue.transaction() as db:
             self.store._session(db)
-            stints, cars = vehicle_directory.visible(db, self.store.workspace, self.store.session,
-                                                     vehicle_directory.names(db))
+            stints, cars = VehicleDirectory(db, self.store.workspace, self.store.session).visible()
             return dict(stints=stints, cars=len(cars))
 
     def read(self):
@@ -35,16 +31,13 @@ class VehicleLibrary:
 
     def _snapshot(self, db, shells):
         rows = self.store._history(db)
-        names = vehicle_directory.names(db)
-        shared = _shared(db)
-        numbers = vehicle_directory.numbers(db, self.store.session)
-        identities = vehicle_directory.identities(db, self.store.workspace, self.store.session,
-                                                  names, numbers, stints=rows)
+        directory = VehicleDirectory(db, self.store.workspace, self.store.session)
+        identities = directory.identities(rows)
         for row in rows:
             if not shells.current(row['id'], row['vehicle_id']):
                 row['previous_shell'] = True
         for car in identities:
-            car.update(cross_session=car['id'] in shared, shell_revision=shells.revision(car['id']))
+            car.update(cross_session=directory.shared(car['id']), shell_revision=shells.revision(car['id']))
         return dict(entries=rows, identities=identities)
 
     def save_name(self, vehicle, name, previous, *, cross_session=None, previous_cross_session=None,
@@ -52,31 +45,29 @@ class VehicleLibrary:
         if previous_cross_session is not None and cross_session is None:
             raise Conflict('Refresh the vehicle library and try again.')
         with self.store.assignment_batch() as db:
-            session = self.store.session
-            names = vehicle_directory.names(db)
+            directory = VehicleDirectory(db, self.store.workspace, self.store.session)
             if vehicle is not None:
-                known = vehicle in names or vehicle in vehicle_directory.visible(
-                    db, self.store.workspace, session, names)[1]
-                if (not known or names.get(vehicle, '') != previous or
-                        cross_session is not None and previous_cross_session != (vehicle in _shared(db))):
+                known = vehicle in directory.named or vehicle in directory.visible()[1]
+                if (not known or directory.name(vehicle) != previous or
+                        cross_session is not None and previous_cross_session != directory.shared(vehicle)):
                     raise Conflict('Refresh the vehicle library and try again.')
             vehicle_shells.apply_shell_change(db, vehicle, previous_shell_revision, new_shell)
-            vehicle_directory.save_name(db, vehicle, name, names, cross_session=cross_session)
+            directory.save_name(vehicle, name, cross_session=cross_session)
 
     def move(self, changes):
         with self.store.assignment_batch() as db:
             if len({c.stint for c in changes}) != len(changes):
                 raise Conflict('Select each stint once.')
-            numbers = vehicle_directory.numbers(db, self.store.session)
-            names = vehicle_directory.names(db)
-            vehicle_directory.require_targets(db, self.store.workspace, self.store.session,
-                                              (c.target for c in changes if not c.undo), names, numbers)
+            directory = VehicleDirectory(db, self.store.workspace, self.store.session)
+            directory.require_targets(c.target for c in changes if not c.undo)
+            # All Stints split by this edit belong to the same new car.
+            targets = dict.fromkeys(c.target for c in changes)
+            numbers = {target: directory.ensure_number(target) for target in targets}
             for change in changes:
                 row = self.store.editable_stint(db, change.stint, change.revision)
                 if row['vehicle'] != change.previous:
                     raise Conflict('Reopen the completed Stint before assigning a car.')
-                # A null target means one new identity for the entire selection.
-                number = vehicle_directory.ensure_number(db, self.store.session, change.target, numbers, names)
+                number = numbers[change.target]
                 if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=? AND id!=?
                         AND started<=? AND seen>=?""",
                         (row['run'], number, change.stint, row['seen'], row['started'])).fetchone():

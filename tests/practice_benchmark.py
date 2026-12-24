@@ -18,7 +18,7 @@ if __name__ == '__main__':
 
 from src.domain.activity import ActivitySession
 from src.web.routes.live import StintMove
-from src.web.services import vehicle_directory
+from src.web.services.vehicle_directory import VehicleDirectory
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
@@ -39,8 +39,9 @@ def practice_fixture(workspace, runs, cars):
     store = PracticeStore(workspace, SESSION)
     store.prepare()
     with workspace.catalogue.transaction(write=True) as db:
-        target = vehicle_directory.save_name(db, None, 'Reference car', {})
-        vehicle_directory.add_entry(db, SESSION, vehicle=target)
+        directory = VehicleDirectory(db, workspace, SESSION)
+        target = directory.save_name(None, 'Reference car')
+        directory.ensure_number(target)
     for n in range(runs):
         run, stints = None, []
         for car in range(cars):

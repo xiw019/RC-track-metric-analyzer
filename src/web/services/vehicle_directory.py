@@ -1,6 +1,7 @@
 """Owner-local vehicles and Session numbers shared by recordings and live timing."""
 
 from collections import defaultdict
+from functools import cached_property
 import secrets
 
 from . import measurement_index
@@ -24,54 +25,78 @@ def add_entry(db, session, *, vehicle=None):
     return number
 
 
-def numbers(db, session):
-    return dict(db.execute('SELECT vehicle_id, number FROM practice_entries WHERE session=? ORDER BY number',
-                           (session,)))
+class VehicleDirectory:
+    """One catalogue transaction. Recheck visibility after assignments change."""
 
+    def __init__(self, db, workspace, session):
+        self.db = db
+        self.workspace = workspace
+        self.session = session
+        self.named = {key: (name, bool(shared)) for key, name, shared in db.execute(
+            'SELECT id, name, shared FROM practice_vehicles WHERE name IS NOT NULL ORDER BY name COLLATE NOCASE')}
 
-def ensure_number(db, session, vehicle, issued, named):
-    """Only named cars may be brought in from a different Session."""
-    if vehicle not in issued:
-        if vehicle is not None and vehicle not in named:
+    def name(self, vehicle):
+        return self.named.get(vehicle, ('', False))[0]
+
+    def shared(self, vehicle):
+        return self.named.get(vehicle, ('', False))[1]
+
+    @cached_property
+    def numbers(self):
+        return dict(self.db.execute('SELECT vehicle_id, number FROM practice_entries WHERE session=? ORDER BY number',
+                                    (self.session,)))
+
+    def ensure_number(self, vehicle):
+        """Only named cars may be brought in from a different Session."""
+        if vehicle in self.numbers:
+            return self.numbers[vehicle]
+        if vehicle is None:
+            vehicle = _create(self.db)
+        elif vehicle not in self.named:
             raise NotFound('Car not found.')
-        issued[vehicle] = add_entry(db, session, vehicle=vehicle)
-    return issued[vehicle]
+        number = add_entry(self.db, self.session, vehicle=vehicle)
+        self.numbers[vehicle] = number
+        return number
 
+    def visible(self, stints=None):
+        """Anonymous numbers need current Session evidence."""
+        cars = set(self.named)
+        if stints is None:
+            total = 0
+            for vehicle, count in self.db.execute(f"""SELECT e.vehicle_id, count(*) FROM {VISIBLE_STINTS}
+                JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+                WHERE r.session=? GROUP BY e.vehicle_id""", (self.session,)):
+                cars.add(vehicle)
+                total += count
+        else:
+            total = len(stints)
+            cars.update(row['vehicle_id'] for row in stints)
+        cars.update(_recorded(self.db, self.workspace, self.session, cars))
+        return total, cars
 
-def names(db):
-    return dict(db.execute('SELECT id, name FROM practice_vehicles WHERE name IS NOT NULL ORDER BY name COLLATE NOCASE'))
+    def identities(self, stints=None):
+        _, cars = self.visible(stints)
+        return [dict(id=k, name=self.name(k), number=self.numbers.get(k))
+                for k in dict.fromkeys([*self.named, *self.numbers]) if k in cars]
 
+    def require_targets(self, targets):
+        anonymous = {key for key in targets if key in self.numbers and key not in self.named}
+        if anonymous and not anonymous <= self.visible()[1]:
+            raise NotFound('Car not found.')
 
-def visible(db, workspace, session, named, *, stints=None):
-    """Named cars belong to the owner. Anonymous numbers need current Session evidence."""
-    cars = set(named)
-    if stints is None:
-        total = 0
-        for vehicle, count in db.execute(f"""SELECT e.vehicle_id, count(*) FROM {VISIBLE_STINTS}
-            JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
-            WHERE r.session=? GROUP BY e.vehicle_id""", (session,)):
-            cars.add(vehicle)
-            total += count
-    else:
-        # Live history already resolved the visible Runs in this transaction.
-        total = len(stints)
-        cars.update(row['vehicle_id'] for row in stints)
-    cars.update(_recorded(db, workspace, session, cars))
-    return total, cars
-
-
-def identities(db, workspace, session, named, issued, *, stints=None):
-    """Project the same owner names and Session numbers for either editor."""
-    _, cars = visible(db, workspace, session, named, stints=stints)
-    return [dict(id=k, name=named.get(k, ''), number=issued.get(k))
-            for k in dict.fromkeys([*named, *issued]) if k in cars]
-
-
-def require_targets(db, workspace, session, targets, named, issued):
-    """Check a batch against one pre-edit directory. Undo validates its own history."""
-    anonymous = {key for key in targets if key in issued and key not in named}
-    if anonymous and not anonymous <= visible(db, workspace, session, named)[1]:
-        raise NotFound('Car not found.')
+    def save_name(self, vehicle, name, *, cross_session=False):
+        name = name.strip()
+        if not name or any(k != vehicle and n.casefold() == name.casefold() for k, (n, _) in self.named.items()):
+            raise Conflict('Choose a unique car name.')
+        if vehicle is None:
+            shared = True if cross_session is None else cross_session
+            vehicle = _create(self.db, name, shared)
+        else:
+            shared, = self.db.execute(
+                'UPDATE practice_vehicles SET name=?, shared=COALESCE(?, shared) WHERE id=? RETURNING shared',
+                (name, cross_session, vehicle)).fetchone()
+        self.named[vehicle] = name, bool(shared)
+        return vehicle
 
 
 def _recorded(db, workspace, session, known):
@@ -90,16 +115,3 @@ def _recorded(db, workspace, session, known):
         indexed = index.get(source.video_id)
         version = indexed['analysis'] if indexed else source.artifact_version('tracks.json')
         yield from candidates.get((source.video_id, version), ())
-
-
-def save_name(db, vehicle, name, existing, *, cross_session=False):
-    name = name.strip()
-    if not name or any(k != vehicle and n.casefold() == name.casefold() for k, n in existing.items()):
-        raise Conflict('Choose a unique car name.')
-    if vehicle is None:
-        vehicle = _create(db, name, True if cross_session is None else cross_session)
-    else:
-        db.execute('UPDATE practice_vehicles SET name=?, shared=COALESCE(?, shared) WHERE id=?',
-                   (name, cross_session, vehicle))
-    existing[vehicle] = name
-    return vehicle

@@ -89,6 +89,22 @@ class VehicleLibraryTests(VehicleLibraryCase):
         self.assertEqual([e['vehicle_id'] for e in self.store.history()], [e['vehicle_id'] for e in before])
         self.assertEqual(self.client.patch(self.url, json=dict(changes=moves)).status_code, 409)
 
+    def test_directory_sees_split_and_name_inside_the_same_transaction(self):
+        from src.web.services.practice_identity import record_change
+        from src.web.services.vehicle_directory import VehicleDirectory
+
+        _, stint, previous = self.add(0)
+        with self.store.assignment_batch() as db:
+            directory = VehicleDirectory(db, self.workspace, self.store.session)
+            number = directory.ensure_number(None)
+            record_change(db, stint, previous, number, learn=False, undo=False)
+            [car] = directory.identities()
+            self.assertEqual(car['number'], number)
+            self.assertTrue(car['id'])
+            directory.save_name(car['id'], 'Lime', cross_session=False)
+            self.assertEqual(directory.identities(), [dict(car, name='Lime')])
+            self.assertFalse(directory.shared(car['id']))
+
     def test_batch_issues_one_number_for_the_whole_selection(self):
         from src.web.services import vehicle_directory
         run, _, _ = self.add(0)

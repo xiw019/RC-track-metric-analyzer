@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import json
 
-from . import vehicle_directory
+from .vehicle_directory import VehicleDirectory
 from .activity_catalogue import Conflict, NotFound
 
 
@@ -66,14 +66,14 @@ def _check_overlap(states, spans):
         last[vehicle] = end
 
 
-def _apply(db, scope, states, spans, names, numbers, batch):
+def _apply(db, scope, states, spans, directory, batch):
     if len({c.track for c in batch.changes}) != len(batch.changes):
         raise Conflict('Select each track once.')
     new_vehicle = None
     if batch.new_name is not None:
         if any(c.undo or c.vehicle is not None for c in batch.changes):
             raise Conflict('Choose one new car for the selection.')
-        new_vehicle = vehicle_directory.save_name(db, None, batch.new_name, names)
+        new_vehicle = directory.save_name(None, batch.new_name)
     for change in batch.changes:
         track = change.track
         if track not in states:
@@ -91,7 +91,7 @@ def _apply(db, scope, states, spans, names, numbers, batch):
             if vehicle == current.vehicle:
                 continue
             if vehicle is not None:
-                vehicle_directory.ensure_number(db, scope[0], vehicle, numbers, names)
+                directory.ensure_number(vehicle)
         # Undo is itself a new revision. A -> B -> A cannot revive an old editor.
         states[track] = _Assignment(vehicle, current.revision + 1, undo_to)
         db.execute('INSERT INTO recording_assignments VALUES(?,?,?,?,?,?,?,?)',
@@ -101,8 +101,7 @@ def _apply(db, scope, states, spans, names, numbers, batch):
 
 def _snapshot(db, workspace, scope, spans, change):
     session = scope[0]
-    names = vehicle_directory.names(db)
-    numbers = vehicle_directory.numbers(db, session)
+    directory = VehicleDirectory(db, workspace, session)
     states = {t: _Assignment() for t in spans}
     rows = db.execute("""SELECT track, vehicle, revision, undo_to FROM current_assignments
         WHERE session=? AND run=? AND source=? AND tracks_version=?""", scope)
@@ -111,9 +110,9 @@ def _snapshot(db, workspace, scope, spans, change):
             raise Conflict('Assignment history does not match this recording.')
         states[track] = _Assignment(vehicle, revision, undo_to)
     if change:
-        vehicle_directory.require_targets(db, workspace, session, (c.vehicle for c in change.changes), names, numbers)
-        _apply(db, scope, states, spans, names, numbers, change)
-    identities = vehicle_directory.identities(db, workspace, session, names, numbers)
+        directory.require_targets(c.vehicle for c in change.changes)
+        _apply(db, scope, states, spans, directory, change)
+    identities = directory.identities()
     tracks = [dict(id=k, vehicle=s.vehicle, revision=s.revision, can_undo=s.undo_to is not None)
               for k, s in states.items()]
     return identities, tracks
