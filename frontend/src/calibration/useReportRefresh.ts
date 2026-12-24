@@ -1,13 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
+import type { OpenEditor, ReportUpdate } from "../library/openRecording";
 import {
-  tracksVersion, type EditorReport, type EditorState, type ReportConflict, type SavedSetup,
+  tracksVersion, type EditorReport, type SavedSetup,
 } from "../library/recording";
 
-export function useReportRefresh(initial: EditorState) {
-  const { source } = initial;
-  const [{ setup, result, stale, revision }, setReport] = useState({
-    setup: initial.setup, result: initial.result, stale: null as "failed" | ReportConflict | null, revision: 0,
-  });
+export function useReportRefresh(editor: OpenEditor, setReport: (update: ReportUpdate) => void) {
+  const { source, setup, result, stale, revision } = editor;
 
   // Publish a saved setup and its measurements together. Keep the saved version
   // on a transient failure so retry never repeats the write.
@@ -22,7 +20,7 @@ export function useReportRefresh(initial: EditorState) {
       return { setup: nextSetup, result: next, stale: null, revision: prior.revision + 1 };
     });
     return typeof next === "string" ? null : next;
-  }, [source, setup, result]);
+  }, [source, setup, result, setReport]);
 
   async function renameResult(id: number, name: string) {
     if (!result) return;

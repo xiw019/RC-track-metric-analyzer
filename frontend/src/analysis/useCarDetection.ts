@@ -39,9 +39,10 @@ export function useCarDetection(input: Input) {
   const visible = visibleScan(current, input.frame, scanFrame, mode, playing, drawing);
   // A first automatic outline may arrive during a scan. A pick also depends on
   // the exact visible cards and the draft it would update.
-  useLayoutEffect(() => () => pending?.controller.abort(), [pending, source, setup.version]);
+  useLayoutEffect(() => pending ? () => pending.controller.abort() : undefined,
+    [pending, source, setup.version]);
   const pick = pending?.kind === "pick" ? pending.controller : null;
-  useLayoutEffect(() => () => pick?.abort(), [pick, visible, cars, editing, blocked]);
+  useLayoutEffect(() => pick ? () => pick.abort() : undefined, [pick, visible, cars, editing, blocked]);
   const suggestions = visible?.candidates ?? [];
   const matches = suggestions.map((s) => selectionTarget(cars, s.bbox));
   function retainScanAt(frame: number) {

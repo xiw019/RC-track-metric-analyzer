@@ -17,7 +17,7 @@ import {
   saveEnginePreferences,
 } from "./analysis/engine";
 import "./pit.css";
-import { openRecording } from "./library/openRecording";
+import { openRecording, updateReport, type OpenEditor, type ReportUpdate } from "./library/openRecording";
 
 import { QuickGuide, useGuide } from "./guide/QuickGuide";
 import Settings, { type StudioSettings } from "./flow/Settings";
@@ -55,10 +55,19 @@ const logo = (
   </div>
 );
 
+function useOpenEditor() {
+  const [editor, setEditor] = useState<OpenEditor>();
+  const source = editor?.source;
+  const setReport = useCallback((update: ReportUpdate) => {
+    if (source) setEditor((current) => updateReport(current, source, update));
+  }, [source]);
+  return { editor, setEditor, setReport };
+}
+
 export default function App() {
   const navigation = useSessionNavigation();
   const libraryCache: LibraryCache = useRef(null);
-  const { editor } = navigation;
+  const { editor, setEditor, setReport } = useOpenEditor();
   const [jobs, setJobs] = useState<Job[]>([]);
   // All entry paths, including an import that is still saving, capture the
   // same read lifetime. A camera takeover invalidates only the pending reads.
@@ -66,7 +75,9 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   function showActivities() {
     if (pending.current || !editor) return;
-    navigation.backToRuns();
+    const { source } = editor;
+    navigation.returnToRun(source.sessionId, source.runId, source.id);
+    setEditor(undefined);
     setLock(false);
     setError("");
   }
@@ -104,7 +115,7 @@ export default function App() {
     const { signal } = reads;
     try {
       const next = await openRecording(choice, drafts, signal);
-      if (!signal.aborted) navigation.showRecording(next);
+      if (!signal.aborted) setEditor(next);
     } catch (error) {
       if (!signal.aborted) throw error;
     }
@@ -287,6 +298,7 @@ export default function App() {
                   drafts.clear();
                   libraryCache.current = null;
                   cancelRecovery();
+                  setEditor(undefined);
                   navigation.reset();
                   guide.stop();
                   setUser(null);
@@ -311,6 +323,7 @@ export default function App() {
             <Workspace
               key={editor.source.key}
               initial={editor}
+              setReport={setReport}
               showActivities={showActivities}
               openRecording={(id) =>
                 void run(() => load(chooseSource(editor.sources, id)))

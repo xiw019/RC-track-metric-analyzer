@@ -59,6 +59,7 @@ import { placeSelection, type Suggestion } from "./analysis/selection";
 import DriveMask from "./calibration/DriveMask";
 import type { DriveMaskData } from "./calibration/maskGeometry";
 import { useReportRefresh } from "./calibration/useReportRefresh";
+import type { OpenEditor, ReportUpdate } from "./library/openRecording";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
 import { useCalibration } from "./calibration/useCalibration";
 import { useBackfillLimits } from "./calibration/useBackfillLimits";
@@ -91,6 +92,7 @@ export default function Workspace({
   showActivities,
   openRecording,
   initial,
+  setReport,
   guide,
   drafts,
   settings,
@@ -98,7 +100,8 @@ export default function Workspace({
   external,
   settingsOpen,
 }: {
-  initial: EditorState;
+  initial: OpenEditor;
+  setReport: (update: ReportUpdate) => void;
   showActivities: () => void;
   openRecording: (id: string) => void;
   guide: ReturnType<typeof useGuide>;
@@ -115,7 +118,7 @@ export default function Workspace({
   const { source, sources } = initial;
   const feedback = useEditorFeedback(initial);
   const [busy, setBusy] = useState(false);
-  const reports = useReportRefresh(initial);
+  const reports = useReportRefresh(initial, setReport);
   const { setup, result, revision, stale, refreshReport, renameResult, completeReport } = reports;
   const { job, submit, cancel, pendingReport, retryReport } = useTrackingJob(initial, setup, busy, {
     failed: feedback.fail,
@@ -565,7 +568,7 @@ export default function Workspace({
   const replayPane = useRef<HTMLDivElement>(null);
   const showFrame = useCallback(() => {
     replayPane.current?.scrollIntoView({ block: "center" });
-  }, []);
+  }, [result]);
   const trackSettings: TrackSettings = {
     grid: calibrated
       ? saved.tile_points?.length

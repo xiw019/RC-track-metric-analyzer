@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { EditorState, ReportOwner } from "../library/recording";
+import type { ReportOwner } from "../library/recording";
 import { viewName, type Activity, type Run, type Source } from "./model";
 import type { RunReturn } from "./runReturn";
 import { createSessionSearch } from "./sessionSearch";
@@ -8,8 +8,7 @@ type HomeTab = "sessions" | "tracks";
 type View =
   | { kind: "timing"; sessionId: string; runId: string; title: string }
   | ({ kind: "report"; title: string } & ReportOwner)
-  | { kind: "live"; sessionId: string }
-  | { kind: "recording"; editor: EditorState };
+  | { kind: "live"; sessionId: string };
 
 export function useSessionNavigation() {
   const [tab, changeTab] = useState<HomeTab>("sessions");
@@ -32,22 +31,17 @@ export function useSessionNavigation() {
       : { kind: "timing", ...owner, title: run.name });
   }
 
-  function showRecording(editor: EditorState) {
-    setView({ kind: "recording", editor });
-  }
-
-  function backToRuns(liveRunId?: string) {
-    if (!view) return;
-    const source = view.kind === "recording"
-      ? { ...view.editor.source, linkId: view.editor.source.id }
-      : view;
-    const { sessionId } = source;
-    const runId = "runId" in source ? source.runId : liveRunId;
-    const linkId = "linkId" in source ? source.linkId : undefined;
+  function returnToRun(sessionId: string, runId?: string, linkId?: string) {
     returnTo.current = runId ? { sessionId, runId, linkId } : null;
     changeTab("sessions");
     select(sessionId);
     setView(undefined);
+  }
+
+  function backToRuns(liveRunId?: string) {
+    if (!view) return;
+    returnToRun(view.sessionId, "runId" in view ? view.runId : liveRunId,
+      "linkId" in view ? view.linkId : undefined);
   }
 
   function reset() {
@@ -61,9 +55,7 @@ export function useSessionNavigation() {
   return {
     tab: view ? "sessions" as const : tab,
     changeTab, selected, select, search, returnTo,
-    view: view?.kind === "recording" ? undefined : view,
-    editor: view?.kind === "recording" ? view.editor : undefined,
-    review, showLive, showRecording, backToRuns, reset,
+    view, review, showLive, returnToRun, backToRuns, reset,
   };
 }
 

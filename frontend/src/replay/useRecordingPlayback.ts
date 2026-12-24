@@ -20,17 +20,20 @@ export function useRecordingPlayback(
   const focus = result?.cars.find((car) => car.id === carId) ?? result?.cars[0];
   const selectedLap = reviewing && lap && focus?.laps.includes(lap) ? lap : undefined;
 
+  // Keep memoized controls stable during playback, but let a replaced
+  // report and its captured samples go even if the car number is unchanged.
+  const focusId = focus?.id;
   const focusCar = useCallback((id: number) => {
-    if (id === focus?.id) return;
+    if (id === focusId) return;
     setLap(undefined);
     setCarId(id);
-  }, [focus?.id]);
+  }, [focusId, result]);
 
   const selectLap = useCallback((next?: Lap) => {
     setLap(next);
     if (next) setFrame(next.start_frame);
     setPlaying(!!next);
-  }, []);
+  }, [result]);
 
   const showLap = useCallback((car: number, next?: Lap) => {
     focusCar(car);
@@ -41,7 +44,7 @@ export function useRecordingPlayback(
     setPlaying(false);
     setLap(target);
     setFrame(traceFrame(target, elapsed));
-  }, []);
+  }, [result]);
 
   function clearLap() {
     setLap(undefined);
