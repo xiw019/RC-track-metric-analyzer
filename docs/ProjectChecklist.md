@@ -4,6 +4,8 @@
 
 Design around the driver's workflow. Use the previous app to identify useful behavior and compare outcomes. Its screens, API paths and storage formats can change. Session and Run ownership take priority over further report performance work. Tracking and ReID experiments are on hold.
 
+* [x] **Coordinator** From `7f61efc`, establish [eight project roles](../AGENTS.md#project-agents) under the coordinator. Verified TOML fields, unique names and links, and checked the repository prompt with `codex debug prompt-input`. All eight roles completed read-only named-task drills using their TOML instructions. The media-switch scenario was hypothetical. Restore the role files and guidance together to roll back.
+
 * [x] **Workspace and Verification** From `168f388`, [measure Run navigation and skip repeated slow-motion redraws](ReviewVerification.md#slow-motion-replay). Verified 150 frontend tests, production build and matching frame positions at four rates in Chrome.
 * [x] **Workspace and Verification** From `168f388`, [reuse completed lap statistics and lap controls](ReviewVerification.md#live-lap-rendering) while refreshing current values. Verified 150 frontend tests, production build, all three Chrome exercises and the 1,000-lap profile.
 * [x] **Workspace and Application** From `418f0fb`, [trace Run and source ownership](Architecture.md#reading-a-run-on-the-development-branch). Verified 24 domain, API, review and video tests covering data-only Runs, two views and separate results for a shared recording.

@@ -1,34 +1,46 @@
 # Working on RC Track Studio
 
-Read [HANDOFF](HANDOFF.md) and [the project checklist](docs/ProjectChecklist.md) before choosing a task. Inspect Git status, local changes, the actual branch and incoming work. If the user gives new directions, follow them and reconcile the checklist.
+Read [HANDOFF](HANDOFF.md) and the [project checklist](docs/ProjectChecklist.md) before choosing work. Check the branch, local edits and incoming changes. Follow the user's current direction and reconcile the checklist. Communicate in Chinese. Write code, comments and project documents in English.
 
 ## Ownership
 
-* **Coordinator** owns the active branch, resolves API contracts, keeps one checklist and integrates reviewed commits. Assign independent worktrees when parallel agents are requested. A role is a responsibility that one person or agent can cover.
-* **Domain** owns pure activity values and invariants. Keep storage, HTTP and video libraries outside the domain.
-* **Application** owns catalogue transactions, owner access, source identity and result isolation. Preserve the legacy snapshot API.
-* **Workspace** owns the React workflow, translations, stale request handling and browser checks.
-* **Track Library** owns geometry, immutable revisions and validation for both grid and gridless layouts.
-* **Verification** compares the working implementation with the baseline and reports unresolved differences independently of implementation claims.
+The lead conversation is the **Coordinator**. It sets priorities with the user, records scope and acceptance criteria, resolves contracts, coordinates reviews and owns the checklist, integration and commits. Only the coordinator may push, merge into main, release or update an installation, and only with user authorization. Specialists stay within their brief and do not publish, commit or delegate.
+
+Prioritize Session and Run ownership, client simplicity and measured performance. Use the existing app as a reference for driver outcomes. Experimental APIs, schemas and file formats may change. State which consumers change and protect existing user data. Keep tracking and ReID experiments paused until requested.
+
+* **Domain and Application** belong to the core engineer. Keep domain rules pure. The application owns transactions, source identity, write checks and result isolation.
+* **Workspace** belongs to the client engineer. Keep drafts and navigation separate from saved facts. Handle stale requests, translations and accessible interactions.
+* **Track Library** has one authoritative geometry and revision contract in core. The client provides immediate editing feedback. Cover grid and gridless layouts.
+* **Verification** belongs to QA. Keep expectations independent of the implementation.
 
 ## Project agents
 
-For coordinated module work, use these project roles under the existing coordinator. The coordinator records the baseline, scope, file ownership and acceptance criteria once. Give parallel agents separate worktrees. Keep checklist updates, integration, commits and authorized pushes with the coordinator. Agents must not publish changes or delegate further.
+| Role | Assignment and handoff |
+| --- | --- |
+| [product_designer](.codex/agents/product_designer.toml) | Review the driver's workflow, propose simpler navigation or fewer steps, then check the resulting interaction. Read-only. |
+| [software_architect](.codex/agents/software_architect.toml) | Recommend where rules and data belong. Compare migration with replacement and propose major rewrites when justified. Read-only. |
+| [client_engineer](.codex/agents/client_engineer.toml) | Implement React workflows, state, playback and editing. Remove duplicate state and unnecessary effects. |
+| [core_engineer](.codex/agents/core_engineer.toml) | Implement Python, SQLite, jobs, shared timing and persistence. Remove obsolete paths. |
+| [code_quality_reviewer](.codex/agents/code_quality_reviewer.toml) | Independently challenge complexity and unnecessary abstractions. Show the consequence and a simpler option. Read-only. |
+| [performance_engineer](.codex/agents/performance_engineer.toml) | Measure driver-visible costs, isolate causes and validate interventions under matching conditions. |
+| [qa_engineer](.codex/agents/qa_engineer.toml) | Own independent regressions, adverse cases and recovery checks. Block completion when acceptance criteria fail. |
+| [research_scientist](.codex/agents/research_scientist.toml) | Investigate an assigned technical question with original sources, controls and an isolated experiment. |
 
-1. [ui_reviewer](.codex/agents/ui_reviewer.toml) proposes the interaction and checks the candidate against the driver's workflow. This role is read-only by instruction.
-2. [test_verifier](.codex/agents/test_verifier.toml) establishes independent baseline evidence, owns regression tests and reruns them on the candidate.
-3. [reuse_engineer](.codex/agents/reuse_engineer.toml) owns shared implementation work and focused self-checks. Agree on user-visible changes with the coordinator before implementation.
-4. [tracking_researcher](.codex/agents/tracking_researcher.toml) compares papers and reference implementations for tracking or ReID, then designs or prototypes a controlled experiment with source links.
-5. [systems_optimizer](.codex/agents/systems_optimizer.toml) traces failures across components, tests interventions and optimizes the assigned pipeline against driver outcomes and saved results.
+## Dispatch
 
-Use the first three roles for implementation and review. Bring in the researcher for algorithm choices and the optimizer for cross-component failures or performance work. For ReID investigations, run research and baseline diagnosis in parallel when possible. The coordinator passes a concrete hypothesis to the optimizer, then sends a supported change to the engineer. Return the candidate to the reviewers for independent checks. If capacity is limited, run the roles in stages using the same baseline and evidence. Resolve failures before closing the item. Report inconclusive results explicitly.
+Choose the smallest useful team. A role is a responsibility. Use separate reviewers for independent checks. No standing background work or fixed quotas.
 
-When a client only supports named tasks, give each task its role name and have it read the matching TOML file. Include the worktree path, baseline, allowed files and expected handoff. If delegation is unavailable, run separate passes and disclose which checks lacked an independent reviewer.
+* For interaction changes, pair product design with client implementation and QA.
+* For ownership or storage changes, settle the contract with architecture first. Assign core and affected client work separately, then request quality review and QA.
+* For simplification, identify the owner and obsolete paths. Have the relevant engineer implement, the quality reviewer compare complexity and QA compare behavior.
+* For slow workflows, measure before editing. Have performance and QA check the same candidate after the responsible engineer changes it.
+* For requested research, define the hypothesis and negative control. Validate it with performance and QA before proposing production integration.
+
+Give each specialist the role, worktree, baseline, task, allowed files, acceptance criteria and expected handoff. Use separate worktrees for parallel edits. Read-only reviewers may inspect the same fixed candidate. If capacity is limited, stage the work against the same evidence. In clients with named tasks only, name the task after its role and explicitly direct it to read the matching TOML. If delegation is unavailable, disclose which checks lacked an independent reviewer.
 
 ## At each handoff
 
-1. Claim one checklist item with a named owner and record the baseline commit. Agree on shared contracts before editing overlapping files.
-2. Implement a coherent change on an independent branch. Preserve local edits and keep each stage in a separate commit.
-3. Use `python dev.py changed` for ordinary edits. Inspect `python dev.py changed --base origin/main --plan` for branch scope after committing. Use the [verification checklist](HANDOFF.md#verification-checklist) before integration and release. Report the commands actually run and any gaps. Keep recordings, weights, installers, local data and private captures out of Git.
-4. Link the evidence and record remaining risks before marking an item done. Record the recovery path. Return control to the coordinator for integration.
-5. Communicate with the user in Chinese. Write code, comments and project documents in English. Merge into main, push, release or update a desktop installation only when the user authorizes that action.
+1. The coordinator claims a checklist item, names owners and settles shared contracts before overlapping edits. A rewrite proposal does not authorize execution outside the agreed scope.
+2. Preserve local edits. Keep changes reversible and stages in separate commits. Use disposable data. Keep recordings, weights, installers, private captures and local data out of Git.
+3. Run focused checks and `python dev.py changed` for ordinary application edits. For role-only changes parse all role files, verify links and check `codex debug prompt-input` from the repository root. Inspect `python dev.py changed --base origin/main --plan` for branch scope after committing. Use the [verification checklist](HANDOFF.md#verification-checklist) before integration and release.
+4. Return the candidate, changed behavior, actual commands, results, gaps and rollback to the coordinator. Resolve blocking findings and retest. Report inconclusive evidence explicitly. Record the evidence and remaining risks before closing the item.
