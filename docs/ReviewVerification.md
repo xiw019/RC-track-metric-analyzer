@@ -2,6 +2,10 @@
 
 ## Shared vehicle directory and report recovery
 
+**Shared playback at 9cbe7f1.** Production added 69 lines and removed 100 since 6635492, reaching 48,857. Relative to 84b3b26 this is 1,691 additions and 1,854 deletions. RacePlayer went from 747 to 727 lines with its decision proxy unchanged at 45. The client has 241 useState calls and 67 functions longer than 100 lines. The shared clock grew by 11 lines as its two callers shed 42. No speed claim.
+
+All 232 Node tests, TypeScript and build passed. Chrome started three frames before the second lap ended and observed playback resume inside its first half. It checked a paused and a pending preview on exit, then verified automatic clip rotation, old media disposal, final position, keyboard restart and Live cancellation. The broader dashboard fixture also passed before the final change to avoid an intermediate pause and share the play rejection guard. These are focused checks on top of the earlier integration pass.
+
 **Integrated check at 478021f.** The broad plan from `python dev.py changed --base origin/main` passed in 874.5 seconds. All 769 Python tests including Windows upgrade, 232 Node tests, TypeScript, production build and the three Chrome fixtures passed. Windows logged a transport reset during navigation. The intentional final-write failure exercised stop recovery. The later focused checks below cover separate commits.
 
 **Vehicle creation at 98bd8e1.** A new regression observed that omitting cross_session during directory creation enabled sharing despite the schema default. With the shared creation rule the second Session sees both names, with sharing off for Copper and explicitly on for Gold. All 47 tests in the vehicle library, recorded assignments, shell, vehicle photo and photo source suites passed in an isolated worktree. Existing anonymous entry naming and name-only scope preservation retain their separate assertions.

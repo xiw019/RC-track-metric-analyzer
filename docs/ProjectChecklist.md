@@ -44,10 +44,10 @@ Favor a single business rule over small latency improvements. Use focused checks
 * [x] R15 · 03cc21e and 077777b share retry, cancellation and video teardown across report and lap players. Check exit with a pending preview.
 * [x] R16 · 5750e24 and f9791af remove capture store construction from standings and vehicle editing. Verify recording-only creation and rename with capture construction forbidden, and no Live journal queries after camera adoption.
 * [x] R17 · 72d56b9 and 7433f63 retire the separate Live and replay seconds formatters and the standalone replay reader. Exercise preserved page navigation, cancellation, camera changes and standings failure followed by a delayed undo.
-* [x] R19 · Core and Quality reproduced a difference between the advertised and stored photo scope. VehicleDirectory now applies the same opt-in rule to both named creation paths. Preserve saved scope on name-only edits and check explicit opt-in from another Session.
-
 * [x] R18 · 2461159 and 6700b53 remove the direct saved Live route. Verify explicit timing selection, lost measurements, stale lists, preview without adoption, no candidates, keyboard return and a single clock without a picker.
 * [x] R19 · f3f5e69 shares Session reads with camera recovery. Reject a different ID and a summary without Runs, retry, and cancel on camera changes.
+* [x] R20 · Core and Quality reproduced a difference between the advertised and stored photo scope. VehicleDirectory now applies the same opt-in rule to both named creation paths. Preserve saved scope on name-only edits and check explicit opt-in from another Session.
+* [x] R21 · Client and Quality retired two local preview states, duplicate end handlers and the pause before a clip handoff in 9cbe7f1. Check bounded looping, multipart progression, disposal of the previous element and leaving during a pending request.
 
 ### Windows delivery after the refactor
 
