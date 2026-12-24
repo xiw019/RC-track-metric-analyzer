@@ -6,6 +6,16 @@ The comparison starts at `12492e7`. Stage 1 (`02a3de6`) covers crossing geometry
 
 The integrated build was `c58df3d`. The [cleanup candidate](#client-cleanup-at-b5f55a5) is `b5f55a5` on the development branch. Use an empty library. A rollback requires the matching program and its own catalogue. The new `run-library-v3.sqlite3` leaves earlier libraries untouched. No import, release or installation is part of this check.
 
+### Capture ownership at d15728f
+
+On `6ab3af0` one window could close a preview after a peer started recording. The stale discard returned 200 and removed the only MP4. The Session had no Run. Reopening a camera on the same device in the same Session also let an old window replace the new finish line. A normal save produced one Run with one MP4.
+
+The [capture contract](LiveRun.md#capture-commands-across-windows) now covers preview handoff, disconnect and replacement. The [receiver tests](../tests/test_windows_camera.py) hold the transition open and check all nine commands with a stale or missing ID. Each of the 18 requests returned 409 without releasing the active camera. The [Chrome check](../frontend/tests/previewReconnect.browser.mjs) delayed the actual Close request from another window until recording started. It also canceled a discard under stale status. Losing the save response led to one stop and one refreshed Run. A separate simulated failed import retained a long recovery path at 360 pixels.
+
+Both [recordings](IdentityStorage.md#paced-recording-controls) replaced the DirectShow input in separate disposable libraries. In each trial an obsolete Close and a finish edit returned 409, the owner saved once and a second app instance read one identical Run with one playable MP4. The originals retained their hashes. Last status times are earlier than finalization. Comparing file duration to that poll initially failed a 0.65 s tolerance. Instrumenting the receiver at finalization gave 140 timestamps and 140 decoded frames on A, 279 timestamps and 280 decoded frames on B. Both final spans agreed within 0.05 s. This checks short recording integrity, not physical camera behavior.
+
+The affected Python modules passed 269 tests. The expanded nine-command matrix also passed in isolation. The client passed 223 Node tests, TypeScript and the production build. All three Chrome fixtures passed across runs after fixing the test's second-window creation and the pending history request. The staged worker served 104 routes and reopened the saved Session and Run. The native host and installer limitations below remain. Revert the backend and client together. The header is mandatory and the change does not alter the database.
+
 ### What was removed
 
 * Live timing creates its entire journal once. Opening an existing journal no longer scans old assignments to issue numbers or synthesizes tracks for old Stints. The old runtime column upgrades and unversioned assignment methods were removed. Interrupted capture still recovers. In a 4,000-Stint control, repeated preparation fell from 30 SQL statements to 9. The progress handler recorded 1,922 and 202 callbacks respectively at 100 SQLite instructions per callback. This measures SQL work only.
