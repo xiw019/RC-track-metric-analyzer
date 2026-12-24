@@ -1,3 +1,4 @@
+import { seconds } from "../src/lapStats.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -136,4 +137,12 @@ test("corrected cars keep original Stint ordinals and weight each lap equally", 
   const corrected=rows.map(row=>row.id==="c"?{...row,vehicle_id:"red"}:row);
   assert.deepEqual(compareStints(corrected).map(c=>c.laps),[2,1]);
   assert.deepEqual(compareStints(rows).map(c=>c.laps),[3,0]);
+});
+
+test("Live and recorded clocks share precision and missing-time display", () => {
+  assert.equal(seconds(0), "0.000");
+  assert.equal(seconds(12.3458), "12.346");
+  assert.equal(seconds(12.3458, 1), "12.3");
+  assert.equal(seconds(12.3458, 0), "12");
+  for (const missing of [undefined, null, NaN, Infinity]) assert.equal(seconds(missing), "—");
 });

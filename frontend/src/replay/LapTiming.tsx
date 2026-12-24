@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
@@ -13,7 +14,6 @@ import {
 } from "lucide-react";
 import type { Lap, ResultCar } from "../types";
 import { crossingElapsed, fastest, lapAt } from "./records";
-import { seconds } from "./chrono";
 import "./lap-timing.css";
 
 type Props = {
@@ -293,7 +293,7 @@ export default function LapTiming({
             )}
           </span>
           <strong>
-            {elapsed == null ? "—" : seconds(elapsed)} <small>s</small>
+            {seconds(elapsed)} <small>s</small>
           </strong>
           <div className="lt-progress" aria-hidden="true">
             <i

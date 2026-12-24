@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Play } from "lucide-react";
-import { lapStats, lapTime } from "../lapStats";
+import { lapStats, seconds } from "../lapStats";
 import { api } from "../api";
 import { vehicleLabel } from "../VehicleOptions";
 import { compareStints, interrupted, type Stint } from "./vehicleChanges";
@@ -56,7 +56,7 @@ function StintLaps({
       <div className="vlBar">
         {row.laps.map((l) => row.link ? (
           <span key={l.number} className={l.duration === best ? "dashBest" : ""}>
-            <span>Lap</span> {l.number} · <b>{lapTime(l.duration)} s</b>
+            <span>Lap</span> {l.number} · <b>{seconds(l.duration)} s</b>
           </span>
         ) : (
           <button
@@ -66,7 +66,7 @@ function StintLaps({
             title="Review lap"
           >
             <Play size={12} aria-hidden />
-            <span>Lap</span> {l.number} · <b>{lapTime(l.duration)} s</b>
+            <span>Lap</span> {l.number} · <b>{seconds(l.duration)} s</b>
           </button>
         ))}
       </div>
@@ -79,7 +79,7 @@ function StintLaps({
             {name} · {run}
           </span>{" "}
           · <span>Stint</span> {ordinal} · <span>Lap</span> {lap.number} ·{" "}
-          {lapTime(lap.duration)} s
+          {seconds(lap.duration)} s
         </LapVideo>
       )}
     </div>
@@ -220,11 +220,11 @@ function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
               </span>
               <span className="dashBest">
                 <small>Best lap</small>
-                {lapTime(best)}
+                {seconds(best)}
               </span>
               <span>
                 <small>Average lap</small>
-                {lapTime(average)}
+                {seconds(average)}
               </span>
             </>
           }

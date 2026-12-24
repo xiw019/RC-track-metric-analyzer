@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { memo, useMemo } from "react";
 import type { CSSProperties } from "react";
 import { Download, Flag, Play, Trophy } from "lucide-react";
@@ -54,7 +55,7 @@ const LapRows = memo(function LapRows({
               title={name + " · F" + l.start_frame + " to F" + l.end_frame}
             >
               <Play size={12} fill="currentColor" /> L{l.lap_number}
-              <strong>{l.lap_time.toFixed(3)} s</strong>
+              <strong>{seconds(l.lap_time)} s</strong>
               {l.estimated ? (
                 <small>Est.</small>
               ) : l.has_gaps ? (
@@ -178,7 +179,7 @@ function Record({
               }}
               title={"Replay fastest lap for " + car.name}
             >
-              <Trophy size={13} /> Best {best.lap_time.toFixed(3)} s
+              <Trophy size={13} /> Best {seconds(best.lap_time)} s
               {best.estimated ? " Est." : ""}
             </button>
           ) : (

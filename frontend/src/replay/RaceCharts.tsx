@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed, type SpeedUnit } from "./speedColors";
 import { memo, useEffect, useId, useMemo, useState } from "react";
@@ -334,7 +335,7 @@ export default function RaceCharts({
   const lapOptions = useMemo(
     () => car.laps.map((l) => (
       <option key={l.lap_number} value={l.lap_number}>
-        Lap {l.lap_number} · {l.lap_time.toFixed(3)} s
+        Lap {l.lap_number} · {seconds(l.lap_time)} s
         {l.estimated ? " · Est." : l.has_gaps ? " · Gaps" : ""}
       </option>
     )),
@@ -346,7 +347,7 @@ export default function RaceCharts({
     here = map?.byFrame.get(cursor);
   const value = chart.values.get(cursor);
   const elapsed = lap ? crossingElapsed(lap, cursor, fps) : cursor / fps;
-  const time = (lap ? "Lap +" : "") + elapsed.toFixed(3) + " s";
+  const time = (lap ? "Lap +" : "") + seconds(elapsed) + " s";
   function choose(f: number) {
     setHover(null);
     seek(f);

@@ -1,6 +1,6 @@
 import { vehicleLabel } from "../../VehicleOptions";
 import { memo, type CSSProperties, type Dispatch, type SetStateAction } from "react";
-import { lapTime } from "../../lapStats";
+import { seconds } from "../../lapStats";
 import type { Lap, Row } from "./runRows";
 
 export const colors = ["#51c6ff", "#ffab41", "#54ce90", "#ed74ac", "#b39bff", "#e86653"];
@@ -67,7 +67,7 @@ const LapButtons = memo(function LapButtons({ laps, start, selected, select, lim
         onClick={() => toggle(lap)}
       >
         Lap {start + i + 1}{" "}
-        <b>{`${lap.estimated ? "≈ " : ""}${lapTime(lap.duration)} s`}</b>
+        <b>{`${lap.estimated ? "≈ " : ""}${seconds(lap.duration)} s`}</b>
       </button>
     );
   });

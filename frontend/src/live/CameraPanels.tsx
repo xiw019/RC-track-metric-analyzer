@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { useState, type ReactNode } from "react";
 import { Copy, Radio, ScanSearch, Square } from "lucide-react";
 import {
@@ -5,7 +6,6 @@ import {
   frameWarning,
   identifyingCount,
   isPreview,
-  seconds,
   setupHint,
   type Status,
   type TimingIssue,

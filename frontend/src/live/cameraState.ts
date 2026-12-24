@@ -80,8 +80,6 @@ export const colors = [
   "#ffcb65",
   "#ceacff",
 ];
-export const seconds = (value?: number | null, digits = 3) =>
-  value == null ? "—" : value.toFixed(digits);
 
 export function pickCar(
   bbox: Box,

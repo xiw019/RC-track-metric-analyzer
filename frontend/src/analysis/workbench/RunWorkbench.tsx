@@ -4,7 +4,7 @@ import { ArrowLeft, Activity } from "lucide-react";
 import { ApiError } from "../../api";
 import type { Source } from "../../activity/model";
 import RunReplay from "./RunReplay";
-import { lapStats, lapTime as time } from "../../lapStats";
+import { lapStats, seconds as time } from "../../lapStats";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
 import { displaySpeed, type SpeedUnit } from "../../replay/speedColors";
 import {

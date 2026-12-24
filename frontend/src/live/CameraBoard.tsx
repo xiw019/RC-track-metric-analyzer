@@ -1,9 +1,9 @@
+import { seconds } from "../lapStats";
 import {
   colors,
   emptyBoard,
   pickCar,
   policies,
-  seconds,
   type Status,
   type CarPick,
   type LiveCar,

@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { memo, useState } from "react";
 import type { CarChrono, Chrono, Lap, LapTrace, Result, ResultCar } from "../types";
 import { carColor } from "./paths";
@@ -10,7 +11,6 @@ import {
   sectorStart,
   traceSeconds,
   valueAt,
-  seconds,
   signed,
   trace,
   type LapRef,
@@ -458,7 +458,7 @@ function ConsistencyTab({ result, focus, personalBest, onLap, onInspect, onShowF
           <>
             <div className="ideal-time">
               <strong>{seconds(ideal.time)}</strong>
-              <span>{(personalBest.lap_time - ideal.time).toFixed(3)} s quicker than your best</span>
+              <span>{seconds(personalBest.lap_time - ideal.time)} s quicker than your best</span>
             </div>
             <div className="ideal-parts">
               {ideal.sectors.map((s, k) => {

@@ -13,5 +13,5 @@ export function lapStats(rows: { laps: { duration: number }[] }[]) {
   return { laps, best, average: laps ? total / laps : null };
 }
 
-export const lapTime = (s?: number | null) =>
-  s == null || !Number.isFinite(s) ? "—" : s.toFixed(3);
+export const seconds = (s?: number | null, digits = 3) =>
+  s == null || !Number.isFinite(s) ? "—" : s.toFixed(digits);

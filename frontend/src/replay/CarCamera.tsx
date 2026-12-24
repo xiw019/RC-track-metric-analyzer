@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed } from "./speedColors";
 import { useLayoutEffect, useMemo, useRef } from "react";
@@ -51,9 +52,9 @@ export default function CarCamera({
     ? "L" +
       current.lap_number +
       "  " +
-      lapElapsed(current, frame, video.fps).toFixed(3)
+      seconds(lapElapsed(current, frame, video.fps))
     : last
-      ? "Last  " + last.lap_time.toFixed(3)
+      ? "Last  " + seconds(last.lap_time)
       : "Lap  —";
   const status = !tracked
     ? "Gap"
@@ -157,7 +158,7 @@ export default function CarCamera({
           </b>
           {best && (
             <span>
-              Best {best.lap_time.toFixed(3)}
+              Best {seconds(best.lap_time)}
               {best.estimated ? " Est." : ""}
             </span>
           )}

@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import {
   drawEstimates,
   estimatedPosition,
@@ -28,7 +29,7 @@ import {
 } from "./speedColors";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { carColor, sampleAtFrame } from "./paths";
-import { traceSeconds, seconds } from "./chrono";
+import { traceSeconds } from "./chrono";
 import type { Circuit } from "./circuit";
 import { drawCircuit } from "./circuitLayer";
 

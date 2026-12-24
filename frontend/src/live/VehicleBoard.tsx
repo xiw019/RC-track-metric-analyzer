@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { useState, useRef, type DragEvent } from "react";
 import { CarFront, Check, GripVertical, Pencil } from "lucide-react";
 import { Photo } from "./VehiclePhoto";
@@ -145,7 +146,7 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
           )}
           {isFinite(best) && (
             <small className="vlBest">
-              <span>Best lap</span> {best.toFixed(3)} s
+              <span>Best lap</span> {seconds(best)} s
             </small>
           )}
         </div>

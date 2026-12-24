@@ -1,3 +1,4 @@
+import { seconds } from "../lapStats";
 import { useReplayDisplay, PathModes, SpeedUnits } from "./ReplayDisplay";
 import { displaySpeed, accelerationText, displaySettings } from "./speedColors";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -389,7 +390,7 @@ export function CameraHud({
               </span>
               <b>
                 {current
-                  ? lapElapsed(current, frame, fps).toFixed(3) + " s"
+                  ? seconds(lapElapsed(current, frame, fps)) + " s"
                   : "—"}
               </b>
             </div>
@@ -399,7 +400,7 @@ export function CameraHud({
               <span>
                 Best L{best.lap_number} {timingNote(best)}
               </span>
-              <b>{best.lap_time.toFixed(3)} s</b>
+              <b>{seconds(best.lap_time)} s</b>
             </div>
           )}
         </div>

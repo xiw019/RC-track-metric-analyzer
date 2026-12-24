@@ -3,8 +3,6 @@ import { fastest } from "./records.ts";
 
 export type LapRef = { car: number; lap: number };
 
-export const seconds = (t: number | null | undefined, digits = 3) =>
-  t == null ? "—" : t.toFixed(digits);
 export const signed = (t: number, digits = 3) =>
   (t > 0 ? "+" : t < 0 ? "−" : "±") + Math.abs(t).toFixed(digits);
 

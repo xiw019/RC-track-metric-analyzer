@@ -1,7 +1,7 @@
 import { vehicleLabel } from "../../VehicleOptions";
 import { useLayoutEffect, type ReactNode } from "react";
 import { useModalDialog } from "../../useModalDialog";
-import { lapTime } from "../../lapStats";
+import { seconds } from "../../lapStats";
 import StintEditor from "../../live/StintEditor";
 import { useVehicleLibrary } from "../../live/useVehicleLibrary";
 import type { Library } from "../../live/vehicleChanges";
@@ -27,7 +27,7 @@ export function LapIdentity({ lap, children, close }: {
     <dialog ref={modal} className="guide lapReview" aria-labelledby="reviewLap"
       onCancel={(e) => { e.preventDefault(); if (!saving) close(); }}>
       <h2 id="reviewLap">Review identity</h2>
-      <strong translate="no">{vehicleLabel(lap.label)} · {lap.number} · {lapTime(lap.duration)} s</strong>
+      <strong translate="no">{vehicleLabel(lap.label)} · {lap.number} · {seconds(lap.duration)} s</strong>
       <div className="recordedAssignments">{children}</div>
       {saving && <span role="status">Saving…</span>}
       <button onClick={close} disabled={saving}>Close</button>

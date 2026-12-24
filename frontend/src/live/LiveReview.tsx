@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import { api } from "../api";
-import { lapTime } from "../lapStats";
+import { seconds } from "../lapStats";
 import { lapVideoPath, SavedLap } from "./LapVideo";
 import { useCaptureEscape } from "./useCaptureEscape";
 import "./liveReview.css";
@@ -80,7 +80,7 @@ function LapLabel({ lap }: { lap: Lap }) {
         <span>Stint start</span> {lap.started.toFixed(1)} s
       </span>
       <span>
-        <span>Lap</span> {lap.number} · <b>{lapTime(lap.duration)} s</b>
+        <span>Lap</span> {lap.number} · <b>{seconds(lap.duration)} s</b>
       </span>
     </>
   );
