@@ -100,7 +100,7 @@ class RecordedAssignments(unittest.TestCase):
                 self.assertEqual(current['shell_revision'], 2)
             self.assertIsNone(self.read(client)['tracks'][0]['vehicle'])
             with self.ws.catalogue.transaction() as db:
-                self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='stints'").fetchone())
+                self.assertEqual(db.execute("SELECT count(*) FROM stints").fetchone()[0], 0)
             journal = PracticeStore(self.ws, self.session)
             journal.prepare()
             run, stint, _ = journal.admit(None, 0, {}, vehicle=1)

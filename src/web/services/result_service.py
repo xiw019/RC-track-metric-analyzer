@@ -60,7 +60,8 @@ class ResultService:
         catalogue = ActivityCatalogue(source.owner_root)
         try:
             with catalogue.transaction(timeout=0) as db:
-                if measurement_index.matches(measurement_index.lookup(db, source), versions):
+                indexed = measurement_index.lookup(db, source)
+                if measurement_index.matches(indexed, versions.tracks, versions.setup):
                     return
             if report is None:
                 report = json.loads(body)

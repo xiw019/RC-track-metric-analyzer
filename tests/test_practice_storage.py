@@ -1,8 +1,9 @@
 """Verify catalogue reads and recovery in isolated desktop libraries."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -10,7 +11,7 @@ from unittest.mock import patch
 from practice_benchmark import exercise
 from src.domain.activity import ActivitySession
 from src.web.routes.live import StintMove
-from src.web.services import practice_identity
+from src.web.services import catalogue_schema, practice_identity
 from src.web.services.activity_catalogue import NotFound
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
@@ -32,30 +33,34 @@ class PracticeStorageTests(unittest.TestCase):
         self.assertEqual(result['positions'], 14400)
         self.assertGreaterEqual(result['saved_laps'], 1)
 
-    def test_failed_first_capture_rolls_back_the_whole_journal_and_can_retry(self):
-        install = practice_identity.install
+    def test_failed_first_write_rolls_back_the_entire_schema_and_can_retry(self):
+        workspace = ActivityWorkspace(self.workspace.store, 'fresh')
+        catalogue = workspace.catalogue
+        session = ActivitySession(self.key, 'Retry', date.today())
+        install = catalogue_schema.install
 
         def fail(db):
             install(db)
             raise RuntimeError('Simulated interruption.')
 
-        with patch.object(practice_identity, 'install', fail), self.assertRaises(RuntimeError):
-            self.store.prepare()
-        with self.catalogue.transaction() as db:
-            self.assertFalse(db.execute("""SELECT name FROM sqlite_master WHERE name IN
-                ('practice_runs', 'assignments', 'practice_entries', 'practice_feedback')""").fetchall())
-        self.store.prepare()
-        with self.catalogue.transaction() as db:
+        with patch.object(catalogue_schema, 'install', fail), self.assertRaises(RuntimeError):
+            catalogue.save(session)
+        with closing(sqlite3.connect(catalogue.path)) as db:
+            self.assertEqual(db.execute('SELECT name FROM sqlite_master').fetchall(), [])
+        catalogue.save(session)
+        with catalogue.transaction() as db:
             db.execute('SELECT before_review, after_review, before_example FROM assignments')
             db.execute('SELECT stint FROM practice_feedback')
-        self.assertEqual(self.store.history(), [])
+            db.execute('SELECT id, name, shared FROM practice_vehicles')
+            self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+        self.assertEqual(PracticeStore(workspace, self.key).history(), [])
 
     def test_prepare_reopens_without_reinstalling_or_backfilling_identity(self):
         self.store.prepare()
         run, stint, _ = self.store.admit(None, 0, {})
         self.store.flush(leaving=[stint], reason='stopped', run=run)
         before = self.store.history()
-        with patch.object(practice_identity, 'install', side_effect=AssertionError('Reinstalled journal')):
+        with patch.object(catalogue_schema, 'install', side_effect=AssertionError('Reinstalled journal')):
             self.store.prepare()
         self.assertEqual(self.store.history(), before)
 

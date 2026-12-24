@@ -169,6 +169,10 @@ class ReportSource:
         try:
             if tracks['video']['id'] != view.id:
                 return False
+            # Each saved observation must map to one unambiguous assignment and lap key.
+            ids = [car['id'] for car in tracks['cars']]
+            if len(set(ids)) != len(ids) or any(type(i) is not int or not 1 <= i < 2**63 for i in ids):
+                return False
             first, last = media.tracked_range(tracks)
             return (type(first) is int and type(last) is int and view.first <= first <= last <= view.last
                     and all(type(row['frame']) is int and first <= row['frame'] <= last

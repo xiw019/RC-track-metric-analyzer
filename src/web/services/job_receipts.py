@@ -4,17 +4,13 @@ from dataclasses import asdict
 import json
 import logging
 
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, has_table
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable
 from . import measurement_index
 from .recording_store import Recording, RecordingStore, TracksChanged
 
 
 def admit(recording: Recording, snapshot, setup, tracks, limit):
     with ActivityCatalogue(recording.owner_root).transaction(write=True) as db:
-        db.execute('''CREATE TABLE IF NOT EXISTS tracking_receipts (
-            id TEXT PRIMARY KEY, source TEXT NOT NULL, binding TEXT NOT NULL,
-            setup TEXT NOT NULL, tracks TEXT NOT NULL, snapshot TEXT NOT NULL,
-            candidate TEXT)''')
         db.execute('INSERT INTO tracking_receipts VALUES(?,?,?,?,?,?,NULL)',
                    (snapshot['id'], recording.video_id, json.dumps(asdict(recording.source)),
                     setup, tracks, json.dumps(snapshot)))
@@ -51,7 +47,7 @@ def read(store: RecordingStore, owner, *, job_id=None, recording=None, unsaved=N
     """Called under the publication lock only for a job this worker is no longer running."""
     catalogue = ActivityCatalogue(store.data_root / 'users' / owner)
     with catalogue.transaction() as db:
-        if not has_table(db, 'tracking_receipts'):
+        if db is None:
             return None
         if job_id is not None:
             row = db.execute('SELECT * FROM tracking_receipts WHERE id=?', (job_id,)).fetchone()

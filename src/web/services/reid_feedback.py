@@ -9,7 +9,7 @@ import numpy as np
 
 from ...core.reid import PHOTO_DESCRIPTOR_VERSION, IdentityGallery, describe_photo
 from .practice_identity import VISIBLE_STINTS, photo_camera
-from .vehicle_shells import current_filter
+from .vehicle_shells import CURRENT_SHELL
 
 MAX_VIEWS = 8
 MAX_CARS = 32
@@ -121,7 +121,7 @@ def collect(db, session, data):
         LEFT JOIN assignments origin ON origin.rowid=f.rowid AND origin.stint=s.id
             AND origin.vehicle=s.vehicle AND r.session=?
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
-        WHERE s.reason IS NOT NULL {current_filter(db)}
+        WHERE s.reason IS NOT NULL {CURRENT_SHELL}
         ORDER BY f.rowid DESC""", (session,)):
         if key in pending:
             entries[key]['confirmed'] = True

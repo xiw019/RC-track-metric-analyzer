@@ -3,23 +3,18 @@ import re
 
 import cv2
 
-from .activity_catalogue import Conflict, NotFound, has_table
+from .activity_catalogue import Conflict, NotFound
 from .practice_identity import record_change, visible_stint
 from . import reid_feedback, vehicle_directory, vehicle_shells
 
 
-def _shared(db, names):
-    # Legacy named cars shared confirmed photos. Keep the two-column names table compatible.
-    if not has_table(db, 'vehicle_local_photos'):
-        return names.keys()
-    return names.keys() - {row[0] for row in db.execute('SELECT vehicle_id FROM vehicle_local_photos')}
+def _shared(db):
+    return {row[0] for row in db.execute('SELECT id FROM practice_vehicles WHERE name IS NOT NULL AND shared')}
 
 
 def run_names(db, session):
-    if not has_table(db, 'vehicle_names'):
-        return {}
-    return dict(db.execute("""SELECT number, name FROM practice_entries JOIN vehicle_names USING(vehicle_id)
-        WHERE session=?""", (session,)))
+    return dict(db.execute("""SELECT e.number, v.name FROM practice_entries e JOIN practice_vehicles v
+        ON v.id=e.vehicle_id WHERE e.session=? AND v.name IS NOT NULL""", (session,)))
 
 
 class VehicleLibrary:
@@ -36,6 +31,8 @@ class VehicleLibrary:
 
     def read(self):
         with self.store.catalogue.transaction() as db:
+            if db is None:
+                raise NotFound('Session not found.')
             shells = vehicle_shells.Shells(db, self.store.session)
             data = self._snapshot(db, shells)
             training = reid_feedback.collect(db, self.store.session, data)
@@ -44,7 +41,7 @@ class VehicleLibrary:
     def _snapshot(self, db, shells):
         rows = self.store._history(db)
         names = vehicle_directory.names(db)
-        shared = _shared(db, names)
+        shared = _shared(db)
         numbers = vehicle_directory.numbers(db, self.store.session)
         _, visible = vehicle_directory.visible(db, self.store.workspace, self.store.session, names)
         for row in rows:
@@ -63,12 +60,10 @@ class VehicleLibrary:
             self.store._session(db)
             session = self.store.session
             names = vehicle_directory.names(db)
-            if vehicle is None:
-                vehicle_directory.install(db)
-            else:
+            if vehicle is not None:
                 _, visible = vehicle_directory.visible(db, self.store.workspace, session, names)
                 if (vehicle not in visible or names.get(vehicle, '') != previous or
-                        cross_session is not None and previous_cross_session != (vehicle in _shared(db, names))):
+                        cross_session is not None and previous_cross_session != (vehicle in _shared(db))):
                     raise Conflict('Refresh the vehicle library and try again.')
             vehicle_shells.apply_shell_change(db, vehicle, previous_shell_revision, new_shell)
             vehicle_directory.save_name(db, vehicle, name, names, cross_session=cross_session)
@@ -107,7 +102,7 @@ class VehicleLibrary:
 
     def photo(self, stint):
         with self.store.catalogue.transaction() as db:
-            if not self.store._has_timing(db):
+            if db is None:
                 raise NotFound('Stint not found.')
             row = visible_stint(db, self.store.session, stint)
             if db.execute('SELECT 1 FROM practice_deleted_photos WHERE stint=?', (stint,)).fetchone():

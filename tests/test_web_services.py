@@ -113,7 +113,7 @@ class ServiceTests(unittest.TestCase):
         link = session.runs[0].sources[0].id
         recording = self.store.recording('driver', link)
         tracks = recording.tracks_path
-        self.store.atomic_json(tracks, dict(video=dict(id=link), cars=[dict(samples=[dict(frame=1), dict(frame=2)])]))
+        self.store.atomic_json(tracks, dict(video=dict(id=link), cars=[dict(id=1, samples=[dict(frame=1), dict(frame=2)])]))
         before = tracks.read_bytes()
 
         def rebind(path, result, *args, **kwargs):
@@ -173,7 +173,7 @@ class ServiceTests(unittest.TestCase):
         (self.store.videos_dir('driver') / 'race.mp4').touch()
         video_id = stub_link(self.store, 'driver')
         path = self.store.artifact('driver', video_id, 'tracks.json')
-        self.store.atomic_json(path, {'video': {'id': video_id}, 'cars': [{'samples': [{'frame': 1}, {'frame': 2}]}]})
+        self.store.atomic_json(path, {'video': {'id': video_id}, 'cars': [{'id': 1, 'samples': [{'frame': 1}, {'frame': 2}]}]})
         before = path.read_bytes()
         queue = TrackingJobs(self.store)
         self.addCleanup(queue.shutdown)

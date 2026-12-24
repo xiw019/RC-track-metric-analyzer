@@ -13,7 +13,7 @@ from threading import Event, Lock
 
 from ...domain.activity import Run
 from . import practice_identity as identity
-from .activity_catalogue import VISIBLE_RUNS, CatalogueUnavailable, Conflict, NotFound, has_table
+from .activity_catalogue import VISIBLE_RUNS, CatalogueUnavailable, Conflict, NotFound
 from .activity_workspace import ActivityWorkspace
 from .practice_writer import Measurements, PracticeWriter
 from .vehicle_directory import add_entry
@@ -82,46 +82,18 @@ class PracticeStore:
     @classmethod
     def recover_library(cls, workspace):
         with workspace.catalogue.transaction() as db:
-            if not cls._has_timing(db):
+            if db is None:
                 return
             sessions = db.execute("""SELECT session FROM practice_runs WHERE reason IS NULL
                 UNION SELECT session FROM practice_clips WHERE state='writing'""").fetchall()
         for key, in sessions:
-            cls(workspace, key).recover()
+            cls(workspace, key).prepare(recover_hidden=True)
 
-    def prepare(self):
-        with self.catalogue.transaction(write=True) as db:
-            self._session(db)
-            if not self._has_timing(db):
-                self._install(db)
-                return
-        self.recover()
-
-    @staticmethod
-    def _install(db):
-        db.execute("""CREATE TABLE practice_runs (
-            id TEXT PRIMARY KEY, session TEXT, started REAL, marks TEXT,
-            created TEXT DEFAULT CURRENT_TIMESTAMP, reason TEXT)""")
-        db.execute("""CREATE TABLE stints (
-            id TEXT PRIMARY KEY, run TEXT, vehicle INTEGER, started REAL, seen REAL,
-            profile TEXT, reason TEXT)""")
-        db.execute("""CREATE TABLE passages (
-            stint TEXT, number INTEGER, at REAL, duration REAL, PRIMARY KEY(stint, number))""")
-        db.execute("""CREATE TABLE positions (
-            stint TEXT, at REAL, x REAL, y REAL, width REAL, height REAL,
-            PRIMARY KEY(stint, at)) WITHOUT ROWID""")
-        db.execute("""CREATE TABLE practice_clips (
-            name TEXT PRIMARY KEY, session TEXT, run TEXT, started REAL,
-            created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT)""")
-        db.execute("CREATE INDEX run_session ON practice_runs(session)")
-        db.execute("CREATE INDEX stint_run ON stints(run)")
-        db.execute("""CREATE TABLE live_geometry (
-            stint TEXT PRIMARY KEY, projection TEXT NOT NULL)""")
-        identity.install(db)
-
-    def recover(self):
+    def prepare(self, *, recover_hidden=False):
         """Call under the camera lease before starting a new writer."""
         with self.catalogue.transaction(write=True) as db:
+            if not recover_hidden:
+                self._session(db)
             db.execute("""UPDATE stints SET reason='interrupted' WHERE reason IS NULL
                 AND run IN (SELECT id FROM practice_runs WHERE session=?)""", (self.session,))
             db.execute("UPDATE practice_runs SET reason='interrupted' WHERE session=? AND reason IS NULL",
@@ -143,10 +115,6 @@ class PracticeStore:
         with self.catalogue.transaction() as db:
             self.unlinked_clips = [row[0] for row in db.execute("""SELECT name FROM practice_clips
                 WHERE session=? AND state IN ('unreadable','writing') ORDER BY name""", (self.session,))]
-
-    @staticmethod
-    def _has_timing(db):
-        return has_table(db, 'practice_runs')
 
     def _session(self, db):
         if db is None or not db.execute('SELECT 1 FROM visible_activities WHERE id=?', (self.session,)).fetchone():
@@ -263,8 +231,6 @@ class PracticeStore:
     def assignment_batch(self):
         with self.catalogue.transaction(write=True) as db:
             self._session(db)
-            if not self._has_timing(db):
-                raise NotFound('Stint not found.')
             yield db
 
     def editable_stint(self, db, stint, revision):
@@ -282,20 +248,16 @@ class PracticeStore:
         """Page committed passages, including open Stints, in one read snapshot."""
         with self.catalogue.transaction() as db:
             self._session(db)
-            if not self._has_timing(db):
-                return dict(laps=[], more=False)
             visible = f'SELECT r.id, u.name FROM {VISIBLE_RUNS} WHERE r.session=:session'
             if not db.execute(visible + ' LIMIT 1', dict(session=self.session)).fetchone():
                 return dict(laps=[], more=False)
-            name = 'NULL'
-            if has_table(db, 'vehicle_names'):
-                name = """(SELECT n.name FROM practice_entries e JOIN vehicle_names n USING(vehicle_id)
-                    WHERE e.session=:session AND e.number=s.vehicle)"""
             # Keep the reverse rowid seek outermost. Starting at Stints would
             # collect and sort the entire session before returning the first page.
             rows = db.execute(f"""WITH visible AS ({visible})
                 SELECT p.rowid AS cursor, s.run, visible.name AS run_name, p.stint, s.started,
-                    s.vehicle, {name} AS name, p.number, p.duration
+                    s.vehicle, (SELECT v.name FROM practice_entries e JOIN practice_vehicles v
+                        ON v.id=e.vehicle_id WHERE e.session=:session AND e.number=s.vehicle) AS name,
+                    p.number, p.duration
                 FROM passages p CROSS JOIN stints s ON s.id=p.stint
                 CROSS JOIN visible ON visible.id=s.run
                 WHERE p.rowid<=:last
@@ -306,8 +268,6 @@ class PracticeStore:
 
     def _history(self, db):
         self._session(db)
-        if not self._has_timing(db):
-            return []
         rows = db.execute(f"""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
             e.id AS entry_id, e.vehicle_id FROM {identity.VISIBLE_STINTS}
             JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from . import vehicle_directory
-from .activity_catalogue import Conflict, NotFound, has_table
+from .activity_catalogue import Conflict, NotFound
 
 
 @dataclass(frozen=True, slots=True)
@@ -11,16 +11,6 @@ class _Assignment:
     vehicle: str | None = None
     revision: int = 0
     undo_to: int | None = None
-
-
-def _install(db):
-    vehicle_directory.install(db)
-    # Trash hides the Run but keeps its history available for restore.
-    db.execute("""CREATE TABLE IF NOT EXISTS recording_assignments (
-        session TEXT NOT NULL, run TEXT NOT NULL, source TEXT NOT NULL, tracks_version TEXT NOT NULL,
-        track INTEGER NOT NULL, revision INTEGER NOT NULL, vehicle TEXT, undo_to INTEGER,
-        FOREIGN KEY (session, vehicle) REFERENCES practice_entries(session, vehicle_id),
-        PRIMARY KEY (session, run, source, tracks_version, track, revision)) WITHOUT ROWID""")
 
 
 def _scope(session, run, link, version):
@@ -38,17 +28,12 @@ _LATEST = """WITH history AS (
 
 def assigned_vehicles(db, session, run, link, tracks_version):
     """Resolve confirmed identities for a visible source in the caller's result snapshot."""
-    if not has_table(db, 'recording_assignments'):
-        return {}
-    named = has_table(db, 'vehicle_names')
-    name = "COALESCE(n.name,'')" if named else "''"
-    join = 'LEFT JOIN vehicle_names n ON n.vehicle_id=h.vehicle' if named else ''
-    rows = db.execute(_LATEST + f"""
-        SELECT h.track, h.vehicle, {name}, e.number FROM history h
+    rows = db.execute(_LATEST + """
+        SELECT h.track, h.vehicle, COALESCE(n.name,''), e.number FROM history h
         JOIN practice_entries e ON e.session=h.session AND e.vehicle_id=h.vehicle
         JOIN visible_runs r ON r.session=h.session AND r.id=h.run
         JOIN run_sources s ON s.run=r.id AND s.id=h.source
-        {join} WHERE h.rank=1""", _scope(session, run, link, tracks_version))
+        JOIN practice_vehicles n ON n.id=h.vehicle WHERE h.rank=1""", _scope(session, run, link, tracks_version))
     return {track: dict(id=vehicle, name=name, number=number) for track, vehicle, name, number in rows}
 
 
@@ -66,11 +51,8 @@ def _previous(db, scope, track, revision):
 def _spans(saved):
     spans = {}
     for car in saved['cars']:
-        track = car.get('id')
-        if type(track) is not int or not 1 <= track <= 2**63 - 1 or track in spans:
-            raise Conflict('Invalid track ID in this recording.')
         frames = [row['frame'] for row in car['samples'] if row.get('observed', True)]
-        spans[track] = (min(frames), max(frames)) if frames else None
+        spans[car['id']] = (min(frames), max(frames)) if frames else None
     return spans
 
 
@@ -125,17 +107,14 @@ def _apply(db, scope, states, spans, names, numbers, batch):
 
 def _snapshot(db, workspace, scope, spans, change):
     session = scope[0]
-    if change and not has_table(db, 'recording_assignments'):
-        _install(db)
     names = vehicle_directory.names(db)
     numbers = vehicle_directory.numbers(db, session)
     states = {t: _Assignment() for t in spans}
-    if has_table(db, 'recording_assignments'):
-        rows = db.execute(_LATEST + ' SELECT track, vehicle, revision, undo_to FROM history WHERE rank=1', scope)
-        for track, vehicle, revision, undo_to in rows:
-            if track not in states:
-                raise Conflict('Assignment history does not match this recording.')
-            states[track] = _Assignment(vehicle, revision, undo_to)
+    rows = db.execute(_LATEST + ' SELECT track, vehicle, revision, undo_to FROM history WHERE rank=1', scope)
+    for track, vehicle, revision, undo_to in rows:
+        if track not in states:
+            raise Conflict('Assignment history does not match this recording.')
+        states[track] = _Assignment(vehicle, revision, undo_to)
     if change:
         vehicle_directory.require_targets(db, workspace, session, (c.vehicle for c in change.changes), names, numbers)
         _apply(db, scope, states, spans, names, numbers, change)

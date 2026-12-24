@@ -5,8 +5,7 @@ import re
 import secrets
 
 from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound
-from .vehicle_directory import install as install_directory
-from .vehicle_shells import capture_shells, current_filter
+from .vehicle_shells import CURRENT_SHELL
 
 
 # These aliases are shared by history, car photos, labels and live recall.
@@ -29,7 +28,7 @@ def recall_profiles(db, session):
         SELECT s.vehicle, s.profile FROM {VISIBLE_STINTS}
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
         WHERE r.session=? AND s.reason IS NOT NULL AND s.profile!='null'
-        {current_filter(db)}
+        {CURRENT_SHELL}
         AND s.vehicle=COALESCE((SELECT previous FROM assignments WHERE stint=s.id ORDER BY rowid LIMIT 1),
                                s.vehicle)
         AND NOT COALESCE((SELECT after_review FROM assignments WHERE stint=s.id ORDER BY rowid DESC LIMIT 1),
@@ -42,36 +41,6 @@ def photo_camera(value):
     if isinstance(value, str) and re.fullmatch(r'stream|[a-f0-9]{64}', value):
         return value
     return None
-
-
-def install(db):
-    """Create the Live identity journal in the first timing transaction."""
-    install_directory(db)
-    capture_shells(db)
-    db.execute("""CREATE TABLE assignments (
-        stint TEXT NOT NULL REFERENCES stints(id), previous INTEGER NOT NULL, vehicle INTEGER NOT NULL,
-        changed TEXT DEFAULT CURRENT_TIMESTAMP, before_review INTEGER NOT NULL, after_review INTEGER NOT NULL,
-        before_example INTEGER)""")
-    db.execute("CREATE INDEX assignment_stint ON assignments(stint)")
-    db.execute("CREATE INDEX stint_vehicle ON stints(run, vehicle, started)")
-    db.execute("""CREATE TABLE practice_tracks (
-        id TEXT PRIMARY KEY, stint TEXT NOT NULL REFERENCES stints(id),
-        started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,
-        UNIQUE(stint, started))""")
-    db.execute("""CREATE TABLE practice_feedback (stint TEXT PRIMARY KEY REFERENCES stints(id))""")
-    db.execute("""CREATE TABLE practice_photos (
-        stint TEXT PRIMARY KEY REFERENCES stints(id), jpeg BLOB NOT NULL)""")
-    db.execute("CREATE TABLE practice_deleted_photos (stint TEXT PRIMARY KEY REFERENCES stints(id))")
-    db.execute("""CREATE TABLE practice_photo_sources (
-        stint TEXT PRIMARY KEY REFERENCES practice_photos(stint) ON DELETE CASCADE,
-        at REAL NOT NULL, track TEXT NOT NULL REFERENCES practice_tracks(id),
-        camera TEXT, descriptor_version TEXT NOT NULL)""")
-    # Replacing a JPEG can skip DELETE triggers. Invalidate its metadata on INSERT too.
-    for event, keys in (('INSERT', 'NEW.stint'), ('UPDATE', 'OLD.stint, NEW.stint'), ('DELETE', 'OLD.stint')):
-        db.execute(f"""CREATE TRIGGER clear_photo_source_{event}
-            AFTER {event} ON practice_photos BEGIN
-                DELETE FROM practice_photo_sources WHERE stint IN ({keys});
-            END""")
 
 
 def add_track(db, stint, at, method, profile):

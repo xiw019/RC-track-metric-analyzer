@@ -250,14 +250,12 @@ class VehicleLibraryTests(VehicleLibraryCase):
                 self.assertEqual(self.client.post(self.url, json=payload).status_code, 409)
                 self.assertEqual(self.client.get(self.url).json(), before)
 
-    def test_scope_migrates_on_write_and_survives_a_legacy_rename(self):
+    def test_photo_scope_survives_a_name_only_edit(self):
         self.add(0)
         self.add(5)
         a, b = [r['vehicle_id'] for r in self.store.history()]
         with self.store.catalogue.transaction(write=True) as db:
-            db.execute('''CREATE TABLE vehicle_names (vehicle_id TEXT PRIMARY KEY
-                          REFERENCES practice_vehicles(id), name TEXT NOT NULL)''')
-            db.executemany('INSERT INTO vehicle_names VALUES(?,?)', [(a, 'Lime'), (b, 'Blue')])
+            db.executemany('UPDATE practice_vehicles SET name=? WHERE id=?', [('Lime', a), ('Blue', b)])
         before = self.store.catalogue.path.read_bytes()
         cars = self.client.get(self.url).json()['identities']
         self.assertEqual(self.store.catalogue.path.read_bytes(), before)

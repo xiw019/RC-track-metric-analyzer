@@ -4,7 +4,7 @@ from math import isclose
 import re
 
 from ...live.clips import Clips
-from .activity_catalogue import NotFound, RecordingView, has_table
+from .activity_catalogue import NotFound, RecordingView
 from .media import video_metadata
 
 # Clips rounds each input timestamp onto the writer's regular frame clock.
@@ -13,8 +13,6 @@ _FRAME = 1 / Clips.fps + 1e-9
 
 def linked(db, workspace, session, run, start, end):
     """Read only generated, whole-file bindings from this visible Run's snapshot."""
-    if not has_table(db, 'practice_clips') or not has_table(db, 'recording_views'):
-        return []
     # Reject ambiguous links before checking whether their files are available.
     rows = db.execute("""WITH whole AS (
         SELECT min(id) AS id, asset_id FROM visible_sources WHERE run=? AND kind='video'

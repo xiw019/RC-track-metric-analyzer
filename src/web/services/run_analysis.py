@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from . import practice_video
-from .activity_catalogue import VISIBLE_RUNS, NotFound, has_table
+from .activity_catalogue import VISIBLE_RUNS, NotFound
 from .vehicle_library import run_names
 
 
@@ -19,7 +19,7 @@ class RunAnalysis:
         self.run = run
 
     def _check(self, db):
-        if has_table(db, 'practice_runs'):
+        if db is not None:
             row = db.execute(f"""SELECT u.name, r.reason FROM {VISIBLE_RUNS}
                 WHERE r.session=? AND r.id=?""",
                              (self.session, self.run)).fetchone()
@@ -60,11 +60,8 @@ class RunAnalysis:
     def trace(self, stint, number):
         with self.catalogue.transaction() as db:
             start, end = self._lap(db, stint, number)
-            geometry = None
-            if has_table(db, 'live_geometry'):
-                row = db.execute('SELECT projection FROM live_geometry WHERE stint=?', (stint,)).fetchone()
-                if row:
-                    geometry = json.loads(row[0])
+            row = db.execute('SELECT projection FROM live_geometry WHERE stint=?', (stint,)).fetchone()
+            geometry = json.loads(row[0]) if row else None
             rows = db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
                 WHERE stint=? AND at BETWEEN ? AND ? ORDER BY at LIMIT 36001""",
                               (stint, start, end)).fetchall()

@@ -416,8 +416,13 @@ class RunSourceOwnershipTests(unittest.TestCase):
         timing.flush(lap=(stint, 1, 4, 3), leaving=[stint], reason='absent', run=run)
         other = ActivitySession('c' * 24, 'Other', self.session.date)
         self.catalogue.save(other)
-        with self.catalogue.transaction(write=True) as db:
-            db.execute('UPDATE runs SET session=? WHERE id=?', (other.id, run))
+        move = 'UPDATE runs SET session=? WHERE id=?'
+        with self.assertRaises(CatalogueUnavailable), self.catalogue.transaction(write=True) as db:
+            db.execute(move, (other.id, run))
+        # Inject a broken parent outside the application to exercise the read guard too.
+        with closing(sqlite3.connect(self.catalogue.path)) as db, db:
+            db.execute('PRAGMA foreign_keys=OFF')
+            db.execute(move, (other.id, run))
         items = self.client.get('/api/activities').json()
         moved, = next(s['runs'] for s in items if s['id'] == other.id)
         self.assertEqual(moved['id'], run)

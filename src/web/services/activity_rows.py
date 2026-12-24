@@ -7,56 +7,6 @@ from itertools import count
 from ...domain.activity import ActivitySession, Run, SourceLink
 
 
-def install_result_choices(db):
-    # Like the live journal, a choice survives Trash but is accessible only via a visible Run.
-    db.execute('''CREATE TABLE run_result_choices (
-        session TEXT NOT NULL, run TEXT NOT NULL, source TEXT NOT NULL,
-        revision TEXT NOT NULL, generation INTEGER NOT NULL, PRIMARY KEY(session, run),
-        FOREIGN KEY(session, run) REFERENCES runs(session, id))''')
-
-
-def install(db):
-    # executescript would commit the caller's transaction before creating the tables.
-    db.execute('CREATE TABLE events (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, version INTEGER NOT NULL)')
-    db.execute('''CREATE TABLE activities (
-        id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL,
-        event_id TEXT REFERENCES events(id), track_name TEXT NOT NULL, notes TEXT NOT NULL,
-        track_revision_id TEXT, version INTEGER NOT NULL)''')
-    db.execute('''CREATE TABLE runs (
-        id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
-        position INTEGER NOT NULL, name TEXT NOT NULL, notes TEXT NOT NULL, UNIQUE(session, id))''')
-    db.execute('CREATE INDEX session_runs ON runs(session, position)')
-    db.execute('''CREATE TABLE run_sources (
-        id TEXT NOT NULL PRIMARY KEY, run TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-        position INTEGER NOT NULL, asset_id TEXT NOT NULL, kind TEXT NOT NULL,
-        start_frame INTEGER, end_frame INTEGER, offset_s REAL)''')
-    db.execute('CREATE INDEX ordered_sources ON run_sources(run, position)')
-    db.execute('''CREATE TABLE recording_views (
-        id TEXT NOT NULL PRIMARY KEY REFERENCES run_sources(id) ON DELETE CASCADE,
-        asset_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
-        modified INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL)''')
-    db.execute('''CREATE TABLE measurements (
-        source TEXT NOT NULL REFERENCES recording_views(id) ON DELETE CASCADE,
-        stamp TEXT NOT NULL, analysis TEXT NOT NULL, setup TEXT, laps TEXT,
-        PRIMARY KEY(source, stamp)) WITHOUT ROWID''')
-    db.execute('''CREATE TABLE activity_trash (
-        id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL REFERENCES activities(id),
-        run TEXT UNIQUE, removed TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY(session, run) REFERENCES runs(session, id))''')
-    db.execute('CREATE UNIQUE INDEX hidden_sessions ON activity_trash(session) WHERE run IS NULL')
-    # A Session marker hides its entire tree. A Run marker remains independent
-    # so restoring its parent cannot also restore a previously hidden Run.
-    db.execute('''CREATE VIEW visible_activities AS
-        SELECT a.rowid AS ordinal, a.* FROM activities a WHERE NOT EXISTS
-        (SELECT 1 FROM activity_trash t WHERE t.session=a.id AND t.run IS NULL)''')
-    db.execute('''CREATE VIEW visible_runs AS
-        SELECT r.* FROM runs r JOIN visible_activities a ON a.id=r.session
-        WHERE NOT EXISTS (SELECT 1 FROM activity_trash t WHERE t.run=r.id)''')
-    db.execute('''CREATE VIEW visible_sources AS
-        SELECT s.*, r.session FROM run_sources s JOIN visible_runs r ON r.id=s.run''')
-    install_result_choices(db)
-
-
 def summaries(db):
     """Keep the home rail ordered without expanding any Runs or sources."""
     if db is None:

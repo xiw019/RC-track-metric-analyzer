@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from ...domain.activity import ActivitySession, Event, Run, SourceLink
-from . import activity_rows
+from . import activity_rows, catalogue_schema
 
 
 # Timing evidence survives Trash. Only a visible Run under the original Session can expose it.
@@ -68,17 +68,11 @@ class RunRecording:
     view: RecordingView
 
 
-def has_table(db, name: str) -> bool:
-    """Read optional features without migrating a new or older catalogue."""
-    return db is not None and db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
-
-
 class ActivityCatalogue:
     """All active reads use the same relational ownership and archive visibility rules."""
 
     def __init__(self, home: Path):
-        self.path = home / 'run-library-v3.sqlite3'
+        self.path = home / 'run-library-v4.sqlite3'
 
     @contextmanager
     def transaction(self, *, write=False, timeout=3):
@@ -94,11 +88,11 @@ class ActivityCatalogue:
                 db.row_factory = sqlite3.Row
                 db.execute('PRAGMA foreign_keys=ON')
                 db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
-                if not has_table(db, 'activities'):
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='activities'").fetchone():
                     if not write:
                         yield None
                         return
-                    activity_rows.install(db)
+                    catalogue_schema.install(db)
                 yield db
         except (sqlite3.Error, OSError, json.JSONDecodeError) as exc:
             raise CatalogueUnavailable('Could not access the activity library.') from exc
@@ -256,7 +250,7 @@ class ActivityCatalogue:
                 'SELECT 1 FROM visible_runs WHERE session=? AND id=?',
                 (session, run)).fetchone():
             raise NotFound('Run not found.')
-        live = has_table(db, 'practice_runs') and db.execute(
+        live = db.execute(
             'SELECT 1 FROM practice_runs WHERE session=? AND id=?', (session, run)).fetchone() is not None
         rows = db.execute(_RECORDINGS + ' WHERE s.session=? AND s.run=? ORDER BY s.position', (session, run))
         return live, [_recording(row) for row in rows]
@@ -267,7 +261,7 @@ class ActivityCatalogue:
         session_ids = [s.id for s, _ in records if s.runs]
         link_ids = [link.id for s, _ in records for run in s.runs for link in run.sources]
         timing = set()
-        if session_ids and has_table(db, 'practice_runs'):
+        if session_ids:
             rows = db.execute(f"""SELECT r.session, r.id FROM {VISIBLE_RUNS}
                 WHERE r.session IN (SELECT value FROM json_each(?))""", (json.dumps(session_ids),))
             timing = {(row['session'], row['id']) for row in rows}

@@ -1,17 +1,17 @@
 """Owner-wide limits on saved practice photos, independent of Run visibility."""
 
-from .activity_catalogue import Conflict, has_table
+from .activity_catalogue import Conflict
 
 
 def _settings(db):
-    if not has_table(db, 'practice_photo_archive'):
+    if db is None:
         return None, 0
-    return db.execute('SELECT photo_limit, revision FROM practice_photo_archive WHERE id=1').fetchone()
+    return db.execute('SELECT photo_limit, revision FROM practice_photo_archive WHERE id=1').fetchone() or (None, 0)
 
 
 def _count(db):
     # SQLite can count the compact primary-key index without reading the JPEGs.
-    return db.execute('SELECT count(*) FROM practice_photos').fetchone()[0] if has_table(db, 'practice_photos') else 0
+    return db.execute('SELECT count(*) FROM practice_photos').fetchone()[0] if db is not None else 0
 
 
 def read(catalogue):
@@ -24,8 +24,6 @@ def save(catalogue, limit, revision):
     with catalogue.transaction(write=True) as db:
         if revision != _settings(db)[1]:
             raise Conflict('Refresh the photo archive and try again.')
-        db.execute("""CREATE TABLE IF NOT EXISTS practice_photo_archive (
-            id INTEGER PRIMARY KEY CHECK(id=1), photo_limit INTEGER, revision INTEGER NOT NULL)""")
         db.execute('INSERT OR REPLACE INTO practice_photo_archive VALUES(1,?,?)', (limit, revision + 1))
         return dict(count=_count(db), limit=limit, revision=revision + 1)
 

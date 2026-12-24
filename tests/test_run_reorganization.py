@@ -13,6 +13,7 @@ from browser_fixture import seed
 from mixed_run_fixture import seed_mixed
 from src.web.api import create_api
 from src.web.services import result_service
+from src.web.services.practice_store import PracticeStore
 
 
 class MixedRunTests(unittest.TestCase):
@@ -20,6 +21,7 @@ class MixedRunTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         seed(self.root)
         workspace, session, other, self.other_version = seed_mixed(self.root)
+        self.workspace = workspace
         self.store = workspace.store
         self.catalogue = workspace.catalogue
         self.media = workspace.home / 'videos'
@@ -197,6 +199,65 @@ class MixedRunTests(unittest.TestCase):
             self.store.atomic_json(self.tracks, json.loads(original))
             self.assertTrue(client.get(url).json()['needs_review'])
             self.assertEqual(self.recording(client, self.run, self.a)[0], 'Front')
+
+    def test_ambiguous_track_ids_cannot_be_published_or_adopted(self):
+        raw = json.loads(self.tracks.read_bytes())
+        car, = raw['cars']
+        missing = dict(car)
+        del missing['id']
+        url = self.run + '/results'
+        source = f'{self.run}/sources/{self.a}'
+        with self.desktop() as client:
+            for fault, cars in [('duplicate', [car, car]), ('missing', [missing]), ('zero', [dict(car, id=0)])]:
+                with self.subTest(fault=fault):
+                    self.store.atomic_json(self.tracks, dict(raw, cars=cars))
+                    before = client.get(url).raise_for_status().json()
+                    for path in [f'/api/videos/{self.a}/results', source + '/summary', source + '/assignments']:
+                        self.assertEqual(client.get(path).status_code, 409, path)
+                    response = client.put(url, json=dict(adopted=self.a, version=before['version']))
+                    self.assertEqual(response.status_code, 409)
+                    self.assertEqual(client.get(url).json(), before)
+                    self.assertEqual(before['adopted'], 'live')
+                    self.live_laps(client)
+
+    def test_damaged_lap_index_is_isolated_and_repaired_offline(self):
+        journal = PracticeStore(self.workspace, self.owner[0])
+        journal.prepare()
+        control, stint, _ = journal.admit(None, 12, {})
+        journal.flush(lap=(stint, 1, 17, 5), leaving=[stint], reason='stopped', run=control)
+        url = self.run + '/results'
+        board = self.home + '/standings'
+        summary = f'{self.run}/sources/{self.a}/summary'
+        with self.desktop() as client:
+            version = client.get(url).raise_for_status().json()['version']
+            ready = client.put(url, json=dict(adopted=self.a, version=version)).raise_for_status().json()
+            saved = client.get(summary).raise_for_status().json()
+            standings = client.get(board).raise_for_status().json()
+            self.assertEqual(ready['publication'], 'ready')
+            self.assertCountEqual([row['run'] for row in standings['entries']], [self.owner[1], control])
+        self.media.rename(self.root / 'disconnected')
+        with self.catalogue.transaction() as db:
+            row = db.execute('SELECT laps FROM measurements WHERE source=?', (self.a,)).fetchone()
+            facts = json.loads(row[0])
+        car, = facts['cars']
+        faults = {
+            'truncated': '{',
+            'missing': '{}',
+            'duplicate': json.dumps(dict(facts, cars=[car, car])),
+            'malformed lap': json.dumps(dict(facts, cars=[dict(car, laps=[{}])])),
+        }
+        for fault, value in faults.items():
+            with self.subTest(fault=fault), self.desktop() as client:
+                with self.catalogue.transaction(write=True) as db:
+                    db.execute('UPDATE measurements SET laps=? WHERE source=?', (value, self.a))
+                pending = client.get(url).raise_for_status().json()
+                self.assertEqual((pending['adopted'], pending['publication']), (self.a, 'pending'))
+                partial = client.get(board).raise_for_status().json()
+                self.assertEqual(partial['pending'], [self.owner[1]])
+                self.assertEqual(partial['entries'], [row for row in standings['entries'] if row['run'] == control])
+                self.assertEqual(client.get(summary).raise_for_status().json(), saved)
+                self.assertEqual(client.get(url).raise_for_status().json(), ready)
+                self.assertEqual(client.get(board).raise_for_status().json(), standings)
 
     def test_unreadable_recording_cannot_replace_the_current_result(self):
         self.media.rename(self.root / 'disconnected')

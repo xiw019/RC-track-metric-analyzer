@@ -21,12 +21,11 @@ class VehicleShellTests(VehicleLibraryCase):
         self.assertIs(row['previous_shell'], True)
         self.assertFalse({'can_learn', 'confirmed', 'suggestion'} & row.keys())
 
-    def test_legacy_read_and_name_or_scope_edits_preserve_revision(self):
+    def test_read_and_name_or_scope_edits_preserve_revision(self):
         self.add(0)
         car = self.store.history()[0]['vehicle_id']
         with self.store.catalogue.transaction(write=True) as db:
-            db.execute('CREATE TABLE vehicle_names (vehicle_id TEXT PRIMARY KEY, name TEXT NOT NULL)')
-            db.execute("INSERT INTO vehicle_names VALUES(?, 'Green')", (car,))
+            db.execute("UPDATE practice_vehicles SET name='Green' WHERE id=?", (car,))
         before = self.store.catalogue.path.read_bytes()
         [legacy] = self.client.get(self.url).json()['identities']
         self.assertEqual(self.store.catalogue.path.read_bytes(), before)
