@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { ApiError } from "../../api";
 import { fetchSavedSummary, type SavedSummary, type ReportOwner } from "../../library/recording";
 import RunWorkbench from "./RunWorkbench";
 
@@ -15,7 +16,7 @@ type Props = {
 export default function SavedReport({ source, back, revision, confirm, readOnly, onPublished, refresh }: Props) {
   const { sessionId, runId, linkId } = source;
   const [replay, setReplay] = useState<SavedSummary>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -27,14 +28,14 @@ export default function SavedReport({ source, back, revision, confirm, readOnly,
         onPublished?.();
       })
       .catch((e: Error) => {
-        if (!signal.aborted) setError(e.message || "Could not open analysis.");
+        if (!signal.aborted) setError(e);
       });
     return () => controller.abort();
   }, [sessionId, runId, linkId, revision, attempt]);
 
   function reload() {
     setReplay(undefined);
-    setError("");
+    setError(undefined);
     retry((n) => n + 1);
   }
 
@@ -49,8 +50,10 @@ export default function SavedReport({ source, back, revision, confirm, readOnly,
     >
       {error ? (
         <div className="banner warn" role="alert">
-          <span>{error}</span>
-          <button onClick={reload}>Retry</button>
+          <span>{error.message || "Could not open analysis."}</span>
+          {refresh && error instanceof ApiError && error.response.status === 409
+            ? <button onClick={refresh}>Reload</button>
+            : <button onClick={reload}>Retry</button>}
         </div>
       ) : (
         <p role="status">

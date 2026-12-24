@@ -136,6 +136,16 @@ try {
   await button(a, "Back to runs").click();
   // A selected source can still be waiting for its published summary.
   const beforeRecovery = await read();
+  // Another window has already replaced the setup in the initial Run list.
+  await a.route(url, (route) => route.fulfill({ json: { ...beforeRecovery,
+    results: beforeRecovery.results.map((r) => r.id === side.id
+      ? { ...r, revision: r.revision.split(".")[0] + ".stale" } : r),
+  } }), { times: 1 });
+  await button(a, "Open run").click();
+  await button(a, "Reload").click();
+  await button(a, "Side").waitFor();
+  assert.equal((await read()).version, beforeRecovery.version);
+  await button(a, "Back to runs").click();
   await a.route(url, async (route) => {
     await route.fulfill({ json: { ...beforeRecovery, publication: "pending" } });
   }, { times: 1 });
