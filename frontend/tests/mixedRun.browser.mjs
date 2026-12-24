@@ -17,6 +17,28 @@ try {
   const button = (page, name) => page.getByRole("button", { name, exact: true });
   const picker = (page) => page.locator(".runResultChoice select");
   const rows = (page) => page.locator(".runSummary tbody tr");
+  const selected = (page) => page.locator('.runLaps button[aria-pressed="true"]');
+  const panel = (page) => page.locator(".recordedAssignments");
+  const directory = url.replace(/results$/, "sources/" + side.id + "/assignments");
+  async function delayedWrite(page, path, action, back = "Back to runs") {
+    const held = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    await page.route(path, async (route) => {
+      assert.ok(["PUT", "PATCH"].includes(route.request().method()));
+      held.resolve();
+      await release.promise;
+      await route.continue();
+    }, { times: 1 });
+    await button(page, action).press("Enter");
+    await held.promise;
+    try {
+      assert.ok(await button(page, back).isDisabled(), "Cannot leave during a pending write");
+      if (back === "Back to runs") assert.ok(await picker(page).isDisabled());
+      await page.getByText("Saving…", { exact: true }).waitFor();
+    } finally {
+      release.resolve();
+    }
+  }
   for (const page of [a, b]) {
     page.setDefaultTimeout(10000);
     page.on("pageerror", (err) => errors.push(err.message));
@@ -42,23 +64,52 @@ try {
   assert.equal((await read()).adopted, "live");
   await picker(b).selectOption(side.id);
   await button(b, "Side").waitFor();
-  await button(b, "Use this result").click();
+  await delayedWrite(b, url, "Use this result");
   await b.getByText("Current Run result").waitFor();
   assert.equal((await read()).adopted, side.id);
-  await button(a, "Use this result").click();
+  await button(a, "Front").click();
+  const lap = await selected(a).innerText();
+  await button(a, "Use this result").press("Enter");
   await a.getByText(/Run results changed/).waitFor();
+  assert.equal(await selected(a).innerText(), lap);
+  await button(a, "Reload").and(a.locator(":focus")).waitFor();
   assert.equal((await read()).adopted, side.id);
+  await button(a, "Reload").press("Enter");
+  await button(a, "Use this result").and(a.locator(":enabled")).waitFor();
+  assert.equal(await selected(a).innerText(), lap);
+  const frontDirectory = directory.replace(side.id, front.id);
+  await a.route(frontDirectory, (route) => route.fulfill({ status: 503,
+    json: { detail: "Directory unavailable" } }), { times: 1 });
+  await picker(a).selectOption(side.id);
+  await button(a, "Side").waitFor();
+  await picker(a).selectOption(front.id);
+  await a.getByText("Directory unavailable", { exact: true }).waitFor();
+  assert.equal(await rows(a).count(), 0);
+  assert.equal(await button(a, "Use this result").count(), 0);
   await button(a, "Reload").click();
+  await button(a, "Front").waitFor();
+  await picker(a).selectOption(side.id);
   await button(a, "Side").waitFor();
   await button(a, "Back to runs").click();
   await button(a, "Run data").click();
   await button(a, "Side").waitFor();
   assert.equal(await picker(a).inputValue(), side.id);
-  const panel = (page) => page.locator(".recordedAssignments");
   await panel(a).locator("summary").click();
   await panel(a).getByRole("checkbox").check();
   await panel(a).getByRole("combobox").selectOption({ label: "Car 1" });
-  await button(a, "Assign").click();
+  await button(a, "Side").click();
+  await a.route(directory, (route) => route.fulfill({ status: 503,
+    json: { detail: "Assignment unavailable" } }), { times: 1 });
+  await button(a, "Assign").press("Enter");
+  await a.getByText("Assignment unavailable").waitFor();
+  await button(a, "Reload").and(a.locator(":focus")).press("Enter");
+  await button(a, "Assign").and(a.locator(":enabled")).waitFor();
+  assert.equal(await selected(a).innerText(), lap);
+  assert.ok(await panel(a).getByRole("checkbox").isChecked());
+  await delayedWrite(a, directory, "Assign");
+  await a.locator(".runLegend").getByText(/Car 1/).waitFor();
+  assert.equal(await selected(a).innerText(), lap);
+  await button(a, "Overview").click();
   await button(a, "Car 1").waitFor();
   assert.equal(await rows(a).locator("td:nth-child(2)").innerText(), "2");
   await button(a, "Back to runs").click();
@@ -74,6 +125,30 @@ try {
   await button(a, "Undo").click();
   await button(a, "Side").waitFor();
   assert.equal((await read()).adopted, side.id);
+  await button(a, "Back to runs").click();
+  // A selected source can still be waiting for its published summary.
+  await a.route(url, async (route) => {
+    const results = await read();
+    await route.fulfill({ json: { ...results, publication: "pending" } });
+  }, { times: 1 });
+  await button(a, "Run data").click();
+  await a.getByText("Timing summary pending.").waitFor();
+  assert.equal(await a.getByText("Current Run result").count(), 0);
+  await button(a, "Use this result").click();
+  await a.getByText("Current Run result").waitFor();
+  await button(a, "Back to runs").click();
+  // The same lock also covers Run data over the editor's mounted player.
+  await a.locator(`button[data-link-id="${side.id}"]`).click();
+  const desk = a.locator("[data-analysis-desk]");
+  await button(desk, "Run data").click();
+  await button(a, "Side").waitFor();
+  await panel(a).locator("summary").click();
+  await panel(a).getByRole("checkbox").check();
+  await panel(a).getByRole("combobox").selectOption({ label: "Car 1" });
+  await delayedWrite(a, directory, "Assign", "Back to replay");
+  await button(a, "Car 1").waitFor();
+  await button(a, "Back to replay").click();
+  await button(desk, "Run data").and(a.locator(":focus")).waitFor();
   assert.equal(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
   console.log("Two-window Run result preview, selection, conflict and reopen passed.");

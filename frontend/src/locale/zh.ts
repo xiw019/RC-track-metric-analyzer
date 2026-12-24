@@ -144,6 +144,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Live timing": "现场计时",
   "Use this result": "采用这份成绩",
   "Current Run result": "本次出车采用的成绩",
+  "Timing summary pending.": "圈速汇总待完成。",
+  "Vehicle assignments are saved immediately.": "车辆归属更改会立即保存。",
   "No measurements yet.": "暂无测量结果。",
   "Review the timing source before using these results.": "请先确认本次出车采用哪份计时结果。",
   "Preview only. Lap times are not combined.": "当前仅预览，不会合并圈速。",

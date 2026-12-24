@@ -15,6 +15,7 @@ import {
 import { LapPicker, colors } from "./LapPicker";
 import { currentLaps } from "./runRows";
 import { useRecordedVehicles } from "./RecordingAssignments";
+import { useRunWrite } from "./runWrite";
 import "./runWorkbench.css";
 
 const speed = (kmh: number | undefined, unit: SpeedUnit) =>
@@ -194,10 +195,11 @@ function RunView({
   back,
 }: Props) {
   const { unit } = useReplayDisplay();
-  const { assigned, panel } = useRecordedVehicles(source.kind === "timing" ? undefined : source.replay, readOnly);
+  const { saving } = useRunWrite();
+  const { assigned, panel, known, failed } = useRecordedVehicles(source.kind === "timing" ? undefined : source.replay, readOnly);
   const { rows, error, ready } = useRows(source, !!cars, assigned);
   const [detail, setDetail] = useState(false);
-  const showData = !setup && !focusCapture && (source.kind !== "report" || !!source.replay);
+  const showData = known && !setup && !focusCapture && (source.kind !== "report" || !!source.replay);
   const [chosen, select] = useState<Lap[]>([]);
   const overview = showData && !detail ? rows : undefined;
   const summary = useMemo(
@@ -208,14 +210,15 @@ function RunView({
     <section className="runWorkbench" aria-label="Run data">
       <header>
         {back && (
-          <button className="backToRuns" onClick={back} autoFocus={source.kind !== "timing"}>
+          <button className="backToRuns" disabled={saving} onClick={back} autoFocus={source.kind !== "timing"}>
             <ArrowLeft size={17} />
             {source.kind === "recording" ? "Back to replay" : "Back to runs"}
           </button>
         )}
         <Activity size={20} />
         <strong translate="no">{title}</strong>
-        {ready && confirm}
+        {saving && <span role="status">Saving…</span>}
+        {known && !failed && ready && confirm}
         {setup && <b>Camera setup</b>}
         {showData && (
           <>

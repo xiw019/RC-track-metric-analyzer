@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { tr } from "../../locale/Language";
 import type { Identity } from "../../live/vehicleChanges";
 import type { Replay } from "./runRows";
+import { useRunWrite } from "./runWrite";
 
 type Vehicle = Pick<Identity, "id" | "name" | "number">;
 type Track = { id: number; vehicle: string | null; revision: number; can_undo: boolean };
@@ -40,7 +41,8 @@ export function useRecordedVehicles(replay?: Replay, readOnly = false) {
   const [data, setData] = useState<Directory>();
   const [failure, setFailure] = useState("");
   const [attempt, retry] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const { saving, write } = useRunWrite();
+  const summary = useRef<HTMLElement>(null);
   const assigned = useMemo(() => indexVehicles(data), [data]);
 
   function accept(next: Directory) {
@@ -49,6 +51,7 @@ export function useRecordedVehicles(replay?: Replay, readOnly = false) {
       throw new Error("This track changed. Reopen the recording before assigning a car.");
     setData(next);
     setFailure("");
+    if (failure) summary.current?.focus();
   }
 
   useEffect(() => {
@@ -63,27 +66,33 @@ export function useRecordedVehicles(replay?: Replay, readOnly = false) {
 
   async function save(selected: Track[], vehicle: string | null, name?: string, undo = false) {
     if (!path || saving || readOnly || failure || !selected.length) return;
-    setSaving(true);
     try {
       const changes = selected.map(({ id, revision }) => ({ track: id, revision, vehicle, undo }));
-      accept(await api<Directory>(path, { method: "PATCH",
-        body: JSON.stringify({ tracks_version: version, changes, new_name: name }) }));
+      await write(async () => {
+        const next = await api<Directory>(path, { method: "PATCH",
+          body: JSON.stringify({ tracks_version: version, changes, new_name: name }) });
+        accept(next);
+      });
     } catch (e) {
       setFailure((e as Error).message);
-    } finally {
-      setSaving(false);
     }
   }
 
   const panel = path && replay && (
-    <details className="recordedAssignments">
-      <summary>Vehicle assignments</summary>
-      {failure ? <div role="alert">{failure} <button onClick={() => retry(attempt + 1)}>Reload</button></div>
-        : !data ? <span role="status">Loading vehicle library...</span>
-        : <AssignmentForm data={data} replay={replay} assigned={assigned} disabled={saving || readOnly} save={save} />}
-    </details>
+    <>
+      {failure && <div role="alert" className="banner warn">
+        <span>{failure}</span>
+        <button autoFocus onClick={() => retry(attempt + 1)}>Reload</button>
+      </div>}
+      {!data && !failure && <span role="status">Loading vehicle library...</span>}
+      <details className="recordedAssignments">
+        <summary ref={summary}>Vehicle assignments</summary>
+        {data && <AssignmentForm data={data} replay={replay} assigned={assigned}
+          disabled={saving || readOnly || !!failure} save={save} />}
+      </details>
+    </>
   );
-  return { assigned, panel };
+  return { assigned, panel, known: !path || !!data, failed: !!failure };
 }
 
 type Props = {
@@ -103,6 +112,7 @@ function AssignmentForm({ data, replay, assigned, disabled, save }: Props) {
   const create = target === "new";
   return <fieldset disabled={disabled}>
     <legend>Select recording tracks</legend>
+    <p className="actHint">Vehicle assignments are saved immediately.</p>
     {data.tracks.map(({ id }) => (
       <label key={id}>
         <input type="checkbox" checked={picked.includes(id)}

@@ -34,6 +34,7 @@ import { useSessionNavigation } from "./activity/useSessionNavigation";
 
 import { initialNavigation } from "./flow/navigation";
 import { Workspace, AnalysisDesk } from "./editorViews";
+import { RunWrite } from "./analysis/workbench/runWrite";
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
@@ -126,19 +127,25 @@ export default function App() {
     }
   }
   const pending = useRef(false);
-  async function run(fn: () => Promise<void>) {
+  async function exclusive(task: () => Promise<void>, busy: (value: boolean) => void) {
     if (pending.current) return;
     pending.current = true;
-    setError("");
-    setLoading(true);
+    busy(true);
     try {
-      await fn();
+      await task();
+    } finally {
+      pending.current = false;
+      busy(false);
+    }
+  }
+  const write = (task: () => Promise<void>) => exclusive(task, setSaving);
+  async function run(fn: () => Promise<void>) {
+    setError("");
+    try {
+      await exclusive(fn, setLoading);
     } catch (e) {
       if (!(e instanceof DOMException && e.name === "AbortError"))
         setError((e as Error).message);
-    } finally {
-      pending.current = false;
-      setLoading(false);
     }
   }
   const init = async () => {
@@ -323,45 +330,38 @@ export default function App() {
             Working…
           </div>
         )}
-        <Suspense fallback={<p role="status">Working…</p>}>
-          {editor ? (
-            <Workspace
-              key={editor.source.key}
-              initial={editor}
-              setReport={setReport}
-              showActivities={showActivities}
-              openRecording={(id) =>
-                void run(() => load(chooseSource(editor.sources, id)))
-              }
-              guide={guide}
-              drafts={drafts}
-              settings={settings}
-              onLock={setLock}
-              external={loading}
-              settingsOpen={settingsOpen}
-            />
-          ) : (
-            <ActivityWorkspace
-              desktop={user.desktop}
-              onSaving={setSaving}
-              navigation={navigation}
-              libraryCache={libraryCache}
-              jobs={jobs}
-              disabled={loading || settingsOpen || jobs.length > 0}
-              cancelRecovery={cancelRecovery}
-              recover={jobs.length ? recover : undefined}
-              open={async (id, activity) => {
-                if (pending.current) return;
-                pending.current = true;
-                try {
-                  await load(chooseSource(runChoices(activity), id));
-                } finally {
-                  pending.current = false;
+        <RunWrite value={{ saving, write }}>
+          <Suspense fallback={<p role="status">Working…</p>}>
+            {editor ? (
+              <Workspace
+                key={editor.source.key}
+                initial={editor}
+                setReport={setReport}
+                showActivities={showActivities}
+                openRecording={(id) =>
+                  void run(() => load(chooseSource(editor.sources, id)))
                 }
-              }}
-            />
-          )}
-        </Suspense>
+                guide={guide}
+                drafts={drafts}
+                settings={settings}
+                onLock={setLock}
+                external={loading}
+                settingsOpen={settingsOpen}
+              />
+            ) : (
+              <ActivityWorkspace
+                desktop={user.desktop}
+                navigation={navigation}
+                libraryCache={libraryCache}
+                jobs={jobs}
+                disabled={loading || settingsOpen || jobs.length > 0}
+                cancelRecovery={cancelRecovery}
+                recover={jobs.length ? recover : undefined}
+                open={(id, activity) => load(chooseSource(runChoices(activity), id))}
+              />
+            )}
+          </Suspense>
+        </RunWrite>
       </main>
       {!editor && guide.open && (
         <QuickGuide

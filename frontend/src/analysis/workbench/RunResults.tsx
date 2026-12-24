@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { recordingName } from "../../activity/model";
 import RunWorkbench from "./RunWorkbench";
 import SavedReport from "./SavedReport";
+import { useRunWrite } from "./runWrite";
 
 type Owner = { sessionId: string; runId: string; title: string };
 type Measurement =
@@ -13,6 +14,7 @@ type Results = {
   run_id: string;
   results: Measurement[];
   adopted: string | null;
+  publication: "ready" | "pending" | "review" | "empty";
   version: number;
   needs_review: boolean;
 };
@@ -28,14 +30,17 @@ export default function RunResults({ owner, readOnly, back }: {
   const [index, setIndex] = useState<Results>();
   const [preview, setPreview] = useState<string>();
   const [attempt, retry] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const { saving, write } = useRunWrite();
   const [error, setError] = useState("");
+  const picker = useRef<HTMLSelectElement>(null);
 
   function accept(data: Results) {
     if (data.session_id !== sessionId || data.run_id !== runId)
       throw new Error("Run results changed. Refresh before choosing a result.");
     setIndex(data);
-    setPreview(undefined);
+    setPreview((id) => data.results.some((r) => r.id === id) ? id : undefined);
+    setError("");
+    if (error) picker.current?.focus();
   }
 
   useEffect(() => {
@@ -49,31 +54,33 @@ export default function RunResults({ owner, readOnly, back }: {
 
   const selected = index?.results.find((r) => r.id === (preview ?? index.adopted));
   // The source view exposes this action only when its own pinned read succeeds.
-  const confirm = selected && selected.id !== index?.adopted && (
-    <button className="cta" disabled={saving || readOnly} onClick={adopt}>Use this result</button>
+  const pending = index?.publication === "pending" && selected?.id === index.adopted;
+  const confirm = selected && (pending || selected.id !== index?.adopted) && (
+    <button className="cta" disabled={saving || readOnly || !!error} onClick={adopt}>Use this result</button>
   );
   async function adopt() {
     if (!selected || !index || readOnly || saving) return;
-    setSaving(true);
     try {
-      accept(await api<Results>(url, {
-        method: "PUT",
-        body: JSON.stringify({ adopted: selected.id, version: index.version }),
-      }));
+      await write(async () => {
+        const next = await api<Results>(url, {
+          method: "PUT",
+          body: JSON.stringify({ adopted: selected.id, version: index.version }),
+        });
+        accept(next);
+      });
     } catch (err) {
       setError((err as Error).message);
-    } finally {
-      setSaving(false);
     }
   }
 
-  if (error || !index) return (
+  const warning = error && <div role="alert" className="banner warn">
+    <span>{error}</span>
+    <button autoFocus disabled={saving} onClick={() => retry(attempt + 1)}>Reload</button>
+  </div>;
+  if (!index) return (
     <div className="actBar">
       <button onClick={back}>Back to runs</button>
-      {error ? <>
-        <span role="alert">{error}</span>
-        <button onClick={() => { setError(""); setIndex(undefined); retry(attempt + 1); }}>Reload</button>
-      </> : <span role="status">Working…</span>}
+      {warning || <span role="status">Working…</span>}
     </div>
   );
 
@@ -81,7 +88,7 @@ export default function RunResults({ owner, readOnly, back }: {
     <div className="actBar runResultChoice">
       <label>
         <span>Timing source</span>
-        <select value={selected?.id ?? ""} disabled={saving} onChange={(e) => setPreview(e.target.value)}>
+        <select ref={picker} value={selected?.id ?? ""} disabled={saving} onChange={(e) => setPreview(e.target.value)}>
           {!selected && <option value="" disabled>Choose a result</option>}
           {index.results.map((result, i) => (
             <option key={result.id} value={result.id} translate={result.kind === "live" ? "yes" : "no"}>
@@ -93,12 +100,15 @@ export default function RunResults({ owner, readOnly, back }: {
       {!selected ? <>
         <span role="status">{index.needs_review ? "Review the timing source before using these results." : "No measurements yet."}</span>
         <button onClick={back}>Back to runs</button>
-      </> : selected.id === index.adopted ? (
+      </> : pending ? (
+        <span role="status">Timing summary pending.</span>
+      ) : selected.id === index.adopted ? (
         <strong role="status">Current Run result</strong>
       ) : <>
         <span role="status">Preview only. Lap times are not combined.</span>
       </>}
     </div>
+    {warning}
     {selected?.kind === "live" && (
       <RunWorkbench title={title} source={{ kind: "timing", sessionId, runId }} back={back} confirm={confirm} />
     )}

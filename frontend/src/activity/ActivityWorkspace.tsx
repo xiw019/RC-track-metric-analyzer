@@ -19,6 +19,7 @@ import {
 import VideoPicker from "../library/VideoPicker";
 import { uploadVideo } from "../library/videoUpload";
 import { api } from "../api";
+import { useRunWrite } from "../analysis/workbench/runWrite";
 import type { Job } from "../types";
 import {
   hasRuns,
@@ -55,7 +56,6 @@ type Props = {
   libraryCache: LibraryCache;
   jobs: Job[];
   disabled: boolean;
-  onSaving: (saving: boolean) => void;
   recover?: (activities: Activity[]) => void;
   cancelRecovery: () => void;
   open: (id: string, session: Activity) => Promise<void>;
@@ -67,7 +67,6 @@ export default function ActivityWorkspace({
   libraryCache,
   jobs,
   disabled,
-  onSaving,
   recover,
   cancelRecovery,
   open,
@@ -84,9 +83,9 @@ export default function ActivityWorkspace({
   const [panel, setPanel] = useState<Panel>();
   const [trash, setTrash] = useState<TrashPanel>();
   const live = view?.kind === "live";
+  const { saving, write } = useRunWrite();
   const [undo, setUndo] = useState<{ id: string; name: string }>();
   const [actionError, setActionError] = useState("");
-  const [saving, setSaving] = useState(false);
   const canBrowse = tab === "sessions" && catalogue !== undefined;
   const readOnly = canBrowse && !homeReady;
   const error = loadError || actionError;
@@ -126,21 +125,13 @@ export default function ActivityWorkspace({
     [select, edit],
   );
 
-  const inFlight = useRef(false);
   async function act(job: () => Promise<void>) {
-    if (!homeReady || disabled || inFlight.current) return;
-    inFlight.current = true;
-    onSaving(true);
-    setSaving(true);
+    if (!homeReady || disabled || saving) return;
     setActionError("");
     try {
-      await job();
+      await write(job);
     } catch (e) {
       setActionError((e as Error).message);
-    } finally {
-      inFlight.current = false;
-      onSaving(false);
-      setSaving(false);
     }
   }
 
@@ -474,7 +465,7 @@ export default function ActivityWorkspace({
           </>
         )}
       </header>
-      {desktop && (!live || missing) && (
+      {desktop && !(view && saving) && (!live || missing) && (
         <CameraSessionRecovery
           key={missing}
           sessionId={missing}
