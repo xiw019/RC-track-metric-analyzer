@@ -1,12 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { FeedbackBanner } from "./flow/Feedback";
 import { LanguageSwitch } from "./locale/Language";
 import {
   LogOut,
   Zap,
   LoaderCircle,
-  X,
   BookOpen,
-  AlertCircle,
   Settings as Gear,
 } from "lucide-react";
 import { api } from "./api";
@@ -151,15 +150,7 @@ export default function App() {
   useEffect(() => {
     void run(init);
   }, []);
-  const notice = error && (
-    <div className="banner warn" role="alert">
-      <AlertCircle size={17} />
-      {error}
-      <button aria-label="Dismiss" onClick={() => setError("")}>
-        <X size={17} />
-      </button>
-    </div>
-  );
+  const notice = error && <FeedbackBanner message={error} warning dismiss={() => setError("")} />;
   if (!user)
     return (
       <main className="lobby">

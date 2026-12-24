@@ -6,49 +6,36 @@ import { floorLine } from "./finishLine";
 type Input = {
   calibration: ReturnType<typeof useCalibration>;
   result: Result | null;
-  busy: boolean;
-  external: boolean;
+  blocked: boolean;
   job: boolean;
   task: (fn: () => Promise<void>) => Promise<void>;
   switchMode: (mode: "finish") => void;
-  setNotice: (message: string) => void;
-  setBusy: (value: boolean) => void;
+  notify: (message: string) => void;
   clearLap: () => void;
   openAnalysis: () => void;
 };
-export function useFinishLine({
-  calibration,
-  result,
-  busy,
-  external,
-  job,
-  task,
-  switchMode,
-  setNotice,
-  setBusy,
-  clearLap,
-  openAnalysis,
-}: Input) {
+export function useFinishLine(input: Input) {
+  const { calibration, result, switchMode, notify } = input;
   const { editor, calibrated, updated, saveFinish } = calibration;
   const [finishView, setFinishView] = useState<BirdProjection | null>(null);
   function openFinish() {
-    if (busy || external) return;
+    if (input.blocked) return;
     if (!calibrated || updated) {
       switchMode("finish");
       if (calibrated && updated)
-        setNotice(
+        notify(
           "Save or reset the current draft before using the overhead view.",
         );
       return;
     }
-    void task(async () => {
+    void input.task(async () => {
       try {
         setFinishView(
           result?.bird ?? (await editor.request<BirdProjection>("/overhead")),
         );
       } catch {
         switchMode("finish");
-        setNotice(
+        notify(
           "Overhead view unavailable. Mark the line on the camera image.",
         );
       }
@@ -56,24 +43,12 @@ export function useFinishLine({
   }
   async function saveOverheadFinish(points: Point[]) {
     if (!finishView) return;
-    setBusy(true);
-    try {
-      const { refreshed } = await saveFinish(floorLine(finishView, points));
-      clearLap();
-      if (result) {
-        if (!job) openAnalysis();
-        if (!refreshed) return;
-      }
-      setNotice(
-        points.length
-          ? result
-            ? "Finish line saved. Lap times updated for all cars."
-            : "Finish line saved."
-          : "Finish line cleared.",
-      );
-    } finally {
-      setBusy(false);
-    }
+    const { refreshed } = await saveFinish(floorLine(finishView, points));
+    input.clearLap();
+    if (result && !input.job) input.openAnalysis();
+    if (result && !refreshed) return;
+    if (!points.length) return notify("Finish line cleared.");
+    notify(result ? "Finish line saved. Lap times updated for all cars." : "Finish line saved.");
   }
   return { finishView, setFinishView, openFinish, saveOverheadFinish };
 }

@@ -5,6 +5,7 @@ import { checkSetupRead, checkSetupDuringJob, checkJobBoundary } from "./setupRe
 import { checkSetupConflict } from "./setupConflict.browser.mjs";
 import { checkReportConflict, checkRefreshConflict } from "./reportConflict.browser.mjs";
 import { checkCarEdits, checkCarFocus } from "./carEdits.browser.mjs";
+import { checkFeedback } from "./feedback.browser.mjs";
 import { checkLapReview } from "./lapReview.browser.mjs";
 import { checkSparseReplay } from "./sparseReplay.browser.mjs";
 import { checkCorrection, checkReviewReadiness } from "./correction.browser.mjs";
@@ -260,7 +261,7 @@ try {
   await checkSavedReport(saved, origin);
   await saved.close();
   await checkLimits({ page, results, result, frame, openRun, button, writes, errors });
-  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkReviewReadiness, checkSparseReplay, checkLapReview, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
+  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkReviewReadiness, checkSparseReplay, checkLapReview, checkFeedback, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
     const fresh = await browser.newPage();
     fresh.setDefaultTimeout(8500);
     fresh.on("pageerror", (error) => errors.push(error.message));

@@ -25,35 +25,18 @@ type Input = {
   blocked: boolean;
   drawing: boolean;
   seek: (frame: number) => void;
-  setError: (text: string) => void;
-  setNotice: (text: string) => void;
+  feedback: { clear: () => void; fail: (message: string) => void };
 };
-export function useCarDetection({
-  source,
-  setup,
-  invalidateSetup,
-  frame,
-  start,
-  end,
-  scanFrame,
-  cars,
-  result,
-  editing,
-  mode,
-  playing,
-  controls,
-  blocked,
-  drawing,
-  seek,
-  setError,
-  setNotice,
-}: Input) {
+
+export function useCarDetection(input: Input) {
+  const { source, setup, scanFrame, end, cars, controls, feedback } = input;
+  const { editing, mode, playing, blocked, drawing } = input;
   const autoFound = useRef(false);
   const [search, setSearch] = useState<Search | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const locked = blocked || !!pending;
   const current = search?.version === setup.version ? search : null;
-  const visible = visibleScan(current, frame, scanFrame, mode, playing, drawing);
+  const visible = visibleScan(current, input.frame, scanFrame, mode, playing, drawing);
   // A first automatic outline may arrive during a scan. A pick also depends on
   // the exact visible cards and the draft it would update.
   useLayoutEffect(() => () => pending?.controller.abort(), [pending, source, setup.version]);
@@ -67,16 +50,15 @@ export function useCarDetection({
   const canFind = editing && mode === "select" && !playing && !drawing &&
     !locked && controls.canFind && scanFrame < end;
   async function run(kind: Pending["kind"], action: (signal: AbortSignal) => Promise<void>) {
-    setError("");
-    setNotice("");
+    feedback.clear();
     const controller = new AbortController();
     setPending({ kind, controller });
     try {
       await action(controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (requestConflict(error) === "setup") invalidateSetup();
-      else setError((error as Error).message);
+      if (requestConflict(error) === "setup") input.invalidateSetup();
+      else feedback.fail((error as Error).message);
     } finally {
       setPending((prior) => prior?.controller === controller ? null : prior);
     }
@@ -84,10 +66,10 @@ export function useCarDetection({
   function findCars() {
     if (!canFind) return;
     autoFound.current = true;
-    seek(scanFrame);
+    input.seek(scanFrame);
     setSearch(null);
     const params = new URLSearchParams({
-      frame: String(scanFrame), start_frame: String(start), end_frame: String(end), device: controls.engine.device,
+      frame: String(scanFrame), start_frame: String(input.start), end_frame: String(end), device: controls.engine.device,
     });
     return run("find", async (signal) => {
       const candidates = await source.findCars(setup, params, signal);
@@ -103,7 +85,7 @@ export function useCarDetection({
   }
   // Look for cars as soon as a new video reaches the Cars step.
   useEffect(() => {
-    if (!canFind || autoFound.current || result || cars.length || search) return;
+    if (!canFind || autoFound.current || input.result || cars.length || search) return;
     void findCars();
   }, [canFind]);
 

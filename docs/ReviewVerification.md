@@ -153,6 +153,16 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Workspace feedback
+
+At `c9a87b5`, clicking Choose part twice scheduled only one expiry. The first callback removed the repeated hint. [Editor feedback](../frontend/src/flow/Feedback.tsx) now gives each notice its own 4.7 seconds and keeps errors until dismissal or an explicit transition. Nine paths share a reset. Cancelling a drawing clears just its error. Studio and Workspace use the same accessible banner. Workspace releases busy state in one place and leaves rejected dialog writes to their local editors. The five production files gained 130 lines and lost 169.
+
+The [Chrome regression](../frontend/tests/feedback.browser.mjs) delivers callbacks out of date, cancels two jobs and injects a failed scan. Only the second timer removed the repeated notice. The scan error survived the previous notice's expiry. English and Chinese login checks saw one request per deliberate submission before and after the change. Dismiss now has an explicit button type. Independent checks covered rejected drafts, duplicate boxes, Escape and Cancel. Separate 503 probes kept track limits and finish removal open with the original payload. Enter retried each write once and succeeded.
+
+Chrome loaded the two local MP4 previews with saved selections in isolated catalogues. A used English and cars 4 and 5. B used Chinese and cars 14 and 17. B exceeded the initial 8.5-second readiness wait and passed separately with an 18-second allowance. The cause of the initial delay is unconfirmed. Both repeated hints survived the first deadline and expired on their own. A simulated Find cars failure stayed until keyboard dismissal. Escape from manual drawing preserved both names with no save requests. These checks exercised the client with stored boxes and no new detector or ReID inference.
+
+`python dev.py changed` passed 205 frontend tests, TypeScript, the production build and all three Chrome exercises. To roll back, revert the feedback commit and rebuild the frontend. No data conversion is needed.
+
 ## Fastest lap and comparison selection
 
 From `10dc5b6`, [records](../frontend/src/replay/records.ts) selects the original lap object and keeps the first equal time in input order. The timing panel still filters invalid laps. All equal fastest times can be highlighted while the CSV marks a single personal best. [Comparison selection](../frontend/src/replay/chrono.ts) now checks the fastest lap from each other car without building and sorting a list of all laps. It falls back to a different lap of the displayed car when no rival has laps. Across six production files the change removes 38 lines net.

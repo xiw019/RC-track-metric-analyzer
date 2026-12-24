@@ -1,3 +1,4 @@
+import { useEditorFeedback } from "./flow/Feedback";
 import { reviewFrame, trackingNotice } from "./analysis/outcome";
 import { analysisControls } from "./analysis/engine";
 import { useRecordingPlayback } from "./replay/useRecordingPlayback";
@@ -37,11 +38,8 @@ import {
   Pentagon,
   Check,
   LoaderCircle,
-  X,
   Monitor,
-  CheckCircle2,
   ChevronRight,
-  AlertCircle,
   Map as TrackMap,
 } from "lucide-react";
 import { clipRange } from "./activity/model";
@@ -88,8 +86,6 @@ const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
 const confirmAction = (message: string) => window.confirm(tr(message));
 
-const draftWarning = "The saved setup or tracks changed. Your draft could not be restored.";
-
 export default function Workspace({
   showActivities,
   openRecording,
@@ -115,13 +111,14 @@ export default function Workspace({
   const autoMapped = useRef(false);
   const rescan = useRef(false);
   const [v, setVideo] = useState(initial.video);
-  const { draft, source, sources } = initial;
-  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const { source, sources } = initial;
+  const feedback = useEditorFeedback(initial);
+  const [busy, setBusy] = useState(false);
   const reports = useReportRefresh(initial);
   const { setup, result, revision, stale, refreshReport, renameResult, completeReport } = reports;
   const { job, submit, cancel, pendingReport, retryReport } = useTrackingJob(initial, setup, busy, {
-    failed: (message) => setError(message),
-    cancelled: () => setNotice("Canceled. Previous results were kept."),
+    failed: feedback.fail,
+    cancelled: () => feedback.notify("Canceled. Previous results were kept."),
     complete: showCompleted,
   });
   const reportIssue = pendingReport ?? stale;
@@ -208,21 +205,16 @@ export default function Workspace({
     returnTo,
   ]);
   const [limitsView, setLimitsView] = useState<BirdProjection | null>(null);
-  const [notice, setNotice] = useState(
-    initial.draftRejected ? draftWarning : draft ? "Restored your setup from this session." : "",
-  );
   const [nameTarget, setNameTarget] = useState<Car>();
   const { finishView, setFinishView, openFinish, saveOverheadFinish } =
     useFinishLine({
       calibration,
       result,
-      busy,
-      external,
+      blocked: busy || external,
       job: !!job,
       task,
       switchMode,
-      setNotice,
-      setBusy,
+      notify: feedback.notify,
       clearLap,
       openAnalysis,
     });
@@ -262,9 +254,12 @@ export default function Workspace({
     blocked: !!job || busy || external,
     drawing: !!boxTool,
     seek,
-    setError,
-    setNotice,
+    feedback,
   });
+  function cancelDrawing() {
+    cancelBox();
+    feedback.clearError();
+  }
   useEffect(() => {
     if (!boxTool) return;
     if (mode !== "select" || playing || locked || frame !== boxTool.frame) {
@@ -272,10 +267,7 @@ export default function Workspace({
       return;
     }
     const cancel = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
-        cancelBox();
-        setError("");
-      }
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) cancelDrawing();
     };
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
@@ -290,11 +282,6 @@ export default function Workspace({
     syncSavedName(nameTarget.id, nameTarget.name, name);
   }
   useEffect(() => {
-    if (!notice) return;
-    const tid = setTimeout(() => setNotice(""), 4700);
-    return () => clearTimeout(tid);
-  }, [notice]);
-  useEffect(() => {
     if (external || guide.open) setPlaying(false);
   }, [external, guide.open]);
   useEffect(() => {
@@ -308,25 +295,25 @@ export default function Workspace({
     resetRange(first, last);
     clearScan();
     reviewCompleted(res);
-    setNotice(trackingNotice(res));
+    feedback.notify(trackingNotice(res));
   }
-  async function task(fn: () => Promise<void>) {
-    setError("");
+  // Dialogs handle failed saves locally so the driver can retry without losing edits.
+  async function whileBusy(action: () => Promise<void>) {
     setBusy(true);
-    setNotice("");
-    setPlaying(false);
     try {
-      await fn();
-    } catch (e) {
-      setError((e as Error).message);
+      await action();
     } finally {
       setBusy(false);
     }
   }
+  function task(action: () => Promise<void>) {
+    feedback.clear();
+    setPlaying(false);
+    return whileBusy(action).catch((error: Error) => feedback.fail(error.message));
+  }
   function switchMode(next: Exclude<Mode, "review">) {
     clearLap();
-    setError("");
-    setNotice("");
+    feedback.clear();
     setPlaying(false);
     edit(next);
     const reference = calibrationFrame(next, cal, previewGrid?.reference);
@@ -361,8 +348,7 @@ export default function Workspace({
     if (status === "rejected") return;
     if (status === "cleared") clearCars();
     else cancelBox();
-    setError("");
-    setNotice("");
+    feedback.clear();
     if (status !== "unchanged") clearScan();
     seek(seekTo);
   }
@@ -371,8 +357,7 @@ export default function Workspace({
     // The worker may finish its current scan. Ignore its answer once the
     // driver has switched to manual selection.
     cancelScan(true);
-    setError("");
-    setNotice("");
+    feedback.clear();
     seek(scanFrame);
     beginBox(scanFrame, id);
     replayPane.current
@@ -381,14 +366,13 @@ export default function Workspace({
   }
   function click([x, y]: Point) {
     if (autoScale) return;
-    setError("");
-    setNotice("");
+    feedback.clear();
     if (mode === "scale" || mode === "finish") {
       const next = addMark(cal, mode, frame, [x, y]);
       if (next.value) setCal(next.value);
       else {
         seek(next.seek);
-        setNotice(
+        feedback.notify(
           "Back on the first calibration frame. Mark the remaining points here.",
         );
       }
@@ -410,14 +394,13 @@ export default function Workspace({
   }
   function place(x: number, y: number, box?: Car["bbox"], detected = false) {
     if (mode !== "select" || locked || playing) return;
-    setError("");
-    setNotice("");
+    feedback.clear();
     if (frame < rangeDetails.first || frame > rangeDetails.last) {
-      setError("Choose a frame within this run.");
+      feedback.fail("Choose a frame within this run.");
       return;
     }
     if (frame >= end) {
-      setError(
+      feedback.fail(
         "Choose a frame before the end of the range or extend the range.",
       );
       return;
@@ -437,7 +420,7 @@ export default function Workspace({
       video: v, cars, sameFrame, redraw, x, y, box, detected,
       prior: correcting ? result?.cars[0] : undefined,
     });
-    if (!next.cars) return setError(next.error);
+    if (!next.cars) return feedback.fail(next.error);
     acceptSelection(next);
     if (!sameFrame) retainScanAt(frame);
     setSelectionStart(frame);
@@ -452,8 +435,7 @@ export default function Workspace({
     )
       return;
     setPlaying(false);
-    setError("");
-    setNotice("");
+    feedback.clear();
     resetRange(frame, savedEnd, result.cars.length === 1);
     clearScan();
     clearCars();
@@ -480,7 +462,7 @@ export default function Workspace({
       seek(reviewFrame(refreshed, v.fps));
     setAdjusting(false);
     if (!stay) leaveCalibration();
-    setNotice(
+    feedback.notify(
       saved.points.length ? "Calibration saved." : mappingNotice(value),
     );
   };
@@ -491,20 +473,16 @@ export default function Workspace({
       if (!lineOnly) return applyCalibration(cal);
       const { data: { finish } } = await calibration.saveTiming();
       leaveCalibration();
-      setNotice(finish.length ? "Finish line saved." : "Finish line cleared.");
+      feedback.notify(finish.length ? "Finish line saved." : "Finish line cleared.");
     });
   const inspect = (candidate: Cal) =>
     task(async () => setInspection(await inspectGrid(source, candidate)));
-  const applyTiles = async (candidate: Cal) => {
-    setPlaying(false);
-    setBusy(true);
-    try {
+  const applyTiles = (candidate: Cal) =>
+    whileBusy(async () => {
+      setPlaying(false);
       await applyCalibration(candidate);
       setTiles(true);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
   const steps: [Mode, string][] = [
     ["scale", "Track"],
     ["select", "Cars"],
@@ -528,21 +506,17 @@ export default function Workspace({
     trackGrid.manual();
     clearScan();
   }
-  async function saveLimits(mask: DriveMaskData | null) {
-    setBusy(true);
-    try {
+  const saveLimits = (mask: DriveMaskData | null) =>
+    whileBusy(async () => {
       const { refreshed } = await calibration.saveLimits(mask);
       clearScan();
       if (result && !refreshed) return;
-      setNotice(
+      feedback.notify(
         mask
           ? "Track limits saved. Start tracking to use them."
           : "Track limits cleared.",
       );
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
   const openLimits = () =>
     task(async () => {
       setLimitsView(await source.request<BirdProjection>("/limits?detect=true"));
@@ -573,7 +547,7 @@ export default function Workspace({
       setTiles(true);
       trackGrid.manual();
       if (mode === "scale") seek(value.reference ?? 0);
-      setNotice(mappingNotice(value));
+      feedback.notify(mappingNotice(value));
     });
   }, [proposal, mapping]);
   function scanAgain() {
@@ -684,23 +658,13 @@ export default function Workspace({
         setFinishView(null);
         switchMode("finish");
       }}
-      onSave={saveOverheadFinish}
+      onSave={(points) => whileBusy(() => saveOverheadFinish(points))}
     />
-  );
-  const warning = !!error || notice === draftWarning;
-  const banner = (error || notice) && (
-    <div className={"banner " + (warning ? "warn" : "")} role={warning ? "alert" : "status"}>
-      {warning ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}
-      {error || notice}
-      <button aria-label="Dismiss" onClick={() => { setError(""); setNotice(""); }}>
-        <X size={17} />
-      </button>
-    </div>
   );
   if (sessionData) {
     return (
       <Suspense fallback={<p>Opening report…</p>}>
-        {notice === draftWarning && banner}
+        {feedback.reportBanner}
         <AnalysisDesk
           // The iframe reads its report once. Keep it mounted on cancel.
           key={revision}
@@ -804,7 +768,7 @@ export default function Workspace({
           }}
           rename={renameSelected}
           remove={(id) => {
-            setError("");
+            feedback.clearError();
             if (correcting && cars.some((car) => car.reportId === id)) resetRange(start, end);
             removeCar(id);
           }}
@@ -812,7 +776,7 @@ export default function Workspace({
             <RangePresets
               range={analysisRange}
               fps={v.fps}
-              setNotice={setNotice}
+              setNotice={feedback.notify}
             />
           }
           footer={
@@ -1094,7 +1058,7 @@ export default function Workspace({
           Working…
         </div>
       )}
-      {banner}
+      {feedback.banner}
       {!locked && !controls.ready && (mode === "select" || mode === "review") && (
         <AnalysisStatus limits={limits} adjust={adjustGrid} />
       )}
@@ -1149,10 +1113,7 @@ export default function Workspace({
           drawing={!!boxTool}
           canAdd={!busy && !external && scanFrame < end}
           canTrack={controls.ready && !locked}
-          cancel={() => {
-            cancelBox();
-            setError("");
-          }}
+          cancel={cancelDrawing}
           add={() => drawCar()}
           track={() => startJob("track")}
         />
