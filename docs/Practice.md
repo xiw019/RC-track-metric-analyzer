@@ -8,7 +8,7 @@ The illustrations use White and Red. The separate race example uses Green and Re
 
 ## Automatic practice timing
 
-Live timing in Windows 0.4.18 is experimental. Use a powerful computer and test the setup with one car. Live detection runs on the CPU. A dedicated GPU with CUDA helps supported offline tracking. Slow input or processing can miss crossings.
+Live timing on Windows is experimental. Use a powerful computer and test the setup with one car. Live detection runs on the CPU. A dedicated GPU with CUDA helps supported offline tracking. Slow input or processing can miss crossings.
 
 1. Open a Session and choose **Live run**. You can also use **New run** or **Live camera**. Select **All cars** for automatic admission or **Selected cars only** to time cars you click. **Automatic · data only** is the default and saves no pictures. **Automatic · timing and car photos** keeps one representative crop per Stint when available. Choose driving clips or all video to keep footage as well. Leave the name blank for the next numbered Run.
 2. Read the warning and confirm. **Open camera** creates the Run and previews the picture. Secure the camera above the entire circuit. Press **Start track detection** when the 50 cm seams are visible. For a preview without a Run, choose **Manual recording** instead.

@@ -104,12 +104,9 @@ Favor a single business rule over small latency improvements. Use focused checks
 
 ### Windows delivery after the refactor
 
-Keep delivery pending until the system refactor goal is complete. Shorter development checks do not replace [release verification](../RELEASING.md#release-verification).
-
-* [x] Prepare 0.4.19 and local release notes. Complete the [candidate preflight](ReviewVerification.md#windows-0419-candidate).
-* [ ] Resolve the missing private reference sets or obtain an explicit exception. Push the development branch, confirm CI and integrate through a reviewed pull request into main.
-* [ ] Run the release suite on the exact source to be packaged. Verify the Windows x64 package in isolation. Tag the verified main commit, push the tag and publish the installer on GitHub.
-* [ ] Verify the public download against the tested package. Preserve the existing installation and library for rollback before reinstalling locally. Check the installed version, shortcuts, cold launch, GPU extension, library and Run reopening.
+* [x] Integrate through PR #20 and publish [Windows 0.4.19](https://github.com/xiw019/RC-track-metric-analyzer/releases/tag/v0.4.19) from main. See [verification and approved substitutions](ReviewVerification.md#windows-0419-publication).
+* [x] Verify the public installer and checksum. Back up the previous installation and Library.
+* [ ] Reinstall locally once the launcher is permitted to run. Verify shortcuts, desktop startup, Library and Run reopening.
 
 ## Current client priorities
 
