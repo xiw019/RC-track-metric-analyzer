@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import { recordingName } from "../../activity/model";
+import { recordingName, type Source } from "../../activity/model";
 import RunWorkbench from "./RunWorkbench";
 import SavedReport from "./SavedReport";
 import { useRunWrite } from "./runWrite";
@@ -20,8 +20,9 @@ type Results = {
 };
 
 // Previewing another source never changes the Run's timing or adds its laps.
-export default function RunResults({ owner, readOnly, back }: {
+export default function RunResults({ owner, readOnly, sources, back }: {
   owner: Owner;
+  sources?: Source[];
   readOnly: boolean;
   back: () => void;
 }) {
@@ -110,10 +111,12 @@ export default function RunResults({ owner, readOnly, back }: {
     </div>
     {warning}
     {selected?.kind === "live" && (
-      <RunWorkbench title={title} source={{ kind: "timing", sessionId, runId }} back={back} confirm={confirm} />
+      <RunWorkbench title={title} source={{ kind: "timing", sessionId, runId }}
+        sources={sources} back={back} confirm={confirm} readOnly={readOnly} />
     )}
     {selected?.kind === "recording" && (
-      <SavedReport key={selected.revision} source={{ ...owner, linkId: selected.id }}
+      <SavedReport key={selected.id + "/" + selected.revision} source={{ ...owner, linkId: selected.id }}
+        sources={sources}
         refresh={() => retry((n) => n + 1)}
         onPublished={pending ? () => retry((n) => n + 1) : undefined}
         revision={selected.revision} back={back} confirm={confirm} readOnly={readOnly} />

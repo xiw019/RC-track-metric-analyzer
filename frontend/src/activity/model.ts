@@ -11,6 +11,7 @@ export const sessionKinds = {
 type Named = { id: string; name: string };
 export type Source = Named & {
   asset_id: string;
+  offset_s?: number | null;
   available: boolean;
   tracked: boolean;
   start_frame: number | null;

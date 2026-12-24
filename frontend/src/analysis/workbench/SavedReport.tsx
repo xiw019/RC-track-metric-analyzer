@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../api";
+import type { Source } from "../../activity/model";
 import { fetchSavedSummary, type SavedSummary, type ReportOwner } from "../../library/recording";
 import RunWorkbench from "./RunWorkbench";
 
 type Props = {
   source: ReportOwner & { title: string };
+  sources?: Source[];
   revision?: string;
   confirm?: ReactNode;
   readOnly?: boolean;
@@ -13,7 +15,7 @@ type Props = {
   back: (refresh: boolean) => void;
 };
 
-export default function SavedReport({ source, back, revision, confirm, readOnly, onPublished, refresh }: Props) {
+export default function SavedReport({ source, sources, back, revision, confirm, readOnly, onPublished, refresh }: Props) {
   const { sessionId, runId, linkId } = source;
   const [replay, setReplay] = useState<SavedSummary>();
   const [error, setError] = useState<Error>();
@@ -42,6 +44,7 @@ export default function SavedReport({ source, back, revision, confirm, readOnly,
   return (
     <RunWorkbench
       title={source.title}
+      sources={sources}
       confirm={confirm}
       readOnly={readOnly}
       refresh={refresh ?? reload}

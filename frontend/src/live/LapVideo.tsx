@@ -4,26 +4,33 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { api } from "../api";
 import { runPath } from "../activity/model";
 import { usePlaybackClock } from "../replay/usePlaybackClock";
+import { clamp } from "../replay/clamp";
 
 type Part = { source: string; start: number; end: number; offset: number };
 type Manifest = { parts: Part[]; complete: boolean };
+const firstFrame = (part: Part, fps: number) => Math.floor(part.start * fps + 1e-6);
 
-// The practice writer resamples camera timestamps onto a regular 30 Hz clock.
-const fps = 30;
-const firstFrame = (part: Part) => Math.floor(part.start * fps + 1e-6);
+export type LapPosition = { seconds: number; playing: boolean };
 
-function Player({
+export function LapPlayer({
   path,
   data,
   retry,
+  fps = 30, // The practice writer resamples camera timestamps at 30 Hz.
+  position,
+  independent,
 }: {
   path: string;
   data: Manifest;
   retry: () => void;
+  fps?: number;
+  position?: RefObject<LapPosition | null>;
+  independent?: boolean;
 }) {
   const { parts, complete } = data;
   const el = useRef<HTMLVideoElement>(null);
@@ -42,21 +49,29 @@ function Player({
     },
     [path, part.source],
   );
-  const playFrom = firstFrame(part);
+  const playFrom = firstFrame(part, fps);
   const playUntil = Math.max(playFrom, Math.ceil(part.end * fps - 1e-6) - 1);
-  const [frame, setFrame] = useState(playFrom);
+  // Preserve the fractional gate crossing when another view starts partway through the lap.
+  const origin = part.start - part.offset;
+  const [frame, setFrame] = useState(() => position?.current
+    ? clamp(Math.round((origin + position.current.seconds) * fps), playFrom, playUntil)
+    : playFrom);
   const [ready, setReady] = useState(false);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(() => position?.current?.playing ?? true);
   const [failed, fail] = useState(false);
-  const elapsed = (part.offset + (frame - playFrom) / fps).toFixed(2) + " s";
+  const seconds = frame / fps - origin;
+  const elapsed = Math.max(part.offset, seconds).toFixed(2) + " s";
+  useEffect(() => {
+    if (position && ready && !failed) position.current = { seconds, playing };
+  }, [position, seconds, playing, ready, failed]);
   const select = useCallback(
     (i: number) => {
       if (i !== index) setReady(false);
       setIndex(i);
-      setFrame(firstFrame(parts[i]));
+      setFrame(firstFrame(parts[i], fps));
       setPlaying(true);
     },
-    [parts, index],
+    [parts, index, fps],
   );
   const finish = useCallback(() => {
     if (complete && index + 1 < parts.length) select(index + 1);
@@ -78,7 +93,7 @@ function Player({
     setFallback: fail,
     setFrame,
     setPlaying,
-    onLimit: finish,
+    onLimit: parts.length > 1 ? finish : undefined,
   });
   if (failed) return <Unavailable retry={retry} />;
   function toggle() {
@@ -121,7 +136,7 @@ function Player({
         <button onClick={toggle}>{playing ? "Pause" : "Play"}</button>
         <input
           type="range"
-          aria-label="Elapsed time in lap"
+          aria-label={independent ? "Time in clip" : "Elapsed time in lap"}
           aria-valuetext={elapsed}
           min={playFrom}
           max={playUntil}
@@ -137,7 +152,7 @@ function Player({
   );
 }
 
-function Unavailable({ retry }: { retry: () => void }) {
+export function Unavailable({ retry }: { retry: () => void }) {
   return (
     <div className="vlBar">
       <span role="alert">Video unavailable</span>
@@ -165,7 +180,7 @@ function LapPlayback({ path, retry }: { path: string; retry: () => void }) {
   if (!data) return <Unavailable retry={retry} />;
   if (!data.parts.length)
     return <p role="status">No saved video for this lap.</p>;
-  return <Player path={path} data={data} retry={retry} />;
+  return <LapPlayer path={path} data={data} retry={retry} />;
 }
 
 export function lapVideoPath(

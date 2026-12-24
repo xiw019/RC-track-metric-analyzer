@@ -88,6 +88,11 @@ export default function ActivityWorkspace({
   const [actionError, setActionError] = useState("");
   const canBrowse = tab === "sessions" && catalogue !== undefined;
   const readOnly = canBrowse && !homeReady;
+  const reviewProps = {
+    readOnly,
+    sources: view && "runId" in view && session?.id === view.sessionId
+      ? session.runs.find((run) => run.id === view.runId)?.sources : undefined,
+  };
   const error = loadError || actionError;
   const awaitingDetail = canBrowse && !!item && !session;
   // Live can resolve its exact owner once the catalogue arrives, even if empty.
@@ -551,7 +556,7 @@ export default function ActivityWorkspace({
           <RunResults
             key={view.runId}
             owner={view}
-            readOnly={readOnly}
+            {...reviewProps}
             back={() => backToRuns()}
           />
         </Suspense>
@@ -562,7 +567,7 @@ export default function ActivityWorkspace({
             <SavedReport
               key={`${view.sessionId}/${view.runId}/${view.linkId}`}
               source={view}
-              readOnly={readOnly}
+              {...reviewProps}
               back={(refresh) => {
                 backToRuns();
                 if (refresh) refreshCatalogue();
@@ -572,6 +577,7 @@ export default function ActivityWorkspace({
             <RunWorkbench
               title={view.title}
               source={view}
+              {...reviewProps}
               back={() => backToRuns()}
             />
           )}

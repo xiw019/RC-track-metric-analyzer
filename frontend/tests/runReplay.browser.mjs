@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+
+// Reuse the 20 Hz mixed Run fixture. Only the clock alignment changes.
+export async function checkRunReplay(browser, origin, sessions) {
+  for (const offset of [null, 2]) {
+    const page = await browser.newPage();
+    try {
+      page.setDefaultTimeout(15000);
+      const fixtures = structuredClone(sessions);
+      const [front, side] = fixtures.find((s) => s.name === "Morning").runs[0].sources;
+      front.offset_s = 0;
+      side.offset_s = offset;
+      await page.route("**/api/activities", (route) => route.fulfill({ json: fixtures }));
+      const writes = [], media = [];
+      page.on("request", (r) => {
+        if (r.method() === "PUT") writes.push(r.url());
+        if (r.url().includes("/api/videos/")) media.push(r.url());
+      });
+      await page.goto(origin);
+      await page.locator(".sessionRail .actPick").filter({ hasText: "Morning" }).click();
+      await page.getByRole("button", { name: "Open run", exact: true }).click();
+      await page.locator(".runResultChoice select").selectOption(front.id);
+      await page.getByRole("button", { name: "Front", exact: true }).click();
+      const scope = page.locator(".runReplay");
+      const camera = scope.locator("select");
+      const frames = scope.locator("input");
+      const bounds = () => frames.evaluate((input) => [+input.min, +input.max, +input.value]);
+      async function open(id) {
+        await camera.selectOption(id);
+        await page.waitForFunction((id) => {
+          const v = document.querySelector(".runReplay video");
+          return v?.src.includes(id) && v.readyState > 1 && !v.seeking;
+        }, id);
+        assert.equal(await scope.locator("video").count(), 1);
+      }
+      await camera.waitFor();
+      assert.deepEqual(media, [], "Do not open recordings before the viewer selects a camera");
+      await open(front.id);
+      assert.deepEqual((await bounds()).slice(0, 2), [172, 347]);
+      await frames.fill("223");
+      await open(side.id);
+      if (offset === null) {
+        await scope.getByLabel("Time in clip").waitFor();
+        assert.deepEqual((await bounds()).slice(0, 2), [0, 389]);
+      } else {
+        await scope.getByLabel("Elapsed time in lap").waitFor();
+        assert.deepEqual(await bounds(), [132, 307, 183]);
+      }
+      await camera.selectOption("");
+      assert.equal(await scope.locator("video").count(), 0);
+      assert.equal(await page.locator(".runResultChoice select").inputValue(), front.id);
+      assert.deepEqual(writes, [], "Camera selection must never adopt a result");
+    } finally {
+      await page.close();
+    }
+  }
+}

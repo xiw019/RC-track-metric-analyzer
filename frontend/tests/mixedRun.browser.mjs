@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { checkRunReplay } from "./runReplay.browser.mjs";
 
 const origin = process.argv[2];
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -9,6 +10,7 @@ try {
   const a = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   const b = await browser.newPage({ viewport: { width: 360, height: 800 } });
   const sessions = await (await a.request.get(origin + "/api/activities")).json();
+  await checkRunReplay(browser, origin, sessions);
   const owner = sessions.find((s) => s.name === "Morning");
   const run = owner.runs[0];
   const [front, side] = run.sources;

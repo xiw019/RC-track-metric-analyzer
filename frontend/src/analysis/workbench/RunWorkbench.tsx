@@ -1,6 +1,8 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, Activity } from "lucide-react";
 import { ApiError } from "../../api";
+import type { Source } from "../../activity/model";
+import RunReplay from "./RunReplay";
 import { lapStats, lapTime as time } from "../../lapStats";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
 import { displaySpeed, type SpeedUnit } from "../../replay/speedColors";
@@ -169,6 +171,7 @@ const Comparison = memo(function Comparison({
 
 type Props = {
   source: RunSource;
+  sources?: Source[];
   title: string;
   cars?: Car[];
   setup?: boolean;
@@ -190,6 +193,7 @@ export default function RunWorkbench(props: Props) {
 
 function RunView({
   source,
+  sources,
   title,
   cars,
   children,
@@ -301,6 +305,9 @@ function RunView({
         <div className="runDetails">
           <LapPicker rows={rows} chosen={chosen} select={select} />
           <Comparison chosen={chosen} rows={rows} unit={unit} refresh={saving ? undefined : refresh} />
+          {sources && chosen.length > 0 && (
+            <RunReplay source={source} lap={chosen[chosen.length - 1]} sources={sources} />
+          )}
         </div>
       )}
     </section>
