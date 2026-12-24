@@ -201,6 +201,9 @@ try {
   await panel(a).locator("summary").click();
   assert.ok(await panel(a).getByRole("checkbox").isChecked());
   assert.equal(await panel(a).getByRole("combobox").locator(":checked").innerText(), "Car 2");
+  // The lap dialog saved three newer revisions under the open panel's original selection.
+  for (const action of ["Assign", "Clear assignment", "Undo"])
+    assert.ok(await button(panel(a), action).isDisabled(), action + " requires review after a peer edit");
   const recordedSelection = await selected(a).locator("b").innerText();
   for (const [language, label] of [["简体中文", "车辆"], ["English", "Car"]]) {
     await button(a, language).click();
@@ -209,6 +212,11 @@ try {
     assert.equal(await panel(a).getByRole("combobox").locator(":checked").innerText(), label + " 2");
     assert.equal(await selected(a).locator("b").innerText(), recordedSelection);
   }
+  const current = async () => (await (await a.request.get(directory)).json()).tracks;
+  const reviewed = await current();
+  await button(panel(a), "Use current assignments").press("Enter");
+  assert.ok(await button(panel(a), "Assign").isEnabled());
+  assert.deepEqual(await current(), reviewed, "Review must never submit a pending change");
   assert.equal(traceReads, 1, "Editing identity must reuse the selected lap");
   assert.equal(await selected(a).innerText(), lap);
   await button(a, "Overview").click();

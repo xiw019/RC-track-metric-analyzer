@@ -62,7 +62,6 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
         run?.regroup(result);
         filterBy("");
         setUndo([]);
-        setDraft(undefined);
       } catch (e) {
         if (!c.signal.aborted) setError({ message: (e as Error).message });
       } finally {
@@ -160,13 +159,13 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
     );
   }
 
-  function edit(car?: Identity | null) {
+  function edit(car?: Identity | null, name = car?.name ?? "") {
     if (error?.editing) setError(undefined);
     setNotice("");
     if (car === undefined) return setDraft(undefined);
     setDraft({
       car,
-      name: car?.name ?? "",
+      name,
       crossSession: car?.cross_session ?? false,
       newShell: false,
     });
@@ -206,6 +205,7 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
     filterBy,
     toggle,
     draft,
+    current: draft?.car && byId.get(draft.car.id),
     edit,
     setDraft,
     saveIdentity,

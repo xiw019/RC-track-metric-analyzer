@@ -39,6 +39,9 @@
   align-items: center;
   flex-wrap: wrap;
 }
+.vlBar [translate="no"] {
+  overflow-wrap: anywhere;
+}
 .vlBar select {
   max-width: 170px;
 }

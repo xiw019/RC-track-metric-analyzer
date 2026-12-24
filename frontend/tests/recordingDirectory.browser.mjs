@@ -33,7 +33,30 @@ try {
   assert.equal(await page.locator(".vlTile,.vlHistory,.vlLearn,.photoArchive").count(), 0);
   assert.doesNotMatch(await target.innerText(), /0 laps/);
   await button("Edit identity").click();
-  await page.getByLabel("Car name", { exact: true }).fill("Indigo");
+  const name = page.getByLabel("Car name", { exact: true });
+  await name.fill("Indigo");
+  const peer = await browser.newPage();
+  try {
+    await peer.goto(origin);
+    await peer.getByText("Vehicle library", { exact: true }).click();
+    await peer.getByRole("button", { name: "Edit identity" }).click();
+    await peer.getByLabel("Car name", { exact: true }).fill("Violet");
+    await peer.getByRole("button", { name: "Save identity" }).click();
+    await peer.locator(".vlTarget").getByText("Violet", { exact: true }).waitFor();
+  } finally {
+    await peer.close();
+  }
+  const sharing = page.locator('input[name="cross_session"]');
+  await sharing.check();
+  await button("Save identity").press("Enter");
+  await button("Refresh library").click();
+  await target.getByText("Violet", { exact: true }).waitFor();
+  await page.getByRole("alert").getByText("Indigo", { exact: true }).waitFor();
+  assert.equal(await button("Save identity").count(), 0);
+  await button("Review edit").press("Enter");
+  assert.equal(await name.inputValue(), "Indigo");
+  assert.equal(await sharing.isChecked(), false);
+  assert.equal((await (await page.request.get(url)).json()).identities[0].name, "Violet");
   await button("Save identity").press("Enter");
   await target.getByText("Indigo", { exact: true }).waitFor();
   const [renamed] = (await (await page.request.get(url)).json()).identities;
@@ -43,6 +66,12 @@ try {
   await target.getByText("Indigo", { exact: true }).waitFor();
   await button("New identity").click();
   await page.getByLabel("Car name", { exact: true }).fill("Track");
+  await page.route(directory, (route) => route.fulfill({ status: 503,
+    json: { detail: "Library temporarily unavailable" } }), { times: 1 });
+  await button("Save identity").click();
+  await button("Refresh library").click();
+  await button("Save identity").and(page.locator(":enabled")).waitFor();
+  assert.equal(await name.inputValue(), "Track");
   await button("Save identity").click();
   await target.getByText("Track", { exact: true }).waitFor();
   const summary = await (await page.request.get(directory + "/summary")).json();

@@ -70,20 +70,20 @@ export function useRecordedVehicles(replay?: RecordedView, readOnly = false, tra
     if (!path || saving || readOnly || failure || !selected.length) return;
     try {
       const changes = selected.map(({ id, revision }) => ({ track: id, revision, vehicle, undo }));
-      let created: string | null | undefined;
+      let saved: Track[] | undefined;
       await write(async () => {
         const next = await api<Directory>(path, { method: "PATCH",
           body: JSON.stringify({ tracks_version: version, changes, new_name: name }) });
         accept(next);
-        if (name) created = next.tracks.find((row) => row.id === selected[0].id)?.vehicle;
+        saved = next.tracks;
       });
-      return created;
+      return saved;
     } catch (e) {
       setFailure((e as Error).message);
     }
   }
 
-  const form = (id?: number) => data && replay && <AssignmentForm data={data} replay={replay}
+  const form = (id?: number) => data && replay && <AssignmentForm key={id} data={data} replay={replay}
     assigned={assigned} track={id} disabled={saving || readOnly || !!failure} save={save} />;
   const status = failure ? <div role="alert" className="banner warn">
     <span>{failure}</span>
@@ -108,36 +108,49 @@ type Props = {
   assigned: ReturnType<typeof indexVehicles>;
   track?: number;
   disabled: boolean;
-  save: (tracks: Track[], vehicle: string | null, name?: string, undo?: boolean) => Promise<string | null | undefined>;
+  save: (tracks: Track[], vehicle: string | null, name?: string, undo?: boolean) => Promise<Track[] | undefined>;
 };
 
 function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props) {
-  const [picked, pick] = useState<number[]>([]);
-  const [target, choose] = useState("");
-  const [name, edit] = useState("");
   const single = track !== undefined;
   const tracks = single ? data.tracks.filter(({ id }) => id === track) : data.tracks;
-  const selected = single ? tracks : tracks.filter(({ id }) => picked.includes(id));
+  // The panel and lap dialog can edit the same track. Each owns its original selection.
+  const [picked, pick] = useState<Track[]>(single ? tracks : []);
+  const [choice, choose] = useState("");
+  const [name, edit] = useState("");
+  const revisions = new Map(picked.map((t) => [t.id, t.revision]));
+  const selected = tracks.filter((t) => revisions.has(t.id));
+  const stale = selected.length !== picked.length || selected.some((t) => t.revision !== revisions.get(t.id));
   const aliases = new Map(replay.cars.map((car) => [car.id, car.name]));
-  const create = target === "new";
-  async function assign() {
-    const created = await save(selected, create ? null : target, create ? name.trim() : undefined);
-    if (created) {
-      choose(created);
+  const create = choice === "new";
+  const target = create || data.identities.some((car) => car.id === choice) ? choice : "";
+
+  async function submit(vehicle: string | null, newName?: string, undo = false) {
+    if (stale) return;
+    const saved = await save(selected, vehicle, newName, undo);
+    if (!saved) return;
+    const updated = saved.filter((t) => revisions.has(t.id));
+    pick(updated);
+    if (newName && updated[0]?.vehicle) {
+      choose(updated[0].vehicle);
       edit("");
     }
   }
   return <fieldset disabled={disabled}>
     <legend>{single ? "All laps on this recording track move together." : "Select recording tracks"}</legend>
     <p className="actHint">Vehicle assignments are saved immediately.</p>
-    {tracks.map(({ id }) => (
-      <label key={id}>
-        {!single && <input type="checkbox" checked={picked.includes(id)}
-          onChange={(e) => pick(e.target.checked ? [...picked, id] : picked.filter((key) => key !== id))} />}
-        <span translate="no">#{id} · {aliases.get(id)}</span> →
-        {assigned.has(id) ? <b translate="no">{vehicleLabel(assigned.get(id))}</b> : <span>Unassigned</span>}
+    {tracks.map((row) => (
+      <label key={row.id}>
+        {!single && <input type="checkbox" checked={revisions.has(row.id)}
+          onChange={(e) => pick(e.target.checked ? [...picked, row] : picked.filter((t) => t.id !== row.id))} />}
+        <span translate="no">#{row.id} · {aliases.get(row.id)}</span> →
+        {assigned.has(row.id) ? <b translate="no">{vehicleLabel(assigned.get(row.id))}</b> : <span>Unassigned</span>}
       </label>
     ))}
+    {stale && <div role="alert" className="actBar">
+      <span>Selected assignments changed. Check the cars above.</span>
+      <button onClick={() => pick(selected)}>Use current assignments</button>
+    </div>}
     <div className="actBar">
       <select aria-label="Vehicle identity" autoFocus={single} value={target} onChange={(e) => choose(e.target.value)}>
         <option value="">Choose a vehicle</option>
@@ -145,12 +158,12 @@ function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props
         <option value="new">New identity</option>
       </select>
       {create && <input {...vehicleNameInput} value={name} onChange={(e) => edit(e.target.value)} />}
-      <button disabled={!target || (create && !name.trim()) || !selected.some((t) => t.vehicle !== target)}
-        onClick={assign}>Assign</button>
-      <button disabled={!selected.some((track) => track.vehicle)}
-        onClick={() => save(selected, null)}>Clear assignment</button>
-      <button disabled={!selected.length || !selected.every((track) => track.can_undo)}
-        onClick={() => save(selected, null, undefined, true)}>Undo</button>
+      <button disabled={stale || !target || (create && !name.trim()) || !selected.some((t) => t.vehicle !== target)}
+        onClick={() => submit(create ? null : target, create ? name.trim() : undefined)}>Assign</button>
+      <button disabled={stale || !selected.some((track) => track.vehicle)}
+        onClick={() => submit(null)}>Clear assignment</button>
+      <button disabled={stale || !selected.length || !selected.every((track) => track.can_undo)}
+        onClick={() => submit(null, undefined, true)}>Undo</button>
     </div>
   </fieldset>;
 }

@@ -2,9 +2,21 @@ import { vehicleNameInput } from "../VehicleOptions";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 
 export default function IdentityForm({ library }: { library: VehicleLibrary }) {
-  const { busy, draft, edit, setDraft, saveIdentity } = library;
+  const { busy, draft, current, edit, setDraft, saveIdentity } = library;
   if (!draft) return null;
   const close = () => edit();
+  const { car } = draft;
+  if (car && (!current || car.name !== current.name || car.cross_session !== current.cross_session ||
+      car.shell_revision !== current.shell_revision)) {
+    const proposed = draft.name !== car.name ? draft.name : undefined;
+    return <div className="vlBar" role="alert">
+      <span>Vehicle details changed. Review the latest settings before saving.</span>
+      {current && <b translate="no">{library.label(current.id)}</b>}
+      {proposed && <span><span>Unsaved name</span> · <b translate="no">{proposed}</b></span>}
+      {current && <button autoFocus disabled={busy} onClick={() => edit(current, proposed)}>Review edit</button>}
+      <button disabled={busy} onClick={close}>Cancel</button>
+    </div>;
+  }
   const disabled = busy || !draft.name.trim();
   return (
     <form
