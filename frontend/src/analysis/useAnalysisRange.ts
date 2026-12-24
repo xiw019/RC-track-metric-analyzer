@@ -41,7 +41,6 @@ export function useAnalysisRange(
     changeRange,
     resetRange,
     savedEnd,
-    ranged,
     scanFrame,
     awayFromStart: frame !== scanFrame,
     resume,

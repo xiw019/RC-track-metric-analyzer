@@ -50,18 +50,24 @@ export default function AnalysisDesk(props: Props) {
     try {
       desk = createDesk(root);
       controller.current = desk;
+      const rememberFocus = () => {
+        trigger.current = root.activeElement as HTMLElement | null;
+      };
       desk.mount({
         data,
         library: latest.current.props.library,
-        choose: (id) => latest.current.props.choose(id),
+        choose(id) {
+          // Only a failed switch returns to this instance.
+          rememberFocus();
+          latest.current.props.choose(id);
+        },
         onActivities: () => latest.current.props.onActivities(),
         exit(mode, position) {
-          if (mode === "finish")
-            trigger.current = root.activeElement as HTMLElement | null;
+          if (mode === "finish") rememberFocus();
           latest.current.props.exit(mode, position);
         },
         onRunData() {
-          trigger.current = root.activeElement as HTMLElement | null;
+          rememberFocus();
           setInsights(true);
         },
         display: {

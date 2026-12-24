@@ -85,7 +85,7 @@ import { TimingActions } from "./replay/TimingActions";
 import { setupChanged, tracksChanged, tracksVersion, type EditorState } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
-const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
+import { AnalysisDesk } from "./editorViews";
 const confirmAction = (message: string) => window.confirm(tr(message));
 
 export default function Workspace({
@@ -127,6 +127,10 @@ export default function Workspace({
   });
   const reportIssue = pendingReport ?? stale;
   const reportStale = !!reportIssue;
+  // A source handoff and a foreground save both suspend the current view.
+  // Tracking still allows the finish dialog, but blocks other tools.
+  const waiting = busy || external;
+  const blocked = waiting || !!job;
   const { mode, returnTo, editing, edit, report, step } =
     useWorkspaceNavigation(initial, !!result);
   function openAnalysis(step?: "review") {
@@ -151,7 +155,6 @@ export default function Workspace({
     changeRange: editRange,
     resetRange,
     savedEnd,
-    ranged,
     scanFrame,
     awayFromStart,
     resume,
@@ -214,7 +217,7 @@ export default function Workspace({
     useFinishLine({
       calibration,
       result,
-      blocked: busy || external,
+      blocked: waiting,
       job: !!job,
       task,
       switchMode,
@@ -225,7 +228,7 @@ export default function Workspace({
   const limits = useBackfillLimits(
     v,
     calibration,
-    !!job || external || busy || !!nameTarget || !!limitsView || !!finishView || reportStale,
+    blocked || !!nameTarget || !!limitsView || !!finishView || reportStale,
   );
   const controls = analysisControls(settings, limits);
   const {
@@ -255,7 +258,7 @@ export default function Workspace({
     mode,
     playing,
     controls,
-    blocked: !!job || busy || external,
+    blocked,
     drawing: !!boxTool,
     seek,
     feedback,
@@ -288,9 +291,8 @@ export default function Workspace({
   useEffect(() => {
     if (external || guide.open) setPlaying(false);
   }, [external, guide.open]);
-  useEffect(() => {
-    onLock(!!job || busy || selecting);
-  }, [job, busy, selecting]);
+  const editorBusy = !!job || busy || selecting;
+  useEffect(() => onLock(editorBusy), [editorBusy, onLock]);
   function showCompleted(res: NonNullable<EditorState["result"]>) {
     completeReport(res);
     openAnalysis("review");
@@ -318,11 +320,10 @@ export default function Workspace({
   function switchMode(next: Exclude<Mode, "review">) {
     clearLap();
     feedback.clear();
-    setPlaying(false);
     edit(next);
-    const reference = calibrationFrame(next, cal, previewGrid?.reference);
-    if (reference !== undefined) seek(reference);
-    if (next === "select" && (cars.length || ranged)) seek(start);
+    const target = next === "select" ? scanFrame : calibrationFrame(next, cal, previewGrid?.reference);
+    if (target === undefined) setPlaying(false);
+    else seek(target);
   }
   function leaveCalibration() {
     if (returnTo === "select") return switchMode("select");
@@ -357,7 +358,7 @@ export default function Workspace({
     seek(seekTo);
   }
   function drawCar(id?: number) {
-    if (job || busy || external) return;
+    if (blocked) return;
     // The worker may finish its current scan. Ignore its answer once the
     // driver has switched to manual selection.
     cancelScan(true);
@@ -487,17 +488,12 @@ export default function Workspace({
       await applyCalibration(candidate);
       setTiles(true);
     });
-  const steps: [Mode, string][] = [
-    ["scale", "Track"],
-    ["select", "Cars"],
-    ["review", "Analysis report"],
-  ];
-  const stepDone: Record<Mode, boolean> = {
-    scale: calibrated || saved.finish.length === 2,
-    finish: calibrated || saved.finish.length === 2,
-    select: !!result,
-    review: false,
-  };
+  const currentStep = mode === "finish" ? "scale" : mode;
+  const steps = [
+    ["scale", "Track", calibrated || saved.finish.length === 2],
+    ["select", "Cars", !!result],
+    ["review", "Analysis report", false],
+  ] as const;
   const fit = result?.bird?.fit;
   const fitMode =
     fit?.method === "radial"
@@ -599,13 +595,7 @@ export default function Workspace({
     saved,
     mapping && trackGuided && !updated && !searching,
   );
-  const gridEdits = trackGuided
-    ? showGrid
-      ? verified
-      : undefined
-    : autoScale
-      ? trackGrid.edits
-      : undefined;
+  const gridEdits = trackGuided ? showGrid && verified : autoScale && trackGrid.edits;
   const overhead =
     calibrated && !searching ? (result?.bird ?? trackBird) : null;
   const backToRuns = (
@@ -674,7 +664,7 @@ export default function Workspace({
         <AnalysisDesk
           // Keep the current player and selection mounted when an edit is cancelled.
           key={revision}
-          blocked={busy || !!finishView}
+          blocked={locked || !!finishView}
           historyKey={source.key}
           data={sessionData}
           library={sources}
@@ -692,7 +682,7 @@ export default function Workspace({
       playbackRate={rate}
       onRate={setRate}
       gridPreview={
-        !locked && !playing && gridEdits?.data.reference === frame
+        !locked && !playing && gridEdits && gridEdits.data.reference === frame
           ? gridEdits
           : undefined
       }
@@ -860,7 +850,7 @@ export default function Workspace({
           )}
           <FinishWhileTracking
             hasLine={saved.finish.length === 2}
-            canPlace={calibrated && !updated && !busy}
+            canPlace={calibrated && !updated && !waiting}
             onPlace={openFinish}
           />
         </div>
@@ -937,10 +927,9 @@ export default function Workspace({
       </Suspense>
       <div className="command">
         <nav className="stepper" aria-label="Steps">
-          {steps.map(([key, title], i) => {
-            const current =
-              key === mode || (mode === "finish" && key === "scale");
-            const done = !current && stepDone[key];
+          {steps.map(([key, title, complete], i) => {
+            const current = key === currentStep;
+            const done = !current && complete;
             return (
               <button
                 key={key}
@@ -1118,7 +1107,7 @@ export default function Workspace({
           count={cars.length}
           redraw={redraw?.name}
           drawing={!!boxTool}
-          canAdd={!busy && !external && scanFrame < end}
+          canAdd={!waiting && scanFrame < end}
           canTrack={controls.ready && !locked}
           cancel={cancelDrawing}
           add={() => drawCar()}

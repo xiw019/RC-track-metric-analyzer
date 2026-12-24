@@ -363,24 +363,45 @@ try {
   // under Test tires before the original editor can give up the selection.
   const clipUrl = origin + "/api/videos/" + clip.id;
   const beforeSwitch = opened.length;
+  const pending = Promise.withResolvers();
+  const releaseSwitch = Promise.withResolvers();
   await page.route(clipUrl, async (route) => {
     const response = await route.fetch();
     const headers = response.headers();
     assert.equal(headers["x-rc-session"], activity.id);
     assert.equal(headers["x-rc-run"], activity.runs[1].id);
     assert.equal(headers["x-rc-source"], clip.id);
+    pending.resolve();
+    await releaseSwitch.promise;
     await route.fulfill({ response, headers: { ...headers, "x-rc-run": activity.runs[0].id } });
   }, { times: 1 });
   // Two changes in one event turn must share one pending source read.
+  const playhead = frame.locator("#slider");
+  await playhead.fill("20");
+  await switcher.focus();
   await switcher.evaluate((select) => {
     for (let i = 0; i < 2; i++) {
       select.value = "1";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     }
   });
+  await pending.promise;
+  try {
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    // A queued command from the old desk cannot open editing tools while loading.
+    await frame.locator('#tools [data-action="leave"]').evaluate((el) => el.click());
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(await page.locator(".stepper").count(), 0);
+    assert.equal(await frame.count(), 1);
+  } finally {
+    releaseSwitch.resolve();
+  }
   await page.getByText("Run source unavailable.", { exact: true }).waitFor();
   assert.deepEqual(opened.slice(beforeSwitch).filter((url) => url === clipUrl), [clipUrl]);
   assert.equal(await switcher.inputValue(), "0");
+  assert.equal(await playhead.inputValue(), "20");
+  assert.ok(await switcher.evaluate((el) => el.getRootNode().activeElement === el));
   assert.equal(await page.locator(".editorName").innerText(), "Thursday Practice / Warmup");
   await switcher.selectOption("1");
   await frame.waitFor({ state: "detached" });

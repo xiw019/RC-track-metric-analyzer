@@ -32,7 +32,8 @@ import {
 import type { LibraryCache } from "./activity/useActivityCatalogue";
 import { useSessionNavigation } from "./activity/useSessionNavigation";
 
-const Workspace = lazy(() => import("./Workspace"));
+import { initialNavigation } from "./flow/navigation";
+import { Workspace, AnalysisDesk } from "./editorViews";
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };
@@ -115,6 +116,10 @@ export default function App() {
     const { signal } = reads;
     try {
       const next = await openRecording(choice, drafts, signal);
+      await Promise.all([
+        Workspace.prepare(),
+        initialNavigation(next).surface === "analysis" && AnalysisDesk.prepare(),
+      ]);
       if (!signal.aborted) setEditor(next);
     } catch (error) {
       if (!signal.aborted) throw error;
