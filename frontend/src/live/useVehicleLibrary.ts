@@ -5,6 +5,7 @@ import type { useRunWrite } from "../analysis/workbench/runWrite";
 import {
   assignments,
   feedbackChanges,
+  matchesRevisions,
   undoChanges,
   indexLibrary,
   type Change,
@@ -109,6 +110,8 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
         body: JSON.stringify(body),
       });
       setResult(result);
+      if (method !== "PATCH" && !matchesRevisions(result.entries, undo.map(({ change }) => [change.stint, change.revision])))
+        setUndo([]);
       return result;
     } catch (e) {
       setError({ message: (e as Error).message, editing: method === "POST" });
@@ -152,8 +155,13 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
     const result = await write("PATCH", { changes });
     if (!result) return;
     run?.regroup(result);
-    setUndo(restore ? [] : undoChanges(entries, result.entries, changes));
     filterBy("");
+    if (!matchesRevisions(result.entries, changes.map((c) => [c.stint, c.revision + 1]))) {
+      setUndo([]);
+      setNotice("Assignments changed again. Review the latest stints.");
+      return;
+    }
+    setUndo(restore ? [] : undoChanges(entries, result.entries, changes));
     setNotice(
       restore ? "Previous assignments restored." : "Car assignments saved.",
     );
@@ -185,7 +193,12 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
     });
     if (!saved) return;
     setDraft(undefined);
-    setNotice("Identity saved.");
+    if (matchesRevisions(saved.entries, chosen.map((row) => [row.id, row.corrections.length]))) {
+      setNotice("Identity saved.");
+    } else {
+      filterBy("");
+      setNotice("Identity saved. Selected stints changed. Select them again.");
+    }
   }
 
   return {

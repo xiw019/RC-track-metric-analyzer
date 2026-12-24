@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   assignments,
   feedbackChanges,
+  matchesRevisions,
   undoChanges,
   indexLibrary,
   compareStints,
@@ -36,6 +37,15 @@ test("batch moves skip active and already assigned cars and keep fresh identitie
     assignments(rows.slice(0, 1), "blue", true).map((c) => c.stint),
     ["a"],
   );
+});
+
+test("one missing or superseded stint invalidates the whole selection or undo", () => {
+  const a = stint("a", { corrections: [{}] });
+  const b = stint("b");
+  const expected = [["a", 1], ["b", 0]];
+  assert.ok(matchesRevisions([b, a], expected));
+  assert.ok(!matchesRevisions([a], expected));
+  assert.ok(!matchesRevisions([a, { ...b, corrections: [{}, {}] }], expected));
 });
 
 test("feedback changes only eligible photos and undo follows the saved revision", () => {

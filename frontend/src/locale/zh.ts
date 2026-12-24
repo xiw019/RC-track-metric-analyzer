@@ -1223,6 +1223,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Refresh library": "刷新身份库",
   "Previous assignments restored.": "已恢复之前的车辆归属。",
   "Car assignments saved.": "车辆归属已保存。",
+  "Assignments changed again. Review the latest stints.": "归属已再次变化，请核对最新片段。",
+  "Identity saved. Selected stints changed. Select them again.": "车辆身份已保存。所选片段已变化，请重新选择。",
   "Identity saved.": "车辆身份已保存。",
   "Choose a unique car name.": "请使用未重复的车名。",
   "Refresh the vehicle library and try again.": "请刷新车辆身份库后重试。",

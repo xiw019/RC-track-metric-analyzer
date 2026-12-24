@@ -1,3 +1,4 @@
+import { checkVehicleConflict } from "./vehicleConflict.browser.mjs";
 import assert from "node:assert/strict";
 import { checkLongRuns } from "./longRuns.browser.mjs";
 import { checkLongLaps } from "./longLaps.browser.mjs";
@@ -171,6 +172,7 @@ try {
     checkSavedTiming,
     checkSummaryReturn,
     checkLongRuns,
+    checkVehicleConflict,
   ]) {
     const fresh = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     fresh.setDefaultTimeout(8500);
