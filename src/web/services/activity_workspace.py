@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import secrets
-import shutil
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -112,33 +111,14 @@ class ActivityWorkspace:
         link = SourceLink(link_id, asset_id, start_frame=start, end_frame=end)
         updated = session.link_source(run.id, link)
         view = RecordingView(link_id, asset_id, path.name, stat.st_size, stat.st_mtime_ns, first, last)
+        # Asset IDs identify filenames. Only a SourceLink owns setup and derived files.
         folder = self.home / 'studio' / link_id
         folder.mkdir(parents=True)
         try:
-            self._copy_setup(view, folder, first == 0 and last == frames - 1)
             if not view.available(path):
                 raise Conflict('The recording changed. Reopen it before attaching.')
             return updated, self.catalogue.save(updated, version, view)
         except Exception:
             # This fresh directory has never been exposed by a committed link.
-            for child in folder.iterdir():
-                child.unlink()
             folder.rmdir()
             raise
-
-    def _copy_setup(self, view: RecordingView, folder: Path, whole: bool) -> None:
-        origin = folder.parent / view.asset_id
-        # Copy camera setup only. Each Run owns its measurements.
-        with self.store.lock:
-            for name in ('calibration.json', 'floor.json', 'timing.json', 'lens.json'):
-                source = origin / name
-                if source.is_file() and not source.is_symlink():
-                    (folder / name).write_bytes(source.read_bytes())
-        # Projection keys verify the asset, anchors and interval before reuse.
-        cache = origin / 'alignment.npz'
-        if whole and cache.is_file() and not cache.is_symlink():
-            destination = folder / cache.name
-            try:
-                shutil.copyfile(cache, destination)
-            except OSError:
-                destination.unlink(missing_ok=True)

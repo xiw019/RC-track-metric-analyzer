@@ -19,43 +19,47 @@ from src.web.api import create_api
 from src.web.services.recording_store import RecordingStore
 
 
+def oval_measurement(store):
+    width, height, fps, frames = 320, 180, 20, 390
+    samples = []
+    for frame in range(frames):
+        # Start before the gate. Two different periods give a measurable gap.
+        t = frame - 12.5
+        turns = t / 160 if t < 160 else 1 + (t - 160) / 175
+        x = 160 + 110 * math.sin(math.tau * turns)
+        y = 90 - 55 * math.cos(math.tau * turns)
+        samples.append(dict(frame=frame, observed=True, state='tracked', x=x, y=y,
+                            bbox=[x - 5, y - 5, 10, 10]))
+    video_id = store.asset_id('Oval.avi')
+    video = dict(id=video_id, fps=fps, frames=frames, width=width, height=height, duration=frames / fps)
+    car = dict(id=7, name='Amber', bbox=samples[0]['bbox'], samples=samples)
+    return video_id, car, video
+
+
 def seed(root: Path):
     store = RecordingStore(root)
     path = store.videos_dir('local') / 'Oval.avi'
-    width, height, fps, frames = 320, 180, 20, 390
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*'MJPG'), fps, (width, height))
+    asset, car, video = oval_measurement(store)
+    size = video['width'], video['height']
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*'MJPG'), video['fps'], size)
     if not writer.isOpened():
         raise RuntimeError('Cannot write the browser fixture')
-    samples = []
     try:
-        for frame in range(frames):
-            # Start before the gate. Two different periods give a measurable gap.
-            t = frame - 12.5
-            turns = t / 160 if t < 160 else 1 + (t - 160) / 175
-            x = 160 + 110 * math.sin(math.tau * turns)
-            y = 90 - 55 * math.cos(math.tau * turns)
-            image = np.full((height, width, 3), 55, dtype=np.uint8)
-            cv2.circle(image, (round(x), round(y)), 5, (20, 210, 240), -1)
+        for sample in car['samples']:
+            image = np.full((video['height'], video['width'], 3), 55, dtype=np.uint8)
+            cv2.circle(image, (round(sample['x']), round(sample['y'])), 5, (20, 210, 240), -1)
             writer.write(image)
-            samples.append(dict(frame=frame, observed=True, state='tracked', x=x, y=y,
-                                bbox=[x - 5, y - 5, 10, 10]))
     finally:
         writer.release()
+    return asset, car, video
 
-    video_id, = store.listing('local')
-    video = dict(id=video_id, fps=fps, frames=frames, width=width, height=height, duration=frames / fps)
-    car = dict(id=7, name='Amber', bbox=samples[0]['bbox'], samples=samples)
-    # Seed obsolete files directly to prove that discovery cannot expose them as Run results.
-    original = path.parent.parent / 'studio' / video_id
-    original.mkdir(parents=True)
-    store.atomic_json(original / 'tracks.json',
-                      dict(video=video, start_frame=0, end_frame=frames - 1, cars=[car]))
-    # The activity exercise also uses this standalone result to check isolation.
-    store.atomic_json(original / 'calibration.json',
+
+def save_oval(store, view, car, video):
+    store.atomic_json(store.artifact('local', view, 'calibration.json'),
                       dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
                            height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
-
-    return video_id, car, video
+    store.atomic_json(store.artifact('local', view, 'tracks.json'),
+                      dict(video=dict(video, id=view), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
 
 
 def measured_run(root, asset, car, video):
@@ -63,8 +67,7 @@ def measured_run(root, asset, car, video):
     workspace = ActivityWorkspace(store, 'local')
     linked, _ = workspace.import_session('Oval practice', date(2026, 12, 17), asset)
     view = linked.runs[0].sources[0].id
-    store.atomic_json(store.artifact('local', view, 'tracks.json'),
-                      dict(video=dict(video, id=view), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
+    save_oval(store, view, car, video)
 
 
 def main(runner='frontend/tests/runDesk.mjs', setup=None, verify=None):

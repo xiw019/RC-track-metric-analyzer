@@ -60,6 +60,28 @@ try {
       calibrationWrites.push(req.url());
     if (req.url().startsWith(origin + "/api/videos/")) opened.push(req.url());
   });
+  async function calibrateOval(id) {
+    const url = origin + "/api/videos/" + id;
+    const metadata = await page.request.get(url);
+    assert.ok(metadata.ok());
+    assert.equal((await metadata.json()).calibration, null);
+    const saved = await page.request.put(url + "/calibration", {
+      headers: { "X-RC-Setup": metadata.headers()["x-rc-setup"] },
+      data: {
+        points: [[10, 10], [310, 10], [310, 170], [10, 170]],
+        width: 6,
+        height: 3.2,
+        finish: [[160, 10], [160, 60]],
+        use_grid: false,
+        // A clipped corner distinguishes the two ends of the oval.
+        drive_mask: {
+          outer: [[7, 13.4], [13, 13.4], [13, 16.6], [7.4, 16.6], [7, 16.3]],
+          holes: [],
+        },
+      },
+    });
+    assert.ok(saved.ok(), await saved.text());
+  }
   async function measure(id) {
     const url = origin + "/api/videos/" + id;
     const metadata = await page.request.get(url);
@@ -160,6 +182,7 @@ try {
   await linkRecording("Warmup");
   const warmup = (await read("activities"))[0].runs[0].sources[0];
   assert.equal(warmup.tracked, false);
+  await calibrateOval(warmup.id);
   await measure(warmup.id);
   await page.reload();
   await button("Open report", run("Warmup")).waitFor();
@@ -211,6 +234,7 @@ try {
   assert.notEqual(full.id, clip.id);
   assert.equal(full.tracked, true);
   assert.equal(clip.tracked, false);
+  await calibrateOval(clip.id);
   await button("Identify track").click();
   await select("Recording to identify").selectOption(clip.id);
   await home.locator(".trackMatch polygon").first().waitFor();

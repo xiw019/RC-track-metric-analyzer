@@ -57,7 +57,7 @@ class ActivityApiTests(unittest.TestCase):
             self.links.append(self.url + '/runs/' + activity['runs'][n]['id'] + '/sources')
         return activity
 
-    def recording(self):
+    def recording(self, color=(30, 230, 230)):
         folder = self.home / 'videos'
         folder.mkdir(exist_ok=True, parents=True)
         path = folder / 'A.avi'
@@ -65,7 +65,7 @@ class ActivityApiTests(unittest.TestCase):
         try:
             for n in range(24):
                 image = np.zeros((100, 160, 3), np.uint8)
-                cv2.rectangle(image, (20 + n, 40), (40 + n, 55), (30, 230, 230), -1)
+                cv2.rectangle(image, (20 + n, 40), (40 + n, 55), color, -1)
                 writer.write(image)
         finally:
             writer.release()
@@ -512,8 +512,7 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(link['asset_id'], self.asset)
         self.assertFalse(link['tracked'])
         folder = studio / link['id']
-        self.assertFalse((folder / 'tracks.json').exists())
-        self.assertEqual((folder / 'alignment.npz').read_bytes(), previous[original / 'alignment.npz'])
+        self.assertEqual(list(folder.iterdir()), [])
         self.assertEqual({p: p.read_bytes() for p in previous}, previous)
         self.track(link['id'], 1)
         measured = (folder / 'tracks.json').read_bytes()
@@ -603,33 +602,38 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/activities').json(), before)
         self.assertFalse(list((self.home / 'studio').iterdir()))
 
-    def test_alignment_cache_is_optional_private_and_only_copied_for_whole_sources(self):
-        self.recording()
+    def test_same_filename_replacement_cannot_supply_setup_to_any_new_source(self):
+        path = self.recording()
+        before, asset = path.read_bytes(), self.asset
         self.seed_unowned_files()
-        self.setup_runs(3)
         studio = self.home / 'studio'
-        cache = studio / self.asset / 'alignment.npz'
-        np.savez(cache, key='original')
-        original = cache.read_bytes()
+        original = studio / asset
+        line = dict(finish=[[10, 20], [20, 30]], reference=9)
+        calibration = dict(line, points=[[20, 20], [140, 20], [140, 80], [20, 80]], width=6, height=3)
+        for name, data in [('calibration', calibration), ('timing', line), ('lens', {}), ('floor', {})]:
+            (original / f'{name}.json').write_text(json.dumps(data))
+        np.savez(original / 'alignment.npz', key='original')
+        stale = {p: p.read_bytes() for p in original.iterdir()}
 
-        def attach(index, **bounds):
-            session = self.post(self.links[index], asset_id=self.asset, version=4 + index, **bounds)
-            return studio / session['runs'][index]['sources'][0]['id']
-
-        private = attach(0) / cache.name
-        self.assertEqual(private.read_bytes(), original)
-        private.write_bytes(b'new calibration')
-        self.assertEqual(cache.read_bytes(), original)
-        self.assertFalse((attach(1, end_frame=11) / cache.name).exists())
-
-        def interrupted(source, destination):
-            destination.write_bytes(b'partial')
-            raise OSError('Interrupted copy')
-
-        with patch('src.web.services.activity_workspace.shutil.copyfile', interrupted):
-            folder = attach(2)
-        self.assertFalse((folder / cache.name).exists())
-        self.assertFalse((folder / 'tracks.json').exists())
+        self.recording(color=(255, 0, 0))
+        self.assertNotEqual(path.read_bytes(), before)
+        self.assertEqual(self.asset, asset)
+        session = self.post('/api/activities/import', name='Race', date=DRAFT['date'], asset_id=asset)
+        url = '/api/activities/' + session['id']
+        session = self.post(url + '/runs/import', asset_id=asset, version=session['version'])
+        attach = url + '/runs/' + session['runs'][0]['id'] + '/sources'
+        session = self.post(attach, asset_id=asset, end_frame=11, version=session['version'])
+        links = [link['id'] for run in session['runs'] for link in run['sources']]
+        self.assertEqual(len(set(links)), 3)
+        for link in links:
+            self.assertEqual(list((studio / link).iterdir()), [])
+            metadata = self.client.get('/api/videos/' + link).raise_for_status().json()
+            for field in ('calibration', 'timing', 'lens', 'grid'):
+                self.assertIsNone(metadata[field])
+        self.calibrate(calibration, links[0])
+        for link in links[1:]:
+            self.assertIsNone(self.client.get('/api/videos/' + link).json()['calibration'])
+        self.assertEqual({p: p.read_bytes() for p in original.iterdir()}, stale)
 
     def test_trash_restores_source_identity_reports_and_latest_session_edits(self):
         raw = self.recording()

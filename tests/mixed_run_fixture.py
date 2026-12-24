@@ -1,9 +1,9 @@
 """Shared fixture for Run result API and browser checks. Call after seeding the oval."""
 
 from datetime import date
-import json
 import shutil
 
+from browser_fixture import oval_measurement, save_oval
 from src.domain.activity import ActivitySession
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
@@ -27,9 +27,7 @@ def seed_mixed(root):
                       leaving=[stint], reason='absent')
     journal.flush(run=run, reason='stopped')
 
-    asset = store.asset_id('Oval.avi')
-    raw = json.loads((workspace.home / 'studio' / asset / 'tracks.json').read_bytes())
-    car, video = raw['cars'][0], raw['video']
+    asset, car, video = oval_measurement(store)
     media = workspace.home / 'videos'
     shutil.copyfile(media / 'Oval.avi', media / 'Second.avi')
     _, version = workspace.catalogue.get(session.id)
@@ -38,9 +36,5 @@ def seed_mixed(root):
     front, side = [link.id for link in session.runs[0].sources]
     other, other_version = workspace.import_session('Evening', session.date, asset)
     for link, name in [(front, 'Front'), (side, 'Side'), (other.runs[0].sources[0].id, 'Evening')]:
-        folder = workspace.home / 'studio' / link
-        shutil.copyfile(workspace.home / 'studio' / asset / 'calibration.json', folder / 'calibration.json')
-        store.atomic_json(folder / 'tracks.json', dict(
-            video=dict(video, id=link), start_frame=0, end_frame=video['frames'] - 1,
-            cars=[dict(car, name=name)]))
+        save_oval(store, link, dict(car, name=name), video)
     return workspace, session, other, other_version
