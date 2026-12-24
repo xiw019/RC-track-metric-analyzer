@@ -1,5 +1,15 @@
 # Timing and identity verification
 
+## Workspace consolidation from feeb978
+
+At b21dd70 production code totals 48,166 lines, down 63 across 24 files with 366 insertions and 429 deletions. TS fell from 8,253 to 8,239 and TSX from 19,120 to 19,071. Other production languages and CSS did not change. Workspace remains 1,017 lines after absorbing finish dialog coordination. ActivityWorkspace fell from 577 to 570. Removed useFinishLine, useAnalysisRange and useCarSelection. Tests grew by 16 lines.
+
+TypeScript AST counts across frontend/src show 235 to 226 useState calls and one to zero useReducer calls. useEffect stayed at 62 and useRef at 60. The shared guard has three independent instances. The actual state consolidation is four editor dialogs to one, four Live editing fields to one, two Session panels to one and two recording draft states to one. No rendering or latency claim follows from these counts.
+
+Independent checks compared 1,364 Run target combinations and 3,500 camera number choices against feeb978. QA reproduced a lost pick with two queued clicks and verified the functional update retained both and allowed deselection. A hook simulation compared 56 draft snapshots with cc71bc8 across restores, corrections, renames, deletion and range changes. Quality identified an enabled Cancel button while a projection was pending. The new checkSetupDuringJob case delays that read and verifies cancellation is disabled during it and sends a request after failure. Both findings were fixed and reviewed.
+
+At b21dd70, `python -B dev.py changed --base feeb978` passed in 316 seconds. All 235 Node tests passed, followed by TypeScript, the production build and all three Chrome exercises. Coverage included two independent Run drafts, delayed cancellation, failed saves and retries, simulated Live recovery, photo deletion, timing failures, bilingual navigation and two-window conflict recovery. One Windows transport callback logged WinError 10054 on connection close. The intentional final write failure exercised recovery. All assertions passed. No new real-video inference, hardware test, backend unit suite or release build ran in this frontend group.
+
 ## Retirement from c2095b4
 
 At b5339e2, count physical lines in tracked src and frontend/src using git archive. Exclude CSS from production totals as in the 84b3b26 baseline.

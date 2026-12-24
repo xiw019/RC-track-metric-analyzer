@@ -1,5 +1,7 @@
 # RC Track Studio engineering handoff
 
+**Workspace consolidation through b21dd70.** See [R38-R42](docs/ProjectChecklist.md#workspace-consolidation-from-feeb978) and [checks](docs/ReviewVerification.md#workspace-consolidation-from-feeb978). Frontend only. Rebuild the client from feeb978 to roll back this group. The Windows release gate remains open.
+
 **Retirement after c2095b4.** See [R26-R37](docs/ProjectChecklist.md#retirement-from-c2095b4) and [evidence](docs/ReviewVerification.md#retirement-from-c2095b4). Use the client and engine together. Roll back both to c2095b4 if needed. The catalogue schema did not change. The older 0.4.19 local build excludes this work and must not be shipped. Regenerate the build and rerun release checks on the integration source before publication.
 
 **Windows 0.4.19 candidate**. See [preflight evidence](docs/ReviewVerification.md#windows-0419-candidate) and [delivery checklist](docs/ProjectChecklist.md#windows-delivery-after-the-refactor). The local 7593568 candidate passed automation and isolated package checks. Keep 0.4.18 installed pending reference verification and publication. Local release notes are in `local_data/release-inputs/notes-0.4.19.md`. Keep README download links on the published version until the new assets are available.

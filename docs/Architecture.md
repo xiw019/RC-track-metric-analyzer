@@ -4,6 +4,13 @@
 
 Start with one Thursday practice at A Track. The driver takes three outings, moves a camera and wants to revisit the first outing. The visit owns three Runs. A recording supplies observations, a published map identifies a layout, and each Run owns its latest results. Each has its own identity and lifetime.
 
+## Workspace ownership
+
+* The Session catalogue owns list writes. New or saved Sessions move to the front. Loading details or removing a Run preserves rail order. ActivityWorkspace selects one form or trash panel. The Run list and the fresh Session check use the same target rule. A clock or adopted choice opens results. A single recording opens directly when available and can fall back to its saved report offline. Multiple unmeasured sources require an explicit choice. A source chosen explicitly stays pinned.
+* Studio, LiveCamera and Workspace use separate instances of the same foreground command guard. This prevents duplicate submissions within one render and keeps camera recovery independent of a pending editor read. Studio still owns writes from Run review. A blocked dialog save must keep its draft. Cancel is disabled during a pending projection and returns when the request settles.
+* Both editors use Car, the manual selection limit and the first available number. Live reserves the roster and requires an explicit existing car when numbers run out. A frozen Live frame owns its candidates and picks. Changing tools discards them. A recording can retain an explicit report link during correction. Matching numbers alone never restore that link.
+* The recording draft owns its range, focused box, selection and correction flag. Detection, tracking, change detection and navigation consume the same analysis inputs. A saved report restores the range and boxes together. Only navigation captures a restorable snapshot. The active editor dialog owns the name, inspection or projection being edited. Calibration converts the finish line to floor coordinates at save time.
+
 ## Read boundaries after retirement
 
 * The Studio package includes only the matching solver from `src/core/mot.py`. The fixed-camera experiment owns its tracker. The constant-velocity comparison filter belongs to its regression test.

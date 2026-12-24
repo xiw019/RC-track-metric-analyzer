@@ -2,9 +2,13 @@
 
 ## Workspace consolidation from feeb978
 
-* [ ] R38 Coordinator and Architecture. Share Run destinations and remove explicit-source forwarding. Keep offline reports and peer changes safe.
-* [ ] R39 Coordinator. Unify foreground operations and vehicle picks across camera and recording workflows.
-* [ ] R40 Coordinator, Quality and QA. Give editor dialogs and Session panels a single owner. Check navigation, recovery and drafts.
+* [x] R38 Coordinator and Architecture. Share Run destinations and remove explicit-source forwarding. Keep offline reports and peer changes safe.
+* [x] R39 Coordinator. Unify foreground operations and vehicle picks across camera and recording workflows.
+* [x] R40 Coordinator, Quality and QA. Give editor dialogs and Session panels a single owner. Check navigation, recovery and drafts.
+* [x] R41 Coordinator and QA. Replace separate range and selection updates with one recording draft. Verify delayed cancellation and rapid Live picks.
+* [x] R42 Coordinator. Reuse the same analysis inputs for detection, change checks, navigation and tracking.
+
+See [ownership](Architecture.md#workspace-ownership) and [verification](ReviewVerification.md#workspace-consolidation-from-feeb978).
 
 ## Retirement from c2095b4
 
