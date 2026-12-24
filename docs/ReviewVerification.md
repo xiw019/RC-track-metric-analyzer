@@ -2,6 +2,8 @@
 
 ## Shared vehicle directory and report recovery
 
+At fa2b346 production totals 48,920 lines, down 100 since 84b3b26. The additional four lines scope shell event reads to the selected Stints and preserve the missing Session message in a fresh library. All 26 focused standings, shell and Run tests passed. SQL tracing covered a camera adoption followed by a new Live Run after a shell change.
+
 At f9791af production totals 48,916 lines, down 104 since 84b3b26. The two changes after 909266e added 77 lines and removed 80. They retired the private PracticeStore history read and its assignment helpers. The SQL regression first observed a Stints read with only recorded results adopted. It now checks that no Stints, passages, tracks or corrections are read. The recording-only test rejects any construction of PracticeStore during vehicle edits.
 
 The full Chrome command passed at 077777b, including the intentional simulated stop failure. After the backend changes 90 focused tests passed, then 53 overlapping tests passed with the final snapshot simplification and capture guard. These are separate checks. Release verification remains outstanding.
