@@ -400,12 +400,15 @@ class CameraTests(unittest.TestCase):
             self.assertFalse(any(t.is_alive() for t in capture._threads))
         saved, = self.client.get(url).json()
         self.assertEqual(saved['reason'], 'stopped')
-        path = url + '/' + saved['id']
-        edit = dict(previous=saved['vehicle'], vehicle=None)
-        updated, = self.client.put(path, json=edit).json()
+        path = url + '/identities'
+        change = dict(stint=saved['id'], previous=saved['vehicle'], target=None,
+                      revision=len(saved['corrections']))
+        edit = dict(changes=[change])
+        updated, = self.client.patch(path, json=edit).raise_for_status().json()['entries']
         self.assertNotEqual(updated['vehicle'], saved['vehicle'])
         self.assertEqual(updated['laps'], saved['laps'])
-        self.assertEqual(self.client.put(path, json=edit).status_code, 409)
+        self.assertEqual(self.client.patch(path, json=edit).status_code, 409)
+        self.assertEqual(self.client.get(url).json()[0]['vehicle'], updated['vehicle'])
 
     def simulated_practice(self, windows, policy='data'):
         from threading import Event

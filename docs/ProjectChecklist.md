@@ -6,6 +6,15 @@
 
 The coordinator owns integration. Start at `aa89613` with the verified boundary editor in `38e0ac2`. Use disposable libraries. Keep existing private recordings, installed versions and user data intact.
 
+The review at `f2d7813` prioritizes the following work in dependency order. Keep the relational catalogue, capture, timing, tracking, geometry and chart algorithms. Rebuild application ownership and client coordination. Do not restart ReID experiments.
+
+* [ ] **P0** Migrate every remaining identity test to the versioned batch API. Reproduce rename invalidation, unavailable adoption, duplicate measurement and divergent Session totals.
+* [ ] **P1** Separate measurement, setup, alias, identity and adoption revisions. Publish one Run result for Session totals and keep the original Live journal. Give vehicles one directory. Archive in place.
+* [ ] **P2** Route active operations through the owning Run. Remove legacy asset writes and snapshots after moving their coverage. Keep media discovery independent.
+* [ ] **P3** Unify Run entry and distinguish preview, camera and official timing. Enable identity review at the current lap. Keep selection, drafts, jobs and reports independently scoped.
+* [ ] **P4** Replace the document bridge, reuse measured charts and release media, events and clocks on exit.
+* [ ] **P5** Verify matched performance, both recordings and the adverse cases below. Include 20 repeated transitions, independent browser windows and any platform limitations.
+
 * [x] **0 · QA and Architecture.** Reproduce stale assignment, report exports and lost job polling. Establish a two-camera, two-lap Live fixture with a second Session sharing a file. Record startup, report, memory and code baselines.
 * [ ] **1 · Core and Architecture.** Give each Run one adopted result, pin explicit choices to their source generation, preserve original clocks and make exports, identity changes, archive and recovery consistent. Retire empty catalogue participants and unversioned writes.
 * [ ] **2 · Client.** Limit navigation to identifiers. Separate draft, report, job and playback ownership. Preserve cancel and retry on disconnection, reject stale completions and recover after restart.

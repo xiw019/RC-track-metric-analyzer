@@ -140,11 +140,14 @@ class PracticeVideoTests(VehicleLibraryCase):
 
     def test_reassignment_changes_the_car_but_preserves_the_lap_and_journal(self):
         self.clips(10, 2)
-        _, _, target = self.add(25, self.run)
+        _, other, target = self.add(25, self.run)
         before = self.manifest()
-        reply = self.client.put(self.practice + '/' + self.stint, json=dict(previous=self.car, vehicle=target))
+        rows = {row['id']: row for row in self.store.history()}
+        change = self.change(rows[self.stint], rows[other]['vehicle_id'])
+        reply = self.client.patch(self.url, json=dict(changes=[change]))
         reply.raise_for_status()
-        journal = reply.json()
+        journal = self.client.get(self.practice).raise_for_status().json()
+        self.assertEqual([row['vehicle'] for row in reply.json()['entries']], [target, target])
         self.assertEqual([row['vehicle'] for row in journal], [target, target])
         summary = self.client.get(self.summary).json()
         self.assertEqual([row['vehicle'] for row in summary['entries']], [target, target])

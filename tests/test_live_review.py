@@ -78,10 +78,11 @@ class LiveReviewTests(VehicleLibraryCase):
         middle, middle_stint, other = self.add(20)
         self.add(40, hidden)
         self.add(50, store=self.session('b'))
-        last, recent, previous = self.add(0)
-        vehicle = self.store.history()[0]['vehicle_id']
+        last, recent, _ = self.add(0)
+        rows = {row['id']: row for row in self.store.history()}
+        vehicle = rows[old]['vehicle_id']
         self.save_identity(self.url, vehicle=vehicle, name='Copper')
-        edit = self.client.put(f'{self.practice}/{recent}', json=dict(previous=previous, vehicle=car))
+        edit = self.client.patch(self.url, json=dict(changes=[self.change(rows[recent], vehicle)]))
         edit.raise_for_status()
         self.catalogue.move_to_trash(*self.catalogue.get(self.key), 1)
         before = self.catalogue.path.read_bytes()
@@ -183,7 +184,7 @@ class LiveReviewTests(VehicleLibraryCase):
         saved.raise_for_status()
         entry, = saved.json()['entries']
         self.assertTrue(entry['in_training'])
-        stint, car = entry['id'], entry['vehicle']
+        stint = entry['id']
         photo = f'{self.practice}/photos/{stint}'
         jpeg = self.client.get(photo).content
         self.start()
@@ -191,7 +192,7 @@ class LiveReviewTests(VehicleLibraryCase):
         for item in ('', '/runs/' + run):
             response = self.client.post(f'/api/activities/{self.key}{item}/trash', json=dict(version=version))
             self.assertEqual(response.status_code, 409)
-        response = self.client.put(self.practice + '/' + stint, json=dict(previous=car, vehicle=None))
+        response = self.client.patch(self.url, json=dict(changes=[self.change(entry, None)]))
         self.assertEqual(response.status_code, 409)
         withdraw = dict(self.change(entry, row['vehicle_id']), learn=False)
         self.assertEqual(self.client.patch(self.url, json=dict(changes=[withdraw])).status_code, 409)
