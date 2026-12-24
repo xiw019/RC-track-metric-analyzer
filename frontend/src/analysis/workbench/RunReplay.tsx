@@ -1,5 +1,5 @@
 import { createRef, useEffect, useMemo, useState, type RefObject } from "react";
-import { clipRange, recordingName, type Source } from "../../activity/model";
+import { cameraName, clipRange, type Source } from "../../activity/model";
 import { editorSource } from "../../library/recording";
 import { LapPlayer, SavedLap, Unavailable, type LapPosition } from "../../live/LapVideo";
 import type { Video } from "../../types";
@@ -76,8 +76,8 @@ export default function RunReplay({ source, lap, sources }: Props) {
         <select value={selected} onChange={(e) => select(e.target.value)}>
           <option value="">No video</option>
           {live && <option value="live">Live recording</option>}
-          {sources.map((item, i) => (
-            <option key={item.id} value={item.id} translate="no">{i + 1} · {recordingName(item.name)}</option>
+          {sources.map((item) => (
+            <option key={item.id} value={item.id} translate="no">{cameraName(item, sources)}</option>
           ))}
         </select>
       </label>

@@ -64,8 +64,8 @@ export function useRows(source: RunSource, active: boolean, assigned?: AssignedC
           } else if (next.laps.length) {
             setRows((current) => timingRows(base, next, current));
           }
-          if (!active) {
-            // Another window can be timing this Run even in a saved view.
+          // Another window can still be timing this Run. Follow it until the final page.
+          if (!active && next.reason !== null) {
             setPassages(next.reason ? laps : undefined);
             return;
           }

@@ -167,7 +167,7 @@ test("Run choices preserve split recordings and multiple views without inventing
     [
       ["session", "early", "one", "Practice / Run 2"],
       ["session", "late", "two", "Practice / Run 3 / 1 · A.mov"],
-      ["session", "late", "three", "Practice / Run 3 / 2 · A.mov"],
+      ["session", "late", "three", "Practice / Run 3 / 3 · A.mov"],
     ],
   );
   assert.deepEqual(chooseSource(sources, "two"), { source: sources[1], sources });

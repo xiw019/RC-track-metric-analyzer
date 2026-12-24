@@ -120,6 +120,7 @@ try {
   await picker(b).selectOption("live");
   await button(b, "Car 1").click();
   assert.equal(await button(b, "Check identity").count(), 0, "A Run still timing elsewhere is read-only");
+  await button(b, "Check identity").waitFor(); // The other window has now stopped timing.
   await picker(b).selectOption(side.id);
   await button(b, "Side").waitFor();
   await delayedWrite(b, url, "Use this result");
@@ -230,6 +231,29 @@ try {
   await a.getByText("Current Run result").waitFor();
   assert.equal(await button(a, "Use this result").count(), 0);
   assert.equal((await read()).version, beforeRecovery.version, "A publication retry cannot change adoption");
+  await button(a, "Back to runs").click();
+  // A delayed publication read must not overwrite a later explicit adoption.
+  const held = Promise.withResolvers(), release = Promise.withResolvers();
+  await a.route(url, async (route) => {
+    const response = await route.fetch();
+    held.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await a.route(url, (route) => route.fulfill({ json: { ...beforeRecovery, publication: "pending" } }), { times: 1 });
+  await button(a, "Open run").click();
+  await held.promise;
+  try {
+    await picker(a).selectOption(front.id);
+    await button(a, "Front").waitFor();
+    const canceled = a.waitForEvent("requestfailed", (r) => r.url() === url && r.method() === "GET");
+    await button(a, "Use this result").click();
+    await a.getByText("Current Run result").waitFor();
+    await canceled;
+    assert.equal((await read()).adopted, front.id);
+  } finally {
+    release.resolve();
+  }
   await button(a, "Back to runs").click();
   // The same lock also covers Run data over the editor's mounted player.
   await a.locator(`button[data-link-id="${side.id}"]`).click();

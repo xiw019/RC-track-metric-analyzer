@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import { recordingName, type Source } from "../../activity/model";
+import { cameraName, type Source } from "../../activity/model";
 import RunWorkbench from "./RunWorkbench";
 import SavedReport from "./SavedReport";
 import { useRunWrite } from "./runWrite";
@@ -30,7 +30,7 @@ export default function RunResults({ owner, readOnly, sources, back }: {
   const url = `/activities/${sessionId}/runs/${runId}/results`;
   const [index, setIndex] = useState<Results>();
   const [preview, setPreview] = useState<string>();
-  const [attempt, retry] = useState(0);
+  const reading = useRef<AbortController | null>(null);
   const { saving, write } = useRunWrite();
   const [error, setError] = useState("");
   const picker = useRef<HTMLSelectElement>(null);
@@ -44,14 +44,18 @@ export default function RunResults({ owner, readOnly, sources, back }: {
     if (error) picker.current?.focus();
   }
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
+  function reload() {
+    reading.current?.abort();
+    reading.current = new AbortController();
+    const { signal } = reading.current;
     api<Results>(url, { signal })
       .then((data) => { if (!signal.aborted) accept(data); })
       .catch((e) => { if (!signal.aborted) setError(e.message); });
-    return () => controller.abort();
-  }, [url, attempt]);
+  }
+  useEffect(() => {
+    reload();
+    return () => reading.current?.abort();
+  }, [url]);
 
   const selected = index?.results.find((r) => r.id === (preview ?? index.adopted));
   // The source view exposes this action only when its own pinned read succeeds.
@@ -63,6 +67,7 @@ export default function RunResults({ owner, readOnly, sources, back }: {
     if (!selected || !index || readOnly || saving) return;
     try {
       await write(async () => {
+        reading.current?.abort();
         const next = await api<Results>(url, {
           method: "PUT",
           body: JSON.stringify({ adopted: selected.id, version: index.version }),
@@ -76,7 +81,7 @@ export default function RunResults({ owner, readOnly, sources, back }: {
 
   const warning = error && <div role="alert" className="banner warn">
     <span>{error}</span>
-    <button autoFocus disabled={saving} onClick={() => retry(attempt + 1)}>Reload</button>
+    <button autoFocus disabled={saving} onClick={reload}>Reload</button>
   </div>;
   if (!index) return (
     <div className="actBar">
@@ -91,9 +96,9 @@ export default function RunResults({ owner, readOnly, sources, back }: {
         <span>Timing source</span>
         <select ref={picker} value={selected?.id ?? ""} disabled={saving} onChange={(e) => setPreview(e.target.value)}>
           {!selected && <option value="" disabled>Choose a result</option>}
-          {index.results.map((result, i) => (
+          {index.results.map((result) => (
             <option key={result.id} value={result.id} translate={result.kind === "live" ? "yes" : "no"}>
-              {result.kind === "live" ? "Live timing" : `${i + 1} · ${recordingName(result.name)}`}
+              {result.kind === "live" ? "Live timing" : cameraName(result, sources)}
             </option>
           ))}
         </select>
@@ -117,8 +122,8 @@ export default function RunResults({ owner, readOnly, sources, back }: {
     {selected?.kind === "recording" && (
       <SavedReport key={selected.id + "/" + selected.revision} source={{ ...owner, linkId: selected.id }}
         sources={sources}
-        refresh={() => retry((n) => n + 1)}
-        onPublished={pending ? () => retry((n) => n + 1) : undefined}
+        refresh={reload}
+        onPublished={pending ? reload : undefined}
         revision={selected.revision} back={back} confirm={confirm} readOnly={readOnly} />
     )}
   </>;

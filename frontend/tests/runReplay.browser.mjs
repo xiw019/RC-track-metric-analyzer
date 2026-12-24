@@ -34,6 +34,11 @@ export async function checkRunReplay(browser, origin, sessions) {
         assert.equal(await scope.locator("video").count(), 1);
       }
       await camera.waitFor();
+      for (const link of [front, side]) {
+        const option = `option[value="${link.id}"]`;
+        assert.equal(await camera.locator(option).textContent(),
+          await page.locator(".runResultChoice select").locator(option).textContent());
+      }
       assert.deepEqual(media, [], "Do not open recordings before the viewer selects a camera");
       await open(front.id);
       assert.deepEqual((await bounds()).slice(0, 2), [172, 347]);

@@ -127,6 +127,12 @@ export function clipRange(
 export const recordingName = (name: string) =>
   name.replace(/^[a-f0-9]{8}_/i, "");
 
+// Keep the Run's numbering even when a picker omits offline or untimed links.
+export function cameraName(source: Named, sources?: Source[]) {
+  const index = sources?.findIndex((s) => s.id === source.id) ?? -1;
+  return (index < 0 ? "" : (index + 1) + " · ") + recordingName(source.name);
+}
+
 export function viewName(session: Activity, run: Run, source: Source) {
   return [session.name, run.name, recordingName(source.name)].join(" / ");
 }
@@ -137,7 +143,7 @@ export function runChoices(session: Activity): AnalysisChoice[] {
   return session.runs.flatMap((run) =>
     run.sources
       .filter((source) => source.available)
-      .map((source, i) => ({
+      .map((source) => ({
         id: source.id,
         sessionId: session.id,
         runId: run.id,
@@ -145,7 +151,7 @@ export function runChoices(session: Activity): AnalysisChoice[] {
           session.name,
           run.name,
           ...(run.sources.length > 1
-            ? [String(i + 1) + " · " + recordingName(source.name)]
+            ? [cameraName(source, run.sources)]
             : []),
         ].join(" / "),
       })),
