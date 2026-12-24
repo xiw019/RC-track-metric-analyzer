@@ -9,6 +9,7 @@ const green = { id: 1, name: "Green", bbox: [20, 20, 20, 10] };
 const red = { id: 2, name: "Red", bbox: [96, 70, 18, 12] };
 const video = { id: "practice", width: 128, height: 90, frames: 300 };
 const cal = { points: [], finish: [], width: 0.5, height: 0.5 };
+const snapshot = (data, version = "first") => ({ data, version });
 const initial = {
   cars: [],
   active: 0,
@@ -24,16 +25,16 @@ const initial = {
 test("Every editor read and write verifies the selected Session, Run and link", async (t) => {
   const source = editorSource({ id: "camera", name: "Oval", sessionId: "s", runId: "r" });
   const headers = { "X-RC-Session": "s", "X-RC-Run": "r", "X-RC-Source": "camera" };
-  let reply = { ...headers, "X-RC-Tracks": "original" };
+  let reply = { ...headers, "X-RC-Tracks": "original", "X-RC-Setup": "first" };
   const paths = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
-    assert.deepEqual(init.headers, init.body ? { ...headers, "Content-Type": "application/json" } : headers);
+    assert.deepEqual(init.headers, init.body ? { ...headers, "X-RC-Setup": "first", "Content-Type": "application/json" } : headers);
     paths.push(url);
     return Response.json({ id: "camera", source_start: 0, video: { id: "camera" } }, { headers: reply });
   });
-  await source.metadata();
+  const { setup } = await source.metadata();
   await source.report();
-  await source.request("/timing", { method: "PUT", body: "{}" });
+  await source.saveSetup(setup, "/timing", { method: "PUT", body: "{}" });
   assert.deepEqual(paths, ["/videos/camera", "/videos/camera/results", "/videos/camera/timing"].map((s) => "/api" + s));
   for (const field of Object.keys(headers)) {
     reply = { ...headers, [field]: "different" };
@@ -60,12 +61,12 @@ test("Each edit uses its displayed report version after another read or a succes
   const before = await source.report();
   assert.deepEqual(JSON.parse(JSON.stringify(before)), report);
   assert.equal((await source.refresh(before))[tracksVersion], "original");
-  const draft = captureDraft(video, before, cal, { ...initial, cars: [red] });
+  const draft = captureDraft(video, before, snapshot(cal), { ...initial, cars: [red] });
   version = "other";
   const after = await source.report();
   assert.equal(await source.refresh(before), "changed");
-  assert.equal(restoreDraft(draft, video, after, cal), undefined);
-  assert.deepEqual(restoreDraft(draft, video, before, cal).cars, [red]);
+  assert.equal(restoreDraft(draft, video, after, snapshot(cal)), undefined);
+  assert.deepEqual(restoreDraft(draft, video, before, snapshot(cal)).cars, [red]);
   await source.track(before, "/track", { keep_prefix: true });
   await source.track(after, "/recover", {});
   version = "renamed";
@@ -129,8 +130,10 @@ test("Missing or invalid track versions cannot authorize edits or silently refre
 test("A draft follows a renamed Run but cannot move with a reassigned link", async (t) => {
   const choice = { sessionId: "s", runId: "r", id: video.id, name: "Warmup" };
   const metadata = { ...video, source_start: 0, source_end: 299, calibration: cal, tracked: false };
-  t.mock.method(globalThis, "fetch", async (_, init) => Response.json(metadata, { headers: init.headers }));
-  const draft = captureDraft(metadata, null, cal, { ...initial, cars: [green] });
+  let version = "first";
+  t.mock.method(globalThis, "fetch", async (_, init) =>
+    Response.json(metadata, { headers: { ...init.headers, "X-RC-Setup": version } }));
+  const draft = captureDraft(metadata, null, snapshot(cal), { ...initial, cars: [green] });
   const drafts = new Map([[editorSource(choice).key, draft]]);
   const open = (changes) => openRecording(
     { source: { ...choice, ...changes }, sources: [choice] }, drafts, new AbortController().signal,
@@ -138,6 +141,11 @@ test("A draft follows a renamed Run but cannot move with a reassigned link", asy
   assert.deepEqual((await open({ name: "Practice" })).draft.cars, [green]);
   assert.equal((await open({ sessionId: "other" })).draft, undefined);
   assert.equal((await open({ runId: "other" })).draft, undefined);
+  assert.equal((await open({ runId: "other" })).draftRejected, false);
+  version = "updated";
+  const reopened = await open({});
+  assert.equal(reopened.draft, undefined);
+  assert.equal(reopened.draftRejected, true);
 });
 
 test("A saved report belongs to the requested Session, Run and source", async (t) => {
@@ -251,19 +259,19 @@ test("Car thumbnails stay within the frame even at a corner", () => {
 });
 
 test("An untouched setup and a completed analysis need no draft", () => {
-  assert.equal(captureDraft(video, null, cal, initial), undefined);
+  assert.equal(captureDraft(video, null, snapshot(cal), initial), undefined);
   const result = {
     start_frame: 60,
     end_frame: 90,
     cars: [{ ...green, samples: [{}] }],
   };
   const setup = { ...initial, start: 60, end: 90, cars: [{ ...green, reportId: green.id }], active: 1 };
-  assert.equal(captureDraft(video, result, cal, setup), undefined);
-  const draft = captureDraft(video, result, cal, { ...setup, end: 110 });
-  assert.equal(restoreDraft(draft, video, result, cal).frame, 60);
+  assert.equal(captureDraft(video, result, snapshot(cal), setup), undefined);
+  const draft = captureDraft(video, result, snapshot(cal), { ...setup, end: 110 });
+  assert.equal(restoreDraft(draft, video, result, snapshot(cal)).frame, 60);
   assert.equal(JSON.stringify(draft).includes("samples"), false);
   assert.equal(
-    restoreDraft(draft, video, { ...result, cars: [red] }, cal),
+    restoreDraft(draft, video, { ...result, cars: [red] }, snapshot(cal)),
     undefined,
   );
 });
@@ -272,11 +280,11 @@ const clip = { ...video, source_start: 40, source_end: 190 };
 const clipSetup = { ...initial, start: 40, end: 190 };
 
 test("Opening a Run at its linked clip bounds leaves no draft", () => {
-  assert.equal(captureDraft(clip, null, cal, clipSetup), undefined);
+  assert.equal(captureDraft(clip, null, snapshot(cal), clipSetup), undefined);
 });
 
 test("An explicit whole recording range differs from the clip defaults", () => {
-  const draft = captureDraft(clip, null, cal, initial);
+  const draft = captureDraft(clip, null, snapshot(cal), initial);
   assert.ok(draft);
   assert.deepEqual([draft.start, draft.end], [0, 299]);
 });
@@ -285,28 +293,28 @@ test("Legacy results use the clip end and retain cleared or correcting selection
   const result = { start_frame: 65, cars: [green] };
   const setup = { ...clipSetup, start: 65, cars: [{ ...green, reportId: green.id }] };
   const capture = (changes) =>
-    captureDraft(clip, result, cal, { ...setup, ...changes });
+    captureDraft(clip, result, snapshot(cal), { ...setup, ...changes });
   assert.deepEqual(capture({ cars: [] })?.cars, []);
   assert.equal(capture({ correcting: true })?.correcting, true);
   assert.equal(capture({}), undefined);
 });
 
 test("Changing either clip boundary invalidates an unfinished selection", () => {
-  const draft = captureDraft(clip, null, cal, { ...clipSetup, cars: [green] });
-  assert.deepEqual(restoreDraft(draft, clip, null, cal).cars, [green]);
+  const draft = captureDraft(clip, null, snapshot(cal), { ...clipSetup, cars: [green] });
+  assert.deepEqual(restoreDraft(draft, clip, null, snapshot(cal)).cars, [green]);
   for (const change of [{ source_start: 41 }, { source_end: 189 }]) {
-    assert.equal(restoreDraft(draft, { ...clip, ...change }, null, cal), undefined);
+    assert.equal(restoreDraft(draft, { ...clip, ...change }, null, snapshot(cal)), undefined);
   }
 });
 
 test("Changing a box or replacing its report link retains the draft", () => {
   const result = { start_frame: 0, end_frame: 299, cars: [green] };
   const capture = (car) =>
-    captureDraft(video, result, cal, { ...initial, cars: [car] });
+    captureDraft(video, result, snapshot(cal), { ...initial, cars: [car] });
   const renamed = { ...green, reportId: green.id, name: "Mint" };
   const moved = { ...green, reportId: green.id, bbox: [21, 20, 20, 10] };
   for (const car of [renamed, moved, green]) {
-    assert.deepEqual(restoreDraft(capture(car), video, result, cal).cars, [car]);
+    assert.deepEqual(restoreDraft(capture(car), video, result, snapshot(cal)).cars, [car]);
   }
   const same = { bbox: [...green.bbox], name: green.name, id: green.id, reportId: green.id };
   assert.equal(capture(same), undefined);
@@ -322,23 +330,23 @@ test("Unfinished timing and car inputs belong to one recording and scale", () =>
     active: 2,
     start: 54,
   };
-  const draft = captureDraft(video, null, cal, setup);
-  const restored = restoreDraft(draft, video, null, cal);
+  const draft = captureDraft(video, null, snapshot(cal), setup);
+  const restored = restoreDraft(draft, video, null, snapshot(cal));
   assert.equal(restored.frame, 0);
   assert.equal(restored.start, 54);
   assert.deepEqual(restored.cars, [green, red]);
   assert.equal(restored.active, 2);
   assert.deepEqual(restored.cal.finish, pending.finish);
   assert.equal(
-    restoreDraft(draft, { ...video, id: "other" }, null, cal),
+    restoreDraft(draft, { ...video, id: "other" }, null, snapshot(cal)),
     undefined,
   );
   assert.equal(
-    restoreDraft(draft, video, null, { ...cal, width: 3 }),
+    restoreDraft(draft, video, null, snapshot({ ...cal, width: 3 })),
     undefined,
   );
   assert.equal(
-    restoreDraft(draft, { ...video, lens: { rms: 1 } }, null, cal),
+    restoreDraft(draft, { ...video, lens: { rms: 1 } }, null, snapshot(cal)),
     undefined,
   );
 });
@@ -354,6 +362,75 @@ const mapped = {
 const outline = { outer: [[0, 0], [80, 0], [80, 60]], holes: [] };
 const checked = { ...mapped, limits_checked: true, drive_mask: outline };
 const cleared = { ...checked, drive_mask: null };
+
+test("Setup saves use the accepted snapshot even after another read or a delayed check", async (t) => {
+  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
+  const metadata = { ...video, source_start: 0, calibration: mapped };
+  const writes = [];
+  let version = "before";
+  let finishCheck;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const headers = { ...init.headers, "X-RC-Setup": version };
+    assert.equal(init.headers["X-RC-Tracks"], undefined);
+    if (!init.method) return Response.json(metadata, { headers });
+    writes.push([init.method, init.headers["X-RC-Setup"]]);
+    if (url.endsWith("backfill-limits"))
+      return new Promise(resolve => {
+        finishCheck = () => resolve(Response.json(checked, { headers }));
+      });
+    return Response.json(init.method === "DELETE" ? null : cleared, { headers });
+  });
+  const before = await source.metadata();
+  version = "outline";
+  const pending = source.checkLimits(before.video, before.setup, new AbortController().signal);
+  version = "manual";
+  const saved = await source.saveSetup(before.setup, "/calibration", { method: "PUT" });
+  finishCheck();
+  assert.deepEqual(await pending, { data: checked, version: "outline" });
+  assert.deepEqual(saved, { data: cleared, version: "manual" });
+  version = "peer";
+  assert.equal((await source.metadata()).setup.version, "peer");
+  await source.saveSetup(saved, "/lens", { method: "DELETE" });
+  assert.deepEqual(writes, [["POST", "before"], ["PUT", "before"], ["DELETE", "manual"]]);
+});
+
+test("Only a matching first outline can adopt the version from a skipped check", async (t) => {
+  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
+  const current = { data: mapped, version: "before" };
+  const original = { ...video, source_start: 0, calibration: mapped };
+  let latest = { ...original, calibration: checked };
+  t.mock.method(globalThis, "fetch", async (_, { method, headers }) => {
+    if (method === "POST") {
+      assert.equal(headers["X-RC-Setup"], current.version);
+      const { "X-RC-Setup": ignored, ...owner } = headers;
+      return Response.json(null, { headers: owner });
+    }
+    return Response.json(latest, { headers: { ...headers, "X-RC-Setup": "peer" } });
+  });
+  const check = () => source.checkLimits(original, current, new AbortController().signal);
+  assert.deepEqual(await check(), { data: checked, version: "peer" });
+  latest = { ...latest, calibration: { ...checked, finish: [[0, 0], [1, 1]] } };
+  assert.equal(await check(), null);
+  assert.equal(current.version, "before");
+});
+
+test("Missing setup versions cannot authorize writes or confirm a lens removal", async (t) => {
+  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
+  let writes = 0;
+  t.mock.method(globalThis, "fetch", async (_, { method, headers }) => {
+    if (method) writes++;
+    delete headers["X-RC-Setup"];
+    return Response.json(method ? null : { ...video, source_start: 0 }, { headers });
+  });
+  const invalid = /Calibration changed/;
+  await assert.rejects(source.metadata(), invalid);
+  const remove = (version) => source.saveSetup({ data: cal, version }, "/lens", { method: "DELETE" });
+  await assert.rejects(remove(undefined), invalid);
+  await assert.rejects(remove("none"), invalid);
+  assert.equal(writes, 0);
+  await assert.rejects(remove("first"), invalid);
+  assert.equal(writes, 1);
+});
 
 test("A lens change drops saved and draft limits without changing marks", () => {
   const draft = { ...checked, points: checked.points.slice(0, 2), finish: [[1, 9]] };
@@ -380,17 +457,26 @@ test("A skipped check can recover only the first outline on identical inputs", (
   }), null);
 });
 
+test("Republishing identical setup cannot rebase a draft, except for a first matching outline", () => {
+  const draft = captureDraft(video, null, snapshot(mapped, "before"), { ...initial, cal: mapped, cars: [red] });
+  assert.equal(restoreDraft(draft, video, null, snapshot(mapped, "peer")), undefined);
+  const restored = restoreDraft(draft, video, null, snapshot(checked, "automatic"));
+  assert.deepEqual(restored.cal, checked);
+  assert.equal(restored.basis.version, "automatic");
+  assert.equal(restoreDraft(restored, video, null, snapshot(checked, "peer")), undefined);
+});
+
 test("A completed limits check keeps car selections and pending finish marks", () => {
-  const carsOnly = captureDraft(video, null, mapped, {
+  const carsOnly = captureDraft(video, null, snapshot(mapped), {
     ...initial, cars: [green], cal: mapped,
   });
-  assert.deepEqual(restoreDraft(carsOnly, video, null, checked).cal, checked);
+  assert.deepEqual(restoreDraft(carsOnly, video, null, snapshot(checked)).cal, checked);
   const pending = { ...mapped, finish: [[10, 20]], finish_reference: 12 };
-  const draft = captureDraft(video, null, mapped, {
+  const draft = captureDraft(video, null, snapshot(mapped), {
     ...initial, cars: [green], cal: pending, mode: "finish",
   });
   for (const saved of [checked, cleared]) {
-    const restored = restoreDraft(draft, video, null, saved);
+    const restored = restoreDraft(draft, video, null, snapshot(saved));
     assert.deepEqual(restored.cars, [green]);
     assert.equal(restored.frame, 12);
     assert.deepEqual(restored.cal, { ...saved, finish: pending.finish, finish_reference: 12 });
@@ -409,13 +495,13 @@ test("New automatic limits stay off a changed projection, drawn outline or expli
     drawn,
     cleared,
   ]) {
-    const draft = captureDraft(video, null, mapped, { ...initial, cal: pending });
-    assert.deepEqual(restoreDraft(draft, video, null, checked).cal, pending);
+    const draft = captureDraft(video, null, snapshot(mapped), { ...initial, cal: pending });
+    assert.deepEqual(restoreDraft(draft, video, null, snapshot(checked)).cal, pending);
   }
 });
 
 test("Only the first limits check can change a draft's saved calibration", () => {
-  const capture = (saved) => captureDraft(video, null, saved, {
+  const capture = (saved) => captureDraft(video, null, snapshot(saved), {
     ...initial, cal: saved, cars: [green],
   });
   const draft = capture(mapped);
@@ -424,10 +510,10 @@ test("Only the first limits check can change a draft's saved calibration", () =>
     { ...checked, finish: [[0, 0], [6, 8]] },
     { ...checked, finish_reference: 40 },
     { ...checked, limits_checked: false },
-  ]) assert.equal(restoreDraft(draft, video, null, saved), undefined);
-  assert.equal(restoreDraft(draft, { ...video, lens: { rms: 1 } }, null, checked), undefined);
-  assert.equal(restoreDraft(capture(cleared), video, null, checked), undefined);
-  assert.equal(restoreDraft(capture(checked), video, null, cleared), undefined);
+  ]) assert.equal(restoreDraft(draft, video, null, snapshot(saved)), undefined);
+  assert.equal(restoreDraft(draft, { ...video, lens: { rms: 1 } }, null, snapshot(checked)), undefined);
+  assert.equal(restoreDraft(capture(cleared), video, null, snapshot(checked)), undefined);
+  assert.equal(restoreDraft(capture(checked), video, null, snapshot(cleared)), undefined);
   const drawn = { ...checked, limits_checked: false };
-  assert.equal(restoreDraft(capture(drawn), video, null, checked), undefined);
+  assert.equal(restoreDraft(capture(drawn), video, null, snapshot(checked)), undefined);
 });

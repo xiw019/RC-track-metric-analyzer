@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Cal, BirdProjection, Result, Point } from "../types";
+import type { BirdProjection, Result, Point } from "../types";
 import type { useCalibration } from "./useCalibration";
 import { floorLine } from "./finishLine";
 
@@ -31,7 +31,7 @@ export function useFinishLine({
   refreshReport,
   openAnalysis,
 }: Input) {
-  const { editor, calibrated, updated, commitCalibration } = calibration;
+  const { editor, calibrated, updated, saveFinish } = calibration;
   const [finishView, setFinishView] = useState<BirdProjection | null>(null);
   function openFinish() {
     if (busy || external) return;
@@ -60,11 +60,7 @@ export function useFinishLine({
     if (!finishView) return;
     setBusy(true);
     try {
-      const value = await editor.request<Cal>("/calibration/finish", {
-        method: "PUT",
-        body: JSON.stringify(floorLine(finishView, points)),
-      });
-      commitCalibration(value);
+      await saveFinish(floorLine(finishView, points));
       clearLap();
       if (result) {
         const refreshed = await refreshReport();

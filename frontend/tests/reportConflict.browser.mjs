@@ -76,6 +76,12 @@ export async function checkReportConflict(page, origin) {
       await button(page, "Back to runs").click();
       const loadedAgain = page.waitForResponse(loaded.url());
       await page.locator(".actRun .actOpen").first().click();
+      if (expected === car.name) {
+        const warning = page.getByRole("alert").filter({ hasText: "Your draft could not be restored." });
+        await warning.waitFor();
+        await button(warning, "Dismiss").click();
+        await warning.waitFor({ state: "hidden" });
+      }
       await button(report, "Tracking").click();
       assert.equal(await box.inputValue(), expected);
       await button(page, "Analysis report").click();

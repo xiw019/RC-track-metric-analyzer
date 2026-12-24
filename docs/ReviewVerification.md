@@ -153,6 +153,16 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Concurrent setup edits
+
+At `af94b77`, open the same Run in two Chrome windows. Clear the finish in the first dialog without saving. Move it on the same overhead map in the second and save. The first window could then erase the new line with HTTP 200. In a separate API reproduction, a slow first calibration hid a timing line saved while its automatic limits check was running.
+
+The [two-window check](../frontend/tests/setupConflict.browser.mjs) now expects a setup conflict, a visible instruction in the original dialog, the second window's exact line on reopen, a successful fresh edit and a refreshed report. Retrying in the old window also failed before reopening. The test restores the original fixture. A separate manual-outline exercise cleared the finish during drawing, rejected the older outline and left the drawing dialog open. [Run source checks](../tests/test_run_source_ownership.py) also cover same-file links, stale or absent versions, a lens fit racing a manual outline, tile fitting after a lens change, late timing edits, skipped limits and independence from track renames. [Draft tests](../frontend/tests/setup.test.mjs) distinguish a matching first outline from an unrelated replacement. The [report conflict exercise](../frontend/tests/reportConflict.browser.mjs) checks the warning when a draft can no longer be restored.
+
+On temporary copies of recordings A and B with saved detections, both stale timing clears returned 409. A fresh open showed the new line and allowed a clear without changing the track version. Results, CSV, JSON and 36 replay image hashes matched the prior controls before the edit. Both cars' boxes and selected telemetry matched at nine source frames per recording. Removing the original from each disposable catalogue still allowed saved review. This checks editing and playback with existing tracks. It provides no new detection accuracy measurement.
+
+The write guard coordinates one Studio process. A further check opened the measured Run, cleared the finish in a second request, then loaded the first window's report. The initial metadata contained two endpoints and the report contained zero. Both reads succeeded. The stale write returned 409, but the client can still display mixed inputs until it reopens. Revert the client and server together to `af94b77` to recover the previous behavior. There is no catalogue conversion.
+
 ## Concurrent report edits
 
 At `5b3cd02`, open the same Run in two windows. Have the second rename a car and restore its original name. The older window could still rename that number, even after a replacement with identical bytes. A queued recovery could also consume a newer file or overwrite it during publication.

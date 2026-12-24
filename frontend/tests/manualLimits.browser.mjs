@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 export function editorHeaders(route) {
   const headers = route.request().headers();
   const keys = ["x-rc-session", "x-rc-run", "x-rc-source"];
+  if (headers["x-rc-setup"]) keys.push("x-rc-setup");
   for (const key of keys) assert.ok(headers[key], key);
   return Object.fromEntries(keys.map((key) => [key, headers[key]]));
 }

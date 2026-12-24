@@ -1,5 +1,5 @@
 import { calibrationFrame, type EditorStep } from "../flow/navigation.ts";
-import { calibrationInputs, tracksVersion, type EditorReport } from "./recording.ts";
+import { calibrationInputs, tracksVersion, type EditorReport, type SavedSetup } from "./recording.ts";
 import { clipRange } from "../activity/model.ts";
 import type { Cal, Car, Result, Video } from "../types";
 
@@ -44,9 +44,10 @@ export function selectionChanged(
 }
 
 // Only retain the editable inputs. Never keep a recording or its samples alive.
-function basis(video: Video, result: EditorReport | null, saved: Cal) {
+function basis(video: Video, result: EditorReport | null, { data: saved, version }: SavedSetup) {
   const { drive_mask, limits_checked } = saved;
   return {
+    version,
     recording: JSON.stringify([
       ...calibrationInputs(video, saved),
       result && [result[tracksVersion], result.start_frame, result.end_frame, savedBoxes(result)],
@@ -67,23 +68,24 @@ function projection(cal: Cal) {
 export function captureDraft(
   video: Video,
   result: EditorReport | null,
-  saved: Cal,
+  snapshot: SavedSetup,
   setup: Setup,
 ) {
   const edited = selectionChanged(video, result, setup);
-  if (!edited && JSON.stringify(setup.cal) === JSON.stringify(saved)) return;
-  return { ...setup, basis: basis(video, result, saved) };
+  if (!edited && JSON.stringify(setup.cal) === JSON.stringify(snapshot.data)) return;
+  return { ...setup, basis: basis(video, result, snapshot) };
 }
 
 export function restoreDraft(
   draft: Draft | undefined,
   video: Video,
   result: EditorReport | null,
-  saved: Cal,
+  snapshot: SavedSetup,
 ) {
   if (!draft) return;
-  const current = basis(video, result, saved);
+  const current = basis(video, result, snapshot);
   if (current.recording !== draft.basis.recording) return;
+  const saved = snapshot.data;
   let { cal } = draft;
   if (current.limits !== draft.basis.limits) {
     // A first check may finish after the driver leaves the recording.
@@ -98,7 +100,7 @@ export function restoreDraft(
       cal = { ...saved, finish };
       if (finish_reference !== saved.finish_reference) cal.finish_reference = finish_reference;
     }
-  }
+  } else if (current.version !== draft.basis.version) return;
   const mode = draft.mode === "review" ? "select" : draft.mode;
   const frame = calibrationFrame(mode, cal);
   return { ...draft, basis: current, cal, mode, frame: frame ?? draft.start };

@@ -24,6 +24,12 @@ VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
 _VIDEO_ID = re.compile(r'[0-9a-f]{24}')
 
 
+class SetupChanged(HTTPException):
+    def __init__(self):
+        super().__init__(409, 'Calibration changed. Reopen this Run before editing.',
+                         headers={'X-RC-Conflict': 'setup'})
+
+
 class TracksChanged(HTTPException):
     def __init__(self):
         super().__init__(409, 'The saved tracks changed. Reopen this Run before editing.',
@@ -63,12 +69,28 @@ class ReportSource:
         digest.update(f'{self.video_id}:{stamp.st_ino}:{stamp.st_mtime_ns}'.encode())
         return digest.hexdigest()
 
-    def tracks_version(self) -> str:
+    def _file_version(self, path: Path) -> str:
         try:
-            with self.tracks_path.open('rb') as stream:
+            with path.open('rb') as stream:
                 return self._version(os.fstat(stream.fileno()), hashlib.file_digest(stream, 'sha256'))
         except FileNotFoundError:
             return 'none'
+
+    def tracks_version(self) -> str:
+        return self._file_version(self.tracks_path)
+
+    def setup_version(self) -> str:
+        """Pin the editable inputs, independently of tracks and derived projections."""
+        digest = hashlib.sha256(self.video_id.encode())
+        for name in ('calibration.json', 'timing.json', 'lens.json', 'floor.json'):
+            digest.update(self._file_version(self.folder / name).encode())
+        return digest.hexdigest()
+
+    def verify_setup(self, expected: str | None) -> str:
+        version = self.setup_version()
+        if (self.source or expected is not None) and expected != version:
+            raise SetupChanged()
+        return version
 
     def verify_tracks(self, expected: str) -> None:
         if expected != self.tracks_version():

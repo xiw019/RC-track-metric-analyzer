@@ -34,7 +34,7 @@ type Props = {
   applyTiles: (value: Cal) => Promise<void>;
   openFinish: () => void;
   task: (fn: () => Promise<void>) => Promise<void>;
-  applyLens: (lens: Video["lens"]) => Promise<void>;
+  applyLens: (video: Video) => Promise<void>;
   save: () => void;
 };
 export default function CalibrationPanel({
@@ -326,7 +326,7 @@ export default function CalibrationPanel({
               {mode === "scale" ? "rectangle" : "finish line"}.
             </p>
           )}
-          <LensPanel editor={editor} video={v} task={task} onSaved={applyLens} />
+          <LensPanel saveLens={calibration.saveLens} video={v} task={task} onSaved={applyLens} />
           <div className="flex-end">
             <div className="line">
               <small>

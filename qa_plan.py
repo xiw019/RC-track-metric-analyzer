@@ -113,6 +113,8 @@ RULES = (
     ("src/domain/registration.py src/web/services/registrations.py src/web/services/overhead.py "
      "src/web/routes/track_library.py src/web/services/track_library.py", "registration activity_api track_library track_recognition"),
     ("src/web/services/overhead.py", "studio_api bird drivable"),
+    ("src/web/services/calibration_edits.py src/web/routes/calibration.py src/web/routes/recordings.py "
+     "src/web/services/recording_store.py", "run_source_ownership session_laps studio_api track_limits"),
     ("src/domain/activity.py src/domain/track_library.py src/web/routes/activities.py "
      "src/web/services/activity_catalogue.py src/web/services/activity_workspace.py "
      "src/web/routes/track_library.py src/web/services/track_library.py", ACTIVITY),

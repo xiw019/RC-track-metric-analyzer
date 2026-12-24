@@ -309,6 +309,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Loading recording…": "正在载入录像…",
   "Reading video…": "正在读取视频…",
   "Importing video": "正在导入视频",
+  "The saved setup or tracks changed. Your draft could not be restored.": "赛道设置或车辆轨迹已更改，无法恢复之前的草稿。",
   "Restored your setup from this session.": "已恢复本次的设置。",
   "Tracking complete.": "追踪完成。",
   "Canceled. Previous results were kept.": "已取消，原结果保留。",
@@ -1406,6 +1407,7 @@ export const zh: Readonly<Record<string, string>> = {
   Record: "记录",
   "Session not found.": "找不到场次。",
   "No tracking results yet.": "还没有追踪结果。",
+  "Calibration changed. Reopen this Run before editing.": "标定已更改。请重新打开这次出车后再编辑。",
   "The saved tracks changed. Reopen this Run before editing.": "已保存的轨迹已更改。请重新打开这次出车后再编辑。",
   "The saved report does not match this Run source.": "已保存的报告与这次出车所选的素材不匹配。",
   "The recording changed. Reopen it before saving.":

@@ -10,8 +10,12 @@ export type EditorReport = Result & { [tracksVersion]: string };
 export type ReportRefresh = EditorReport | "changed" | null;
 export const tracksChanged = "The saved tracks changed. Reopen this Run before editing.";
 
-function requireVersion(value?: string | null) {
-  if (!value || value === "none") throw new Error(tracksChanged);
+const setupHeader = "X-RC-Setup";
+const setupChanged = "Calibration changed. Reopen this Run before editing.";
+export type SavedSetup = { data: Cal; version: string };
+
+function requireVersion(value?: string | null, message = tracksChanged) {
+  if (!value || value === "none") throw new Error(message);
   return value;
 }
 
@@ -20,9 +24,11 @@ export type EditorState = {
   sources: AnalysisChoice[];
   fresh?: boolean;
   video: Video;
+  setup: SavedSetup;
   result: EditorReport | null;
   job?: Job;
   draft?: ReturnType<typeof restoreDraft>;
+  draftRejected?: boolean;
 };
 
 const mismatchedReport = "The saved report does not match this Run source.";
@@ -43,10 +49,12 @@ export function editorSource(choice: AnalysisChoice) {
     "X-RC-Run": runId,
     "X-RC-Source": id,
   };
-  async function exchange<T>(suffix: string, init?: RequestInit, version?: string) {
+  async function exchange<T>(
+    suffix: string, init?: RequestInit, version?: string, header = versionHeader,
+  ) {
     const signal = init?.signal;
     signal?.throwIfAborted();
-    const headers = version ? { ...owner, [versionHeader]: version } : owner;
+    const headers = version ? { ...owner, [header]: version } : owner;
     const response = await apiResponse(base + suffix, { ...init, headers });
     signal?.throwIfAborted();
     for (const [name, value] of Object.entries(owner)) {
@@ -55,16 +63,38 @@ export function editorSource(choice: AnalysisChoice) {
     }
     const data = await response.json();
     signal?.throwIfAborted();
-    return { data: data as T, version: response.headers.get(versionHeader) };
+    return { data: data as T, version: response.headers.get(header) };
   }
   async function request<T>(suffix: string, init?: RequestInit): Promise<T> {
     return (await exchange<T>(suffix, init)).data;
   }
   async function metadata(signal?: AbortSignal) {
-    const video = await request<Video>("", { signal });
+    const { data: video, version } = await exchange<Video>("", { signal }, undefined, setupHeader);
     if (video?.id !== id || video.source_start == null)
       throw new Error("Run source unavailable.");
-    return video;
+    return {
+      video,
+      setup: { data: recordingCal(video), version: requireVersion(version, setupChanged) },
+    };
+  }
+  // Bind each write to the displayed calibration, even if a newer read has finished.
+  function writeSetup<T>(current: SavedSetup, suffix: string, init: RequestInit) {
+    return exchange<T>(suffix, init, requireVersion(current.version, setupChanged), setupHeader);
+  }
+  async function saveSetup<T>(current: SavedSetup, suffix: string, init: RequestInit) {
+    const { data, version } = await writeSetup<T>(current, suffix, init);
+    return { data, version: requireVersion(version, setupChanged) };
+  }
+  async function checkLimits(video: Video, current: SavedSetup, signal: AbortSignal) {
+    const { data, version } = await writeSetup<Cal | null>(current, "/calibration/backfill-limits", {
+      method: "POST",
+      body: JSON.stringify(current.data),
+      signal,
+    });
+    if (data) return { data, version: requireVersion(version, setupChanged) };
+    // Another window may have completed the first check. Only accept its matching outline.
+    const latest = await metadata(signal);
+    return completedLimits(video, current.data, latest.video) ? latest.setup : null;
   }
   async function report(signal?: AbortSignal): Promise<EditorReport> {
     const { data, version } = await exchange<Result>("/results", { signal });
@@ -97,7 +127,7 @@ export function editorSource(choice: AnalysisChoice) {
   }
   return {
     ...choice, base, key: JSON.stringify([sessionId, runId, id]),
-    request, metadata, report, refresh, rename, track,
+    request, metadata, saveSetup, checkLimits, report, refresh, rename, track,
   };
 }
 

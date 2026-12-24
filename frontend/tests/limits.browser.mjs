@@ -113,7 +113,9 @@ export async function checkLimits({ page, results, result, frame, openRun, butto
     opens++;
     if (opens > 2) return route.continue();
     if (opens === 2) {
+      const current = await page.request.get(recording);
       const saved = await page.request.put(recording + "/calibration", {
+        headers: { "x-rc-setup": current.headers()["x-rc-setup"] },
         data: { ...result.calibration, drive_mask: outline },
       });
       assert.ok(saved.ok());

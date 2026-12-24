@@ -45,6 +45,14 @@ Editor JSON calls under `/api/videos/{video_id}` send `X-RC-Session`, `X-RC-Run`
 
 Calibration, boundary detection and report measurement keep the resolved recording through slow operations. Publication checks the binding again. Only requests for the same recording and calibration inputs share a pending automatic boundary check. The [tracking hook](../frontend/src/analysis/useTrackingJob.ts) owns submission, cancellation, polling and retrieval of the completed report. If the job already finished, **Refresh report** retries just the result read. It also works on a first analysis with no previous result.
 
+### Editing the setup of a Run source
+
+Each recording link owns its camera geometry, timing line and limits. Two Runs can use the same file and still have different setups. The [recording store](../src/web/services/recording_store.py) versions the link and its calibration, timing, lens and preset grid files together. A new link already has a version before the first mark. Track samples, names and rendered overhead views are outside that version.
+
+Read `X-RC-Setup` with the video metadata. Send it when saving calibration, a camera or overhead finish line, track limits or a lens. The response pairs the saved value with its new version under the same lock. Linked writes with a stale or missing version return HTTP 409 and `X-RC-Conflict: setup`. Keep the dialog open so the driver can see the rejected change. Reopen the Run to review the latest setup. An optional limits check that loses a race returns null without a new version.
+
+[CalibrationEdits](../src/web/services/calibration_edits.py) coordinates detection for one Studio process. Two background readers of the same setup can share the work. Detection and lens fitting run outside the write lock. Before publishing, check that the reviewed inputs still own the result. The [editor](../frontend/src/library/recording.ts) holds a version alongside its saved calibration. A delayed response or a separate metadata read cannot advance it on its own. Drafts can follow a first completed limits check only when the other saved inputs agree. See [concurrent setup checks](ReviewVerification.md#concurrent-setup-edits).
+
 ### Editing a saved track
 
 The Session, Run and source identify the recording. A separate publication version identifies the tracks the driver actually reviewed. [Report reads and renames](../src/web/routes/results.py) return this opaque value in `X-RC-Tracks`. Send it with `PATCH /cars/{id}`, `POST /track` and `POST /recover` under the same recording. The first analysis sends `none` to assert that no result exists. Every linked write requires a version, including requests without editor headers. A conflict returns HTTP 409 with `X-RC-Conflict: tracks`. Reopen the Run and review the current cars before making another change.

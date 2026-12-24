@@ -51,6 +51,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.link = session.runs[0].sources[0]
         self.report = workspace.home / 'studio' / self.link.id / 'tracks.json'
         self.headers = {'X-RC-Session': session.id, 'X-RC-Run': runs[0].id, 'X-RC-Source': self.link.id}
+        self.corners = dict(points=[[5, 5], [85, 5], [85, 45], [5, 45]], width=2, height=1)
 
     def move_link(self):
         with self.catalogue.transaction(write=True) as db:
@@ -84,17 +85,130 @@ class RunSourceOwnershipTests(unittest.TestCase):
                     response = self.client.get(self.urls[0] + '/results', headers=headers)
                     self.assertEqual(response.status_code, 404)
 
+    def setup_headers(self):
+        self.enterContext(patch('src.web.services.media.video_metadata',
+                                return_value=dict(frames=24, width=128, height=90, fps=20)))
+        opened = self.client.get(self.urls[0], headers=self.headers).raise_for_status()
+        return {**self.headers, 'X-RC-Setup': opened.headers['X-RC-Setup']}
+
+    def test_setup_is_bound_to_the_link_and_independent_of_tracks(self):
+        url, other = self.urls
+        opened = self.setup_headers()
+        token = opened['X-RC-Setup']
+        self.assertNotEqual(token, self.client.get(other).headers['X-RC-Setup'])
+        tracks = self.client.get(url + '/results').headers['X-RC-Tracks']
+        before = self.work_files()
+        for headers in ({}, self.headers, {'X-RC-Setup': tracks}, {'X-RC-Setup': 'none'}):
+            self.assert_setup_conflict(self.client.put(url + '/calibration', headers=headers,
+                                                       json=self.corners))
+        self.assert_setup_conflict(self.client.put(other + '/timing', headers={'X-RC-Setup': token},
+                                                   json={'finish': []}))
+        self.assertEqual(self.work_files(), before)
+        saved = self.client.put(url + '/calibration', headers=opened, json=self.corners).raise_for_status()
+        next_token = saved.headers['X-RC-Setup']
+        self.assertNotEqual(next_token, token)
+        self.assertEqual(next_token, self.client.get(url).headers['X-RC-Setup'])
+        self.assertEqual(tracks, self.client.get(url + '/results').headers['X-RC-Tracks'])
+        self.client.patch(url + '/cars/1', headers={'X-RC-Tracks': tracks},
+                          json={'name': 'Copper'}).raise_for_status()
+        self.assertEqual(next_token, self.client.get(url).headers['X-RC-Setup'])
+        before = self.work_files()
+        self.assert_setup_conflict(self.client.delete(url + '/lens', headers=opened))
+        self.assert_setup_conflict(self.client.put(url + '/calibration', headers=opened,
+                                                   json=dict(self.corners, width=3)))
+        self.assertEqual(self.work_files(), before)
+
+    def test_changed_lens_rejects_stale_tiles_before_fitting(self):
+        headers = self.setup_headers()
+        self.store.atomic_json(self.report.with_name('lens.json'), {'rms': 0.2})
+        corners = [(0, 0), (4, 0), (4, 2), (0, 2)]
+        indices = corners + [(x, y) for x in range(1, 4) for y in range(3)]
+        tiles = [[5 + x * 20, 5 + y * 20, x, y] for x, y in indices]
+        body = dict(self.corners, use_grid=False, tile_points=tiles)
+        with patch('src.web.routes.calibration.fit_tiles') as fit:
+            stale = self.client.put(self.urls[0] + '/calibration', headers=headers, json=body)
+        self.assert_setup_conflict(stale)
+        fit.assert_not_called()
+
+    def test_late_lens_cannot_clear_new_manual_limits(self):
+        headers = self.setup_headers()
+        url = self.urls[0]
+        mask = dict(outer=[[0, 0], [2, 0], [2, 1], [0, 1]], holes=[])
+
+        def draw_limits(*args):
+            self.client.put(url + '/calibration', headers=headers,
+                            json=dict(self.corners, drive_mask=mask)).raise_for_status()
+            return {'rms': 0.1}
+
+        with patch('src.web.routes.recordings.calibrate_video', side_effect=draw_limits) as calibrate:
+            late = self.client.post(url + '/lens', headers=headers, files={'file': ('test.avi', b'video')})
+        calibrate.assert_called_once()
+        self.assert_setup_conflict(late)
+        current = self.client.get(url).json()
+        self.assertIsNone(current['lens'])
+        self.assertEqual(current['calibration']['drive_mask'], mask)
+        self.assertFalse(list(self.report.parent.glob('cal-*.avi')))
+
+    def test_backfill_only_returns_a_version_for_its_own_publication(self):
+        url = self.urls[0]
+        path = self.report.with_name('calibration.json')
+        self.store.atomic_json(path, self.corners)
+        headers = self.setup_headers()
+        check = url + '/calibration/backfill-limits'
+
+        def clear_limits(*args):
+            self.client.put(url + '/calibration', headers=headers, json=self.corners).raise_for_status()
+            raise ValueError('No outline')
+
+        with patch('src.web.services.media.read_frame', side_effect=clear_limits) as detect:
+            for _ in range(2):
+                skipped = self.client.post(check, headers=headers, json=self.corners).raise_for_status()
+                self.assertIsNone(skipped.json())
+                self.assertNotIn('X-RC-Setup', skipped.headers)
+        detect.assert_called_once()
+        self.assertTrue(self.client.get(url).json()['calibration']['limits_checked'])
+        self.store.atomic_json(path, self.corners)
+        reopened = self.client.get(url)
+        self.assertNotEqual(reopened.headers['X-RC-Setup'], headers['X-RC-Setup'])
+        headers['X-RC-Setup'] = reopened.headers['X-RC-Setup']
+        with patch('src.web.services.media.read_frame', side_effect=ValueError):
+            saved = self.client.post(check, headers=headers, json=self.corners).raise_for_status()
+        self.assertTrue(saved.json()['limits_checked'])
+        self.assertNotEqual(saved.headers['X-RC-Setup'], headers['X-RC-Setup'])
+        self.assertEqual(saved.headers['X-RC-Setup'], self.client.get(url).headers['X-RC-Setup'])
+
+    def test_late_projection_save_cannot_hide_a_new_finish(self):
+        url = self.urls[0]
+        gate = dict(finish=[[15, 12], [15, 35]], finish_reference=4)
+        headers = self.setup_headers()
+
+        def save_gate(*args):
+            self.client.put(url + '/timing', headers=headers, json=gate).raise_for_status()
+            raise ValueError('No automatic limits')
+
+        with patch('src.web.services.media.read_frame', side_effect=save_gate) as read:
+            late = self.client.put(url + '/calibration?auto_limits=true', headers=headers,
+                                   json=self.corners)
+        read.assert_called_once()
+        self.assert_setup_conflict(late)
+        current = self.client.get(url).json()
+        self.assertIsNone(current['calibration'])
+        self.assertEqual(current['timing'], gate)
+
+    def assert_setup_conflict(self, response):
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(response.headers['X-RC-Conflict'], 'setup')
+
     def test_calibration_resolves_the_selected_recording_once_per_request(self):
         url = self.urls[0] + '/calibration'
-        meta = dict(frames=24, width=128, height=90, fps=20)
-        body = dict(points=[[5, 5], [85, 5], [85, 45], [5, 45]], width=2, height=1)
-        with patch('src.web.services.media.video_metadata', return_value=meta), \
-                patch.object(RecordingStore, '_scan', autospec=True, side_effect=RecordingStore._scan) as scan:
-            saved = self.client.put(url, json=body, headers=self.headers)
+        headers = self.setup_headers()
+        with patch.object(RecordingStore, '_scan', autospec=True, side_effect=RecordingStore._scan) as scan:
+            saved = self.client.put(url, json=self.corners, headers=headers)
             self.assertEqual(saved.status_code, 200, saved.text)
             scan.assert_called_once()
             scan.reset_mock()
-            checked = self.client.post(url + '/backfill-limits', json=saved.json(), headers=self.headers)
+            headers['X-RC-Setup'] = saved.headers['X-RC-Setup']
+            checked = self.client.post(url + '/backfill-limits', json=saved.json(), headers=headers)
             self.assertEqual(checked.status_code, 200, checked.text)
             self.assertIsNone(checked.json())
             scan.assert_called_once()
@@ -150,12 +264,10 @@ class RunSourceOwnershipTests(unittest.TestCase):
             raise ValueError('No outline found')
 
         before = self.work_files()
-        meta = dict(frames=24, width=128, height=90, fps=20)
-        body = dict(points=[[5, 5], [85, 5], [85, 45], [5, 45]], width=2, height=1)
-        with patch('src.web.services.media.video_metadata', return_value=meta), \
-                patch('src.web.services.media.read_frame', side_effect=move_during_detection) as decode:
+        headers = self.setup_headers()
+        with patch('src.web.services.media.read_frame', side_effect=move_during_detection) as decode:
             response = self.client.put(self.urls[0] + '/calibration?auto_limits=true',
-                                       headers=self.headers, json=body)
+                                       headers=headers, json=self.corners)
         decode.assert_called_once()
         self.assertEqual(response.status_code, 404)
         self.assertEqual(self.work_files(), before)

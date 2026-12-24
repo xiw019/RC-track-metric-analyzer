@@ -188,7 +188,9 @@ class ActivityApiTests(unittest.TestCase):
         self.login('alice')
         data['previous_id'] = saved['id']
         body['width'] = 6.1
-        self.assertTrue(self.client.put('/api/videos/' + first + '/calibration', json=body).is_success)
+        video = '/api/videos/' + first
+        headers = {'X-RC-Setup': self.client.get(video).headers['X-RC-Setup']}
+        self.client.put(video + '/calibration', json=body, headers=headers).raise_for_status()
         stale = self.client.get(url).json()
         self.assertTrue(stale['stale'])
         self.assertIsNone(stale['saved'])

@@ -81,11 +81,13 @@ import { usePreferences } from "./flow/preferences";
 import { CarPicker, FinishWhileTracking, TrackFromAbove } from "./flow/Flow";
 import { TimingActions } from "./replay/TimingActions";
 
-import { tracksChanged, withoutLimits, type EditorState } from "./library/recording";
+import { tracksChanged, type EditorState } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 const AnalysisDesk = lazy(() => import("./analysis/workbench/AnalysisDesk"));
 const confirmAction = (message: string) => window.confirm(tr(message));
+
+const draftWarning = "The saved setup or tracks changed. Your draft could not be restored.";
 
 export default function Workspace({
   showActivities,
@@ -155,12 +157,12 @@ export default function Workspace({
   const mapping = editing && mode === "scale" && !job && !external && !reportStale;
   const calibration = useCalibration(initial, v, result, start, mode, mapping);
   const {
+    setup,
     saved,
     cal,
     tiles,
     setTiles,
     setCal,
-    setSaved,
     trackGrid,
     autoScale,
     previewGrid,
@@ -172,11 +174,10 @@ export default function Workspace({
     inspection,
     setInspection,
     storeCalibration,
-    commitCalibration,
     mappingNotice,
   } = calibration;
   useEffect(() => {
-    const next = captureDraft(v, result, saved, {
+    const next = captureDraft(v, result, setup, {
       start,
       end,
       cars,
@@ -194,7 +195,7 @@ export default function Workspace({
     source.key,
     v,
     result,
-    saved,
+    setup,
     start,
     end,
     cars,
@@ -213,7 +214,7 @@ export default function Workspace({
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(
-    draft ? "Restored your setup from this session." : "",
+    initial.draftRejected ? draftWarning : draft ? "Restored your setup from this session." : "",
   );
   const {
     scanned,
@@ -449,7 +450,6 @@ export default function Workspace({
     }, confirmAction));
   const applyCalibration = async (candidate: Cal, stay = false) => {
     const value = await storeCalibration(candidate);
-    commitCalibration(value);
     trackGrid.manual();
     clearScan();
     const refreshed = await refreshReport();
@@ -506,11 +506,8 @@ export default function Workspace({
       : fit?.method === "board"
         ? "Grid + checkerboard"
         : "Tile grid";
-  async function applyLens(lens: Video["lens"]) {
-    const current = withoutLimits(saved);
-    setVideo({ ...v, lens, calibration: calibrated ? current : null });
-    setSaved(current);
-    setCal(withoutLimits);
+  async function applyLens(video: Video) {
+    setVideo(video);
     trackGrid.manual();
     clearScan();
     await refreshReport();
@@ -579,7 +576,6 @@ export default function Workspace({
     rescan.current = false;
     void task(async () => {
       const value = await storeCalibration(proposal);
-      commitCalibration(value);
       setTiles(true);
       trackGrid.manual();
       await refreshReport();
@@ -691,9 +687,20 @@ export default function Workspace({
       onSave={saveOverheadFinish}
     />
   );
+  const warning = !!error || notice === draftWarning;
+  const banner = (error || notice) && (
+    <div className={"banner " + (warning ? "warn" : "")} role={warning ? "alert" : "status"}>
+      {warning ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}
+      {error || notice}
+      <button aria-label="Dismiss" onClick={() => { setError(""); setNotice(""); }}>
+        <X size={17} />
+      </button>
+    </div>
+  );
   if (sessionData) {
     return (
       <Suspense fallback={<p>Opening report…</p>}>
+        {notice === draftWarning && banner}
         <AnalysisDesk
           // The iframe reads its report once. Keep it mounted on cancel.
           key={revision}
@@ -1088,21 +1095,7 @@ export default function Workspace({
           Working…
         </div>
       )}
-      {(error || notice) && (
-        <div className={"banner " + (error ? "warn" : "")} role="status">
-          {error ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}
-          {error || notice}
-          <button
-            aria-label="Dismiss"
-            onClick={() => {
-              setError("");
-              setNotice("");
-            }}
-          >
-            <X size={17} />
-          </button>
-        </div>
-      )}
+      {banner}
       {job && (
         <TrackingProgress
           job={job}

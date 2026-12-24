@@ -6,13 +6,14 @@ import type {
   Video,
   Result,
 } from "../types";
-import { recordingCal, type EditorState } from "../library/recording";
+import { withoutLimits, type EditorState, type SavedSetup } from "../library/recording";
 import type { DriveMaskData } from "./DriveMask";
+import type { floorLine } from "./finishLine";
 import { useTrackGrid } from "./useTrackGrid";
 import type { Mode } from "../flow/navigation";
 
 export function useCalibration(
-  { draft, source: editor }: EditorState,
+  { draft, source: editor, setup: initial }: EditorState,
   v: Video,
   result: Result | null,
   start: number,
@@ -32,8 +33,9 @@ export function useCalibration(
           Number.isInteger(n * 2),
         )),
   );
-  const [saved, setSaved] = useState(() => recordingCal(v)),
-    [cal, setCal] = useState(draft?.cal ?? saved);
+  const [setup, setSetup] = useState(initial);
+  const saved = setup.data;
+  const [cal, setCal] = useState(draft?.cal ?? saved);
   const calibrated = !!saved.points.length;
   const trackGrid = useTrackGrid(editor, v, cal, tiles, start, !mapping);
   const autoScale = mode === "scale" && trackGrid.state.kind !== "manual";
@@ -42,12 +44,6 @@ export function useCalibration(
     () => JSON.stringify(cal) !== JSON.stringify(saved),
     [cal, saved],
   );
-  const storeCalibration = (candidate: Cal) =>
-    // The engine detects limits once and keeps limits that were drawn or cleared.
-    editor.request<Cal>("/calibration?auto_limits=true", {
-      method: "PUT",
-      body: JSON.stringify(candidate),
-    });
   const mappingNotice = (value: Cal) =>
     value.drive_mask?.outer.length
       ? "Track mapped. Check the outline in Track limits."
@@ -64,26 +60,40 @@ export function useCalibration(
     return () => controller.abort();
   }, [editor, saved, mapping, updated, result?.bird]);
 
-  function commitCalibration(value: Cal) {
-    setSaved(value);
-    setCal(value);
+  function commitCalibration(next: SavedSetup) {
+    setSetup(next);
+    setCal(next.data);
+    return next.data;
   }
+
+  async function saveCalibration(path: string, body: unknown) {
+    const next = await editor.saveSetup<Cal>(setup, path, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+    return commitCalibration(next);
+  }
+
   async function saveTiming() {
     const { finish, finish_reference } = cal;
-    const timing = await editor.request<NonNullable<Video["timing"]>>("/timing", {
+    const { data: timing, version } = await editor.saveSetup<NonNullable<Video["timing"]>>(setup, "/timing", {
       method: "PUT",
       body: JSON.stringify({ finish, finish_reference }),
     });
-    commitCalibration({ ...saved, ...timing });
+    commitCalibration({ data: { ...saved, ...timing }, version });
     return timing;
   }
 
-  async function saveLimits(mask: DriveMaskData | null) {
-    const value = await editor.request<Cal>("/calibration", {
-      method: "PUT",
-      body: JSON.stringify({ ...saved, drive_mask: mask }),
-    });
-    commitCalibration(value);
+  async function saveLens(file: File | null) {
+    const body = new FormData();
+    if (file) body.append("file", file);
+    const { data: lens, version } = await editor.saveSetup<Video["lens"]>(setup, "/lens",
+      file ? { method: "POST", body } : { method: "DELETE" },
+    );
+    const current = withoutLimits(saved);
+    setSetup({ data: current, version });
+    setCal(withoutLimits);
+    return { ...v, lens, calibration: calibrated ? current : null };
   }
 
   return {
@@ -93,7 +103,8 @@ export function useCalibration(
     tiles,
     setTiles,
     setCal,
-    setSaved,
+    setup,
+    setSetup,
     trackGrid,
     autoScale,
     previewGrid,
@@ -105,10 +116,11 @@ export function useCalibration(
     mapFailed,
     inspection,
     setInspection,
-    storeCalibration,
+    storeCalibration: (candidate: Cal) => saveCalibration("/calibration?auto_limits=true", candidate),
+    saveLimits: (mask: DriveMaskData | null) => saveCalibration("/calibration", { ...saved, drive_mask: mask }),
+    saveFinish: (line: ReturnType<typeof floorLine>) => saveCalibration("/calibration/finish", line),
     saveTiming,
-    saveLimits,
-    commitCalibration,
+    saveLens,
     mappingNotice,
   };
 }
