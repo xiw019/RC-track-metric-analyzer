@@ -1,6 +1,8 @@
 import { useTranslation } from "./locale/Language";
 import type { Vehicle } from "./types";
 
+export const vehicleNameInput = { "aria-label": "Car name", placeholder: "Car name", maxLength: 60 };
+
 function CarNumber({ number }: { number?: number | null }) {
   return useTranslation("Car") + " " + (number ?? "?");
 }

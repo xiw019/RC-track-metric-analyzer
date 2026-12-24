@@ -1,3 +1,4 @@
+import { vehicleNameInput } from "../VehicleOptions";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 
 export default function IdentityForm({ library }: { library: VehicleLibrary }) {
@@ -21,9 +22,7 @@ export default function IdentityForm({ library }: { library: VehicleLibrary }) {
       <input
         autoFocus
         disabled={busy}
-        maxLength={60}
-        placeholder="Car name"
-        aria-label="Car name"
+        {...vehicleNameInput}
         value={draft.name}
         onChange={(e) => setDraft({ ...draft, name: e.target.value })}
       />

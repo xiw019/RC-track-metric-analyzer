@@ -63,7 +63,6 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
         filterBy("");
         setUndo([]);
         setDraft(undefined);
-        setNotice("");
       } catch (e) {
         if (!c.signal.aborted) setError({ message: (e as Error).message });
       } finally {
@@ -74,7 +73,7 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
     return () => c.abort();
   }, [path, revision, requested]);
 
-  const { groups, byId, comparison } = useMemo(
+  const { groups, byId } = useMemo(
     () => indexLibrary(data),
     [data],
   );
@@ -195,8 +194,6 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
     identities,
     pairs: data.pairs,
     groups,
-    comparison,
-    byId,
     label,
     counts,
     ready,

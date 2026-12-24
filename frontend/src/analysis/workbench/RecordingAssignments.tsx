@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
-import { vehicleLabel, VehicleOptions } from "../../VehicleOptions";
+import { vehicleLabel, vehicleNameInput, VehicleOptions } from "../../VehicleOptions";
 import type { Vehicle } from "../../types";
 import type { RecordedView } from "./runRows";
 import { useRunWrite } from "./runWrite";
@@ -144,7 +144,7 @@ function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props
         <VehicleOptions cars={data.identities} />
         <option value="new">New identity</option>
       </select>
-      {create && <input aria-label="Car name" maxLength={60} value={name} onChange={(e) => edit(e.target.value)} />}
+      {create && <input {...vehicleNameInput} value={name} onChange={(e) => edit(e.target.value)} />}
       <button disabled={!target || (create && !name.trim()) || !selected.some((t) => t.vehicle !== target)}
         onClick={assign}>Assign</button>
       <button disabled={!selected.some((track) => track.vehicle)}

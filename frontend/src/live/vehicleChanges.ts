@@ -121,9 +121,8 @@ export function compareStints<T extends TimedEntry>(entries: T[], run = "", revi
 
 export function indexLibrary({ entries, identities }: Library) {
   const byId = new Map(identities.map((car) => [car.id, car]));
-  const comparison = compareStints(entries);
   const groups = new Map(
-    comparison.map(({ id, stints, laps, best }) => {
+    compareStints(entries).map(({ id, stints, laps, best }) => {
       // Prefer a saved crop over a legacy video preview, within the current shell.
       const eligible = stints.filter(
         ({ row }) => !row.previous_shell && !row.photo_deleted,
@@ -135,5 +134,5 @@ export function indexLibrary({ entries, identities }: Library) {
       return [id, stats] as const;
     }),
   );
-  return { byId, groups, comparison };
+  return { byId, groups };
 }

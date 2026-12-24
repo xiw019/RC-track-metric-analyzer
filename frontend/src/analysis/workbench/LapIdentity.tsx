@@ -48,10 +48,11 @@ export function StintReview({ sessionId, runId, stint, regroup }: {
     <span>{error}</span> <button autoFocus disabled={busy} onClick={refresh}>Refresh library</button>
   </div>;
   if (!ready) return <span role="status">Loading vehicle library...</span>;
-  const row = entries.find((entry) => entry.run === runId && entry.id === stint);
+  const index = entries.findIndex((entry) => entry.run === runId && entry.id === stint);
+  const row = entries[index];
   if (!row) return <span role="alert">Stint not found.</span>;
   return <>
-    <b><span>Stint</span> {entries.indexOf(row) + 1} · {row.laps.length} <span>laps</span></b>
+    <b><span>Stint</span> {index + 1} · {row.laps.length} <span>laps</span></b>
     <p className="actHint">
       <span>All laps in this stint move together.</span>{" "}
       <span>Vehicle assignments are saved immediately.</span>
