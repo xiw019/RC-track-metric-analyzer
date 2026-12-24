@@ -74,6 +74,8 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
             saved = recording.read_tracks() if recording.tracks_path.is_file() else None
             if not saved or len(body.cars) != 1 or len(saved['cars']) != 1:
                 raise HTTPException(422, 'Save a track for a single car before resuming.')
+            if body.cars[0].id != saved['cars'][0]['id']:
+                raise HTTPException(422, 'Select the same car to resume tracking.')
             first, last = media.tracked_range(saved)
             if not first < body.frame < last or body.end_frame not in (None, last):
                 raise HTTPException(422, 'Resume within the saved range or start a new analysis.')

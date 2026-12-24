@@ -3,13 +3,16 @@ import { calibrationInputs } from "./recording.ts";
 import { clipRange } from "../activity/model.ts";
 import type { Cal, Car, Result, Video } from "../types";
 
-export const savedBoxes = (result: Result) =>
-  result.cars.map(({ id, name, bbox }) => ({ id, name, bbox }));
+// A reused slot has no link to the car in the previous report.
+export type DraftCar = Car & { reportId?: number };
+
+export const savedBoxes = ({ cars }: { cars: Car[] }) =>
+  cars.map(({ id, name, bbox }) => ({ id, name, bbox }));
 
 type Setup = EditorStep & {
   start: number;
   end: number;
-  cars: Car[];
+  cars: DraftCar[];
   active: number;
   correcting: boolean;
   tiles: boolean;
@@ -29,9 +32,10 @@ export function selectionChanged(
   const previous = result?.cars ?? [];
   if (start !== first || end !== last || cars.length !== previous.length)
     return true;
-  return cars.some(({ id, name, bbox }, i) => {
+  return cars.some(({ id, name, bbox, reportId }, i) => {
     const car = previous[i];
     return (
+      reportId !== car.id ||
       id !== car.id ||
       name !== car.name ||
       bbox.some((value, j) => value !== car.bbox[j])

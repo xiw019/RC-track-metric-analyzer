@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { clipRange } from "../activity/model";
 import { editRange, rangeDetails, selectionStart } from "./range";
+import type { DraftCar } from "../library/drafts";
+import { canResume } from "./trackingRequest";
 import { selectionFrame } from "./selection";
 import type { EditorState } from "../library/recording";
 import type { Result, Video } from "../types";
@@ -9,22 +11,19 @@ export function useAnalysisRange(
   v: Video,
   result: Result | null,
   frame: number,
-  carCount: number,
+  cars: DraftCar[],
 ) {
+  const carCount = cars.length;
   const { first, last: savedEnd } = clipRange(v, result);
   const [range, setRange] = useState(() => ({
     start: draft?.start ?? first,
     end: draft?.end ?? savedEnd,
     correcting: draft?.correcting ?? false,
   }));
-  const { start, end, correcting } = range;
+  const { start, end } = range;
   const ranged = start > 0 || end < v.frames - 1;
   const scanFrame = selectionFrame(frame, start, ranged, carCount);
-  const resume =
-    correcting &&
-    carCount === 1 &&
-    end === savedEnd &&
-    start > first;
+  const resume = canResume({ ...range, cars, result, savedEnd });
   function resetRange(start: number, end: number, correcting = false) {
     setRange({ start, end, correcting });
   }

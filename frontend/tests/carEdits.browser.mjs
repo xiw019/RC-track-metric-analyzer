@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { editorHeaders } from "./manualLimits.browser.mjs";
+
+export async function checkCarEdits(page, origin) {
+  const report = page.frameLocator("iframe");
+  const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
+  const telemetry = page.getByLabel("Select car for telemetry").locator("option:checked");
+  const dialog = page.getByRole("dialog", { name: "Rename car" });
+  const name = dialog.getByLabel("Car name", { exact: true });
+  const patches = [];
+  await page.route("**/api/videos/*/cars/*", (route) => {
+    const request = route.request();
+    const headers = editorHeaders(route);
+    const { name } = request.postDataJSON();
+    const id = Number(request.url().split("/").at(-1));
+    patches.push([request.method(), id, name]);
+    if (name === "Rejected")
+      return route.fulfill({ status: 409, headers, json: { detail: "Rename rejected" } });
+    return route.fulfill({ headers, json: { id, name } });
+  });
+  await page.goto(origin);
+  await page.locator(".actRun .actOpen").first().click();
+  await button("All tools", report).click();
+  const id = Number(await page.getByLabel("Select car for telemetry").inputValue());
+  const boxName = page.getByLabel("Name of car " + id, { exact: true });
+  async function rename(next) {
+    await button("Rename car").click();
+    assert.equal(await name.inputValue(), await telemetry.innerText());
+    await name.fill(next);
+    await button("Save name", dialog).click();
+  }
+  async function checkSaved(next) {
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await telemetry.innerText(), next);
+    await button("Cars", page.locator("nav.stepper")).click();
+  }
+
+  // An untouched box follows its saved name. A pending edit is independent.
+  await rename("Ruby");
+  await checkSaved("Ruby");
+  assert.equal(await boxName.inputValue(), "Ruby");
+  await boxName.fill("Pending car");
+  await boxName.press("Enter");
+  await button("Analysis report").click();
+  await button("All tools", report).click();
+  assert.equal(await telemetry.innerText(), "Ruby");
+  await rename("Rejected");
+  await dialog.getByText("Rename rejected", { exact: true }).waitFor();
+  assert.equal(await telemetry.innerText(), "Ruby");
+  await button("Cancel", dialog).click();
+  await rename("Azure");
+  await checkSaved("Azure");
+  assert.equal(await boxName.inputValue(), "Pending car");
+  assert.deepEqual(patches, ["Ruby", "Rejected", "Azure"].map((value) => ["PATCH", id, value]));
+  console.log("Saved renames update untouched boxes and preserve draft names across a failed save.");
+}
+
+export async function checkCarFocus(page, origin) {
+  const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
+  const report = page.frameLocator("iframe");
+  const cars = button("Cars", page.locator("nav.stepper"));
+  const telemetry = page.getByLabel("Select car for telemetry");
+  const highlighted = page.locator('.rp-overlay g[opacity="1"] text');
+  let submitted;
+  // Add a second selectable car without changing the fixture used by other pages.
+  await page.route("**/api/videos/*/results", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const [first] = json.cars;
+    if (submitted) first.name = "New first";
+    const id = first.id + 1;
+    json.cars.push({ ...first, id, name: "Second", bbox: [250, 70, 10, 10] });
+    if (json.chrono) json.chrono.cars[id] = json.chrono.cars[first.id];
+    await route.fulfill({ response, json });
+  });
+  const review = async () => {
+    await button("Analysis report").click();
+    await button("All tools", report).click();
+  };
+  await page.goto(origin);
+  await page.locator(".actRun .actOpen").first().click();
+  await button("All tools", report).click();
+  const first = await telemetry.locator("option").first().innerText();
+  const [second] = await telemetry.selectOption({ label: "Second" });
+  await cars.click();
+  await button("Redraw box for " + first).click();
+  await page.keyboard.press("Escape");
+  assert.equal(await highlighted.textContent(), first);
+  await review();
+  assert.equal(await telemetry.inputValue(), second);
+  await telemetry.selectOption({ label: first });
+  await telemetry.selectOption(second);
+  await cars.click();
+  assert.equal(await highlighted.textContent(), first);
+
+  await button("Stop following Second").click();
+  await review();
+  assert.equal(await telemetry.inputValue(), second);
+  await cars.click();
+  await button("Stop following " + first).click();
+  await button("Add manually").click();
+  await button("Use the cars from last time").click();
+  await button("Add manually").waitFor();
+  assert.equal(await page.locator(".cp-remove").count(), 2);
+  assert.equal(await highlighted.textContent(), first);
+  await review();
+  assert.equal(await telemetry.inputValue(), second);
+  console.log("Report focus survived draft redraw, removal and restoring boxes during manual entry.");
+
+  await page.route("**/api/videos/*/track", (route) => {
+    const headers = editorHeaders(route);
+    const body = route.request().postDataJSON();
+    assert.equal(body.keep_prefix, false);
+    assert.deepEqual(body.cars.map((car) => Object.keys(car).sort()), [
+      ["bbox", "id", "name"], ["bbox", "id", "name"],
+    ]);
+    submitted = { id: "car-edit", video_id: headers["x-rc-source"], progress: 0, status: "queued" };
+    return route.fulfill({ headers, json: submitted });
+  });
+  await page.route("**/api/jobs/car-edit", (route) =>
+    route.fulfill({ json: { ...submitted, status: "done", progress: 1 } }));
+  await cars.click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await button("Follow 2 cars").click();
+  await button("All tools", report).click();
+  assert.equal(await telemetry.locator("option:checked").innerText(), "New first");
+  await cars.click();
+  assert.equal(await highlighted.textContent(), "New first");
+  assert.equal(await page.locator(".cp-remove").count(), 2);
+  console.log("A completed job reset telemetry and draft boxes to the new report.");
+}

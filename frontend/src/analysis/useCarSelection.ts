@@ -1,44 +1,26 @@
-import { useState } from "react";
-import type { Car, Result } from "../types";
-import { savedBoxes } from "../library/drafts";
+import { useReducer } from "react";
+import type { Result } from "../types";
+import type { DraftCar } from "../library/drafts";
 import type { EditorState } from "../library/recording";
+import { carSelection, editCars, reportBoxes } from "./carSelection";
 
 export function useCarSelection({ draft }: EditorState, result: Result | null) {
-  const [cars, setCars] = useState<Car[]>(
-    () => draft?.cars ?? (result ? savedBoxes(result) : []),
+  const [state, dispatch] = useReducer(editCars, draft, (setup) =>
+    carSelection(setup?.cars ?? (result ? reportBoxes(result) : []), setup?.active),
   );
-  const [active, setActive] = useState(draft?.active ?? cars[0]?.id ?? 0);
-  const [boxTool, setBoxTool] = useState<{ frame: number; id?: number } | null>(
-    null,
-  );
-  const redraw = cars.find((c) => c.id === boxTool?.id);
-  const focus = result?.cars.find((c) => c.id === active) ?? result?.cars[0];
-  const renameSelected = (id: number, name: string) =>
-    setCars((current) =>
-      current.map((c) => (c.id === id ? { ...c, name } : c)),
-    );
-
-  function removeCar(id: number) {
-    setBoxTool(null);
-    const rest = cars.filter((c) => c.id !== id);
-    setCars(rest);
-    if (active === id) setActive(rest[0]?.id ?? 0);
-  }
-  function restoreCars(data: Result) {
-    setActive(data.cars[0]?.id ?? 0);
-    setCars(savedBoxes(data));
-  }
   return {
-    cars,
-    setCars,
-    active,
-    setActive,
-    boxTool,
-    setBoxTool,
-    redraw,
-    focus,
-    removeCar,
-    renameSelected,
-    restoreCars,
+    ...state,
+    redraw: state.cars.find((car) => car.id === state.boxTool?.id),
+    removeCar: (id: number) => dispatch({ type: "remove", id }),
+    renameSelected: (id: number, name: string) => dispatch({ type: "rename", id, name }),
+    syncSavedName: (id: number, previous: string, name: string) =>
+      dispatch({ type: "rename", id, previous, name }),
+    restoreCars: (data: Result) => dispatch({ type: "replace", cars: reportBoxes(data) }),
+    clearCars: () => dispatch({ type: "replace", cars: [] }),
+    focusSelection: (id: number) => dispatch({ type: "focus", id }),
+    beginBox: (frame: number, id?: number) => dispatch({ type: "begin", frame, id }),
+    cancelBox: () => dispatch({ type: "cancel" }),
+    acceptSelection: ({ cars, active }: { cars: DraftCar[]; active: number }) =>
+      dispatch({ type: "replace", cars, active }),
   };
 }

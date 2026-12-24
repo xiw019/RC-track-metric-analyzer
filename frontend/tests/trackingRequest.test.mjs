@@ -24,7 +24,7 @@ const setup = {
   start: 70,
   end: 230,
   savedEnd: 250,
-  resume: false,
+  correcting: false,
   learnAppearance: true,
 };
 
@@ -42,14 +42,14 @@ test("a job stays on the submitted Run source through every status", () => {
 });
 
 test("recovery posts engine settings alone and leaves the saved range intact", () => {
-  assert.deepEqual(trackingRequest("recover", { ...setup, resume: true }), {
+  assert.deepEqual(trackingRequest("recover", { ...setup, correcting: true }), {
     path: "/recover",
     body: analysis,
   });
 });
 
 test("retry uses saved boxes and the original range without a correction prefix", () => {
-  const request = trackingRequest("retry", { ...setup, resume: true });
+  const request = trackingRequest("retry", { ...setup, correcting: true });
   assert.equal(request.path, "/track");
   assert.deepEqual(request.body, {
     ...analysis,
@@ -66,7 +66,12 @@ test("retry uses saved boxes and the original range without a correction prefix"
 });
 
 test("only a replay correction keeps earlier samples and a single car skips learning", () => {
-  const fixed = trackingRequest("track", { ...setup, end: 250, resume: true });
+  const fixed = trackingRequest("track", {
+    ...setup, end: 250, correcting: true,
+    result: { start_frame: 10, cars: [car] },
+    cars: [{ ...car, reportId: car.id }],
+  });
+  assert.deepEqual(fixed.body.cars, [car]);
   assert.equal(fixed.body.keep_prefix, true);
   assert.equal(fixed.body.learn_appearance, false);
   assert.match(fixed.confirmation, /^Resume from F70 through F250/);

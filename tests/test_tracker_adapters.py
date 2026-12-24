@@ -108,7 +108,13 @@ class TrackerAdapterTests(unittest.TestCase):
         result.update(video=dict(id='race', frames=100), start_frame=17)
         old = dict(video=result['video'], start_frame=15, end_frame=30,
                    cars=[dict(CARS[1], samples=[dict(frame=i, observed=False) for i in range(15, 19)])])
+        with self.assertRaisesRegex(ValueError, 'same car'):
+            restore_prefix(old, result, 17)
+        self.assertEqual(result['start_frame'], 17)
+        self.assertEqual(len(result['cars'][0]['samples']), 1)
+        result['cars'][0].update(id=3, name='Blue')
         restore_prefix(old, result, 17)
+        self.assertEqual(result['cars'][0]['bbox'], CARS[1]['bbox'])
 
         def update(backend, image, elapsed):
             self.assertFalse(backend.revisions)

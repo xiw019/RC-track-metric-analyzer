@@ -27,8 +27,16 @@ export function useReportRefresh(editor: EditorSource, initial: Result | null) {
     return next;
   }
 
-  function renameResult(renamed: Result) {
-    setReport((prior) => ({ ...prior, result: renamed }));
+  async function renameResult(id: number, name: string) {
+    await editor.request("/cars/" + id, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    });
+    setReport((prior) => {
+      if (!prior.result) return prior;
+      const cars = prior.result.cars.map((car) => car.id === id ? { ...car, name } : car);
+      return { ...prior, result: { ...prior.result, cars } };
+    });
   }
 
   function completeReport(next: Result) {

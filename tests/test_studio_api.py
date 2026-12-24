@@ -909,7 +909,14 @@ class StudioTests(unittest.TestCase):
         self.wait_for_result(run(2, end_frame=9))
         for first, last in [(2,9), (9,9), (10,11), (5,11)]:
             self.assertEqual(run(first,end_frame=last,keep_prefix=True).status_code, 422)
-        corrected = self.wait_for_result(run(5, keep_prefix=True))
+        other = dict(id=2, name='B', bbox=[30, 40, 20, 15])
+        wrong = self.client.post(url, json=dict(frame=5, cars=[other], keep_prefix=True))
+        self.assertEqual(wrong.status_code, 422, wrong.text)
+        self.assertEqual(self.client.get(f'/api/videos/{self.id}/results').json()['cars'][0]['name'], 'A')
+        renamed = dict(other, id=1, name='Corrected car')
+        corrected = self.wait_for_result(self.client.post(url, json=dict(
+            frame=5, cars=[renamed], keep_prefix=True)))
+        self.assertEqual(corrected['cars'][0]['name'], 'Corrected car')
         self.assertEqual((corrected['start_frame'], corrected['end_frame']), (2,9))
         self.assertEqual(corrected['corrected_frame'], 5)
         self.assertEqual([r['frame'] for r in corrected['cars'][0]['samples']], list(range(2,10)))

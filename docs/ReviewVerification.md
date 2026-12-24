@@ -153,6 +153,18 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Draft boxes and report focus
+
+At `3bc0f06`, open Frame data for a single car, reselect at F20, pick the original and a second car, then remove the original. Chrome still offered Resume from F20. The API accepted a different car ID and the worker replaced it with the old ID. Editing a saved name could also overwrite an unsaved box name, and restoring boxes during manual selection left drawing active.
+
+The [selection tests](../frontend/tests/carSelection.test.mjs) cover slot reuse, pending names, range boundaries and clearing a redraw. The [correction exercise](../frontend/tests/correction.browser.mjs) removes each car in turn. Only deleting the extra car keeps Resume available. Dismiss the replacement prompt and check that nothing was written. The [editor exercise](../frontend/tests/carEdits.browser.mjs) switches between telemetry and pending boxes, tests a rejected rename and restores the boxes during drawing. A simulated completed job must start with the new report's first car in both places. Its request contains no local links.
+
+The [API test](../tests/test_studio_api.py) rejects a different car before queueing. The [worker test](../tests/test_tracker_adapters.py) rejects that change before mutation. An accepted correction retains the original starting box and the submitted name.
+
+Replay [recordings A and B](#recording-checks) with the saved detections. All 36 replay hashes, results and JSON and CSV exports matched `3bc0f06`. Both recordings kept a draft name and the other car's telemetry through redraw and Escape. The F50 draft survived the canceled move to F20. Picking both saved candidates at F103 and F633 used one simulated scan per recording. With media removed from each temporary copy, all four sample counts remained available. These checks cover editor behavior and saved results. They do not measure ReID accuracy.
+
+A second window can still replace a report with the same car number. Detecting stale edits in that case requires a report revision checked by the server. To roll back, revert the selection, playback, request and server changes together and rebuild the frontend. No storage conversion is required.
+
 ## Selection frame and scan results
 
 At `b394727`, scan at F0, move to F20, draw a car and accept the new start. Scrubbing back to F0 showed suggestions from the old scan. During a redraw, the camera hid the suggested boxes but the picker still allowed another car to be added from a card.

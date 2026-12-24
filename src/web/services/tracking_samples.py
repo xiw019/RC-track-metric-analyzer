@@ -25,13 +25,14 @@ def restore_prefix(old, result, frame, *, path=None):
     ):
         raise ValueError('To resume tracking, select one car in the same video.')
     old_car = old['cars'][0]
+    current = result['cars'][0]
+    if current['id'] != old_car['id']:
+        raise ValueError('Select the same car to resume tracking.')
     prefix = old_car['samples'][: frame - old['start_frame']]
     if not prefix or prefix[-1]['frame'] != frame - 1:
         raise ValueError('Tracking cannot resume because the saved track has a gap.')
-    current = result['cars'][0]
     current['samples'][0]['state'] = 'corrected'
-    current.update(
-        id=old_car['id'], name=old_car['name'], bbox=old_car['bbox'], samples=prefix + current['samples']
-    )
+    # The first box belongs to the original start. The submitted name may be an edit.
+    current.update(bbox=old_car['bbox'], samples=prefix + current['samples'])
     result['start_frame'] = old['start_frame']
     result['corrected_frame'] = frame

@@ -13,7 +13,7 @@ type Input = {
   switchMode: (mode: "finish") => void;
   setNotice: (message: string) => void;
   setBusy: (value: boolean) => void;
-  setLap: (value: undefined) => void;
+  clearLap: () => void;
   refreshReport: () => Promise<Result | null>;
   openAnalysis: () => void;
 };
@@ -27,7 +27,7 @@ export function useFinishLine({
   switchMode,
   setNotice,
   setBusy,
-  setLap,
+  clearLap,
   refreshReport,
   openAnalysis,
 }: Input) {
@@ -65,7 +65,7 @@ export function useFinishLine({
         body: JSON.stringify(floorLine(finishView, points)),
       });
       commitCalibration(value);
-      setLap(undefined);
+      clearLap();
       if (result) {
         const refreshed = await refreshReport();
         if (!job) openAnalysis();

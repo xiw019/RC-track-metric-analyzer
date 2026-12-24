@@ -1,6 +1,6 @@
 import { reviewFrame, trackingNotice } from "./analysis/outcome";
 import { effectiveEngine } from "./analysis/engine";
-import { useCarName } from "./analysis/useCarName";
+import { useRecordingPlayback } from "./replay/useRecordingPlayback";
 import TechnicalFooter from "./flow/TechnicalFooter";
 import RangePresets from "./analysis/RangePresets";
 import { calibrationFrame, type Mode } from "./flow/navigation";
@@ -71,7 +71,6 @@ const GridInspector = lazy(() => import("./calibration/GridInspector"));
 import MonitorPanel from "./replay/MonitorPanel";
 const CarNameDialog = lazy(() => import("./analysis/CarNameDialog"));
 import CarRecords from "./replay/CarRecords";
-import type { Lap } from "./types";
 
 import { QuickGuide, SessionGuide, useGuide } from "./guide/QuickGuide";
 import Settings, {
@@ -81,7 +80,6 @@ import Settings, {
 import { usePreferences } from "./flow/preferences";
 import { CarPicker, FinishWhileTracking, TrackFromAbove } from "./flow/Flow";
 import { TimingActions } from "./replay/TimingActions";
-import { traceFrame } from "./replay/chrono";
 
 import { withoutLimits, type EditorState } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
@@ -128,29 +126,17 @@ export default function Workspace({
     useWorkspaceNavigation(initial, !!result);
   function openAnalysis(step?: "review") {
     cancelScan();
-    setBoxTool(null);
+    cancelBox();
     setPlaying(false);
     report(step);
   }
-  const [frame, setFrame] = useState(
-    () =>
-      draft?.frame ??
-      (result ? reviewFrame(result, v.fps) : (v.source_start ?? 0)),
-  );
-  const [playing, setPlaying] = useState(false);
-  const [rate, setRate] = useState(0.5);
   const {
-    cars,
-    setCars,
-    active,
-    setActive,
-    boxTool,
-    setBoxTool,
-    redraw,
-    focus,
-    removeCar,
-    renameSelected,
-    restoreCars,
+    frame, setFrame, playing, setPlaying, rate, setRate, seek, reviewCompleted,
+    focus, focusCar, selectedLap, clearLap, selectLap, showLap, inspectLap,
+  } = useRecordingPlayback(initial, result, mode === "review");
+  const {
+    cars, active, boxTool, redraw, beginBox, cancelBox, removeCar, renameSelected,
+    syncSavedName, restoreCars, clearCars, focusSelection, acceptSelection,
   } = useCarSelection(initial, result);
   const {
     start,
@@ -165,7 +151,7 @@ export default function Workspace({
     awayFromStart,
     resume,
     details: rangeDetails,
-  } = useAnalysisRange(initial, v, result, frame, cars.length);
+  } = useAnalysisRange(initial, v, result, frame, cars);
   const mapping = editing && mode === "scale" && !job && !external && !reportStale;
   const calibration = useCalibration(initial, v, result, start, mode, mapping);
   const {
@@ -263,60 +249,27 @@ export default function Workspace({
   useEffect(() => {
     if (!boxTool) return;
     if (mode !== "select" || playing || locked || frame !== boxTool.frame) {
-      setBoxTool(null);
+      cancelBox();
       return;
     }
     const cancel = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
-        setBoxTool(null);
+        cancelBox();
         setError("");
       }
     };
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
   }, [boxTool, mode, frame, playing, locked]);
-  const [lap, setLap] = useState<Lap | undefined>(undefined);
-  const selectedLap =
-    mode === "review" && lap && focus?.laps.includes(lap) ? lap : undefined;
-  const focusCar = useCallback(
-    (id: number) => {
-      if (id === focus?.id) return;
-      setLap(undefined);
-      setActive(id);
-    },
-    [focus?.id],
-  );
-  const selectLap = useCallback((next?: Lap) => {
-    setLap(next);
-    if (next) {
-      setFrame(next.start_frame);
-      setPlaying(true);
-    } else {
-      setPlaying(false);
-    }
-  }, []);
-  const { renaming, setRenaming, nameTarget, savedName, openName, saveName } =
-    useCarName({
-      source,
-      mode,
-      result,
-      setResult: renameResult,
-      cars,
-      active,
-      focus,
-      start,
-      correcting,
-      renameSelected,
-      setPlaying,
-    });
-  function seek(n: number) {
-    if (
-      selectedLap &&
-      (n < selectedLap.start_frame || n > selectedLap.end_frame)
-    )
-      setLap(undefined);
+  const [nameTarget, setNameTarget] = useState<Car>();
+  function openName() {
     setPlaying(false);
-    setFrame(Math.max(0, Math.min(v.frames - 1, n)));
+    setNameTarget(focus);
+  }
+  async function saveName(name: string) {
+    if (!nameTarget) return;
+    await renameResult(nameTarget.id, name);
+    syncSavedName(nameTarget.id, nameTarget.name, name);
   }
   useEffect(() => {
     if (!notice) return;
@@ -336,9 +289,8 @@ export default function Workspace({
     const { first, last } = clipRange(v, res);
     resetRange(first, last);
     clearScan();
-    setLap(undefined);
+    reviewCompleted(res);
     setNotice(trackingNotice(res));
-    seek(res.corrected_frame ?? reviewFrame(res, v.fps));
   }
   const task = async (fn: () => Promise<void>) => {
     setError("");
@@ -354,21 +306,17 @@ export default function Workspace({
     }
   };
   function switchMode(next: Exclude<Mode, "review">) {
-    setLap(undefined);
+    clearLap();
     setError("");
     setNotice("");
     setPlaying(false);
     edit(next);
     const reference = calibrationFrame(next, cal, previewGrid?.reference);
     if (reference !== undefined) seek(reference);
-    if (next === "select") {
-      if (cars.length || ranged) seek(start);
-      setActive(cars.find((c) => c.id === active)?.id ?? cars[0]?.id ?? 0);
-    }
+    if (next === "select" && (cars.length || ranged)) seek(start);
   }
   function leaveCalibration() {
     if (returnTo === "select") return switchMode("select");
-    setActive(focus?.id ?? 0);
     openAnalysis("review");
   }
   function leaveReport(next: Mode, position: number) {
@@ -393,13 +341,10 @@ export default function Workspace({
       "Moving the start clears the current car boxes. Select cars again on the new start frame? Saved results will stay intact.",
     ));
     if (status === "rejected") return;
-    if (status === "cleared") {
-      setCars([]);
-      setActive(0);
-    }
+    if (status === "cleared") clearCars();
+    else cancelBox();
     setError("");
     setNotice("");
-    setBoxTool(null);
     if (status !== "unchanged") clearScan();
     seek(seekTo);
   }
@@ -411,8 +356,7 @@ export default function Workspace({
     setError("");
     setNotice("");
     seek(scanFrame);
-    if (id !== undefined) setActive(id);
-    setBoxTool({ frame: scanFrame, id });
+    beginBox(scanFrame, id);
     replayPane.current
       ?.querySelector(".rp-view")
       ?.scrollIntoView({ block: "nearest" });
@@ -436,8 +380,7 @@ export default function Workspace({
       x >= a && x <= a + w && y >= b && y <= b + h;
     const selected = frame === start && cars.find(contains);
     if (selected && !redraw) {
-      setActive(selected.id);
-      setBoxTool(null);
+      focusSelection(selected.id);
       return;
     }
     const match = !boxTool && suggestions.find(contains);
@@ -477,11 +420,9 @@ export default function Workspace({
       prior: correcting ? result?.cars[0] : undefined,
     });
     if (!next.cars) return setError(next.error);
-    setBoxTool(null);
-    setCars(next.cars);
+    acceptSelection(next);
     if (!sameFrame) retainScanAt(frame);
     setSelectionStart(frame);
-    setActive(next.active);
   }
   function reselect() {
     if (!result || locked || frame >= savedEnd) return;
@@ -497,15 +438,14 @@ export default function Workspace({
     setNotice("");
     resetRange(frame, savedEnd, result.cars.length === 1);
     clearScan();
-    setCars([]);
-    setActive(0);
-    setLap(undefined);
+    clearCars();
+    clearLap();
     edit("select");
   }
   const startJob = (action: TrackingAction) =>
     task(() => submit(action, {
       analysis, learnAppearance: options.learn_appearance,
-      result, cars, start, end, savedEnd, resume,
+      result, cars, start, end, savedEnd, correcting,
     }, confirmAction));
   const applyCalibration = async (candidate: Cal, stay = false) => {
     const value = await storeCalibration(candidate);
@@ -516,7 +456,7 @@ export default function Workspace({
     if (
       refreshed &&
       !refreshed.cars
-        .find((c) => c.id === active)
+        .find((c) => c.id === focus?.id)
         ?.samples.some((s) => s.frame === frame && s.g_total != null)
     )
       seek(reviewFrame(refreshed, v.fps));
@@ -605,7 +545,7 @@ export default function Workspace({
       switchMode,
       setNotice,
       setBusy,
-      setLap,
+      clearLap,
       refreshReport,
       openAnalysis,
     });
@@ -614,7 +554,7 @@ export default function Workspace({
     calibration,
     result,
     acceptReport,
-    !!job || external || busy || renaming || !!limitsView || !!finishView || reportStale,
+    !!job || external || busy || !!nameTarget || !!limitsView || !!finishView || reportStale,
   );
   const sessionData = useMemo(() => {
     if (editing || reportStale) return null;
@@ -658,18 +598,6 @@ export default function Workspace({
     setAdjusting(true);
     if (mode !== "scale") switchMode("scale");
   }
-  const showLap = useCallback(
-    (car: number, next?: Lap) => {
-      focusCar(car);
-      selectLap(next);
-    },
-    [focusCar, selectLap],
-  );
-  const inspectLap = useCallback((target: Lap, elapsed: number) => {
-    setPlaying(false);
-    setLap(target);
-    setFrame(traceFrame(target, elapsed));
-  }, []);
   const replayPane = useRef<HTMLDivElement>(null);
   const showFrame = useCallback(() => {
     replayPane.current?.scrollIntoView({ block: "center" });
@@ -863,13 +791,13 @@ export default function Workspace({
           pick={pickSuggestion}
           redraw={drawCar}
           focus={(id) => {
-            setBoxTool(null);
-            setActive(id);
+            focusSelection(id);
             seek(start);
           }}
           rename={renameSelected}
           remove={(id) => {
             setError("");
+            if (correcting && cars.some((car) => car.reportId === id)) resetRange(start, end);
             removeCar(id);
           }}
           range={
@@ -997,12 +925,11 @@ export default function Workspace({
   return (
     <>
       <Suspense fallback={<p>Loading session…</p>}>
-        {renaming && nameTarget && (
+        {nameTarget && (
           <CarNameDialog
             car={nameTarget}
-            saved={savedName}
             save={saveName}
-            close={() => setRenaming(false)}
+            close={() => setNameTarget(undefined)}
           />
         )}
         {finishDialog}
@@ -1224,7 +1151,7 @@ export default function Workspace({
           canAdd={!busy && !external && scanFrame < end}
           canTrack={!checking && !locked}
           cancel={() => {
-            setBoxTool(null);
+            cancelBox();
             setError("");
           }}
           add={() => drawCar()}

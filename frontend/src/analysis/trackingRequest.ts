@@ -1,5 +1,5 @@
-import { savedBoxes } from "../library/drafts.ts";
-import type { Car, Result } from "../types";
+import { savedBoxes, type DraftCar } from "../library/drafts.ts";
+import type { Result } from "../types";
 import type { effectiveEngine } from "./engine";
 
 export type TrackingAction = "track" | "retry" | "recover";
@@ -8,23 +8,32 @@ type Setup = {
   analysis: ReturnType<typeof effectiveEngine>;
   learnAppearance: boolean;
   result: Result | null;
-  cars: Car[];
+  cars: DraftCar[];
   start: number;
   end: number;
   savedEnd: number;
-  resume: boolean;
+  correcting: boolean;
 };
+
+export function canResume({
+  correcting, result, cars, start, end, savedEnd,
+}: Omit<Setup, "analysis" | "learnAppearance">) {
+  if (!correcting || result?.cars.length !== 1 || cars.length !== 1) return false;
+  const [car] = cars;
+  return car.reportId === result.cars[0].id && car.id === car.reportId &&
+    start > result.start_frame && start < end && end === savedEnd;
+}
 
 export function trackingRequest(action: TrackingAction, setup: Setup) {
   const { analysis, result } = setup;
   if (action === "recover") return { path: "/recover", body: analysis };
 
   const retry = action === "retry" ? result : null;
-  const cars = retry ? savedBoxes(retry) : setup.cars;
+  const cars = savedBoxes(retry ?? setup);
   const frame = retry ? retry.start_frame : setup.start;
   const end = retry ? setup.savedEnd : setup.end;
   // Only a correction started in Replay may retain the existing prefix.
-  const keep = action === "track" && setup.resume && !!result;
+  const keep = action === "track" && canResume(setup);
   const body = {
     frame,
     end_frame: end,

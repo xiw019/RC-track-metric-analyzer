@@ -1,4 +1,5 @@
 import type { Car, Video } from "../types";
+import type { DraftCar } from "../library/drafts";
 import type { Mode } from "../flow/navigation";
 
 export type Suggestion = {
@@ -84,7 +85,7 @@ export function placeSelection({
   video: { width, height }, cars, sameFrame, redraw, prior, x, y, box, detected,
 }: {
   video: Pick<Video, "width" | "height">;
-  cars: Car[];
+  cars: DraftCar[];
   sameFrame: boolean;
   redraw?: Car | null;
   prior?: Pick<Car, "id" | "name">;
@@ -109,7 +110,7 @@ export function placeSelection({
 
 // Focusing a car never grants permission to replace its box.
 export function placeCar(
-  cars: Car[],
+  cars: DraftCar[],
   bbox: Car["bbox"],
   redrawId?: number,
   prior?: Pick<Car, "id" | "name">,
@@ -133,7 +134,9 @@ export function placeCar(
   let id = seed?.id ?? 1;
   while (cars.some((car) => car.id === id)) id++;
   const name = seed?.name ?? "Car " + String(id).padStart(2, "0");
-  return { cars: [...cars, { id, name, bbox }].sort((a, b) => a.id - b.id), active: id };
+  const added: DraftCar = { id, name, bbox };
+  if (seed) added.reportId = seed.id;
+  return { cars: [...cars, added].sort((a, b) => a.id - b.id), active: id };
 }
 
 export function cropForCar(

@@ -102,7 +102,7 @@ test("A redraw keeps the target size and identity while a suggestion adds a car"
 test("A correction keeps the first identity only on the original frame", () => {
   const pick = { video, cars: [], sameFrame: true, prior: red, x: 50, y: 40 };
   const bbox = [30, 26, 40, 28];
-  assert.deepEqual(placeSelection(pick), { cars: [{ ...red, bbox }], active: 2 });
+  assert.deepEqual(placeSelection(pick), { cars: [{ ...red, bbox, reportId: red.id }], active: 2 });
   assert.deepEqual(placeSelection({ ...pick, sameFrame: false, cars: [red], redraw: red }), {
     cars: [{ id: 1, name: "Car 01", bbox }], active: 1,
   });
@@ -150,7 +150,7 @@ test("The sixth car can be redrawn and a removed slot can be reused", () => {
 
 test("Resuming a correction keeps the first name without reusing it for subsequent cars", () => {
   const corrected = placeCar([], red.bbox, undefined, green);
-  assert.deepEqual(corrected.cars, [{ ...green, bbox: red.bbox }]);
+  assert.deepEqual(corrected.cars, [{ ...green, bbox: red.bbox, reportId: green.id }]);
   assert.equal(placeCar(corrected.cars, green.bbox, undefined, green).active, 2);
 });
 
@@ -175,7 +175,7 @@ test("An untouched setup and a completed analysis need no draft", () => {
     end_frame: 90,
     cars: [{ ...green, samples: [{}] }],
   };
-  const setup = { ...initial, start: 60, end: 90, cars: [green], active: 1 };
+  const setup = { ...initial, start: 60, end: 90, cars: [{ ...green, reportId: green.id }], active: 1 };
   assert.equal(captureDraft(video, result, cal, setup), undefined);
   const draft = captureDraft(video, result, cal, { ...setup, end: 110 });
   assert.equal(restoreDraft(draft, video, result, cal).frame, 60);
@@ -201,7 +201,7 @@ test("An explicit whole recording range differs from the clip defaults", () => {
 
 test("Legacy results use the clip end and retain cleared or correcting selections", () => {
   const result = { start_frame: 65, cars: [green] };
-  const setup = { ...clipSetup, start: 65, cars: [green] };
+  const setup = { ...clipSetup, start: 65, cars: [{ ...green, reportId: green.id }] };
   const capture = (changes) =>
     captureDraft(clip, result, cal, { ...setup, ...changes });
   assert.deepEqual(capture({ cars: [] })?.cars, []);
@@ -217,16 +217,16 @@ test("Changing either clip boundary invalidates an unfinished selection", () => 
   }
 });
 
-test("Only edits to car values require a draft when the range is unchanged", () => {
+test("Changing a box or replacing its report link retains the draft", () => {
   const result = { start_frame: 0, end_frame: 299, cars: [green] };
   const capture = (car) =>
     captureDraft(video, result, cal, { ...initial, cars: [car] });
-  const renamed = { ...green, name: "Mint" };
-  const moved = { ...green, bbox: [21, 20, 20, 10] };
-  for (const car of [renamed, moved]) {
+  const renamed = { ...green, reportId: green.id, name: "Mint" };
+  const moved = { ...green, reportId: green.id, bbox: [21, 20, 20, 10] };
+  for (const car of [renamed, moved, green]) {
     assert.deepEqual(restoreDraft(capture(car), video, result, cal).cars, [car]);
   }
-  const same = { bbox: [...green.bbox], name: green.name, id: green.id };
+  const same = { bbox: [...green.bbox], name: green.name, id: green.id, reportId: green.id };
   assert.equal(capture(same), undefined);
 });
 
