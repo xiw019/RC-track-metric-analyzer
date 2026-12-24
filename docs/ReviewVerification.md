@@ -72,6 +72,15 @@ Git counted 614 production insertions and 1,234 deletions. The tracker split at 
 * At 582eee1 the source replayed stored observations for A and B against the installed 0.4.18 control. All six comparisons per recording matched, including six laps across both recordings, samples, reports and telemetry. JSON comparisons excluded generated image URLs only. Two CSVs and four JPEGs matched byte for byte. No new inference or installer exercise ran for this comparison.
 * The following candidate predates the retirement. Release validation on the integration commit and the private recording gate remain open.
 
+## Windows 0.4.19 publication
+
+PR #20 merged as `889e965`. The tag and the source tree used for the Windows x64 package match. The release owner approved two substitutions. Windows CI ran the full Python suite including the disposable upgrade test because Application Control blocked that test locally. The two local recordings A and B replaced the three historical reference sets. Checks ran separately across CI and the development PC. Local `dev.py release` remained blocked.
+
+* CI ran 782 Python tests, 238 Node tests, TypeScript, Vite and Chrome. The alignment check requires both SVGs to fit at 390, 768 and 1366 px. Linux Chrome collapsed the Session body after a resize. Removing inline-size containment from the editor fixed this while retaining estimated heights only for deferred Run rows.
+* Setup extraction matched all payload files. The packaged engine reopened a Session, Run and vehicle after restart. A and B each exercised CPU Find, a manual box, cancellation, 13 new tracked frames and a second process read. Chrome checked playback, frame steps and language switching. The synthetic floor checked automatic calibration separately.
+* Using saved samples and the installed 0.4.18 control, both sets of reports, JSON exports and overhead metadata matched after excluding generated image URLs. Both CSVs and four JPEGs matched byte for byte. The API changed for Session ownership, shared vehicles and report access. No inference accuracy, physical camera or CUDA claim.
+* Installer SHA-256 `ebd442afda187504bfda58794ca95ab72937d84b73eda3a95e90886792d0b71f`. Downloaded both public files and verified them against the local artifacts. Backed up the previous CPU application and Library before any upgrade. The local Windows policy blocked the extracted desktop launcher. The existing 0.4.18 installation was retained.
+
 ## Windows 0.4.19 candidate
 
 Local source `7593568` passed `python -B dev.py release` in 899.9 seconds on Windows x64. All 770 Python and 232 Node tests passed, including the disposable upgrade check. TypeScript, Vite and all Chrome exercises passed. Logs and comparison outputs stay under ignored local_data. This is preflight evidence only. Repeat the gate on the actual integration commit.
