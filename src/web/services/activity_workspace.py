@@ -21,12 +21,29 @@ class ActivityWorkspace:
         self.home = store.data_root / 'users' / owner
         self.catalogue = ActivityCatalogue(self.home)
 
+    def read(self, key=None, *, index=False, jobs=()) -> list[dict]:
+        recovery = []
+        if index and jobs:
+            candidates = self.catalogue.recordings(jobs)
+            files = self.store.listing(self.owner, names={r.view.name for r in candidates.values()})
+            for key_id in jobs:
+                source = candidates.get(key_id)
+                if source and source.view.available(files.get(source.view.asset_id)):
+                    recovery.append(source)
+        summaries, records, timing, sources = self.catalogue.snapshot(key, index=index, recovery=recovery)
+        items = self._present(records, timing, sources)
+        if not index:
+            return items
+        for item in items:
+            summaries[item['id']]['runs'] = item['runs']
+        return list(summaries.values())
+
     def present(self, records: list[tuple[ActivitySession, int]]) -> list[dict]:
-        parents = [session for session, _ in records if session.runs]
-        timing, sources = set(), {}
-        if parents:
-            keys = [link.id for session in parents for run in session.runs for link in run.sources]
-            timing, sources = self.catalogue.run_details([session.id for session in parents], keys)
+        with self.catalogue.transaction() as db:
+            timing, sources = self.catalogue.run_details(db, records)
+        return self._present(records, timing, sources)
+
+    def _present(self, records, timing, sources):
         names = {source.view.name for source in sources.values()}
         files = self.store.listing(self.owner, names=names) if names else {}
 

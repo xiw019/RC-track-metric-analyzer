@@ -114,7 +114,12 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
 
     @app.get('/api/activities')
     def activities(request: Request, response: Response, ws=current):
-        items = ws.present(ws.catalogue.activities())
+        index = request.headers.get('X-RC-Index') == '1'
+        sources = ','.join(request.headers.getlist('X-RC-Source'))
+        jobs = [key.strip() for key in sources.split(',') if key.strip()]
+        selected = request.headers.get('X-RC-Selected') if index else None
+        items = ws.read(selected, index=index, jobs=jobs)
+        response.headers['Vary'] = 'X-RC-Index, X-RC-Selected, X-RC-Source, X-Check-Libraries'
         response.headers['Cache-Control'] = 'private, no-store'
         if request.headers.get('X-Check-Libraries') == '1':
             # The hints are optional. A busy or broken library must never hide Runs.
@@ -129,8 +134,9 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
         return items
 
     @app.get('/api/activities/{key}')
-    def activity(key: str, ws=current):
-        return ws.present([ws.catalogue.get(key)])[0]
+    def activity(key: str, response: Response, ws=current):
+        response.headers['Cache-Control'] = 'private, no-store'
+        return ws.read(key)[0]
 
     @app.get('/api/activity-trash')
     def trash(ws=current):

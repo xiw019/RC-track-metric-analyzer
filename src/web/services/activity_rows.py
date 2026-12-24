@@ -38,6 +38,16 @@ def install(db):
         position INTEGER, bindings TEXT NOT NULL, removed TEXT DEFAULT CURRENT_TIMESTAMP)''')
 
 
+def summaries(db):
+    """Keep the home rail ordered without expanding any Runs or sources."""
+    if db is None:
+        return {}
+    rows = db.execute('''SELECT a.id, a.name, a.date, a.kind, a.event_id, a.track_name, a.notes,
+        a.track_revision_id, a.version, (SELECT count(*) FROM runs WHERE session=a.id) AS run_count
+        FROM activities a ORDER BY a.rowid DESC''')
+    return {row['id']: dict(row) for row in rows}
+
+
 def sessions(db, key=None):
     """Load a library or one Session with a bounded number of reads."""
     if db is None:

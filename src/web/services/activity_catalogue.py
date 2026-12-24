@@ -154,6 +154,26 @@ class ActivityCatalogue:
         with self.transaction() as db:
             return self._sessions(db, key)
 
+    def recordings(self, keys):
+        with self.transaction() as db:
+            return _recordings(db, keys)
+
+    def snapshot(self, key=None, *, index=False, recovery=()):
+        """Resolve parents, timing and pinned views together. Never hold SQLite open during media I/O."""
+        with self.transaction() as db:
+            summaries = activity_rows.summaries(db) if index else {}
+            if index:
+                if not summaries:
+                    return {}, [], set(), {}
+                # A job selected before the media probe must still own exactly that link.
+                current = _recordings(db, [r.link.id for r in recovery])
+                fallback = key if key in summaries else next(iter(summaries))
+                key = next((r.session_id for r in recovery if current.get(r.link.id) == r), fallback)
+            records = self._sessions(db, key)
+            if key is not None and not records:
+                raise NotFound('Session not found.')
+            return summaries, records, *self.run_details(db, records)
+
     def _get(self, db, key):
         records = self._sessions(db, key)
         if not records:
@@ -284,15 +304,17 @@ class ActivityCatalogue:
         rows = db.execute(_RECORDINGS + ' WHERE u.session=? AND u.id=? ORDER BY s.position', (session, run))
         return live, [_recording(row) for row in rows]
 
-    def run_details(self, session_ids: list[str], link_ids: list[str]):
+    @staticmethod
+    def run_details(db, records):
         """Read only timing and recording bindings visible under the requested parents."""
+        session_ids = [s.id for s, _ in records if s.runs]
+        link_ids = [link.id for s, _ in records for run in s.runs for link in run.sources]
         timing = set()
-        with self.transaction() as db:
-            if has_table(db, 'practice_runs'):
-                rows = db.execute(f"""SELECT r.session, r.id FROM {VISIBLE_RUNS}
-                    WHERE r.session IN (SELECT value FROM json_each(?))""", (json.dumps(session_ids),))
-                timing = {(row['session'], row['id']) for row in rows}
-            return timing, _recordings(db, link_ids)
+        if session_ids and has_table(db, 'practice_runs'):
+            rows = db.execute(f"""SELECT r.session, r.id FROM {VISIBLE_RUNS}
+                WHERE r.session IN (SELECT value FROM json_each(?))""", (json.dumps(session_ids),))
+            timing = {(row['session'], row['id']) for row in rows}
+        return timing, _recordings(db, link_ids)
 
 
 def _recordings(db, keys: list[str]) -> dict[str, RunRecording]:
