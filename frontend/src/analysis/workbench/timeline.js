@@ -72,7 +72,7 @@ export function createTimeline(desk) {
   function timelinePage() {
     const { cars, duration, fps, image, hasSpeed } = state.data;
     const replay = state.page === 2 && cars.length > 0;
-    const laps = desk.lapRows();
+    const laps = state.laps.rows;
     const [reason, action] = guidance(state.data, laps.length);
     desk.context("Run report", (cars.length ? desk.carSelect() : "") + action);
     const camera = replay ? desk.cameraPanels() : block(

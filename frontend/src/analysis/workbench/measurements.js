@@ -18,18 +18,8 @@ export function createMeasurements(state) {
   const frameTime = (frame) => num(frame / state.data.fps);
   const carAt = (index) => state.data.cars[index];
   const lapsFor = (index) => carAt(index).laps;
-  // Each mounted car is a private copy with fixed laps. Charts read this index per point.
-  function fastestIndex(index) {
-    const car = carAt(index);
-    return car.fastest ??= car.laps.reduce(
-      (best, lap, i) => lap.total < car.laps[best].total ? i : best,
-      0,
-    );
-  }
+  const fastestIndex = (index) => state.laps.indices[index];
   const raceBest = (index) => lapsFor(index)[fastestIndex(index)];
-  const lapRows = () => state.data.cars.flatMap((car, i) =>
-    car.laps.map((l, j) => ({ i, j, l })),
-  );
   const selectedLap = (slot) => {
     const { car, lap } = state.selection[slot];
     return lapsFor(car)[lap];
@@ -57,7 +47,6 @@ export function createMeasurements(state) {
     lapsFor,
     fastestIndex,
     raceBest,
-    lapRows,
     selectedLap,
     selectedCar,
     lapName,

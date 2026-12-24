@@ -53,8 +53,8 @@ export function createViews(desk) {
       ">"
     );
   }
-  function timing({ rows, minimum, splits }) {
-    if (state.sorted) rows.sort((x, y) => x.l.total - y.l.total);
+  function timing({ rows, byTime, minimum, splits }) {
+    if (state.sorted) rows = byTime();
     return tab(
       ["", "Car", "Lap", "Time", "S1", "S2", "S3", "Gap"],
       rows.map(({ i, j, l }) =>
@@ -205,15 +205,10 @@ export function createViews(desk) {
     const splits = cars.map(({ laps }) =>
       [0, 1, 2].map((k) => Math.min(...laps.map((l) => l.sec[k]))),
     );
-    const best = cars.map((_, i) => desk.raceBest(i).total);
-    const order = cars.map((_, i) => i).sort((i, j) => best[i] - best[j]);
     const stats = {
-      rows: desk.lapRows(),
+      ...state.laps,
       splits,
       ideal: splits.map((times) => times.reduce((sum, t) => sum + t, 0)),
-      best,
-      order,
-      minimum: best[order[0]],
     };
     const metrics = summary(stats);
     // Compact rows for every car, then a live G circle for the selected car.
@@ -395,7 +390,7 @@ export function createViews(desk) {
     const turns = state.data.turns
       .map((t, i) => btn(desk.esc(t.name), ["turn", i]))
       .join("");
-    const laps = desk.lapRows();
+    const laps = state.laps.rows;
     const left = add(
       block(
         head("Select lap", state.selection.length + " / " + laps.length) +

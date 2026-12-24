@@ -363,6 +363,10 @@ test("The pace graph reads each lap a bounded number of times and keeps the firs
   assert.ok(reads <= 6 * 200, `Read lap times ${reads} times for 200 points`);
   assert.equal(ui.fastestIndex(0), 17);
   assert.equal(ui.fastestIndex(1), 17);
+  const ranked = ui.state.laps;
+  ui.update([], ui.state.unit);
+  assert.equal(ui.state.laps, ranked);
+  assert.equal(ranked.rows[0].j, 0, "Sorting the report must not reorder replay laps");
 });
 
 test("Incomplete reports explain the missing data and offer the next available editor", () => {

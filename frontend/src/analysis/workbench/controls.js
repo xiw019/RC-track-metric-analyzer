@@ -120,7 +120,7 @@ export function createControls(desk) {
     go(3);
   }
   function quickCompare() {
-    state.selection = selection.fastest(state.data.cars);
+    state.selection = selection.fastest(state.laps);
     state.q = 0;
     go(3);
   }
@@ -247,6 +247,7 @@ export function createControls(desk) {
         rawName: c.name,
       })),
     };
+    state.laps = selection.rankLaps(data.cars);
     state.runSources = library;
     state.page = 1;
     if (state.data.basic) {

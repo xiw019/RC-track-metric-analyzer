@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   fastest,
+  rankLaps,
   promote,
   toggle,
 } from "../src/analysis/workbench/selection.ts";
@@ -26,9 +27,28 @@ test("Selection uses both car and lap and can return to one or no laps", () => {
 });
 test("Quick comparison ranks whole laps without reordering the source", () => {
   const car = { laps: [9, 7, 12, 8].map((total) => ({ total })) };
-  assert.deepEqual(fastest([car]), [{ car: 0, lap: 3 }, c, a]);
-  assert.deepEqual(fastest([car, { laps: [{ total: 8 }] }]), [b, c]);
+  assert.deepEqual(fastest(rankLaps([car])), [{ car: 0, lap: 3 }, c, a]);
+  assert.deepEqual(fastest(rankLaps([car, { laps: [{ total: 8 }] }])), [b, c]);
   assert.equal(car.laps[0].total, 9);
+});
+
+test("Multi-car comparison reuses the report order and keeps the first tied lap", () => {
+  let reads = 0;
+  const laps = Array.from({ length: 500 }, (_, i) => ({
+    get total() { reads++; return i === 37 || i === 72 ? 7 : 9; },
+  }));
+  const ranked = rankLaps([{ laps }, { laps: [] }, { laps }]);
+  reads = 0;
+  for (let i = 0; i < 10; i++)
+    assert.deepEqual(fastest(ranked), [{ car: 2, lap: 37 }, { car: 0, lap: 37 }]);
+  assert.equal(reads, 0);
+  const sorted = ranked.byTime();
+  assert.equal(sorted[0].j, 37);
+  assert.equal(ranked.rows[0].j, 0);
+  reads = 0;
+  assert.equal(ranked.byTime(), sorted);
+  assert.equal(reads, 0);
+  assert.deepEqual(fastest(rankLaps([])), []);
 });
 
 test("Bookmarks stay with one source and expire when its timing changes", () => {
