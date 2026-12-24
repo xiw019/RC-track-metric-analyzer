@@ -12,7 +12,7 @@ from .report_projection import MOTION_FILE, ProjectionFiles, alignment_stamp, fi
 class Revision(NamedTuple):
     versions: ReportVersions
     products: ProjectionFiles | None = None
-    saved_motion: str | None = None
+    saved_motion: bytes | None = None
 
 
 def revision(source: ReportSource, versions: ReportVersions | None) -> Revision | None:
@@ -24,7 +24,7 @@ def revision(source: ReportSource, versions: ReportVersions | None) -> Revision 
         if not (folder / 'calibration.json').is_file():
             return Revision(versions)
         if not isinstance(source, Recording):
-            return Revision(versions, saved_motion=source.artifact_version(MOTION_FILE))
+            return Revision(versions, saved_motion=file_digest(folder / MOTION_FILE))
         motion = file_digest(folder / MOTION_FILE)
         return Revision(versions, ProjectionFiles(motion, *alignment_stamp(folder)))
     except OSError:

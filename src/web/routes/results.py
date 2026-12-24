@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
-from fastapi.responses import JSONResponse
 
 from ..schemas import CarName
-from ..services.recording_store import Recording, RecordingStore, ReportSource, TracksChanged
-from ..services.report_cache import revision
+from ..services.recording_store import RecordingStore, ReportSource
 from ..services.result_service import ResultService
 from ..services.tracking_jobs import TrackingJobs
 from .recordings import SETUP_HEADER, TRACKS_HEADER, edit_version, editor_recording, setup_header
@@ -14,33 +12,11 @@ from .recordings import SETUP_HEADER, TRACKS_HEADER, edit_version, editor_record
 def report_body(service: ResultService, source: ReportSource, headers,
                 expected_setup: str | None = None, expected_tracks: str | None = None) -> bytes:
     """Read one validated snapshot for the editor, offline report and exports."""
-    store, cache = service.store, service.cache
-    # Share one snapshot between the read guard, response and cache key.
-    with store.lock:
-        versions = source.report_versions(expected_setup)
-        if expected_tracks is not None and (not versions or expected_tracks != versions.tracks):
-            raise TracksChanged()
-        before = revision(source, versions)
+    body, versions = service.read(source, expected_setup, expected_tracks)
     if versions:
         headers[TRACKS_HEADER] = versions.tracks
         headers[SETUP_HEADER] = versions.setup
         headers['Cache-Control'] = 'no-store'
-    body = cache.get(source, before) if before else None
-    if body is not None:
-        source.verify_current()
-        return body
-
-    if isinstance(source, Recording):
-        report, products = service.measure(source, expected=versions.tracks if versions else None)
-    else:
-        report, products = service.saved_report(source, prepare=bool(expected_setup and expected_tracks)), None
-    body = JSONResponse(report).body
-    with store.lock:
-        if versions:
-            source.verify_setup(versions.setup)
-            source.verify_tracks(versions.tracks)
-        after = revision(source, versions) if before else None
-        cache.remember(source, before, after, products, report, body)
     return body
 
 
@@ -68,7 +44,7 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
     def rename_car(car_id: int, body: CarName, response: Response, recording=selected,
                    version: str | None = Header(None, alias=TRACKS_HEADER)):
         with queue.idle_recording(recording.owner, recording.video_id, 'Wait for tracking to finish before renaming a car.'):
-            expected = edit_version(recording, version)
+            expected = edit_version(recording, version) or recording.tracks_version()
             saved = recording.read_tracks(expected=expected)
             if not saved:
                 raise HTTPException(404, 'Track the recording first.')
@@ -77,6 +53,7 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
                 raise HTTPException(404, 'This car is no longer in the saved results.')
             car['name'] = body.name
             recording.verify_current()
-            store.atomic_json(recording.tracks_path, saved)
+            path = recording.names_path(expected.partition(':')[0])
+            store.atomic_json(path, {str(c['id']): c['name'] for c in saved['cars'] if c.get('name')})
             response.headers[TRACKS_HEADER] = recording.tracks_version()
             return {'id': car_id, 'name': body.name}

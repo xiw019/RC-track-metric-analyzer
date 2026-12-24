@@ -82,8 +82,22 @@ class ReportSource:
         except FileNotFoundError:
             return 'none'
 
+    def names_path(self, analysis: str) -> Path:
+        # Only a locally computed generation can select an alias file.
+        path = self.folder / f'names-{analysis}.json'
+        if path.is_symlink():
+            raise HTTPException(409, 'Invalid recording names.')
+        return path
+
+    def _editor_version(self, analysis: str) -> str:
+        if analysis == 'none':
+            return analysis
+        names = self.artifact_version(self.names_path(analysis).name)
+        return analysis if names == 'none' else f'{analysis}:{names}'
+
     def tracks_version(self) -> str:
-        return self.artifact_version('tracks.json')
+        """Editors and exports include aliases. Timing and assignments pin only the measurement."""
+        return self._editor_version(self.artifact_version('tracks.json'))
 
     def setup_version(self) -> str:
         """Pin the editable inputs, independently of tracks and derived projections."""
@@ -115,10 +129,14 @@ class ReportSource:
             # Windows cannot replace an open file. Release the publication
             # lock before parsing and checking a potentially long recording.
             with guard or nullcontext(), self.tracks_path.open('rb') as stream:
-                stamp = os.fstat(stream.fileno()) if expected is not None else None
+                stamp = os.fstat(stream.fileno())
                 data = stream.read()
-            if expected is not None and expected != self._version(stamp, hashlib.sha256(data)):
-                raise TracksChanged()
+            analysis = self._version(stamp, hashlib.sha256(data))
+            with guard or nullcontext():
+                version = self._editor_version(analysis)
+                if expected is not None and expected != version:
+                    raise TracksChanged()
+                names = json.loads(self.names_path(analysis).read_bytes()) if ':' in version else {}
             tracks = json.loads(data.decode('utf-8'), parse_constant=_invalid_number)
         except FileNotFoundError as exc:
             raise HTTPException(404, 'No tracking results yet.') from exc
@@ -126,6 +144,12 @@ class ReportSource:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
         if self.view and not self._owns_tracks(tracks):
             raise HTTPException(409, 'The saved report does not match this Run source.')
+        if not isinstance(names, dict) or not all(isinstance(name, str) for name in names.values()):
+            raise HTTPException(409, 'Invalid recording names.')
+        if names:
+            for car in tracks['cars']:
+                if str(car['id']) in names:
+                    car['name'] = names[str(car['id'])]
         return tracks
 
     def _owns_tracks(self, tracks: dict) -> bool:

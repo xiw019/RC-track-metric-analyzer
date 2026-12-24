@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from browser_fixture import seed
 from mixed_run_fixture import seed_mixed
 from src.web.api import create_api
+from src.web.services import result_service
 
 
 class MixedRunTests(unittest.TestCase):
@@ -162,6 +163,50 @@ class MixedRunTests(unittest.TestCase):
             self.live_laps(client)
             client.put(url, json=dict(adopted='live', version=changed['version'])).raise_for_status()
             self.assertEqual(client.get(url).json()['adopted'], 'live')
+
+    def test_alias_is_separate_from_the_adopted_measurement_and_its_track_file(self):
+        url = self.run + '/results'
+        editor = '/api/videos/' + self.a
+        original = self.tracks.read_bytes()
+        with self.desktop() as client:
+            report = client.get(editor + '/results').raise_for_status()
+            car, = report.json()['cars']
+            headers = {'X-RC-Tracks': report.headers['X-RC-Tracks']}
+            version = client.get(url).json()['version']
+            client.put(url, json=dict(adopted=self.a, version=version)).raise_for_status()
+            rename = editor + '/cars/' + str(car['id'])
+            client.patch(rename, headers=headers, json={'name': 'Blue'}).raise_for_status()
+            self.assertEqual(client.patch(rename, headers=headers, json={'name': 'Stale'}).status_code, 409)
+        with self.desktop() as client:
+            self.assertEqual(client.get(url).json()['adopted'], self.a)
+            self.assertEqual(self.tracks.read_bytes(), original)
+            self.assertEqual(self.recording(client, self.run, self.a), ('Blue', car['laps']))
+            self.store.atomic_json(self.tracks, json.loads(original))
+            self.assertTrue(client.get(url).json()['needs_review'])
+            self.assertEqual(self.recording(client, self.run, self.a)[0], 'Front')
+
+    def test_unreadable_recording_cannot_replace_the_current_result(self):
+        self.media.rename(self.root / 'disconnected')
+        url = self.run + '/results'
+        with self.desktop() as client:
+            before = client.get(url).raise_for_status().json()
+            response = client.put(url, json=dict(adopted=self.b, version=before['version']))
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(client.get(url).json(), before)
+
+    def test_cold_pinned_preview_measures_once_and_caches_the_prepared_geometry(self):
+        with self.desktop() as client:
+            index = client.get(self.run + '/results').raise_for_status().json()
+            item = next(r for r in index['results'] if r['id'] == self.a)
+            tracks, setup = item['revision'].split('.')
+            headers = {'X-RC-Tracks': tracks, 'X-RC-Setup': setup}
+            url = f'{self.run}/sources/{self.a}/report'
+            with patch.object(result_service, 'analyse', wraps=result_service.analyse) as measure:
+                first = client.get(url, headers=headers).raise_for_status()
+                self.assertEqual(measure.call_count, 1)
+                self.media.rename(self.root / 'disconnected')
+                self.assertEqual(client.get(url, headers=headers).raise_for_status().content, first.content)
+                self.assertEqual(measure.call_count, 1)
 
     def test_implicit_selection_counts_results_not_attached_cameras(self):
         url = self.other + '/results'

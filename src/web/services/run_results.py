@@ -29,11 +29,18 @@ def _snapshot(workspace, db, session, run):
     return results, choice, reports
 
 
+def _measurement(result):
+    if result['kind'] == 'live':
+        return result['revision']
+    tracks, setup = result['revision'].split('.')
+    return tracks.partition(':')[0] + '.' + setup
+
+
 def _present(session, run, results, choice):
     if choice:
         # Never switch to a different generation behind a driver's explicit choice.
         adopted = next((r['id'] for r in results
-                        if (r['id'], r['revision']) == (choice[0], choice[1])), None)
+                        if (r['id'], _measurement(r)) == (choice[0], choice[1])), None)
     elif len(results) == 1 or (results and results[0]['kind'] == 'live'):
         adopted = results[0]['id']
     else:
@@ -45,23 +52,32 @@ def _present(session, run, results, choice):
                 needs_review=adopted is None and bool(choice or results))
 
 
-def run_results(workspace, session, run, *, change=None):
-    # Always take the publication lock before the catalogue, as for tracking publication.
-    with workspace.store.lock, workspace.catalogue.transaction(write=change is not None) as db:
+def _select(current, change):
+    selected = next((r for r in current['results'] if r['id'] == change.adopted), None)
+    if selected is None:
+        raise NotFound('This result is not available for this Run.')
+    if change.version != current['version']:
+        raise Conflict('Run results changed. Refresh before choosing a result.')
+    return selected
+
+
+def run_results(workspace, session, run, *, change=None, service=None):
+    # A cold measurement may require the original media. Never hold the writer
+    # transaction or publication lock during video decoding or measurement.
+    with workspace.store.lock, workspace.catalogue.transaction() as db:
         results, choice, reports = _snapshot(workspace, db, session, run)
         current = _present(session, run, results, choice)
-        if change is None:
-            return current
-        selected = next((r for r in results if r['id'] == change.adopted), None)
-        if selected is None:
-            raise NotFound('This result is not available for this Run.')
-        if change.version != current['version']:
+    if change is None:
+        return current
+    selected = _select(current, change)
+    if selected['kind'] == 'recording':
+        tracks, setup = selected['revision'].split('.')
+        service.read(reports[selected['id']], setup, tracks)
+    with workspace.store.lock, workspace.catalogue.transaction(write=True) as db:
+        results, choice, checked = _snapshot(workspace, db, session, run)
+        selected = _select(_present(session, run, results, choice), change)
+        if checked.get(selected['id']) != reports.get(selected['id']):
             raise Conflict('Run results changed. Refresh before choosing a result.')
-        if selected['kind'] == 'recording':
-            report = reports[selected['id']]
-            tracks, setup = selected['revision'].split('.')
-            report.read_tracks(expected=tracks)
-            report.verify_setup(setup)
-        updated = (selected['id'], selected['revision'], choice[2] + 1 if choice else 1)
+        updated = (selected['id'], _measurement(selected), choice[2] + 1 if choice else 1)
         db.execute('INSERT OR REPLACE INTO run_result_choices VALUES (?,?,?,?,?)', (session, run, *updated))
         return _present(session, run, results, updated)

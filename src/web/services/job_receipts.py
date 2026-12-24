@@ -73,9 +73,9 @@ def read(store: RecordingStore, owner, *, job_id=None, recording=None):
         if report.source != source:
             return None
         current = report.tracks_version()
-        if current == row['candidate']:
+        if current.partition(':')[0] == row['candidate']:
             return dict(job, status='done', message='Tracking complete', progress=1,
-                        tracks_version=row['candidate'])
+                        tracks_version=current)
         if job['status'] == 'done' or current != row['tracks']:
             job.pop('tracks_version', None)
             return dict(job, status='error', conflict='tracks', message=TracksChanged().detail)

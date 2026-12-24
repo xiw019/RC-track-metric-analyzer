@@ -28,7 +28,14 @@ try {
     assert.equal(await picker(page).inputValue(), "live");
     assert.deepEqual(await rows(page).locator("td:nth-child(2)").allTextContents(), ["1", "1"]);
   }
+  const frontReport = "**/sources/" + front.id + "/report";
+  await a.route(frontReport, (route) => route.fulfill({ status: 503,
+    json: { detail: "Preview unavailable" } }), { times: 1 });
   await picker(a).selectOption(front.id);
+  await a.getByText("Preview unavailable").waitFor();
+  assert.equal(await button(a, "Use this result").count(), 0);
+  assert.equal((await read()).adopted, "live");
+  await button(a, "Retry").click();
   await button(a, "Front").waitFor();
   assert.equal(await rows(a).count(), 1);
   assert.equal(await rows(a).locator("td:nth-child(2)").innerText(), "2");

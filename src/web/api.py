@@ -152,7 +152,7 @@ def create_api(
         return {'ok': True}
 
     register_recordings(app, user, store)
-    register_activities(app, user, store, queue)
+    register_activities(app, user, store, queue, results)
     if desktop:
         live = register_live(app, user, store, queue)
     register_track_library(app, user, store)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { fetchSavedReport, type ReportOwner } from "../../library/recording";
 import RunWorkbench from "./RunWorkbench";
 import type { Replay } from "./runData";
@@ -7,10 +7,11 @@ import { recordingSession } from "./session";
 type Props = {
   source: ReportOwner & { title: string };
   revision?: string;
+  confirm?: ReactNode;
   back: (refresh: boolean) => void;
 };
 
-export default function SavedReport({ source, back, revision }: Props) {
+export default function SavedReport({ source, back, revision, confirm }: Props) {
   const { sessionId, runId, linkId } = source;
   const [replay, setReplay] = useState<Replay>();
   const [error, setError] = useState("");
@@ -36,6 +37,7 @@ export default function SavedReport({ source, back, revision }: Props) {
   return (
     <RunWorkbench
       title={source.title}
+      confirm={confirm}
       source={{ kind: "report", linkId: source.linkId, replay }}
       back={() => back(!!error)}
     >

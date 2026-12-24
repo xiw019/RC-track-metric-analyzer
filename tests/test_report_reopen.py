@@ -96,7 +96,8 @@ class ReportReopenTests(unittest.TestCase):
         updated = self.edit_headers()
         self.assertNotEqual(updated, current)
         self.assertEqual(rename.headers['X-RC-Tracks'], updated['X-RC-Tracks'])
-        self.replace_bytes('tracks.json', b'Green', b'White')
+        self.assertEqual(path.read_bytes(), original)
+        self.replace_bytes('tracks.json', b'Amber', b'White')
         conflict = self.client.patch(self.editor + '/cars/7', headers=updated, json={'name': 'Stale'})
         self.assertEqual(conflict.status_code, 409)
         self.assertEqual(self.read(self.online)['cars'][0]['name'], 'White')
@@ -535,13 +536,15 @@ class ReportReopenTests(unittest.TestCase):
         with patch.object(Path, 'replace', commit):
             rename = self.client.patch(self.editor + '/cars/7', headers=headers, json={'name': 'Blue'})
             self.assertEqual(rename.status_code, 200)
-        self.assertEqual(attempts, [path.read_bytes()] * 2)
+        aliases, = self.folder.glob('names-*.json')
+        self.assertEqual(attempts, [aliases.read_bytes()] * 2)
+        self.assertEqual(path.read_bytes(), original)
         self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Blue')
         with patch.object(Path, 'replace', side_effect=blocked) as denied:
             with self.assertRaises(PermissionError):
-                self.store.atomic_json(path, {})
+                self.store.atomic_json(aliases, {})
         self.assertEqual(denied.call_count, 4)
-        self.assertEqual(path.read_bytes(), attempts[-1])
+        self.assertEqual(aliases.read_bytes(), attempts[-1])
 
     def test_rename_and_same_stamp_track_edit_are_visible_in_both_views(self):
         for url in (self.online, self.saved):
@@ -550,7 +553,7 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(renamed.status_code, 200)
         for url in (self.online, self.saved):
             self.assertEqual(self.read(url)['cars'][0]['name'], 'Green')
-        self.replace_bytes('tracks.json', b'Green', b'White')
+        self.replace_bytes('tracks.json', b'Amber', b'White')
         for url in (self.online, self.saved):
             self.assertEqual(self.read(url)['cars'][0]['name'], 'White')
 

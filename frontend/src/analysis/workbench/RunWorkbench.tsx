@@ -168,6 +168,7 @@ type Props = {
   setup?: boolean;
   focusCapture?: boolean;
   children?: ReactNode;
+  confirm?: ReactNode;
   back?: () => void;
 };
 
@@ -184,12 +185,13 @@ function RunView({
   title,
   cars,
   children,
+  confirm,
   setup,
   focusCapture,
   back,
 }: Props) {
   const { unit } = useReplayDisplay();
-  const { rows, error } = useRows(source, !!cars);
+  const { rows, error, ready } = useRows(source, !!cars);
   const [detail, setDetail] = useState(false);
   const showData = !setup && !focusCapture && (source.kind !== "report" || !!source.replay);
   const [chosen, select] = useState<Lap[]>([]);
@@ -202,13 +204,14 @@ function RunView({
     <section className="runWorkbench" aria-label="Run data">
       <header>
         {back && (
-          <button className="backToRuns" onClick={back} autoFocus={source.kind === "report"}>
+          <button className="backToRuns" onClick={back} autoFocus={source.kind !== "timing"}>
             <ArrowLeft size={17} />
             {source.kind === "recording" ? "Back to replay" : "Back to runs"}
           </button>
         )}
         <Activity size={20} />
         <strong translate="no">{title}</strong>
+        {ready && confirm}
         {setup && <b>Camera setup</b>}
         {showData && (
           <>

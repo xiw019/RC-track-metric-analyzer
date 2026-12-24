@@ -79,7 +79,7 @@ class LinkDraft(RunImport):
     end_frame: int | None = Field(None, strict=True, ge=0)
 
 
-def register_activities(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs):
+def register_activities(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs, reports):
     tracks = TrackLibrary(store)
 
     def workspace(owner: str = Depends(user)):
@@ -233,7 +233,7 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
 
     @app.put('/api/activities/{key}/runs/{run_id}/results')
     def adopt_result(key: str, run_id: str, body: AdoptResult, ws=current):
-        return run_results(ws, key, run_id, change=body)
+        return run_results(ws, key, run_id, change=body, service=reports)
 
     @app.put('/api/activities/{key}/runs/{run_id}')
     def edit_run(key: str, run_id: str, body: RunDraft, ws=current):

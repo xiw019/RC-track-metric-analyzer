@@ -24,7 +24,7 @@ export function useRows(source: RunSource, active: boolean) {
   const base =
     source.kind === "timing" ? runPath(source.sessionId, source.runId) : undefined;
   const replay = source.kind === "timing" ? undefined : source.replay;
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<Row[]>();
   const [error, setError] = useState(false);
   const saved = useMemo(
     () => (replay ? recordedRows(replay) : undefined),
@@ -49,7 +49,7 @@ export function useRows(source: RunSource, active: boolean) {
         if (next.more) {
           // Show the first page on open. Keep a complete live view during a stop refresh.
           if (!cursor)
-            setRows((current) => (current.length ? current : timingRows(base, next)));
+            setRows((current) => (current?.length ? current : timingRows(base, next)));
           previous = "";
           delay = 0;
         } else {
@@ -76,7 +76,7 @@ export function useRows(source: RunSource, active: boolean) {
       window.clearTimeout(timer);
     };
   }, [active, base]);
-  return { rows: saved ?? rows, error };
+  return { rows: saved ?? rows ?? [], error, ready: !error && !!(saved ?? rows) };
 }
 
 async function loadTrace(lap: Lap, signal: AbortSignal): Promise<Trace> {

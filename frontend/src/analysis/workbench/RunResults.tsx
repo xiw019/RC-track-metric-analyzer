@@ -48,6 +48,10 @@ export default function RunResults({ owner, readOnly, back }: {
   }, [url, attempt]);
 
   const selected = index?.results.find((r) => r.id === (preview ?? index.adopted));
+  // The source view exposes this action only when its own pinned read succeeds.
+  const confirm = selected && selected.id !== index?.adopted && (
+    <button className="cta" disabled={saving || readOnly} onClick={adopt}>Use this result</button>
+  );
   async function adopt() {
     if (!selected || !index || readOnly || saving) return;
     setSaving(true);
@@ -93,15 +97,14 @@ export default function RunResults({ owner, readOnly, back }: {
         <strong role="status">Current Run result</strong>
       ) : <>
         <span role="status">Preview only. Lap times are not combined.</span>
-        <button className="cta" disabled={saving || readOnly} onClick={adopt}>Use this result</button>
       </>}
     </div>
     {selected?.kind === "live" && (
-      <RunWorkbench title={title} source={{ kind: "timing", sessionId, runId }} back={back} />
+      <RunWorkbench title={title} source={{ kind: "timing", sessionId, runId }} back={back} confirm={confirm} />
     )}
     {selected?.kind === "recording" && (
       <SavedReport key={selected.revision} source={{ ...owner, linkId: selected.id }}
-        revision={selected.revision} back={back} />
+        revision={selected.revision} back={back} confirm={confirm} />
     )}
   </>;
 }

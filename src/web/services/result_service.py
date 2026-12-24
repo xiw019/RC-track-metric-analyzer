@@ -4,6 +4,7 @@ import math
 
 import cv2
 from fastapi import HTTPException
+from fastapi.responses import JSONResponse
 import numpy as np
 
 from ...analysis.recorded import RecordedAnalysis
@@ -11,8 +12,8 @@ from ...core.bird import TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for
 from . import media
-from .recording_store import Recording, RecordingStore, ReportSource, SetupChanged
-from .report_cache import ReportCache
+from .recording_store import Recording, RecordingStore, ReportSource, SetupChanged, TracksChanged
+from .report_cache import ReportCache, revision
 from .report_projection import ProjectionFiles, alignment_stamp, load_projection, projection_key, save_projection
 
 
@@ -25,23 +26,71 @@ class ResultService:
         result, _ = self.measure(self.store.recording(username, video_id))
         return RecordedAnalysis(result, report_id=video_id)
 
-    def saved_report(self, source: ReportSource, *, prepare: bool = False) -> dict:
+    def read(self, source: ReportSource, expected_setup=None, expected_tracks=None):
+        """Share a validated snapshot across preview, adoption, editor and downloads."""
+        with self.store.lock:
+            versions = source.report_versions(expected_setup)
+            if expected_tracks is not None and (not versions or expected_tracks != versions.tracks):
+                raise TracksChanged()
+            before = revision(source, versions)
+        body = self.cache.get(source, before) if before else None
+        if body is not None:
+            source.verify_current()
+            return body, versions
+
+        tracks = versions.tracks if versions else None
+        if isinstance(source, Recording):
+            report, products = self.measure(source, expected=tracks)
+        else:
+            report, prepared = self.saved_report(source, tracks, prepare=bool(expected_setup and expected_tracks))
+            products = None
+            if before and prepared:
+                before = before._replace(saved_motion=prepared)
+        body = JSONResponse(report).body
+        with self.store.lock:
+            if versions:
+                source.verify_setup(versions.setup)
+                source.verify_tracks(versions.tracks)
+            after = revision(source, versions) if before else None
+            self.cache.remember(source, before, after, products, report, body)
+        return body, versions
+
+    def _prepare_projection(self, source, raw, cal, unavailable):
+        """Prepare just the missing measurement geometry, without rendering an editor preview."""
+        with self.store.projection_lock:
+            try:
+                return load_projection(source, raw, cal), None
+            except HTTPException:
+                pass
+            try:
+                recording = self.store.recording(source.owner, source.video_id)
+            except HTTPException as exc:
+                if exc.status_code == 404:
+                    raise unavailable from exc
+                raise
+            if recording.source != source.source or recording.calibration() != cal:
+                raise SetupChanged()
+            key = projection_key(recording, raw, cal)
+            plane = _plane(recording, raw, cal)
+            recording.verify_current()
+            saved = save_projection(recording, raw, cal, key, plane.ground)
+            if not saved:
+                raise unavailable
+            return plane.ground, saved
+
+    def saved_report(self, source: ReportSource, tracks: str, *, prepare: bool = False):
+        prepared = None
         try:
-            raw = source.read_tracks(guard=self.store.lock)
+            raw = source.read_tracks(guard=self.store.lock, expected=tracks)
             video = _report_video(raw, source.view)
             cal, timing = source.report_setup()
             if cal:
                 try:
                     projection = load_projection(source, raw, cal)
-                except HTTPException:
-                    # A pinned camera preview may precede its first online report.
-                    if not prepare or self.store.find_video(source.owner, source.video_id) is None:
+                except HTTPException as exc:
+                    if not prepare:
                         raise
-                    online = self.store.recording(source.owner, source.video_id)
-                    if online.source != source.source:
-                        raise HTTPException(409, 'The saved report does not match this Run source.')
-                    self.measure(online)
-                    projection = load_projection(source, raw, cal)
+                    projection, prepared = self._prepare_projection(source, raw, cal, exc)
                 result = analyse(raw, cal, projection)
             else:
                 result = analyse(raw, None, timing=timing)
@@ -49,7 +98,7 @@ class ResultService:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
         source.verify_current()
         result['video'] = dict(video, calibration=result['calibration'], timing=result.get('timing'))
-        return dict(session_id=source.source.session_id, run_id=source.source.run_id, result=result)
+        return dict(session_id=source.source.session_id, run_id=source.source.run_id, result=result), prepared
 
     def measure(self, recording: Recording, *, expected: str | None = None) -> tuple[dict, ProjectionFiles | None]:
         """Return measurements with the exact geometry used for their preview."""
@@ -74,13 +123,7 @@ class ResultService:
             raw = recording.read_tracks(guard=self.store.lock, expected=expected)
             try:
                 key = projection_key(recording, raw, cal) if recording.source else None
-                plane = TrackPlane(
-                    recording.path,
-                    recording.folder,
-                    cal,
-                    matrix_for(cal),
-                    frame_range=media.tracked_range(raw),
-                )
+                plane = _plane(recording, raw, cal)
             except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
                 result = analyse(raw, cal)
                 result['bird_error'] = _preview_error(exc)
@@ -108,6 +151,11 @@ class ResultService:
                 return result, None
             files = ProjectionFiles(saved, *alignment) if saved and alignment and alignment[0] else None
             return result, files
+
+
+def _plane(recording, raw, cal):
+    return TrackPlane(recording.path, recording.folder, cal, matrix_for(cal),
+                      frame_range=media.tracked_range(raw))
 
 
 def _report_video(raw, view):
