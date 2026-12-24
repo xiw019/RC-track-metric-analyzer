@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { nearbyFrames, summarizeFrames } from "../src/replay/frameData.ts";
 import { bySamples, frameRange, sampleAtFrame, sessionTrace } from "../src/replay/paths.ts";
 
 const point = (frame) => ({ frame, x: frame, y: 7, observed: true });
@@ -52,8 +53,37 @@ test("Missing frames, corrections and recovery dots stay separate", () => {
   assert.deepEqual(sessionTrace(rows), {
     d: "M1.0 7.0 M4.0 7.0 M5.0 7.0 L6.0 7.0 M10.0 7.0",
     dots: "M12.0 4.0l.01 0",
-    holes: [{ start: 2, end: 3 }],
   });
+  assert.deepEqual(summarizeFrames(rows, 1, 10).gaps, [
+    { from: 2, to: 3 }, { from: 7, to: 9 },
+  ]);
+});
+
+test("Missing rows and predictions share gap markers, only recorded misses can be scanned", () => {
+  const rows = [
+    point(8), point(10), { frame: 12, observed: false, recovery: {} },
+    { ...point(13), reidentified: true }, point(13), point(20),
+  ];
+  assert.deepEqual(summarizeFrames(rows, 9, 14), {
+    gaps: [{ from: 9, to: 9 }, { from: 11, to: 12 }, { from: 14, to: 14 }],
+    missing: 1, omitted: 3, candidates: 1, matches: [13],
+  });
+  assert.deepEqual(summarizeFrames([], 100, 999999), {
+    gaps: [{ from: 100, to: 999999 }], missing: 0, omitted: 999900, candidates: 0, matches: [],
+  });
+});
+
+test("Frame details stay in the clip and show absent rows without borrowing a neighbor", () => {
+  const rows = [point(10), point(15), point(900000)];
+  const short = nearbyFrames(rows, 11, 10, 12);
+  assert.deepEqual(short.map((r) => r.frame), [10, 11, 12]);
+  assert.deepEqual(short.map((r) => r.sample), [rows[0], undefined, undefined]);
+  for (const frame of [10, 17, 657891, 900000]) {
+    const group = nearbyFrames(rows, frame, 10, 900000);
+    assert.equal(group.length, 7);
+    assert.ok(group.some((r) => r.frame === frame));
+    for (const r of group) assert.equal(r.sample, rows.find((s) => s.frame === r.frame));
+  }
 });
 
 test("Chart builders cache empty results and keep their settings independent", () => {

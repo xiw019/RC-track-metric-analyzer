@@ -2,7 +2,7 @@ import { memo, useMemo } from "react";
 import type { CSSProperties } from "react";
 import { Download, Flag, Play, Trophy } from "lucide-react";
 import type { Result, ResultCar, Video, Lap } from "../types";
-import { carColor, frameRange, sessionTrace } from "./paths";
+import { carColor, frameRange, sampleAtFrame, sessionTrace } from "./paths";
 import { carPathTable, lapTable, fastest, lapAt } from "./records";
 import "./car-records.css";
 
@@ -99,7 +99,7 @@ function Record({
 }: Omit<Props, "result"> & { car: ResultCar }) {
   const active = focus.id === car.id;
   const lap = active ? selected : undefined;
-  const row = car.samples[frame - (car.samples[0]?.frame ?? 0)];
+  const row = sampleAtFrame(car.samples, frame);
   const best = useMemo(() => fastest(car), [car]);
   const current = lapAt(car, frame, lap);
   const full = sessionTrace(car.samples).d;

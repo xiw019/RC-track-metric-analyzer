@@ -153,6 +153,16 @@ For the Windows concurrency check, run separate desktop TestClient threads for 2
 
 Restart the server to discard all entries. Reverting this change needs no conversion. The cache is local to one process and never caches a failed response. Large responses beyond the byte budget continue to use the normal measurement path.
 
+## Sparse replay
+
+On the editor and playback code shared by `3bc0f06` and `15f221b`, omitting rows F20–24 made the editor show the position for F25 at F20 and the one for F30 at F25. Restoring the five rows as explicitly lost samples made the original flow work. The [Chrome regression](../frontend/tests/sparseReplay.browser.mjs) removes those rows for one response. At F20 check an empty overlay, blank coordinates, a highlighted No data row and the camera label. At F25 check the actual position and highlight. Seek back, then jump to F19 and return to F20 with the gap controls.
+
+[Frame tests](../frontend/tests/paths.test.mjs) combine absent and predicted frames in one interval without enabling recovery for nonexistent rows. They also cover empty data, duplicate frame numbers, clipped ends and a long gap. [Camera tests](../frontend/tests/car-cameras.test.mjs) check that zoom smoothing stops at a gap and tags return on the first observed frame. An independent comparison of 29,100 dense crops matched the baseline. Another 29,100 sparse crops matched a reference built from contiguous neighbors.
+
+For [recordings A and B](#recording-checks), use the original frame numbers from the stored detections. A contains 900 frames for two cars and B contains 1,799 for two cars. Compare lookup, nearby rows, gap membership, tags and crop availability with a separate map keyed by frame. All 5,398 car and frame pairs agreed, including 2,400 observed rows and 2,998 absent rows. In Chrome check both overlays and the selected car's pixel coordinates at nine positions per recording. These include cars 4 and 5 at F103, cars 14 and 17 at F633, and the gaps at F222 and F716. All 36 report replay hashes, results and JSON and CSV exports matched the previous build.
+
+The inputs contain saved detections, not a fresh tracking run. This exercise does not establish vehicle identity after an occlusion. To roll back, revert the client module and rebuild. No stored samples, report coverage or tracking code changed.
+
 ## Draft boxes and report focus
 
 At `3bc0f06`, open Frame data for a single car, reselect at F20, pick the original and a second car, then remove the original. Chrome still offered Resume from F20. The API accepted a different car ID and the worker replaced it with the old ID. Editing a saved name could also overwrite an unsaved box name, and restoring boxes during manual selection left drawing active.

@@ -31,7 +31,8 @@ import type {
   ResultCar,
   Video,
 } from "../types";
-import { carColor, frameRange, sessionTrace } from "./paths";
+import { carColor, frameRange, sampleAtFrame } from "./paths";
+import { summarizeFrames } from "./frameData";
 import GridOverlay from "../calibration/GridOverlay";
 import type { GridEdits } from "../calibration/useGridEdits";
 import "./race-player.css";
@@ -171,21 +172,20 @@ export default function RacePlayer({
     () => rows ? frameRange(rows, first, last) : [],
     [rows, first, last],
   );
-  const { holes } = sessionTrace(samples);
   const gapMarkers = useMemo(
     () =>
-      holes.map((g) => (
+      summarizeFrames(samples, first, last).gaps.map((g) => (
         <i
-          key={g.start}
+          key={g.from}
           style={{
-            left: (100 * (g.start - first)) / frameCount + "%",
-            width: (100 * (g.end - g.start + 1)) / frameCount + "%",
+            left: (100 * (g.from - first)) / frameCount + "%",
+            width: (100 * (g.to - g.from + 1)) / frameCount + "%",
           }}
         />
       )),
-    [holes, first, frameCount],
+    [samples, first, last, frameCount],
   );
-  const sample = focus?.samples[frame - (focus.samples[0]?.frame ?? 0)];
+  const sample = sampleAtFrame(samples, frame) ?? undefined;
   const center =
     sample?.observed ? sample : sample?.recovery ?? (sample?.state === "lost" ? undefined : sample);
   const scale = zoom && review && center ? 2.4 : 1;
@@ -619,7 +619,7 @@ export default function RacePlayer({
               {review &&
                 layers.boxes &&
                 result?.cars.map((car) => {
-                  const row = car.samples[frame - result.start_frame];
+                  const row = sampleAtFrame(car.samples, frame);
                   if (!row || (row.state === "lost" && !row.recovery))
                     return null;
                   const hit = row.observed ? undefined : row.recovery,

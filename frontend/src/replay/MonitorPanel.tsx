@@ -1,6 +1,6 @@
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed } from "./speedColors";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import type { Result, ResultCar } from "../types";
 import { appearanceSummary } from "../analysis/engine";
-import { bySamples, carColor } from "./paths";
+import { carColor, sampleAtFrame } from "./paths";
+import { nearbyFrames, summarizeFrames } from "./frameData";
 import { trackingStatus } from "./tracking";
 import GMeter from "./GMeter";
 
@@ -29,6 +30,7 @@ interface Props {
   car: ResultCar;
   frame: number;
   fps: number;
+  savedEnd: number;
   seek: (frame: number) => void;
   onCar: (n: number) => void;
   rename: () => void;
@@ -38,26 +40,9 @@ interface Props {
   recover: () => void;
   retry: () => void;
   reselect: () => void;
-  canReselect: boolean;
 }
 const number = (n?: number | null, digits = 1) =>
   n == null ? "—" : n.toFixed(digits);
-const summarize = bySamples((samples) => {
-  const gaps: { from: number; to: number }[] = [];
-  const matches: number[] = [];
-  let missing = 0,
-    candidates = 0;
-  for (const s of samples) {
-    if (s.reidentified) matches.push(s.frame);
-    if (s.observed) continue;
-    missing++;
-    if (s.recovery) candidates++;
-    const prev = gaps.at(-1);
-    if (prev && prev.to + 1 === s.frame) prev.to = s.frame;
-    else gaps.push({ from: s.frame, to: s.frame });
-  }
-  return { gaps, missing, candidates, matches };
-});
 function readout(
   label: string,
   icon: typeof Timer,
@@ -86,6 +71,7 @@ export default function MonitorPanel({
   car,
   frame,
   fps,
+  savedEnd,
   seek,
   onCar,
   rename,
@@ -95,16 +81,22 @@ export default function MonitorPanel({
   recover,
   retry,
   reselect,
-  canReselect,
 }: Props) {
   const [details, setDetails] = useState(false);
   const { stats, samples } = car;
-  const { gaps, missing, candidates, matches } = summarize(samples);
-  const idx = frame - (samples[0]?.frame ?? 0),
-    s = samples[idx];
+  const first = result.start_frame;
+  const canReselect = frame >= first && frame < savedEnd;
+  const { gaps, missing, omitted, candidates, matches } = useMemo(
+    () => summarizeFrames(samples, first, savedEnd),
+    [samples, first, savedEnd],
+  );
+  const s = sampleAtFrame(samples, frame);
+  const measured = s?.observed ? s : undefined;
+  const status = frame < first || frame > savedEnd ? "Out of range" : trackingStatus(s);
+  const emptyScan = omitted ? "No recorded gaps to scan" : "No gaps to scan";
   const nextMatch = matches.find(n => n > frame) ?? matches[0];
   const { unit } = useReplayDisplay();
-  const speed = displaySpeed(s?.observed ? s.speed : null, unit);
+  const speed = displaySpeed(measured?.speed ?? null, unit);
   const peak = displaySpeed(stats.top_speed, unit);
   const max = peak ? Math.ceil(peak / 5) * 5 : 0;
   const fraction = max && speed != null ? Math.min(speed / max, 1) : 0;
@@ -120,8 +112,8 @@ export default function MonitorPanel({
   const target =
     inside || gap?.from === frame + 1 ? gap : (firstLongGap ?? gaps[0]);
   const appearance = appearanceSummary(result.association);
-  const lastGood = target && Math.max(result.start_frame, target.from - 1);
-  const from = Math.max(0, Math.min(idx - 3, samples.length - 7));
+  const lastGood = target && target.from > first ? target.from - 1 : undefined;
+  const viewGap = lastGood == null || frame === lastGood;
   const coverage = number(stats.observed_fraction * 100);
   const xy = (title: string, x?: number, y?: number, digits = 1) => (
     <div className="coords">
@@ -196,7 +188,7 @@ export default function MonitorPanel({
           {s?.state === "lost"
             ? xy("Center · px")
             : xy("Center · px", s?.x, s?.y)}
-          {xy("Ground · m", s?.world?.[0], s?.world?.[1], 2)}
+          {xy("Ground · m", measured?.world?.[0], measured?.world?.[1], 2)}
           {s?.recovery && (
             <div className="candidate">
               {xy(
@@ -213,19 +205,19 @@ export default function MonitorPanel({
               <span title="RF-DETR detection confidence">RF score</span>
               <span>{unit}</span>
             </div>
-            {samples.slice(from, from + 7).map((row) => (
+            {nearbyFrames(samples, frame, first, savedEnd).map(({ frame: n, sample: row }) => (
               <button
                 className="tr"
-                aria-current={row.frame === frame}
-                key={row.frame}
-                onClick={() => seek(row.frame)}
+                aria-current={n === frame}
+                key={n}
+                onClick={() => seek(n)}
               >
-                <span>{row.frame}</span>
+                <span>{n}</span>
                 <span>{trackingStatus(row)}</span>
                 <span>
-                  {row.recovery ? number(row.recovery.score * 100) + "%" : "—"}
+                  {row?.recovery ? number(row.recovery.score * 100) + "%" : "—"}
                 </span>
-                <span>{number(displaySpeed(row.observed ? row.speed : null, unit))}</span>
+                <span>{number(displaySpeed(row?.observed ? row.speed : null, unit))}</span>
               </button>
             ))}
           </div>
@@ -235,7 +227,7 @@ export default function MonitorPanel({
           <div className="line">
             <span className={"observed" + (!s?.observed ? " pending" : "")}>
               <i />
-              {trackingStatus(s)}
+              {status}
             </span>
             <small>F{frame}</small>
           </div>
@@ -248,7 +240,7 @@ export default function MonitorPanel({
               <span>Current speed</span>
               <span className={"observed" + (!s?.observed ? " pending" : "")}>
                 <i />
-                {trackingStatus(s)}
+                {status}
               </span>
             </div>
             <div className="speed">
@@ -256,19 +248,19 @@ export default function MonitorPanel({
               <em>{unit}</em>
               <span
                 className="tangent"
-                data-phase={s?.phase}
+                data-phase={measured?.phase}
                 title="Tangential acceleration estimated from consecutive track positions"
               >
-                {s?.phase === "accel"
+                {measured?.phase === "accel"
                   ? "Accelerating"
-                  : s?.phase === "decel"
+                  : measured?.phase === "decel"
                     ? "Slowing"
-                    : s?.phase === "steady"
+                    : measured?.phase === "steady"
                       ? "Steady"
                       : "No trend"}
                 <b>
-                  {s?.accel != null && s.accel > 0 ? "+" : ""}
-                  {number(s?.accel)} m/s²
+                  {measured?.accel != null && measured.accel > 0 ? "+" : ""}
+                  {number(measured?.accel)} m/s²
                 </b>
               </span>
             </div>
@@ -342,6 +334,7 @@ export default function MonitorPanel({
             </button>
           </div>
         </div>
+        {omitted > 0 && <div className="line"><span>No data</span><span>{omitted}</span></div>}
         {appearance && (
           <div className="line">
             <span>Appearance model</span>
@@ -372,11 +365,10 @@ export default function MonitorPanel({
               </span>
               <button
                 className="gap-jump"
-                onClick={() =>
-                  seek(frame === lastGood ? target.from : lastGood)
-                }
+                disabled={viewGap && frame === target.from}
+                onClick={() => seek(viewGap ? target.from : lastGood)}
               >
-                {frame === lastGood ? "View gap" : "Before gap"}
+                {viewGap ? "View gap" : "Before gap"}
                 <ArrowRight size={13} />
               </button>
             </div>
@@ -425,7 +417,7 @@ export default function MonitorPanel({
             !rf
               ? "Check the recovery options under Track"
               : !missing
-                ? "No gaps to scan"
+                ? emptyScan
                 : "Review missing frames using the recovery options under Track"
           }
           onClick={recover}

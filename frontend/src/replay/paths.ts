@@ -58,8 +58,7 @@ const shades = [
 ];
 export function traces(samples: Sample[]) {
   const segments: string[] = [],
-    dots: string[] = [],
-    holes: { start: number; end: number }[] = [];
+    dots: string[] = [];
   let previous = -2;
   for (const s of samples) {
     if (s.observed) {
@@ -79,12 +78,9 @@ export function traces(samples: Sample[]) {
             s.recovery.y.toFixed(1) +
             "l.01 0",
         );
-      const tail = holes.at(-1);
-      if (tail?.end === s.frame - 1) tail.end = s.frame;
-      else holes.push({ start: s.frame, end: s.frame });
     }
   }
-  return { d: segments.join(" "), dots: dots.join(" "), holes };
+  return { d: segments.join(" "), dots: dots.join(" ") };
 }
 // Preserve identity when focus changes or a different car is removed.
 export function carColor(id: number) {

@@ -5,6 +5,7 @@ import type { CSSProperties, RefObject } from "react";
 import { EyeOff } from "lucide-react";
 import type { Lap, ResultCar, Video } from "../types";
 import { fastest, lapAt, lapElapsed } from "./records";
+import { sampleAtFrame } from "./paths";
 import { cameraCrop, trackingStatus } from "./tracking";
 import "./car-camera.css";
 
@@ -38,8 +39,8 @@ export default function CarCamera({
   lap,
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const row = car.samples[frame - (car.samples[0]?.frame ?? 0)];
-  const tracked = row?.frame === frame && row.observed;
+  const row = sampleAtFrame(car.samples, frame);
+  const tracked = !!row?.observed;
   const { unit } = useReplayDisplay();
   const speed = tracked && showSpeed ? displaySpeed(row.speed, unit) : null;
   const current = lapAt(car, frame, lap);

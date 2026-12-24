@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import type { Video, Result, Lap } from "./types";
 import CarRecords from "./replay/CarRecords";
-import { carColor } from "./replay/paths";
+import { carColor, sampleAtFrame } from "./replay/paths";
 import RacePlayer from "./replay/RacePlayer";
 import RaceCharts from "./replay/RaceCharts";
 import BirdView from "./replay/BirdView";
@@ -86,7 +86,7 @@ function Review() {
       onLap={selectLap}
     />
   );
-  const sample = car.samples[frame - result.start_frame];
+  const sample = sampleAtFrame(car.samples, frame);
   const candidate = useMemo(
     () => car.samples.find((s) => s.recovery),
     [car.samples],

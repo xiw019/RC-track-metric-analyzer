@@ -33,8 +33,19 @@ test("Crops use source frame numbers and remain inside the image at every edge",
   assert.equal(cameraCrop(rows, 802, size), null);
 });
 
+test("Crops and tags resume on the actual frame and never smooth across a missing row", () => {
+  const rows = [sample(831, 500, 500, 120), sample(840, 620, 500)];
+  const cars = [{ id: 5, samples: rows }];
+  assert.equal(cameraCrop(rows, 832, size), null);
+  assert.equal(cameraTags(cars, 832, 1, view).size, 0);
+  assert.deepEqual(cameraCrop(rows, 840, size), cameraCrop(rows.slice(1), 840, size));
+  assert.equal(cameraCrop(rows, 840, size).width, 80);
+  assert.deepEqual([...cameraTags(cars, 840, 1, view).keys()], [5]);
+});
+
 test("Predictions and unconfirmed candidates never supply a car image", () => {
   const row = { ...sample(100, 500, 600), observed: false, state: "lost" };
+  assert.equal(trackingStatus(null), "No data");
   assert.equal(trackingStatus(row), "Lost");
   for (const state of ["lost", "predicted", "candidate"]) {
     assert.equal(cameraCrop([{ ...row, state }], 100, size), null);

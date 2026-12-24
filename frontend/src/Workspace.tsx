@@ -772,7 +772,7 @@ export default function Workspace({
               : startJob("retry")
           }
           reselect={reselect}
-          canReselect={frame < savedEnd}
+          savedEnd={savedEnd}
         />
       );
     if (mode === "select")

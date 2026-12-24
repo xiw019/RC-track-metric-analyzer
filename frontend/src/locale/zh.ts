@@ -812,6 +812,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Track again": "重新追踪",
   "Reselect car": "重新选车",
   Overview: "概览",
+  "Out of range": "超出范围",
+  "No recorded gaps to scan": "没有可扫描的缺失记录",
   "No gaps to scan": "没有需要检查的缺口",
   "Rescan gaps": "重新检查缺口",
   "Scan gaps": "扫描缺口",

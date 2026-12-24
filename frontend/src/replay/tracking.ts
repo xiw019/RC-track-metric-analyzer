@@ -1,7 +1,8 @@
 import type { ResultCar, Sample, Video } from "../types";
+import { lowerBound, sampleAtFrame } from "./paths.ts";
 
-export function trackingStatus(s?: Sample) {
-  if (!s) return "Out of range";
+export function trackingStatus(s?: Sample | null) {
+  if (!s) return "No data";
   if (s.state === "corrected") return "Corrected";
   if (s.reidentified) return "ReID match";
   if (s.state === "rf-confirmed") return "RF confirmed";
@@ -30,8 +31,8 @@ export function cameraTags(
   view: { left: number; top: number; right: number; bottom: number },
 ) {
   const visible = cars.flatMap((car) => {
-    const row = car.samples[frame - (car.samples[0]?.frame ?? 0)];
-    if (!row?.observed || row.frame !== frame) return [];
+    const row = sampleAtFrame(car.samples, frame);
+    if (!row?.observed) return [];
     const [x, y, w, h] = row.bbox;
     if (
       x > view.right ||
@@ -97,7 +98,7 @@ export function cameraCrop(
   video: Pick<Video, "width" | "height">,
   padding = 1.6,
 ) {
-  const index = frame - (samples[0]?.frame ?? 0);
+  const index = lowerBound(samples, frame);
   const row = samples[index];
   if (!row?.observed || row.frame !== frame) return null;
 
