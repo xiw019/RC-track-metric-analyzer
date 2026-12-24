@@ -46,7 +46,6 @@ import ActivityTrash, {
 } from "./ActivityTrash";
 import "./activities.css";
 
-const RunWorkbench = lazy(() => import("../analysis/workbench/RunWorkbench"));
 const SavedReport = lazy(() => import("../analysis/workbench/SavedReport"));
 const RunResults = lazy(() => import("../analysis/workbench/RunResults"));
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
@@ -536,34 +535,19 @@ export default function ActivityWorkspace({
           />
         </Suspense>
       )}
-      {view?.kind === "results" && (
+      {(view?.kind === "results" || view?.kind === "report") && (
         <Suspense fallback={<p role="status">Working…</p>}>
-          <RunResults
-            key={view.runId}
-            owner={view}
-            {...reviewProps}
-            back={() => backToRuns()}
-          />
-        </Suspense>
-      )}
-      {(view?.kind === "timing" || view?.kind === "report") && (
-        <Suspense fallback={<p role="status">Working…</p>}>
-          {view.kind === "report" ? (
+          {view.kind === "results" ? (
+            <RunResults key={view.runId} owner={view} {...reviewProps} back={() => backToRuns()} />
+          ) : (
             <SavedReport
-              key={`${view.sessionId}/${view.runId}/${view.linkId}`}
+              key={view.linkId}
               source={view}
               {...reviewProps}
               back={(refresh) => {
                 backToRuns();
                 if (refresh) refreshCatalogue();
               }}
-            />
-          ) : (
-            <RunWorkbench
-              title={view.title}
-              source={view}
-              {...reviewProps}
-              back={() => backToRuns()}
             />
           )}
         </Suspense>

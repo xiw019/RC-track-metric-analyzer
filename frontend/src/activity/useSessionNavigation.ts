@@ -7,7 +7,6 @@ import { createSessionSearch } from "./sessionSearch";
 type HomeTab = "sessions" | "tracks";
 type View =
   | { kind: "results"; sessionId: string; runId: string; title: string }
-  | { kind: "timing"; sessionId: string; runId: string; title: string }
   | ({ kind: "report"; title: string } & ReportOwner)
   | { kind: "live"; sessionId: string };
 

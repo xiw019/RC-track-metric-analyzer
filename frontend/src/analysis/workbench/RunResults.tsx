@@ -14,6 +14,7 @@ type Results = {
   run_id: string;
   results: Measurement[];
   adopted: string | null;
+  has_choice: boolean;
   publication: "ready" | "pending" | "review" | "empty";
   version: number;
 };
@@ -90,9 +91,10 @@ export default function RunResults({ owner, readOnly, sources, back }: {
     </div>
   );
 
+  const onlyLive = selected?.kind === "live" && index.adopted === "live" && index.results.length === 1;
   return <>
-    <div className="actBar runResultChoice">
-      <label>
+    {!onlyLive && <div className="actBar runResultChoice">
+      {!!index.results.length && <label>
         <span>Timing source</span>
         <select ref={picker} value={selected?.id ?? ""} disabled={saving} onChange={(e) => setPreview(e.target.value)}>
           {!selected && <option value="" disabled>Choose a result</option>}
@@ -102,9 +104,14 @@ export default function RunResults({ owner, readOnly, sources, back }: {
             </option>
           ))}
         </select>
-      </label>
+      </label>}
+      {index.has_choice && !index.adopted && (
+        <span role="status">The chosen result changed or is unavailable. This Run is excluded from totals.</span>
+      )}
       {!selected ? <>
-        <span role="status">{index.publication === "review" ? "Review the timing source before using these results." : "No measurements yet."}</span>
+        <span role="status">{index.results.length
+          ? "Review the timing source before using these results."
+          : "Return to the Run list to check the recordings and analyze them again."}</span>
         <button onClick={back}>Back to runs</button>
       </> : pending ? (
         <span role="status">Timing summary pending.</span>
@@ -113,7 +120,7 @@ export default function RunResults({ owner, readOnly, sources, back }: {
       ) : <>
         <span role="status">Preview only. Lap times are not combined.</span>
       </>}
-    </div>
+    </div>}
     {warning}
     {selected?.kind === "live" && (
       <RunWorkbench title={title} source={{ kind: "timing", sessionId, runId }}

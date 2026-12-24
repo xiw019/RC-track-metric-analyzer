@@ -105,7 +105,11 @@ export async function checkCameraSession(page, origin) {
   await timing.and(page.locator(":focus")).waitFor();
   await page.keyboard.press("Enter");
   await page.locator(".runSummary tbody tr").first().waitFor();
-  assert.deepEqual(unexpected.splice(0), [["POST", "/api/live/stop"]]);
+  assert.equal(await page.locator(".runResultChoice").count(), 0, "A single Live clock needs no picker");
+  assert.deepEqual(unexpected.splice(0), [
+    ["POST", "/api/live/stop"],
+    ["GET", `/api/activities/${owner.id}/runs/${run.id}/results`],
+  ]);
   await page.goto("about:blank");
   await page.unroute(list);
   status = camera;
@@ -195,6 +199,7 @@ export async function checkCameraSession(page, origin) {
         if (reads === 1)
           return r.fulfill({ status: 503, json: { detail: "Unavailable" } });
         if (reads === 2) return r.fulfill({ json: other });
+        if (reads === 3) return r.fulfill({ json: { ...owner, runs: undefined } });
       }
       if (stopping) await pending.promise;
       await r.continue();
@@ -222,8 +227,8 @@ export async function checkCameraSession(page, origin) {
       }
     } else {
       if (mode === "retry") {
-        // The second response is successful but belongs to another Session.
-        for (let i = 1; i <= 2; i++) {
+        // Reject another Session and a summary without Run details.
+        for (let i = 1; i <= 3; i++) {
           await page.getByRole("alert").waitFor();
           assert.equal(reads, i);
           await Promise.all([
@@ -235,7 +240,7 @@ export async function checkCameraSession(page, origin) {
       await page.locator(".runSummary tbody tr").first().waitFor();
       assert.equal(await page.getByRole("alert").count(), 0);
     }
-    assert.equal(reads, mode === "retry" ? 3 : 1);
+    assert.equal(reads, mode === "retry" ? 4 : 1);
     await page.goto("about:blank");
     await page.unroute(list);
     await page.unroute(detail);

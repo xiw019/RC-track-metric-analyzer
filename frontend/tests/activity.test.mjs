@@ -15,12 +15,12 @@ import {
   updated,
 } from "../src/activity/model.ts";
 
-test("the Run opens a timing view only when it has timing or competing sources", () => {
+test("all saved Live clocks recheck adoption while unmeasured recordings stay in setup", () => {
   const raw = { available: true, tracked: false };
   const report = { available: false, tracked: true };
   for (const sources of [[], [raw], [raw, raw]]) {
     assert.equal(timingView({ sources }), undefined);
-    assert.equal(timingView({ sources, timing: true }), "timing");
+    assert.equal(timingView({ sources, timing: true }), "results");
     assert.equal(timingView({ sources, timing: true, has_choice: true }), "results");
     assert.equal(timingView({ sources, has_choice: true }), "results");
   }

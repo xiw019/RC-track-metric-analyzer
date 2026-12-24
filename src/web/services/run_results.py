@@ -72,7 +72,7 @@ def _present(session, run, results, choice):
     else:
         publication = 'review' if choice or results else 'empty'
     return dict(session_id=session, run_id=run, version=version, results=results,
-                adopted=selected and selected['id'],
+                adopted=selected and selected['id'], has_choice=choice is not None,
                 publication=publication)
 
 

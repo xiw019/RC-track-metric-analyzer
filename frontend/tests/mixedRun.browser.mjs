@@ -334,18 +334,37 @@ try {
   const session = await (await b.request.get(origin + "/api/activities/" + owner.id)).json();
   assert.equal(session.runs[0].has_choice, true);
   for (const source of session.runs[0].sources) source.tracked = false;
-  await b.route(origin + "/api/activities", (r) => r.fulfill({ json: [session] }), { times: 1 });
-  const currentIndex = await read();
-  await b.route(url, (r) => r.fulfill({ json: {
-    ...currentIndex, adopted: null, publication: "review",
-    results: currentIndex.results.filter((result) => result.kind === "live"),
-  } }), { times: 1 });
+  // Start from a stale catalogue that predates the other window's adoption.
+  await b.route(origin + "/api/activities", (r) => r.fulfill({ json: [{
+    ...session, runs: [{ ...session.runs[0], has_choice: false }],
+  }] }), { times: 1 });
   await b.reload();
   await button(b, "Open run").click();
-  await b.getByText("Review the timing source before using these results.").waitFor();
-  assert.equal(await picker(b).inputValue(), "");
-  assert.equal(await rows(b).count(), 0);
-  assert.equal((await read()).adopted, front.id);
+  await picker(b).waitFor();
+  assert.equal(await picker(b).inputValue(), front.id);
+  await button(b, "Back to runs").click();
+  const currentIndex = await read();
+  for (const live of [true, false]) {
+    await b.route(url, (r) => r.fulfill({ json: {
+      ...currentIndex, adopted: null, publication: "review",
+      results: live ? currentIndex.results.filter((result) => result.kind === "live") : [],
+    } }), { times: 1 });
+    await button(b, "Open run").click();
+    await b.getByText(/The chosen result changed or is unavailable/).waitFor();
+    assert.equal(await rows(b).count(), 0);
+    if (live) {
+      assert.equal(await picker(b).inputValue(), "");
+      await picker(b).selectOption("live");
+      await rows(b).first().waitFor();
+      await button(b, "Use this result").waitFor();
+    } else {
+      assert.equal(await picker(b).count(), 0);
+      await b.getByText(/Return to the Run list/).waitFor();
+    }
+    await button(b, "Back to runs").click();
+    await button(b, "Open run").and(b.locator(":focus")).waitFor();
+    assert.equal((await read()).adopted, front.id);
+  }
   assert.deepEqual(errors, []);
   console.log("Two-window Run result preview, selection, conflict and reopen passed.");
 } finally {

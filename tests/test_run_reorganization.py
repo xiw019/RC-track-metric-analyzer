@@ -173,6 +173,7 @@ class MixedRunTests(unittest.TestCase):
             self.assertTrue(run['timing'])
             self.assertFalse(any(source['tracked'] for source in run['sources']))
             self.assertTrue(run.get('has_choice'))
+            self.assertTrue(result['has_choice'])
             client.put(url, json=dict(adopted='live', version=result['version'])).raise_for_status()
             restored = client.get(self.home + '/standings').raise_for_status().json()
             self.assertEqual([row['laps'][0]['duration'] for row in restored['entries']], [3, 4])
