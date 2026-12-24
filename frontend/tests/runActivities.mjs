@@ -356,10 +356,19 @@ try {
   await home.getByText("独立检验误差", { exact: true }).waitFor();
   for (const width of [390, 768, 1366]) {
     await page.setViewportSize({ width, height: 768 });
-    for (const view of await views.all()) {
-      const box = await view.boundingBox();
+    // Measure both SVG viewports in the same layout after resizing.
+    const boxes = await views.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { x, width, height } = node.getBoundingClientRect();
+        return { x, width, height, visible: node.checkVisibility() };
+      }),
+    );
+    assert.equal(boxes.length, 2);
+    for (const box of boxes) {
       assert.ok(
-        box && box.width > 160 && box.x >= 0 && box.x + box.width <= width,
+        box.visible && box.height > 0 && box.width > 160 &&
+          box.x >= 0 && box.x + box.width <= width,
+        `Alignment viewport at ${width}px: ${JSON.stringify(box)}`,
       );
     }
   }
