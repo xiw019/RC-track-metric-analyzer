@@ -82,6 +82,14 @@ test("Reports preserve absolute video frames and leave tracking gaps empty", () 
   );
   assert.equal(trendFor(sample).color, trends.decel.color);
 });
+test("Replay keeps the world origin separate from the manual grid anchor", () => {
+  const bird = { ...result.bird, gridOrigin: [15, 45], maskOrigin: [0.4, 0.2] };
+  const replay = recordingSession(v, { ...result, bird });
+  assert.deepEqual(replay.origin, [-10, -5]);
+  assert.deepEqual(replay.bird.gridOrigin, [15, 45]);
+  assert.deepEqual(recordingSession(v, result).origin, [0, 0]);
+  assert.equal(recordingSession(v, { ...result, bird: undefined }).origin, undefined);
+});
 test("The last 30 seconds of a three-hour recording keep the original clock", () => {
   const frames = 3 * 3600 * 60;
   const first = frames - 1800;

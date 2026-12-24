@@ -1,4 +1,4 @@
-import type { Chrono, Lap, LapTrace, ResultCar } from "../types";
+import type { BirdProjection, Chrono, Lap, LapTrace, Point, ResultCar } from "../types";
 import { fastest } from "./records.ts";
 
 export type LapRef = { car: number; lap: number };
@@ -72,76 +72,23 @@ export function valueAt(values: number[], position: number) {
   return values[i] + (position - i) * (values[i + 1] - values[i]);
 }
 
-/** Time gap to the other lap at the point this lap has reached. Positive is slower. */
-export function gapAt(lap: LapTrace, other: LapTrace, elapsed: number) {
-  return elapsed - valueAt(other.time, positionAt(lap, elapsed));
-}
-
 /** Gap along the lap, one value for each analysis point. */
 export function gapTrace(lap: LapTrace, other: LapTrace) {
   return lap.time.map((t, i) => t - other.time[i]);
 }
 
-export function sectorDeltas(lap: LapTrace, other?: LapTrace) {
-  return lap.sectors.map((t, i) => (other ? t - other.sectors[i] : null));
-}
-
-/** Median based cut, matching the server: laps 7% over the median are mistakes. */
-export function cleanLaps(times: number[]) {
-  const sorted = [...times].sort((a, b) => a - b);
-  const m = sorted.length >> 1;
-  const median = sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
-  return times.map((t) => t < median * 1.07);
-}
-
 export const GAIN = "#7aaaff";
 export const LOSS = "#f1bb72";
 
-/** Least squares map from floor metres to overhead pixels, taken from the samples. */
-export function floorToOverhead(cars: ResultCar[]) {
-  const rows: [number, number, number, number][] = [];
-  for (const car of cars)
-    for (const s of car.samples)
-      if (s.world && s.bev && s.observed) rows.push([s.world[0], s.world[1], s.bev[0], s.bev[1]]);
-  if (rows.length < 3) return undefined;
-  // Normal equations for [x y 1] · A = [u v].
-  const m = [0, 0, 0, 0, 0, 0, 0, 0, 0],
-    bu = [0, 0, 0],
-    bv = [0, 0, 0];
-  for (const [x, y, u, v] of rows) {
-    const r = [x, y, 1];
-    for (let i = 0; i < 3; i++) {
-      for (let j = 0; j < 3; j++) m[i * 3 + j] += r[i] * r[j];
-      bu[i] += r[i] * u;
-      bv[i] += r[i] * v;
-    }
-  }
-  const solve = (b: number[]) => {
-    const a = m.slice(),
-      x = b.slice();
-    for (let c = 0; c < 3; c++) {
-      let p = c;
-      for (let r = c + 1; r < 3; r++) if (Math.abs(a[r * 3 + c]) > Math.abs(a[p * 3 + c])) p = r;
-      for (let k = 0; k < 3; k++) [a[c * 3 + k], a[p * 3 + k]] = [a[p * 3 + k], a[c * 3 + k]];
-      [x[c], x[p]] = [x[p], x[c]];
-      const d = a[c * 3 + c];
-      if (Math.abs(d) < 1e-12) return undefined;
-      for (let r = 0; r < 3; r++) {
-        if (r === c) continue;
-        const f = a[r * 3 + c] / d;
-        for (let k = 0; k < 3; k++) a[r * 3 + k] -= f * a[c * 3 + k];
-        x[r] -= f * x[c];
-      }
-    }
-    return x.map((v, i) => v / a[i * 3 + i]);
-  };
-  const U = solve(bu),
-    V = solve(bv);
-  if (!U || !V) return undefined;
-  return ([x, y]: [number, number]): [number, number] => [
-    U[0] * x + U[1] * y + U[2],
-    V[0] * x + V[1] * y + V[2],
-  ];
+// Manual calibration can anchor the grid at a corner other than world (0, 0).
+// maskOrigin is the floor position in metres at the top left of the image.
+export function overheadOrigin({ maskOrigin, gridOrigin, ppm }: BirdProjection): Point {
+  return maskOrigin ? [-maskOrigin[0] * ppm, -maskOrigin[1] * ppm] : gridOrigin;
+}
+
+export function floorToOverhead(view: BirdProjection) {
+  const [u, v] = overheadOrigin(view);
+  return ([x, y]: Point): Point => [u + x * view.ppm, v + y * view.ppm];
 }
 
 /** Colour each stretch of the lap by whether it gained or lost time. */

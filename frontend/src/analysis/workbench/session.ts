@@ -1,3 +1,4 @@
+import { overheadOrigin } from "../../replay/chrono.ts";
 import { bySamples, sampleAtFrame, samplesBetween } from "../../replay/paths.ts";
 import { speedCeiling } from "../../replay/speedColors.ts";
 import { clipRange } from "../../activity/model.ts";
@@ -128,7 +129,7 @@ export function recordingSession(v: Video, r: Result | null, tracks?: string, ow
     // The virtual circuit needs the projection and track limits.
     bird,
     limits: calibration?.drive_mask?.outer,
-    origin: bird?.gridOrigin,
+    origin: bird && overheadOrigin(bird),
     ppm: bird?.ppm,
     finish: bird?.finish ?? [],
     turns: chrono?.corners ?? [],

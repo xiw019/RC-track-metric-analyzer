@@ -83,21 +83,18 @@ export default function ReviewDetails({
     () => defaultComparison(result.cars, shownRef),
     [result.cars, shownRef?.car, shownRef?.lap],
   );
-  const toOverhead = useMemo(
-    () => (result.bird ? floorToOverhead(result.cars) : undefined),
-    [result],
-  );
   const marks = useMemo<Marks | undefined>(() => {
-    const chrono = result.chrono;
+    const { bird, chrono } = result;
     const a = trace(chrono, shownRef),
       b = trace(chrono, compare);
-    if (!toOverhead || !chrono?.path || !a || !b) return undefined;
+    if (!bird || !chrono?.path || !a || !b) return undefined;
+    const toOverhead = floorToOverhead(bird);
     return {
-      line: chrono.path.map((p) => toOverhead(p)),
+      line: chrono.path.map(toOverhead),
       colors: gainColors(a, b),
       dots: a.brakes.map((x) => toOverhead(x.world)),
     };
-  }, [toOverhead, result, shownRef?.car, shownRef?.lap, compare]);
+  }, [result, shownRef?.car, shownRef?.lap, compare]);
   return (
     <>
       <SessionDetails
