@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { fetchLap, type SavedSummary } from "../../library/recording.ts";
 import { api } from "../../api";
 import { runPath } from "../../activity/model.ts";
+import type { Library } from "../../live/vehicleChanges";
 import {
   recordedRows,
   recordedTrace,
@@ -27,6 +28,7 @@ export function useRows(source: RunSource, active: boolean, assigned?: AssignedC
     source.kind === "timing" ? runPath(source.sessionId, source.runId) : undefined;
   const replay = source.kind === "timing" ? undefined : source.replay;
   const [rows, setRows] = useState<Row[]>();
+  const [passages, setPassages] = useState<Passage[]>();
   const [error, setError] = useState(false);
   const saved = useMemo(
     () => (replay ? recordedRows(replay, assigned) : undefined),
@@ -62,7 +64,11 @@ export function useRows(source: RunSource, active: boolean, assigned?: AssignedC
           } else if (next.laps.length) {
             setRows((current) => timingRows(base, next, current));
           }
-          if (!active) return;
+          if (!active) {
+            // Another window can be timing this Run even in a saved view.
+            setPassages(next.reason ? laps : undefined);
+            return;
+          }
         }
       } catch {
         if (c.signal.aborted) return;
@@ -78,7 +84,16 @@ export function useRows(source: RunSource, active: boolean, assigned?: AssignedC
       window.clearTimeout(timer);
     };
   }, [active, base]);
-  return { rows: saved ?? rows ?? [], error, ready: !error && !!(saved ?? rows) };
+  // An identity edit replaces the roster, never the journal or its ordering.
+  function regroup({ entries, identities }: Library) {
+    if (source.kind !== "timing" || !base || !passages) return;
+    const names = new Map(identities.map((car) => [car.id, car.name]));
+    const roster = entries.filter((e) => e.run === source.runId)
+      .map(({ id, vehicle, vehicle_id }) => ({ id, vehicle, name: names.get(vehicle_id) }));
+    if (roster.length) setRows(timingRows(base, { entries: roster, laps: passages, more: false }));
+  }
+  return { rows: saved ?? rows ?? [], error, ready: !error && !!(saved ?? rows),
+    regroup: !active && passages ? regroup : undefined };
 }
 
 async function loadTrace(lap: Lap, signal: AbortSignal): Promise<Trace> {

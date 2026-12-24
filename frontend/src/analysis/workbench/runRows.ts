@@ -20,7 +20,7 @@ type LapFields = {
 };
 export type RecordedView = Replay | SavedSummary;
 type RecordedLap = LapFields & { replay: RecordedView; start: number; end: number; originalNumber: number };
-export type Lap = RecordedLap | (LapFields & { path: string });
+export type Lap = RecordedLap | (LapFields & { path: string; stint: string });
 export type Row = { id: number | string; name: string; laps: Lap[] };
 export type AssignedCars = ReadonlyMap<number, { id: string; name: string }>;
 
@@ -59,6 +59,7 @@ export type Passage = {
   cursor: number;
 };
 export type Summary = {
+  reason?: string | null;
   entries: { id: string; vehicle: number; name?: string }[];
   laps: Passage[];
   more: boolean;
@@ -123,6 +124,7 @@ export function timingRows(base: string, data: Summary, prior: Row[] = []): Row[
       name: row.name,
       number: row.laps.length + 1,
       duration: lap.duration,
+      stint: lap.stint,
       path: base + "/laps/" + id,
       car: vehicle,
     });

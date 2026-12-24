@@ -31,10 +31,15 @@ try {
       await release.promise;
       await route.continue();
     }, { times: 1 });
-    await button(page, action).press("Enter");
+    if (typeof action === "function") await action();
+    else await button(page, action).press("Enter");
     await held.promise;
     try {
-      assert.ok(await button(page, back).isDisabled(), "Cannot leave during a pending write");
+      assert.ok(await page.locator(".backToRuns").isDisabled(), "Cannot leave during a pending write");
+      if (await page.locator("dialog.lapReview[open]").count()) {
+        await page.keyboard.press("Escape");
+        assert.ok(await button(page, "Close").isDisabled());
+      }
       if (back === "Back to runs") assert.ok(await picker(page).isDisabled());
       await page.getByText("Saving…", { exact: true }).waitFor();
     } finally {
@@ -52,6 +57,47 @@ try {
     assert.equal(await picker(page).inputValue(), "live");
     assert.deepEqual(await rows(page).locator("td:nth-child(2)").allTextContents(), ["1", "1"]);
   }
+  const liveDirectory = origin + "/api/practice/" + owner.id + "/identities";
+  const review = (page) => page.getByRole("dialog", { name: "Check identity" });
+  const car = (page) => review(page).getByRole("combobox");
+  const liveReads = [];
+  a.on("request", (r) => {
+    if (r.url().includes("/runs/" + run.id + "/laps/") && /\/\d+$/.test(r.url())) liveReads.push(r.url());
+  });
+  for (const page of [a, b]) {
+    await button(page, "Car 1").click();
+    await page.locator(".runLaps section").nth(1).locator("button").click();
+    await button(page, "Check identity").press("Enter");
+    await car(page).and(page.locator(":focus")).waitFor();
+    assert.equal(await car(page).locator(":checked").innerText(), "Car 2");
+    assert.match(await review(page).innerText(), /Car 2 · 1 · 4.000 s/);
+  }
+  await button(a, "Confirm car").press("Enter");
+  await button(a, "Undo assignment").press("Enter");
+  await button(a, "Confirm car").waitFor();
+  await delayedWrite(a, liveDirectory, () => car(a).selectOption({ label: "Car 1" }));
+  await a.locator(".runLegend").getByText("Car 1 · 2").waitFor();
+  assert.equal(await selected(a).count(), 2);
+  await car(a).and(a.locator(":focus")).waitFor();
+  await car(b).selectOption({ label: "Car 1" });
+  await button(b, "Refresh library").and(b.locator(":focus")).press("Enter");
+  await b.locator(".runLegend").getByText("Car 1 · 2").waitFor();
+  assert.ok(await review(b).evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await button(a, "Undo assignment").press("Enter");
+  await a.locator(".runLegend").getByText("Car 2 · 1").waitFor();
+  assert.equal(liveReads.length, 2, "Regrouping Stints must preserve both original traces");
+  assert.equal(await selected(a).count(), 2);
+  for (const page of [a, b]) {
+    await page.keyboard.press("Escape");
+    await button(page, "Check identity").and(page.locator(":focus")).waitFor();
+  }
+  await button(b, "简体中文").click();
+  await button(b, "核对归属").press("Enter");
+  const narrow = b.getByRole("dialog", { name: "核对归属" });
+  await button(narrow, "确认当前车辆").waitFor();
+  assert.ok(await narrow.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await button(narrow, "关闭").click();
+  await button(b, "English").click();
   const frontReport = "**/sources/" + front.id + "/summary";
   await a.route(frontReport, (route) => route.fulfill({ status: 503,
     json: { detail: "Preview unavailable" } }), { times: 1 });
@@ -64,6 +110,16 @@ try {
   assert.equal(await rows(a).count(), 1);
   assert.equal(await rows(a).locator("td:nth-child(2)").innerText(), "2");
   assert.equal((await read()).adopted, "live");
+  await picker(b).selectOption(side.id);
+  await button(b, "Side").waitFor();
+  const journal = origin + "/api/practice/" + owner.id + "/runs/" + run.id;
+  await b.route(journal + "?after=0", async (route) => {
+    const rows = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...rows, reason: null } });
+  }, { times: 1 });
+  await picker(b).selectOption("live");
+  await button(b, "Car 1").click();
+  assert.equal(await button(b, "Check identity").count(), 0, "A Run still timing elsewhere is read-only");
   await picker(b).selectOption(side.id);
   await button(b, "Side").waitFor();
   await delayedWrite(b, url, "Use this result");
@@ -106,7 +162,12 @@ try {
   await a.locator(".runPath path").waitFor();
   await panel(a).locator("summary").click();
   await panel(a).getByRole("checkbox").check();
-  await panel(a).getByRole("combobox").selectOption({ label: "Car 1" });
+  await panel(a).getByRole("combobox").selectOption({ label: "Car 2" });
+  await panel(a).locator("summary").click();
+  await button(a, "Check identity").press("Enter");
+  await car(a).and(a.locator(":focus")).waitFor();
+  assert.match(await review(a).innerText(), /#7 · Side/);
+  await car(a).selectOption({ label: "Car 1" });
   await a.route(directory, (route) => route.fulfill({ status: 503,
     json: { detail: "Assignment unavailable" } }), { times: 1 });
   await button(a, "Assign").press("Enter");
@@ -114,9 +175,18 @@ try {
   await button(a, "Reload").and(a.locator(":focus")).press("Enter");
   await button(a, "Assign").and(a.locator(":enabled")).waitFor();
   assert.equal(await selected(a).innerText(), lap);
-  assert.ok(await panel(a).getByRole("checkbox").isChecked());
+  assert.equal(await car(a).locator(":checked").innerText(), "Car 1");
   await delayedWrite(a, directory, "Assign");
   await a.locator(".runLegend").getByText(/Car 1/).waitFor();
+  await button(a, "Undo").press("Enter");
+  await a.locator(".runLegend").getByText(/Side/).waitFor();
+  await button(a, "Assign").press("Enter");
+  await a.locator(".runLegend").getByText(/Car 1/).waitFor();
+  await button(a, "Close").click();
+  await button(a, "Check identity").and(a.locator(":focus")).waitFor();
+  await panel(a).locator("summary").click();
+  assert.ok(await panel(a).getByRole("checkbox").isChecked());
+  assert.equal(await panel(a).getByRole("combobox").locator(":checked").innerText(), "Car 2");
   assert.equal(traceReads, 1, "Editing identity must reuse the selected lap");
   assert.equal(await selected(a).innerText(), lap);
   await button(a, "Overview").click();

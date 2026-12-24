@@ -362,6 +362,7 @@ export default function LiveCamera(props: CameraProps) {
         track?.state !== "lost"
       }
       cars={ended || issue ? undefined : status.cars}
+      readOnly={!ended || !!issue}
       back={ended ? back : undefined}
     >
       {(!ended || issue) && capture}

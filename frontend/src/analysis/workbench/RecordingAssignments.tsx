@@ -37,7 +37,7 @@ function indexVehicles(data?: Directory, initial?: Record<string, Vehicle>) {
 
 // Every view is keyed by the source and report generation. A late read or
 // write from a closed view cannot replace the next recording's directory.
-export function useRecordedVehicles(replay?: RecordedView, readOnly = false) {
+export function useRecordedVehicles(replay?: RecordedView, readOnly = false, track?: number) {
   const owner = replay?.owner;
   const version = replay?.tracks;
   const path = owner && version &&
@@ -48,7 +48,8 @@ export function useRecordedVehicles(replay?: RecordedView, readOnly = false) {
   const { saving, write } = useRunWrite();
   const summary = useRef<HTMLElement>(null);
   const initial = replay && "assigned" in replay ? replay.assigned : undefined;
-  const [requested, request] = useState(!initial);
+  const [expanded, request] = useState(!initial);
+  const requested = expanded || track !== undefined || !!data || !!failure;
   const assigned = useMemo(() => indexVehicles(data, initial), [data, initial]);
 
   function accept(next: Directory) {
@@ -57,7 +58,7 @@ export function useRecordedVehicles(replay?: RecordedView, readOnly = false) {
       throw new Error("This track changed. Reopen the recording before assigning a car.");
     setData(next);
     setFailure("");
-    if (failure) summary.current?.focus();
+    if (failure && track === undefined) summary.current?.focus();
   }
 
   useEffect(() => {
@@ -84,51 +85,56 @@ export function useRecordedVehicles(replay?: RecordedView, readOnly = false) {
     }
   }
 
-  const panel = path && replay && (
+  const form = (id?: number) => data && replay && <AssignmentForm data={data} replay={replay}
+    assigned={assigned} track={id} disabled={saving || readOnly || !!failure} save={save} />;
+  const status = failure ? <div role="alert" className="banner warn">
+    <span>{failure}</span>
+    <button autoFocus onClick={() => retry(attempt + 1)}>Reload</button>
+  </div> : requested && !data && <span role="status">Loading vehicle library...</span>;
+  const panel = path && (
     <>
-      {failure && <div role="alert" className="banner warn">
-        <span>{failure}</span>
-        <button autoFocus onClick={() => retry(attempt + 1)}>Reload</button>
-      </div>}
-      {requested && !data && !failure && <span role="status">Loading vehicle library...</span>}
+      {track === undefined && status}
       <details className="recordedAssignments" onToggle={(e) => { if (e.currentTarget.open) request(true); }}>
         <summary ref={summary}>Vehicle assignments</summary>
-        {data && <AssignmentForm data={data} replay={replay} assigned={assigned}
-          disabled={saving || readOnly || !!failure} save={save} />}
+        {expanded && form()}
       </details>
     </>
   );
-  return { assigned, panel, known: !path || !!initial || !!data, failed: !!failure };
+  const editor = track !== undefined && <>{status}{form(track)}</>;
+  return { assigned, panel, editor, known: !path || !!initial || !!data, failed: !!failure };
 }
 
 type Props = {
   data: Directory;
   replay: RecordedView;
   assigned: ReturnType<typeof indexVehicles>;
+  track?: number;
   disabled: boolean;
   save: (tracks: Track[], vehicle: string | null, name?: string, undo?: boolean) => Promise<void>;
 };
 
-function AssignmentForm({ data, replay, assigned, disabled, save }: Props) {
+function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props) {
   const [picked, pick] = useState<number[]>([]);
   const [target, choose] = useState("");
   const [name, edit] = useState("");
-  const selected = data.tracks.filter((track) => picked.includes(track.id));
+  const single = track !== undefined;
+  const tracks = single ? data.tracks.filter(({ id }) => id === track) : data.tracks;
+  const selected = single ? tracks : tracks.filter(({ id }) => picked.includes(id));
   const aliases = new Map(replay.cars.map((car) => [car.id, car.name]));
   const create = target === "new";
   return <fieldset disabled={disabled}>
-    <legend>Select recording tracks</legend>
+    <legend>{single ? "All laps on this recording track move together." : "Select recording tracks"}</legend>
     <p className="actHint">Vehicle assignments are saved immediately.</p>
-    {data.tracks.map(({ id }) => (
+    {tracks.map(({ id }) => (
       <label key={id}>
-        <input type="checkbox" checked={picked.includes(id)}
-          onChange={(e) => pick(e.target.checked ? [...picked, id] : picked.filter((key) => key !== id))} />
+        {!single && <input type="checkbox" checked={picked.includes(id)}
+          onChange={(e) => pick(e.target.checked ? [...picked, id] : picked.filter((key) => key !== id))} />}
         <span translate="no">#{id} · {aliases.get(id)}</span> →
         {assigned.has(id) ? <b translate="no">{assigned.get(id)?.name}</b> : <span>Unassigned</span>}
       </label>
     ))}
     <div className="actBar">
-      <select aria-label="Vehicle identity" value={target} onChange={(e) => choose(e.target.value)}>
+      <select aria-label="Vehicle identity" autoFocus={single} value={target} onChange={(e) => choose(e.target.value)}>
         <option value="">Choose a vehicle</option>
         {data.identities.map((car) => <option key={car.id} value={car.id} translate="no">{label(car)}</option>)}
         <option value="new">New identity</option>

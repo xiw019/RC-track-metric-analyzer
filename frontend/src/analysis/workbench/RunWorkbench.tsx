@@ -18,6 +18,7 @@ import {
 import { LapPicker, colors } from "./LapPicker";
 import { currentLaps } from "./runRows";
 import { useRecordedVehicles } from "./RecordingAssignments";
+import { LapIdentity, StintReview } from "./LapIdentity";
 import { useRunWrite } from "./runWrite";
 import "./runWorkbench.css";
 
@@ -206,11 +207,16 @@ function RunView({
 }: Props) {
   const { unit } = useReplayDisplay();
   const { saving } = useRunWrite();
-  const { assigned, panel, known, failed } = useRecordedVehicles(source.kind === "timing" ? undefined : source.replay, readOnly);
-  const { rows, error, ready } = useRows(source, !!cars, assigned);
   const [detail, setDetail] = useState(false);
-  const showData = known && !setup && !focusCapture && (source.kind !== "report" || !!source.replay);
   const [chosen, select] = useState<Lap[]>([]);
+  const [review, setReview] = useState(false);
+  const active = chosen.at(-1);
+  const replay = source.kind === "timing" ? undefined : source.replay;
+  const track = review && active && "replay" in active ? active.car : undefined;
+  const { assigned, panel, editor, known, failed } = useRecordedVehicles(replay, readOnly, track);
+  const { rows, error, ready, regroup } = useRows(source, !!cars, assigned);
+  const showData = known && !setup && !focusCapture && (source.kind !== "report" || !!source.replay);
+  const canCheck = !readOnly && detail && !!active && (source.kind === "timing" ? !!regroup : !!panel);
   const overview = showData && !detail ? rows : undefined;
   const summary = useMemo(
     () => overview?.map((row) => ({ row, ...lapStats([row]) })),
@@ -227,7 +233,7 @@ function RunView({
         )}
         <Activity size={20} />
         <strong translate="no">{title}</strong>
-        {saving && <span role="status">Saving…</span>}
+        {saving && !review && <span role="status">Saving…</span>}
         {known && !failed && ready && confirm}
         {setup && <b>Camera setup</b>}
         {showData && (
@@ -238,12 +244,20 @@ function RunView({
             <button aria-pressed={detail} onClick={() => setDetail(true)}>
               Lap Analysis
             </button>
+            {canCheck && <button aria-haspopup="dialog" disabled={saving} onClick={() => setReview(true)}>
+              Check identity
+            </button>}
           </>
         )}
         {cars && <small>Experimental</small>}
       </header>
       {children}
       {panel}
+      {review && canCheck && <LapIdentity lap={currentLaps(rows, [active])[0]} close={() => setReview(false)}>
+        {source.kind === "timing" && "stint" in active && regroup
+          ? <StintReview {...source} stint={active.stint} regroup={regroup} />
+          : editor}
+      </LapIdentity>}
       {error && showData && <p role="alert">Cannot read lap data. Retrying…</p>}
       {!showData ? null : summary ? (
         <div className="runSummary">
@@ -305,9 +319,7 @@ function RunView({
         <div className="runDetails">
           <LapPicker rows={rows} chosen={chosen} select={select} />
           <Comparison chosen={chosen} rows={rows} unit={unit} refresh={saving ? undefined : refresh} />
-          {sources && chosen.length > 0 && (
-            <RunReplay source={source} lap={chosen[chosen.length - 1]} sources={sources} />
-          )}
+          {sources && active && <RunReplay source={source} lap={active} sources={sources} />}
         </div>
       )}
     </section>

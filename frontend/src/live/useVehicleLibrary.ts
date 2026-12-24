@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { tr } from "../locale/Language";
+import type { useRunWrite } from "../analysis/workbench/runWrite";
 import {
   assignments,
   feedbackChanges,
@@ -21,14 +22,17 @@ type IdentityDraft = {
 };
 
 const empty: Library = { entries: [], identities: [] };
+type RunReview = Pick<ReturnType<typeof useRunWrite>, "write"> & {
+  regroup: (data: Library) => void;
+};
 export type VehicleLibrary = ReturnType<typeof useVehicleLibrary>;
-export function useVehicleLibrary(session: string) {
+export function useVehicleLibrary(session: string, run?: RunReview) {
   const path = "/practice/" + session;
   const [result, setResult] = useState<Library | Summary>();
   const ready = !!result && "entries" in result;
   const data = ready ? result : empty;
   const { entries, identities } = data;
-  const [requested, requestDetails] = useState(false);
+  const [requested, requestDetails] = useState(!!run);
   const [error, setError] = useState<{ message: string; editing?: boolean }>();
   const [busy, setBusy] = useState(false);
   const [selected, select] = useState(new Set<string>());
@@ -55,6 +59,7 @@ export function useVehicleLibrary(session: string) {
         setError(undefined);
         setResult(result);
         if ("stints" in result) return;
+        run?.regroup(result);
         filterBy("");
         setUndo([]);
         setDraft(undefined);
@@ -144,8 +149,14 @@ export function useVehicleLibrary(session: string) {
 
   async function move(changes: Change[], restore = false) {
     if (busy || !changes.length) return;
+    if (run) return run.write(() => apply(changes, restore));
+    return apply(changes, restore);
+  }
+
+  async function apply(changes: Change[], restore: boolean) {
     const result = await write("PATCH", { changes });
     if (!result) return;
+    run?.regroup(result);
     setUndo(restore ? [] : undoChanges(entries, result.entries, changes));
     filterBy("");
     setNotice(

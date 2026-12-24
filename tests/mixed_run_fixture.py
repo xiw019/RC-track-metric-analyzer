@@ -20,7 +20,7 @@ def seed_mixed(root):
     run = None
     # Two non-overlapping Stints can be corrected to the same car.
     for start, duration in [(0, 3), (5, 4)]:
-        run, stint, _ = journal.admit(run, start, {})
+        run, stint, _ = journal.admit(run, start, {}, review=start == 5)
         journal.sample(stint, start, (0, 0, 10, 10))
         journal.sample(stint, start + duration, (60, 0, 10, 10))
         journal.flush(lap=(stint, 1, start + duration, duration),

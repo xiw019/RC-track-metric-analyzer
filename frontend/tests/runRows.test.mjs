@@ -31,6 +31,7 @@ test("A data-only Run groups Stints by vehicle and keeps each passage address", 
   ]);
   assert.equal(other.laps[0].car, 9);
   const last = white.laps[1];
+  assert.equal(last.stint, "return");
   assert.equal(last.path, base + "/laps/return/1");
   assert.equal("replay" in last, false);
 
