@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.core.mot import Detection, MultiObjectTracker
+from experiments.mot import Detection, MultiObjectTracker
 
 
 def parse_args() -> argparse.Namespace:

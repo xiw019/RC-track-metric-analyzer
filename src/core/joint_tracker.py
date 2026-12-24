@@ -29,46 +29,6 @@ def _variances(size, fps):
     return measurement, acceleration, (size * step) ** 2
 
 
-class KalmanCV:
-    """Constant-velocity filter in pixels and frames, with white acceleration.
-
-    Both axes share the same position/velocity covariance. The two columns
-    of the state are independent x and y filters. Call predict once per
-    frame and only call correct when a measurement is available.
-    """
-    def __init__(self, point: Point, size: float = 20., fps: float = 30.):
-        self._state = np.array([point, (0., 0.)], dtype=float)
-        self._r, self._q, velocity_var = _variances(size, fps)
-        self._cov = np.diag([self._r, velocity_var])
-
-    @property
-    def position(self) -> Point:
-        return tuple(map(float, self._state[0]))
-
-    @property
-    def velocity(self) -> Point:
-        return tuple(map(float, self._state[1]))
-
-    @property
-    def uncertainty(self) -> float:
-        return math.sqrt(self._cov[0, 0])
-
-    def predict(self, dt: float = 1.) -> Point:
-        if dt <= 0:
-            raise ValueError("Time must advance.")
-        transition = np.array([[1., dt], [0., 1.]])
-        noise = self._q * np.array([[dt**3 / 3, dt**2 / 2], [dt**2 / 2, dt]])
-        self._state = transition @ self._state
-        self._cov = transition @ self._cov @ transition.T + noise
-        return self.position
-
-    def correct(self, point: Point) -> Point:
-        gain = self._cov[:, 0] / (self._cov[0, 0] + self._r)
-        self._state += np.outer(gain, point - self._state[0])
-        self._cov -= np.outer(gain, self._cov[0])
-        return self.position
-
-
 class MotionIMM:
     """Interacting smooth and maneuvering Kalman filters in image space.
 

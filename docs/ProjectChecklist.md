@@ -1,5 +1,12 @@
 # Activity workspace delivery checklist
 
+## Retirement from c2095b4
+
+* [ ] R26 Client. Remove duplicate replay and report handling without changing controls or exports.
+* [ ] R27 Core. Use the same clip boundaries for saved laps and on-demand vehicle previews. Keep deleted crops private.
+* [x] R28 Coordinator. Exclude experiment and test trackers from shipped code. Preserve the shared assignment algorithm and experimental CSV output.
+* [ ] R29 Coordinator. Retire the redundant full-history route. Use the vehicle directory for Stint history and keep paged laps independent of capture.
+
 ## System review from 84b3b26
 
 Coordinator owns the contracts, evidence and integration below. Keep original media, weights and earlier databases. Use disposable libraries. Algorithm research and physical camera work remain paused. Installation and publication follow the Windows delivery gate below.

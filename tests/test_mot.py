@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from src.core.mot import Detection, MultiObjectTracker
+from experiments.mot import Detection, MultiObjectTracker
 
 
 class MultiObjectTrackerTests(unittest.TestCase):

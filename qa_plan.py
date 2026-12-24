@@ -139,6 +139,7 @@ RULES = (
     ("src/core/grid_detection.py src/core/seam_detection.py src/web/routes/calibration.py", GROUPS["grid"]),
     ("src/core/drivable.py src/core/track_limits.py src/core/tile_fit.py src/core/track_alignment.py "
      "src/core/lens_calibration.py", "drivable track_limits tile_fit track_alignment lens_calibration bird"),
+    ("experiments/mot.py experiments/fixed_camera_mot.py", "mot"),
     ("src/core/acceleration.py src/core/appearance.py src/core/bidirectional.py "
      "src/core/hybrid_tracker.py src/core/joint_tracker.py "
      "src/core/mot.py src/core/motion_lock.py src/core/refinement.py src/core/reid.py "
