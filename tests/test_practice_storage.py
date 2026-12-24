@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from practice_benchmark import exercise
+from practice_journal import read_history
 from src.domain.activity import ActivitySession
 from src.web.routes.live import StintMove
 from src.web.services import catalogue_schema, practice_identity
@@ -53,23 +54,23 @@ class PracticeStorageTests(unittest.TestCase):
             db.execute('SELECT stint FROM practice_feedback')
             db.execute('SELECT id, name, shared FROM practice_vehicles')
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
-        self.assertEqual(PracticeStore(workspace, self.key).history(), [])
+        self.assertEqual(read_history(PracticeStore(workspace, self.key)), [])
 
     def test_prepare_reopens_without_reinstalling_or_backfilling_identity(self):
         self.store.prepare()
         run, stint, _ = self.store.admit(None, 0, {})
         self.store.flush(leaving=[stint], reason='stopped', run=run)
-        before = self.store.history()
+        before = read_history(self.store)
         with patch.object(catalogue_schema, 'install', side_effect=AssertionError('Reinstalled journal')):
             self.store.prepare()
-        self.assertEqual(self.store.history(), before)
+        self.assertEqual(read_history(self.store), before)
 
     def test_history_and_corrections_before_first_capture(self):
-        self.assertEqual(self.store.history(), [])
+        self.assertEqual(read_history(self.store), [])
         with self.assertRaises(NotFound):
             VehicleLibrary(self.workspace, self.key).move([StintMove(stint='f' * 24, previous=1, target=None, revision=0)])
         with self.assertRaises(NotFound):
-            PracticeStore(self.workspace, 'missing').history()
+            read_history(PracticeStore(self.workspace, 'missing'))
 
     def test_history_uses_one_snapshot_and_bounded_queries(self):
         self.store.prepare()
@@ -77,7 +78,7 @@ class PracticeStorageTests(unittest.TestCase):
         self.store.resume(first, 2, None)
         self.store.flush(leaving=[first], reason='absent')
         library = VehicleLibrary(self.workspace, self.key)
-        vehicle = self.store.history()[0]['vehicle_id']
+        vehicle = read_history(self.store)[0]['vehicle_id']
         library.move([StintMove(stint=first, previous=number, target=vehicle, revision=0)])
         library.move([StintMove(stint=first, previous=number, target=None, revision=1)])
         ids = [f'{i:024x}' for i in reversed(range(501))]
@@ -99,7 +100,7 @@ class PracticeStorageTests(unittest.TestCase):
                 yield db
 
         with patch.object(self.catalogue, 'transaction', side_effect=traced) as opened:
-            initial, *rest = self.store.history()
+            initial, *rest = read_history(self.store)
         opened.assert_called_once_with()
         self.assertLessEqual(len(statements), 6)
         self.assertEqual([s['id'] for s in rest], ids)
@@ -124,6 +125,6 @@ class PracticeStorageTests(unittest.TestCase):
         item, _ = self.catalogue.move_to_trash(session, version, 0)
         with self.assertRaises(NotFound):
             VehicleLibrary(self.workspace, self.key).move([StintMove(stint=stint, previous=car, target=None, revision=0)])
-        self.assertEqual(self.store.history(), [])
+        self.assertEqual(read_history(self.store), [])
         self.catalogue.restore(item)
-        self.assertEqual(self.store.history()[0]['revision'], 0)
+        self.assertEqual(read_history(self.store)[0]['revision'], 0)

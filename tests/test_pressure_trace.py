@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from pressure_trace import PressureTrace
+from practice_journal import read_history
 from src.domain.activity import ActivitySession
 from src.web.services.activity_catalogue import CatalogueUnavailable
 from src.web.services.activity_workspace import ActivityWorkspace
@@ -118,4 +119,4 @@ class PressureTraceTests(unittest.TestCase):
         self.assertEqual((during['pending'], during['max_write_ms']), (2, 250))
         self.assertTrue(during['writing'])
         self.assertEqual((after['writes'], after['producer_wait_ms']), (3, 375))
-        self.assertEqual(self.store.history()[0]['seen'], 3)
+        self.assertEqual(read_history(self.store)[0]['seen'], 3)

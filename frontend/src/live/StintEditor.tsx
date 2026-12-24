@@ -36,9 +36,9 @@ export default function StintEditor({
           Confirm car
         </button>
       )}
-      {e.tracks.length > 1 && (
+      {e.track_count > 1 && (
         <small>
-          <span>Joined tracks</span> · {e.tracks.length}
+          <span>Joined tracks</span> · {e.track_count}
         </small>
       )}
       {!compact && e.laps.map((l) => (

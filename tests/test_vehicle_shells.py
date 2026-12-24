@@ -1,4 +1,5 @@
 """Shell changes retire visual evidence without rewriting timing history."""
+from practice_journal import read_history
 from test_vehicle_library import VehicleLibraryCase
 
 
@@ -23,7 +24,7 @@ class VehicleShellTests(VehicleLibraryCase):
 
     def test_read_and_name_or_scope_edits_preserve_revision(self):
         self.add(0)
-        car = self.store.history()[0]['vehicle_id']
+        car = read_history(self.store)[0]['vehicle_id']
         with self.store.catalogue.transaction(write=True) as db:
             db.execute("UPDATE practice_vehicles SET name='Green' WHERE id=?", (car,))
         before = self.store.catalogue.path.read_bytes()
@@ -45,7 +46,7 @@ class VehicleShellTests(VehicleLibraryCase):
 
     def test_shell_conflicts_are_atomic_and_types_are_strict(self):
         self.add(0)
-        car = self.store.history()[0]['vehicle_id']
+        car = read_history(self.store)[0]['vehicle_id']
         self.save_identity(self.url, vehicle=car, name='Lime')
         before = self.client.get(self.url).json()
         request = dict(vehicle=car, previous='Lime', name='Fern', new_shell=True)
@@ -69,13 +70,13 @@ class VehicleShellTests(VehicleLibraryCase):
     def test_capture_order_separates_training_recall_and_suggestions_across_shells(self):
         old, rival, fresh = [[.6, .4], 15], [[.4, .6], 16], [[.7, .3], 17]
         run = self.photo_stint(20, GREEN, profile=old)
-        [first] = self.store.history()
+        [first] = read_history(self.store)
         car, number = first['vehicle_id'], first['vehicle']
         self.save_identity(self.url, vehicle=car, name='Lime')
         self.photo_stint(25, GREEN, run, vehicle=number)
         self.photo_stint(20, RED, run, profile=rival)
         self.photo_stint(30, GREEN, run)
-        rows = self.store.history()
+        rows = read_history(self.store)
         before = self.edit(self.url, *(self.change(r, r['vehicle_id']) for r in rows[:3]))
         self.assert_pairs(before, 1, 1)
         self.assertEqual(before['entries'][3]['suggestion'], car)
@@ -98,7 +99,7 @@ class VehicleShellTests(VehicleLibraryCase):
         run = self.photo_stint(0, GREEN, vehicle=number, profile=fresh)
         self.photo_stint(5, GREEN, run, vehicle=number)
         self.photo_stint(10, GREEN, run)
-        new = self.store.history()[4:6]
+        new = read_history(self.store)[4:6]
         current = self.edit(self.url, *(self.change(r, car) for r in new))
         self.assert_pairs(current, 1, 0)
         self.assertEqual(next(c['examples'] for c in current['identities'] if c['id'] == car), 2)
@@ -114,14 +115,14 @@ class VehicleShellTests(VehicleLibraryCase):
 
     def test_hidden_session_and_manual_corrections_cannot_revive_old_photos(self):
         self.photo_stint(0, GREEN, review=True)
-        [first] = self.store.history()
+        [first] = read_history(self.store)
         car = first['vehicle_id']
         self.save_identity(self.url, vehicle=car, name='Lime')
         other = self.session('b')
         url = self.url.replace(self.store.session, other.session)
         run = self.photo_stint(0, GREEN, store=other)
         self.photo_stint(5, RED, run, other)
-        a, b = other.history()
+        a, b = read_history(other)
         self.edit(url, self.change(a, car))
         catalogue = self.workspace.catalogue
         trash, _ = catalogue.move_to_trash(*catalogue.get(other.session), 0)
@@ -143,7 +144,7 @@ class VehicleShellTests(VehicleLibraryCase):
         self.assertEqual([r['laps'] for r in result['entries']], [a['laps'], b['laps']])
         self.assertEqual(self.client.get(self.url).json()['identities'][0]['examples'], 0)
         self.photo_stint(0, GREEN, store=other, vehicle=back['vehicle'])
-        latest = other.history()[-1]
+        latest = read_history(other)[-1]
         current = self.edit(url, self.change(latest, car))
         self.assertTrue(current['entries'][-1]['confirmed'])
         self.assertEqual(self.client.get(self.url).json()['identities'][0]['examples'], 1)

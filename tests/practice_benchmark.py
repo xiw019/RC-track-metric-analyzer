@@ -16,6 +16,7 @@ from time import perf_counter, sleep
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from practice_journal import read_history
 from src.domain.activity import ActivitySession
 from src.web.routes.live import StintMove
 from src.web.services.vehicle_directory import VehicleDirectory
@@ -90,7 +91,7 @@ def replay(store, keys, start):
         if len(rows) != 60 * HZ or rows[0][0] != lo or rows[-1][0] != lo + 60 - 1 / HZ:
             raise AssertionError('Incomplete range.')
         if i % 10 == 0:
-            latest = store.history()[-1]
+            latest = read_history(store)[-1]
             if len(latest['laps']) != latest['seen']:
                 raise AssertionError('History mixed two commits.')
     return times
@@ -147,14 +148,14 @@ def exercise(runs, cars):
         PracticeStore.recover_library(source)
         recovery = (perf_counter() - begin) * 1000
         reopened = path.stat().st_size
-        history = store.history()
+        history = read_history(store)
         if len(history) != runs * cars or sum(r['revision'] for r in history) != runs:
             raise AssertionError('Incomplete history after recovery.')
         for row in history:
             if row['tracks'][0]['method'] not in ('new', 'recall') or len(row['laps']) != SECONDS // 10:
                 raise AssertionError('Lost track or laps.')
         store.prepare()
-        if store.history() != history:
+        if read_history(store) != history:
             raise AssertionError('Identity changed on second open.')
 
         run, stint, number = store.admit(None, 0, {})
@@ -174,9 +175,9 @@ def exercise(runs, cars):
 
         copy = PracticeStore(restored, SESSION)
         PracticeStore.recover_library(restored)
-        saved = copy.history()
+        saved = read_history(copy)
         PracticeStore.recover_library(restored)
-        if saved[:-1] != history or copy.history() != saved:
+        if saved[:-1] != history or read_history(copy) != saved:
             raise AssertionError('Recovery changed historical records.')
         latest = saved[-1]
         laps = len(latest['laps'])
@@ -188,7 +189,7 @@ def exercise(runs, cars):
             positions = db.execute('SELECT count(*) FROM positions WHERE stint=?', (stint,)).fetchone()[0]
         if positions != laps * HZ or digest(restored.catalogue) != evidence:
             raise AssertionError('Position mismatch.')
-        finished = store.history()[-1]
+        finished = read_history(store)[-1]
         if finished['reason'] != 'stopped' or len(finished['laps']) != COMMITS:
             raise AssertionError('Live capture lost laps.')
         if (latest['laps'] != finished['laps'][:laps] or latest['tracks'] != finished['tracks']

@@ -11,6 +11,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
+from practice_journal import read_history
 from src.domain.activity import ActivitySession
 from src.domain.practice import Observation
 from src.live.continuous import Continuous
@@ -95,7 +96,7 @@ class TimingHealthTests(unittest.TestCase):
                 finally:
                     release.set()
                 self.store.flush()
-            self.assertEqual(self.store.history()[0]['seen'], 2)
+            self.assertEqual(read_history(self.store)[0]['seen'], 2)
             self.assertEqual(live.status()['timing_health']['saved_at'], 1700000002.)
             wall.return_value += 1
             self.store.flush()
@@ -219,7 +220,7 @@ class TimingHealthTests(unittest.TestCase):
         self.assertEqual(live.status()['timing_health']['exits'], expected)
         self.drive(121)
         self.auto.disconnect('disconnected')
-        self.assertEqual([r['reason'] for r in self.store.history()][-2:], ['gap', 'disconnected'])
+        self.assertEqual([r['reason'] for r in read_history(self.store)][-2:], ['gap', 'disconnected'])
         self.assertEqual(live.status()['timing_health']['exits'], expected)
 
     def test_selected_car_exits_only_after_its_stint_closes(self):
@@ -247,6 +248,6 @@ class TimingHealthTests(unittest.TestCase):
         self.assertTrue(status['timing_failed'])
         self.assertEqual(status['timing_health']['exits'], [])
         self.assertEqual(status['timing_health']['saved_at'], saved)
-        self.assertIsNone(self.store.history()[0]['reason'])
+        self.assertIsNone(read_history(self.store)[0]['reason'])
         with self.assertRaises(CatalogueUnavailable):
             self.auto.disconnect('disconnected')

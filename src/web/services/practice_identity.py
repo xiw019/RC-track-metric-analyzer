@@ -118,14 +118,10 @@ def history(db, session, runs=None):
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
         WHERE r.session=:session AND (:runs IS NULL OR s.run IN (SELECT value FROM json_each(:runs)))
         ORDER BY s.rowid""", dict(session=session, runs=None if runs is None else json.dumps(runs)))
-    records = {row['id']: dict(row, tracks=[], review=bool(row['review']), laps=[]) for row in rows}
+    records = {row['id']: dict(row, review=bool(row['review']), laps=[]) for row in rows}
     if not records:
         return []
     keys = (json.dumps(list(records)),)
-    for stint, key, started, method in db.execute("""
-            SELECT stint, id, started, method FROM practice_tracks
-            WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, started""", keys):
-        records[stint]['tracks'].append(dict(id=key, started=started, method=method))
     for stint, number, at, duration in db.execute("""
             SELECT stint, number, at, duration FROM passages
             WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, number""", keys):

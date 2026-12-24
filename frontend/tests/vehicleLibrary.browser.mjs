@@ -163,8 +163,8 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   const shot = confirmed.photo_source;
   assert.match(shot.camera, /^[a-f0-9]{64}$/);
   assert.ok(shot.at >= confirmed.started && shot.at <= confirmed.seen);
-  const segment = confirmed.tracks.findIndex((track) => track.id === shot.track) + 1;
-  assert.ok(segment > 0);
+  const segment = shot.segment;
+  assert.ok(segment > 0 && segment <= confirmed.track_count);
   await panel.getByText("Captured at", { exact: true }).first().waitFor();
   assert.ok((await panel.innerText()).includes(shot.at.toFixed(3) + " s"));
   await source.locator("summary").press("Enter");

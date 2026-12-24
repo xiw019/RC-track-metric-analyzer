@@ -6,6 +6,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
+from practice_journal import read_history
 from src.web.services.activity_catalogue import CatalogueUnavailable
 from test_vehicle_library import VehicleLibraryCase
 
@@ -55,7 +56,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
         run, a, _ = self.add(0)
         _, b, _ = self.add(5, run)
         _, c, _ = self.add(10, run)
-        before = self.store.history()
+        before = read_history(self.store)
         self.configure(2)
         self.store.capture_photo(b, JPEG)
         self.store.capture_photo(c, JPEG, 10, 'stream')
@@ -77,12 +78,12 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.store.capture_photo(a, JPEG)
         self.store.flush()
         self.assert_archive(3, None, 3)
-        self.assertEqual(self.store.history(), before)
+        self.assertEqual(read_history(self.store), before)
 
     def test_trash_counts_across_sessions_until_explicit_deletion(self):
         other = self.session('b')
         self.photo_stint(0, (40, 210, 80), store=other)
-        [old] = other.history()
+        [old] = read_history(other)
         catalogue = self.workspace.catalogue
         trash, _ = catalogue.move_to_trash(*catalogue.get(other.session), 0)
         self.assert_archive(1)
@@ -129,7 +130,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
                 store.flush(lap=(key, 1, 3, 3), leaving=[key], reason='absent', run=run)
             finally:
                 store.stop_stream()
-            return store.history()[0]
+            return read_history(store)[0]
 
         with ThreadPoolExecutor(2) as pool:
             rows = list(pool.map(write, stores))

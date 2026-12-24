@@ -8,7 +8,7 @@ export type Stint = {
   photo?: "saved" | "video" | "deleted";
   photo_source?: {
     at: number;
-    track: string;
+    segment: number;
     camera?: string;
     descriptor_version: string;
   };
@@ -17,7 +17,7 @@ export type Stint = {
   in_training?: boolean;
   vehicle: number;
   vehicle_id: string;
-  tracks: { id: string; method: string }[];
+  track_count: number;
   revision: number;
   review: boolean;
   previous_shell?: boolean;

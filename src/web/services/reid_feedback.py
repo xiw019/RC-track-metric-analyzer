@@ -77,23 +77,29 @@ def sample_pairs(entries, decoded, co_visible):
 
 def _photo_sources(db, session, entries):
     """A saved clip permits a preview attempt, never training or deletion."""
-    for key, kind, at, track, camera, version in db.execute(f"""
-            SELECT s.id, CASE WHEN d.stint IS NOT NULL THEN 'deleted'
+    for key, count, kind, at, segment, camera, version in db.execute(f"""
+            SELECT s.id, (SELECT count(*) FROM practice_tracks WHERE stint=s.id),
+                   CASE WHEN d.stint IS NOT NULL THEN 'deleted'
                               WHEN p.stint IS NOT NULL THEN 'saved'
                               WHEN s.run IN (SELECT run FROM ({SAVED_CLIPS})) THEN 'video' END,
-                   a.at, a.track, a.camera, a.descriptor_version
+                   a.at, (SELECT count(*) FROM practice_tracks WHERE stint=s.id AND started<=t.started),
+                   a.camera, a.descriptor_version
             FROM {VISIBLE_STINTS}
             LEFT JOIN practice_photos p ON p.stint=s.id
             LEFT JOIN practice_deleted_photos d ON d.stint=s.id
             LEFT JOIN practice_photo_sources a ON a.stint=p.stint
+            LEFT JOIN practice_tracks t ON t.id=a.track AND t.stint=s.id
             WHERE r.session=?""", (session, session)):
         row = entries.get(key)
-        if row is None or kind is None:
+        if row is None:
+            continue
+        row['track_count'] = count
+        if kind is None:
             continue
         row['photo'] = kind
         if kind != 'saved' or at is None:
             continue
-        source = dict(at=at, track=track, descriptor_version=version)
+        source = dict(at=at, segment=segment, descriptor_version=version)
         if photo_camera(camera):
             source['camera'] = camera
         row['photo_source'] = source

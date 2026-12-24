@@ -215,10 +215,6 @@ class PracticeStore:
         with self.catalogue.transaction() as db:
             return identity.recall_profiles(db, self.session)
 
-    def history(self):
-        with self.catalogue.transaction() as db:
-            return identity.history(db, self.session)
-
     def reserve(self, run, at):
         name = f'{secrets.token_hex(8)}_Practice.mp4'
         with self.catalogue.transaction(write=True) as db:

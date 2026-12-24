@@ -38,7 +38,7 @@ function trainingStatus(row: Stint) {
 
 function PhotoSource({ row }: { row: Stint }) {
   const source = row.photo_source;
-  const segment = row.tracks.findIndex((t) => t.id === source?.track) + 1;
+  const segment = source?.segment ?? 0;
   const camera = source?.camera;
   return (
     <details className="vlSource">

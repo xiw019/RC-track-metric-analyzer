@@ -8,6 +8,7 @@ from unittest.mock import patch
 import numpy as np
 
 from practice_clips import rotated_clips
+from practice_journal import read_history
 from test_vehicle_library import VehicleLibraryCase
 from src.domain.activity import ActivitySession
 from src.domain.practice import Observation
@@ -79,7 +80,7 @@ class LiveReviewTests(VehicleLibraryCase):
         self.add(40, hidden)
         self.add(50, store=self.session('b'))
         last, recent, _ = self.add(0)
-        rows = {row['id']: row for row in self.store.history()}
+        rows = {row['id']: row for row in read_history(self.store)}
         vehicle = rows[old]['vehicle_id']
         self.save_identity(self.url, vehicle=vehicle, name='Copper')
         edit = self.client.patch(self.url, json=dict(changes=[self.change(rows[recent], vehicle)]))
@@ -170,7 +171,7 @@ class LiveReviewTests(VehicleLibraryCase):
                 self.assertTrue(entered.wait(3))
                 status = pool.submit(drive).result(5)
                 self.assertEqual((status['state'], status['cars'][0]['count']), ('live', 1))
-                self.assertEqual(len(self.store.history()[-1]['laps']), 1)
+                self.assertEqual(len(read_history(self.store)[-1]['laps']), 1)
                 self.assertFalse(review.done())
             finally:
                 release.set()
@@ -178,7 +179,7 @@ class LiveReviewTests(VehicleLibraryCase):
 
     def test_review_during_capture_does_not_allow_destructive_edits(self):
         run = self.photo_stint(0, (40, 210, 80))
-        row, = self.store.history()
+        row, = read_history(self.store)
         confirm = self.change(row, row['vehicle_id'])
         saved = self.client.patch(self.url, json=dict(changes=[confirm]))
         saved.raise_for_status()

@@ -6,6 +6,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
+from practice_journal import read_history
 from src.analysis.recorded import RecordedAnalysis
 from src.analysis.trajectory_csv import trajectory_csv
 from src.core.lap_detector import LapDetector
@@ -135,7 +136,7 @@ class ReviewTests(unittest.TestCase):
         profile = [[.55, .45], 16]
         run, key, number = self.store.admit(None, 0, {}, profile=profile)
         self.store.flush(leaving=[key], run=run, reason='absent')
-        target = self.store.history()[0]['vehicle_id']
+        target = read_history(self.store)[0]['vehicle_id']
         VehicleLibrary(self.workspace, self.key).move([StintMove(stint=key, previous=number, target=target, revision=0)])
         self.assertEqual(self.store.profiles(), [(number, profile)])
         session, version = self.workspace.catalogue.get(self.key)
@@ -167,12 +168,12 @@ class ReviewTests(unittest.TestCase):
         run, key, number = self.store.admit(None, 0, {}, review=True, profile=profile)
         self.store.flush(leaving=[key], run=run, reason='absent')
         library = VehicleLibrary(self.workspace, self.key)
-        target = self.store.history()[0]['vehicle_id']
+        target = read_history(self.store)[0]['vehicle_id']
         library.move([StintMove(stint=key, previous=number, target=None, revision=0)])
-        self.assertFalse(self.store.history()[0]['review'])
+        self.assertFalse(read_history(self.store)[0]['review'])
         undo = StintMove(stint=key, previous=number+1, target=target, revision=1, undo=True)
         library.move([undo])
-        self.assertTrue(self.store.history()[0]['review'])
+        self.assertTrue(read_history(self.store)[0]['review'])
         self.assertFalse(self.store.profiles())
         library.move([StintMove(stint=key, previous=number, target=target, revision=2)])
         self.assertEqual(self.store.profiles(), [(number, profile)])

@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 
+from practice_journal import read_history
 from src.live.devices import CameraDevice, parse_devices
 from src.live.receiver import WindowsReceiver
 from src.web.api import create_api
@@ -556,7 +557,7 @@ class CameraTests(unittest.TestCase):
                     self.assertIs(status.get('timing_failed'), True)
                     self.assertNotIn('timing_failure', status)
                 self.assert_timing_stopped(reply)
-                saved = next(r for r in store.history() if r['id'] == key)
+                saved = next(r for r in read_history(store) if r['id'] == key)
                 self.assertEqual(saved['reason'], 'interrupted')
                 self.assertEqual([lap['at'] for lap in saved['laps']], [0])
                 self.assertEqual(saved['seen'], 0)
@@ -605,7 +606,7 @@ class CameraTests(unittest.TestCase):
             status = self.client.get('/api/live').json()
             reply = self.client.post('/api/live/stop', json={'save': True})
         self.assertEqual(codes, [sqlite3.SQLITE_FULL])
-        [saved] = store.history()
+        [saved] = read_history(store)
         self.assertEqual((saved['reason'], saved['seen'], len(saved['laps'])), ('interrupted', 0, 1))
         self.assertIs(status['timing_failed'], True)
         self.assertEqual(status.get('timing_failure'), 'storage_full')

@@ -1,6 +1,7 @@
 """A deleted practice crop must not return through footage or label undo."""
 from unittest.mock import patch
 
+from practice_journal import read_history
 from src.web.services.reid_feedback import MAX_VIEWS
 from test_vehicle_library import VehicleLibraryCase
 
@@ -28,20 +29,20 @@ class VehiclePhotoTests(VehicleLibraryCase):
     def test_delete_preserves_timing_and_neither_footage_nor_undo_restores_the_photo(self):
         run = self.photo_stint(0, GREEN)
         self.photo_stint(5, GREEN, run)
-        a, b = self.store.history()
+        a, b = read_history(self.store)
         self.edit(self.change(a, a['vehicle_id']), self.change(b, b['vehicle_id']))
-        moved = self.edit(self.change(self.store.history()[1], a['vehicle_id']))
+        moved = self.edit(self.change(read_history(self.store)[1], a['vehicle_id']))
         self.assert_pairs(moved, 1, 0)
         clip = self.store.reserve(run, 0)
         clip.parent.mkdir(parents=True, exist_ok=True)
         clip.write_bytes(b'original footage')
         self.store.clip_state(clip.name, 'saved')
-        before = self.store.history()
+        before = read_history(self.store)
         photo = self.photo(b['id'])
         self.assertEqual(self.client.delete(photo, params={'revision': 1, 'shell_revision': 1}).status_code, 409)
         self.assertEqual(self.client.get(photo).status_code, 200)
         deleted = self.remove(before[1])
-        self.assertEqual(self.store.history(), before)
+        self.assertEqual(read_history(self.store), before)
         self.assert_pairs(deleted, 0, 0)
         self.assertEqual(deleted['identities'][0]['examples'], 1)
         self.assertEqual(self.client.delete(photo, params={'revision': 2, 'shell_revision': 1}).status_code, 404)
@@ -63,7 +64,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
 
     def test_failed_label_removal_preserves_the_saved_photo_and_feedback(self):
         self.photo_stint(0, GREEN)
-        [row] = self.store.history()
+        [row] = read_history(self.store)
         before = self.edit(self.change(row, row['vehicle_id']))
         photo = self.photo(row['id'])
         jpeg = self.client.get(photo).content
@@ -76,7 +77,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
 
     def test_revision_visibility_and_capture_guards_do_not_delete(self):
         run = self.photo_stint(0, GREEN)
-        key = self.store.history()[0]['id']
+        key = read_history(self.store)[0]['id']
         photo = self.photo(key)
         jpeg = self.client.get(photo).content
         self.assertEqual(self.client.delete(photo).status_code, 422)
@@ -107,7 +108,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
         run = None
         for i in range(MAX_VIEWS + 1):
             run = self.photo_stint(i * 5, GREEN, run)
-        rows = self.store.history()
+        rows = read_history(self.store)
         self.store.capture_photo(rows[-1]['id'], b'bad jpeg')
         self.store.flush()
         result = self.edit(*(self.change(row, rows[0]['vehicle_id']) for row in rows))

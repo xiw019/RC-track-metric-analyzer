@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 from practice_clips import rotated_clips
+from practice_journal import read_history
 from test_vehicle_library import VehicleLibraryCase
 
 
@@ -175,7 +176,7 @@ class PracticeVideoTests(VehicleLibraryCase):
         self.clips(10, 2)
         _, other, target = self.add(25, self.run)
         before = self.manifest()
-        rows = {row['id']: row for row in self.store.history()}
+        rows = {row['id']: row for row in read_history(self.store)}
         change = self.change(rows[self.stint], rows[other]['vehicle_id'])
         reply = self.client.patch(self.url, json=dict(changes=[change]))
         reply.raise_for_status()

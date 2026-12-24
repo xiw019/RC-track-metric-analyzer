@@ -1159,7 +1159,8 @@ try {
   assert.ok(updatedStints[0].vehicle > 1);
   const [assignedStint] = updatedStints;
   assert.ok(assignedStint.entry_id && assignedStint.vehicle_id);
-  assert.ok(assignedStint.tracks[0].id);
+  assert.ok(assignedStint.track_count > 0);
+  assert.ok(!("tracks" in assignedStint));
   assert.equal(assignedStint.id, beforeAssignment.id);
   assert.equal(assignedStint.revision, beforeAssignment.revision + 1);
   assert.ok(!("corrections" in assignedStint));

@@ -4,6 +4,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
+from practice_journal import read_history
 from src.domain.practice import Observation
 from src.live.continuous import Continuous
 from test_vehicle_library import VehicleLibraryCase
@@ -37,7 +38,9 @@ class PhotoSourceTests(VehicleLibraryCase):
             finally:
                 live.disconnect('stopped')
         [row] = self.client.get(self.url).json()['entries']
-        self.assertEqual([t['method'] for t in row['tracks']], ['new', 'resume'])
+        self.assertEqual([t['method'] for t in read_history(self.store)[0]['tracks']], ['new', 'resume'])
+        self.assertEqual(row['track_count'], 2)
+        self.assertNotIn('tracks', row)
         return row
 
     def edit(self, *changes):
@@ -50,20 +53,23 @@ class PhotoSourceTests(VehicleLibraryCase):
         jpeg = self.client.get(url).content
         image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         self.assertAlmostEqual(image.std(), contrast / 2, delta=2)
-        expected = dict(at=at, track=row['tracks'][index]['id'], descriptor_version='photo-v1', **extra)
+        with self.store.catalogue.transaction() as db:
+            track, = db.execute('SELECT track FROM practice_photo_sources WHERE stint=?', (row['id'],)).fetchone()
+        self.assertEqual(track, read_history(self.store)[0]['tracks'][index]['id'])
+        expected = dict(at=at, segment=index + 1, descriptor_version='photo-v1', **extra)
         self.assertEqual(row['photo_source'], expected)
         return url
 
     def test_first_winner_survives_resume_until_a_raw_photo_replaces_it(self):
         row = self.capture(brighter_return=False)
         url = self.assert_winner(row, 0, 1.25, 50)
-        history = self.store.history()
+        history = read_history(self.store)
         jpeg = cv2.imencode('.jpg', np.full((20, 40, 3), 80, np.uint8))[1].tobytes()
         self.store.capture_photo(row['id'], jpeg)
         self.store.flush()
         self.assertEqual(self.client.get(url).content, jpeg)
         self.assertNotIn('photo_source', self.client.get(self.url).json()['entries'][0])
-        self.assertEqual(self.store.history(), history)
+        self.assertEqual(read_history(self.store), history)
 
     def test_queued_winner_uses_the_resumed_track_until_deleted(self):
         camera = '01ab' * 16
@@ -96,7 +102,7 @@ class PhotoSourceTests(VehicleLibraryCase):
         data = self.client.get(url).json()
         self.assertEqual(next(c['examples'] for c in data['identities'] if c['id'] == car), 1)
         self.assertNotIn('photo_source', data['entries'][0])
-        self.assertNotIn(row['photo_source']['track'], str(data))
+        self.assertNotIn(read_history(self.store)[0]['tracks'][1]['id'], str(data))
 
     def test_data_only_never_records_photo_provenance(self):
         row = self.capture('data')
@@ -107,7 +113,7 @@ class PhotoSourceTests(VehicleLibraryCase):
     def test_unrelated_audit_rank_never_implies_a_verified_label_source(self):
         self.photo_stint(0, (40, 210, 80))
         self.photo_stint(5, (100, 120, 80))
-        row, other = self.store.history()
+        row, other = read_history(self.store)
         self.edit(dict(self.change(other, other['vehicle_id']), learn=False))
         with self.store.catalogue.transaction(write=True) as db:
             db.execute('INSERT INTO practice_feedback(rowid,stint) SELECT rowid,? FROM assignments',
@@ -124,7 +130,7 @@ class PhotoSourceTests(VehicleLibraryCase):
     def test_labels_follow_the_restored_audit_rank_not_the_last_action(self):
         for i in range(3):
             self.photo_stint(i * 5, (40, 210, 80))
-        a, b, broken = self.store.history()
+        a, b, broken = read_history(self.store)
         self.store.capture_photo(broken['id'], b'bad jpeg')
         self.store.flush()
         car = a['vehicle_id']
