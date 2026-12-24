@@ -4,7 +4,7 @@ The comparison starts at `12492e7`. Stage 1 (`02a3de6`) covers crossing geometry
 
 ## Integrated Run workspace
 
-The candidate is `c58df3d` on the development branch. Use an empty library. A rollback requires the matching program and its own catalogue. The new `run-library-v3.sqlite3` leaves earlier libraries untouched. No import, release or installation is part of this check.
+The integrated build was `c58df3d`. The [cleanup candidate](#client-cleanup-at-b5f55a5) is `b5f55a5` on the development branch. Use an empty library. A rollback requires the matching program and its own catalogue. The new `run-library-v3.sqlite3` leaves earlier libraries untouched. No import, release or installation is part of this check.
 
 ### What was removed
 
@@ -14,6 +14,18 @@ The candidate is `c58df3d` on the development branch. Use an empty library. A ro
 * The preview, frame and overhead image routes reuse the recording dependency. A cached preview range read resolves the recording once. The mutable editor still needs its full result. Saved summaries and one-lap reads use separate projections. The complete offline snapshot API remains covered by offline and export checks.
 
 The production inventory at `c58df3d` is 19,121 Python lines, 27,974 TS and TSX lines and 2,742 standalone JS lines. Total core and client code grew from 47,605 to 49,837 lines (+2,232). CSS fell from 10,227 to 10,094 and standalone HTML from 22 to zero. Across both production trees Git reports 5,826 inserted and 3,749 deleted lines. This includes moved and reformatted code. It does not measure the amount of retired logic. The new Run selection, recovery, directory, replay and in-place correction features still outweigh deletions.
+
+### Client cleanup at b5f55a5
+
+* The [review](../frontend/src/replay/ReviewDetails.tsx) no longer scans every observed frame and fits an affine map. The workbench and review share the calibrated projection. QA checked a synthetic 6 × 3.2 m floor with a manual anchor and two grid controls against the Python viewport. The largest single-axis corner error in the manual workbench case fell from 3,206.84 pixels to below 0.001 pixel. Both grid controls stayed below 0.001 pixel. These are coordinate checks, not a camera accuracy estimate.
+* The [workbench controls](../frontend/src/analysis/workbench/controls.js) now send editor and home actions directly. The comparison saves and opens the same camera frame, pausing once. Overview reads only the selected car's speed. Replay still reads all visible cars. The [navigation tests](../frontend/tests/lapComparison.test.mjs) cover rejected comparison, bookmarking, editor entry and sample reads. Removed 54 unused translation keys and one duplicate match. The editor still exposes All tools and the offline report uses the shared chart code.
+* Relative to `87e0239`, eight production client files gained 64 lines and lost 204. Of the net 140 removed, 80 were projection or control logic and 60 were localization. Relative to `38e0ac2`, Python, TS, TSX and JS under `src` and `frontend/src` total 49,697 lines, up 2,092. Git with rename detection off reports 5,736 insertions and 3,644 deletions, including moves. Existing files grew by 727 lines, 17 added files contain 1,478 lines and the retired saved-session module contained 113. CSS and HTML are separate. Tests, generated output and packaging are excluded.
+
+Both recording fixtures completed 20 exits and reopens on `b5f55a5` using their saved observations. Car IDs, lap counts, assignments, frame 80 and the single calibration write matched the baseline. Both retained two video objects at every checkpoint. A second run compared the two client transforms against every observed sample with a projected position. The largest single-axis differences from the server were 0.000782 pixel over 1,340 samples on A and 0.000778 pixel over 1,060 samples on B. This checks projection consistency with the returned coordinates. It does not establish real-world position accuracy or rerun tracking.
+
+The integrated client check passed 223 Node tests, TypeScript, production bundling and all Chrome exercises in 353.9 seconds. All 754 Python tests in the 68 modules other than the blocked Windows upgrade module passed in 697.9 seconds. The separate installer result is documented [below](#desktop-and-test-coverage).
+
+Two additional sets of five Chrome contexts used the same 2,000-Run fixture. Median times for first Run, report, return and reopen were 532.1 / 204.5 / 64.3 / 80.4 ms and 524.5 / 213.8 / 65.9 / 73.2 ms. The pooled medians were 530.15 / 206.65 / 65.1 / 78.1 ms. The first three operations improved over `38e0ac2`. Reopen crossed the 76.8 ms baseline in opposite directions across the two sets. There is no consistent reopen improvement.
 
 ### Client checks at c58df3d
 
@@ -48,7 +60,9 @@ A 1.5-second lock preserved all measurements and decoded frames. A 4.5-second lo
 
 A temporary copy of the Windows 0.4.18 Python, ONNX and model directories ran the current staged engine and web assets. The packaged entry check found 104 routes and the offline detector. A cold process served the app and created a Session and Run. A second process reopened that exact Session and Run in a disposable library. No installed program files or existing library were modified. This does not exercise the native WebView window or a newly built installer.
 
-The broad check started before the final fixes. It passed 753 of 754 Python tests. Windows Application Control blocked the temporary upgrade test executable with WinError 4551. Running the unchanged upgrade test alone passed. The focused checks overlap with the broad suite. DirectShow and Windows device enumeration found no available video input. Physical capture, unplugging a device, long wall-clock capture and a macOS package remain unverified.
+The broad check started before the final fixes. It passed 753 of 754 Python tests. Windows Application Control blocked the temporary upgrade test executable with WinError 4551. Running the unchanged upgrade test alone passed once. A later check of the Windows changes passed eight tests and hit the same block in the upgrade test. This is an outstanding verification gap. DirectShow and Windows device enumeration found no available video input. Physical capture, unplugging a device, long wall-clock capture and a macOS package remain unverified.
+
+The Windows portable host in `6228398` keeps its browser profile and diagnostic log beside its own library. A locally compiled review host opened an empty Session list in WebView2 with the `87e0239` web assets. The first launch request had resolved to the installed 0.4.18 executable, which Windows blocked. Its warning prevented interaction with the review window. No security settings were changed. The packaged worker check was repeated with `b5f55a5` and reopened the exact saved Session and Run. A worker restart does not verify the native window workflow.
 
 ## Reorganization review at 85ef227
 
