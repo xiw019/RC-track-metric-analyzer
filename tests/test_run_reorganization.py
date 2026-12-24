@@ -259,6 +259,21 @@ class MixedRunTests(unittest.TestCase):
                 self.assertEqual(client.get(url).raise_for_status().json(), ready)
                 self.assertEqual(client.get(board).raise_for_status().json(), standings)
 
+    def test_index_cannot_relabel_a_generation_or_borrow_another_links_laps(self):
+        source = f'{self.other}/sources/{self.shared}'
+        with self.desktop() as client:
+            for link in (self.a, self.shared):
+                client.get(f'/api/videos/{link}/results').raise_for_status()
+            expected = client.get(source + '/summary').raise_for_status().json()
+            for update in ["analysis='wrong'", "setup=NULL", "analysis=x'01'", "setup=x'01'",
+                           "analysis=CAST(x'FF' AS TEXT)",
+                           f"(laps,checksum)=(SELECT laps,checksum FROM measurements WHERE source='{self.a}')"]:
+                with self.subTest(update=update), self.catalogue.transaction(write=True) as db:
+                    db.execute(f'UPDATE measurements SET {update} WHERE source=?', (self.shared,))
+                state = client.get(self.other + '/results').raise_for_status().json()
+                self.assertEqual(state['publication'], 'pending')
+                self.assertEqual(client.get(source + '/summary').raise_for_status().json(), expected)
+
     def test_unreadable_recording_cannot_replace_the_current_result(self):
         self.media.rename(self.root / 'disconnected')
         url = self.run + '/results'

@@ -8,7 +8,6 @@ import numpy as np
 
 from . import practice_video
 from .activity_catalogue import VISIBLE_RUNS, NotFound
-from .vehicle_library import run_names
 
 
 class RunAnalysis:
@@ -30,14 +29,21 @@ class RunAnalysis:
     def summary(self, after=0):
         with self.catalogue.transaction() as db:
             run = self._check(db)
-            names = run_names(db, self.session)
-            entries = db.execute("""SELECT id, vehicle, reason FROM stints
-                WHERE run=? ORDER BY rowid""", (self.run,)).fetchall()
+            entries = db.execute("""SELECT s.id, s.vehicle, s.reason, v.name FROM stints s
+                LEFT JOIN practice_entries e ON e.session=? AND e.number=s.vehicle
+                LEFT JOIN practice_vehicles v ON v.id=e.vehicle_id
+                WHERE s.run=? ORDER BY s.rowid""", (self.session, self.run)).fetchall()
             laps = db.execute("""SELECT p.rowid AS cursor, p.stint, p.number, p.duration
                 FROM passages p JOIN stints s ON s.id=p.stint
                 WHERE s.run=? AND p.rowid>? ORDER BY p.rowid LIMIT 500""",
                               (self.run, after)).fetchall()
-        return dict(name=run['name'], reason=run['reason'], entries=[dict(s, name=names[s['vehicle']]) if s['vehicle'] in names else dict(s) for s in entries],
+        vehicles = []
+        for stint, number, reason, name in entries:
+            entry = dict(id=stint, vehicle=number, reason=reason)
+            if name is not None:
+                entry['name'] = name
+            vehicles.append(entry)
+        return dict(name=run['name'], reason=run['reason'], entries=vehicles,
                     laps=[dict(lap) for lap in laps], more=len(laps) == 500)
 
     def _lap(self, db, stint, number):

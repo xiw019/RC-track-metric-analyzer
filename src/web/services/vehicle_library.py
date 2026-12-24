@@ -12,11 +12,6 @@ def _shared(db):
     return {row[0] for row in db.execute('SELECT id FROM practice_vehicles WHERE name IS NOT NULL AND shared')}
 
 
-def run_names(db, session):
-    return dict(db.execute("""SELECT e.number, v.name FROM practice_entries e JOIN practice_vehicles v
-        ON v.id=e.vehicle_id WHERE e.session=? AND v.name IS NOT NULL""", (session,)))
-
-
 class VehicleLibrary:
     def __init__(self, store):
         self.store = store

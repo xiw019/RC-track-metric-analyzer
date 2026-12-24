@@ -11,33 +11,47 @@ def stamp(path):
     return f'{info.st_ino}/{info.st_size}/{info.st_mtime_ns}'
 
 
+def _checksum(source, token, analysis, setup, facts):
+    # Bind the compact projection to its link and generation as well as its contents.
+    digest = hashlib.sha256(json.dumps([source, token, analysis, setup]).encode())
+    if facts:
+        digest.update(facts)
+    return digest.digest()
+
+
+def _store(db, source, token, analysis, setup=None, facts=None):
+    checksum = _checksum(source, token, analysis, setup, facts)
+    db.execute('INSERT OR REPLACE INTO measurements VALUES(?,?,?,?,?,?)',
+               (source, token, analysis, setup, facts, checksum))
+
+
 def stage(db, source, path, analysis):
     # The candidate is not yet committed. Preserve the current timing index
     # if the worker exits before the atomic rename.
     db.execute('DELETE FROM measurements WHERE source=? AND setup IS NULL', (source,))
-    db.execute('''INSERT OR REPLACE INTO measurements(source, stamp, analysis)
-                  VALUES(?,?,?)''', (source, stamp(path), analysis))
+    _store(db, source, stamp(path), analysis)
 
 
-def verified(row):
-    # Staged generations have no timing facts yet. A damaged publication is
-    # a cache miss, even when the stored JSON still parses.
-    if row is None or row['setup'] is None:
-        return row
-    facts = row['laps']
-    if facts and hashlib.sha256(facts).digest() == row['checksum']:
-        return row
-    return None
+def lookup_many(db, sources):
+    """Resolve only current file generations, including an unpublished staged generation."""
+    stamps = {}
+    for source in sources:
+        try:
+            stamps[source.video_id] = stamp(source.tracks_path)
+        except FileNotFoundError:
+            continue
+    if not stamps:
+        return {}
+    rows = db.execute("""SELECT source, stamp, analysis, setup, CAST(laps AS BLOB) AS laps, CAST(checksum AS BLOB) AS checksum
+        FROM json_each(?) j CROSS JOIN measurements m ON m.source=j.key AND m.stamp=j.value
+        WHERE typeof(analysis)='text' AND analysis NOT GLOB '*[^0-9a-f]*'
+          AND (setup IS NULL OR (typeof(setup)='text' AND setup NOT GLOB '*[^0-9a-f]*'))""",
+                      (json.dumps(stamps),))
+    return {row['source']: row for row in rows if _checksum(*row[:5]) == row['checksum']}
 
 
 def lookup(db, source):
-    try:
-        token = stamp(source.tracks_path)
-    except FileNotFoundError:
-        return None
-    row = db.execute('''SELECT analysis, setup, CAST(laps AS BLOB) AS laps, checksum
-                        FROM measurements WHERE source=? AND stamp=?''', (source.video_id, token)).fetchone()
-    return verified(row)
+    return lookup_many(db, [source]).get(source.video_id)
 
 
 def matches(indexed, tracks, setup):
@@ -63,14 +77,11 @@ def publish(db, source, versions, facts):
     # An active worker may have staged the next generation before the old
     # report was reopened. Only retire the previous published projection.
     db.execute('DELETE FROM measurements WHERE source=? AND setup IS NOT NULL', (source.video_id,))
-    db.execute('INSERT OR REPLACE INTO measurements VALUES(?,?,?,?,?,?)',
-               (source.video_id, stamp(source.tracks_path), versions.tracks.partition(':')[0],
-                versions.setup, facts, hashlib.sha256(facts.encode()).digest()))
+    _store(db, source.video_id, stamp(source.tracks_path), versions.tracks.partition(':')[0],
+           versions.setup, facts.encode())
 
 
-def read(db, source, revision):
-    tracks, setup = revision.split('.')
-    row = lookup(db, source)
+def read(row, source, tracks, setup):
     if not matches(row, tracks, setup):
         return None
     summary = json.loads(row['laps'])

@@ -4,7 +4,7 @@ from collections import defaultdict
 import secrets
 
 from . import measurement_index
-from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound
+from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound, bound_recordings
 
 
 def _create(db):
@@ -66,25 +66,18 @@ def _recorded(db, workspace, session, known):
     # A reserved number outlives clear, undo, Trash and reanalysis. Resolve only
     # anonymous candidates without a visible Stint, against their current link.
     candidates = defaultdict(set)
-    for run, link, version, vehicle in db.execute("""
-        SELECT a.run, a.source, a.tracks_version, a.vehicle FROM recording_assignments a
-        JOIN visible_sources l ON l.session=a.session AND l.run=a.run AND l.id=a.source
-        WHERE a.session=? AND a.vehicle IS NOT NULL AND NOT EXISTS (
-            SELECT 1 FROM recording_assignments b WHERE b.session=a.session AND b.run=a.run
-            AND b.source=a.source AND b.tracks_version=a.tracks_version
-            AND b.track=a.track AND b.revision>a.revision)""", (session,)):
+    for link, version, vehicle in db.execute("""
+        SELECT source, tracks_version, vehicle FROM current_assignments
+        WHERE session=? AND vehicle IS NOT NULL""", (session,)):
         if vehicle not in known:
-            candidates[run, link, version].add(vehicle)
-    sources = {key[1] for key in candidates}
-    for run in {key[0] for key in candidates}:
-        _, links = workspace.catalogue.result_sources(db, session, run)
-        for link in links:
-            if link.link.id not in sources:
-                continue
-            source = workspace.store.bound_report(workspace.home, link)
-            indexed = measurement_index.lookup(db, source)
-            version = indexed['analysis'] if indexed else source.artifact_version('tracks.json')
-            yield from candidates.get((run, source.video_id, version), ())
+            candidates[link, version].add(vehicle)
+    links = bound_recordings(db, list({link for link, _ in candidates}))
+    reports = [workspace.store.bound_report(workspace.home, link) for link in links.values()]
+    index = measurement_index.lookup_many(db, reports)
+    for source in reports:
+        indexed = index.get(source.video_id)
+        version = indexed['analysis'] if indexed else source.artifact_version('tracks.json')
+        yield from candidates.get((source.video_id, version), ())
 
 
 def save_name(db, vehicle, name, existing, *, cross_session=False):

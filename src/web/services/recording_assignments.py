@@ -1,6 +1,7 @@
 """Explicit vehicle corrections scoped to one saved analysis of a Run source."""
 
 from dataclasses import dataclass
+import json
 
 from . import vehicle_directory
 from .activity_catalogue import Conflict, NotFound
@@ -13,28 +14,22 @@ class _Assignment:
     undo_to: int | None = None
 
 
-def _scope(session, run, link, version):
-    # A display-name edit can invalidate a form, but cannot create a new measurement.
-    return session, run, link, version.partition(':')[0]
-
-
-_LATEST = """WITH history AS (
-    SELECT track, vehicle, revision, undo_to, session, run, source,
-           ROW_NUMBER() OVER (PARTITION BY track ORDER BY revision DESC) AS rank
-    FROM recording_assignments
-    WHERE session=? AND run=? AND source=? AND tracks_version=?
-)"""
-
-
-def assigned_vehicles(db, session, run, link, tracks_version):
-    """Resolve confirmed identities for a visible source in the caller's result snapshot."""
-    rows = db.execute(_LATEST + """
-        SELECT h.track, h.vehicle, COALESCE(n.name,''), e.number FROM history h
-        JOIN practice_entries e ON e.session=h.session AND e.vehicle_id=h.vehicle
-        JOIN visible_runs r ON r.session=h.session AND r.id=h.run
-        JOIN run_sources s ON s.run=r.id AND s.id=h.source
-        JOIN practice_vehicles n ON n.id=h.vehicle WHERE h.rank=1""", _scope(session, run, link, tracks_version))
-    return {track: dict(id=vehicle, name=name, number=number) for track, vehicle, name, number in rows}
+def assigned_vehicles(db, session, scopes):
+    """Resolve only the selected (Run, source, analysis) triples in this snapshot."""
+    assigned = {}
+    if not scopes:
+        return assigned
+    # Keep the requested scopes outermost for indexed probes even in dense assignment histories.
+    rows = db.execute("""
+        SELECT a.source, a.track, a.vehicle, COALESCE(v.name,''), e.number
+        FROM json_each(?) j CROSS JOIN current_assignments a
+          ON a.session=? AND a.run=json_extract(j.value,'$[0]') AND a.source=json_extract(j.value,'$[1]')
+          AND a.tracks_version=json_extract(j.value,'$[2]')
+        JOIN practice_entries e ON e.session=a.session AND e.vehicle_id=a.vehicle
+        JOIN practice_vehicles v ON v.id=a.vehicle""", (json.dumps(scopes), session))
+    for link, track, vehicle, name, number in rows:
+        assigned.setdefault(link, {})[track] = dict(id=vehicle, name=name, number=number)
+    return assigned
 
 
 def _previous(db, scope, track, revision):
@@ -110,7 +105,8 @@ def _snapshot(db, workspace, scope, spans, change):
     names = vehicle_directory.names(db)
     numbers = vehicle_directory.numbers(db, session)
     states = {t: _Assignment() for t in spans}
-    rows = db.execute(_LATEST + ' SELECT track, vehicle, revision, undo_to FROM history WHERE rank=1', scope)
+    rows = db.execute("""SELECT track, vehicle, revision, undo_to FROM current_assignments
+        WHERE session=? AND run=? AND source=? AND tracks_version=?""", scope)
     for track, vehicle, revision, undo_to in rows:
         if track not in states:
             raise Conflict('Assignment history does not match this recording.')
@@ -133,11 +129,12 @@ def recording_assignments(workspace, session, run, link, *, change=None):
         version = change.tracks_version if change else report.tracks_version()
     # Parse large files outside both locks. Recheck ownership and publication before use.
     spans = _spans(report.read_tracks(guard=store.lock, expected=version))
-    scope = _scope(session, run, link, version)
+    # An alias edit invalidates a form without creating a new measurement.
+    scope = session, run, link, version.partition(':')[0]
     with store.lock:
         store.bound_report(workspace.home, report.source).verify_tracks(version)
         with workspace.catalogue.transaction(write=change is not None) as db:
-            if report.source not in workspace.catalogue.result_sources(db, session, run)[1]:
+            if report.source != workspace.catalogue.bound_recording(db, link):
                 raise NotFound('Recording not found.')
             identities, tracks = _snapshot(db, workspace, scope, spans, change)
     return dict(session_id=session, run_id=run, link_id=link, tracks_version=version,

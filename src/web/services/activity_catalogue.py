@@ -6,7 +6,7 @@ import json
 import secrets
 import sqlite3
 from contextlib import closing, contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from ...domain.activity import ActivitySession, Event, Run, SourceLink
@@ -66,6 +66,13 @@ class RunRecording:
     run_id: str
     link: SourceLink
     view: RecordingView
+
+
+@dataclass(slots=True)
+class RunInputs:
+    live: bool
+    choice: tuple[str, str, int] | None
+    cameras: list[RunRecording] = field(default_factory=list)
 
 
 class ActivityCatalogue:
@@ -141,7 +148,7 @@ class ActivityCatalogue:
 
     def recordings(self, keys):
         with self.transaction() as db:
-            return _recordings(db, keys)
+            return bound_recordings(db, keys)
 
     def snapshot(self, key=None, *, index=False, recovery=()):
         """Resolve parents, timing and pinned views together. Never hold SQLite open during media I/O."""
@@ -151,7 +158,7 @@ class ActivityCatalogue:
                 if not summaries:
                     return {}, [], set(), {}
                 # A job selected before the media probe must still own exactly that link.
-                current = _recordings(db, [r.link.id for r in recovery])
+                current = bound_recordings(db, [r.link.id for r in recovery])
                 fallback = key if key in summaries else next(iter(summaries))
                 key = next((r.session_id for r in recovery if current.get(r.link.id) == r), fallback)
             records = self._sessions(db, key)
@@ -246,26 +253,37 @@ class ActivityCatalogue:
     def recording(self, key: str) -> RunRecording | None:
         """Read the media index and the owning Run in one catalogue snapshot."""
         with self.transaction() as db:
-            if db is None:
-                return None
-            row = db.execute(_RECORDINGS + ' WHERE v.id=?', (key,)).fetchone()
-            return _recording(row) if row else None
+            return self.bound_recording(db, key)
+
+    @staticmethod
+    def bound_recording(db, key):
+        if db is None:
+            return None
+        row = db.execute(_RECORDINGS + ' WHERE v.id=?', (key,)).fetchone()
+        return _recording(row) if row else None
 
     def view(self, key: str) -> RecordingView | None:
         source = self.recording(key)
         return source.view if source else None
 
     @staticmethod
-    def result_sources(db, session: str, run: str):
-        """The Run must be visible under this Session, including during a change of result."""
-        if db is None or not db.execute(
-                'SELECT 1 FROM visible_runs WHERE session=? AND id=?',
-                (session, run)).fetchone():
+    def result_inputs(db, session, run=None):
+        """Read visible Runs, choices and ordered source bindings in the caller's snapshot."""
+        if db is None:
             raise NotFound('Run not found.')
-        live = db.execute(
-            'SELECT 1 FROM practice_runs WHERE session=? AND id=?', (session, run)).fetchone() is not None
-        rows = db.execute(_RECORDINGS + ' WHERE s.session=? AND s.run=? ORDER BY s.position', (session, run))
-        return live, [_recording(row) for row in rows]
+        params = (session,) if run is None else (session, run)
+        runs = db.execute("""SELECT r.id, p.id IS NOT NULL, c.source, c.revision, c.generation
+            FROM visible_runs r LEFT JOIN practice_runs p ON p.session=r.session AND p.id=r.id
+            LEFT JOIN run_result_choices c ON c.session=r.session AND c.run=r.id
+            WHERE r.session=?""" + ('' if run is None else ' AND r.id=?') + ' ORDER BY r.position', params)
+        inputs = {key: RunInputs(bool(live), (source, revision, generation) if source else None)
+                  for key, live, source, revision, generation in runs}
+        if run is not None and not inputs:
+            raise NotFound('Run not found.')
+        sql = _RECORDINGS + ' WHERE s.session=?' + ('' if run is None else ' AND s.run=?')
+        for row in db.execute(sql + ' ORDER BY s.run, s.position', params):
+            inputs[row['run']].cameras.append(_recording(row))
+        return inputs
 
     @staticmethod
     def run_details(db, records):
@@ -277,10 +295,10 @@ class ActivityCatalogue:
             rows = db.execute(f"""SELECT r.session, r.id FROM {VISIBLE_RUNS}
                 WHERE r.session IN (SELECT value FROM json_each(?))""", (json.dumps(session_ids),))
             timing = {(row['session'], row['id']) for row in rows}
-        return timing, _recordings(db, link_ids)
+        return timing, bound_recordings(db, link_ids)
 
 
-def _recordings(db, keys: list[str]) -> dict[str, RunRecording]:
+def bound_recordings(db, keys: list[str]) -> dict[str, RunRecording]:
     if not keys or db is None:
         return {}
     rows = db.execute(_RECORDINGS + ' WHERE v.id IN (SELECT value FROM json_each(?))', (json.dumps(keys),))

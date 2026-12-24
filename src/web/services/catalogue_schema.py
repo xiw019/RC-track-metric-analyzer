@@ -23,7 +23,7 @@ def install(db):
         modified INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL)''')
     db.execute('''CREATE TABLE measurements (
         source TEXT NOT NULL REFERENCES recording_views(id) ON DELETE CASCADE,
-        stamp TEXT NOT NULL, analysis TEXT NOT NULL, setup TEXT, laps TEXT, checksum BLOB,
+        stamp TEXT NOT NULL, analysis TEXT NOT NULL, setup TEXT, laps BLOB, checksum BLOB NOT NULL,
         PRIMARY KEY(source, stamp)) WITHOUT ROWID''')
     db.execute('''CREATE TABLE activity_trash (
         id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL REFERENCES activities(id),
@@ -65,6 +65,13 @@ def _vehicles(db):
         track INTEGER NOT NULL, revision INTEGER NOT NULL, vehicle TEXT, undo_to INTEGER,
         FOREIGN KEY (session, vehicle) REFERENCES practice_entries(session, vehicle_id),
         PRIMARY KEY (session, run, source, tracks_version, track, revision)) WITHOUT ROWID""")
+
+    db.execute("""CREATE VIEW current_assignments AS
+        SELECT a.* FROM recording_assignments a
+        JOIN visible_sources s ON s.session=a.session AND s.run=a.run AND s.id=a.source
+        WHERE NOT EXISTS (SELECT 1 FROM recording_assignments b
+            WHERE b.session=a.session AND b.run=a.run AND b.source=a.source
+            AND b.tracks_version=a.tracks_version AND b.track=a.track AND b.revision>a.revision)""")
 
 
 def _journal(db):

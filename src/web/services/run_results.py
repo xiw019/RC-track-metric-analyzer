@@ -11,27 +11,38 @@ from .vehicle_directory import names
 from .vehicle_shells import Shells
 
 
-def _snapshot(workspace, db, session, run):
-    live, links = workspace.catalogue.result_sources(db, session, run)
+def _reports(workspace, db, links):
+    reports = {}
+    if links:
+        studio = workspace.home.resolve() / 'studio'
+        for link in links:
+            report = workspace.store.bound_report(workspace.home, link, studio=studio)
+            reports[report.video_id] = report
+    return reports, measurement_index.lookup_many(db, reports.values())
+
+
+def _candidates(run, inputs, reports, index):
     results = []
-    if live:
+    if inputs.live:
         # A live journal grows by committed passages. Its identity survives each append.
         results.append(dict(id='live', kind='live', revision=run, published=True))
-    reports = {}
-    for link in links:
-        report = workspace.store.bound_report(workspace.home, link)
-        indexed = measurement_index.lookup(db, report)
+    for link in inputs.cameras:
+        key = link.link.id
+        report = reports[key]
+        indexed = index.get(key)
         tracks = report.editor_version(indexed['analysis']) if indexed else report.tracks_version()
         if tracks == 'none':
             continue
-        reports[link.link.id] = report
         setup = report.setup_version()
-        results.append(dict(id=link.link.id, kind='recording', name=link.view.name,
-                            revision=tracks + '.' + setup, published=bool(indexed and indexed['setup'] == setup)))
+        results.append(dict(id=key, kind='recording', name=link.view.name, revision=tracks + '.' + setup,
+                            published=bool(indexed and indexed['setup'] == setup)))
+    return results
 
-    choice = db.execute('SELECT source, revision, generation FROM run_result_choices '
-                        'WHERE session=? AND run=?', (session, run)).fetchone()
-    return results, choice, reports
+
+def _snapshot(workspace, db, session, run):
+    inputs = workspace.catalogue.result_inputs(db, session, run)[run]
+    reports, index = _reports(workspace, db, inputs.cameras)
+    return _candidates(run, inputs, reports, index), inputs.choice, reports
 
 
 def _measurement(result):
@@ -41,25 +52,27 @@ def _measurement(result):
     return tracks.partition(':')[0] + '.' + setup
 
 
-def _present(session, run, results, choice):
+def _adopted(results, choice):
     if choice:
         # Never switch to a different generation behind a driver's explicit choice.
-        adopted = next((r['id'] for r in results
-                        if (r['id'], _measurement(r)) == (choice[0], choice[1])), None)
-    elif len(results) == 1 or (results and results[0]['kind'] == 'live'):
-        adopted = results[0]['id']
-    else:
-        adopted = None
+        return next((r for r in results if (r['id'], _measurement(r)) == choice[:2]), None)
+    if len(results) == 1 or (results and results[0]['kind'] == 'live'):
+        return results[0]
+    return None
+
+
+def _present(session, run, results, choice):
+    selected = _adopted(results, choice)
     # Filling a missing index should not invalidate the preview that prepared it.
     candidates = [(r['id'], r['revision']) for r in results]
     token = json.dumps([session, run, candidates, list(choice) if choice else None])
     version = int.from_bytes(hashlib.blake2b(token.encode(), digest_size=6).digest(), 'big') + 1
-    selected = next((r for r in results if r['id'] == adopted), None)
     if selected:
         publication = 'ready' if selected['published'] else 'pending'
     else:
         publication = 'review' if choice or results else 'empty'
-    return dict(session_id=session, run_id=run, version=version, results=results, adopted=adopted,
+    return dict(session_id=session, run_id=run, version=version, results=results,
+                adopted=selected and selected['id'],
                 publication=publication)
 
 
@@ -80,14 +93,11 @@ def _live_rows(journal, directory, shells):
                    previous_shell=not shells.current(row['id'], identity), laps=row['laps'])
 
 
-def _recorded_rows(db, session, run, selected, cars):
-    link, revision = selected['id'], selected['revision']
-    tracks = revision.split('.')[0]
-    assigned = assigned_vehicles(db, session, run, link, tracks)
+def _recorded_rows(run, link, analysis, cars, assigned):
     rows = []
     for car in cars:
         # Unassigned observations cannot group across links or analysis generations.
-        key = f"{link}/{tracks.partition(':')[0]}/{car['track']}"
+        key = f"{link}/{analysis}/{car['track']}"
         vehicle = assigned.get(car['track'])
         rows.append(dict(id=key, run=run, link=link, vehicle_id=vehicle['id'] if vehicle else key,
                          vehicle=vehicle and vehicle['number'], review=not vehicle, reason=None,
@@ -96,35 +106,45 @@ def _recorded_rows(db, session, run, selected, cars):
 
 
 def standings(workspace, session):
-    """Read one clock per Run. The unfiltered Live journal stays independently accessible."""
+    """Read one clock per Run. Never fetch alternate cameras for an explicit or Live choice."""
     entries, pending, damaged = [], [], []
     with workspace.catalogue.transaction() as db:
-        activity = workspace.catalogue.session(db, session)
-        directory = names(db)
-        shells = Shells(db, session)
         journal = {}
         for row in PracticeStore(workspace, session)._history(db):
             journal.setdefault(row['run'], []).append(row)
-        for run in activity.runs:
-            if not run.sources:
-                entries.extend(_live_rows(journal.get(run.id, ()), directory, shells))
+        inputs = workspace.catalogue.result_inputs(db, session)
+        links = []
+        for item in inputs.values():
+            if item.choice:
+                item.cameras = [link for link in item.cameras if link.link.id == item.choice[0]]
+            elif item.live:
+                item.cameras = []
+            links.extend(item.cameras)
+        reports, index = _reports(workspace, db, links)
+        selected = {}
+        for run, item in inputs.items():
+            results = _candidates(run, item, reports, index)
+            result = _adopted(results, item.choice)
+            if result and result['published']:
+                selected[run] = result
+            elif results or item.choice:
+                pending.append(run)
+        scopes = [(run, result['id'], index[result['id']]['analysis'])
+                  for run, result in selected.items() if result['kind'] == 'recording']
+        assignments = assigned_vehicles(db, session, scopes)
+        if journal:
+            directory = names(db)
+            shells = Shells(db, session)
+        for run, result in selected.items():
+            link = result['id']
+            if link == 'live':
+                if run in journal:
+                    entries.extend(_live_rows(journal[run], directory, shells))
                 continue
-            results, choice, reports = _snapshot(workspace, db, session, run.id)
-            current = _present(session, run.id, results, choice)
-            chosen = current['adopted']
-            if current['publication'] in ('pending', 'review'):
-                pending.append(run.id)
-            elif chosen == 'live':
-                entries.extend(_live_rows(journal.get(run.id, ()), directory, shells))
-            elif chosen:
-                selected = next(r for r in results if r['id'] == chosen)
-                summary = measurement_index.read(db, reports[chosen], selected['revision'])
-                if summary is None:
-                    pending.append(run.id)
-                    continue
-                if summary['damaged_names']:
-                    damaged.append(run.id)
-                entries.extend(_recorded_rows(db, session, run.id, selected, summary['cars']))
+            summary = measurement_index.read(index[link], reports[link], *result['revision'].split('.'))
+            if summary['damaged_names']:
+                damaged.append(run)
+            entries.extend(_recorded_rows(run, link, index[link]['analysis'], summary['cars'], assignments.get(link, {})))
     return dict(session_id=session, entries=entries, pending=pending, damaged_names=damaged)
 
 

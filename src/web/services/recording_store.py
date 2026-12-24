@@ -304,15 +304,16 @@ class RecordingStore:
         return self.bound_report(owner_root, source)
 
     @staticmethod
-    def bound_report(owner_root: Path, source: RunRecording) -> ReportSource:
+    def bound_report(owner_root: Path, source: RunRecording, *, studio=None) -> ReportSource:
         """Use the verified link in the caller's catalogue snapshot, even with offline media."""
         link_id = source.link.id
         if not _VIDEO_ID.fullmatch(link_id):
             raise HTTPException(404, 'Recording not found.')
         report = ReportSource(owner_root, link_id, source)
         inputs = ('tracks.json', 'calibration.json', 'timing.json', 'lens.json', 'floor.json', 'report-motion.npz')
-        if (report.folder.resolve() != owner_root.resolve() / 'studio' / link_id
-                or any((report.folder / name).is_symlink() for name in inputs)):
+        folder = report.folder
+        studio = studio or owner_root.resolve() / 'studio'
+        if folder.resolve() != studio / link_id or any((folder / name).is_symlink() for name in inputs):
             raise HTTPException(404, 'Recording not found.')
         return report
 

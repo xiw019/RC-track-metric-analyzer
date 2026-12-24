@@ -86,12 +86,14 @@ class ResultService:
         with self.store.lock:
             versions = source.report_versions(setup, tracks)
             with catalogue.transaction() as db:
-                if owner not in catalogue.result_sources(db, owner.session_id, owner.run_id)[1]:
+                if owner != catalogue.bound_recording(db, owner.link.id):
                     raise HTTPException(404, 'Recording not found.')
-                info = measurement_index.read(db, source, versions.tracks + '.' + versions.setup)
+                indexed = measurement_index.lookup(db, source)
+                info = measurement_index.read(indexed, source, versions.tracks, versions.setup)
                 if info is None:
                     return None
-                assigned = assigned_vehicles(db, owner.session_id, owner.run_id, source.video_id, versions.tracks)
+                scope = (owner.run_id, source.video_id, versions.tracks.partition(':')[0])
+                assigned = assigned_vehicles(db, owner.session_id, [scope]).get(source.video_id, {})
         return dict(info, assigned=assigned, link_id=source.video_id,
                     session_id=owner.session_id, run_id=owner.run_id), versions
 

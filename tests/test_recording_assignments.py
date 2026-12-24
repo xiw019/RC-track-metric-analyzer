@@ -69,7 +69,8 @@ class RecordedAssignments(unittest.TestCase):
 
     def assigned(self, version, owner=None):
         with self.ws.catalogue.transaction() as db:
-            return assigned_vehicles(db, *(owner or self.owner), version)
+            session, run, link = owner or self.owner
+            return assigned_vehicles(db, session, [(run, link, version.partition(':')[0])]).get(link, {})
 
     def test_recording_only_directory_survives_undo_reopen_and_cross_session_rename(self):
         other = self.import_session()
