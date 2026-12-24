@@ -363,16 +363,6 @@ try {
     assert.equal(await views.count(), 2);
     for (const view of await views.all()) {
       const box = await view.boundingBox();
-      if (!box) {
-        console.error(await view.evaluate((node) => {
-          const chain = [];
-          for (let el = node; el; el = el.parentElement) {
-            const style = getComputedStyle(el);
-            chain.push([el.tagName, el.getAttribute("class"), style.display, style.width, style.height]);
-          }
-          return chain;
-        }));
-      }
       assert.ok(
         box && box.width > 160 && box.x >= 0 && box.x + box.width <= width,
         `Alignment viewport at ${width}px: ${JSON.stringify(box)}`,

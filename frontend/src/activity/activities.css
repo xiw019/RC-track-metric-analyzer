@@ -411,8 +411,12 @@ form.actBar {
 }
 /* Reserve space for unseen Runs by list width. Measure free-form notes and
    the last screenfuls immediately so End has a stable destination. */
-.sessionRail + .actMain {
-  container: runs / inline-size;
+/* The compact layout stacks the rail above the session. Its auto-sized
+   grid row needs the full content height and never reaches the wide rule. */
+@media (width > 680px) {
+  .sessionRail + .actMain {
+    container: runs / inline-size;
+  }
 }
 .actRun[data-defer-layout] {
   content-visibility: auto;
@@ -450,13 +454,9 @@ form.actBar {
   font-size: 13px;
 }
 .alignmentViews {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 12px;
-}
-.alignmentViews > div {
-  flex: 1 1 300px;
-  min-width: 0;
 }
 .alignmentViews svg {
   margin-top: 8px;
