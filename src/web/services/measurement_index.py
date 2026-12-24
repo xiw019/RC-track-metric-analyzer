@@ -32,16 +32,16 @@ def matches(indexed, versions):
                 and indexed['setup'] == versions.setup)
 
 
-def compact(result):
+def compact(result, originals):
     """Only immutable timing facts belong here. Resolve vehicle ownership on read."""
-    video = result['video']
-    fps = video['fps']
+    fps = result['video']['fps']
+
     def lap_fact(lap):
         return dict(number=lap['lap_number'], duration=lap['lap_time'], estimated=bool(lap.get('estimated')),
                     start=lap.get('start_time', lap['start_frame'] / fps),
                     end=lap.get('end_time', lap['end_frame'] / fps))
 
-    cars = [dict(track=car['id'], name=car.get('name') or f"#{car['id']}",
+    cars = [dict(track=car['id'], name=originals.get(car['id']) or f"#{car['id']}",
                  laps=[lap_fact(lap) for lap in car['laps']]) for car in result['cars']]
     setup = result.get('calibration') or result.get('timing') or {}
     return json.dumps(dict(cars=cars, has_finish=bool(setup.get('finish')), fps=fps), allow_nan=False)

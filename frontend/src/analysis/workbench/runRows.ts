@@ -1,3 +1,5 @@
+import type { SavedSummary } from "../../library/recording";
+import type { Sample } from "../../types";
 import type { recordingSession } from "./session";
 import { lowerBound } from "../../replay/paths.ts";
 
@@ -16,7 +18,8 @@ type LapFields = {
   car: number;
   estimated?: boolean;
 };
-type RecordedLap = LapFields & { replay: Replay; start: number; end: number };
+export type RecordedView = Replay | SavedSummary;
+type RecordedLap = LapFields & { replay: RecordedView; start: number; end: number; originalNumber: number };
 export type Lap = RecordedLap | (LapFields & { path: string });
 export type Row = { id: number | string; name: string; laps: Lap[] };
 export type AssignedCars = ReadonlyMap<number, { id: string; name: string }>;
@@ -62,7 +65,7 @@ export type Summary = {
 };
 
 // A track ID is local to one generation of one source, never a library vehicle.
-export function recordedRows(replay: Replay, assigned?: AssignedCars): Row[] {
+export function recordedRows(replay: RecordedView, assigned?: AssignedCars): Row[] {
   const rows = new Map<Row["id"], { id: Row["id"]; name: string; laps: RecordedLap[] }>();
   for (const { id: car, name: alias, laps } of replay.cars) {
     const vehicle = assigned?.get(car);
@@ -74,6 +77,7 @@ export function recordedRows(replay: Replay, assigned?: AssignedCars): Row[] {
       id: [replay.key, replay.revision, car, lap.n].join("/"),
       name,
       number: lap.n,
+      originalNumber: lap.n,
       duration: lap.total,
       replay,
       start: lap.start,
@@ -126,12 +130,17 @@ export function timingRows(base: string, data: Summary, prior: Row[] = []): Row[
   return [...rows.values()];
 }
 
-export function recordedTrace({ replay, car, start, end }: RecordedLap): Trace {
-  const vehicle = replay.cars.find((candidate) => candidate.id === car);
-  if (!vehicle) return { points: [] };
-  const rows = vehicle.samples.observed;
+type Slice = Pick<Replay, "frames" | "width" | "height"> & {
+  samples: Pick<Sample, "frame" | "x" | "y" | "speed">[];
+};
+
+export function recordedTrace({ replay, car, start, end }: RecordedLap, slice?: Slice): Trace {
+  const view = slice ?? replay;
+  if (!("frames" in view)) throw new Error("Missing lap data.");
+  const rows = "samples" in view ? view.samples : view.cars.find((c) => c.id === car)?.samples.observed;
+  if (!rows) return { points: [] };
   const first = Math.max(0, Math.ceil(start * replay.fps));
-  const last = Math.min(replay.frames - 1, Math.floor(end * replay.fps));
+  const last = Math.min(view.frames - 1, Math.floor(end * replay.fps));
   const step = Math.max(1, Math.ceil((last - first) / 600));
   const points: Point[] = [];
   let previous = -2;
@@ -146,7 +155,7 @@ export function recordedTrace({ replay, car, start, end }: RecordedLap): Trace {
   return {
     points,
     view: replay.key,
-    width: replay.width,
-    height: replay.height,
+    width: view.width,
+    height: view.height,
   };
 }

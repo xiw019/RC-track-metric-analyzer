@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { fetchLap, type SavedSummary } from "../../library/recording.ts";
 import { api } from "../../api";
 import { runPath } from "../../activity/model.ts";
 import {
@@ -18,7 +19,7 @@ export type { Car, Lap, Point, Replay, Row, Trace } from "./runRows.ts";
 
 export type RunSource =
   | { kind: "timing"; sessionId: string; runId: string }
-  | { kind: "report"; linkId: string; replay?: Replay }
+  | { kind: "report"; linkId: string; replay?: SavedSummary }
   | { kind: "recording"; replay: Replay };
 
 export function useRows(source: RunSource, active: boolean, assigned?: AssignedCars) {
@@ -81,7 +82,11 @@ export function useRows(source: RunSource, active: boolean, assigned?: AssignedC
 }
 
 async function loadTrace(lap: Lap, signal: AbortSignal): Promise<Trace> {
-  return "path" in lap ? api<Trace>(lap.path, { signal }) : recordedTrace(lap);
+  if ("path" in lap) return api<Trace>(lap.path, { signal });
+  const slice = "setup" in lap.replay
+    ? await fetchLap(lap.replay, lap.car, lap.originalNumber, signal)
+    : undefined;
+  return recordedTrace(lap, slice);
 }
 
 type Read = { controller: AbortController; trace: Promise<Trace> };
@@ -114,14 +119,14 @@ function traceSelection() {
 export function useTraces(laps: Lap[]) {
   const [selection] = useState(traceSelection);
   const [attempt, retry] = useState(0);
-  const [result, setResult] = useState<{ laps: Lap[]; data?: Trace[] }>();
+  const [result, setResult] = useState<{ laps: Lap[]; data?: Trace[]; error?: Error }>();
   useEffect(() => () => selection.retain([]), [selection]);
   useEffect(() => {
     let current = true;
     selection.retain(laps);
     Promise.all(laps.map(selection.read)).then(
       (data) => { if (current) setResult({ laps, data }); },
-      () => { if (current) setResult({ laps }); },
+      (error) => { if (current) setResult({ laps, error }); },
     );
     return () => { current = false; };
   }, [laps, selection, attempt]);
@@ -131,5 +136,5 @@ export function useTraces(laps: Lap[]) {
     retry((n) => n + 1);
   }
   const match = result?.laps === laps;
-  return { data: match ? result.data : undefined, error: match && !result.data, reload };
+  return { data: match ? result.data : undefined, error: match ? result.error : undefined, reload };
 }

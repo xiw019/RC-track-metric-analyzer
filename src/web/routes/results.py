@@ -9,21 +9,40 @@ from ..services.tracking_jobs import TrackingJobs
 from .recordings import SETUP_HEADER, TRACKS_HEADER, edit_version, editor_recording, setup_header
 
 
-def report_body(service: ResultService, source: ReportSource, headers,
-                expected_setup: str | None = None, expected_tracks: str | None = None) -> bytes:
-    """Read one validated snapshot for the editor, offline report and exports."""
-    body, versions = service.read(source, expected_setup, expected_tracks)
+def _versioned(headers, snapshot):
+    body, versions = snapshot
     headers[TRACKS_HEADER] = versions.tracks
     headers[SETUP_HEADER] = versions.setup
     headers['Cache-Control'] = 'no-store'
     return body
 
 
+def report_body(service: ResultService, source: ReportSource, headers,
+                expected_setup: str | None = None, expected_tracks: str | None = None) -> bytes:
+    """Read one validated snapshot for the editor, offline report and exports."""
+    return _versioned(headers, service.read(source, expected_setup, expected_tracks))
+
+
 def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs, service: ResultService):
     current_user = Depends(user)
     selected = editor_recording(user, store)
 
-    @app.get('/api/activities/{session_id}/runs/{run_id}/sources/{link_id}/report')
+    saved = '/api/activities/{session_id}/runs/{run_id}/sources/{link_id}'
+    tracks_header = Header(None, alias=TRACKS_HEADER)
+
+    @app.get(saved + '/summary')
+    def summary(session_id: str, run_id: str, link_id: str, response: Response, username=current_user,
+                setup: str | None = setup_header, tracks: str | None = tracks_header):
+        source = store.report_source(username, session_id, run_id, link_id)
+        return _versioned(response.headers, service.summary(source, setup, tracks))
+
+    @app.get(saved + '/laps/{track}/{number}')
+    def lap(session_id: str, run_id: str, link_id: str, track: int, number: int, response: Response,
+            username=current_user, setup: str | None = setup_header, tracks: str | None = tracks_header):
+        source = store.report_source(username, session_id, run_id, link_id)
+        return _versioned(response.headers, service.lap_samples(source, track, number, setup, tracks))
+
+    @app.get(saved + '/report')
     def saved_report(session_id: str, run_id: str, link_id: str, response: Response, username=current_user,
                      setup: str | None = setup_header, tracks: str | None = Header(None, alias=TRACKS_HEADER)):
         source = store.report_source(username, session_id, run_id, link_id)

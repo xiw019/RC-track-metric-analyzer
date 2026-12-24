@@ -125,16 +125,19 @@ class ReportSource:
             raise SetupChanged()
         return version
 
-    def report_versions(self, expected_setup: str | None = None) -> ReportVersions:
+    def report_versions(self, expected_setup: str | None = None, expected_tracks: str | None = None) -> ReportVersions:
         # Reject a stale editor before reading a potentially long tracking file.
         setup = self.setup_version() if expected_setup is None else self.verify_setup(expected_setup)
-        return ReportVersions(self.tracks_version(), setup)
+        tracks = self.tracks_version()
+        if expected_tracks is not None and tracks != expected_tracks:
+            raise TracksChanged()
+        return ReportVersions(tracks, setup)
 
     def verify_tracks(self, expected: str) -> None:
         if expected != self.tracks_version():
             raise TracksChanged()
 
-    def read_tracks(self, *, guard=None, expected: str | None = None) -> dict:
+    def read_tracks(self, *, guard=None, expected: str | None = None, original_names=False) -> dict:
         """Check the saved link before using a report, even for another clip of the same file."""
         try:
             # Windows cannot replace an open file. Release the publication
@@ -147,7 +150,7 @@ class ReportSource:
                 version = self.editor_version(analysis)
                 if expected is not None and expected != version:
                     raise TracksChanged()
-                names = self.aliases(version)
+                names = None if original_names else self.aliases(version)
             tracks = json.loads(data.decode('utf-8'), parse_constant=_invalid_number)
         except FileNotFoundError as exc:
             raise HTTPException(404, 'No tracking results yet.') from exc

@@ -5,13 +5,15 @@ export async function checkSavedReport(page, origin) {
   const [session] = await (await page.request.get(list)).json();
   const [run] = session.runs;
   const [link] = run.sources;
-  const url = list + `/${session.id}/runs/${run.id}/sources/${link.id}/report`;
+  const url = list + `/${session.id}/runs/${run.id}/sources/${link.id}/summary`;
   // The fixture keeps its video for the editor exercises. Only change discovery.
   link.available = false;
   await page.route(list, (route) => route.fulfill({ json: [session] }));
-  const forbidden = [];
+  const forbidden = [], traces = [];
   page.on("request", (r) => {
     const path = new URL(r.url()).pathname;
+    if (path.includes("/sources/") && path.includes("/laps/")) traces.push(path);
+    if (path.endsWith("/report")) forbidden.push(path);
     if (r.method() !== "GET" || /^\/api\/(videos\/|practice\/[^/]+\/runs\/|live\/)/.test(path))
       forbidden.push(path);
   });
@@ -29,10 +31,12 @@ export async function checkSavedReport(page, origin) {
   assert.equal(laps, "2");
   assert.ok(Math.abs(Number(last) - 8.75) < 0.01);
   assert.ok(Math.abs(Number(best) - 8) < 0.01);
+  assert.deepEqual(traces, []);
   await button("Amber").click();
   await page.locator(".runLaps .lapBlock button").first().click();
   for (const selector of [".runPath", '[aria-label="Speed by elapsed time"]'])
     await page.locator(selector + " path").nth(1).waitFor();
+  assert.equal(new Set(traces).size, 2);
   assert.equal(await page.locator("video, iframe, [data-analysis-desk]").count(), 0);
   await back.press("Enter");
   await page.locator("[data-link-id]:focus").waitFor();
@@ -44,11 +48,16 @@ export async function checkSavedReport(page, origin) {
   const update = (response, data) => page.request.put(editor + "/calibration", {
     headers: { "x-rc-setup": response.headers()["x-rc-setup"] }, data,
   });
+  await saved.press("Enter");
+  await button("Amber").waitFor();
   const clear = await update(current, { ...original, finish: [] });
   assert.ok(clear.ok());
   try {
-    await saved.press("Enter");
+    await button("Amber").click();
+    await page.getByRole("alert").getByText(/Calibration changed/).waitFor();
+    await button("Reload").click();
     await page.getByText("No finish line is set. Lap times are unavailable.").waitFor();
+    await row.waitFor();
     const [car, count, ...times] = await row.locator("td").allInnerTexts();
     assert.deepEqual([car, count], ["Amber", "0"]);
     assert.ok(times.every((value) => !/\d/.test(value)), "Old lap times survived a finish clear");

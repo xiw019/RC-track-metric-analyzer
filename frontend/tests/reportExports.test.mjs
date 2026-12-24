@@ -1,25 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { editorSource, fetchSavedReport, tracksVersion } from "../src/library/recording.ts";
+import { editorSource, fetchSavedSummary, tracksVersion } from "../src/library/recording.ts";
 
 const source = editorSource({ sessionId: "s", runId: "r", id: "link" });
 const owner = { "X-RC-Session": "s", "X-RC-Run": "r", "X-RC-Source": "link" };
 
 test("Offline review pins the selected tracks and setup and refuses a missing or changed echo", async (t) => {
   const choice = { sessionId: "s", runId: "r", linkId: "link" };
-  const result = { video: { id: "link" } };
+  const result = { link_id: "link", cars: [], assigned: {} };
   const pins = { "X-RC-Tracks": "foo", "X-RC-Setup": "bar" };
   let headers = pins;
   t.mock.method(globalThis, "fetch", async (_, init) => {
     assert.deepEqual(init.headers, pins);
-    return Response.json({ session_id: "s", run_id: "r", result }, { headers });
+    return Response.json({ session_id: "s", run_id: "r", ...result }, { headers });
   });
-  const read = () => fetchSavedReport(choice, undefined, "foo.bar");
-  assert.deepEqual(await read(), { result, tracks: "foo" });
+  const read = () => fetchSavedSummary(choice, undefined, "foo.bar");
+  assert.equal((await read()).tracks, "foo");
   for (headers of [{ ...pins, "X-RC-Tracks": "Foo" }, { ...pins, "X-RC-Setup": "baR" }, {}])
     await assert.rejects(read(), /changed/);
   for (const revision of ["", "foo.", ".bar", "foo.bar.baz"])
-    await assert.rejects(fetchSavedReport(choice, undefined, revision), /does not match/);
+    await assert.rejects(fetchSavedSummary(choice, undefined, revision), /does not match/);
 });
 
 test("Downloads use the displayed report after a newer read and after a rename", async (t) => {

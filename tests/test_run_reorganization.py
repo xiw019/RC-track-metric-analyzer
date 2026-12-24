@@ -312,6 +312,25 @@ class MixedRunTests(unittest.TestCase):
             self.assertEqual(board['damaged_names'], [])
             self.assertEqual(board['entries'][0]['name'], 'Blue')
 
+    def test_rebuilding_after_rename_keeps_original_names_in_the_timing_index(self):
+        editor = f'/api/videos/{self.shared}'
+        board = self.other.split('/runs/')[0] + '/standings'
+        with self.desktop() as client:
+            report = client.get(editor + '/results').raise_for_status()
+            original = report.headers['X-RC-Tracks']
+            client.patch(editor + '/cars/7', json=dict(name='Blue'),
+                         headers={'X-RC-Tracks': original}).raise_for_status()
+            setup = dict(report.json()['calibration'], finish=[[160, 110], [160, 165]])
+            client.put(editor + '/calibration', json=setup,
+                       headers={'X-RC-Setup': report.headers['X-RC-Setup']}).raise_for_status()
+            client.get(editor + '/results').raise_for_status()
+            self.assertEqual(client.get(board).json()['entries'][0]['name'], 'Blue')
+            alias = self.tracks.parent.parent / self.shared / f'names-{original}.json'
+            alias.write_text('[]')
+            self.assertEqual(client.get(board).json()['entries'][0]['name'], 'Evening')
+            alias.unlink()
+            self.assertEqual(client.get(board).json()['entries'][0]['name'], 'Evening')
+
     def test_published_candidates_and_session_totals_do_not_open_sample_files(self):
         with self.desktop() as client:
             for link in (self.a, self.b):
@@ -350,6 +369,40 @@ class MixedRunTests(unittest.TestCase):
             ambiguous = client.get(url).raise_for_status().json()
             self.assertCountEqual([r['id'] for r in ambiguous['results']], [self.shared, link])
             self.assertIsNone(ambiguous['adopted'])
+
+    def test_summary_includes_identity_and_only_the_selected_lap_loads_samples(self):
+        base = f'{self.run}/sources/{self.a}'
+        with self.desktop() as client:
+            before = client.get(self.run + '/results').json()
+            version = next(c['revision'] for c in before['results'] if c['id'] == self.a)
+            tracks, setup = version.split('.')
+            pins = {'X-RC-Tracks': tracks, 'X-RC-Setup': setup}
+            first = client.get(base + '/summary', headers=pins).raise_for_status()
+            self.assertNotIn(b'"samples"', first.content)
+            self.assertEqual(first.json()['assigned'], {})
+            link = client.get(base + '/assignments').raise_for_status().json()
+            track, = link['tracks']
+            body = dict(tracks_version=tracks, new_name='Silver',
+                        changes=[dict(track=track['id'], revision=0, vehicle=None)])
+            client.patch(base + '/assignments', json=body).raise_for_status()
+            with patch.object(result_service, 'analyse', side_effect=AssertionError('Recomputed timing')):
+                summary = client.get(base + '/summary', headers=pins).raise_for_status().json()
+                self.assertEqual(summary['assigned'][str(track['id'])]['name'], 'Silver')
+                car, = summary['cars']
+                self.assertEqual(len(car['laps']), 2)
+                lap = car['laps'][0]
+                path = base + f"/laps/{track['id']}/{lap['number']}"
+                response = client.get(path, headers=pins).raise_for_status()
+                samples = response.json()['samples']
+                self.assertTrue(samples)
+                self.assertTrue(all(lap['start'] <= r['frame'] / summary['fps'] <= lap['end'] for r in samples))
+                self.assertEqual(client.get(path).status_code, 409)
+                self.assertEqual(client.get(path + '0', headers=pins).status_code, 404)
+                self.assertEqual(client.get(path.replace(self.run, self.other), headers=pins).status_code, 404)
+                self.assertEqual(client.get(self.run + '/results').json()['adopted'], 'live')
+            self.store.atomic_json(self.tracks, json.loads(self.tracks.read_bytes()))
+            for endpoint in [base + '/summary', path]:
+                self.assertEqual(client.get(endpoint, headers=pins).status_code, 409)
 
     def test_changed_finish_only_invalidates_the_adopted_camera_it_belongs_to(self):
         url = self.run + '/results'

@@ -55,7 +55,7 @@ export default function RunResults({ owner, readOnly, back }: {
   const selected = index?.results.find((r) => r.id === (preview ?? index.adopted));
   // The source view exposes this action only when its own pinned read succeeds.
   const pending = index?.publication === "pending" && selected?.id === index.adopted;
-  const confirm = selected && (pending || selected.id !== index?.adopted) && (
+  const confirm = selected && selected.id !== index?.adopted && (
     <button className="cta" disabled={saving || readOnly || !!error} onClick={adopt}>Use this result</button>
   );
   async function adopt() {
@@ -114,6 +114,8 @@ export default function RunResults({ owner, readOnly, back }: {
     )}
     {selected?.kind === "recording" && (
       <SavedReport key={selected.revision} source={{ ...owner, linkId: selected.id }}
+        refresh={() => retry((n) => n + 1)}
+        onPublished={pending ? () => retry((n) => n + 1) : undefined}
         revision={selected.revision} back={back} confirm={confirm} readOnly={readOnly} />
     )}
   </>;

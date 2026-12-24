@@ -1,5 +1,5 @@
 import { apiResponse, ApiError } from "../api.ts";
-import type { Video, Result, Job, Cal, BirdProjection } from "../types";
+import type { Video, Result, Job, Cal, BirdProjection, Sample } from "../types";
 import type { Suggestion } from "../analysis/selection";
 import type { AnalysisChoice } from "../activity/model";
 import type { restoreDraft } from "./drafts";
@@ -201,31 +201,58 @@ export function editorSource(choice: AnalysisChoice) {
 
 export type ReportOwner = { sessionId: string; runId: string; linkId: string };
 
-export async function fetchSavedReport(
-  { sessionId, runId, linkId }: ReportOwner,
-  signal?: AbortSignal,
-  revision?: string,
-) {
+type LapFact = { number: number; start: number; end: number; duration: number; estimated: boolean };
+type Summary = {
+  cars: { track: number; name: string; laps: LapFact[] }[];
+  fps: number;
+  has_finish: boolean;
+  damaged_names: boolean;
+  assigned: Record<string, { id: string; name: string; number: number }>;
+};
+
+async function savedRead<T>(owner: ReportOwner, path: string, signal?: AbortSignal, revision?: string) {
+  const { sessionId, runId, linkId } = owner;
   const [tracks, setup, extra] = revision?.split(".") ?? [];
   if (revision !== undefined && (!tracks || !setup || extra !== undefined))
     throw new Error(mismatchedReport);
-  const response = await apiResponse(`/activities/${sessionId}/runs/${runId}/sources/${linkId}/report`, {
+  const response = await apiResponse(`/activities/${sessionId}/runs/${runId}/sources/${linkId}/${path}`, {
     signal, headers: revision ? { [versionHeader]: tracks, [setupHeader]: setup } : undefined,
   });
   signal?.throwIfAborted();
-  if (revision !== undefined) {
-    if (response.headers.get(versionHeader) !== tracks) throw new Error(tracksChanged);
-    if (response.headers.get(setupHeader) !== setup) throw new SetupChanged();
-  }
-  const report: {
-    session_id: string;
-    run_id: string;
-    result: Result & { video: Video };
-  } = await response.json();
+  const current = requireVersion(response.headers.get(versionHeader));
+  const inputs = requireVersion(response.headers.get(setupHeader), setupChanged);
+  if (tracks && tracks !== current) throw new Error(tracksChanged);
+  if (setup && setup !== inputs) throw new SetupChanged();
+  const data: T & { session_id: string; run_id: string; link_id: string } = await response.json();
   signal?.throwIfAborted();
-  if (report?.session_id !== sessionId || report.run_id !== runId)
+  if (data?.session_id !== sessionId || data.run_id !== runId || data.link_id !== linkId)
     throw new Error(mismatchedReport);
-  return { result: checkedReport(report.result, linkId), tracks: response.headers.get(versionHeader) ?? undefined };
+  return { data, tracks: current, setup: inputs };
+}
+
+export async function fetchSavedSummary(owner: ReportOwner, signal?: AbortSignal, revision?: string) {
+  const { data, tracks, setup } = await savedRead<Summary>(owner, "summary", signal, revision);
+  if (!data.assigned || !Array.isArray(data.cars)) throw new Error(mismatchedReport);
+  return {
+    owner, tracks, setup, key: owner.linkId, revision: tracks.split(":", 1)[0],
+    fps: data.fps, hasFinish: data.has_finish, damagedNames: data.damaged_names, assigned: data.assigned,
+    cars: data.cars.map(({ track, name, laps }) => ({
+      id: track, name, laps: laps.map(({ number, duration, estimated, start, end }) =>
+        ({ n: number, total: duration, est: estimated, start, end })),
+    })),
+  };
+}
+
+export type SavedSummary = Awaited<ReturnType<typeof fetchSavedSummary>>;
+type Samples = {
+  track: number; number: number; frames: number; width: number; height: number;
+  samples: Pick<Sample, "frame" | "x" | "y" | "speed">[];
+};
+
+export async function fetchLap(view: SavedSummary, track: number, number: number, signal: AbortSignal) {
+  const { data } = await savedRead<Samples>(view.owner, `laps/${track}/${number}`, signal, view.tracks + "." + view.setup);
+  if (data.track !== track || data.number !== number) throw new Error(mismatchedReport);
+  return data;
 }
 
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };

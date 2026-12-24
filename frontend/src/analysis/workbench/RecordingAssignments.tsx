@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { tr } from "../../locale/Language";
 import type { Identity } from "../../live/vehicleChanges";
-import type { Replay } from "./runRows";
+import type { RecordedView } from "./runRows";
 import { useRunWrite } from "./runWrite";
 
 type Vehicle = Pick<Identity, "id" | "name" | "number">;
@@ -20,9 +20,13 @@ function label(car: Vehicle) {
   return car.name || tr("Car") + " " + car.number;
 }
 
-function indexVehicles(data?: Directory) {
+function indexVehicles(data?: Directory, initial?: Record<string, Vehicle>) {
   const rows = new Map<number, { id: string; name: string }>();
-  if (!data) return rows;
+  if (!data) {
+    for (const [track, car] of Object.entries(initial ?? {}))
+      rows.set(Number(track), { id: car.id, name: label(car) });
+    return rows;
+  }
   const vehicles = new Map(data.identities.map((car) => [car.id, car]));
   for (const track of data.tracks) {
     const car = track.vehicle && vehicles.get(track.vehicle);
@@ -33,7 +37,7 @@ function indexVehicles(data?: Directory) {
 
 // Every view is keyed by the source and report generation. A late read or
 // write from a closed view cannot replace the next recording's directory.
-export function useRecordedVehicles(replay?: Replay, readOnly = false) {
+export function useRecordedVehicles(replay?: RecordedView, readOnly = false) {
   const owner = replay?.owner;
   const version = replay?.tracks;
   const path = owner && version &&
@@ -43,7 +47,9 @@ export function useRecordedVehicles(replay?: Replay, readOnly = false) {
   const [attempt, retry] = useState(0);
   const { saving, write } = useRunWrite();
   const summary = useRef<HTMLElement>(null);
-  const assigned = useMemo(() => indexVehicles(data), [data]);
+  const initial = replay && "assigned" in replay ? replay.assigned : undefined;
+  const [requested, request] = useState(!initial);
+  const assigned = useMemo(() => indexVehicles(data, initial), [data, initial]);
 
   function accept(next: Directory) {
     if (!owner || next.session_id !== owner.sessionId || next.run_id !== owner.runId ||
@@ -55,14 +61,14 @@ export function useRecordedVehicles(replay?: Replay, readOnly = false) {
   }
 
   useEffect(() => {
-    if (!path) return;
+    if (!path || !requested) return;
     const controller = new AbortController();
     const { signal } = controller;
     api<Directory>(path, { signal })
       .then((next) => { if (!signal.aborted) accept(next); })
       .catch((err) => { if (!signal.aborted) setFailure(err.message); });
     return () => controller.abort();
-  }, [path, version, attempt]);
+  }, [path, version, attempt, requested]);
 
   async function save(selected: Track[], vehicle: string | null, name?: string, undo = false) {
     if (!path || saving || readOnly || failure || !selected.length) return;
@@ -84,20 +90,20 @@ export function useRecordedVehicles(replay?: Replay, readOnly = false) {
         <span>{failure}</span>
         <button autoFocus onClick={() => retry(attempt + 1)}>Reload</button>
       </div>}
-      {!data && !failure && <span role="status">Loading vehicle library...</span>}
-      <details className="recordedAssignments">
+      {requested && !data && !failure && <span role="status">Loading vehicle library...</span>}
+      <details className="recordedAssignments" onToggle={(e) => { if (e.currentTarget.open) request(true); }}>
         <summary ref={summary}>Vehicle assignments</summary>
         {data && <AssignmentForm data={data} replay={replay} assigned={assigned}
           disabled={saving || readOnly || !!failure} save={save} />}
       </details>
     </>
   );
-  return { assigned, panel, known: !path || !!data, failed: !!failure };
+  return { assigned, panel, known: !path || !!initial || !!data, failed: !!failure };
 }
 
 type Props = {
   data: Directory;
-  replay: Replay;
+  replay: RecordedView;
   assigned: ReturnType<typeof indexVehicles>;
   disabled: boolean;
   save: (tracks: Track[], vehicle: string | null, name?: string, undo?: boolean) => Promise<void>;

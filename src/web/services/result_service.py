@@ -13,6 +13,7 @@ from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for
 from . import media, measurement_index
 from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable
+from .recording_assignments import assigned_vehicles
 from .recording_store import Recording, RecordingStore, ReportSource, SetupChanged, TracksChanged
 from .report_cache import ReportCache, revision
 from .report_projection import ProjectionFiles, alignment_stamp, load_projection, projection_key, save_projection
@@ -23,15 +24,13 @@ class ResultService:
         self.store = store
         self.cache = ReportCache()
 
-    def read(self, source: ReportSource, expected_setup=None, expected_tracks=None):
+    def read(self, source: ReportSource, expected_setup=None, expected_tracks=None, *, summary=False):
         """Share a validated snapshot across preview, adoption, editor and downloads."""
         with self.store.lock:
-            versions = source.report_versions(expected_setup)
-            if expected_tracks is not None and expected_tracks != versions.tracks:
-                raise TracksChanged()
+            versions = source.report_versions(expected_setup, expected_tracks)
             before = revision(source, versions)
         body = self.cache.get(source, before) if before else None
-        publish = isinstance(source, Recording) or bool(expected_setup and expected_tracks)
+        publish = summary or isinstance(source, Recording) or bool(expected_setup and expected_tracks)
         if body is not None:
             source.verify_current()
             if publish:
@@ -65,7 +64,10 @@ class ResultService:
                     return
             if report is None:
                 report = json.loads(body)
-            facts = measurement_index.compact(report.get('result', report))
+            result = report.get('result', report)
+            original = (source.read_tracks(guard=self.store.lock, expected=versions.tracks, original_names=True)
+                        if ':' in versions.tracks else result)
+            facts = measurement_index.compact(result, {c['id']: c.get('name') for c in original['cars']})
             with self.store.lock:
                 source.verify_setup(versions.setup)
                 source.verify_tracks(versions.tracks)
@@ -75,6 +77,53 @@ class ResultService:
             # Live owns the writer. Run and Session both show publication as
             # pending until a validated reread or explicit adoption succeeds.
             return
+
+    def _summary(self, source, setup, tracks):
+        """Read the lap list and confirmed identities in the same catalogue snapshot."""
+        catalogue = ActivityCatalogue(source.owner_root)
+        owner = source.source
+        with self.store.lock:
+            versions = source.report_versions(setup, tracks)
+            with catalogue.transaction() as db:
+                if owner not in catalogue.result_sources(db, owner.session_id, owner.run_id)[1]:
+                    raise HTTPException(404, 'Recording not found.')
+                info = measurement_index.read(db, source, versions.tracks + '.' + versions.setup)
+                if info is None:
+                    return None
+                assigned = assigned_vehicles(db, owner.session_id, owner.run_id, source.video_id, versions.tracks)
+        return dict(info, assigned=assigned, link_id=source.video_id,
+                    session_id=owner.session_id, run_id=owner.run_id), versions
+
+    def summary(self, source, setup, tracks):
+        saved = self._summary(source, setup, tracks)
+        if saved is not None:
+            return saved
+        # Build missing facts outside the read transaction and recheck the exact generation.
+        _, versions = self.read(source, setup, tracks, summary=True)
+        saved = self._summary(source, versions.setup, versions.tracks)
+        if saved is None:
+            raise CatalogueUnavailable('Timing summary pending. Try again.')
+        return saved
+
+    def lap_samples(self, source, track, number, setup, tracks):
+        if not setup:
+            raise SetupChanged()
+        if not tracks:
+            raise TracksChanged()
+        body, versions = self.read(source, setup, tracks)
+        result = json.loads(body)['result']
+        car = next((c for c in result['cars'] if c['id'] == track), None)
+        lap = car and next((l for l in car['laps'] if l['lap_number'] == number), None)
+        if not lap:
+            raise HTTPException(404, 'Lap not found.')
+        video = result['video']
+        first = math.ceil(lap['start_time'] * video['fps'])
+        last = math.floor(lap['end_time'] * video['fps'])
+        samples = [dict(frame=r['frame'], x=r['x'], y=r['y'], speed=r['speed'], observed=True)
+                   for r in car['samples'] if r['observed'] and first <= r['frame'] <= last]
+        return dict(session_id=source.source.session_id, run_id=source.source.run_id,
+                    link_id=source.video_id, track=track, number=number, samples=samples,
+                    width=video['width'], height=video['height'], frames=video['frames']), versions
 
     def _prepare_projection(self, source, raw, cal, unavailable):
         """Prepare just the missing measurement geometry, without rendering an editor preview."""

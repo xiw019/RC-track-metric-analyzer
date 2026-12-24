@@ -1,5 +1,6 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, Activity } from "lucide-react";
+import { ApiError } from "../../api";
 import { lapStats, lapTime as time } from "../../lapStats";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
 import { displaySpeed, type SpeedUnit } from "../../replay/speedColors";
@@ -41,17 +42,20 @@ const Comparison = memo(function Comparison({
   chosen,
   rows,
   unit,
+  refresh,
 }: {
   chosen: Lap[];
   rows: Row[];
   unit: SpeedUnit;
+  refresh?: () => void;
 }) {
   const laps = useMemo(() => currentLaps(rows, chosen), [rows, chosen]);
-  // Timed traces are addressed by stint. Reassignment only changes the legend.
-  const targets = chosen.length && "path" in chosen[0] ? chosen : laps;
-  const { data, error, reload } = useTraces(targets);
+  // Vehicle edits change the legend, never the selected observation or Stint.
+  const { data, error, reload } = useTraces(chosen);
   if (!laps.length)
     return <p>Select laps to compare their times, paths and speed.</p>;
+  if (refresh && error instanceof ApiError && error.response.status === 409)
+    return <p role="alert"><span>{error.message}</span> <button onClick={refresh}>Reload</button></p>;
   if (error) return <button onClick={reload}>Retry</button>;
   const best = Math.min(...laps.map((l) => l.duration));
   const end = Math.max(...laps.map((l) => l.duration));
@@ -173,6 +177,7 @@ type Props = {
   confirm?: ReactNode;
   readOnly?: boolean;
   back?: () => void;
+  refresh?: () => void;
 };
 
 export default function RunWorkbench(props: Props) {
@@ -193,6 +198,7 @@ function RunView({
   setup,
   focusCapture,
   back,
+  refresh,
 }: Props) {
   const { unit } = useReplayDisplay();
   const { saving } = useRunWrite();
@@ -294,7 +300,7 @@ function RunView({
       ) : (
         <div className="runDetails">
           <LapPicker rows={rows} chosen={chosen} select={select} />
-          <Comparison chosen={chosen} rows={rows} unit={unit} />
+          <Comparison chosen={chosen} rows={rows} unit={unit} refresh={saving ? undefined : refresh} />
         </div>
       )}
     </section>

@@ -1,28 +1,30 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { fetchSavedReport, type ReportOwner } from "../../library/recording";
+import { fetchSavedSummary, type SavedSummary, type ReportOwner } from "../../library/recording";
 import RunWorkbench from "./RunWorkbench";
-import type { Replay } from "./runData";
-import { recordingSession } from "./session";
 
 type Props = {
   source: ReportOwner & { title: string };
   revision?: string;
   confirm?: ReactNode;
   readOnly?: boolean;
+  onPublished?: () => void;
+  refresh?: () => void;
   back: (refresh: boolean) => void;
 };
 
-export default function SavedReport({ source, back, revision, confirm, readOnly }: Props) {
+export default function SavedReport({ source, back, revision, confirm, readOnly, onPublished, refresh }: Props) {
   const { sessionId, runId, linkId } = source;
-  const [replay, setReplay] = useState<Replay>();
+  const [replay, setReplay] = useState<SavedSummary>();
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    fetchSavedReport({ sessionId, runId, linkId }, signal, revision)
-      .then(({ result, tracks }) => {
-        if (!signal.aborted) setReplay(recordingSession(result.video, result, tracks, { sessionId, runId, linkId }));
+    fetchSavedSummary({ sessionId, runId, linkId }, signal, revision)
+      .then((summary) => {
+        if (signal.aborted) return;
+        setReplay(summary);
+        onPublished?.();
       })
       .catch((e: Error) => {
         if (!signal.aborted) setError(e.message || "Could not open analysis.");
@@ -31,6 +33,7 @@ export default function SavedReport({ source, back, revision, confirm, readOnly 
   }, [sessionId, runId, linkId, revision, attempt]);
 
   function reload() {
+    setReplay(undefined);
     setError("");
     retry((n) => n + 1);
   }
@@ -40,6 +43,7 @@ export default function SavedReport({ source, back, revision, confirm, readOnly 
       title={source.title}
       confirm={confirm}
       readOnly={readOnly}
+      refresh={refresh ?? reload}
       source={{ kind: "report", linkId: source.linkId, replay }}
       back={() => back(!!error)}
     >
@@ -51,6 +55,7 @@ export default function SavedReport({ source, back, revision, confirm, readOnly 
       ) : (
         <p role="status">
           {!replay ? "Working…" : revision ? "Saved measurements" : "Original video unavailable. Saved measurements are read-only."}
+          {replay?.damagedNames && <span>Some recording names could not be read. Lap times are unchanged.</span>}
           {replay && !replay.hasFinish && <> <span>No finish line is set. Lap times are unavailable.</span></>}
         </p>
       )}

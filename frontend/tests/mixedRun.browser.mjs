@@ -50,7 +50,7 @@ try {
     assert.equal(await picker(page).inputValue(), "live");
     assert.deepEqual(await rows(page).locator("td:nth-child(2)").allTextContents(), ["1", "1"]);
   }
-  const frontReport = "**/sources/" + front.id + "/report";
+  const frontReport = "**/sources/" + front.id + "/summary";
   await a.route(frontReport, (route) => route.fulfill({ status: 503,
     json: { detail: "Preview unavailable" } }), { times: 1 });
   await picker(a).selectOption(front.id);
@@ -83,8 +83,10 @@ try {
   await picker(a).selectOption(side.id);
   await button(a, "Side").waitFor();
   await picker(a).selectOption(front.id);
+  await button(a, "Front").waitFor();
+  await panel(a).locator("summary").click();
   await a.getByText("Directory unavailable", { exact: true }).waitFor();
-  assert.equal(await rows(a).count(), 0);
+  assert.equal(await rows(a).count(), 1, "The confirmed summary survives a directory outage");
   assert.equal(await button(a, "Use this result").count(), 0);
   await button(a, "Reload").click();
   await button(a, "Front").waitFor();
@@ -94,10 +96,15 @@ try {
   await button(a, "Run data").click();
   await button(a, "Side").waitFor();
   assert.equal(await picker(a).inputValue(), side.id);
+  let traceReads = 0;
+  a.on("request", (r) => {
+    if (r.url().includes("/sources/" + side.id + "/laps/")) traceReads++;
+  });
+  await button(a, "Side").click();
+  await a.locator(".runPath path").waitFor();
   await panel(a).locator("summary").click();
   await panel(a).getByRole("checkbox").check();
   await panel(a).getByRole("combobox").selectOption({ label: "Car 1" });
-  await button(a, "Side").click();
   await a.route(directory, (route) => route.fulfill({ status: 503,
     json: { detail: "Assignment unavailable" } }), { times: 1 });
   await button(a, "Assign").press("Enter");
@@ -108,6 +115,7 @@ try {
   assert.ok(await panel(a).getByRole("checkbox").isChecked());
   await delayedWrite(a, directory, "Assign");
   await a.locator(".runLegend").getByText(/Car 1/).waitFor();
+  assert.equal(traceReads, 1, "Editing identity must reuse the selected lap");
   assert.equal(await selected(a).innerText(), lap);
   await button(a, "Overview").click();
   await button(a, "Car 1").waitFor();
@@ -127,15 +135,19 @@ try {
   assert.equal((await read()).adopted, side.id);
   await button(a, "Back to runs").click();
   // A selected source can still be waiting for its published summary.
+  const beforeRecovery = await read();
   await a.route(url, async (route) => {
-    const results = await read();
-    await route.fulfill({ json: { ...results, publication: "pending" } });
+    await route.fulfill({ json: { ...beforeRecovery, publication: "pending" } });
   }, { times: 1 });
+  await a.route(directory.replace("/assignments", "/summary"), (route) =>
+    route.fulfill({ status: 503, json: { detail: "Publication temporarily unavailable" } }), { times: 1 });
   await button(a, "Run data").click();
   await a.getByText("Timing summary pending.").waitFor();
   assert.equal(await a.getByText("Current Run result").count(), 0);
-  await button(a, "Use this result").click();
+  await button(a, "Retry").click();
   await a.getByText("Current Run result").waitFor();
+  assert.equal(await button(a, "Use this result").count(), 0);
+  assert.equal((await read()).version, beforeRecovery.version, "A publication retry cannot change adoption");
   await button(a, "Back to runs").click();
   // The same lock also covers Run data over the editor's mounted player.
   await a.locator(`button[data-link-id="${side.id}"]`).click();

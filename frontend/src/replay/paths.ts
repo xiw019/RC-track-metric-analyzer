@@ -23,8 +23,8 @@ export function partitionPoint<T>(rows: readonly T[], frame: number, before: (ro
 }
 
 // Portable reviews may omit frames, so array offsets need not equal elapsed frames.
-const beforeFrame = (row: Sample, frame: number) => row.frame < frame;
-export function lowerBound(rows: Sample[], frame: number) {
+const beforeFrame = (row: Pick<Sample, "frame">, frame: number) => row.frame < frame;
+export function lowerBound(rows: Pick<Sample, "frame">[], frame: number) {
   return partitionPoint(rows, frame, beforeFrame);
 }
 
