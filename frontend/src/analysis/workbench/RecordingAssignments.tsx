@@ -119,14 +119,14 @@ function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props
   const [choice, choose] = useState("");
   const [name, edit] = useState("");
   const revisions = new Map(picked.map((t) => [t.id, t.revision]));
-  const selected = tracks.filter((t) => revisions.has(t.id));
-  const stale = selected.length !== picked.length || selected.some((t) => t.revision !== revisions.get(t.id));
+  const latest = tracks.filter((t) => revisions.has(t.id));
+  const stale = latest.length !== picked.length || latest.some((t) => t.revision !== revisions.get(t.id));
+  const selected = stale ? [] : picked;
   const aliases = new Map(replay.cars.map((car) => [car.id, car.name]));
   const create = choice === "new";
   const target = create || data.identities.some((car) => car.id === choice) ? choice : "";
 
   async function submit(vehicle: string | null, newName?: string, undo = false) {
-    if (stale) return;
     const saved = await save(selected, vehicle, newName, undo);
     if (!saved) return;
     const updated = saved.filter((t) => revisions.has(t.id));
@@ -149,7 +149,7 @@ function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props
     ))}
     {stale && <div role="alert" className="actBar">
       <span>Selected assignments changed. Check the cars above.</span>
-      <button onClick={() => pick(selected)}>Use current assignments</button>
+      <button onClick={() => pick(latest)}>Use current assignments</button>
     </div>}
     <div className="actBar">
       <select aria-label="Vehicle identity" autoFocus={single} value={target} onChange={(e) => choose(e.target.value)}>
@@ -158,11 +158,11 @@ function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props
         <option value="new">New identity</option>
       </select>
       {create && <input {...vehicleNameInput} value={name} onChange={(e) => edit(e.target.value)} />}
-      <button disabled={stale || !target || (create && !name.trim()) || !selected.some((t) => t.vehicle !== target)}
+      <button disabled={!target || (create && !name.trim()) || !selected.some((t) => t.vehicle !== target)}
         onClick={() => submit(create ? null : target, create ? name.trim() : undefined)}>Assign</button>
-      <button disabled={stale || !selected.some((track) => track.vehicle)}
+      <button disabled={!selected.some((track) => track.vehicle)}
         onClick={() => submit(null)}>Clear assignment</button>
-      <button disabled={stale || !selected.length || !selected.every((track) => track.can_undo)}
+      <button disabled={!selected.length || !selected.every((track) => track.can_undo)}
         onClick={() => submit(null, undefined, true)}>Undo</button>
     </div>
   </fieldset>;

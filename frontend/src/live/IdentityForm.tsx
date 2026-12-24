@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from "react";
 import { vehicleNameInput } from "../VehicleOptions";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 
@@ -5,16 +6,19 @@ export default function IdentityForm({ library }: { library: VehicleLibrary }) {
   const { busy, draft, current, edit, setDraft, saveIdentity } = library;
   if (!draft) return null;
   const close = () => edit();
+  function escape(e: KeyboardEvent) {
+    if (e.key === "Escape" && !busy && !e.nativeEvent.isComposing) close();
+  }
   const { car } = draft;
   if (car && (!current || car.name !== current.name || car.cross_session !== current.cross_session ||
       car.shell_revision !== current.shell_revision)) {
     const proposed = draft.name !== car.name ? draft.name : undefined;
-    return <div className="vlBar" role="alert">
+    return <div className="vlBar" role="alert" onKeyDown={escape}>
       <span>Vehicle details changed. Review the latest settings before saving.</span>
       {current && <b translate="no">{library.label(current.id)}</b>}
       {proposed && <span><span>Unsaved name</span> · <b translate="no">{proposed}</b></span>}
       {current && <button autoFocus disabled={busy} onClick={() => edit(current, proposed)}>Review edit</button>}
-      <button disabled={busy} onClick={close}>Cancel</button>
+      <button autoFocus={!current} disabled={busy} onClick={close}>Cancel</button>
     </div>;
   }
   const disabled = busy || !draft.name.trim();
@@ -27,9 +31,7 @@ export default function IdentityForm({ library }: { library: VehicleLibrary }) {
         // Enter in the name field must never confirm a shell change.
         if (!draft.newShell) void saveIdentity();
       }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !busy && !e.nativeEvent.isComposing) close();
-      }}
+      onKeyDown={escape}
     >
       <input
         autoFocus
