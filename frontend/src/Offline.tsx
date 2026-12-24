@@ -124,7 +124,6 @@ function Review() {
             mode="review"
             previewUrl={media}
             cars={result.cars}
-            start={result.start_frame}
             cal={
               result.calibration ?? {
                 points: [],

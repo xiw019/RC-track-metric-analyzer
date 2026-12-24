@@ -156,3 +156,14 @@ test("Chart builders cache empty results and keep their settings independent", (
   assert.equal(empty(rows), null);
   assert.equal(builds, 1);
 });
+
+test("Player and monitor share one scan only for the same track and interval", () => {
+  const rows = [point(1), point(4)];
+  const full = summarizeFrames(rows, 1, 4);
+  const lap = frameRange(rows, 1, 2);
+  assert.deepEqual(summarizeFrames(lap, 1, 2).gaps, [{ from: 2, to: 2 }]);
+  assert.equal(summarizeFrames(rows, 1, 4), full);
+  assert.deepEqual(summarizeFrames(rows, 1, 2).gaps, [{ from: 2, to: 2 }]);
+  assert.deepEqual(summarizeFrames(rows, 1, 4), full);
+  assert.deepEqual(summarizeFrames([point(1), point(2), point(4)], 1, 4).gaps, [{ from: 3, to: 3 }]);
+});

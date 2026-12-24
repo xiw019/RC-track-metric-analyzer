@@ -2,7 +2,7 @@ import type { Sample } from "../types";
 import { lowerBound, partitionPoint } from "./paths.ts";
 
 // The playhead spans every frame. Recovery can only scan recorded rows.
-export function summarizeFrames(rows: Sample[], first: number, last: number) {
+function scanFrames(rows: Sample[], first: number, last: number) {
   const gaps: { from: number; to: number }[] = [];
   const matches: number[] = [];
   let cursor = first;
@@ -27,7 +27,18 @@ export function summarizeFrames(rows: Sample[], first: number, last: number) {
   return { gaps, missing, omitted, candidates, matches };
 }
 
-type Summary = ReturnType<typeof summarizeFrames>;
+// Player and monitor read the same immutable track. Retain one interval per array.
+type Summary = ReturnType<typeof scanFrames>;
+const summaries = new WeakMap<Sample[], { first: number; last: number; summary: Summary }>();
+
+export function summarizeFrames(rows: Sample[], first: number, last: number) {
+  const cached = summaries.get(rows);
+  if (cached && cached.first === first && cached.last === last) return cached.summary;
+  const summary = scanFrames(rows, first, last);
+  summaries.set(rows, { first, last, summary });
+  return summary;
+}
+
 type Gap = Summary["gaps"][number];
 const ended = (gap: Gap, frame: number) => gap.to < frame;
 const visited = (match: number, frame: number) => match <= frame;

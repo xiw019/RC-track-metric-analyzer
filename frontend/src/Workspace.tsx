@@ -637,7 +637,6 @@ export default function Workspace({
         mode,
         result,
         cars,
-        start,
         cal,
         click,
         active,

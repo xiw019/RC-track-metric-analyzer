@@ -191,10 +191,7 @@ export default function MonitorPanel({
   const { stats, samples } = car;
   const first = result.start_frame;
   const canReselect = frame >= first && frame < savedEnd;
-  const summary = useMemo(
-    () => summarizeFrames(samples, first, savedEnd),
-    [samples, first, savedEnd],
-  );
+  const summary = summarizeFrames(samples, first, savedEnd);
   const { gaps, missing, omitted, candidates, matches } = summary;
   const firstLongGap = useMemo(
     () => gaps.find((g) => g.to - g.from + 1 >= fps / 2),

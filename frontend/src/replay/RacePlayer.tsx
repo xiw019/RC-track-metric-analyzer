@@ -59,7 +59,6 @@ type Props = {
   cars: Car[];
   finding?: boolean;
   suggestions?: (Pick<Car, "bbox"> | null)[];
-  start: number;
   range?: RangeEditor;
   cal: Cal;
   gridPreview?: GridEdits;
@@ -94,7 +93,6 @@ export default function RacePlayer({
   cars,
   finding = false,
   suggestions,
-  start,
   range,
   cal,
   gridPreview,
@@ -146,14 +144,14 @@ export default function RacePlayer({
   const playFrom = interval?.start ?? first;
   const playUntil = interval?.end ?? last;
   const limited = !!interval || bounded;
-  const rows = focus?.samples;
+  const rows = review ? focus?.samples : undefined;
   const samples = useMemo(
     () => rows ? frameRange(rows, first, last) : [],
     [rows, first, last],
   );
   const gapMarkers = useMemo(
     () =>
-      summarizeFrames(samples, first, last).gaps.map((g) => (
+      rows && summarizeFrames(samples, first, last).gaps.map((g) => (
         <i
           key={g.from}
           style={{
@@ -162,7 +160,7 @@ export default function RacePlayer({
           }}
         />
       )),
-    [samples, first, last, frameCount],
+    [rows, samples, first, last, frameCount],
   );
   const sample = sampleAtFrame(samples, frame) ?? undefined;
   const center =
@@ -594,7 +592,7 @@ export default function RacePlayer({
                 suggestion && <TrackingBox key={i} unit={unit} width={v.width} box={suggestion.bbox} dashed
                   color="var(--cyan)" name={"#" + (i + 1)} />)}
               {mode === "select" &&
-                frame === start &&
+                frame === range?.start &&
                 cars.map((car) => (
                   <TrackingBox
                     key={car.id}
@@ -721,7 +719,7 @@ export default function RacePlayer({
                   "%",
               }}
             />
-            {review && gapMarkers}
+            {gapMarkers}
           </div>
           {range && v.frames > 1 && (
             <div className="ar-window" aria-hidden="true" style={{

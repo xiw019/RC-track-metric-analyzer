@@ -18,8 +18,8 @@ type Props = {
   source: EditorSource;
   task: (action: () => Promise<void>) => void;
   locked: boolean;
-  onFinish?: () => void;
-  onGrid?: () => void;
+  onFinish: () => void;
+  onGrid: () => void;
 };
 
 export function TimingActions({
@@ -51,14 +51,14 @@ export function TimingActions({
           </>
         }
       >
-        <button type="button" disabled={locked || !onFinish} onClick={onFinish}>
+        <button type="button" disabled={locked} onClick={onFinish}>
           <Flag size={17} />
           <span>
             Move the finish line
             <small>Lap times update at once</small>
           </span>
         </button>
-        <button type="button" disabled={locked || !onGrid} onClick={onGrid}>
+        <button type="button" disabled={locked} onClick={onGrid}>
           <Grid3X3 size={17} />
           <span>
             Adjust the grid
