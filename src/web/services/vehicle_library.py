@@ -1,12 +1,11 @@
 """Explicit, owner-local vehicle identities. Assignments keep all original measurements."""
 from contextlib import contextmanager
-import re
 
 import cv2
 
 from .activity_catalogue import Conflict, NotFound
 from .practice_identity import history, record_change, require_session, visible_stint
-from . import reid_feedback, vehicle_shells
+from . import media, practice_video, reid_feedback, vehicle_shells
 from .vehicle_directory import VehicleDirectory
 
 
@@ -101,40 +100,24 @@ class VehicleLibrary:
             if db is None:
                 raise NotFound('Stint not found.')
             row = visible_stint(db, self.session, stint)
-            if db.execute('SELECT 1 FROM practice_deleted_photos WHERE stint=?', (stint,)).fetchone():
-                return None
-            photo = db.execute('SELECT jpeg FROM practice_photos WHERE stint=?', (stint,)).fetchone()
-            if photo:
-                return photo[0]
-            # Legacy recordings use the regular 30 Hz clip clock. Never decode under the DB lock.
-            if not db.execute("""SELECT 1 FROM practice_clips WHERE session=? AND run=? AND state='saved'""",
-                              (self.session, row['run'])).fetchone():
-                return None
-            sample = db.execute("""SELECT at,x,y,width,height FROM positions WHERE stint=?
-                ORDER BY width*height DESC LIMIT 1""", (stint,)).fetchone()
-            if not sample:
-                return None
-            clip = db.execute("""SELECT name, started FROM practice_clips
-                WHERE session=? AND run=? AND state='saved' AND started<=? ORDER BY started DESC LIMIT 1""",
-                              (self.session, row['run'], sample['at'])).fetchone()
-        if not clip or not re.fullmatch(r'[0-9a-f]{16}_Practice\.mp4', clip['name']):
+            deleted, photo = db.execute("""SELECT EXISTS(SELECT 1 FROM practice_deleted_photos WHERE stint=?1),
+                (SELECT jpeg FROM practice_photos WHERE stint=?1)""", (stint,)).fetchone()
+            if deleted or photo is not None:
+                return None if deleted else photo
+            preview = practice_video.preview_sample(db, self.session, row['run'], stint)
+        if not preview:
             return None
-        path = self.workspace.clip_path(clip['name'])
-        if not path.is_file() or path.is_symlink():
+        name, index, box = preview
+        path = practice_video.clip_file(self.workspace.home / 'videos', name)
+        if not path:
             return None
-        reader = cv2.VideoCapture(str(path))
         try:
-            if not reader.set(cv2.CAP_PROP_POS_FRAMES, round((sample['at'] - clip['started']) * 30)):
-                return None
-            ok, frame = reader.read()
-            if not ok:
-                return None
-            x, y, w, h = map(round, tuple(sample)[1:])
-            crop = cv2.resize(frame, (1280, 720))[max(0,y-3):y+h+3, max(0,x-3):x+w+3]
-            if crop.size:
-                ok, jpeg = cv2.imencode('.jpg', crop)
-                if ok:
-                    return jpeg.tobytes()
-        finally:
-            reader.release()
-        return None
+            frame = media.read_frame(path, index)
+        except (ValueError, cv2.error):
+            return None
+        x, y, w, h = map(round, box)
+        crop = cv2.resize(frame, (1280, 720))[max(0, y-3):y+h+3, max(0, x-3):x+w+3]
+        if not crop.size:
+            return None
+        ok, jpeg = cv2.imencode('.jpg', crop)
+        return jpeg.tobytes() if ok else None

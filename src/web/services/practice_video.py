@@ -1,4 +1,4 @@
-"""Map a measured lap to verified original practice recordings on the capture clock."""
+"""Resolve practice previews and lap recordings on the capture clock."""
 
 from math import isclose
 import re
@@ -9,20 +9,38 @@ from .media import video_metadata
 
 # Clips rounds each input timestamp onto the writer's regular frame clock.
 _FRAME = 1 / Clips.fps + 1e-9
+_SAVED = "SELECT name, started FROM practice_clips WHERE session=? AND run=? AND state='saved'"
+
+
+def clip_file(folder, name):
+    if not re.fullmatch(r'[0-9a-f]{16}_Practice\.mp4', name) or folder.is_symlink():
+        return None
+    path = folder / name
+    return path if not path.is_symlink() and path.is_file() else None
+
+
+def preview_sample(db, session, run, stint):
+    """A preview needs the saved clip journal even when no whole-file view is linked."""
+    # Keep clips outermost so a data-only Run never scans the Stint's positions.
+    row = db.execute(f"""WITH sample AS (
+        SELECT at, x, y, width, height FROM positions WHERE stint=? ORDER BY width*height DESC, at LIMIT 1)
+        SELECT name, at-started, x, y, width, height FROM ({_SAVED}) CROSS JOIN sample
+        WHERE started<=at ORDER BY started DESC LIMIT 1""", (stint, session, run)).fetchone()
+    if row:
+        return row[0], round(row[1] * Clips.fps), row[2:]
 
 
 def linked(db, workspace, session, run, start, end):
     """Read only generated, whole-file bindings from this visible Run's snapshot."""
     # Reject ambiguous links before checking whether their files are available.
-    rows = db.execute("""WITH whole AS (
+    rows = db.execute(f"""WITH whole AS (
         SELECT min(id) AS id, asset_id FROM visible_sources WHERE run=? AND kind='video'
           AND start_frame IS NULL AND end_frame IS NULL AND offset_s IS NULL
         GROUP BY asset_id HAVING count(*)=1)
         SELECT v.*, c.started FROM whole
         JOIN recording_views v ON v.id=whole.id AND v.asset_id=whole.asset_id
-        JOIN practice_clips c ON c.name=v.name
-        WHERE v.first=0
-          AND c.session=? AND c.run=? AND c.state='saved' AND c.started>? AND c.started<?
+        JOIN ({_SAVED}) c ON c.name=v.name
+        WHERE v.first=0 AND c.started>? AND c.started<?
         ORDER BY c.started, v.id""",
         (run, session, run, start - Clips.seconds - _FRAME, end))
     clips = []
@@ -30,8 +48,7 @@ def linked(db, workspace, session, run, start, end):
         fields = dict(row)
         at = fields.pop('started')
         view = RecordingView(**fields)
-        if (re.fullmatch(r'[0-9a-f]{16}_Practice\.mp4', view.name)
-                and re.fullmatch(r'[0-9a-f]{24}', view.id)
+        if (re.fullmatch(r'[0-9a-f]{24}', view.id)
                 and view.asset_id == workspace.store.asset_id(view.name)):
             clips.append((at, view))
     return clips
@@ -39,8 +56,8 @@ def linked(db, workspace, session, run, start, end):
 
 def _verified(folder, clips, start):
     for at, view in clips:
-        path = folder / view.name
-        if path.is_symlink() or not path.is_file() or not view.available(path):
+        path = clip_file(folder, view.name)
+        if not view.available(path):
             continue
         try:
             meta = video_metadata(path)
@@ -55,7 +72,7 @@ def _verified(folder, clips, start):
 def playback(home, clips, start, end, source=None):
     """Use the same eligibility checks on every manifest and media request."""
     folder = home / 'videos'
-    videos = [] if folder.is_symlink() else list(_verified(folder, clips, start))
+    videos = list(_verified(folder, clips, start))
     parts = []
     previous_end = cursor = start
     complete = True

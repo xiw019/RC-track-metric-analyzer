@@ -2,6 +2,9 @@
 from dataclasses import replace
 from unittest.mock import patch
 
+import cv2
+import numpy as np
+
 from practice_clips import rotated_clips
 from test_vehicle_library import VehicleLibraryCase
 
@@ -35,6 +38,32 @@ class PracticeVideoTests(VehicleLibraryCase):
     def denied(self, url, link):
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.client.get(url + '/' + link.id).status_code, 404)
+
+    def test_preview_uses_the_rotated_clip_without_spending_a_photo_slot(self):
+        archive = '/api/live/photo-archive'
+        self.client.put(archive, json=dict(limit=0, revision=0)).raise_for_status()
+        self.store.capture_photo(self.stint, b'over quota')
+        self.store.flush()
+        self.assertTrue(self.store.photo_limit_reached)
+        _, second = self.clips(8, 2)
+        url = f'{self.practice}/photos/{self.stint}'
+        reply = self.client.get(url)
+        self.assertEqual(reply.status_code, 200)
+        image = cv2.imdecode(np.frombuffer(reply.content, np.uint8), cv2.IMREAD_COLOR)
+        self.assertEqual(image.shape[:2], (21, 26))
+        self.assertAlmostEqual(image.mean(), 140, delta=8)
+        self.assertEqual(self.client.get(archive).json()['count'], 0)
+        self.store.clip_state(self.path(second).name, 'writing')
+        self.assertEqual(self.client.get(url).status_code, 204)
+
+    def test_preview_and_replay_reject_a_redirected_video_folder(self):
+        link, = self.clips(10)
+        folder = self.path(link).parent
+        original = type(folder).is_symlink
+        url = f'{self.practice}/photos/{self.stint}'
+        with patch.object(type(folder), 'is_symlink', lambda p: p == folder or original(p)):
+            self.assertEqual(self.client.get(url).status_code, 204)
+            self.assertEqual(self.manifest(), EMPTY)
 
     def test_rotation_uses_clip_seconds_and_exclusive_end_and_supports_byte_ranges(self):
         first, second = self.clips(10, 2)
