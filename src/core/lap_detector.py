@@ -3,7 +3,7 @@
 from bisect import bisect_left
 from dataclasses import dataclass
 import math
-from typing import Dict, List, Tuple
+from typing import List, Tuple
 
 import numpy as np
 
@@ -139,54 +139,3 @@ class LapDetector:
             if lap.end_estimated:
                 lap.traj_end_idx = bisect_left(samples, lap.end_frame, key=lambda r: r['frame'])
         return laps
-
-    def detect_crossings(
-        self,
-        trajectory: List[Tuple[int, float, float]],
-    ) -> List[Tuple[int, int, float]]:
-        """Return the original trajectory index, crossing frame and direction sign."""
-        data = ((i, f, (x, y), False) for i, (f, x, y) in enumerate(trajectory))
-        return [(c.index, c.frame, 1. if c.positive else -1.)
-                for c in self._events(data) if c is not None]
-
-    def detect_laps(
-        self,
-        trajectory: List[Tuple[int, float, float]],
-        video_fps: float = 30.0,
-        min_lap_frames: int = 30,
-    ) -> List[Lap]:
-        """Time a raw trajectory of (frame, x, y) observations."""
-        data = ((i, f, (x, y), False) for i, (f, x, y) in enumerate(trajectory))
-        return self._time(data, video_fps, min_lap_frames)
-
-    # ── Formatting ───────────────────────────────────────────────────────
-
-    @staticmethod
-    def get_lap_summary(laps: List[Lap]) -> str:
-        """Human-readable lap summary."""
-        if not laps:
-            return "No laps detected"
-
-        best = min(laps, key=lambda l: l.lap_time)
-
-        lines = [f"Laps detected: {len(laps)}", ""]
-        for lap in laps:
-            marker = "  (estimated)" if lap.estimated else ""
-            if lap is best:
-                marker += "  ★ BEST"
-            lines.append(
-                f"  Lap {lap.lap_number}: {lap.lap_time:.3f}s "
-                f"(frames {lap.start_frame}–{lap.end_frame}){marker}"
-            )
-
-        suffix = " (estimated)" if best.estimated else ""
-        lines.append(f"\nBest Lap: #{best.lap_number} — {best.lap_time:.3f}s{suffix}")
-
-        if len(laps) > 1:
-            avg = sum(l.lap_time for l in laps) / len(laps)
-            lines.append(f"Average:  {avg:.3f}s")
-            worst = max(laps, key=lambda l: l.lap_time)
-            delta = worst.lap_time - best.lap_time
-            lines.append(f"Spread:   {delta:.3f}s")
-
-        return "\n".join(lines)

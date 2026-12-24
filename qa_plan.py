@@ -130,7 +130,7 @@ RULES = (
     ("src/web/routes/tracking.py src/web/services/tracking_jobs.py",
      "studio_api.StudioTests.test_job_visibility_and_cancellation_before_publication "
      "studio_api.StudioTests.test_worker_failure_reaches_the_owner"),
-    ("src/core/bird.py src/core/homography.py", "bird drivable track_alignment track_limits session_laps"),
+    ("src/core/bird.py src/web/measurements.py", "bird drivable track_alignment track_limits session_laps"),
     ("src/core/frame_reader.py src/web/services/media.py", "frame_reader bird web_services activity_api"),
     ("src/core/video_frames.py src/web/services/media.py src/web/preview.py src/web/routes/recordings.py "
      "src/web/services/tracking_samples.py src/web/routes/tracking.py src/core/bidirectional.py "

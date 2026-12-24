@@ -14,7 +14,7 @@ from run_fixture import RunClient
 
 from src.auth import UserManager
 from src.core.lap_detector import LapDetector
-from src.web.api import Calibration, analyse, create_api
+from src.web.api import Calibration, analyse, create_api, matrix_for
 
 
 GATE = ((20., 20.), (30., 20.))
@@ -37,6 +37,21 @@ def gate_calibration():
 
 
 class TimingTests(unittest.TestCase):
+    def test_perspective_calibration_preserves_corner_order_scale_and_speed(self):
+        cal = Calibration(points=[(20,10), (80,20), (90,60), (10,70)], width=4, height=2)
+        corners = cv2.perspectiveTransform(np.float64([cal.points]), matrix_for(cal))[0]
+        np.testing.assert_allclose(corners, [[800,1400], [1200,1400], [1200,1600], [800,1600]],
+                                   rtol=0, atol=1e-6)
+        rows = [dict(frame=i, x=x, y=y, observed=True) for i, (x, y) in enumerate(cal.points)]
+        car, = analyse(dict(video=dict(fps=2), cars=[dict(id=1, samples=rows)]), cal)['cars']
+        self.assertAlmostEqual(car['stats']['measured_distance'], 10.)
+        self.assertAlmostEqual(car['samples'][1]['speed'], 28.8)  # 4 metres in half a second.
+        with self.assertRaisesRegex(ValueError, 'four distinct corners'):
+            matrix_for(Calibration(points=[(0,0), (1,1), (2,2), (3,3)], width=4, height=2))
+        with patch.object(cv2, 'getPerspectiveTransform', return_value=np.zeros((3, 3))):
+            with self.assertRaisesRegex(ValueError, 'singular'):
+                matrix_for(cal)
+
     def test_overhead_line_updates_both_cars_without_retracking_or_realigning(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -133,7 +148,8 @@ class TimingTests(unittest.TestCase):
     def test_subframe_timestamps_and_video_frame_indices(self):
         points = [(10,25,17),(11,25,21),(12,31,22),(13,31,19),(14,25,19),(15,25,24)]
         detector = LapDetector(*GATE)
-        lap, = detector.detect_laps(points, video_fps=10, min_lap_frames=1)
+        observations = ((i, frame, (x, y), False) for i, (frame, x, y) in enumerate(points))
+        lap, = detector._time(observations, fps=10, min_frames=1)
         self.assertEqual((lap.start_frame, lap.end_frame), (11,15))
         self.assertEqual((lap.traj_start_idx, lap.traj_end_idx), (1,5))
         self.assertAlmostEqual(lap.start_time, 1.075)
@@ -246,12 +262,13 @@ class TimingTests(unittest.TestCase):
 
     def test_touches_reverse_passes_and_chatter_do_not_count(self):
         detector = LapDetector(*GATE)
-        touch = [(0,25,17),(1,25,20),(2,25,17),(3,25,20),(4,26,20),(5,25,21)]
-        self.assertFalse(detector.detect_crossings(touch))
-        wobble = [(i,25,20.01 if (i//10) % 2 else 19.99) for i in range(80)]
-        self.assertFalse(detector.detect_laps(wobble, video_fps=30, min_lap_frames=15))
-        quick = [(r['frame'],r['x'],r['y']) for r in circuit()]
-        self.assertFalse(detector.detect_laps(quick, video_fps=120, min_lap_frames=60))
+        touch = [(25,17), (25,20), (25,17), (25,20), (26,20), (25,21)]
+        events = detector._events((i, i, point, False) for i, point in enumerate(touch))
+        self.assertFalse(any(event is not None for event in events))
+        wobble = [dict(frame=i, x=25, y=20.01 if (i//10) % 2 else 19.99, observed=True)
+                  for i in range(80)]
+        self.assertFalse(detector.detect_session_laps(wobble, 30, world=False))
+        self.assertFalse(detector.detect_session_laps(circuit(), 120, world=False))
 
     def test_fastest_lap_stats_are_per_car_and_exclude_partial_laps(self):
         raw = dict(video=dict(fps=30), cars=[dict(id=1,samples=circuit()),
