@@ -49,6 +49,8 @@ Favor a single business rule over small latency improvements. Use focused checks
 * [x] R20 · Core and Quality reproduced a difference between the advertised and stored photo scope. VehicleDirectory now applies the same opt-in rule to both named creation paths. Preserve saved scope on name-only edits and check explicit opt-in from another Session.
 * [x] R21 · Client and Quality retired two local preview states, duplicate end handlers and the pause before a clip handoff in 9cbe7f1. Check bounded looping, multipart progression, disposal of the previous element and leaving during a pending request.
 
+* [x] R22 · 3622cbc retires the two-step car and lap callbacks in Car records. Keep both online and offline selection aligned with the timing panel and preserve memoized rows.
+
 ### Windows delivery after the refactor
 
 Keep delivery pending until the system refactor goal is complete. Shorter development checks do not replace [release verification](../RELEASING.md#release-verification).

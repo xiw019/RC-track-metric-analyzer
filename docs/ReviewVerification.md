@@ -2,6 +2,10 @@
 
 ## Shared vehicle directory and report recovery
 
+**Car records at 3622cbc.** Reusing showLap for both ordinary and fastest laps added 17 production lines and removed 53. Production is 48,821 lines, 199 below 84b3b26. Workspace spans 929 function lines with its proxy unchanged at 32. One new type import connects CarRecords to the existing playback contract. Memoized lap rows receive only the stable action and row inputs.
+
+All 232 Node tests, TypeScript and build passed. The focused Chrome case selected a regular lap and the fastest lap through Car records and checked the selected lap in the timing panel, then returned to the full Run. A second case verified video disposal. Rebuilt standalone HTML for A and B from saved JSON and MP4 previews and opened both in Chrome. Switching from the first car to the other car's fastest lap updated focus and selected exactly one lap. Full playback cleared that selection. Stepping, playback and the selected rate worked without HTTP requests or page errors. This exercises the current offline bundle against stored results without fresh inference.
+
 **Shared playback at 9cbe7f1.** Production added 69 lines and removed 100 since 6635492, reaching 48,857. Relative to 84b3b26 this is 1,691 additions and 1,854 deletions. RacePlayer went from 747 to 727 lines with its decision proxy unchanged at 45. The client has 241 useState calls and 67 functions longer than 100 lines. The shared clock grew by 11 lines as its two callers shed 42. No speed claim.
 
 All 232 Node tests, TypeScript and build passed. Chrome started three frames before the second lap ended and observed playback resume inside its first half. It checked a paused and a pending preview on exit, then verified automatic clip rotation, old media disposal, final position, keyboard restart and Live cancellation. The broader dashboard fixture also passed before the final change to avoid an intermediate pause and share the play rejection guard. These are focused checks on top of the earlier integration pass.
