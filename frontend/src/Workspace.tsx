@@ -49,6 +49,7 @@ import {
 import type {
   Cal,
   Car,
+  Job,
   Point,
 } from "./types";
 import RacePlayer from "./replay/RacePlayer";
@@ -79,7 +80,7 @@ import { usePreferences } from "./flow/preferences";
 import { CarPicker, FinishWhileTracking, TrackFromAbove } from "./flow/Flow";
 import { TimingActions } from "./replay/TimingActions";
 
-import { requestConflict, setupChanged, tracksChanged, tracksVersion, type EditorState } from "./library/recording";
+import { requestConflict, setupChanged, tracksChanged, tracksVersion } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 import { AnalysisDesk } from "./editorViews";
@@ -110,13 +111,15 @@ export default function Workspace({
   const feedback = useEditorFeedback(initial);
   const [busy, setBusy] = useState(false);
   const reports = useReportRefresh(initial, setReport);
-  const { setup, result, revision, stale, refreshReport, renameResult, completeReport } = reports;
-  const { job, submit, cancel, pendingReport, retryReport } = useTrackingJob(initial, setup, busy, {
+  const { setup, result, revision, stale, refreshReport, renameResult, invalidate } = reports;
+  const { job, submit, cancel } = useTrackingJob(initial, setup, busy, {
     failed: feedback.fail,
     cancelled: () => feedback.notify("Canceled. Previous results were kept."),
     complete: showCompleted,
+    conflict: invalidate,
   });
-  const reportIssue = pendingReport ?? stale;
+  const receipt = typeof stale === "object" ? stale : null;
+  const reportIssue = typeof stale === "string" ? stale : receipt && "failed";
   const reportStale = !!reportIssue;
   // A source handoff and a foreground save both suspend the current view.
   // Tracking still allows the finish dialog, but blocks other tools.
@@ -205,7 +208,7 @@ export default function Workspace({
   const detection = useCarDetection({
     source,
     setup,
-    invalidateSetup: reports.invalidateSetup,
+    invalidateSetup: () => invalidate("setup"),
     frame,
     range,
     cars,
@@ -251,8 +254,9 @@ export default function Workspace({
   }, [external, guide.open]);
   const editorBusy = !!job || busy || selecting;
   useEffect(() => onLock(editorBusy), [editorBusy, onLock]);
-  function showCompleted(res: NonNullable<EditorState["result"]>) {
-    completeReport(res);
+  async function showCompleted(receipt: Job, signal?: AbortSignal) {
+    const res = await refreshReport(setup, signal, receipt);
+    if (!res) return;
     openAnalysis("review");
     restoreCars(res);
     const { first, last } = clipRange(v, res);
@@ -274,7 +278,7 @@ export default function Workspace({
     feedback.clear();
     setPlaying(false);
     return whileBusy(action).catch((error: Error) => {
-      if (requestConflict(error) === "setup") reports.invalidateSetup();
+      if (requestConflict(error) === "setup") invalidate("setup");
       else feedback.fail(error.message);
     });
   }
@@ -558,7 +562,7 @@ export default function Workspace({
     const messages = {
       setup: setupChanged,
       changed: tracksChanged,
-      failed: pendingReport
+      failed: receipt
         ? "Tracking finished. The report could not be opened."
         : "Changes saved. The report could not be refreshed.",
     };
@@ -572,7 +576,7 @@ export default function Workspace({
                 type="button"
                 className="cta"
                 disabled={locked}
-                onClick={() => task(pendingReport ? retryReport : refreshReport)}
+                onClick={() => task(receipt ? () => showCompleted(receipt) : refreshReport)}
               >
                 Refresh report
               </button>

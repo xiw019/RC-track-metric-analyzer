@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { api, ApiError } from "../api";
 import {
-  reportConflict, requestConflict, tracksVersion,
-  type EditorReport, type EditorState, type ReportConflict, type SavedSetup,
+  reportConflict, requestConflict,
+  type EditorState, type ReportConflict, type SavedSetup,
 } from "../library/recording";
 import type { Job } from "../types";
 import { checkedJob, trackPending, type TrackingProgressJob } from "./trackingJob";
 import { trackingRequest, type TrackingAction } from "./trackingRequest";
 
 type Handlers = {
-  complete: (result: EditorReport) => void;
+  complete: (receipt: Job, signal: AbortSignal) => Promise<void>;
+  conflict: (issue: ReportConflict) => void;
   failed: (message: string) => void;
   cancelled: () => void;
 };
@@ -25,13 +26,8 @@ function interrupted(error: unknown) {
 export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: boolean, handlers: Handlers) {
   const { source } = initial;
   const [job, setJob] = useState<TrackingProgressJob | undefined>(initial.job);
-  const [pendingReport, setPendingReport] = useState<"failed" | ReportConflict | null>(null);
   const id = job?.id;
-  const completed = useRef<Job | undefined>(undefined);
-  const callbacks = useRef(handlers);
-  useEffect(() => {
-    callbacks.current = handlers;
-  }, [handlers]);
+  const callbacks = useEffectEvent(() => handlers);
 
   async function submit(action: TrackingAction, selection: Parameters<typeof trackingRequest>[1],
                         confirm: (message: string) => boolean) {
@@ -46,7 +42,7 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
     } catch (error) {
       const conflict = requestConflict(error);
       if (!conflict) throw error;
-      setPendingReport(conflict);
+      handlers.conflict(conflict);
     }
   }
 
@@ -61,25 +57,6 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
       // Poll after a lost acknowledgement. Never replay a write automatically.
       setJob((current) => current?.id === id ? { ...current, cancelUnconfirmed: true } : current);
     }
-  }
-
-  // Tracking is already committed. Retry only this read, even on a first run.
-  async function loadCompleted(signal?: AbortSignal) {
-    const data = await source.refresh(null, setup, signal);
-    if (signal?.aborted) return;
-    if (!data || typeof data === "string") {
-      setPendingReport(data ?? "failed");
-      return;
-    }
-    const receipt = completed.current;
-    if (receipt?.tracks_version && receipt.tracks_version !== data[tracksVersion]) {
-      setPendingReport("changed");
-      trackPending(source.key, receipt.id, true);
-      return;
-    }
-    if (receipt) trackPending(source.key, receipt.id, true);
-    setPendingReport(null);
-    callbacks.current.complete(data);
   }
 
   useEffect(() => {
@@ -106,26 +83,25 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
           delay = Math.min(delay * 2, 5000);
           return;
         }
-        callbacks.current.failed((error as Error).message);
+        callbacks().failed((error as Error).message);
         trackPending(source.key, activeId, true);
         setJob(undefined);
         return;
       }
       switch (update.status) {
         case "done":
-          completed.current = update;
-          await loadCompleted(signal);
+          await callbacks().complete(update, signal);
           break;
         case "error": {
           trackPending(source.key, update.id, true);
           const conflict = reportConflict(update.conflict);
-          if (conflict) setPendingReport(conflict);
-          else callbacks.current.failed(update.message);
+          if (conflict) callbacks().conflict(conflict);
+          else callbacks().failed(update.message);
           break;
         }
         case "cancelled":
           trackPending(source.key, update.id, true);
-          callbacks.current.cancelled();
+          callbacks().cancelled();
           break;
         default:
           setJob((current) => current?.cancelUnconfirmed ? { ...update, cancelUnconfirmed: true } : update);
@@ -141,5 +117,5 @@ export function useTrackingJob(initial: EditorState, setup: SavedSetup, busy: bo
       clearTimeout(timer);
     };
   }, [id, source, setup, busy]);
-  return { job, submit, cancel, pendingReport, retryReport: loadCompleted };
+  return { job, submit, cancel };
 }

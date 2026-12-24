@@ -1,7 +1,9 @@
 import { useCallback } from "react";
+import { trackPending } from "../analysis/trackingJob";
+import type { Job } from "../types";
 import type { OpenEditor, ReportUpdate } from "../library/openRecording";
 import {
-  tracksVersion, type EditorReport, type SavedSetup,
+  tracksVersion, type ReportConflict, type SavedSetup,
 } from "../library/recording";
 
 export function useReportRefresh(editor: OpenEditor, setReport: (update: ReportUpdate) => void) {
@@ -9,14 +11,19 @@ export function useReportRefresh(editor: OpenEditor, setReport: (update: ReportU
 
   // Publish a saved setup and its measurements together. Keep the saved version
   // on a transient failure so retry never repeats the write.
-  const refreshReport = useCallback(async (nextSetup: SavedSetup = setup, signal?: AbortSignal) => {
-    const next = result ? await source.refresh(result, nextSetup, signal) : null;
+  const refreshReport = useCallback(async (nextSetup: SavedSetup = setup, signal?: AbortSignal, receipt?: Job) => {
+    const read = receipt || result;
+    let next = read ? await source.refresh(receipt ? null : result, nextSetup, signal) : null;
     if (signal?.aborted) return null;
+    if (receipt && next && typeof next !== "string") {
+      trackPending(source.key, receipt.id, true);
+      if (receipt.tracks_version && receipt.tracks_version !== next[tracksVersion]) next = "changed";
+    }
     setReport((prior) => {
       if (prior.result !== result || prior.setup !== setup) return prior;
-      if (!result) return { ...prior, setup: nextSetup };
+      if (!read) return { ...prior, setup: nextSetup };
       if (!next || typeof next === "string")
-        return { ...prior, setup: nextSetup, stale: next ?? "failed" };
+        return { ...prior, setup: nextSetup, stale: next ?? receipt ?? "failed" };
       return { setup: nextSetup, result: next, stale: null, revision: prior.revision + 1 };
     });
     return typeof next === "string" ? null : next;
@@ -32,13 +39,9 @@ export function useReportRefresh(editor: OpenEditor, setReport: (update: ReportU
     });
   }
 
-  function completeReport(next: EditorReport) {
-    setReport((prior) => ({ ...prior, result: next, stale: null, revision: prior.revision + 1 }));
-  }
-
-  const invalidateSetup = useCallback(() => {
-    setReport((prior) => prior.setup === setup ? { ...prior, stale: "setup" } : prior);
+  const invalidate = useCallback((issue: ReportConflict) => {
+    setReport((prior) => prior.setup === setup ? { ...prior, stale: issue } : prior);
   }, [setReport, setup]);
 
-  return { setup, result, stale, revision, refreshReport, renameResult, completeReport, invalidateSetup };
+  return { setup, result, stale, revision, refreshReport, renameResult, invalidate };
 }

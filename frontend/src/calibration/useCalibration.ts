@@ -17,7 +17,7 @@ import type { Mode } from "../flow/navigation";
 // outline check to finish, then render the setup that it actually published.
 export function useTrackPreview(
   editor: EditorState["source"],
-  { setup, result, invalidateSetup }: ReturnType<typeof useReportRefresh>,
+  { setup, result, invalidate }: ReturnType<typeof useReportRefresh>,
   enabled: boolean,
 ) {
   const [preview, setPreview] = useState<{ setup: SavedSetup; view: BirdProjection | null }>();
@@ -29,11 +29,11 @@ export function useTrackPreview(
       .then((view) => !signal.aborted && setPreview({ setup, view }))
       .catch((error) => {
         if (signal.aborted) return;
-        if (requestConflict(error) === "setup") invalidateSetup();
+        if (requestConflict(error) === "setup") invalidate("setup");
         else setPreview({ setup, view: null });
       });
     return () => controller.abort();
-  }, [editor, setup, enabled, result?.bird, invalidateSetup]);
+  }, [editor, setup, enabled, result?.bird, invalidate]);
   return result?.bird ?? (preview?.setup === setup ? preview.view : undefined);
 }
 

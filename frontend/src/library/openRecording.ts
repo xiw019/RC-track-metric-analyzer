@@ -1,10 +1,12 @@
+import type { Job } from "../types";
 import type { AnalysisChoice } from "../activity/model";
 import { unfinishedJob } from "../analysis/trackingJob.ts";
 import { restoreDraft, type Draft } from "./drafts.ts";
 import { editorSource, type EditorState, type ReportConflict } from "./recording.ts";
 
 export type OpenEditor = EditorState & {
-  stale: "failed" | ReportConflict | null;
+  // Only a failed read of a newly committed job needs a receipt for retry.
+  stale: "failed" | ReportConflict | Job | null;
   revision: number;
 };
 

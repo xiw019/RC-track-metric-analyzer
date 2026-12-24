@@ -80,4 +80,44 @@ export async function checkTrackingReconnect(page, origin) {
   assert.equal(reads, 1);
   assert.deepEqual(requests.filter((url) => url !== status), [status + "/cancel", status + "/cancel"]);
   console.log("Tracking retained the job across disconnects, report retry and cancellation.");
+
+  // Simulate another window publishing a new report while the completed job awaits retry.
+  requests.length = 0;
+  reads = 0;
+  const saved = await page.request.get(result);
+  assert.ok(saved.ok());
+  const version = saved.headers()["x-rc-tracks"];
+  assert.ok(version && version !== "none");
+  const bookmark = "rc-track-studio.job." + JSON.stringify([session.id, session.runs[0].id, link.id]);
+  const pending = () => page.evaluate((key) => localStorage.getItem(key), bookmark);
+  await page.route(status, (route) => route.fulfill({
+    json: { ...job, status: "done", tracks_version: version },
+  }));
+  await page.route(result, (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.clock.install();
+  await page.reload();
+  const retry = page.getByRole("button", { name: "Refresh report" });
+  await retry.waitFor();
+  assert.equal(await pending(), job.id);
+  assert.equal(reads, 2);
+  await page.route(result, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.cars[0].name = "Peer replacement";
+    const headers = { ...response.headers(), "x-rc-tracks": "peer-replacement" };
+    delete headers["content-length"];
+    await route.fulfill({ response, headers, json });
+  }, { times: 1 });
+  await retry.click();
+  const alert = page.locator(".report-refresh");
+  await alert.getByText("The saved tracks changed. Reopen this Run before editing.", { exact: true }).waitFor();
+  await page.clock.fastForward(5100);
+  assert.equal(await pending(), null);
+  assert.equal(await retry.count(), 0);
+  assert.equal(await progress.count(), 0);
+  assert.equal(await page.locator("[data-analysis-desk]").count(), 0);
+  assert.ok(await alert.getByRole("button", { name: "Back to runs" }).isEnabled());
+  assert.equal(reads, 3);
+  assert.deepEqual(requests, [status]);
+  console.log("A replaced report on retry cleared the completed job without polling or resubmitting.");
 }
