@@ -53,6 +53,11 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
       void assign(rows, target);
   }
 
+  function picture(row: Stint) {
+    const src = photo(row.id);
+    return <Photo key={src + "/" + row.photo} kind={row.photo} src={src} />;
+  }
+
   function tile(e: Stint, index: number) {
     if (filter && filter !== e.vehicle_id) return null;
     const active = selected.has(e.id);
@@ -70,10 +75,7 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
         onDragStart={(event) => startDrag(event, e)}
         onDragEnd={endDrag}
       >
-        <Photo
-          saved={e.has_photo}
-          src={e.photo_deleted ? undefined : photo(e.id)}
-        />
+        {picture(e)}
         <span className="vlGrip">
           {active ? <Check size={16} /> : <GripVertical size={15} />}
         </span>
@@ -120,11 +122,7 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
         }}
         onDrop={(event) => drop(event, c.id)}
       >
-        {group?.photo ? (
-          <Photo key={group.photo} src={photo(group.photo)} />
-        ) : (
-          <CarFront size={22} />
-        )}
+        {group?.cover ? picture(group.cover) : <CarFront size={22} />}
         <div>
           <b translate="no">{label(c.id)}</b>
           {c.name && c.number && <small>#{c.number}</small>}

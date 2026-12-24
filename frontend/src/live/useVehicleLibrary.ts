@@ -125,7 +125,7 @@ export function useVehicleLibrary(session: string, run?: RunReview) {
       error ||
       chosen.length !== 1 ||
       chosen[0] !== row ||
-      !row.has_photo
+      row.photo !== "saved"
     )
       return;
     const shell = byId.get(row.vehicle_id)?.shell_revision;

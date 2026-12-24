@@ -9,7 +9,8 @@ from .media import video_metadata
 
 # Clips rounds each input timestamp onto the writer's regular frame clock.
 _FRAME = 1 / Clips.fps + 1e-9
-_SAVED = "SELECT name, started FROM practice_clips WHERE session=? AND run=? AND state='saved'"
+SAVED_CLIPS = "SELECT run, name, started FROM practice_clips WHERE session=? AND state='saved'"
+_SAVED = SAVED_CLIPS + " AND run=?"
 
 
 def clip_file(folder, name):

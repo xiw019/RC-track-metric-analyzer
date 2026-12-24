@@ -88,37 +88,45 @@ test("an identity move can be undone by ID even when rows change order", () => {
 
 test("lap summary uses the first photo and best lap across every stint for a car", () => {
   const entries = [
-    stint("a", { laps: [{ duration: 4 }] }),
-    stint("b", { laps: [{ duration: 3 }, { duration: 8 }] }),
+    stint("a", { photo: "video", laps: [{ duration: 4 }] }),
+    stint("b", { photo: "video", laps: [{ duration: 3 }, { duration: 8 }] }),
     stint("c", { vehicle_id: "red" }),
   ];
   const { groups } = indexLibrary({ entries, identities: [] });
-  assert.deepEqual(groups.get("blue"), { photo: "a", laps: 3, best: 3 });
+  assert.deepEqual(groups.get("blue"), { cover: entries[0], laps: 3, best: 3 });
   assert.equal(groups.get("red").laps, 0);
 });
 
 test("previous shells keep lap totals without supplying a cover or training photo", () => {
-  const old = stint("old", { previous_shell: true, laps: [{ duration: 3 }] });
-  const current = stint("new", { can_learn: true, laps: [{ duration: 6 }] });
+  const old = stint("old", { photo: "saved", previous_shell: true, laps: [{ duration: 3 }] });
+  const current = stint("new", { photo: "video", can_learn: true, laps: [{ duration: 6 }] });
   const group = (...entries) =>
     indexLibrary({ entries, identities: [] }).groups.get("blue");
-  assert.equal(group(old).photo, undefined);
-  assert.deepEqual(group(old, current), { photo: "new", laps: 2, best: 3 });
+  assert.equal(group(old).cover, undefined);
+  assert.deepEqual(group(old, current), { cover: current, laps: 2, best: 3 });
   assert.deepEqual(group(current, old), group(old, current));
   assert.deepEqual(feedbackChanges([old, current], true), feedbackChanges([current], true));
   assert.equal(assignments([old], "red").length, 1);
 });
 
 test("a deleted photo cannot become the cover or erase laps", () => {
-  const deleted = stint("deleted", { photo_deleted: true, laps: [{ duration: 5 }] });
-  const preview = stint("preview");
-  const first = stint("first", { has_photo: true });
-  const last = stint("last", { has_photo: true });
+  const deleted = stint("deleted", { photo: "deleted", laps: [{ duration: 5 }] });
+  const preview = stint("preview", { photo: "video" });
+  const first = stint("first", { photo: "saved" });
+  const last = stint("last", { photo: "saved" });
   const group = (...entries) => indexLibrary({ entries, identities: [] }).groups.get("blue");
-  assert.deepEqual(group(deleted), { laps: 1, best: 5 });
-  assert.equal(group(deleted, preview).photo, "preview");
-  assert.equal(group(preview, deleted, first, last).photo, "first");
+  assert.deepEqual(group(deleted), { laps: 1, best: 5, cover: undefined });
+  assert.equal(group(deleted, preview).cover, preview);
+  assert.equal(group(preview, deleted, first, last).cover, first);
   assert.equal(assignments([deleted], "red").length, 1);
+});
+
+test("a stint without a photo candidate keeps its laps and cannot mask a video cover", () => {
+  const absent = stint("absent", { laps: [{ duration: 3 }] });
+  const video = stint("video", { photo: "video" });
+  const group = (...entries) => indexLibrary({ entries, identities: [] }).groups.get("blue");
+  assert.deepEqual(group(absent), { laps: 1, best: 3, cover: undefined });
+  assert.equal(group(absent, video).cover, video);
 });
 
 test("corrected cars keep original Stint ordinals and weight each lap equally", () => {

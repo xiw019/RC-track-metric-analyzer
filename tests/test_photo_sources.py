@@ -100,7 +100,7 @@ class PhotoSourceTests(VehicleLibraryCase):
 
     def test_data_only_never_records_photo_provenance(self):
         row = self.capture('data')
-        self.assertFalse(row.get('has_photo'))
+        self.assertNotIn('photo', row)
         self.assertNotIn('photo_source', row)
         self.assertNotIn('training_descriptor', row)
 

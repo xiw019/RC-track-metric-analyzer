@@ -4,15 +4,17 @@ import { CarFront, Trash2 } from "lucide-react";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 import type { Stint } from "./vehicleChanges";
 
-export function Photo({ src, saved }: { src?: string; saved?: boolean }) {
-  const fallback = saved ? "Photo preview unavailable" : "No photo";
+export function Photo({ src, kind }: { src: string; kind: Stint["photo"] }) {
   const [failed, fail] = useState(false);
+  const available = kind === "saved" || kind === "video";
+  const fallback = kind === "deleted" ? "Photo deleted"
+    : kind === "saved" ? "Photo preview unavailable" : "No photo";
   return (
     <span className="carPhoto">
-      {!src || failed ? (
+      {!available || failed ? (
         <>
           <CarFront size={23} />
-          <small>{src ? fallback : "Photo deleted"}</small>
+          <small>{fallback}</small>
         </>
       ) : (
         <img
@@ -90,12 +92,12 @@ export function SelectedPhoto({
   const dialog = useRef<HTMLDialogElement>(null);
   const { chosen, entries, label, photo, deletePhoto, busy, error } = library;
   const row = chosen[0];
-  if (chosen.length !== 1 || !row.reason || !row.has_photo || row.photo_deleted)
+  if (chosen.length !== 1 || !row.reason || row.photo !== "saved")
     return null;
 
   const details = (
     <div className="vlPhotoDetails">
-      <Photo saved src={photo(row.id)} />
+      <Photo kind={row.photo} src={photo(row.id)} />
       <div>
         <b translate="no">{label(row.vehicle_id)}</b> ·{" "}
         <span translate="no">{runNames[row.run]}</span> · <span>Stint</span>{" "}

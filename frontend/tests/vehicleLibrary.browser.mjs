@@ -181,7 +181,8 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   assert.equal((await photoResponse(sample.id)).status(), 200);
 
   const moved = await patch(() => tile.dragTo(target));
-  assert.ok(moved.previous_shell && moved.has_photo);
+  assert.ok(moved.previous_shell);
+  assert.equal(moved.photo, "saved");
   await tile.click();
   await page.setViewportSize({ width: 360, height: 800 });
   await button("简体中文", page).click();
@@ -205,7 +206,8 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   const undone = await patch(() => button("Undo assignment").click());
   assert.equal(undone.vehicle_id, sample.vehicle_id);
   assert.deepEqual(undone.laps, sample.laps);
-  assert.ok(undone.photo_deleted && !undone.confirmed && !undone.has_photo);
+  assert.equal(undone.photo, "deleted");
+  assert.ok(!undone.confirmed);
   await page.reload();
   await home.getByText("Vehicle library", { exact: true }).click();
   await home.locator(".vlTile").getByText("Photo deleted").click();
@@ -224,12 +226,25 @@ export async function checkVehicleLibrary({
   const libraryToggle = home.getByText("Vehicle library", { exact: true });
   await libraryToggle.waitFor();
   assert.equal(await home.locator(".vlTile, .vlHistory option").count(), 0);
-  await libraryToggle.click();
   const library = () => read(practice + "/identities");
-  const sample = (await library()).entries.find(
-    (e) => e.run === runId && e.can_learn,
-  );
-  assert.ok(sample);
+  const { entries } = await library();
+  const sample = entries.find((e) => e.run === runId && e.can_learn);
+  assert.equal(sample?.photo, "saved");
+  const missing = entries.filter((e) => !e.photo);
+  assert.ok(missing.length, "data-only practice has no photo candidate");
+  const requested = new Set();
+  const record = (request) => {
+    if (request.url().includes("/photos/")) requested.add(request.url().split("/").at(-1));
+  };
+  page.on("request", record);
+  await libraryToggle.click();
+  for (const row of missing) {
+    const tile = home.locator(".vlTile").nth(entries.indexOf(row));
+    await tile.getByText("No photo", { exact: true }).waitFor();
+    assert.equal(await home.locator('img[src$="/' + row.id + '"]').count(), 0);
+    assert.ok(!requested.has(row.id));
+  }
+  page.off("request", record);
   assert.equal((await photoResponse(sample.id)).status(), 200);
   const tile = home
     .locator(".vlTile")

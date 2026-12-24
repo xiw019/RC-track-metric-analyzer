@@ -45,7 +45,11 @@ class PracticeVideoTests(VehicleLibraryCase):
         self.store.capture_photo(self.stint, b'over quota')
         self.store.flush()
         self.assertTrue(self.store.photo_limit_reached)
+        self.assertNotIn('photo', self.client.get(self.url).json()['entries'][0])
         _, second = self.clips(8, 2)
+        row, = self.client.get(self.url).json()['entries']
+        self.assertEqual(row['photo'], 'video')
+        self.assertFalse(row.get('can_learn'))
         url = f'{self.practice}/photos/{self.stint}'
         reply = self.client.get(url)
         self.assertEqual(reply.status_code, 200)

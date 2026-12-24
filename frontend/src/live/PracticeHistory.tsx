@@ -89,7 +89,7 @@ export default function PracticeHistory({
         {!!entries.length && (
           <>
             <PhotoArchive
-              key={entries.filter((row) => row.has_photo).length}
+              key={entries.filter((row) => row.photo === "saved").length}
               disabled={busy}
             />
             <TrainingControls library={library} />

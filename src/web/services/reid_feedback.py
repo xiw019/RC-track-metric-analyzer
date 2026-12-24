@@ -10,6 +10,7 @@ import numpy as np
 from ...core.reid import PHOTO_DESCRIPTOR_VERSION, IdentityGallery, describe_photo
 from .practice_identity import VISIBLE_STINTS, photo_camera
 from .vehicle_shells import CURRENT_SHELL
+from .practice_video import SAVED_CLIPS
 
 MAX_VIEWS = 8
 MAX_CARS = 32
@@ -74,23 +75,23 @@ def sample_pairs(entries, decoded, co_visible):
     }
 
 
-def _photo_flags(db, session, entries):
-    """Include previous shells and deleted crops without fetching image bytes."""
-    for key, photo, deleted, at, track, camera, version in db.execute(f"""
-            SELECT s.id, p.stint, d.stint, a.at, a.track, a.camera, a.descriptor_version
+def _photo_sources(db, session, entries):
+    """A saved clip permits a preview attempt, never training or deletion."""
+    for key, kind, at, track, camera, version in db.execute(f"""
+            SELECT s.id, CASE WHEN d.stint IS NOT NULL THEN 'deleted'
+                              WHEN p.stint IS NOT NULL THEN 'saved'
+                              WHEN s.run IN (SELECT run FROM ({SAVED_CLIPS})) THEN 'video' END,
+                   a.at, a.track, a.camera, a.descriptor_version
             FROM {VISIBLE_STINTS}
             LEFT JOIN practice_photos p ON p.stint=s.id
             LEFT JOIN practice_deleted_photos d ON d.stint=s.id
             LEFT JOIN practice_photo_sources a ON a.stint=p.stint
-            WHERE r.session=? AND (p.stint IS NOT NULL OR d.stint IS NOT NULL)""", (session,)):
+            WHERE r.session=?""", (session, session)):
         row = entries.get(key)
-        if row is None:
+        if row is None or kind is None:
             continue
-        if deleted:
-            row['photo_deleted'] = True
-        if photo:
-            row['has_photo'] = True
-        if at is None:
+        row['photo'] = kind
+        if kind != 'saved' or at is None:
             continue
         source = dict(at=at, track=track, descriptor_version=version)
         if photo_camera(camera):
@@ -103,10 +104,10 @@ def collect(db, session, data):
     if not data['entries']:
         return [], {}, []
     entries = {r['id']: r for r in data['entries']}
-    _photo_flags(db, session, entries)
+    _photo_sources(db, session, entries)
     pending = set()
     for key, row in entries.items():
-        if row.get('has_photo') and row['reason'] and not row.get('previous_shell'):
+        if row.get('photo') == 'saved' and row['reason'] and not row.get('previous_shell'):
             row['can_learn'] = True
             pending.add(key)
     # Filter remote labels before they take a training slot or load a JPEG.

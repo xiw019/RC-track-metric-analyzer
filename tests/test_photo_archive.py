@@ -63,7 +63,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.store.flush()
         self.assert_archive(2, 2, 1)
         rows = self.client.get(self.url).json()['entries']
-        self.assertEqual([r['id'] for r in rows if r.get('has_photo')], [b, c])
+        self.assertEqual([r['id'] for r in rows if r.get('photo') == 'saved'], [b, c])
         self.assertEqual([r['id'] for r in rows if r.get('photo_source')], [c])
         self.configure(0, 1)
         self.store.capture_photo(a, JPEG)
@@ -88,14 +88,14 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.assert_archive(1)
         self.configure(1)
         self.photo_stint(0, (40, 40, 220))
-        self.assertFalse(self.client.get(self.url).json()['entries'][0].get('has_photo'))
+        self.assertFalse(self.client.get(self.url).json()['entries'][0].get('photo'))
         catalogue.restore(trash)
         url = f"/api/practice/{other.session}/photos/{old['id']}"
         self.client.delete(url, params=dict(revision=0, shell_revision=1)).raise_for_status()
         self.assert_archive(0, 1, 1)
         self.photo_stint(5, (40, 40, 220))
         self.assert_archive(1, 1, 1)
-        self.assertTrue(self.client.get(self.url).json()['entries'][-1]['has_photo'])
+        self.assertEqual(self.client.get(self.url).json()['entries'][-1]['photo'], 'saved')
 
     def test_only_committed_skips_raise_the_capture_notice(self):
         self.configure(1)

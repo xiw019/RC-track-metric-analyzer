@@ -50,8 +50,8 @@ class VehiclePhotoTests(VehicleLibraryCase):
         restored = self.edit(undo)['entries'][1]
         self.assertEqual(restored['vehicle_id'], b['vehicle_id'])
         for row in (deleted['entries'][1], restored):
-            self.assertIs(row['photo_deleted'], True)
-            flags = ('has_photo', 'can_learn', 'confirmed', 'in_training', 'suggestion')
+            self.assertEqual(row['photo'], 'deleted')
+            flags = ('can_learn', 'confirmed', 'in_training', 'suggestion')
             self.assertFalse(any(row.get(k) for k in flags))
         with self.store.catalogue.transaction() as db:
             for table in ('practice_photos', 'practice_feedback'):
@@ -112,7 +112,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
         self.store.flush()
         result = self.edit(*(self.change(row, rows[0]['vehicle_id']) for row in rows))
         entries = result['entries']
-        self.assertTrue(all(r['has_photo'] and r['confirmed'] for r in entries))
+        self.assertTrue(all(r['photo'] == 'saved' and r['confirmed'] for r in entries))
         self.assertEqual([r['id'] for r in entries if r.get('in_training')], [r['id'] for r in rows[1:-1]])
         after = self.remove(entries[-1])
         self.assertTrue(all(r['in_training'] for r in after['entries'][:-1]))
@@ -123,16 +123,16 @@ class VehiclePhotoTests(VehicleLibraryCase):
         before = self.store.catalogue.path.read_bytes()
         [row] = self.client.get(self.url).json()['entries']
         self.assertEqual(self.store.catalogue.path.read_bytes(), before)
-        self.assertIs(row['has_photo'], True)
+        self.assertEqual(row['photo'], 'saved')
         self.assertFalse(row.get('in_training'))
         self.save_identity(self.url, vehicle=row['vehicle_id'], name='Lime',
                            new_shell=True, previous_shell_revision=1)
         [retired] = self.client.get(self.url).json()['entries']
-        self.assertTrue(retired['previous_shell'] and retired['has_photo'])
+        self.assertTrue(retired['previous_shell'] and retired['photo'] == 'saved')
         self.assertFalse(retired.get('can_learn'))
         url = self.photo(row['id'])
         self.assertEqual(self.client.delete(url + '?revision=0').status_code, 422)
         self.assertEqual(self.client.delete(url + '?revision=0&shell_revision=1').status_code, 409)
         self.assertEqual(self.client.get(url).status_code, 200)
         [removed] = self.remove(retired, shell=2)['entries']
-        self.assertTrue(removed['previous_shell'] and removed['photo_deleted'])
+        self.assertTrue(removed['previous_shell'] and removed['photo'] == 'deleted')

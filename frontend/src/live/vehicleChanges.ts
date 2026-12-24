@@ -5,7 +5,7 @@ export type Stint = {
   id: string;
   run: string;
   started: number;
-  has_photo?: boolean;
+  photo?: "saved" | "video" | "deleted";
   photo_source?: {
     at: number;
     track: string;
@@ -14,7 +14,6 @@ export type Stint = {
   };
   label_source?: "assignment" | "confirmation";
   training_descriptor?: string;
-  photo_deleted?: boolean;
   in_training?: boolean;
   vehicle: number;
   vehicle_id: string;
@@ -133,15 +132,17 @@ export function indexLibrary({ entries, identities }: Library) {
   const byId = new Map(identities.map((car) => [car.id, car]));
   const groups = new Map(
     compareStints(entries).map(({ id, stints, laps, best }) => {
-      // Prefer a saved crop over a legacy video preview, within the current shell.
-      const eligible = stints.filter(
-        ({ row }) => !row.previous_shell && !row.photo_deleted,
-      );
-      const cover = eligible.find(({ row }) => row.has_photo) ?? eligible[0];
-      const stats = cover
-        ? { laps, best, photo: cover.row.id }
-        : { laps, best };
-      return [id, stats] as const;
+      // Use the first saved crop in this shell, falling back to a video frame.
+      let cover: Stint | undefined;
+      for (const { row } of stints) {
+        if (row.previous_shell) continue;
+        if (row.photo === "saved") {
+          cover = row;
+          break;
+        }
+        if (row.photo === "video") cover ??= row;
+      }
+      return [id, { laps, best, cover }] as const;
     }),
   );
   return { byId, groups };
