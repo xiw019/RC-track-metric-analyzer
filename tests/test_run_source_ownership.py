@@ -118,6 +118,37 @@ class RunSourceOwnershipTests(unittest.TestCase):
                                                    json=dict(self.corners, width=3)))
         self.assertEqual(self.work_files(), before)
 
+    def test_previews_require_the_displayed_setup_before_projecting(self):
+        url = self.urls[0]
+        opened = self.setup_headers()
+        self.client.put(url + '/calibration', headers=opened, json=self.corners).raise_for_status()
+        with patch('src.web.services.overhead.TrackPlane') as plane:
+            for path in ('/limits?detect=true', '/overhead'):
+                for headers in (self.headers, opened):
+                    self.assert_setup_conflict(self.client.get(url + path, headers=headers))
+        plane.assert_not_called()
+
+    def test_peer_edit_during_render_rejects_the_old_projection(self):
+        url = self.urls[0]
+        headers = self.setup_headers()
+        for width, path in enumerate(('/limits', '/overhead'), 2):
+            saved = self.client.put(url + '/calibration', headers=headers,
+                                    json=dict(self.corners, width=width)).raise_for_status()
+            headers['X-RC-Setup'] = saved.headers['X-RC-Setup']
+
+            def render(data, *args, **kwargs):
+                edit = self.client.put(url + '/calibration', headers=headers,
+                                       json=dict(self.corners, width=width + 1)).raise_for_status()
+                self.assertNotEqual(edit.headers['X-RC-Setup'], headers['X-RC-Setup'])
+                data['bird'] = {}
+
+            with patch('src.web.services.overhead.TrackPlane') as plane, \
+                    patch('src.web.services.overhead.mask_origin', return_value=[0, 0]):
+                plane.return_value.render.side_effect = render
+                self.assert_setup_conflict(self.client.get(url + path, headers=headers))
+                plane.return_value.render.assert_called_once()
+            headers['X-RC-Setup'] = self.client.get(url).headers['X-RC-Setup']
+
     def test_changed_lens_rejects_stale_tiles_before_fitting(self):
         headers = self.setup_headers()
         self.store.atomic_json(self.report.with_name('lens.json'), {'rms': 0.2})

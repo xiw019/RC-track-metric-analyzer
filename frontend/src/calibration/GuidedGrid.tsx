@@ -11,7 +11,7 @@ import type { useCalibration } from "./useCalibration";
 type Props = {
   children: ReactNode;
   calibration: ReturnType<typeof useCalibration>;
-  overhead: BirdProjection | null;
+  overhead: BirdProjection | null | undefined;
   verified?: GridEdits;
   frame: number;
   locked: boolean;
@@ -41,7 +41,8 @@ export default function GuidedGrid({
   returnToReport,
   proceed,
 }: Props) {
-  const { saved, calibrated, mapFailed, trackGrid } = calibration;
+  const { saved, calibrated, trackGrid } = calibration;
+  const mapFailed = overhead === null;
   const searching = trackGrid.state.kind === "searching";
   const scanFailed =
     trackGrid.state.kind === "manual" && !!trackGrid.state.message;
@@ -60,7 +61,7 @@ export default function GuidedGrid({
         searching={searching}
         calibrated={calibrated}
         ready={!!overhead}
-        failed={!searching && (scanFailed || (!overhead && mapFailed))}
+        failed={!searching && (scanFailed || mapFailed)}
         count={saved.tile_points?.length}
       />
       <div className="desk track-desk" data-scanning={searching}>

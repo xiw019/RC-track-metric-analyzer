@@ -36,9 +36,9 @@ export function useReportRefresh(editor: OpenEditor, setReport: (update: ReportU
     setReport((prior) => ({ ...prior, result: next, stale: null, revision: prior.revision + 1 }));
   }
 
-  function invalidateSetup() {
+  const invalidateSetup = useCallback(() => {
     setReport((prior) => prior.setup === setup ? { ...prior, stale: "setup" } : prior);
-  }
+  }, [setReport, setup]);
 
   return { setup, result, stale, revision, refreshReport, renameResult, completeReport, invalidateSetup };
 }

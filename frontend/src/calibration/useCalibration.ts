@@ -5,24 +5,46 @@ import type {
   BirdProjection,
   Video,
 } from "../types";
-import { withoutLimits, type EditorState, type SavedSetup } from "../library/recording";
+import { requestConflict, withoutLimits, type EditorState, type SavedSetup } from "../library/recording";
 import type { DriveMaskData } from "./maskGeometry";
 import type { useReportRefresh } from "./useReportRefresh";
 import type { floorLine } from "./finishLine";
 import { useTrackGrid } from "./useTrackGrid";
 import type { Mode } from "../flow/navigation";
 
+// A saved report already owns its projection. Otherwise wait for the first
+// outline check to finish, then render the setup that it actually published.
+export function useTrackPreview(
+  editor: EditorState["source"],
+  { setup, result, invalidateSetup }: ReturnType<typeof useReportRefresh>,
+  enabled: boolean,
+) {
+  const [preview, setPreview] = useState<{ setup: SavedSetup; view: BirdProjection | null }>();
+  useEffect(() => {
+    if (!enabled || result?.bird) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    editor.projection(setup, "/overhead", signal)
+      .then((view) => !signal.aborted && setPreview({ setup, view }))
+      .catch((error) => {
+        if (signal.aborted) return;
+        if (requestConflict(error) === "setup") invalidateSetup();
+        else setPreview({ setup, view: null });
+      });
+    return () => controller.abort();
+  }, [editor, setup, enabled, result?.bird, invalidateSetup]);
+  return result?.bird ?? (preview?.setup === setup ? preview.view : undefined);
+}
+
 export function useCalibration(
   { draft, source: editor }: EditorState,
   v: Video,
-  { setup, result, refreshReport }: ReturnType<typeof useReportRefresh>,
+  { setup, refreshReport }: ReturnType<typeof useReportRefresh>,
   start: number,
   mode: Mode,
   mapping: boolean,
 ) {
   const [adjusting, setAdjusting] = useState(false);
-  const [trackBird, setTrackBird] = useState<BirdProjection | null>(null);
-  const [mapFailed, setMapFailed] = useState(false);
 
   const [inspection, setInspection] = useState<GridInspection | null>(null);
   const [tiles, setTiles] = useState(
@@ -47,17 +69,6 @@ export function useCalibration(
     value.drive_mask?.outer.length
       ? "Track mapped. Check the outline in Track limits."
       : "Track mapped without limits. Draw a boundary in Track limits if needed.";
-  useEffect(() => {
-    if (!mapping || !calibrated || updated || result?.bird) return;
-    const controller = new AbortController();
-    setTrackBird(null);
-    setMapFailed(false);
-    const { signal } = controller;
-    editor.request<BirdProjection>("/overhead", { signal })
-      .then((view) => !signal.aborted && setTrackBird(view))
-      .catch(() => !signal.aborted && setMapFailed(true));
-    return () => controller.abort();
-  }, [editor, saved, mapping, updated, result?.bird]);
 
   async function commitCalibration(next: SavedSetup) {
     const refreshed = await refreshReport(next);
@@ -111,8 +122,6 @@ export function useCalibration(
     updated,
     adjusting,
     setAdjusting,
-    trackBird,
-    mapFailed,
     inspection,
     setInspection,
     storeCalibration: (candidate: Cal) => saveCalibration("/calibration?auto_limits=true", candidate),

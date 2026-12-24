@@ -49,6 +49,28 @@ test("Every editor read and write verifies the selected Session, Run and link", 
   await assert.rejects(source.request("/calibration/inspect"), /unavailable/);
 });
 
+test("Projection previews accept only the displayed setup and discard late responses", async (t) => {
+  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
+  let reply = "first";
+  const paths = [];
+  t.mock.method(globalThis, "fetch", async (url, { headers }) => {
+    paths.push(url);
+    assert.equal(headers["X-RC-Setup"], "first");
+    return Response.json({ planeKey: "oval" }, { headers: { ...headers, "X-RC-Setup": reply } });
+  });
+  for (const path of ["/limits?detect=true", "/overhead"]) {
+    reply = "first";
+    assert.equal((await source.projection(snapshot(cal), path)).planeKey, "oval");
+    assert.equal(paths.at(-1), "/api/videos/practice" + path);
+    reply = "peer";
+    await assert.rejects(source.projection(snapshot(cal), path), /Calibration changed/);
+    const controller = new AbortController();
+    const pending = source.projection(snapshot(cal), path, controller.signal);
+    controller.abort();
+    await assert.rejects(pending, { name: "AbortError" });
+  }
+});
+
 test("Each edit uses its displayed report version after another read or a successful rename", async (t) => {
   const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
   const report = { video, start_frame: 0, end_frame: 299, cars: [green] };

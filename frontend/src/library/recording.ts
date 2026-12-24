@@ -1,5 +1,5 @@
 import { apiResponse, ApiError } from "../api.ts";
-import type { Video, Result, Job, Cal } from "../types";
+import type { Video, Result, Job, Cal, BirdProjection } from "../types";
 import type { Suggestion } from "../analysis/selection";
 import type { AnalysisChoice } from "../activity/model";
 import type { restoreDraft } from "./drafts";
@@ -128,6 +128,9 @@ export function editorSource(choice: AnalysisChoice) {
       throw error;
     }
   }
+  async function projection(setup: SavedSetup, path: "/overhead" | "/limits?detect=true", signal?: AbortSignal) {
+    return (await readSetup<BirdProjection>(setup, path, { signal })).data;
+  }
   async function findCars(setup: SavedSetup, params: URLSearchParams, signal: AbortSignal) {
     const { data } = await readSetup<{ candidates: Suggestion[] }>(setup, "/find?" + params, {
       method: "POST", signal,
@@ -192,7 +195,7 @@ export function editorSource(choice: AnalysisChoice) {
   }
   return {
     ...choice, base, key: JSON.stringify([sessionId, runId, id]),
-    request, metadata, open, saveSetup, checkLimits, findCars, checkSetup, report, refresh, download, rename, track,
+    request, metadata, open, saveSetup, checkLimits, projection, findCars, checkSetup, report, refresh, download, rename, track,
   };
 }
 

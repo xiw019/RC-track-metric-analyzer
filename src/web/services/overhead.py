@@ -11,16 +11,20 @@ from .recording_store import Recording, RecordingStore
 
 
 def overhead(store: RecordingStore, username: str, video_id: str, suggest=None):
-    return recording_overhead(store, store.recording(username, video_id), suggest)
+    recording = store.recording(username, video_id)
+    return recording_overhead(store, recording, recording.setup_version(), suggest)
 
 
-def recording_overhead(store: RecordingStore, recording: Recording, suggest=None):
-    cal = recording.calibration()
-    if not cal:
-        raise HTTPException(422, 'Calibrate the track first.')
+def recording_overhead(store: RecordingStore, recording: Recording, version: str | None, suggest=None):
     try:
         with store.projection_lock:
             recording.verify_current()
+            # A peer can edit while the projection is queued or rendering.
+            with store.lock:
+                recording.verify_setup(version)
+                cal = recording.calibration()
+            if not cal:
+                raise HTTPException(422, 'Calibrate the track first.')
             # Only the calibration image is needed to draw the track boundary.
             plane = TrackPlane(
                 recording.path,
@@ -36,6 +40,8 @@ def recording_overhead(store: RecordingStore, recording: Recording, suggest=None
             data = {'cars': []}
             plane.render(data, recording.video_id, boundary=boundary)
             recording.verify_current()
+            with store.lock:
+                recording.verify_setup(version)
             return dict(
                 data['bird'], maskOrigin=mask_origin(plane, data['bird']), suggestedLimits=suggestion
             )

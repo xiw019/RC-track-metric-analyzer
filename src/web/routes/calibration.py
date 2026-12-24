@@ -254,5 +254,8 @@ def register_calibration(app: FastAPI, user, store: RecordingStore):
 
     @app.get('/api/videos/{video_id}/overhead')
     @app.get('/api/videos/{video_id}/limits')
-    def limits_preview(detect: bool = False, recording=selected):
-        return recording_overhead(store, recording, suggest_limits if detect else None)
+    def limits_preview(response: Response, detect: bool = False, recording=selected,
+                       version: str | None = setup_header):
+        preview = recording_overhead(store, recording, version, suggest_limits if detect else None)
+        response.headers[SETUP_HEADER] = version
+        return preview

@@ -61,14 +61,14 @@ import type { DriveMaskData } from "./calibration/maskGeometry";
 import { useReportRefresh } from "./calibration/useReportRefresh";
 import type { OpenEditor, ReportUpdate } from "./library/openRecording";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
-import { useCalibration } from "./calibration/useCalibration";
+import { useCalibration, useTrackPreview } from "./calibration/useCalibration";
 import { useBackfillLimits } from "./calibration/useBackfillLimits";
 import { addMark } from "./calibration/marks";
 import { useFinishLine } from "./calibration/useFinishLine";
 import type { BirdProjection } from "./types";
 import { GridShortcut } from "./calibration/AutoTiles";
 
-const GridInspector = lazy(() => import("./calibration/GridInspector"));
+import GridInspector from "./calibration/GridInspector";
 import MonitorPanel from "./replay/MonitorPanel";
 const CarNameDialog = lazy(() => import("./analysis/CarNameDialog"));
 import CarRecords from "./replay/CarRecords";
@@ -82,7 +82,7 @@ import { usePreferences } from "./flow/preferences";
 import { CarPicker, FinishWhileTracking, TrackFromAbove } from "./flow/Flow";
 import { TimingActions } from "./replay/TimingActions";
 
-import { setupChanged, tracksChanged, tracksVersion, type EditorState } from "./library/recording";
+import { requestConflict, setupChanged, tracksChanged, tracksVersion, type EditorState } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 import { AnalysisDesk } from "./editorViews";
@@ -175,7 +175,6 @@ export default function Workspace({
     updated,
     adjusting,
     setAdjusting,
-    trackBird,
     inspection,
     setInspection,
     storeCalibration,
@@ -231,6 +230,7 @@ export default function Workspace({
     blocked || !!nameTarget || !!limitsView || !!finishView || reportStale,
   );
   const controls = analysisControls(settings, limits);
+  const trackBird = useTrackPreview(source, reports, mapping && calibrated && !updated && !busy && limits === "ready");
   const {
     scanned,
     suggestions,
@@ -315,7 +315,10 @@ export default function Workspace({
   function task(action: () => Promise<void>) {
     feedback.clear();
     setPlaying(false);
-    return whileBusy(action).catch((error: Error) => feedback.fail(error.message));
+    return whileBusy(action).catch((error: Error) => {
+      if (requestConflict(error) === "setup") reports.invalidateSetup();
+      else feedback.fail(error.message);
+    });
   }
   function switchMode(next: Exclude<Mode, "review">) {
     clearLap();
@@ -519,7 +522,7 @@ export default function Workspace({
     });
   const openLimits = () =>
     task(async () => {
-      setLimitsView(await source.request<BirdProjection>("/limits?detect=true"));
+      setLimitsView(await source.projection(setup, "/limits?detect=true"));
     });
   const sessionData = useMemo(() => {
     if (editing || reportStale) return null;
@@ -596,8 +599,7 @@ export default function Workspace({
     mapping && trackGuided && !updated && !searching,
   );
   const gridEdits = trackGuided ? showGrid && verified : autoScale && trackGrid.edits;
-  const overhead =
-    calibrated && !searching ? (result?.bird ?? trackBird) : null;
+  const overhead = calibrated && !searching ? trackBird : undefined;
   const backToRuns = (
     <button
       className="backToRuns"
@@ -839,9 +841,9 @@ export default function Workspace({
     if (job)
       return (
         <div className="desk">
-          {(result?.bird ?? trackBird) ? (
+          {trackBird ? (
             <TrackFromAbove
-              view={result?.bird ?? trackBird}
+              view={trackBird}
               waiting=""
               note="Lap times appear when tracking finishes"
             />

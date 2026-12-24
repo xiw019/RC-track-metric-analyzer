@@ -19,7 +19,7 @@ def stub_link(store, owner, frames=100):
 
 
 class RunClient(TestClient):
-    """Import real sources and send the current setup and tracking versions on each edit.
+    """Import real sources and pin the current versions for edits and projection previews.
 
     Tests for missing/stale versions use TestClient directly, without this convenience.
     """
@@ -41,7 +41,8 @@ class RunClient(TestClient):
         return link
 
     def request(self, method, url, **kwargs):
-        if method in ('POST', 'PUT', 'PATCH', 'DELETE') and url.startswith('/api/videos/'):
+        preview = method == 'GET' and url.partition('?')[0].endswith(('/limits', '/overhead'))
+        if (preview or method in ('POST', 'PUT', 'PATCH', 'DELETE')) and url.startswith('/api/videos/'):
             recording = self.links.get(url.split('/')[3])
             if recording:
                 kwargs['headers'] = {'X-RC-Setup': recording.setup_version(),

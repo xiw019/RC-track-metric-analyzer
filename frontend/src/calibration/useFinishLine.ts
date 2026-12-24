@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { BirdProjection, Result, Point } from "../types";
+import { requestConflict } from "../library/recording";
 import type { useCalibration } from "./useCalibration";
 import { floorLine } from "./finishLine";
 
@@ -30,10 +31,9 @@ export function useFinishLine(input: Input) {
     }
     void input.task(async () => {
       try {
-        setFinishView(
-          result?.bird ?? (await editor.request<BirdProjection>("/overhead")),
-        );
-      } catch {
+        setFinishView(result?.bird ?? (await editor.projection(calibration.setup, "/overhead")));
+      } catch (error) {
+        if (requestConflict(error) === "setup") throw error;
         switchMode("finish");
         notify(
           "Overhead view unavailable. Mark the line on the camera image.",
