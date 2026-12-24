@@ -2,7 +2,7 @@ import { interpolate } from "./alignment.ts";
 import { clamp, sec, num, sg } from "./measurements.js";
 
 export function createChannels(desk) {
-  const { state, root, env } = desk;
+  const { state } = desk;
   const sampleChannel = { 5: "accel", 6: "g_long", 7: "g_lat" };
   function channelAt(i, x, k) {
     if (k === 0) return desk.elapsed(i, x) - desk.elapsed(1, x);
@@ -22,33 +22,10 @@ export function createChannels(desk) {
     el.xq = (u) => clamp(((u - 84) / (w - 119)) * 200);
     if (!el.width || !el.height) return;
     const seg = sec(state.q) - 1;
-    const key = [
-      w,
-      h,
-      el.width,
-      el.height,
-      env.devicePixelRatio,
-      root.host.lang,
-      state.page,
-      state.unit,
-      ...state.selection.map((item) => item.car + "," + item.lap),
-      seg,
-      ...keys,
-    ].join("|");
-    if (el.background?.key !== key) {
-      const layer = env.document.createElement("canvas");
-      layer.width = el.width;
-      layer.height = el.height;
-      const pen = layer.getContext("2d");
-      pen.setTransform(ctx.getTransform());
-      const markers = drawChannels(pen, keys, x, y0, y1, dh, seg);
-      el.background = { key, layer, markers };
-    }
-    ctx.save();
-    ctx.resetTransform();
-    ctx.drawImage(el.background.layer, 0, 0);
-    ctx.restore();
-    for (const { i, k, Y, col } of el.background.markers) {
+    const markers = desk.background(el, ctx, [state.unit, state.selection, seg, ...keys], (pen) =>
+      drawChannels(pen, keys, x, y0, y1, dh, seg),
+    );
+    for (const { i, k, Y, col } of markers) {
       const v = channelAt(i, state.q, k);
       if (Number.isFinite(v))
         desk.dot(ctx, x(state.q), Y(v), 4.6, col, i === 1);

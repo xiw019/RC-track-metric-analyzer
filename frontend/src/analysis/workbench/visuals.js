@@ -17,6 +17,25 @@ export function createVisuals(desk) {
     ctx.clearRect(0, 0, w, h);
     return [ctx, w, h];
   }
+  // A canvas belongs to one rendered view. Repaint its static layer only
+  // when the layout, language or the view's drawing inputs change.
+  function background(el, ctx, inputs, draw) {
+    const key = [el.clientWidth, el.clientHeight, env.devicePixelRatio, root.host.lang, ...inputs];
+    const cache = el.background;
+    if (!cache || cache.key.length !== key.length || key.some((value, i) => value !== cache.key[i])) {
+      const layer = env.document.createElement("canvas");
+      layer.width = el.width;
+      layer.height = el.height;
+      const pen = layer.getContext("2d");
+      pen.setTransform(ctx.getTransform());
+      el.background = { key, layer, value: draw(pen) };
+    }
+    ctx.save();
+    ctx.resetTransform();
+    ctx.drawImage(el.background.layer, 0, 0);
+    ctx.restore();
+    return el.background.value;
+  }
   function text(c, t, x, y, color = "#b9b9b9", size = 12, align = "left") {
     c.fillStyle = color;
     c.font = size + "px Segoe UI, sans-serif";
@@ -142,29 +161,14 @@ export function createVisuals(desk) {
       [ctx, w, h] = setup(el),
       track = circuit();
     if (!w || !h) return;
-    if (
-      !el.layer ||
-      el.layer.width !== el.width ||
-      el.layer.height !== el.height ||
-      el.track !== track ||
-      el.lang !== root.host.lang
-    ) {
-      const layer = env.document.createElement("canvas");
-      layer.width = el.width;
-      layer.height = el.height;
-      const pen = layer.getContext("2d");
-      pen.setTransform(ctx.getTransform());
-      el.xy = drawCourse(el, pen, w, h, mode, track);
-      el.layer = layer;
-      el.track = track;
-      el.lang = root.host.lang;
-    }
-    ctx.drawImage(el.layer, 0, 0, w, h);
-    if (mode !== "compare") return carMarkers(ctx, el.xy);
+    const xy = background(el, ctx, [track, mode], (pen) =>
+      drawCourse(el, pen, w, h, mode, track),
+    );
+    if (mode !== "compare") return carMarkers(ctx, xy);
     for (let i = state.selection.length - 1; i >= 0; i--) {
       const p = desk.currentSample(state.selection[i].car, desk.vf(i));
       if (p && hasWorld(p))
-        dot(ctx, ...el.xy(p.world), i === 0 ? 5 : 7, desk.co(i), i === 1);
+        dot(ctx, ...xy(p.world), i === 0 ? 5 : 7, desk.co(i), i === 1);
     }
   }
   function drawCourse(el, ctx, w, h, mode, track) {
@@ -581,37 +585,31 @@ export function createVisuals(desk) {
   }
   function meter() {
     const el = desk.$("meter");
-    let [ctx, w, h] = setup(el),
+    const [ctx, w, h] = setup(el),
       r = Math.min(w * 0.4, h * 0.41),
       x = w / 2,
       y = h / 2;
-    if (!el.samples) {
-      el.samples = [];
-      for (const s of desk
-        .selectedCar(0)
-        .samples.range(
-          desk.frameAt(desk.selectedLap(0).start),
-          desk.frameAt(desk.selectedLap(0).end),
-        )) {
-        if (hasG(s)) el.samples.push(s);
+    if (!el.width || !el.height) return;
+    const sign = turnSign(state.selection[0].car);
+    const xy = background(el, ctx, [state.selection], (pen) => {
+      const lap = desk.selectedLap(0);
+      const samples = [];
+      for (const s of desk.selectedCar(0).samples.range(desk.frameAt(lap.start), desk.frameAt(lap.end))) {
+        if (hasG(s)) samples.push(s);
       }
-      el.peak = gScale(el.samples);
-    }
-    const { samples, peak: max } = el;
-    gAxes(ctx, x, y, r, max, false);
-    text(ctx, "Braking", x, 10, "#aaa", 11, "center");
-    text(ctx, "Acceleration", x, h - 10, "#aaa", 11, "center");
-    text(ctx, "L", x - r - 12, y + 4, "#aaa", 11);
-    text(ctx, "R", x + r + 5, y + 4, "#aaa", 11);
-    const sign = turnSign(state.selection[0].car),
-      xy = (s) => feltG(s, sign, x, y, r / max);
-    for (let s of samples) {
-      ctx.fillStyle = desk.co(0);
-      ctx.globalAlpha = 0.4;
-      ctx.fillRect(...xy(s), 2, 2);
-    }
-    ctx.globalAlpha = 1;
-    let t = desk.currentSample(state.selection[0].car, desk.loc(0));
+      const max = gScale(samples);
+      gAxes(pen, x, y, r, max, false);
+      text(pen, "Braking", x, 10, "#aaa", 11, "center");
+      text(pen, "Acceleration", x, h - 10, "#aaa", 11, "center");
+      text(pen, "L", x - r - 12, y + 4, "#aaa", 11);
+      text(pen, "R", x + r + 5, y + 4, "#aaa", 11);
+      const project = (s) => feltG(s, sign, x, y, r / max);
+      pen.fillStyle = desk.co(0);
+      pen.globalAlpha = 0.4;
+      for (const s of samples) pen.fillRect(...project(s), 2, 2);
+      return project;
+    });
+    const t = desk.currentSample(state.selection[0].car, desk.loc(0));
     if (hasG(t)) {
       line(ctx, [[x, y], xy(t)], desk.W, 1);
       dot(ctx, ...xy(t), 6, desk.A);
@@ -620,6 +618,7 @@ export function createVisuals(desk) {
 
   return {
     setup,
+    background,
     text,
     line,
     dot,

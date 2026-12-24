@@ -12,7 +12,7 @@ import {
 import { clamp, num } from "./measurements.js";
 
 export function createTimeline(desk) {
-  const { state, root, env } = desk;
+  const { state, root } = desk;
   // Without cars, explain the whole setup but offer calibration first when missing.
   function guidance({ cars, hasCalibration, hasFinish }, count) {
     const setup = btn("Track setup", ["leave", "scale"], "action");
@@ -130,25 +130,11 @@ export function createTimeline(desk) {
     const chart = desk.$("chart");
     if (!chart) return;
     const [ctx, w, h] = desk.setup(chart);
-    const cache = chart.background;
-    if (
-      !cache ||
-      cache.width !== chart.width ||
-      cache.height !== chart.height
-    ) {
-      const layer = env.document.createElement("canvas");
-      layer.width = chart.width;
-      layer.height = chart.height;
-      const pen = layer.getContext("2d");
-      pen.setTransform(ctx.getTransform());
-      drawTimeline(chart, pen, w, h);
-      chart.background = layer;
-    }
-    ctx.drawImage(chart.background, 0, 0, w, h);
-    const x =
-      45 +
-      ((w - 70) * (state.frame - state.data.first)) /
-        Math.max(1, state.data.last - state.data.first);
+    if (!chart.width || !chart.height) return;
+    const frameX = desk.background(chart, ctx, [state.activeCar, state.unit], (pen) =>
+      drawTimeline(chart, pen, w, h),
+    );
+    const x = frameX(state.frame);
     desk.line(
       ctx,
       [
@@ -204,6 +190,7 @@ export function createTimeline(desk) {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    return x;
   }
 
   return { timelinePage, jumpToLap, paintTimeline, drawTimeline };

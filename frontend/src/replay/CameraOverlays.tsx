@@ -6,7 +6,7 @@ import { ChevronDown, Layers, RotateCcw, X } from "lucide-react";
 import type { BirdProjection, Lap, ResultCar, Sample } from "../types";
 import GMeter from "./GMeter";
 import { fastest, lapAt, lapElapsed } from "./records";
-import { bySamples, cameraTrail, carColor, trailSeconds } from "./paths";
+import { bySamples, cameraTrail, carColor, connected, overheadSamples, trailSeconds } from "./paths";
 import { estimateGaps, atFrame, between, dashSize, estimatedPosition } from "./estimatedPath";
 import "./camera-overlays.css";
 
@@ -263,9 +263,8 @@ export const CameraTrail = memo(function CameraTrail({
 const miniMapPath = bySamples((samples) => {
   const coords: string[] = [];
   let previous = -2;
-  for (const s of samples) {
-    if (!s.observed || !s.bev) continue;
-    const join = previous + 1 === s.frame && s.state !== "corrected";
+  for (const s of overheadSamples(samples)) {
+    const join = connected(previous, s);
     coords.push(
       (join ? "L" : "M") + Math.round(s.bev[0]) + " " + Math.round(s.bev[1]),
     );

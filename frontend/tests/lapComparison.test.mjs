@@ -139,16 +139,26 @@ test("G direction uses absolute camera frame steps and the lap excludes its fini
   const car = result.cars[0];
   car.samples = [397, 400, 402, 404, 405, 406, 439, 440].map((frame) => ({
     frame, observed: frame !== 405, x: frame, y: frame === 406 ? 1 : 0,
-    g_lat: frame === 404 ? -1 : 0, g_long: frame === 440 ? 20 : 0,
+    // Encode the frame in the vertical coordinate, keeping the lap under 1g.
+    g_lat: frame === 404 ? -0.8 : 0, g_long: frame === 440 ? 20 : (frame - 400) / 100,
   }));
-  const { ui, nodes } = desk(recordingSession(video, result));
+  const { ui, nodes, context } = desk(recordingSession(video, result));
   // At 10 FPS the old stride starts at frame 2 and votes every third frame.
   assert.equal(ui.turnSign(0), -1);
   nodes.set("meter", nodes.get("chart"));
+  // Observe the frames drawn on the static layer, including the 1g scale.
+  const plotted = [];
+  const layer = context.document.createElement("canvas");
+  layer.getContext().fillRect = (x, y) => plotted.push([x, y]);
+  context.document.createElement = () => layer;
   ui.meter();
-  const meter = nodes.get("meter");
-  assert.deepEqual(Array.from(meter.samples, (s) => s.frame), [400, 402, 404, 406, 439]);
-  assert.equal(meter.peak, 1);
+  const radius = 360 * 0.41;
+  const frames = plotted.map(([, y]) => Math.round(400 + (y - 180) * 100 / radius));
+  assert.deepEqual(frames, [400, 402, 404, 406, 439]);
+  assert.equal(plotted[2][0], 250 - radius * 0.8);
+  ui.state.q = 100;
+  ui.meter();
+  assert.equal(plotted.length, 5, "moving the cursor does not redraw the lap");
 });
 
 test("A dense clip keeps the G sampling phase for every possible start offset", () => {

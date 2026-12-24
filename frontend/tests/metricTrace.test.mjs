@@ -6,6 +6,7 @@ import {
   nearestPoint,
 } from "../src/replay/metricTrace.ts";
 
+import { frameRange, overheadSamples, sampleAtFrame } from "../src/replay/paths.ts";
 import { trendFor, trends, speedFraction } from "../src/replay/speedColors.ts";
 
 const sample = (frame, changes = {}) => ({
@@ -43,6 +44,21 @@ test("Speed follows playback across crossings and seeks in either direction", ()
   const points = metricTrace(car.samples, current(125).bounds);
   assert.equal(points[0].sample.frame, 116);
   assert.equal(points.at(-1).sample.frame, 132);
+});
+
+test("Overhead windows keep sparse observations and stop across corrections", () => {
+  const samples = [
+    sample(1), sample(2, { observed: false }), sample(3, { bev: [NaN, 2] }),
+    sample(4), sample(5, { state: "corrected" }), sample(6), sample(90000),
+  ];
+  const points = overheadSamples(samples);
+  assert.equal(overheadSamples(samples), points);
+  const visible = frameRange(points, 2, 6);
+  assert.deepEqual(visible.map((s) => s.frame), [4, 5, 6]);
+  assert.equal(sampleAtFrame(visible, 3), null);
+  assert.equal(sampleAtFrame(visible, 6), samples[5]);
+  assert.equal(sampleAtFrame(visible, 90000), null);
+  assert.deepEqual(metricTrace(samples).map((p) => p.join), [false, false, false, true, false]);
 });
 
 test("Partial laps never show the fastest lap or the full recording", () => {
