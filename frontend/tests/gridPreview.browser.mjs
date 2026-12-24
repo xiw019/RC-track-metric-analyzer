@@ -21,15 +21,36 @@ export async function checkGridPreview(page, origin) {
   await page.locator(".actRun .actOpen").first().click();
   await button("Track setup", page.locator("[data-analysis-desk]")).click();
   await button("Adjust the grid").click();
-  await page.getByRole("button", { name: /Edit tile fit/ }).click();
+  const edit = page.getByRole("button", { name: /Edit tile fit/ });
   const outer = page.locator("dialog.tf-modal");
+  await page.route("**/api/videos/*/frames/*", (route) =>
+    route.fulfill({ contentType: "image/jpeg", body: "broken" }), { times: 1 });
+  await edit.click();
+  await outer.getByText("Reference frame unavailable. Close and reopen to retry.").waitFor();
+  assert.ok(await button("Preview fit", outer).isDisabled());
+  await page.keyboard.press("Escape");
+  await outer.waitFor({ state: "hidden" });
+  await edit.click();
   const inner = page.locator("dialog.gi-modal");
+  async function checkZoom(dialog) {
+    const image = dialog.getByAltText("Calibration reference frame");
+    await dialog.locator(".cal-plane > svg").waitFor();
+    const fit = await image.boundingBox();
+    assert.ok(fit.width > 0 && fit.height > 0);
+    await button("Zoom in", dialog).click();
+    const zoomed = await image.boundingBox();
+    assert.ok(Math.abs(zoomed.width - 2 * fit.width) < 1);
+    assert.ok(Math.abs(zoomed.height - 2 * fit.height) < 1);
+    await button("Zoom out", dialog).click();
+  }
+  await checkZoom(outer);
   const column = outer.getByLabel("X · column");
   const preview = button("Preview fit", outer);
   assert.equal(await column.inputValue(), "4");
   await column.fill("5");
   await preview.click();
   await inner.waitFor();
+  await checkZoom(inner);
   await page.keyboard.press("Escape");
   await inner.waitFor({ state: "hidden" });
   assert.ok(await outer.isVisible(), "Escape discarded the tile draft");

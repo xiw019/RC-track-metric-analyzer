@@ -13,7 +13,6 @@
 .tf-modal button,
 .tf-top,
 .tf-bar,
-.tf-loading,
 .tf-heading,
 .tf-tools,
 .tf-note,
@@ -109,40 +108,13 @@
 .tf-bar small:first-child {
   margin: 0 auto 0 7px;
 }
-.tf-scroll {
-  position: relative;
-  overflow: auto;
-  max-height: 64svh;
+.tf-media .cal-viewport {
+  --frame-height: 64svh;
+  max-height: var(--frame-height);
   flex: 1 1 auto;
-  display: flex;
-  align-items: safe center;
-  overscroll-behavior: contain;
 }
-.tf-plane {
-  flex: none;
-  position: relative;
-  margin-inline: auto;
-  user-select: none;
+.tf-media .cal-plane {
   cursor: crosshair;
-  overflow: hidden;
-}
-.tf-plane img,
-.tf-plane > svg,
-.tf-loading {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.tf-plane img {
-  display: block;
-}
-.tf-loading {
-  background: var(--surface-deep);
-  justify-content: center;
-  color: var(--muted);
-  text-align: center;
 }
 .tf-modal .tf-dot {
   position: absolute;
@@ -299,7 +271,7 @@
     padding: 0;
     border: 0;
   }
-  .tf-scroll {
+  .tf-media .cal-viewport {
     max-height: 52svh;
   }
   .tf-media {

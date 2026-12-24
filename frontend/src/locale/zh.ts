@@ -651,6 +651,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Zoom out": "缩小",
   "Fit whole frame": "适应窗口",
   "Zoom in": "放大",
+  "Reference frame unavailable. Close and reopen to retry.": "无法加载参考帧。请关闭后重新打开。",
   "Loading reference frame…": "正在载入参考帧…",
   Point: "点",
   "Measured seam": "实测接缝",

@@ -1,3 +1,4 @@
+import { ReferenceFrame, useReferenceFrame } from "./ReferenceFrame";
 import ZoomControls from "./ZoomControls";
 import {type Tie,type Entry,checkRows,seedFromGrid,tileMap} from "./tileGeometry";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
@@ -19,7 +20,7 @@ import type { Cal, Video, GridInspection } from "../types";
 import type { EditorSource } from "../library/recording";
 import { inspectGrid } from "./useGridEdits";
 import GridInspector from "./GridInspector";
-import { cornersOf, moveIssue, withMarks } from "./pointEdits";
+import { cornersOf, dragPosition, moveIssue, withMarks } from "./pointEdits";
 import { usePointDrag } from "./usePointDrag";
 import "./tile-fit.css";
 
@@ -131,8 +132,6 @@ export function TileEditor({
   close: () => void;
 }) {
   const { dialog, saving, error, setError, save } = useSaveDialog(close);
-  const viewport = useRef<HTMLDivElement>(null),
-    plane = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Snapshot>(() => {
     const extras: Entry[] = [];
     for (const [u, v, x, y] of cal.tile_points ?? []) {
@@ -143,19 +142,17 @@ export function TileEditor({
   });
   const { rows, active } = draft;
   const [automatic, setAutomatic] = useState("");
-  const [checking, setChecking] = useState(false);
+  const [pending, setPending] = useState<"detect" | "inspect">();
   const previewButton = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<GridInspection | null>(null);
-  const [scanning, setScanning] = useState(false);
   const started = useRef(false);
   const [undo, setUndo] = useState<Snapshot[]>([]),
-    [ready, setReady] = useState(false),
-    [failed, setFailed] = useState(false),
     [guide, showGuide] = useState(true),
-    [moving, move] = useState(false),
-    [zoom, setZoom] = useState(1);
-  const [u, v, x, y] = rows[active],
-    frozen = locked || saving || scanning || checking;
+    [moving, move] = useState(false);
+  const [u, v, x, y] = rows[active];
+  const frame = useReferenceFrame(video, cal.reference ?? 0, rows[active]);
+  const { ready, zoom, setZoom } = frame;
+  const frozen = locked || saving || !!pending;
   const { drag, bind } = usePointDrag(
     video,
     frozen || moving
@@ -180,19 +177,6 @@ export function TileEditor({
     () => checkRows(rows, video),
     [rows, video],
   );
-  useEffect(() => {
-    if (!ready) return;
-    const frame = plane.current!,
-      container = viewport.current!;
-    container.scrollTo(
-      frame.offsetLeft +
-        (u / video.width) * frame.offsetWidth -
-        container.clientWidth / 2,
-      frame.offsetTop +
-        (v / video.height) * frame.offsetHeight -
-        container.clientHeight / 2,
-    );
-  }, [zoom, ready]);
   function select(i: number) {
     setDraft({ rows, active: i });
     move(false);
@@ -214,20 +198,7 @@ export function TileEditor({
   function mark(e: MouseEvent<HTMLDivElement>) {
     if (!ready || frozen) return;
     const r = e.currentTarget.getBoundingClientRect();
-    const px = Math.max(
-        0,
-        Math.min(
-          video.width - 1,
-          ((e.clientX - r.left) * video.width) / r.width,
-        ),
-      ),
-      py = Math.max(
-        0,
-        Math.min(
-          video.height - 1,
-          ((e.clientY - r.top) * video.height) / r.height,
-        ),
-      );
+    const [px, py] = dragPosition([0, 0], e.clientX - r.left, e.clientY - r.top, r, video);
     if (moving) {
       replace([px, py, x, y]);
       return;
@@ -248,7 +219,7 @@ export function TileEditor({
   async function detect() {
     setError("");
     setAutomatic("");
-    setScanning(true);
+    setPending("detect");
     try {
       const result = await editor.request<{ points: Tie[] }>("/calibration/detect", {
         method: "POST",
@@ -276,7 +247,7 @@ export function TileEditor({
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setScanning(false);
+      setPending(undefined);
     }
   }
   useEffect(() => {
@@ -290,14 +261,14 @@ export function TileEditor({
     if (preview) return () => previewButton.current?.focus();
   }, [preview]);
   async function inspect() {
-    setChecking(true);
+    setPending("inspect");
     setError("");
     try {
       setPreview(await inspectGrid(editor, withMarks(cal, ties)));
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setChecking(false);
+      setPending(undefined);
     }
   }
   function apply() {
@@ -368,108 +339,69 @@ export function TileEditor({
             </button>
             <ZoomControls zoom={zoom} setZoom={setZoom} />
           </div>
-          <div className="tf-scroll" ref={viewport}>
-            <div
-              className="tf-plane"
-              ref={plane}
-              onClick={mark}
-              style={{
-                width:
-                  "calc(min(100%, " +
-                  (video.width / video.height) * 64 +
-                  "svh) * " +
-                  zoom +
-                  ")",
-                aspectRatio: video.width + "/" + video.height,
-              }}
+          <ReferenceFrame view={frame} onClick={mark}>
+            <svg
+              aria-hidden="true"
+              viewBox={"0 0 " + video.width + " " + video.height}
             >
-              <img
-                src={
-                  "/api/videos/" + video.id + "/frames/" + (cal.reference ?? 0)
-                }
-                alt="Calibration reference frame"
-                draggable={false}
-                onLoad={() => setReady(true)}
-                onError={() => setFailed(true)}
-              />
-              {!ready ? (
-                <div className="tf-loading">
-                  {failed ? (
-                    "Could not load the reference frame. Close and try again."
-                  ) : (
-                    <>
-                      <LoaderCircle className="spin" size={17} />
-                      Loading frame…
-                    </>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <svg
-                    aria-hidden="true"
-                    viewBox={"0 0 " + video.width + " " + video.height}
-                  >
-                    {guide && (
-                      <path
-                        d={currentMap.lines}
-                        fill="none"
-                        stroke="var(--cyan)"
-                        strokeOpacity={0.56}
-                        strokeDasharray="5 4"
-                        vectorEffect="non-scaling-stroke"
-                      />
-                    )}
-                    <polygon
-                      points={corners
-                        .map(([a, b], i) =>
-                          (drag?.index === i ? drag.point : [a, b]).join(","),
-                        )
-                        .join(" ")}
-                      fill="none"
-                      stroke="var(--cyan)"
-                      strokeWidth="1.5"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  </svg>
-                  {rows.map(([px, py], i) => {
-                    const dragging = drag?.index === i;
-                    const [a, b] = dragging ? drag.point : [px, py];
-                    return (
-                      <button
-                        type="button"
-                        key={i}
-                        className={"tf-dot" + (i < 4 ? " tf-corner" : "")}
-                        aria-pressed={active === i}
-                        aria-label={"Select point " + (i + 1)}
-                        disabled={frozen}
-                        data-dragging={dragging}
-                        {...bind(i, px, py)}
-                        style={{
-                          pointerEvents: moving ? "none" : "auto",
-                          left: (100 * a) / video.width + "%",
-                          top: (100 * b) / video.height + "%",
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          select(i);
-                        }}
-                      >
-                        <b
-                          style={{
-                            left: a / video.width > 0.94 ? "auto" : 10,
-                            right: a / video.width > 0.94 ? 10 : "auto",
-                            top: b / video.height < 0.08 ? 11 : -12,
-                          }}
-                        >
-                          {i + 1}
-                        </b>
-                      </button>
-                    );
-                  })}
-                </>
+              {guide && (
+                <path
+                  d={currentMap.lines}
+                  fill="none"
+                  stroke="var(--cyan)"
+                  strokeOpacity={0.56}
+                  strokeDasharray="5 4"
+                  vectorEffect="non-scaling-stroke"
+                />
               )}
-            </div>
-          </div>
+              <polygon
+                points={corners
+                  .map(([a, b], i) =>
+                    (drag?.index === i ? drag.point : [a, b]).join(","),
+                  )
+                  .join(" ")}
+                fill="none"
+                stroke="var(--cyan)"
+                strokeWidth="1.5"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+            {rows.map(([px, py], i) => {
+              const dragging = drag?.index === i;
+              const [a, b] = dragging ? drag.point : [px, py];
+              return (
+                <button
+                  type="button"
+                  key={i}
+                  className={"tf-dot" + (i < 4 ? " tf-corner" : "")}
+                  aria-pressed={active === i}
+                  aria-label={"Select point " + (i + 1)}
+                  disabled={frozen}
+                  data-dragging={dragging}
+                  {...bind(i, px, py)}
+                  style={{
+                    pointerEvents: moving ? "none" : "auto",
+                    left: (100 * a) / video.width + "%",
+                    top: (100 * b) / video.height + "%",
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    select(i);
+                  }}
+                >
+                  <b
+                    style={{
+                      left: a / video.width > 0.94 ? "auto" : 10,
+                      right: a / video.width > 0.94 ? 10 : "auto",
+                      top: b / video.height < 0.08 ? 11 : -12,
+                    }}
+                  >
+                    {i + 1}
+                  </b>
+                </button>
+              );
+            })}
+          </ReferenceFrame>
         </section>
         <section className="tf-edit">
           <div className="tf-heading">
@@ -493,12 +425,12 @@ export function TileEditor({
               disabled={frozen || !ready || rows.length >= 96}
               onClick={() => void detect()}
             >
-              {scanning ? (
+              {pending === "detect" ? (
                 <LoaderCircle className="spin" size={15} />
               ) : (
                 <ScanSearch size={15} />
               )}
-              {scanning ? "Calibrating track…" : "RCP Tile Detection"}
+              {pending === "detect" ? "Calibrating track…" : "RCP Tile Detection"}
             </button>
           </div>
           {automatic && (
@@ -615,7 +547,7 @@ export function TileEditor({
           ref={previewButton}
           onClick={() => void inspect()}
         >
-          {checking ? "Fitting…" : "Preview fit"}
+          {pending === "inspect" ? "Fitting…" : "Preview fit"}
         </button>
         <button
           type="button"

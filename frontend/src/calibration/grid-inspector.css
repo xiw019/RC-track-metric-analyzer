@@ -165,7 +165,6 @@
 .gi-key,
 .gi-key span,
 .gi-picker,
-.gi-message,
 .gi-modal button:not(.gi-mark),
 .gi-rail dl div {
   display: flex;
@@ -248,38 +247,14 @@
   background: none;
   border: 1px solid var(--muted);
 }
-.gi-viewport {
+.gi-media .cal-viewport {
+  --frame-height: 67svh;
+  aspect-ratio: var(--frame-ratio);
   margin-block: auto;
-  position: relative;
-  overflow: auto;
-  max-height: 67svh;
+  max-height: var(--frame-height);
   width: 100%;
-  display: flex;
-  align-items: safe center;
-  overscroll-behavior: contain;
 }
-.gi-image {
-  flex: none;
-  margin-inline: auto;
-  position: relative;
-  overflow: hidden;
-  user-select: none;
-}
-.gi-image img,
-.gi-image svg,
-.gi-message {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.gi-message {
-  justify-content: center;
-  color: var(--muted);
-  background: var(--bg);
-}
-.gi-image svg {
+.gi-media .cal-plane svg {
   filter: drop-shadow(0 0 1px var(--surface-deep));
 }
 .gi-mark,
