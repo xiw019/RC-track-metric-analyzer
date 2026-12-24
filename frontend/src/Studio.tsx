@@ -33,8 +33,9 @@ import type { LibraryCache } from "./activity/useActivityCatalogue";
 import { useSessionNavigation } from "./activity/useSessionNavigation";
 
 import { initialNavigation } from "./flow/navigation";
-import { Workspace, AnalysisDesk } from "./editorViews";
+import { view, AnalysisDesk } from "./editorViews";
 import { RunWrite } from "./analysis/workbench/runWrite";
+const Workspace = view(() => import("./Workspace"));
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
 
 type User = { username: string; desktop: boolean; rf_detr: boolean };

@@ -84,8 +84,7 @@ footer,
 .pace,
 .switch,
 .cell,
-.detail,
-.pills {
+.detail {
   display: flex;
   align-items: center;
 }

@@ -173,7 +173,7 @@ class MixedRunTests(unittest.TestCase):
         with self.desktop() as client:
             changed = client.get(url).raise_for_status().json()
             self.assertIsNone(changed['adopted'])
-            self.assertIs(changed['needs_review'], True)
+            self.assertEqual(changed['publication'], 'review')
             self.assertNotEqual(changed['version'], selected['version'])
             self.live_laps(client)
             client.put(url, json=dict(adopted='live', version=changed['version'])).raise_for_status()
@@ -197,7 +197,7 @@ class MixedRunTests(unittest.TestCase):
             self.assertEqual(self.tracks.read_bytes(), original)
             self.assertEqual(self.recording(client, self.run, self.a), ('Blue', car['laps']))
             self.store.atomic_json(self.tracks, json.loads(original))
-            self.assertTrue(client.get(url).json()['needs_review'])
+            self.assertEqual(client.get(url).json()['publication'], 'review')
             self.assertEqual(self.recording(client, self.run, self.a)[0], 'Front')
 
     def test_ambiguous_track_ids_cannot_be_published_or_adopted(self):
@@ -490,5 +490,5 @@ class MixedRunTests(unittest.TestCase):
                            headers={'X-RC-Setup': info.headers['X-RC-Setup']}).raise_for_status()
                 state = client.get(url).raise_for_status().json()
                 self.assertEqual(state['adopted'], self.a if link == self.b else None)
-                self.assertEqual(state['needs_review'], link == self.a)
+                self.assertEqual(state['publication'], 'review' if link == self.a else 'ready')
             self.assertEqual(client.get(self.other + '/results').json()['adopted'], self.shared)

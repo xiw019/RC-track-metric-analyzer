@@ -188,15 +188,3 @@ class UserManager:
         logger.info("User logged in: %s", username)
         
         return True, f"✅ Welcome back, {username}!", user
-    
-    def get_user(self, username: str) -> Optional[User]:
-        """Get user by username."""
-        return self._users.get(username.strip().lower())
-    
-    def user_exists(self, username: str) -> bool:
-        """Check if username exists."""
-        return username.strip().lower() in self._users
-    
-    def get_user_count(self) -> int:
-        """Get total number of registered users."""
-        return len(self._users)

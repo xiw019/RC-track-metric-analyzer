@@ -27,7 +27,7 @@ for vehicle in analysis.report.vehicles:
 
 For an open Studio report, `report.id` is the verified link ID and `report.recording_id` comes from `video.id` in the payload. An archived report uses the snapshot ID and retains its original source ID when present. Older results may have no source ID. Leave it absent. Resolve the owning visit and outing from the activity catalogue.
 
-Existing scripts can still use `Session`, `recorded_session`, `session_id` and `analysis.session`. The old and new accessors return the same object. Supplying conflicting keys raises `ValueError`. See [the identity checks](ReviewVerification.md#report-identity).
+Use `report_id` and `analysis.report` for measured data. A Session identifies the visit in the activity catalogue. The former snapshot aliases have been removed.
 
 ## Regression procedure
 

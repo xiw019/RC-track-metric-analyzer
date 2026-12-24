@@ -233,14 +233,12 @@ button.tr[aria-current="true"] {
 .pair label > div:focus-within {
   border-color: var(--accent);
 }
-.text-btn,
-.set-scale {
+.text-btn {
   font-size: 13px;
   gap: 6px;
   color: var(--muted);
 }
-.text-btn:hover:not(:disabled),
-.set-scale {
+.text-btn:hover:not(:disabled) {
   color: var(--accent);
 }
 .remove:hover:not(:disabled) {

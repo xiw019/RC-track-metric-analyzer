@@ -16,7 +16,6 @@ type Results = {
   adopted: string | null;
   publication: "ready" | "pending" | "review" | "empty";
   version: number;
-  needs_review: boolean;
 };
 
 // Previewing another source never changes the Run's timing or adds its laps.
@@ -105,7 +104,7 @@ export default function RunResults({ owner, readOnly, sources, back }: {
         </select>
       </label>
       {!selected ? <>
-        <span role="status">{index.needs_review ? "Review the timing source before using these results." : "No measurements yet."}</span>
+        <span role="status">{index.publication === "review" ? "Review the timing source before using these results." : "No measurements yet."}</span>
         <button onClick={back}>Back to runs</button>
       </> : pending ? (
         <span role="status">Timing summary pending.</span>

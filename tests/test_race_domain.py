@@ -3,8 +3,8 @@
 import copy
 import unittest
 
-from src.analysis.recorded import RecordedAnalysis, recorded_report, recorded_session
-from src.domain.race import Lap, MeasuredReport, Session, Vehicle
+from src.analysis.recorded import RecordedAnalysis, recorded_report
+from src.domain.race import Lap, MeasuredReport, Vehicle
 
 
 class RaceTests(unittest.TestCase):
@@ -12,21 +12,19 @@ class RaceTests(unittest.TestCase):
         legacy = {'extension': {'precision': 1.23456789}}
         self.assertIs(RecordedAnalysis(legacy, report_id='saved').payload, legacy)
 
-    def test_report_identity_and_legacy_scripts_share_one_projection(self):
+    def test_report_identity_and_lazy_projection_are_local_to_each_analysis(self):
         payload = dict(video=dict(id='source', fps=30), cars=[])
         analysis = RecordedAnalysis(payload, report_id='link')
         self.assertEqual((analysis.report.id, analysis.report.recording_id), ('link', 'source'))
-        self.assertIs(analysis.report, analysis.session)
-        self.assertIs(Session, MeasuredReport)
-        saved = RecordedAnalysis(payload, session_id='snapshot')
-        self.assertIs(saved.session, saved.report)
-        self.assertEqual((saved.report_id, saved.session_id), ('snapshot', 'snapshot'))
-        self.assertEqual(saved.session, recorded_session(payload, session_id='snapshot'))
+        self.assertIs(analysis.report, analysis.report)
+        self.assertIsInstance(analysis.report, MeasuredReport)
+        saved = RecordedAnalysis(payload, report_id='snapshot')
+        self.assertIs(saved.report, saved.report)
+        self.assertEqual(saved.report, recorded_report(payload, report_id='snapshot'))
         self.assertEqual(saved.report.recording_id, 'source')
         self.assertIsNot(saved.report, analysis.report)
-        self.assertEqual(RecordedAnalysis(payload, 'link', session_id='link').report, analysis.report)
-        with self.assertRaisesRegex(ValueError, 'report_id'):
-            RecordedAnalysis(payload, report_id='link', session_id='snapshot')
+        self.assertNotEqual(saved.report, analysis.report)
+        self.assertEqual(RecordedAnalysis(payload, 'link').report, analysis.report)
 
     def test_missing_source_id_stays_absent_when_report_id_is_supplied(self):
         payload = dict(video=dict(fps=30), cars=[])

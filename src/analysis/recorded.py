@@ -9,31 +9,16 @@ from functools import cached_property
 from ..domain.race import DistanceTrace, Evidence, Lap, MeasuredReport, Telemetry, Track, Vehicle
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True)
 class RecordedAnalysis:
     """Keep the wire format intact. Build the domain view only for analysis consumers."""
 
     payload: dict
-    report_id: str | None
-
-    def __init__(self, payload: dict, report_id: str | None = None, *, session_id: str | None = None):
-        if session_id is not None and report_id is not None and report_id != session_id:
-            raise ValueError('Conflicting report_id and session_id.')
-        object.__setattr__(self, 'payload', payload)
-        object.__setattr__(self, 'report_id', report_id if report_id is not None else session_id)
+    report_id: str | None = None
 
     @cached_property
     def report(self) -> MeasuredReport:
         return recorded_report(self.payload, report_id=self.report_id)
-
-    # Legacy script names share the same key and lazy projection.
-    @property
-    def session_id(self) -> str | None:
-        return self.report_id
-
-    @property
-    def session(self) -> MeasuredReport:
-        return self.report
 
     def vehicle_rows(self) -> Iterator[tuple[Vehicle, list[dict]]]:
         """Pair each vehicle with its original rows, including pixel and recovery data."""
@@ -134,8 +119,3 @@ def recorded_report(result: dict, *, report_id: str | None = None) -> MeasuredRe
         vehicles=tuple(vehicles),
         track=track,
     )
-
-
-def recorded_session(result: dict, *, session_id: str | None = None) -> MeasuredReport:
-    """Compatibility for scripts using the original adapter."""
-    return recorded_report(result, report_id=session_id)

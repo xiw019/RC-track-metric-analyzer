@@ -60,7 +60,7 @@ def _present(session, run, results, choice):
     else:
         publication = 'review' if choice or results else 'empty'
     return dict(session_id=session, run_id=run, version=version, results=results, adopted=adopted,
-                publication=publication, needs_review=publication == 'review')
+                publication=publication)
 
 
 def _select(current, change):

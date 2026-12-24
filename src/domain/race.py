@@ -94,7 +94,3 @@ class MeasuredReport:
     @property
     def lap_count(self) -> int:
         return sum(len(vehicle.laps) for vehicle in self.vehicles)
-
-
-# Compatibility for scripts written before reports and activity visits had distinct names.
-Session = MeasuredReport

@@ -125,8 +125,7 @@ option {
 .actions button,
 .foot,
 .monitor-actions button,
-.observed,
-.set-scale {
+.observed {
   display: flex;
   align-items: center;
   gap: 8px;
