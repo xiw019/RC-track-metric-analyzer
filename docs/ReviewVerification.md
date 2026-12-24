@@ -2,6 +2,10 @@
 
 ## Shared vehicle directory and report recovery
 
+At f9791af production totals 48,916 lines, down 104 since 84b3b26. The two changes after 909266e added 77 lines and removed 80. They retired the private PracticeStore history read and its assignment helpers. The SQL regression first observed a Stints read with only recorded results adopted. It now checks that no Stints, passages, tracks or corrections are read. The recording-only test rejects any construction of PracticeStore during vehicle edits.
+
+The full Chrome command passed at 077777b, including the intentional simulated stop failure. After the backend changes 90 focused tests passed, then 53 overlapping tests passed with the final snapshot simplification and capture guard. These are separate checks. Release verification remains outstanding.
+
 At 077777b production totals 48,919 lines, down 101 since 84b3b26. Since ab59a70 the 157 additions and 127 removals include conflict review, bilingual messages and revision guards. Shared replay reads and media cleanup removed 27 net lines across the two replay commits. No latency or leak reduction is inferred.
 
 * The 03cc21e integration run passed 230 Node tests, type checking and build. Of 767 Python tests, Windows blocked the temporary upgrade executable with error 4551. The unchanged upgrade test passed separately. The combined command did not pass.

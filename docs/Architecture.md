@@ -67,6 +67,8 @@ The driver reviews a particular version of each selection. A refresh may preserv
 
 Saved reports, recording cameras and Live lap clips use useReplayRead for cancellation and retry. The playback clock detaches the media URL and resets the element when its ref is released, even during a pending load.
 
+VehicleLibrary needs only the owner workspace and Session ID. It owns the edit transaction and Stint revision check. PracticeStore manages capture. Both use practice_identity.history inside the caller's snapshot and resolve clips through ActivityWorkspace. Standings chooses each Run's clock before reading Stints. An empty Live selection still checks Session visibility.
+
 A VehicleDirectory lives for one SQLite transaction. It reads names and photo sharing together and loads Session numbers on first use. Recompute visibility from current assignments after a write. A Live split issues one number per batch and indexes it by the new vehicle ID. The same directory can read that car before commit.
 
 Live and recorded video share pointer ownership, coordinate conversion, cancellation and rectangle construction in useBoxDrag and dragBox. Live permits image edges and can snap to detected boxes. Recording selection clamps to pixels, checks the current frame and rounds at commit. The time field consumes Escape only while it has a draft. The player owns the next Escape and Workspace owns the decision to leave manual selection.

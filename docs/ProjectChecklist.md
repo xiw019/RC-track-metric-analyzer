@@ -42,6 +42,7 @@ Favor a single business rule over small latency improvements. Use focused checks
 * [x] R13 · 1052a9d replaces repeated directory arguments and a separate photo scope query. Check split, rename, undo, stale writes, current visibility and name-only edits across Sessions.
 * [x] R14 · 3be3b4b, f6c1d74 and ee8432d preserve rename proposals and reject stale recording selections and Live undo after concurrent edits. Validate at refresh and save.
 * [x] R15 · 03cc21e and 077777b share retry, cancellation and video teardown across report and lap players. Check exit with a pending preview.
+* [x] R16 · 5750e24 and f9791af remove capture store construction from standings and vehicle editing. Verify recording-only creation and rename with capture construction forbidden, and no Live journal queries after camera adoption.
 
 ### Windows delivery after the refactor
 
