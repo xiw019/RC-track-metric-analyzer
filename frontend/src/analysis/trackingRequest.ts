@@ -1,18 +1,14 @@
-import { savedBoxes, type DraftCar } from "../library/drafts.ts";
+import { savedBoxes, type AnalysisInputs } from "../library/drafts.ts";
 import type { EditorReport } from "../library/recording";
 import type { effectiveEngine } from "./engine";
 
 export type TrackingAction = "track" | "retry" | "recover";
 
-type Setup = {
+type Setup = AnalysisInputs & {
   analysis: ReturnType<typeof effectiveEngine>;
   learnAppearance: boolean;
   result: EditorReport | null;
-  cars: DraftCar[];
-  start: number;
-  end: number;
   savedEnd: number;
-  correcting: boolean;
 };
 
 export function canResume({

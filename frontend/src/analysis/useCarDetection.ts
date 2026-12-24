@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { requestConflict, type EditorSource, type SavedSetup } from "../library/recording";
 import { scanAtFrame, selectionTarget, visibleScan, type Suggestion } from "./selection";
-import type { Car, Result } from "../types";
+import type { AnalysisInputs } from "../library/drafts";
+import type { Result } from "../types";
 import type { AnalysisControls } from "./engine";
 import type { Mode } from "../flow/navigation";
 
@@ -13,7 +14,8 @@ type Input = {
   setup: SavedSetup;
   invalidateSetup: () => void;
   frame: number;
-  draft: { start: number; end: number; scanFrame: number; cars: Car[] };
+  inputs: AnalysisInputs;
+  scanFrame: number;
   result: Result | null;
   editing: boolean;
   mode: Mode;
@@ -26,8 +28,8 @@ type Input = {
 };
 
 export function useCarDetection(input: Input) {
-  const { source, setup, controls, feedback } = input;
-  const { start, end, scanFrame, cars } = input.draft;
+  const { source, setup, controls, feedback, scanFrame } = input;
+  const { start, end, cars } = input.inputs;
   const { editing, mode, playing, blocked, drawing } = input;
   const autoFound = useRef(false);
   const [search, setSearch] = useState<Search | null>(null);

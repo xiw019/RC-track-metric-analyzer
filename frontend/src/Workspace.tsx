@@ -147,9 +147,10 @@ export default function Workspace({
   const { frame, playing, setPlaying, seek, focus, focusCar, clearLap } = playback;
   const draft = useAnalysisDraft(initial, frame);
   const {
-    cars, active, boxTool, redraw, beginBox, cancelBox, renameSelected, focusSelection,
-    start, end, correcting, savedEnd, scanFrame, awayFromStart,
+    boxTool, redraw, cancelBox, renameSelected, focusSelection,
+    savedEnd, scanFrame, awayFromStart,
   } = draft;
+  const { cars, active, start, end, correcting } = draft.inputs;
   const mapping = editing && mode === "scale" && !job && !external && !reportStale;
   const calibration = useCalibration(initial, reports, start, mode, mapping);
   const {
@@ -172,18 +173,8 @@ export default function Workspace({
   } = calibration;
   // Only navigation needs a restorable snapshot. A failed switch keeps this editor mounted.
   function leaveEditor(nextId?: string) {
-    const draft = captureDraft(v, result, setup, {
-      start,
-      end,
-      cars,
-      active,
-      correcting,
-      tiles,
-      cal,
-      mode,
-      returnTo,
-    });
-    leave(draft, nextId);
+    const snapshot = captureDraft(v, result, setup, { ...draft.inputs, tiles, cal, mode, returnTo });
+    leave(snapshot, nextId);
   }
   const showActivities = () => leaveEditor();
   const [dialog, setDialog] = useState<EditorDialog>();
@@ -230,7 +221,8 @@ export default function Workspace({
     setup,
     invalidateSetup: () => invalidate("setup"),
     frame,
-    draft,
+    inputs: draft.inputs,
+    scanFrame,
     result,
     editing: editing && !reportStale,
     mode,
@@ -333,7 +325,7 @@ export default function Workspace({
     cancelScan(true);
     feedback.clear();
     seek(scanFrame);
-    beginBox(scanFrame, id);
+    draft.beginBox(id);
     replayPane.current
       ?.querySelector(".rp-view")
       ?.scrollIntoView({ block: "nearest" });
@@ -401,7 +393,7 @@ export default function Workspace({
   function reselect() {
     if (!result || locked || frame >= savedEnd) return;
     if (
-      selectionChanged(v, result, { start, end, cars, correcting }) &&
+      selectionChanged(v, result, draft.inputs) &&
       !confirmAction(
         "Discard pending selections and reselect the car on this frame? Saved tracks will stay intact.",
       )
@@ -418,7 +410,7 @@ export default function Workspace({
     if (locked || !controls.ready || (action === "recover" && !controls.canRecover)) return;
     return task(() => submit(action, {
       analysis: controls.engine, learnAppearance: settings.options.learn_appearance,
-      result, cars, start, end, savedEnd, correcting,
+      ...draft.inputs, result, savedEnd,
     }, confirmAction));
   }
   const applyCalibration = async (candidate: Cal, stay = false) => {

@@ -9,12 +9,15 @@ export type DraftCar = Car & { reportId?: number };
 export const savedBoxes = ({ cars }: { cars: Car[] }) =>
   cars.map(({ id, name, bbox }) => ({ id, name, bbox }));
 
-type Setup = EditorStep & {
+export type AnalysisInputs = {
   start: number;
   end: number;
   cars: DraftCar[];
-  active: number;
   correcting: boolean;
+};
+
+type Setup = EditorStep & AnalysisInputs & {
+  active: number;
   tiles: boolean;
   cal: Cal;
 };
@@ -24,7 +27,7 @@ export type Draft = Setup & { basis: ReturnType<typeof basis> };
 export function selectionChanged(
   video: Video,
   result: Result | null,
-  setup: Pick<Setup, "start" | "end" | "cars" | "correcting">,
+  setup: AnalysisInputs,
 ) {
   if (setup.correcting) return true;
   const { start, end, cars } = setup;

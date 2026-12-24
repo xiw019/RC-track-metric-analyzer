@@ -10,7 +10,10 @@ import { canResume } from "./trackingRequest";
 
 function savedDraft(video: Video, result: Result | null) {
   const { first: start, last: end } = clipRange(video, result);
-  return { range: { start, end, correcting: false }, selection: carSelection(result ? reportBoxes(result) : []) };
+  return {
+    range: { start, end, correcting: false },
+    selection: carSelection(result ? reportBoxes(result) : []),
+  };
 }
 
 // A selection belongs to its start frame. Change both in the same transition.
@@ -19,7 +22,8 @@ export function useAnalysisDraft({ draft, video, result }: EditorState, frame: n
     range: { start: draft.start, end: draft.end, correcting: draft.correcting },
     selection: carSelection(draft.cars, draft.active),
   } : savedDraft(video, result));
-  const { cars, boxTool } = selection;
+  const { cars, active, boxTool } = selection;
+  const inputs = { ...range, cars, active };
   const { start, end } = range;
   const savedEnd = clipRange(video, result).last;
   const scanFrame = selectionFrame(frame, start, start > 0 || end < video.frames - 1, cars.length);
@@ -44,19 +48,19 @@ export function useAnalysisDraft({ draft, video, result }: EditorState, frame: n
   }
 
   return {
-    ...range,
-    ...selection,
+    inputs,
+    boxTool,
     savedEnd,
     scanFrame,
     changeRange,
     awayFromStart: frame !== scanFrame,
     details: rangeDetails(video, range),
-    resume: canResume({ ...range, cars, result, savedEnd }),
+    resume: canResume({ ...inputs, result, savedEnd }),
     redraw: cars.find((car) => car.id === boxTool?.id),
     removeCar: (id: number) => edit({ type: "remove", id }),
     renameSelected: (id: number, name: string, previous?: string) => edit({ type: "rename", id, name, previous }),
     focusSelection: (id: number) => edit({ type: "focus", id }),
-    beginBox: (frame: number, id?: number) => edit({ type: "begin", frame, id }),
+    beginBox: (id?: number) => edit({ type: "begin", frame: scanFrame, id }),
     cancelBox: () => edit({ type: "cancel" }),
     restore: (report: Result) => setDraft(savedDraft(video, report)),
     reselect: () => setDraft({
