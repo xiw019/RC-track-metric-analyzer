@@ -245,6 +245,22 @@ export async function checkSetupDuringJob(page, origin) {
   await page.route(jobs + "/" + job.id, (r) =>
     r.fulfill({ json: done ? { ...job, status: "done" } : job }));
 
+  // While a projection is pending, Cancel must not silently drop the command.
+  const gate = Promise.withResolvers();
+  const cancel = jobs + "/" + job.id + "/cancel";
+  await page.route(url + "/editor", (route) => untrackedEditor(route), { times: 1 });
+  await page.route(url + "/overhead", async (route) => {
+    await gate.promise;
+    await route.fulfill({ status: 503, json: { detail: "Unavailable" } });
+  }, { times: 1 });
+  await page.route(cancel, (route) => route.fulfill({ json: {} }), { times: 1 });
+  await page.goto(origin);
+  await Promise.all([page.waitForRequest(url + "/overhead"), button(page, "Move it").click()]);
+  const stop = button(page, "Cancel");
+  assert.ok(await stop.isDisabled());
+  gate.resolve();
+  await Promise.all([page.waitForRequest(cancel), stop.click()]);
+
   // Finish the simulated job while the real finish-line save is in flight.
   const readings = [];
   page.on("response", (r) => {

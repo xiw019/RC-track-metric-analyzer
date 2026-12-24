@@ -6,8 +6,7 @@ import { useRecordingPlayback } from "./replay/useRecordingPlayback";
 import TechnicalFooter from "./flow/TechnicalFooter";
 import { calibrationFrame, type Mode } from "./flow/navigation";
 import { useCarDetection } from "./analysis/useCarDetection";
-import { useCarSelection } from "./analysis/useCarSelection";
-import { useAnalysisRange } from "./analysis/useAnalysisRange";
+import { useAnalysisDraft } from "./analysis/useAnalysisDraft";
 import { useWorkspaceNavigation } from "./flow/useWorkspaceNavigation";
 import { useTrackingJob } from "./analysis/useTrackingJob";
 import type { TrackingAction } from "./analysis/trackingRequest";
@@ -41,7 +40,6 @@ import {
   ChevronRight,
   Map as TrackMap,
 } from "lucide-react";
-import { clipRange } from "./activity/model";
 import {
   captureDraft,
   selectionChanged,
@@ -147,12 +145,11 @@ export default function Workspace({
     mode === "review",
   );
   const { frame, playing, setPlaying, seek, focus, focusCar, clearLap } = playback;
+  const draft = useAnalysisDraft(initial, frame);
   const {
-    cars, active, boxTool, redraw, beginBox, cancelBox, removeCar, renameSelected,
-    syncSavedName, restoreCars, clearCars, focusSelection, acceptSelection,
-  } = useCarSelection(initial);
-  const range = useAnalysisRange(initial, frame, cars);
-  const { start, end, correcting, savedEnd, scanFrame, awayFromStart, resetRange } = range;
+    cars, active, boxTool, redraw, beginBox, cancelBox, renameSelected, focusSelection,
+    start, end, correcting, savedEnd, scanFrame, awayFromStart,
+  } = draft;
   const mapping = editing && mode === "scale" && !job && !external && !reportStale;
   const calibration = useCalibration(initial, reports, start, mode, mapping);
   const {
@@ -233,8 +230,7 @@ export default function Workspace({
     setup,
     invalidateSetup: () => invalidate("setup"),
     frame,
-    range,
-    cars,
+    draft,
     result,
     editing: editing && !reportStale,
     mode,
@@ -263,7 +259,7 @@ export default function Workspace({
     if (dialog?.kind !== "name") return;
     const { car: nameTarget } = dialog;
     await renameResult(nameTarget.id, name);
-    syncSavedName(nameTarget.id, nameTarget.name, name);
+    renameSelected(nameTarget.id, name, nameTarget.name);
   }
   useEffect(() => {
     if (external || guide.open) setPlaying(false);
@@ -274,9 +270,7 @@ export default function Workspace({
     const res = await refreshReport(setup, signal, receipt);
     if (!res) return;
     openAnalysis("review");
-    restoreCars(res);
-    const { first, last } = clipRange(v, res);
-    resetRange(first, last);
+    draft.restore(res);
     clearScan();
     playback.reviewCompleted(res);
     feedback.notify(trackingNotice(res));
@@ -324,12 +318,10 @@ export default function Workspace({
   }
   function changeRange(first: number, last: number, seekTo: number) {
     if (locked) return;
-    const status = range.changeRange(first, last, () => confirmAction(
+    const status = draft.changeRange(first, last, () => confirmAction(
       "Moving the start clears the current car boxes. Select cars again on the new start frame? Saved results will stay intact.",
     ));
     if (status === "rejected") return;
-    if (status === "cleared") clearCars();
-    else cancelBox();
     feedback.clear();
     if (status !== "unchanged") clearScan();
     seek(seekTo);
@@ -377,7 +369,7 @@ export default function Workspace({
   function place(x: number, y: number, box?: Car["bbox"], detected = false) {
     if (mode !== "select" || locked || playing) return;
     feedback.clear();
-    if (frame < range.details.first || frame > range.details.last) {
+    if (frame < draft.details.first || frame > draft.details.last) {
       feedback.fail("Choose a frame within this run.");
       return;
     }
@@ -403,9 +395,8 @@ export default function Workspace({
       prior: correcting ? result?.cars[0] : undefined,
     });
     if (!next.cars) return feedback.fail(next.error);
-    acceptSelection(next);
+    draft.acceptSelection(next);
     if (!sameFrame) detection.retainScanAt(frame);
-    range.setSelectionStart(frame);
   }
   function reselect() {
     if (!result || locked || frame >= savedEnd) return;
@@ -418,9 +409,8 @@ export default function Workspace({
       return;
     setPlaying(false);
     feedback.clear();
-    resetRange(frame, savedEnd, result.cars.length === 1);
+    draft.reselect();
     clearScan();
-    clearCars();
     clearLap();
     edit("select");
   }
@@ -636,7 +626,7 @@ export default function Workspace({
       </Suspense>
     );
   }
-  const analysisRange = { start, end, details: range.details, change: changeRange };
+  const analysisRange = { start, end, details: draft.details, change: changeRange };
   const needsMap = mode === "review" && !result?.bird;
   const player = (
     <RacePlayer
@@ -701,15 +691,13 @@ export default function Workspace({
           rename={renameSelected}
           remove={(id) => {
             feedback.clearError();
-            if (correcting && cars.some((car) => car.reportId === id)) resetRange(start, end);
-            removeCar(id);
+            draft.removeCar(id);
           }}
           range={analysisRange}
           setNotice={feedback.notify}
           restore={result ? () => {
-            resetRange(result.start_frame, savedEnd);
+            draft.restore(result);
             clearScan();
-            restoreCars(result);
             seek(result.start_frame);
           } : undefined}
           mapTrack={calibrated ? undefined : () => switchMode("scale")}
@@ -926,11 +914,11 @@ export default function Workspace({
           locked={locked}
           progress={{
             mode,
-            ranged: range.details.kind !== "whole",
-            clipped: range.details.clipped,
+            ranged: draft.details.kind !== "whole",
+            clipped: draft.details.clipped,
             calibrated,
             changed: updated,
-            longVideo: range.details.firstEnd !== undefined,
+            longVideo: draft.details.firstEnd !== undefined,
             trackGuided,
             returnToReport: returnTo === "review",
             grid: trackGrid.state.kind,
@@ -998,7 +986,7 @@ export default function Workspace({
       {!job && mode === "select" && (
         <SelectionActions
           {...{ finding, awayFromStart, start, end }}
-          resume={range.resume}
+          resume={draft.resume}
           count={cars.length}
           redraw={redraw?.name}
           drawing={!!boxTool}

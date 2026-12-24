@@ -3,7 +3,6 @@ import { requestConflict, type EditorSource, type SavedSetup } from "../library/
 import { scanAtFrame, selectionTarget, visibleScan, type Suggestion } from "./selection";
 import type { Car, Result } from "../types";
 import type { AnalysisControls } from "./engine";
-import type { useAnalysisRange } from "./useAnalysisRange";
 import type { Mode } from "../flow/navigation";
 
 type Search = { frame: number; setup: SavedSetup; candidates: Suggestion[] };
@@ -14,8 +13,7 @@ type Input = {
   setup: SavedSetup;
   invalidateSetup: () => void;
   frame: number;
-  range: Pick<ReturnType<typeof useAnalysisRange>, "start" | "end" | "scanFrame">;
-  cars: Car[];
+  draft: { start: number; end: number; scanFrame: number; cars: Car[] };
   result: Result | null;
   editing: boolean;
   mode: Mode;
@@ -28,8 +26,8 @@ type Input = {
 };
 
 export function useCarDetection(input: Input) {
-  const { source, setup, cars, controls, feedback } = input;
-  const { start, end, scanFrame } = input.range;
+  const { source, setup, controls, feedback } = input;
+  const { start, end, scanFrame, cars } = input.draft;
   const { editing, mode, playing, blocked, drawing } = input;
   const autoFound = useRef(false);
   const [search, setSearch] = useState<Search | null>(null);
