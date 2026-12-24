@@ -2,6 +2,45 @@
 
 The comparison starts at `12492e7`. Stage 1 (`02a3de6`) covers crossing geometry, manual car continuity, identity and feedback undo, video recovery, projection failure and storage policy. Stage 2 shares the tracking, foreground, sample conversion, encoder and asset ID paths. Live and recorded work reserve the same queue. History, online recall, photos and feedback use the same visible Runs.
 
+## Reorganization review at 85ef227
+
+The architecture, product and code quality reviews used the same local commit. The coordinator verified the following cases against the application in disposable libraries. These are failure reproductions. A passing test for ordinary adoption does not cover them.
+
+| Scenario | Observed | Required result |
+| --- | --- | --- |
+| Hold a SQLite writer during the first online result read for the single-source Evening Run in [the mixed fixture](../tests/mixed_run_fixture.py). Release it and read again in the same process. | Both reads returned 200 with two laps and one measurement call. The Run marked the source adopted and required no review. Session standings returned zero entries and listed the Run as pending. | Recover the projection once, including after restart. Keep the two screens consistent throughout recovery. |
+| Create a named car for track 7 in a fresh [recording-only Session](../tests/test_recording_assignments.py). Read the identity summary and directory. | The assignment returned a Vehicle ID and number 1. The library reported zero cars and an empty directory. | The same car is visible, editable and available for reuse without first starting Live timing. |
+| Replace the selected generation's alias object in the disposable library with an empty JSON array. | A previously readable board raised an AttributeError in the index reader. | Preserve lap totals and isolate the damaged label. |
+| In Chrome, hold the adoption request for the side view. Return to the Session and expand its dashboard. Release the request. | The write returned 200. The server showed 8.001 and 8.749 seconds. The open dashboard still showed 3.000 and 4.000 seconds after 1.3 seconds. | Keep navigation safe while saving and invalidate the correct Session. A conflicting write must preserve the selected lap and show the error. |
+| Split the side recording into two non-overlapping fragments at frame 185 and assign both to Five. Switch to Live, return to the side view and return 503 for the assignment read. | Chrome showed one car on success and two raw fragments during the outage. The warning was hidden inside the closed assignment panel. Adoption remained enabled. | Display unknown identity state explicitly. Avoid splitting confirmed vehicles during a temporary outage. |
+| Change the calibration width from a second client and request the report, limits and overhead with the earlier setup token. | The report and a stale save returned 409. Both projection endpoints returned 200 without a setup token. | Apply the same revision guard before and after slow rendering. Reject stale previews before display. |
+
+### Client measurements
+
+The [baseline](ProjectChecklist.md#application-reorganization) and candidate used 100 Sessions with 20 Runs each, the same measured oval and a fixed device response. Five Chrome 159 contexts at 1366 by 768 shared a local server. The candidate used the mounted analysis root for the same two visible lap controls. The catalogue response was 24,952 bytes on entry and return. Machine load varied between runs. These measurements describe the synthetic fixture only.
+
+| Median | 38e0ac2 | 85ef227 |
+| --- | ---: | ---: |
+| First Run enabled | 1,268.5 ms | 522.3 ms |
+| First measured report | 482.8 ms | 199.4 ms |
+| Return to the Run | 850.2 ms | 53.3 ms |
+| Reopen report | 76.8 ms | 67.6 ms |
+| Sampled peak JS heap | 10.36 MiB | 7.19 MiB |
+
+A separate paired check isolated loading the editor views before mounting. Eight alternating pairs in one Chrome process improved the median first open from 478.3 to 227.9 ms. No initial page fetched the editor or analysis desk. The two comparisons use different baselines and must not be added together.
+
+Across tracked production sources, Python grew from 18,561 to 18,993 lines, TS and TSX from 26,881 to 27,556 and standalone JS from 2,163 to 2,742. This counts physical lines under `src` and `frontend/src` and excludes tests, styles and markup. Review duplicate owners and branching separately from line count.
+
+### Recording replay
+
+Both local recordings used their original media with existing observations for cars 4 and 5, and 14 and 17. Each completed 20 report exits and reopens. Every right arrow advanced frame 80 to frame 81 once. Each exit removed active media from the document. Two weakly referenced video elements remained reachable after collection at every checkpoint. Sampled heap after collection grew from 4.79 to 6.01 MB and from 4.69 to 5.93 MB respectively. This establishes bounded player counts over 20 cycles. It does not establish a long-term memory plateau.
+
+For each recording, opening the vehicle assignment panel and returning preserved frame 80. Checked car names, sample counts, lap counts, boundary drag cancellation, undo, one calibration write and reopened geometry against the earlier reference. This did not run new detection, train ReID or exercise physical camera hardware.
+
+### Verification scope
+
+At `85ef227`, `dev.py browser` passed the Chrome exercises, including the mixed Run in two windows. The production build and all 219 frontend tests passed. The build warned that GridInspector has both static and dynamic imports. The Python discovery run executed 743 tests, including the Windows upgrade check in a disposable installation. Two timing tests failed because the new index required a car name. In `67c8edf`, unnamed tracks use their local track label. The 44 tests in `test_session_laps`, `test_run_reorganization`, `test_recording_assignments` and `test_offline_report` then passed, including both failures and an added standings assertion. This was a focused retest. Repeat full verification on the integrated candidate.
+
 ## Recording checks
 
 The local replay used temporary catalogues and the original video clocks. The automatic timing path processed every frame with photo storage, all-car admission and a finite finish from (490, 495) to (490, 715) in 1280 by 720 pixels. Recording A used the existing track polygon and B used the full frame. No video or photo was added to the repository.

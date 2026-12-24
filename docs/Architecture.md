@@ -10,6 +10,33 @@ Design each module from the driver's task and the records that must survive it. 
 
 For example, a driver can time a Run without recording it, link one clip to two Runs, or review saved laps after disconnecting the camera drive. Test those cases alongside normal import and replay. Compare lap times, selected cars, replay positions and recovery after interruption. Preserve intentional behavior and document any old result that was wrong.
 
+## Reorganization review
+
+The review at `85ef227` recommends replacing the coordination around an outing while keeping its measurement engines. The [failure cases](ReviewVerification.md#reorganization-review-at-85ef227) drive the [implementation order](ProjectChecklist.md#application-reorganization). The following table describes the proposed boundaries.
+
+| Owner | Keep | Replace |
+| --- | --- | --- |
+| Library | SQLite parent keys, visibility views, recoverable Trash and stable links | Any inference of car existence from a Live Stint. A Vehicle belongs to its library. A Session issues its local number. |
+| Session | Visit, event, track revision, ordered Runs and the standings view | Standings that reconstruct readiness from the presence of files. Aggregate the same published result exposed by each Run. |
+| Run | Original Live passages, source links, explicit version checks, independent observation clocks | Separate decisions about which result is ready. Publish a compact summary for one measured generation and record the choice against that generation. |
+| Recording link | Media fingerprint, inclusive frame interval, calibration, raw samples and derived projection | Display names or assignment availability determining whether a lap is readable. Corrections retain their own revision and preserve raw lap keys. |
+| Client | Playback, lap comparisons, charts, editing gestures, draft and job recovery | Independent page-level write flags and multiple primary routes. One Run coordinates outstanding writes and refreshes. Components own transient display state. |
+
+### Proposed behavior
+
+1. Resolve the selected source and its published measurement together. An explicit choice pins a generation. A new analysis requires review. A pending projection is visible on both screens with a retry path. Repair a missing summary from validated evidence and do not recompute an already cached report. A corrupt alias falls back to the observation label with a local warning.
+2. Load a compact summary including confirmed vehicle references and stable lap keys. Load samples on demand for selected laps and open the full assignment directory only for editing. A failed identity read stays visible and recoverable. Preserve existing numbers, undo history, shell rules and photo sharing controls.
+3. Use a single Open run action for timed, recorded and mixed Runs. Show media management separately. Switching camera changes playback only. Previewing timing changes the displayed measurement only. Explicit adoption changes the official result. If clocks are unrelated, continue independently and mark the view unsynchronized.
+4. Keep selection and edits scoped to the Run and source generation. A correction starts at the selected lap and preselects its Stint or recorded fragment. Retain position on correction, undo, failed save and stale response. During a write, either hold navigation or complete it through a surviving Run owner that refreshes the correct Session. Read a projection against the setup revision before showing it.
+
+### First changes to review
+
+* **Publish results.** [ResultService](../src/web/services/result_service.py) can return cached bytes after skipping an index write. Move publication status to the [Run result service](../src/web/services/run_results.py) and use the [measurement index](../src/web/services/measurement_index.py) for recoverable lap facts. Keep decoding outside the writer transaction. The catalogue must distinguish an absent result, pending publication, a ready choice and a stale choice.
+* **Resolve identity.** Use the [vehicle directory](../src/web/services/vehicle_directory.py) to list and rename cars. The [Live library](../src/web/services/vehicle_library.py) supplies Stints and photos. The [recorded assignment service](../src/web/services/recording_assignments.py) supplies track links. Neither evidence type should gate the directory. Preserve Session visibility checks and sharing preferences.
+* **Consolidate the client.** [Workspace](../frontend/src/Workspace.tsx) still spans 1,155 lines and coordinates calibration, selection, jobs and replay. Keep the existing editing hooks. Move the outgoing operation and return path into one Run workflow shared by [RunResults](../frontend/src/analysis/workbench/RunResults.tsx) and [RecordingAssignments](../frontend/src/analysis/workbench/RecordingAssignments.tsx). Reuse the existing setup reader for preview requests. Delete each superseded loading flag or alternate route when its last caller moves.
+
+Ship each boundary with its consumers and regression cases. Retire the replaced branch in the same change. Roll back code and the matching disposable library together. Preserve the original local libraries. This proposal requires no migration of the two older experimental databases.
+
 ## Continuous timing on the development branch
 
 See [Vehicle identity and streaming storage](IdentityStorage.md) for the current data model. The timing board uses a Session entry number. Each Stint may contain several observation tracks. Reconnecting a track preserves completed laps. Only the application service attaches observations to persistent identities.

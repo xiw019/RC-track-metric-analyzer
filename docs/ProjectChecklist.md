@@ -6,21 +6,17 @@
 
 The coordinator owns integration. Start at `aa89613` with the verified boundary editor in `38e0ac2`. Use disposable libraries. Keep existing private recordings, installed versions and user data intact.
 
-The review at `f2d7813` prioritizes the following work in dependency order. Keep the relational catalogue, capture, timing, tracking, geometry and chart algorithms. Rebuild application ownership and client coordination. Do not restart ReID experiments.
+The [review of 85ef227](Architecture.md#reorganization-review) supersedes the overlapping work lists. Keep the relational catalogue, original clocks, capture, timing, tracking, geometry and chart calculations. Protect user data and leave ReID experiments on hold.
 
-* [ ] **P0** Migrate every remaining identity test to the versioned batch API. Reproduce rename invalidation, unavailable adoption, duplicate measurement and divergent Session totals.
-* [ ] **P1** Separate measurement, setup, alias, identity and adoption revisions. Publish one Run result for Session totals and keep the original Live journal. Give vehicles one directory. Archive in place.
-* [ ] **P2** Route active operations through the owning Run. Remove legacy asset writes and snapshots after moving their coverage. Keep media discovery independent.
-* [ ] **P3** Unify Run entry and distinguish preview, camera and official timing. Enable identity review at the current lap. Keep selection, drafts, jobs and reports independently scoped.
-* [ ] **P4** Replace the document bridge, reuse measured charts and release media, events and clocks on exit.
-* [ ] **P5** Verify matched performance, both recordings and the adverse cases below. Include 20 repeated transitions, independent browser windows and any platform limitations.
-
-* [x] **0 · QA and Architecture.** Reproduce stale assignment, report exports and lost job polling. Establish a two-camera, two-lap Live fixture with a second Session sharing a file. Record startup, report, memory and code baselines.
-* [ ] **1 · Core and Architecture.** Give each Run one adopted result, pin explicit choices to their source generation, preserve original clocks and make exports, identity changes, archive and recovery consistent. Retire empty catalogue participants and unversioned writes.
-* [ ] **2 · Client.** Limit navigation to identifiers. Separate draft, report, job and playback ownership. Preserve cancel and retry on disconnection, reject stale completions and recover after restart.
-* [ ] **3 · Product and Client.** Use one Run entry point, with source selection, identity review and synchronized replay controls. Replace iframe coordination while preserving charts, comparisons, focus and keyboard access.
-* [ ] **4 · Quality and Performance.** Remove obsolete snapshot APIs and duplicate paths, load summaries and details on demand, then repeat matched latency, memory and source-size measurements.
-* [ ] **5 · QA.** Check the entire branch, both real recordings, mixed Runs, offline media, multi-window conflicts, interrupted work, sustained Live operation, device and packaged application behavior. Distinguish simulations from hardware and record remaining gaps.
+* [x] **Foundation · QA and Core** Move the identity tests to versioned writes, cover stale exports, cancellation, restart and disconnected media, and reproduce divergent totals. Keep the mixed fixture with two views, two Live Stints and a shared file in another Session.
+* [x] **Ownership · Core** Route recording operations through the owning Run, archive in place, retire asset writes and snapshots, separate alias and setup revisions and keep the raw Live journal. The shared ID and numbering infrastructure is in place. Directory access and publication recovery remain open below.
+* [x] **Client foundation · Client and Performance** Load Session details on demand, separate navigation from the open report, replace the iframe with an explicitly disposed analysis controller and prepare only the views needed on entry. Preserve focus, charts, keyboard actions and drafts.
+* [ ] **P0 · Core and QA** Publish one recoverable timing result per Run. Agree on the selected source, generation and readiness across Run, standings and exports. Test a busy writer, cache hit, restart, offline read and damaged alias. Verify that other Runs remain readable.
+* [ ] **P0 · Client and QA** Keep adoption and assignment writes visible until settled. Refresh the owning Session on success. Preserve the selected lap and focus on conflict. Test delayed success, 409 and 503 in two windows. Require versioned limits and overhead previews.
+* [ ] **P1 · Core and Client** Make the vehicle directory work without Live timing. Resolve identity in the summary and distinguish unknown, unavailable and explicitly unassigned states. Test recording-only creation, cross-Session naming, correction and undo.
+* [ ] **P2 · Product and Client** Give each Run one primary entry, separate replay angle from result preview and adoption, and review the current lap in place. Synchronize only with a known clock mapping. Preserve selection, range, drafts, jobs, keyboard and narrow bilingual layouts.
+* [ ] **P3 · Quality and Performance** Read the summary before loading traces. Retire duplicate request and state paths. Recheck the [measurements and failure cases](ReviewVerification.md#reorganization-review-at-85ef227) with matching fixtures. Track code size separately from speed.
+* [ ] **P4 · QA** Verify the whole branch, mixed Runs, both recordings, at least 20 transitions, sustained Live operation, offline media, recovery, separate windows, supported hardware and the packaged application. Distinguish replay, simulation and physical device checks.
 
 **Baseline and evidence.** At `aa89613` an unversioned assignment after undo returned 200, four stale downloads returned 200 and a 503 stopped polling after one request. [Mixed Run coverage](../tests/test_run_reorganization.py) uses a 390-frame synthetic oval, two non-overlapping Live Stints, two recordings and one shared file in another Session. The first candidate passed all six mixed cases and 122 focused Python checks including pinned exports. This covers app reopen, not power loss. Revert the new endpoints and client requests together. Original media and clocks stay independent.
 
