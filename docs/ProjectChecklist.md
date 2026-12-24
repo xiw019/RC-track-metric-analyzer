@@ -31,6 +31,14 @@ The coordinator integrated three batches after e8535eb. The user moved large com
 | 3 · R8 Performance and Core | 97679b8 replaces sequential detail and report opens with a versioned snapshot. Preserve the separate metadata and pinned refresh callers. | Verify actual latency on a quiet machine. Request count fell, elapsed time varied. Retain the peer-write check before considering any fast path. |
 | 4 · R9 QA and Core | ff7a844 adds fixture-only diagnostics for catalogue errors. An exclusive lock explains a controlled 503. Normal overlap preserved both laps. | Keep the summary assertion. Record the cause if the original contention returns during mixed activity. No production retry or locking change without a reproduction. |
 
+### Shared business rules
+
+Favor a single business rule over small latency improvements. Use focused checks during development and preserve full release verification.
+
+* [x] R7 · 8a5be08 and d4e8260 consolidate editor publication and remove the job hook's separate report failure, completion ref and callback synchronization effect. Cover cancellation, changed calibration, a replacement on retry and a terminal conflict.
+* [x] R11 · b4223df and 2275570 share vehicle input rules, creation, directory rows and options across both workflows. Verify the same identity, new Session numbering, anonymous visibility, name conflicts, failed creation and undo. A successful creation selects the returned ID.
+* [ ] Continue by checking whether Run review and Session standings can consume the same car label and grouping rules. Retain the separation between a recording alias, an owner identity and an unassigned track. Check language changes and reassignment without resetting playback.
+
 ### Windows delivery after the refactor
 
 Keep delivery pending until the system refactor goal is complete. Shorter development checks do not replace [release verification](../RELEASING.md#release-verification).

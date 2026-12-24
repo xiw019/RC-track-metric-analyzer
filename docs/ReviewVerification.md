@@ -1,5 +1,14 @@
 # Timing and identity verification
 
+## Shared vehicle directory and report recovery
+
+From 55686fb through 2275570, production added 140 lines and removed 136 for 48,875 total. The report consolidation retired parallel state and version checks. Shared vehicle options, common validation and directory projection replaced per-editor variants. Creation now selects the saved identity and prevents unchanged submissions. This increment added four net lines with all callers migrated. The total remains 145 below 84b3b26. No database or installation change was required.
+
+* 34 Python tests passed across test_recording_assignments, test_vehicle_library and test_vehicle_shells. Both routes reject the same invalid names. Live and recording views expose matching vehicle IDs, names and Session numbers. The existing tests cover visibility, reuse, scope, stale writes, overlap and undo.
+* 51 Node tests passed across vehicleChanges, runRows, setup and openRecording. The production build and TypeScript check passed.
+* Isolated Chrome exercises passed trackingReconnect, mixedRun and recordingDirectory. A simulated 503 retained the proposed name and selection. The retry created one car and disabled unchanged assignment. The recording-only library could rename and reopen it. Tracking recovery rejected a substituted generation and cleared the bookmark on a direct setup conflict. Failures and the peer response were injected in the browser.
+* This targeted pass did not rerun the full suite, performance trials, long replay loops or physical camera checks. The route validation change was covered by the final Python pass. Full release verification remains pending.
+
 ## Editor and replay review
 
 Start at e8535eb. The branch was clean, 68 commits ahead of 7f61efc and 183 ahead of aefd826 with no incoming changes. End at 7242a95 for production and tests. Read [ownership](Architecture.md#editor-and-replay-lifetimes) and [priorities](ProjectChecklist.md#editor-and-replay-priorities). The user authorized a shorter regression cycle. The broad branch plan still calls for complete verification before integration.

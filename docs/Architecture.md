@@ -61,6 +61,14 @@ Follow an outing across the following boundaries. Entries in the last column are
 4. A mounted workbench indexes rows, best laps and car order from measured laps. Keep the first equal time. Build chronological and time-sorted views separately so comparison never changes replay order. The second comparison slot supplies the reference. Prefer the measured sustained peak in workbench labels, falling back to raw peak speed when unavailable.
 5. Live and recorded playback share preview state and the clock. Only recorded playback falls back to stills. A still has one outcome for its frame. The monitor and player share an interval summary keyed by immutable samples. Clipped slices and replacement reports own distinct keys. Offline media URLs live for the review. Temporary CSV, JSON and PNG downloads use a separate revocation timer.
 
+### Shared vehicle directory and report recovery
+
+A saved car has an owner-local ID, a library name and a number issued separately in each Session. Live and recording editors share [identifier and name validation](../src/web/schemas.py), [creation, numbering and directory projection](../src/web/services/vehicle_directory.py) and [option labels](../frontend/src/VehicleOptions.tsx). Both show named vehicles first, then visible anonymous numbers. A reserved number alone does not prove visibility. Live can reuse the Stints already read in its transaction. A recording-only Session needs no camera to manage the directory.
+
+A recording alias remains a label for one tracked object. Creating a library vehicle from a recording assigns the selected tracks in the same transaction. Clearing a recording assignment removes the link. Splitting Live Stints can instead issue one new number for the selection. Keep the two overlap checks on their original clocks and preserve the distinct undo histories. Photo sharing and shell changes stay explicit library operations.
+
+The editor owns a single report issue. The job poller hands over a checked receipt. Retain it on transient failure so Refresh retries a read against the completed generation, even for a first analysis. A calibration refresh checks the previously displayed generation. A successful read or terminal conflict clears only the matching job bookmark. Cancellation preserves the prior report and any unresolved calibration issue.
+
 ## Reorganization review
 
 The review at `85ef227` recommends replacing the coordination around an outing while keeping its measurement engines. The [failure cases](ReviewVerification.md#reorganization-review-at-85ef227) drive the [implementation order](ProjectChecklist.md#application-reorganization). The following table summarizes the ownership decisions.
