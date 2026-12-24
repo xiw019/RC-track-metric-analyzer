@@ -1,5 +1,18 @@
 # Activity workspace delivery checklist
 
+## System review from 84b3b26
+
+Coordinator owns the contracts, evidence and integration below. Keep original media, weights and earlier databases. Use disposable libraries. Algorithm research, camera hardware, installation and publication are out of scope.
+
+| ID and owner | Evidence and cause | Change and retirement | Acceptance and risk |
+| --- | --- | --- | --- |
+| R1 Core and QA | RecordingStore checks frames but only assignments check track IDs. A duplicate ID doubles standings. A damaged measurement can block the Session. | Validate once before any projection. Reject damaged compact facts and repair them from the original generation. | Corrupt IDs give 409. A damaged Run stays pending. Other Runs remain usable. Recheck offline, stale and busy writes. |
+| R2 Coordinator and Architecture | ActivityCatalogue, PracticeStore and vehicle services create tables on first use. Schema probes and implicit photo defaults depend on write order. | Install one fresh catalogue atomically. Store naming and photo scope on the vehicle. Remove optional table paths. | Roll back interrupted creation. Check recording first, capture first, anonymous numbers, correction, shell changes and reuse. Earlier libraries remain separate. |
+| R3 Coordinator and Performance | standings loads a Session then queries sources and choices per Run. Vehicle visibility repeats source traversal. | Batch ordered visible links and timing facts. Preserve single Run write checks and exclude archived links. | Compare 1, 20 and 240 Runs, 0 and 20 laps each. Check adoption, pending, undo, aliases and shared media. |
+| R4 Client and Product | TrackLibrary waits for the complete Session tree before showing the track controls. Alignment and recognition duplicate read lifetimes. | Request only available source labels when layouts need them. Keep manual editing independent. Share keyed reads. | Verify failure, retry, cancellation, both languages and reference selection. Keep writing policies separate. |
+| R5 Coordinator and Quality | RecordedAnalysis still exposes snapshot Session aliases. The editor imports its own loader. | Retire obsolete consumers, aliases and unused selectors. Break the lazy import cycle. | Verify report identity, CSV, offline playback and production chunks. |
+| R6 QA and Performance | Earlier integration records refer to different builds. | Recheck one fixed candidate and compare with the original controls. | Full Python, Node, TypeScript, production build, Chrome and 20 reopens per recording. Record limitations separately. |
+
 ## Current client priorities
 
 ### Application reorganization
