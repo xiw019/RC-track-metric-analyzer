@@ -1,9 +1,13 @@
 import { useEffect, type RefObject } from "react";
 import { clamp } from "./clamp";
 
+export type PreviewState = "loading" | "ready" | "failed";
+
 type Clock = {
   el: RefObject<HTMLVideoElement | null>;
-  preview: boolean;
+  previewState: PreviewState;
+  setPreviewState: (state: PreviewState) => void;
+  stillReady?: boolean;
   rate: number;
   frame: number;
   playing: boolean;
@@ -12,16 +16,15 @@ type Clock = {
   playUntil: number;
   limited: boolean;
   loop: boolean;
-  loaded: number;
-  fallback: boolean;
-  setFallback: (value: boolean) => void;
   setFrame: (value: number) => void;
   setPlaying: (value: boolean) => void;
   onLimit?: () => void;
 };
 export function usePlaybackClock({
   el,
-  preview,
+  previewState,
+  setPreviewState,
+  stillReady,
   rate,
   frame,
   playing,
@@ -30,13 +33,11 @@ export function usePlaybackClock({
   playUntil,
   limited,
   loop,
-  loaded,
-  fallback,
-  setFallback,
   setFrame,
   setPlaying,
   onLimit,
 }: Clock) {
+  const preview = previewState === "ready";
   useEffect(() => {
     const video = el.current;
     if (preview && video && video.playbackRate !== rate)
@@ -104,7 +105,7 @@ export function usePlaybackClock({
     video.play().catch((e) => {
       if (!stopped && e.name !== "AbortError") {
         setPlaying(false);
-        setFallback(true);
+        setPreviewState("failed");
       }
     });
     return () => {
@@ -115,7 +116,7 @@ export function usePlaybackClock({
     };
   }, [preview, playing, fps, playFrom, playUntil, limited, loop, onLimit]);
   useEffect(() => {
-    if (!fallback || !playing || loaded !== frame) return;
+    if (previewState !== "failed" || !playing || !stillReady) return;
     const step = Math.max(1, Math.round((fps * rate) / 12));
     const wait = window.setTimeout(
       () => {
@@ -126,5 +127,5 @@ export function usePlaybackClock({
       (1000 * step) / (fps * rate),
     );
     return () => clearTimeout(wait);
-  }, [loaded, fallback, frame, playing, rate, loop, playFrom, playUntil, fps]);
+  }, [stillReady, previewState, frame, playing, rate, loop, playFrom, playUntil, fps]);
 }

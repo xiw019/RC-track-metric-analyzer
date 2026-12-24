@@ -2,12 +2,12 @@ import type { Mode } from "../flow/navigation";
 import { clipRange } from "../activity/model";
 import {clamp} from "./clamp";
 import type { RecordingPlayback } from "./useRecordingPlayback";
-import {usePlaybackClock} from "./usePlaybackClock";
+import { usePlaybackClock, type PreviewState } from "./usePlaybackClock";
 import { useReplayScreen, useViewWidth } from "./useReplayScreen";
 import TrackingBox from "./TrackingBox";
 import { useReplayDisplay } from "./ReplayDisplay";
 import { displaySpeed } from "./speedColors";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointer } from "react";
 import {
   ChevronDown,
@@ -112,10 +112,8 @@ export default function RacePlayer({
   const el = useRef<HTMLVideoElement>(null),
     still = useRef<HTMLImageElement>(null),
     canvas = useRef<HTMLCanvasElement>(null);
-  const [ready, setReady] = useState(false),
-    [fallback, setFallback] = useState(false),
-    [loaded, setLoaded] = useState(-1),
-    [failed, setFailed] = useState(-1);
+  const [previewState, setPreviewState] = useState<PreviewState>("loading");
+  const [image, setImage] = useState<{ frame: number; status: "ready" | "failed" }>();
   const [layers, changeLayers] = useCameraOverlays();
   const { unit: speedUnit } = useReplayDisplay();
   const [zoom, setZoom] = useState(false),
@@ -188,8 +186,10 @@ export default function RacePlayer({
         bottom: ((100 - panY) * v.height) / (100 * scale),
       })
     : undefined;
-  const preview = ready && !fallback,
-    canPlay = preview || (fallback && !previewUrl && failed !== frame);
+  const preview = previewState === "ready";
+  const fallback = previewState === "failed";
+  const stillState = image?.frame === frame ? image.status : "loading";
+  const canPlay = preview || (fallback && !previewUrl && stillState !== "failed");
   const draft =
     drag &&
     drag.frame === frame &&
@@ -204,12 +204,15 @@ export default function RacePlayer({
       ? !!el.current &&
         !el.current.seeking &&
         Math.floor(el.current.currentTime * v.fps) === frame
-      : loaded === frame;
+      : stillState === "ready";
   // Keep the original timebase, even when replay is limited to a range or lap.
   useEffect(() => {
     if (bounded && (frame < first || frame > last)) seek(first);
   }, [frame, first, last, bounded]);
-  usePlaybackClock({el, preview, rate, frame, playing, fps:v.fps, playFrom, playUntil, limited, loop, loaded, fallback, setFallback, setFrame, setPlaying});
+  usePlaybackClock({
+    el, previewState, setPreviewState, stillReady: stillState === "ready",
+    rate, frame, playing, fps: v.fps, playFrom, playUntil, limited, loop, setFrame, setPlaying,
+  });
   const play = () => {
     if (!canPlay) return;
     if (!playing && (frame >= last || frame < first)) {
@@ -218,47 +221,44 @@ export default function RacePlayer({
     }
     setPlaying(!playing);
   };
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (theater && e.key === "Escape") {
-        void toggle();
-        return;
-      }
-      if (
-        finding ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.metaKey ||
-        e.shiftKey ||
-        e.defaultPrevented ||
-        drag ||
-        (e.target as HTMLElement)?.closest(
-          "input:not([type=range]),select,textarea,a,[contenteditable=true],[role=dialog]",
-        ) ||
-        document.querySelector("dialog[open],[aria-modal=true]")
-      )
-        return;
-      if (range && !disabled && !e.repeat) {
-        const key = e.key.toLowerCase();
-        if (key === "i") range.change(frame, range.end, frame);
-        if (key === "o") range.change(range.start, frame, frame);
-      }
-      if ((e.target as HTMLElement)?.closest("input[type=range]")) return;
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        e.preventDefault();
-        seek(clamp(frame + (e.key === "ArrowRight" ? 1 : -1), first, last));
-      }
-      if (
-        e.code === "Space" &&
-        canPlay &&
-        !(e.target as HTMLElement)?.closest("button")
-      ) {
-        e.preventDefault();
-        if (!e.repeat) play();
-      }
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+  const shortcut = useEffectEvent((e: KeyboardEvent) => {
+    if (theater && e.key === "Escape") {
+      void toggle();
+      return;
+    }
+    const target = e.target instanceof Element ? e.target : null;
+    if (
+      finding ||
+      e.ctrlKey ||
+      e.altKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      e.defaultPrevented ||
+      drag ||
+      target?.closest(
+        "input:not([type=range]),select,textarea,a,[contenteditable=true],[role=dialog]",
+      ) ||
+      document.querySelector("dialog[open],[aria-modal=true]")
+    )
+      return;
+    if (range && !disabled && !e.repeat) {
+      const key = e.key.toLowerCase();
+      if (key === "i") range.change(frame, range.end, frame);
+      if (key === "o") range.change(range.start, frame, frame);
+    }
+    if (target?.closest("input[type=range]")) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      seek(clamp(frame + (e.key === "ArrowRight" ? 1 : -1), first, last));
+    }
+    if (
+      e.code === "Space" &&
+      canPlay &&
+      !target?.closest("button")
+    ) {
+      e.preventDefault();
+      if (!e.repeat) play();
+    }
   });
   function point(e: Stroke): Point {
     const r = e.currentTarget.getBoundingClientRect();
@@ -276,15 +276,14 @@ export default function RacePlayer({
     hideLens();
   }
   useEffect(() => {
-    const escape = (e: KeyboardEvent) => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    window.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && stroke.current) cancelStroke();
-    };
-    window.addEventListener("keydown", escape, true);
-    window.addEventListener("blur", cancelStroke);
-    return () => {
-      window.removeEventListener("keydown", escape, true);
-      window.removeEventListener("blur", cancelStroke);
-    };
+    }, { capture: true, signal });
+    window.addEventListener("keydown", shortcut, { signal });
+    window.addEventListener("blur", cancelStroke, { signal });
+    return () => controller.abort();
   }, []);
   function showLens(e: Stroke) {
     const source = preview ? el.current : still.current,
@@ -368,7 +367,7 @@ export default function RacePlayer({
       onBox(bbox);
     else click(end);
   }
-  const error = (!preview && failed === frame) || (previewUrl && fallback);
+  const error = (!preview && stillState === "failed") || (previewUrl && fallback);
   const indexLength = Math.max(3, String(v.frames - 1).length);
   const played = clip ? lapElapsed(clip, frame, v.fps) : frame / v.fps;
   const duration = clip?.lap_time ?? (bounded ? last / v.fps : v.duration);
@@ -446,7 +445,7 @@ export default function RacePlayer({
               video={v}
               frame={frame}
               playing={playing}
-              source={preview ? el : loaded === frame && failed !== frame ? still : null}
+              source={preview ? el : stillState === "ready" ? still : null}
               showSpeed={layers.speed && !!result.calibration}
               showClock={layers.clock && timed}
               showBest={layers.best}
@@ -472,8 +471,11 @@ export default function RacePlayer({
                 preload="auto"
                 playsInline
                 muted
-              loop={loop && !limited}
-                onLoadedData={() => setReady(true)}
+                loop={loop && !limited}
+                onLoadedData={() => {
+                  setPreviewState("ready");
+                  setImage(undefined);
+                }}
                 onEnded={() => {
                   if (limited && loop && el.current && playing) {
                     el.current.currentTime = (playFrom + 0.2) / v.fps;
@@ -485,7 +487,7 @@ export default function RacePlayer({
                   }
                 }}
                 onError={() => {
-                  setFallback(true);
+                  setPreviewState("failed");
                   setPlaying(false);
                 }}
               />
@@ -496,12 +498,9 @@ export default function RacePlayer({
                 src={base + "/frames/" + frame}
                 alt="Original video frame"
                 draggable={false}
-                onLoad={() => {
-                  setFailed(-1);
-                  setLoaded(frame);
-                }}
+                onLoad={() => setImage({ frame, status: "ready" })}
                 onError={() => {
-                  setFailed(frame);
+                  setImage({ frame, status: "failed" });
                   setPlaying(false);
                 }}
               />
@@ -685,7 +684,7 @@ export default function RacePlayer({
           </div>
         ) : (
           !preview &&
-          loaded !== frame && (
+          stillState === "loading" && (
             <div className="rp-message">
               <LoaderCircle size={17} className="rp-spinner" />
               Loading frame…

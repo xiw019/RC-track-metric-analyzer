@@ -9,7 +9,7 @@ import {
 import { api } from "../api";
 import { useModalDialog } from "../useModalDialog";
 import { runPath } from "../activity/model";
-import { usePlaybackClock } from "../replay/usePlaybackClock";
+import { usePlaybackClock, type PreviewState } from "../replay/usePlaybackClock";
 import { clamp } from "../replay/clamp";
 
 type Part = { source: string; start: number; end: number; offset: number };
@@ -57,17 +57,17 @@ export function LapPlayer({
   const [frame, setFrame] = useState(() => position?.current
     ? clamp(Math.round((origin + position.current.seconds) * fps), playFrom, playUntil)
     : playFrom);
-  const [ready, setReady] = useState(false);
+  const [previewState, setPreviewState] = useState<PreviewState>("loading");
+  const ready = previewState === "ready";
   const [playing, setPlaying] = useState(() => position?.current?.playing ?? true);
-  const [failed, fail] = useState(false);
   const seconds = frame / fps - origin;
   const elapsed = Math.max(part.offset, seconds).toFixed(2) + " s";
   useEffect(() => {
-    if (position && ready && !failed) position.current = { seconds, playing };
-  }, [position, seconds, playing, ready, failed]);
+    if (position && ready) position.current = { seconds, playing };
+  }, [position, seconds, playing, ready]);
   const select = useCallback(
     (i: number) => {
-      if (i !== index) setReady(false);
+      if (i !== index) setPreviewState("loading");
       setIndex(i);
       setFrame(firstFrame(parts[i], fps));
       setPlaying(true);
@@ -80,7 +80,8 @@ export function LapPlayer({
   }, [complete, index, parts, select]);
   usePlaybackClock({
     el,
-    preview: ready && !failed,
+    previewState,
+    setPreviewState,
     rate: 1,
     frame,
     playing,
@@ -89,14 +90,11 @@ export function LapPlayer({
     playUntil,
     limited: true,
     loop: false,
-    loaded: -1,
-    fallback: false,
-    setFallback: fail,
     setFrame,
     setPlaying,
     onLimit: parts.length > 1 ? finish : undefined,
   });
-  if (failed) return <Unavailable retry={retry} />;
+  if (previewState === "failed") return <Unavailable retry={retry} />;
   function toggle() {
     if (!playing && frame >= playUntil) select(complete ? 0 : index);
     else setPlaying(!playing);
@@ -129,8 +127,8 @@ export function LapPlayer({
         muted
         playsInline
         aria-label="Lap video"
-        onLoadedMetadata={() => setReady(true)}
-        onError={() => fail(true)}
+        onLoadedMetadata={() => setPreviewState("ready")}
+        onError={() => setPreviewState("failed")}
         onEnded={finish}
       />
       <div className="vlBar">
