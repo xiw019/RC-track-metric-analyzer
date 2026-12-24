@@ -357,7 +357,7 @@ export function LinkForm({ save, close, act }: Props) {
             Upload video
           </VideoPicker>
         </div>
-        {transfer != null && <progress value={transfer} max={1} />}
+        {transfer != null && <progress aria-label="Upload video" value={transfer} max={1} />}
       </div>
       <p>
         Frames include both endpoints. Leave both blank for the entire video.

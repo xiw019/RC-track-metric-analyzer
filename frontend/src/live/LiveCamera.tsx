@@ -235,7 +235,7 @@ export default function LiveCamera(props: CameraProps) {
       back={back}
     />
   ) : (
-    <section className="liveCamera" aria-label="Live camera">
+    <section className="liveCamera" aria-label="Live camera" tabIndex={-1}>
       <CameraBar
         status={status}
         live={previewId ? visible : live && !status.retrying_camera}
