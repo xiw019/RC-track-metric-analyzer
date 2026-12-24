@@ -48,6 +48,12 @@ class StudioTests(unittest.TestCase):
     def login(self,name):
         self.assertEqual(self.client.post('/api/login',json={'username':name,'password':'test-password-123'}).status_code,200)
 
+    def test_login_uses_the_registered_workspace_key(self):
+        self.client.post('/api/logout')
+        self.login(' ALICE ')
+        self.assertEqual(self.client.get('/api/me').json()['username'], 'alice')
+        self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code, 200)
+
     def test_auth_and_recording_isolation(self):
         self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code,200)
         self.login('bobby')

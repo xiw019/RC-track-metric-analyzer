@@ -34,20 +34,19 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def create_api(
     data_root: Path | None = None,
-    users_file: Path | None = None,
-    frontend_dir: Path | None = None,
     *,
+    frontend_dir: Path | None = None,
     desktop: bool = False,
     serve_frontend: bool = True,
 ) -> FastAPI:
-    if desktop and (users_file or data_root):
+    if desktop and data_root:
         raise ValueError('Desktop mode uses its own isolated directory.')
     data_root = (
         Path(os.environ.get('RC_STUDIO_DATA', ROOT / 'local_data'))
         if desktop
         else Path(data_root or ROOT / 'data')
     )
-    manager = None if desktop else UserManager(str(users_file or data_root / 'users.json'))
+    manager = None if desktop else UserManager(data_root / 'users.json')
     sessions: dict[str, tuple[str, float]] = {}
     store = RecordingStore(data_root)
     queue = TrackingJobs(store)
@@ -109,13 +108,13 @@ def create_api(
         if manager is None:
             raise HTTPException(404, 'Desktop mode has no account store.')
         with store.lock:
-            ok, _message, _ = manager.login(body.username, body.password)
-        if not ok:
+            username = manager.login(body.username, body.password)
+        if username is None:
             raise HTTPException(401, 'Invalid username or password.')
         token = secrets.token_urlsafe(32)
-        sessions[token] = (body.username, time.time() + 12 * 3600)
+        sessions[token] = (username, time.time() + 12 * 3600)
         response.set_cookie('rc_session', token, httponly=True, samesite='strict', max_age=12 * 3600)
-        return {'username': body.username}
+        return {'username': username}
 
     @app.get('/api/me')
     def me(username=current_user):
