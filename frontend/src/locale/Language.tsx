@@ -56,7 +56,6 @@ const patterns: [RegExp, string][] = [
   ],
   [/^Dashed lines show tracking gaps · (.+)$/, "虚线表示追踪缺口 · $1"],
   [/^Compared with best lap (\d+)$/, "对照最快圈 L$1"],
-  [/^Best lap (\d+)$/, "最快圈 L$1"],
   [/^Max (km\/h|mph)$/, "极速 $1"],
   [
     /^Track (\d+) cars? from F(\d+) through F(\d+) using (.+)\? This replaces the saved tracks for this video\. The video and calibration will stay intact\.$/,
