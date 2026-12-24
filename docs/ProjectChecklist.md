@@ -20,11 +20,16 @@ Coordinator owns the contracts, evidence and integration below. Keep original me
 * R4 and R5 landed in `6c71dac`, `1e942bf` and `a503d37`. The client no longer loads full activity trees to draw maps. Keyboard retry and accessible import labels followed in `58f9b71` and `8867fa2`. The export tool still uses the full endpoint. One keyed reader owns cancellation for map choices and camera reviews. Alignment image errors can retry without closing the tool.
 * R6 compares the [integrated results](ReviewVerification.md#system-review-from-84b3b26) against the starting branch. The earlier plans below are historical where they disagree with the [current ownership table](Architecture.md#system-review-from-84b3b26).
 
-| Follow-up and owner | Current constraint | Retirement gate |
+### Editor and replay priorities
+
+The coordinator integrated three batches after e8535eb. The user moved large component simplification and retirement from fourth to second and allowed a shorter test cycle. Keep the failure, cancellation, ownership and recovery assertions. See [measured checks](ReviewVerification.md#editor-and-replay-review).
+
+| Priority and owner | Evidence and completed retirement | Remaining work and gate |
 | --- | --- | --- |
-| R7 Client and QA | Workspace still owns editor navigation, unsaved changes, jobs and publication. A blanket state move could silently repeat writes. | Trace one failed save and subsequent refresh through each editor. Replace duplicated write lifetimes only after proving one write, recoverable drafts and stale-window rejection. |
-| R8 Performance and Core | Standings reads are bounded but selected reports still require file verification. Open and reopen also read two endpoints. | After the 30-context check, profile the remaining 5.2 ms median reopen difference in the browser. Drop a read only if the selection and both versions stay consistent through concurrent edits and offline playback. |
-| R9 QA and Core | A concurrent stress run returned one unexpected 503 on the Live summary poll. The client retried. The HTTP log alone cannot identify the failing operation. | Preserve the browser assertion. Capture timing and the underlying catalogue exception during concurrent replay before changing transaction or retry policy. |
+| 1 · R7 Client, Architecture and QA | Workspace mirrored edits to Studio and held a second video. d2c3320 captures on navigation, derives video and invalidates scans by setup. Five dialogs share one guarded save. | Trace the remaining job, report and calibration transitions in Workspace. Retire one owner only when cancel, stale-window, failed switch and retry keep the right draft and never issue a second write. |
+| 2 · R10 Client, Core, Product, Research and Quality | 8272717 retires parallel player flags and render-time listener registration. 00405e0 removes duplicate setup actions, obsolete selectors and cached ranking decisions. a5034a6 and 7242a95 share ranking, sort and scan results. | RacePlayer still coordinates drawing, camera overlays and playback. Inspect the gesture cancellation paths and preserve keyboard precedence, failed-frame retry and offline access. The large component count has not fallen. |
+| 3 · R8 Performance and Core | 97679b8 replaces sequential detail and report opens with a versioned snapshot. Preserve the separate metadata and pinned refresh callers. | Verify actual latency on a quiet machine. Request count fell, elapsed time varied. Retain the peer-write check before considering any fast path. |
+| 4 · R9 QA and Core | ff7a844 adds fixture-only diagnostics for catalogue errors. An exclusive lock explains a controlled 503. Normal overlap preserved both laps. | Keep the summary assertion. Record the cause if the original contention returns during mixed activity. No production retry or locking change without a reproduction. |
 
 ## Current client priorities
 

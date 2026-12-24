@@ -53,6 +53,14 @@ Follow an outing across the following boundaries. Entries in the last column are
 | SIMPLIFY | Localization and settings stay in the existing providers. Retry controls reuse localized actions and focus behavior. | Language changes must preserve unsaved work. |
 | DELETE | Remove snapshot Session aliases, duplicate review flags, optional vehicle tables, unused auth and CSS paths and the editor import cycle. | Keep the full activities API for the export tool. No compatibility reader for retired tables. |
 
+### Editor and replay lifetimes
+
+1. Studio selects a Session, Run and source. The editor opens with one GET to /api/videos/{id}/editor and all three owner headers. The server verifies the link and stamps metadata with the setup version. For tracked sources the report read must match that setup. A peer setup write invalidates this read. Reuse the serialized result bytes. An untracked source returns a null result and the explicit tracks version "none".
+2. The client checks both source IDs, ownership headers and version presence. Only a setup conflict during open can restart once. Metadata remains available to the library and boundary check. Report refresh and export remain pinned. Never repeat a write after an ambiguous response.
+3. Workspace owns the current draft over the saved setup. Studio only records a draft on return or source change, keyed by the selection. A failed switch keeps the current editor mounted. The scan belongs to its setup. A pending dialog rejects reentry even before React renders. Failure permits a retry with the same draft.
+4. A mounted workbench indexes rows, best laps and car order from measured laps. Keep the first equal time. Build chronological and time-sorted views separately so comparison never changes replay order. The second comparison slot supplies the reference. Prefer the measured sustained peak in workbench labels, falling back to raw peak speed when unavailable.
+5. Live and recorded playback share preview state and the clock. Only recorded playback falls back to stills. A still has one outcome for its frame. The monitor and player share an interval summary keyed by immutable samples. Clipped slices and replacement reports own distinct keys. Offline media URLs live for the review. Temporary CSV, JSON and PNG downloads use a separate revocation timer.
+
 ## Reorganization review
 
 The review at `85ef227` recommends replacing the coordination around an outing while keeping its measurement engines. The [failure cases](ReviewVerification.md#reorganization-review-at-85ef227) drive the [implementation order](ProjectChecklist.md#application-reorganization). The following table summarizes the ownership decisions.

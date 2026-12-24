@@ -1,5 +1,55 @@
 # Timing and identity verification
 
+## Editor and replay review
+
+Start at e8535eb. The branch was clean, 68 commits ahead of 7f61efc and 183 ahead of aefd826 with no incoming changes. End at 7242a95 for production and tests. Read [ownership](Architecture.md#editor-and-replay-lifetimes) and [priorities](ProjectChecklist.md#editor-and-replay-priorities). The user authorized a shorter regression cycle. The broad branch plan still calls for complete verification before integration.
+
+### Engineering changes
+
+Use the counting rules below. Production added 333 and removed 372 lines. Net reduction was 39 lines, or 149 since 84b3b26. The current total exceeds the older 47,605 reference by 1,266. The single editor API costs 22 net Python lines. The former two-request open has no client caller. The independent read routes remain necessary for metadata and post-write refresh. Replacing the calibration-only dialog with useSaveDialog, sharing downloads, removing scan resets and eliminating duplicated player flags retired code in place. No entire feature was removed.
+
+| Measure | e8535eb | 7242a95 plus review notes |
+| --- | ---: | ---: |
+| Python / TS / TSX / JS | 18,791 / 8,089 / 19,466 / 2,564 | 18,813 / 8,136 / 19,376 / 2,546 |
+| Production / CSS | 48,910 / 10,091 | 48,871 / 9,993 |
+| Tests / Markdown including review | 28,210 / 5,021 | 28,397 / 5,086 |
+| Python / client functions | 1,109 / 2,510 | 1,111 / 2,508 |
+| Python / client import edges | 530 / 807 | 531 / 810 |
+| Python / client functions over 100 lines | 7 / 70 | 7 / 70 |
+| Named TSX components over 200 lines | 16 | 16 |
+| Maximum Python / client nesting | 11 / 5 | 11 / 5 |
+| useState / useEffect / useRef / useLayoutEffect | 262 / 71 / 64 / 22 | 257 / 69 / 65 / 22 |
+| Workspace file / function | 1,060 / 972 | 1,029 / 942 |
+
+Exact duplicate bodies remained zero under the existing six-line rule. The maximum client branch proxy increased from 42 to 44 in RacePlayer. The extra save ref closes the same-turn submission window. Independent Chrome checks found two writes before the guard and one after. The large component count remains open work.
+
+### Matched browser controls
+
+Use a temporary library with 100 Sessions, 20 Runs each, 2,000 views over the same oval file, one measured Run and a fixed device probe. Each 1366 by 768 Chrome context opens the Run, returns and reopens. Check Amber and the 8.001 and 8.749 second laps. Compare e8535eb and ff7a844. These timings predate the final ranking and interval reuse changes. Values are medians in milliseconds except the last column.
+
+| Build and contexts | Home | Open | Return | Reopen | Sampled peak JS bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Start, 10 | 508.40 | 183.05 | 50.05 | 57.75 | 7,186,363 |
+| Candidate, 10 | 579.85 | 226.20 | 73.45 | 80.90 | 7,174,033 |
+| Start, adjacent 6 | 534.40 | 205.95 | 59.00 | 79.80 | 7,198,267 |
+| Candidate, adjacent 6 | 518.15 | 207.40 | 60.90 | 62.10 | 7,238,095 |
+
+All contexts agreed on the business result. Open and reopen each dropped from two API requests to one. Payload grew from 177,756 to 177,776 bytes. Home and return held at eight and three requests. Adjacent reopen API activity fell from 38.60 to 32.15 ms. The independent warm results control varied from 17.434 to 64.172 ms across runs. The reversal between trials prevents a reliable latency claim.
+
+### Functional coverage and limits
+
+* The seven Python suites for report reopen, Run source ownership, offline reports, recording assignments, report exports, Run reorganization and activity API passed 135 tests. A peer calibration write during a warm open fails closed. The complete 763-test baseline was not rerun for this increment.
+* npm test passed 230 tests. TypeScript and the Vite production build passed. Chrome exercises covered Run import, shared media, English and Chinese, keyboard and focus, editor conflicts, publication retry, frame fallback, manual selection, simulated Live recovery, dashboard corrections and two-window writes. Activity and dashboard checks ran before the last local sorting and frame cache edits. The editor exercise covers four viewport sizes and 2,412 telemetry values.
+* Independent QA forced a preview abort and a 503 at frame 80, stepped right and left and verified playback recovered. Escape cancelled a box before a new drag succeeded. Both lap exports were byte-identical with a UTF-8 BOM, 242 bytes each. Track exports retained 391 lines. The PNG was 1680 by 1126. No write was issued by those checks.
+* Independent comparison covered 10,000 randomized lap sets. Ten multi-car comparisons of 1,000 laps performed zero additional time reads. The sorted view is built on demand and reused without mutating the replay rows. Switching 20 clips of 100 frames on 10,000 samples reduced observed reads from 212,000 with a shared interval slot to 12,000 with per-slice keys. This compares two implementations within the round.
+* Eighty short writes overlapped two sets of 40 Live reads without data changes. A forced exclusive lock yielded OperationalError and SQLITE_BUSY after 4.834 seconds at cursor 2. Releasing it restored the same cursor and full two-lap history. Fixture diagnostics log the route template and error class without user paths. The historical transient failure remains unexplained.
+
+### Real media on 7242a95
+
+Use disposable copies of the two traffic clips, prior detection rows and rebuilt two-car reports. A has 919 frames with 900 detection frames, cars 4 and 5. B has 2,044 frames with 1,799 detection frames, cars 14 and 17. Each passed six exits and reopens. Frame 80 stepped to 81, names and lap counts persisted, and assignments and replay position survived the return. Boundary cancellation issued no write. One calibration save per clip matched the reference geometry. Separate offline builds passed play, pause, rate, single-lap exit and car changes without network access.
+
+After exits 1, 3 and 6 there were no mounted video sources. Two prior video objects remained reachable after forced GC at each sample. JS heap grew from 4,805,608 to 5,456,008 bytes for A and 4,717,400 to 5,343,560 for B. The short run does not resolve long-term retention. No new inference, physical camera test or extended CPU/GPU soak was performed. The earlier 20-cycle results below apply to the earlier checkout.
+
 ## System review from 84b3b26
 
 The starting checkout was clean on `refactor/simplify-live-workflows`. Fetch found no incoming commits from the same remote branch (`7f61efc`, 56 local commits ahead) or main (`aefd826`, 171 ahead). Use fresh libraries for both checkouts. Roll back by selecting the matching build and its original catalogue. Do not attach an intermediate v4 database or copy individual journal tables between versions. No installed files, source clips or model weights changed.
