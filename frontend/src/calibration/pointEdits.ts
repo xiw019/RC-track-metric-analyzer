@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import type { Cal, GridInspection, Point, Video } from "../types";
 
 type ImageSize = Pick<Video, "width" | "height">;
@@ -17,6 +18,15 @@ export function dragPosition(
     axis(origin[0], dx, displayed.width, video.width),
     axis(origin[1], dy, displayed.height, video.height),
   ];
+}
+
+// Pointer position in the user units of the SVG element handling the event.
+export function svgPoint(event: MouseEvent): Point | undefined {
+  const target = event.currentTarget;
+  const matrix = target instanceof SVGGraphicsElement && target.getScreenCTM();
+  if (!matrix) return;
+  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  return [p.x, p.y];
 }
 
 export function cornersOf(marks: Coordinate[]): Point[] {

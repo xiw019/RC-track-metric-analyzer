@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react
 import { useSaveDialog } from "../useSaveDialog";
 import EditorDialog from "./EditorDialog";
 import { usePointDrag } from "./usePointDrag";
+import { svgPoint } from "./pointEdits";
 import { maskIssue, type DriveMaskData } from "./maskGeometry";
 import {
   Check,
@@ -94,14 +95,9 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
   }
 
   function locate(e: MouseEvent): Point | null {
-    if (!(e.currentTarget instanceof SVGGraphicsElement)) return null;
-    const transform = e.currentTarget.getScreenCTM();
-    if (!transform) return null;
-    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-      transform.inverse(),
-    );
-    if (p.x < 0 || p.y < 0 || p.x > width || p.y > height) return null;
-    return [p.x / ppm + ox, p.y / ppm + oy];
+    const p = svgPoint(e);
+    if (!p || p[0] < 0 || p[1] < 0 || p[0] > width || p[1] > height) return null;
+    return [p[0] / ppm + ox, p[1] / ppm + oy];
   }
 
   return (

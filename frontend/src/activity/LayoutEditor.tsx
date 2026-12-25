@@ -3,11 +3,11 @@ import { api } from "../api";
 import {
   Boundary,
   extent,
-  metricPoint,
   TrackMap,
   type Outline,
   type Revision,
 } from "./MetricMap";
+import { svgPoint } from "../calibration/pointEdits";
 
 type Draft = Outline & {
   tile_size_m?: number | null;
@@ -188,7 +188,7 @@ function Editor({
         viewBox={drag ?? bounds.box}
         onPointerMove={(e) => {
           if (drag && e.currentTarget.hasPointerCapture(e.pointerId)) {
-            const next = metricPoint(e);
+            const next = svgPoint(e);
             if (next) move(next.map((v) => Number(v.toFixed(3))));
           }
         }}
