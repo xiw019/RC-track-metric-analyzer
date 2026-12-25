@@ -34,7 +34,8 @@ def _co_visible(db, keys):
     slots = ','.join('?' for _ in keys)
     sql = f"""
         WITH selected AS (
-            SELECT id, run, vehicle, started, seen FROM stints WHERE id IN ({slots})
+            SELECT s.id, s.run, a.vehicle, s.started, s.seen
+            FROM stints s JOIN current_assignments a ON a.car=s.id WHERE s.id IN ({slots})
         )
         SELECT a.id, b.id FROM selected a JOIN selected b
           ON a.run=b.run AND a.vehicle!=b.vehicle AND a.id<b.id
@@ -121,19 +122,15 @@ def collect(db, session, data):
     labels = {}
     counts = defaultdict(int)
     for key, car, source in db.execute(f"""
-        SELECT s.id, e.vehicle_id, CASE WHEN origin.previous=origin.vehicle THEN 'confirmation'
-                                       WHEN origin.stint IS NOT NULL THEN 'assignment' END
+        SELECT s.id, a.vehicle, CASE WHEN before.vehicle=origin.vehicle THEN 'confirmation' ELSE 'assignment' END
         FROM {VISIBLE_STINTS}
-        JOIN practice_feedback f ON f.stint=s.id JOIN practice_photos p ON p.stint=s.id
-        LEFT JOIN assignments origin ON origin.rowid=f.rowid AND origin.stint=s.id
-            AND origin.vehicle=s.vehicle AND r.session=?
-        JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+        JOIN assignments origin ON origin.car=a.car AND origin.revision=a.label
+        JOIN assignments before ON before.car=a.car AND before.revision=origin.undo_to
+        JOIN practice_photos p ON p.stint=s.id
         WHERE s.reason IS NOT NULL {CURRENT_SHELL}
-        ORDER BY f.rowid DESC""", (session,)):
+        ORDER BY origin.id DESC"""):
         if key in pending:
-            entries[key]['confirmed'] = True
-            if source:
-                entries[key]['label_source'] = source
+            entries[key].update(confirmed=True, label_source=source)
             pending.remove(key)
         elif car not in shared:
             continue

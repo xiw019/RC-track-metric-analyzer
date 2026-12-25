@@ -51,7 +51,7 @@ class PhotoSourceTests(VehicleLibraryCase):
         return response.json()['entries']
 
     def assert_winner(self, row, index, at, contrast, **extra):
-        url = self.url.replace('identities', 'photos/' + row['id'])
+        url = self.url.replace('vehicles', 'vehicles/photos/' + row['id'])
         jpeg = self.client.get(url).content
         image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         self.assertAlmostEqual(image.std(), contrast / 2, delta=2)
@@ -124,23 +124,6 @@ class PhotoSourceTests(VehicleLibraryCase):
         self.assertNotIn('photo_source', row)
         self.assertNotIn('training_descriptor', row)
 
-    def test_unrelated_audit_rank_never_implies_a_verified_label_source(self):
-        self.photo_stint(0, (40, 210, 80))
-        self.photo_stint(5, (100, 120, 80))
-        row, other = read_history(self.store)
-        self.edit(dict(self.change(other, other['vehicle_id']), learn=False))
-        with self.store.catalogue.transaction(write=True) as db:
-            db.execute('INSERT INTO practice_feedback(rowid,stint) SELECT rowid,? FROM assignments',
-                       (row['id'],))
-        unknown = self.client.get(self.url).json()['entries'][0]
-        self.assertTrue(unknown['confirmed'])
-        self.assertNotIn('label_source', unknown)
-        confirmed = self.edit(self.change(unknown, row['vehicle_id']))[0]
-        self.assertEqual(confirmed['label_source'], 'confirmation')
-        undone = self.edit(dict(self.change(confirmed, row['vehicle_id']), undo=True))[0]
-        self.assertTrue(undone['confirmed'])
-        self.assertNotIn('label_source', undone)
-
     def test_labels_follow_the_restored_audit_rank_not_the_last_action(self):
         for i in range(3):
             self.photo_stint(i * 5, (40, 210, 80))
@@ -154,10 +137,5 @@ class PhotoSourceTests(VehicleLibraryCase):
         self.assertEqual([r.get('training_descriptor') for r in rows], ['photo-v1', 'photo-v1', None])
         confirmed = self.edit(self.change(rows[1], car))[1]
         self.assertEqual(confirmed['label_source'], 'confirmation')
-        restored = self.edit(dict(self.change(confirmed, car), undo=True))[1]
+        restored = self.edit(self.undo(confirmed))[1]
         self.assertEqual(restored['label_source'], 'assignment')
-        with self.store.catalogue.transaction(write=True) as db:
-            db.execute('UPDATE practice_feedback SET rowid=1000 WHERE stint=?', (b['id'],))
-        [_, unknown, _] = self.client.get(self.url).json()['entries']
-        self.assertTrue(unknown['confirmed'])
-        self.assertNotIn('label_source', unknown)

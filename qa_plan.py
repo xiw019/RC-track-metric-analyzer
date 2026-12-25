@@ -91,7 +91,10 @@ RULES = (
     ("src/core/encoding.py", "live windows_camera studio_api"),
     ("src/analysis/timing.py src/domain/practice.py",
      "session_laps review_boundaries practice live"),
+    ("src/web/services/assignments.py src/web/services/vehicle_*.py src/web/routes/vehicles.py",
+     "assignments recording_assignments"),
     ("src/web/services/vehicle_library.py src/web/services/vehicle_shells.py src/web/services/reid_feedback.py "
+     "src/web/services/assignments.py src/web/services/vehicle_directory.py src/web/routes/vehicles.py "
      "src/web/services/practice_*.py src/web/routes/live.py",
      "review_boundaries vehicle_library vehicle_shells vehicle_photos photo_sources"),
     ("src/web/services/vehicle_shells.py", "practice practice_storage"),
@@ -129,7 +132,7 @@ RULES = (
     ("src/web/services/catalogue_schema.py src/web/services/recording_store.py "
      "src/web/services/result_service.py src/web/services/run_results.py "
      "src/web/services/job_receipts.py src/web/services/tracking_jobs.py",
-     "report_reopen job_restart run_reorganization run_source_ownership recording_assignments "
+     "report_reopen job_restart run_reorganization run_source_ownership recording_assignments assignments "
      "standings_scale offline_report web_services"),
     ("src/web/services/recording_store.py src/web/services/activity_catalogue.py "
      "src/web/routes/calibration.py src/core/track_alignment.py", "offline_report"),

@@ -69,7 +69,8 @@ Session standings return the same rows as `entries`, each with its stored `summa
 
 ## Vehicle assignment and analysis reports
 
-* Live, saved timing and recording review share VehiclePicker, useAssignmentSelection and useVehicleDirectory. The directory owns reads, aborts, retries, errors and guarded writes. Selection pins the revisions seen at selection time. A refresh supplies current labels without silently accepting a peer edit. Live applies changes to stints. RecordingAssignments validates the Session, Run, source and tracking generation before applying changes to tracks. Their undo scopes remain separate.
+* A car is a Live Stint or one track of one recording analysis. Its ID is the `cars[].id` of the Run metrics. [assignments.py](../src/web/services/assignments.py) keeps one log for both in the table `assignments`. The highest revision of a car is current. Undo appends a copy of the decision that `undo_to` names, so repeated undo walks back one decision at a time and survives a reload. The overlap check runs once per Run after a whole batch, so two cars can swap vehicles. `Input` in that module states the only differences between the sources: a recorded track can have no vehicle, and Live assignment is locked while the camera is on. A recorded batch also names the analysis version that the driver saw.
+* GET, POST and PATCH `/api/activities/{key}/vehicles` read the directory, name a vehicle and save a batch. `?source=` is `live` or a Run source link. The [client module](../frontend/src/vehicles) has one reader and writer, useVehicles, and one AssignmentForm for the Run workbench, the lap dialog and the Stint history. A selection pins the revisions seen at selection time. A refresh supplies current labels without silently accepting a peer edit.
 * A tracking result supplies explicit car IDs and inclusive frame bounds. A row position cannot identify a vehicle. A sparse car sample cannot determine a clip boundary. Rebuild results that lack this metadata. Run source links hold synchronization inputs. Playback applies the clock offset.
 * AnalysisDesk creates a report for one recording generation. ReportView renders controls through a React portal. The report owns lap order, selection and playback commands. Each render indexes selected laps by the report's lap objects. The renderer owns the two video elements, animation and chart layers. It paints frame readouts without rebuilding the controls. A change of car or ordered selection invalidates the corresponding map. Style and language changes keep the players alive. Closing or replacing a report releases the players and resize listener.
 
@@ -87,8 +88,8 @@ Session standings return the same rows as `entries`, each with its stored `summa
 ## Read boundaries after retirement
 
 * The Studio package includes only the matching solver from `src/core/mot.py`. The fixed-camera experiment owns its tracker. The constant-velocity comparison filter belongs to its regression test.
-* The vehicle directory owns the name and visibility of a car across Live and recordings. Live applies revisions to Stints. Recordings apply them to a track in a specific result generation. A deleted photo invalidates a label-only undo without discarding a real reassignment.
-* Read Stint history from `GET /api/practice/{key}/identities` and recent passages from `/laps` under the same Session. Neither read constructs a capture writer. Standings read the adopted clock without loading raw track records. The [photo contract](IdentityStorage.md#photo-provenance) is owner-local.
+* The vehicle directory owns the name and visibility of a car across Live and recordings. A training label is a column of the assignment that confirmed it. Without its photo it has no effect.
+* Read Stint history from `GET /api/activities/{key}/vehicles` and recent passages from `/laps` under the same Session. Neither read constructs a capture writer. Standings read the adopted clock without loading raw track records. The [photo contract](IdentityStorage.md#photo-provenance) is owner-local.
 * Studio has one local owner and no accounts. Every request resolves to that owner and the API accepts only same-origin requests from this computer. Services still key each library by owner. The application factory owns HTTP assembly. Import measurements, schema types and frame readers directly from their owners.
 * Grid and tile editors share the reference frame viewport. Replay draws from ordered samples and preserves correction gaps. Comparison requests retain only selected laps and use the same snapshot retry behavior as Run review.
 
@@ -209,7 +210,7 @@ The review at `85ef227` recommends replacing the coordination around an outing w
 ### Implementation boundaries
 
 * [ResultService](../src/web/services/result_service.py) validates the input revision and repairs missing [timing facts](../src/web/services/measurement_index.py) on a warm hit. Video decoding runs outside the writer transaction. [Run results](../src/web/services/run_results.py) determine the adopted generation and publication status for the Run and Session.
-* The [vehicle directory](../src/web/services/vehicle_directory.py) resolves names and visible targets for both [Live Stints](../src/web/services/vehicle_library.py) and [recorded assignments](../src/web/services/recording_assignments.py). A stale window cannot revive a hidden anonymous number by assigning another track to it. An audited undo can restore its own previous number.
+* The [vehicle directory](../src/web/services/vehicle_directory.py) resolves names and visible targets for both [Live Stints](../src/web/services/vehicle_library.py) and [assignments of either source](../src/web/services/assignments.py). A stale window cannot revive a hidden anonymous number by assigning another track to it. An audited undo can restore its own previous number.
 * [Run writes](../frontend/src/analysis/workbench/runWrite.ts) coordinate navigation, adoption and corrections. [RunResults](../frontend/src/analysis/workbench/RunResults.tsx) cancels outstanding reads before adoption. [Replay](../frontend/src/analysis/workbench/RunReplay.tsx) uses the same source numbering as the timing picker and the editor, counting offline links. The media clock is independent of adoption.
 * The [overhead projection](../frontend/src/analysis/workbench/session.ts) uses the floor coordinates of the image corner and the pixel scale supplied by the engine. The workbench and the finish editor share that transform. A manually placed grid can have a different origin. Keep its anchor for grid drawing. Playback does not need to fit a transform from observed cars.
 
@@ -223,7 +224,7 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 ## Session and Run ownership
 
-The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v6.sqlite3` per owner. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. The v5 file adds the setup, analysis and lap tables. A v4 library and its `studio` files are left untouched and unread.
+The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v7.sqlite3` per owner. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. The v5 file adds the setup, analysis and lap tables. The v7 file replaces three assignment and feedback tables with one log. A v4 library and its `studio` files are left untouched and unread.
 
 A Session save cannot drop a Run or detach a recording by omission. Only explicit Trash changes Run visibility. A stale version or incomplete tree rolls back the whole transaction. Hiding a Session also hides the original Run evidence from photo learning and standings. Restoration keeps independently hidden children hidden.
 
@@ -246,7 +247,7 @@ See [ownership verification](ReviewVerification.md#relational-run-ownership) for
 
 ### Independent revisions
 
-The editor and export token combines the immutable published tracks with an optional alias revision. Track aliases live beside the corresponding measurement. A rename invalidates stale editing forms and preserves assignments, timing choices and lap keys. A fresh tracking publication has a different identity even for identical samples. A [vehicle assignment](../src/web/services/recording_assignments.py) also requires a per-track edit revision and rejects simultaneous observations of one vehicle in one camera clock. Session numbers are issued through the [shared directory](../src/web/services/vehicle_directory.py).
+The editor and export token combines the immutable published tracks with an optional alias revision. Track aliases live beside the corresponding measurement. A rename invalidates stale editing forms and preserves assignments, timing choices and lap keys. A fresh tracking publication has a different identity even for identical samples. A [vehicle assignment](../src/web/services/assignments.py) also requires a per-car edit revision and rejects simultaneous observations of one vehicle in one camera clock. Session numbers are issued through the [shared directory](../src/web/services/vehicle_directory.py).
 
 [Run results](../src/web/services/run_results.py) keep an explicit choice against the measured generation and timing setup. Preparing a camera for adoption runs outside the catalogue transaction. The writer then rechecks the complete selection and binding. The raw Live journal is independent of that choice.
 
@@ -535,7 +536,7 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 
 ```text
 users/{owner}/
-    run-library-v6.sqlite3     events, activities, runs, run_sources, recording_views, setup, analysis, analysis_track, lap, activity_trash, tracks, layouts, revisions, registrations, timing and identities
+    run-library-v7.sqlite3     events, activities, runs, run_sources, recording_views, setup, analysis, analysis_track, lap, activity_trash, tracks, layouts, revisions, registrations, timing and identities
     videos/                 original media
     studio/{link_id}/       tracks-{analysis}.json, report-motion.npz, alignment.npz, bird-*.jpg, preview.mp4
     sessions/{id}.zip       historical archives only

@@ -39,7 +39,7 @@ class StandingsScaleTests(unittest.TestCase):
             board = self.client.get(self.home + '/standings').raise_for_status().json()
         if recorded_only:
             for sql in queries:
-                self.assertNotRegex(sql.lower(), r"\b(stints|passages|practice_tracks|assignments)\b")
+                self.assertNotRegex(sql.lower(), r"\b(stints|passages|practice_tracks)\b")
         self.queries = queries
         reads = sum(sql.lstrip().upper().startswith(('SELECT', 'WITH')) for sql in queries)
         self.assertGreater(reads, 0)
@@ -69,11 +69,12 @@ class StandingsScaleTests(unittest.TestCase):
             # No report is read in this Session. Laps measured at publication feed the standings.
             tracks = workspace.store.recording('local', link).tracks_version()
             if action in ('assign', 'clear', 'reanalyse'):
-                url = f'{self.home}/runs/{run.id}/sources/{link}/assignments'
+                url = f'{self.home}/vehicles?source={link}'
+                key, = [row['id'] for row in self.client.get(url).raise_for_status().json()['entries']]
                 vehicles = [target['vehicle_id'], None] if action == 'clear' else [target['vehicle_id']]
                 for revision, vehicle in enumerate(vehicles):
-                    change = dict(track=car['id'], revision=revision, vehicle=vehicle)
-                    self.client.patch(url, json=dict(tracks_version=tracks, changes=[change])).raise_for_status()
+                    change = dict(car=key, revision=revision, vehicle=vehicle)
+                    self.client.patch(url, json=dict(version=tracks, changes=[change])).raise_for_status()
             if action == 'reanalyse':
                 # Same track number in a new analysis has no confirmed vehicle.
                 name = 'New measurement'
@@ -120,7 +121,7 @@ class StandingsScaleTests(unittest.TestCase):
         self.assertEqual(others, recorded)
 
         # A fresh Live clock must not bring the other Run's shell history back.
-        url = f'/api/practice/{session.id}/identities'
+        url = f'/api/activities/{session.id}/vehicles'
         edit = dict(vehicle=target['vehicle_id'], name='Copper', new_shell=True, previous_shell_revision=1)
         self.client.post(url, json=edit).raise_for_status()
         journal = PracticeStore(workspace, session.id)

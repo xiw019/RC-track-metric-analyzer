@@ -20,13 +20,11 @@ from ...live.continuous import Continuous
 from ...live.devices import cameras
 from ...live.receiver import HEIGHT, WIDTH, finish_recording
 from ...live.session import TIMING_STOPPED, LiveSession, storage_full
-from ..schemas import VehicleId, VehicleLabel
 from ..services import practice_archive, practice_identity
 from ..services.activity_catalogue import CatalogueUnavailable
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.practice_store import PracticeStore
 from ..services.run_analysis import RunAnalysis
-from ..services.vehicle_library import VehicleLibrary
 from ..services.recording_store import RecordingStore
 from ..services.tracking_jobs import TrackingJobs
 from ..services.track_library import TrackLibrary
@@ -67,32 +65,6 @@ class LiveDecision(BaseModel):
     model_config = ConfigDict(extra='forbid')
     token: str = Field(pattern='^[a-f0-9]{64}$')
     action: Literal['confirm', 'decline']
-
-
-class VehicleName(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    vehicle: VehicleId | None = None
-    previous: str = Field('', max_length=60)
-    name: VehicleLabel
-    cross_session: bool = Field(default=False, strict=True)
-    previous_cross_session: bool = Field(default=False, strict=True)
-    new_shell: bool = Field(default=False, strict=True)
-    previous_shell_revision: int = Field(default=1, gt=0, strict=True)
-
-
-class StintMove(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    stint: str = Field(pattern='^[a-f0-9]{24}$')
-    previous: int = Field(gt=0, strict=True, le=2147483647)
-    revision: int = Field(ge=0, strict=True)
-    learn: bool = Field(default=True, strict=True)
-    undo: bool = Field(default=False, strict=True)
-    target: VehicleId | None
-
-
-class StintBatch(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    changes: list[StintMove] = Field(min_length=1, max_length=500)
 
 
 class LiveStop(BaseModel):
@@ -176,7 +148,6 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     capture_header = Header(None, alias='X-RC-Capture')
     camera = app.state.live = LiveCamera(queue)
     register_practice(app, current_user, store)
-    register_vehicles(app, current_user, store, camera)
     tracks = TrackLibrary(store)
 
     try:
@@ -436,46 +407,3 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore):
              limit: int = Query(25, ge=1, le=100), username=current_user):
         workspace = ActivityWorkspace(store, username)
         return practice_identity.recent_laps(workspace.catalogue, key, before, limit)
-
-
-def register_vehicles(app: FastAPI, current_user, store: RecordingStore, camera: LiveCamera):
-    """The owner's vehicle directory. Edits wait while the camera is timing."""
-    def library(key, username):
-        return VehicleLibrary(ActivityWorkspace(store, username), key)
-
-    @app.get('/api/practice/{key}/identities/summary')
-    def identity_summary(key: str, username=current_user):
-        return library(key, username).summary()
-
-    @app.get('/api/practice/{key}/identities')
-    def identities(key: str, username=current_user):
-        return library(key, username).read()
-
-    @app.post('/api/practice/{key}/identities')
-    def name_vehicle(key: str, body: VehicleName, username=current_user):
-        with camera.editing_identities():
-            vehicles = library(key, username)
-            options = body.model_dump(exclude={'vehicle', 'name', 'previous'}, exclude_unset=True)
-            vehicles.save_name(body.vehicle, body.name, body.previous, **options)
-        return vehicles.read()
-
-    @app.get('/api/practice/{key}/photos/{stint}')
-    def photo(key: str, stint: str, username=current_user):
-        data = library(key, username).photo(stint)
-        return Response(data, media_type='image/jpeg', status_code=200 if data else 204,
-                        headers={'Cache-Control': 'private, no-store'})
-
-    @app.delete('/api/practice/{key}/photos/{stint}')
-    def delete_photo(key: str, stint: str, revision: int = Query(ge=0),
-                     shell_revision: int = Query(ge=1), username=current_user):
-        with camera.editing_identities():
-            vehicles = library(key, username)
-            vehicles.delete_photo(stint, revision, shell_revision)
-        return vehicles.read()
-
-    @app.patch('/api/practice/{key}/identities')
-    def move_stints(key: str, body: StintBatch, username=current_user):
-        with camera.editing_identities():
-            vehicles = library(key, username)
-            vehicles.move(body.changes)
-        return vehicles.read()

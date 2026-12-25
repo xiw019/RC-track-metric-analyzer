@@ -1148,7 +1148,7 @@ try {
   assert.equal(waiting.selected_only, true);
   assert.deepEqual(waiting.cars, []);
   const practice = "practice/" + capture.activity_id;
-  const readStints = async () => (await read(practice + "/identities")).entries;
+  const readStints = async () => (await read("activities/" + capture.activity_id + "/vehicles")).entries;
   assert.deepEqual(await readStints(), []);
   const token = waiting.choices[0].token;
   await candidate.dispatchEvent("pointerdown", { button: 0 });
@@ -1176,9 +1176,11 @@ try {
   const [beforeAssignment] = await readStints();
   assert.equal(beforeAssignment.vehicle, 1);
   const assigned = page.waitForResponse(
-    (r) => r.url().endsWith("/identities") && r.request().method() === "PATCH",
+    (r) => r.url().endsWith("/vehicles?source=live") && r.request().method() === "PATCH",
   );
-  await select("归属车辆").first().selectOption({ value: "" });
+  const stintForm = home.locator(".vlHistory");
+  await stintForm.getByLabel("车辆身份", { exact: true }).selectOption("new");
+  await button("归车", stintForm).click();
   const { entries: updatedStints } = await (await assigned).json();
   assert.ok(updatedStints[0].vehicle > 1);
   const [assignedStint] = updatedStints;
@@ -1191,7 +1193,7 @@ try {
   const reopened = await readStints();
   assert.deepEqual(reopened[0], assignedStint);
   const photoResponse = (id) =>
-    page.request.get(origin + "/api/" + practice + "/photos/" + id);
+    page.request.get(origin + "/api/activities/" + capture.activity_id + "/vehicles/photos/" + id);
   assert.equal((await photoResponse(assignedStint.id)).status(), 204);
   await button("English", page).click();
   await run("Run 2").waitFor();
@@ -1265,7 +1267,7 @@ try {
   console.log("Live admission, comparison during timing and reopening passed.");
   await button("Back to runs").click();
   await checkVehicleLibrary({
-    page, home, button, field, read, practice, photoResponse, runId: all.run_id,
+    page, home, button, field, read, path: "activities/" + capture.activity_id + "/vehicles", photoResponse, runId: all.run_id,
   });
   await checkTimingFailure({
     page, home, button, field, run, camera, read, all, expectedFailures,

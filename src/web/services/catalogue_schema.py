@@ -74,6 +74,7 @@ def install(db):
     _tracks(db)
     _vehicles(db)
     _journal(db)
+    _assignments(db)
     # tracks is the published generation the job started from.
     db.execute("""CREATE TABLE tracking_receipts (
         id TEXT PRIMARY KEY, source TEXT NOT NULL, binding TEXT NOT NULL,
@@ -108,19 +109,28 @@ def _vehicles(db):
         id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES activities(id), number INTEGER NOT NULL,
         vehicle_id TEXT NOT NULL REFERENCES practice_vehicles(id),
         UNIQUE(session, number), UNIQUE(session, vehicle_id))""")
-    # Trash hides the Run but keeps its history available for restore.
-    db.execute("""CREATE TABLE recording_assignments (
-        session TEXT NOT NULL, run TEXT NOT NULL, source TEXT NOT NULL, tracks_version TEXT NOT NULL,
-        track INTEGER NOT NULL, revision INTEGER NOT NULL, vehicle TEXT, undo_to INTEGER,
-        FOREIGN KEY (session, vehicle) REFERENCES practice_entries(session, vehicle_id),
-        PRIMARY KEY (session, run, source, tracks_version, track, revision)) WITHOUT ROWID""")
 
+
+def _assignments(db):
+    # car is a Stint ID, or source/analysis/track for a recording. Trash hides the Run
+    # but keeps its history available for restore. label is the revision that confirmed
+    # the photo for training. undo_to is the revision that Undo brings back.
+    db.execute("""CREATE TABLE assignments (
+        id INTEGER PRIMARY KEY, session TEXT NOT NULL, car TEXT NOT NULL, revision INTEGER NOT NULL,
+        vehicle TEXT, review INTEGER NOT NULL, label INTEGER, undo_to INTEGER, UNIQUE(car, revision),
+        FOREIGN KEY(session, vehicle) REFERENCES practice_entries(session, vehicle_id))""")
     db.execute("""CREATE VIEW current_assignments AS
-        SELECT a.* FROM recording_assignments a
-        JOIN visible_sources s ON s.session=a.session AND s.run=a.run AND s.id=a.source
-        WHERE NOT EXISTS (SELECT 1 FROM recording_assignments b
-            WHERE b.session=a.session AND b.run=a.run AND b.source=a.source
-            AND b.tracks_version=a.tracks_version AND b.track=a.track AND b.revision>a.revision)""")
+        SELECT a.* FROM assignments a WHERE NOT EXISTS
+        (SELECT 1 FROM assignments b WHERE b.car=a.car AND b.revision>a.revision)""")
+    # Every car that a driver can name. first and last are on the clock of its Run source.
+    db.execute("""CREATE VIEW observed_cars AS
+        SELECT r.session, r.id AS run, 'live' AS source, s.id AS car, s.rowid AS position,
+            NULL AS name, s.started AS first, s.seen AS last, s.reason IS NULL AS open
+        FROM stints s JOIN visible_runs r ON r.id=s.run
+        UNION ALL
+        SELECT v.session, v.run, v.id, v.id || '/' || a.id || '/' || t.track, t.rowid,
+            COALESCE(NULLIF(t.alias, ''), NULLIF(t.name, ''), '#' || t.track), t.first, t.last, 0
+        FROM visible_sources v JOIN analysis a ON a.source=v.id JOIN analysis_track t ON t.analysis=a.id""")
 
 
 def _journal(db):
@@ -129,7 +139,7 @@ def _journal(db):
         created TEXT DEFAULT CURRENT_TIMESTAMP, reason TEXT,
         FOREIGN KEY(session, id) REFERENCES runs(session, id))""")
     db.execute("""CREATE TABLE stints (
-        id TEXT PRIMARY KEY, run TEXT NOT NULL REFERENCES practice_runs(id), vehicle INTEGER, started REAL, seen REAL,
+        id TEXT PRIMARY KEY, run TEXT NOT NULL REFERENCES practice_runs(id), started REAL, seen REAL,
         profile TEXT, reason TEXT, summary TEXT)""")
     # One lap of a Stint. It started at at - duration and is never estimated, because
     # the Live clock does not time across a gap. The writer stores the Stint's
@@ -146,17 +156,10 @@ def _journal(db):
     db.execute("CREATE INDEX stint_run ON stints(run)")
     db.execute("""CREATE TABLE live_geometry (
         stint TEXT PRIMARY KEY REFERENCES stints(id), projection TEXT NOT NULL)""")
-    db.execute("""CREATE TABLE assignments (
-        stint TEXT NOT NULL REFERENCES stints(id), previous INTEGER NOT NULL, vehicle INTEGER NOT NULL,
-        changed TEXT DEFAULT CURRENT_TIMESTAMP, before_review INTEGER NOT NULL, after_review INTEGER NOT NULL,
-        before_example INTEGER)""")
-    db.execute("CREATE INDEX assignment_stint ON assignments(stint)")
-    db.execute("CREATE INDEX stint_vehicle ON stints(run, vehicle, started)")
     db.execute("""CREATE TABLE practice_tracks (
         id TEXT PRIMARY KEY, stint TEXT NOT NULL REFERENCES stints(id),
         started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,
         UNIQUE(stint, started))""")
-    db.execute("""CREATE TABLE practice_feedback (stint TEXT PRIMARY KEY REFERENCES stints(id))""")
     db.execute("""CREATE TABLE practice_photos (
         stint TEXT PRIMARY KEY REFERENCES stints(id), jpeg BLOB NOT NULL)""")
     db.execute("CREATE TABLE practice_deleted_photos (stint TEXT PRIMARY KEY REFERENCES stints(id))")

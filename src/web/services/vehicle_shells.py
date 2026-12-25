@@ -18,7 +18,7 @@ def apply_shell_change(db, vehicle, previous, new_shell):
 
 # Apply before ranking confirmed training photos or live recall profiles.
 CURRENT_SHELL = """AND COALESCE((SELECT event FROM stint_shells WHERE stint=s.id), 0) >=
-        COALESCE((SELECT event FROM vehicle_shells WHERE vehicle_id=e.vehicle_id
+        COALESCE((SELECT event FROM vehicle_shells WHERE vehicle_id=a.vehicle
                   ORDER BY revision DESC LIMIT 1), 0)"""
 
 

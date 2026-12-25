@@ -1,4 +1,4 @@
-import { vehicleLabel } from "../../VehicleOptions";
+import { vehicleLabel } from "../../vehicles/VehicleOptions";
 import { memo, type CSSProperties } from "react";
 import { num } from "../../format";
 import type { Row, RunLap } from "../metrics";

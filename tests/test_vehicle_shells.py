@@ -80,7 +80,7 @@ class VehicleShellTests(VehicleLibraryCase):
         before = self.edit(self.url, *(self.change(r, r['vehicle_id']) for r in rows[:3]))
         self.assert_pairs(before, 1, 1)
         self.assertEqual(before['entries'][3]['suggestion'], car)
-        photo = self.url.replace('identities', 'photos/' + first['id'])
+        photo = self.url.replace('vehicles', 'vehicles/photos/' + first['id'])
         jpeg = self.client.get(photo).content
         self.assertTrue(jpeg)
         self.assertIn((number, old), self.store.profiles())
@@ -134,7 +134,7 @@ class VehicleShellTests(VehicleLibraryCase):
         self.assert_retired(restored)
         moved = self.edit(url, self.change(restored, b['vehicle_id']))['entries'][0]
         self.assertEqual(moved['vehicle_id'], b['vehicle_id'])
-        undo = dict(self.change(moved, car), undo=True)
+        undo = self.undo(moved)
         back = self.edit(url, undo)['entries'][0]
         self.assert_retired(back)
         result = self.edit(url, self.change(back, car), self.change(b, car))

@@ -312,3 +312,9 @@
   align-items: center;
   gap: 4px;
 }
+fieldset.assignmentForm { border: none; margin: 12px 0 0; padding: 0; min-width: 0; }
+fieldset.assignmentForm label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+fieldset.assignmentForm label input[type="checkbox"] { flex: none; width: auto; min-height: 0; margin: 0; }
+fieldset.assignmentForm :is(select, input, span, b) { max-width: 100%; overflow-wrap: anywhere; }
+fieldset.assignmentForm .actBar { flex-wrap: wrap; }
+fieldset.assignmentForm .actBar :is(select, input) { flex: 0 1 260px; width: auto; }

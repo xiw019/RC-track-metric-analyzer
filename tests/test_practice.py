@@ -12,13 +12,12 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from practice_journal import read_history
+from practice_journal import assign_stint, read_history
 from src.domain.activity import ActivitySession
 from src.domain.livery import AppearanceMemory, ReturnConfidence
 from src.analysis.timing import LIVE, Clock, Crossing
 from src.domain.practice import MAX_CARS, Attendance, Observation, Track, resolve_returns
 from src.live.practice import Practice, now_rows, returning_vehicle
-from src.web.routes.live import StintMove
 from src.web.services.vehicle_library import VehicleLibrary
 from src.web.services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from src.web.services.practice_writer import Measurements
@@ -540,16 +539,16 @@ class PracticeTests(unittest.TestCase):
         library = VehicleLibrary(self.ws, self.key)
         other = read_history(self.store)[1]['vehicle_id']
         with self.assertRaises(Conflict):
-            library.move([StintMove(stint=a, previous=car, target=other, revision=0)])
+            assign_stint(library, a, other)
         with self.assertRaises(NotFound):
-            library.move([StintMove(stint=a, previous=car, target='f' * 24, revision=0)])
+            assign_stint(library, a, 'f' * 24)
         _, c, fresh = timed_run.admit(self.store, None, 0)
         self.store.flush(leaving=[c], reason='stopped')
         target = read_history(self.store)[-1]['vehicle_id']
-        library.move([StintMove(stint=a, previous=car, target=target, revision=0)])
+        assign_stint(library, a, target)
         with self.assertRaises(Conflict):
-            library.move([StintMove(stint=a, previous=car, target=None, revision=1)])
-        library.move([StintMove(stint=a, previous=fresh, target=None, revision=1)])
+            assign_stint(library, a, 'new')
+        assign_stint(library, a, 'new', 1)
         first = read_history(self.store)[0]
         self.assertGreater(first['vehicle'], fresh)
         self.assertEqual(first['laps'][0]['duration'], 4)
@@ -1231,7 +1230,7 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(later['entry_id'], original['entry_id'])
         self.assertEqual(later['vehicle_id'], original['vehicle_id'])
         self.assertNotEqual(later['tracks'][0]['id'], original['tracks'][0]['id'])
-        VehicleLibrary(self.ws, self.key).move([StintMove(stint=stint, previous=car, target=None, revision=0)])
+        assign_stint(VehicleLibrary(self.ws, self.key), stint, 'new')
         revised = read_history(self.store)[0]
         self.assertNotEqual(revised['entry_id'], original['entry_id'])
         self.assertNotEqual(revised['vehicle_id'], original['vehicle_id'])
@@ -1239,7 +1238,8 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(revised['laps'], original['laps'])
         self.assertEqual(revised['revision'], 1)
         with self.ws.catalogue.transaction() as db:
-            self.assertEqual(db.execute('SELECT previous FROM assignments WHERE stint=?', (stint,)).fetchone()[0], car)
+            self.assertEqual(db.execute('SELECT vehicle FROM assignments WHERE car=? AND revision=0', (stint,)).fetchone()[0],
+                             original['vehicle_id'])
             self.assertEqual(tuple(db.execute('SELECT * FROM positions').fetchone()), (stint, 3, 12, 13, 20, 20))
 
     def test_entries_are_isolated_and_survive_trash_and_restore(self):
@@ -1249,7 +1249,7 @@ class PracticeTests(unittest.TestCase):
         self.store.end_run('stopped')
         old, = read_history(self.store)
         self.assertTrue(old['review'])
-        VehicleLibrary(self.ws, self.key).move([StintMove(stint=stint, previous=car, target=old['vehicle_id'], revision=0)])
+        assign_stint(VehicleLibrary(self.ws, self.key), stint, old['vehicle_id'])
         saved, = read_history(self.store)
         self.assertFalse(saved['review'])
         session, version = self.ws.catalogue.get(self.key)
@@ -1267,7 +1267,7 @@ class PracticeTests(unittest.TestCase):
         with self.assertRaises(Conflict):
             other.resume(stint, 2, None)
         with self.assertRaises(NotFound):
-            VehicleLibrary(self.ws, key).move([StintMove(stint=stint, previous=local, target=None, revision=0)])
+            assign_stint(VehicleLibrary(self.ws, key), stint, 'new')
 
     def test_stream_backpressure_and_lap_barrier(self):
         run, stint, _ = timed_run.admit(self.store, None, 1)

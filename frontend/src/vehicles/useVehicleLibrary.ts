@@ -1,19 +1,10 @@
 import { useMemo, useState } from "react";
-import { matchesRevisions, useAssignmentSelection } from "../vehicleSelection";
-import { useVehicleDirectory } from "../useVehicleDirectory";
-import { vehicleLabel } from "../VehicleOptions";
-import {
-  assignments,
-  feedbackChanges,
-  undoChanges,
-  remainingUndo,
-  indexLibrary,
-  type Change,
-  type Stint,
-  type Library,
-  type Summary,
-  type Identity,
-} from "./vehicleChanges";
+import { api } from "../api";
+import { useResource } from "../useResource";
+import { indexLibrary, type Change, type Identity, type Library, type Stint, type Summary } from "./library";
+import { matchesRevisions, useAssignmentSelection } from "./selection";
+import { useVehicles } from "./useVehicles";
+import { vehicleLabel } from "./VehicleOptions";
 
 type IdentityDraft = {
   car: Identity | null;
@@ -22,15 +13,27 @@ type IdentityDraft = {
   newShell: boolean;
 };
 
-const empty: Library = { entries: [], identities: [], vehicles: [] };
+const empty: Pick<Library, "entries" | "identities" | "vehicles" | "pairs"> = { entries: [], identities: [], vehicles: [] };
 export type VehicleLibrary = ReturnType<typeof useVehicleLibrary>;
-export function useVehicleLibrary(session: string, saved?: () => void) {
-  const path = "/practice/" + session;
-  const [requested, requestDetails] = useState(!!saved);
-  const [undo, setUndo] = useState<ReturnType<typeof undoChanges>>([]);
+
+/** The vehicles of a Session with all its Stints, their photos and local training. */
+export function useVehicleLibrary(session: string) {
+  const path = `/activities/${session}/vehicles`;
+  const vehicles = useVehicles<Library>(session, "live");
+  const { send, busy, requested, clearNameError } = vehicles;
+  // The closed library needs only its counts.
+  const summary = useResource(!requested && ((signal) => api<Summary>(path + "/summary", { signal })));
   const [filter, setFilter] = useState("");
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<IdentityDraft>();
+
+  const data = vehicles.data ?? empty;
+  const { entries, identities } = data;
+  const { groups, byId } = useMemo(() => indexLibrary(data), [data]);
+  const { selected, chosen, toggle, pick } = useAssignmentSelection<Stint>(entries);
+  const ready = !!vehicles.data;
+  const error = requested ? vehicles.error : summary.error?.message;
+  const counts = ready ? { cars: identities.length, stints: entries.length } : summary.data;
 
   function filterBy(id: string) {
     setNotice("");
@@ -38,30 +41,12 @@ export function useVehicleLibrary(session: string, saved?: () => void) {
     pick([]);
   }
 
-  const { data: result, save, busy, error, refresh, clearNameError } = useVehicleDirectory<Library, Summary>(
-    path + "/identities" + (requested ? "" : "/summary"),
-    (next, method) => {
-      if ("stints" in next) return;
-      if (method === "GET" || method === "PATCH") {
-        saved?.();
-        filterBy("");
-        if (method === "GET") setUndo([]);
-      } else {
-        setUndo(remainingUndo(next.entries, undo));
-      }
-    },
-  );
-  const ready = !!result && "entries" in result;
-  const data = ready ? result : empty;
-  const { entries, identities } = data;
-  const { groups, byId } = useMemo(
-    () => indexLibrary(data),
-    [data],
-  );
-  const { selected, chosen, toggle, pick } = useAssignmentSelection(entries);
-  const counts = ready
-    ? { cars: identities.length, stints: entries.length }
-    : result;
+  function refresh() {
+    filterBy("");
+    if (requested) vehicles.refresh();
+    else summary.retry();
+  }
+
   const label = (id: string) => vehicleLabel(byId.get(id));
   const photoPath = (id: string) => path + "/photos/" + id;
 
@@ -83,26 +68,22 @@ export function useVehicleLibrary(session: string, saved?: () => void) {
       "&shell_revision=" +
       shell;
     setNotice("");
-    if (await save("DELETE", undefined, url)) {
+    if (await send("DELETE", undefined, url)) {
       setNotice("Saved photo deleted. Assignments and laps are unchanged.");
       pick([]);
     }
   }
 
-  async function move(changes: Change[], restore = false) {
-    if (busy || !changes.length) return;
+  // The saved cars stay selected, so Undo applies to them.
+  async function submit(changes: Change[], name?: string) {
     setNotice("");
-    const result = await save("PATCH", { changes });
-    if (!result) return;
-    if (!matchesRevisions(result.entries, changes.map((c) => [c.stint, c.revision + 1]))) {
-      setUndo([]);
-      setNotice("Assignments changed again. Review the latest stints.");
-      return;
-    }
-    setUndo(restore ? [] : undoChanges(entries, result.entries, changes));
-    setNotice(
-      restore ? "Previous assignments restored." : "Car assignments saved.",
-    );
+    const saved = await vehicles.submit(changes, name);
+    if (!saved) return;
+    const moved = new Set(changes.map((change) => change.car));
+    setFilter("");
+    pick(saved.filter((row) => moved.has(row.id)));
+    setNotice(changes[0].undo ? "Previous assignments restored." : "Car assignments saved.");
+    return saved;
   }
 
   function edit(car?: Identity | null, name = car?.name ?? "") {
@@ -121,7 +102,7 @@ export function useVehicleLibrary(session: string, saved?: () => void) {
     if (busy || !draft?.name.trim()) return;
     const { car, name, crossSession } = draft;
     setNotice("");
-    const named = await save("POST", {
+    const named = await send("POST", {
       vehicle: car?.id ?? null,
       previous: car?.name ?? "",
       previous_cross_session: car?.cross_session,
@@ -141,6 +122,7 @@ export function useVehicleLibrary(session: string, saved?: () => void) {
   }
 
   return {
+    data: vehicles.data,
     entries,
     identities,
     pairs: data.pairs,
@@ -164,20 +146,11 @@ export function useVehicleLibrary(session: string, saved?: () => void) {
     edit,
     setDraft,
     saveIdentity,
-    load: () => requestDetails(true),
+    load: vehicles.load,
     refresh,
     photo: (id: string) => "/api" + photoPath(id),
     deletePhoto,
     clear: () => pick([]),
-    assign: (items: Stint[], target: string | null, confirm = false) =>
-      move(assignments(items, target, confirm)),
-    feedback: (learn: boolean) => move(feedbackChanges(chosen, learn)),
-    undo: undo.length
-      ? () =>
-          move(
-            undo.map((item) => item.change),
-            true,
-          )
-      : undefined,
+    submit,
   };
 }

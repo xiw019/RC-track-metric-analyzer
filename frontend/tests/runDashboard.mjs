@@ -56,7 +56,7 @@ try {
     lookups = 0;
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    if (path.endsWith("/identities") && request.method() === "GET")
+    if (path.endsWith("/vehicles") && request.method() === "GET")
       detailReads++;
     if (path.endsWith("/video")) lookups++;
   });
@@ -148,10 +148,15 @@ try {
   await button("Reset", dash).click();
   await home.getByText("Practice history", { exact: true }).click();
   await home.locator(".vlHistory .actAssets > summary").nth(2).click();
+  async function assign(vehicle) {
+    const stint = home.locator(".vlHistory");
+    await stint.getByLabel("Vehicle identity", { exact: true }).selectOption(vehicle);
+    await button("Assign", stint).click();
+  }
   const moved = page.waitForResponse(
-    (r) => r.url().endsWith("/identities") && r.request().method() === "PATCH",
+    (r) => r.url().endsWith("/vehicles?source=live") && r.request().method() === "PATCH",
   );
-  await home.getByLabel("Assign car", { exact: true }).selectOption(id);
+  await assign(id);
   assert.equal((await moved).status(), 200);
   await summaries.nth(2).waitFor({ state: "detached" });
   await expectTotals(0, ["3", "4", "1.000", "1.500"]);
@@ -163,7 +168,7 @@ try {
   // A failed roster refresh must not resurrect pre-edit totals on a later read.
   const standings = "**/api/activities/*/standings";
   await page.route(standings, (route) => route.fulfill({ status: 503, json: { detail: "Busy" } }), { times: 1 });
-  await home.getByLabel("Assign car", { exact: true }).selectOption(id);
+  await assign(id);
   const board = home.locator(".sessionDashboard");
   await board.getByRole("alert").waitFor();
   const pending = Promise.withResolvers();

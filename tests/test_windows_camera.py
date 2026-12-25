@@ -441,7 +441,7 @@ class CameraTests(unittest.TestCase):
                        4, (180, 230, 240), -1)
             video.write(image)
         video.release()
-        path = '/api/practice/' + self.session['id'] + '/identities'
+        path = '/api/activities/' + self.session['id'] + '/vehicles'
         self.assertEqual(self.client.get(path).raise_for_status().json()['entries'], [])
         with patch.object(WindowsReceiver, 'source', return_value=['-stream_loop', '-1', '-i', str(source)]):
             body = dict(self.request, automatic='activity', scope='all')
@@ -472,8 +472,7 @@ class CameraTests(unittest.TestCase):
             self.assertFalse(capture._thread.is_alive())
         saved, = self.client.get(path).raise_for_status().json()['entries']
         self.assertEqual(saved['reason'], 'stopped')
-        change = dict(stint=saved['id'], previous=saved['vehicle'], target=None,
-                      revision=saved['revision'])
+        change = dict(car=saved['id'], vehicle='new', revision=saved['revision'])
         edit = dict(changes=[change])
         updated, = self.client.patch(path, json=edit).raise_for_status().json()['entries']
         self.assertNotEqual(updated['vehicle'], saved['vehicle'])

@@ -9,10 +9,9 @@ import unittest
 from unittest.mock import patch
 
 from practice_benchmark import exercise
-from practice_journal import read_history
+from practice_journal import assign_stint, read_history
 from src.domain.activity import ActivitySession
-from src.web.routes.live import StintMove
-from src.web.services import catalogue_schema, practice_identity
+from src.web.services import assignments, catalogue_schema, practice_identity
 from src.web.services.activity_catalogue import NotFound
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
@@ -51,8 +50,7 @@ class PracticeStorageTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT name FROM sqlite_master').fetchall(), [])
         catalogue.save(session)
         with catalogue.transaction() as db:
-            db.execute('SELECT before_review, after_review, before_example FROM assignments')
-            db.execute('SELECT stint FROM practice_feedback')
+            db.execute('SELECT car, revision, vehicle, review, label, undo_to FROM assignments')
             db.execute('SELECT id, name, shared FROM practice_vehicles')
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
         self.assertEqual(read_history(PracticeStore(workspace, self.key)), [])
@@ -69,7 +67,7 @@ class PracticeStorageTests(unittest.TestCase):
     def test_history_and_corrections_before_first_capture(self):
         self.assertEqual(read_history(self.store), [])
         with self.assertRaises(NotFound):
-            VehicleLibrary(self.workspace, self.key).move([StintMove(stint='f' * 24, previous=1, target=None, revision=0)])
+            assign_stint(VehicleLibrary(self.workspace, self.key), 'f' * 24, 'new')
         with self.assertRaises(NotFound):
             read_history(PracticeStore(self.workspace, 'missing'))
 
@@ -80,13 +78,13 @@ class PracticeStorageTests(unittest.TestCase):
         self.store.flush(leaving=[first], reason='absent')
         library = VehicleLibrary(self.workspace, self.key)
         vehicle = read_history(self.store)[0]['vehicle_id']
-        library.move([StintMove(stint=first, previous=number, target=vehicle, revision=0)])
-        library.move([StintMove(stint=first, previous=number, target=None, revision=1)])
+        assign_stint(library, first, vehicle)
+        assign_stint(library, first, 'new', 1)
         ids = [f'{i:024x}' for i in reversed(range(501))]
         with self.catalogue.transaction(write=True) as db:
-            db.executemany("INSERT INTO stints VALUES(?,?,?,3,23,'null','absent',NULL)",
-                           ((key, run, number) for key in ids))
+            db.executemany("INSERT INTO stints VALUES(?,?,3,23,'null','absent',NULL)", ((key, run) for key in ids))
             for key in ids:
+                assignments.record(db, self.key, key, assignments.Decision(vehicle, review=False))
                 practice_identity.add_track(db, key, 3, 'recall', None)
             db.executemany('INSERT INTO passages VALUES(?,?,?,10)',
                            ((key, lap, 3 + 10 * lap) for key in ids for lap in (2, 1)))
@@ -109,8 +107,9 @@ class PracticeStorageTests(unittest.TestCase):
         self.assertEqual(initial['revision'], 2)
         self.assertNotIn('corrections', initial)
         with transaction() as db:
-            audit = db.execute('SELECT vehicle FROM assignments WHERE stint=? ORDER BY rowid', (first,))
-            self.assertEqual([c['vehicle'] for c in audit], [number, number + 1])
+            audit = db.execute('''SELECT e.number, a.review, a.undo_to FROM assignments a
+                JOIN practice_entries e ON e.vehicle_id=a.vehicle WHERE car=? ORDER BY revision''', (first,))
+            self.assertEqual([tuple(row) for row in audit], [(number, 1, None), (number, 0, 0), (number + 1, 0, 1)])
         self.assertFalse(initial['review'])
         self.assertFalse(initial['laps'])
         for row in rest:
@@ -125,7 +124,7 @@ class PracticeStorageTests(unittest.TestCase):
         session, version = self.catalogue.get(self.key)
         item, _ = self.catalogue.move_to_trash(session, version, 0)
         with self.assertRaises(NotFound):
-            VehicleLibrary(self.workspace, self.key).move([StintMove(stint=stint, previous=car, target=None, revision=0)])
+            assign_stint(VehicleLibrary(self.workspace, self.key), stint, 'new')
         self.assertEqual(read_history(self.store), [])
         self.catalogue.restore(item)
         self.assertEqual(read_history(self.store)[0]['revision'], 0)

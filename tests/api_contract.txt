@@ -14,8 +14,12 @@ POST /api/activities/{key}/runs/{run_id}/sources path:key:string path:run_id:str
 POST /api/activities/{key}/runs/{run_id}/trash path:key:string path:run_id:string body:application/json:Revision
 GET /api/activities/{key}/standings path:key:string
 POST /api/activities/{key}/trash path:key:string body:application/json:Revision
-GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/assignments path:link_id:string path:run_id:string path:session_id:string
-PATCH /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/assignments path:link_id:string path:run_id:string path:session_id:string body:application/json:TrackBatch
+GET /api/activities/{key}/vehicles path:key:string query:source?:string
+PATCH /api/activities/{key}/vehicles path:key:string query:source?:string body:application/json:AssignmentBatch
+POST /api/activities/{key}/vehicles path:key:string body:application/json:VehicleName
+DELETE /api/activities/{key}/vehicles/photos/{stint} path:key:string path:stint:string query:revision:integer query:shell_revision:integer
+GET /api/activities/{key}/vehicles/photos/{stint} path:key:string path:stint:string
+GET /api/activities/{key}/vehicles/summary path:key:string
 GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/laps/{track}/{number} header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:link_id:string path:number:integer path:run_id:string path:session_id:string path:track:integer
 GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/report header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:link_id:string path:run_id:string path:session_id:string
 GET /api/activity-trash
@@ -43,13 +47,7 @@ POST /api/live/start body:application/json:LiveStart
 POST /api/live/stop header:X-RC-Capture?:null|string body:application/json:LiveStop
 POST /api/live/track header:X-RC-Capture?:null|string query:reuse_finish?:boolean
 GET /api/live/track/{key} path:key:string
-GET /api/practice/{key}/identities path:key:string
-PATCH /api/practice/{key}/identities path:key:string body:application/json:StintBatch
-POST /api/practice/{key}/identities path:key:string body:application/json:VehicleName
-GET /api/practice/{key}/identities/summary path:key:string
 GET /api/practice/{key}/laps path:key:string query:before?:integer|null query:limit?:integer
-DELETE /api/practice/{key}/photos/{stint} path:key:string path:stint:string query:revision:integer query:shell_revision:integer
-GET /api/practice/{key}/photos/{stint} path:key:string path:stint:string
 GET /api/practice/{key}/runs/{run}/laps/{stint}/{number} path:key:string path:number:integer path:run:string path:stint:string
 GET /api/practice/{key}/runs/{run}/laps/{stint}/{number}/video path:key:string path:number:integer path:run:string path:stint:string
 GET /api/practice/{key}/runs/{run}/laps/{stint}/{number}/video/{source} path:key:string path:number:integer path:run:string path:source:string path:stint:string
@@ -96,6 +94,8 @@ MODEL ActivityUpdate date:string event_id?:null|string kind?:string name:string 
 MODEL AdoptResult adopted:string version:integer
 MODEL Alignment angle_rad:number check_errors_m:number[] fit_errors_m:number[] scale_ratio:number support_m:any[][] translation_m:any[]
 MODEL AnalysisOptions bidirectional?:boolean device?:string rf_detr?:boolean
+MODEL Assignment car:string learn?:boolean revision:integer undo?:boolean vehicle:null|string|string
+MODEL AssignmentBatch changes:Assignment[] new_name?:null|string version?:null|string
 MODEL Body_save_lens_api_videos__video_id__lens_post file:string
 MODEL Body_upload_api_videos_post file:string
 MODEL Calibration drive_mask?:DriveMask|null finish?:any[][] finish_reference?:integer height:number limits_checked?:boolean points:any[][] reference?:integer tile_points?:any[][]|null use_grid?:boolean width:number
@@ -124,11 +124,7 @@ MODEL RunCreate name?:string notes?:string version:integer
 MODEL RunDraft name:string notes?:string version:integer
 MODEL RunImport asset_id:string version:integer
 MODEL RunOrder ids:string[] version:integer
-MODEL StintBatch changes:StintMove[]
-MODEL StintMove learn?:boolean previous:integer revision:integer stint:string target:null|string undo?:boolean
 MODEL TimingLine finish:any[][] finish_reference?:integer
-MODEL TrackBatch changes:TrackChange[] new_name?:null|string tracks_version:string
-MODEL TrackChange revision:integer track:integer undo?:boolean vehicle:null|string
 MODEL TrackLayout id:string name:string revisions?:TrackRevision[]
 MODEL TrackName name:string
 MODEL TrackRequest bidirectional?:boolean cars:Car[] device?:string end_frame?:integer|null frame:integer keep_prefix?:boolean learn_appearance?:boolean rf_detr?:boolean

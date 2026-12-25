@@ -12,7 +12,7 @@ import {
   Undo2,
   Video,
 } from "lucide-react";
-import { vehicleLabel } from "../VehicleOptions";
+import { vehicleLabel } from "../vehicles/VehicleOptions";
 import type { BirdProjection, Point, ResultCar } from "../types";
 import { connected, overheadSamples, type Located } from "../replay/paths";
 import { lineLength, nearbyPass } from "./finishLine";

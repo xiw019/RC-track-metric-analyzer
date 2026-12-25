@@ -6,8 +6,8 @@ import json
 
 from ...analysis.metrics import vehicle_summaries
 from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound
+from .assignments import assigned_vehicles
 from .practice_identity import history
-from .recording_assignments import assigned_vehicles
 from .recording_store import Analysis, SetupChanged, TracksChanged, read_setup
 from .result_service import saved_cars
 from .vehicle_directory import VehicleDirectory
@@ -110,22 +110,29 @@ def _live_cars(db, workspace, session, runs):
         journal.setdefault(row['run'], []).append(_car(
             row['id'], row['run'], link=None, vehicle_id=identity, vehicle=row['vehicle'],
             name=directory.name(identity), review=row['review'], reason=row['reason'],
-            on_track=row['reason'] is None, previous_shell=not shells.current(row['id'], identity),
+            on_track=row['on_track'], previous_shell=not shells.current(row['id'], identity),
             summary=row['summary'], laps=laps))
     return journal
 
 
-def _recorded_cars(run, link, analysis, cars, assigned):
-    rows = []
-    for car in cars:
-        # Unassigned observations cannot group across links or analysis generations.
-        key = f"{link}/{analysis}/{car['track']}"
-        vehicle = assigned.get(car['track'])
-        rows.append(_car(key, run, link=link, vehicle_id=vehicle['id'] if vehicle else key,
-                         vehicle=vehicle and vehicle['number'], name=vehicle['name'] if vehicle else car['name'],
-                         review=not vehicle, reason=None, on_track=None, previous_shell=False,
-                         summary=car['summary'], laps=car['laps']))
-    return rows
+def _recorded_cars(db, session, scopes):
+    """The cars of each (run, link, analysis), keyed by Run."""
+    saved = saved_cars(db, [analysis for _, _, analysis in scopes])
+    # Unassigned observations cannot group across links or analysis generations.
+    keys = {(analysis, car['track']): f"{link}/{analysis}/{car['track']}"
+            for _, link, analysis in scopes for car in saved[analysis]}
+    assigned = assigned_vehicles(db, session, list(keys.values()))
+    cars = {}
+    for run, link, analysis in scopes:
+        for car in saved[analysis]:
+            key = keys[analysis, car['track']]
+            vehicle = assigned.get(key)
+            cars.setdefault(run, []).append(_car(
+                key, run, link=link, vehicle_id=vehicle['id'] if vehicle else key,
+                vehicle=vehicle and vehicle['number'], name=vehicle['name'] if vehicle else car['name'],
+                review=not vehicle, reason=None, on_track=None, previous_shell=False,
+                summary=car['summary'], laps=car['laps']))
+    return cars
 
 
 def standings(workspace, session):
@@ -154,17 +161,10 @@ def standings(workspace, session):
                 pending.append(run)
         scopes = [(run, result['id'], index[result['id']][0].id)
                   for run, result in selected.items() if result['kind'] == 'recording']
-        assignments = assigned_vehicles(db, session, scopes)
         live = [run for run, result in selected.items() if result['kind'] == 'live']
-        journal = _live_cars(db, workspace, session, live)
-        cars = saved_cars(db, [analysis for _, _, analysis in scopes])
-        for run, result in selected.items():
-            link = result['id']
-            if link == 'live':
-                entries.extend(journal.get(run, ()))
-                continue
-            analysis = index[link][0].id
-            entries.extend(_recorded_cars(run, link, analysis, cars[analysis], assignments.get(link, {})))
+        cars = _live_cars(db, workspace, session, live) | _recorded_cars(db, session, scopes)
+        for run in selected:
+            entries.extend(cars.get(run, ()))
     by_run = {run: vehicle_summaries(list(rows)) for run, rows in groupby(entries, key=lambda row: row['run'])}
     return dict(session_id=session, entries=entries, vehicles=vehicle_summaries(entries), run_vehicles=by_run,
                 pending=pending)
@@ -215,11 +215,8 @@ def _read_metrics(workspace, db, session, run, source, pins=(None, None)):
     if not result['published']:
         return link, result
     analysis = _published(db, [link])[link.link.id][0]
-    scope = (run, link.link.id, analysis.id)
-    assigned = assigned_vehicles(db, session, [scope]).get(link.link.id, {})
-    cars = saved_cars(db, [analysis.id])[analysis.id]
     return dict(_recorded_state(db, link.link.id, analysis), source=link.link.id,
-                cars=_recorded_cars(run, link.link.id, analysis.id, cars, assigned)), result
+                cars=_recorded_cars(db, session, [(run, link.link.id, analysis.id)]).get(run, [])), result
 
 
 def run_metrics(workspace, session, run, *, source=None, pins=(None, None), service):

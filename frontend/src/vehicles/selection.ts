@@ -14,13 +14,11 @@ export function matchesRevisions(rows: Row[], expected: Iterable<[Row["id"], num
 
 // A draft remembers the revisions the driver saw. Labels and assignments
 // always come from the current directory, including after another panel saves.
-export function useAssignmentSelection<T extends Row>(
-  rows: T[], single = false,
-) {
+export function useAssignmentSelection<T extends Row>(rows: T[]) {
   function revisions(items: T[]) {
     return new Map(items.map((item) => [item.id, item.revision]));
   }
-  const [selected, setSelected] = useState(() => revisions(single ? rows : []));
+  const [selected, setSelected] = useState(new Map<Row["id"], number>());
   const chosen = useMemo(() => rows.filter((row) => selected.has(row.id)), [rows, selected]);
   function toggle(row: T) {
     setSelected((current) => {
