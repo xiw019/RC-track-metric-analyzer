@@ -21,6 +21,7 @@ import { inspectGrid } from "./calibration/useGridEdits";
 import { useVerifiedGrid } from "./calibration/VerifiedGrid";
 import GuidedGrid from "./calibration/GuidedGrid";
 import { ManualCalibration } from "./calibration/CalibrationStatus";
+import TrackNotice from "./TrackNotice";
 import {
   lazy,
   Suspense,
@@ -622,7 +623,6 @@ export default function Workspace({
             clearScan();
             seek(result.start_frame);
           } : undefined}
-          mapTrack={calibrated ? undefined : () => switchMode("scale")}
           repair={result && (
             <TrackingRepair
               {...{ result, frame, seek, locked, controls, savedEnd, reselect }}
@@ -834,6 +834,21 @@ export default function Workspace({
           cars={cars.length ? cars : (result?.cars ?? [])}
           technical={prefs.technical}
           cancel={waiting ? undefined : () => task(cancel)}
+        />
+      )}
+      {!job && !trackGuided && (!calibrated || mode === "select") && (
+        <TrackNotice
+          state={calibrated ? "recognized" : "missing"}
+          source={source.key}
+          setUp={mode === "scale" ? undefined : () => {
+            trackGrid.manual();
+            switchMode("scale");
+          }}
+          retry={calibrated || locked ? undefined : () => {
+            if (mode !== "scale") switchMode("scale");
+            scanAgain();
+          }}
+          review={locked ? undefined : adjustGrid}
         />
       )}
       {!job && (mode === "scale" || mode === "finish") && !trackGuided && (

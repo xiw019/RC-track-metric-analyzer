@@ -121,11 +121,15 @@ export const zh: Readonly<Record<string, string>> = {
   "Preview only. Start recording to save a run.": "当前仅预览，开始录制后才可保存出车。",
   "Stop and save after at least two seconds of recording to create a run.": "录制至少两秒后，停止并保存即可新建出车。",
   "Manual preview requires a local camera.": "手动预览需要连接本机摄像头。",
-  "Start track detection": "点击开始检测赛道",
-  "Detect track again": "重新检测赛道",
-  "Detecting track… Keep the camera still.": "正在检测赛道，请保持相机固定…",
-  "Track lost or changed. Timing stopped. Detect again or mark the track manually.": "赛道丢失或已变化，计时已停止。请重新检测或手动标记赛道。",
-  "No reliable tile grid found. Adjust the camera or mark the track manually.": "未能识别可靠的地垫网格，请调整机位或手动标记赛道。",
+  "Recognizing the track… Keep the camera still.": "正在识别赛道，请保持相机固定…",
+  "Track recognized.": "已识别到赛道。",
+  "Review track": "检查赛道",
+  "Detect again": "重新识别",
+  "Track not recognized": "未识别到赛道",
+  "Lap times and lap counts still work. The overhead map, speed, distance, acceleration and G-force need a track.":
+    "圈速和圈数仍可正常使用。俯视赛道图、速度、距离、加速度和 G 值需要先设置赛道。",
+  "Set up track manually": "手动设置赛道",
+  "Track lost or changed. Timing stopped.": "赛道丢失或已变化，计时已停止。",
   "Grid found. Mark the track area in the camera picture.": "已识别网格，请在相机画面上标记赛道范围。",
   "Check the outline and mark the finish line in the camera picture.": "请检查赛道轮廓，并在相机画面上标记终点线。",
   "Check the marks, then find cars.": "请确认赛道范围和终点线，然后点击「自动找车」。",
@@ -200,7 +204,6 @@ export const zh: Readonly<Record<string, string>> = {
   "Return to the camera to select a car.": "请返回相机画面选择车辆。",
   "Low frame rate. Timing may be inaccurate.": "帧率偏低，计时可能不准确。",
   "End run": "结束出车",
-  "Secure the camera and keep the whole track in view. Start detection when ready.": "请固定摄像头，确保完整赛道都在画面内。准备好后，点击开始检测赛道。",
   "Back to replay": "返回回放",
   "No timed cars": "暂无计时车辆",
   "Off track": "已离场",
@@ -388,13 +391,10 @@ export const zh: Readonly<Record<string, string>> = {
   Cancel: "取消",
   Calibrate: "校准",
   "Mark the finish line": "标出终点线",
-  "We need a little help with this track": "请辅助标记赛道",
   "Click both ends of a line across one lane. Every car should pass it once per lap.":
     "在同一条车道两侧各点一下，每台车每圈应经过此线一次。",
   "Fine-tune the floor grid if speeds look wrong. Most tracks never need this.":
     "速度异常时可以微调网格。",
-  "Studio could not find the floor tiles by itself. Show it four tile corners and it can do the rest.":
-    "未能自动识别地垫，请标记矩形的四个角。",
   "Back to the map": "返回赛道图",
   "Which cars do you want to follow?": "选择要追踪的车辆",
   "Looking for cars. You can switch to manual selection now.":
@@ -442,9 +442,6 @@ export const zh: Readonly<Record<string, string>> = {
     "输入时间（如 01:15.500）或帧号（如 F120）。起止点须在视频内，终点须晚于起点。",
   from: "起点",
   "Use the cars from last time": "使用上次选车",
-  "Without the floor grid you get lap times but no speed.":
-    "未校准网格时可以计时，但无法测量速度。",
-  "Map the track": "生成赛道图",
   Preview: "预览",
   Unsaved: "未保存",
   Saved: "已保存",

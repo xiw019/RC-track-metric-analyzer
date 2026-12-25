@@ -105,7 +105,6 @@ export function CarPicker({
   range,
   setNotice,
   restore,
-  mapTrack,
   repair,
 }: {
   video: Video;
@@ -120,7 +119,6 @@ export function CarPicker({
   range: RangeEditor;
   setNotice: (message: string) => void;
   restore?: () => void;
-  mapTrack?: () => void;
   repair?: ReactNode;
 }) {
   const { available, found, finding, pending, findCars } = picker;
@@ -193,14 +191,6 @@ export function CarPicker({
             <RotateCcw size={14} />
             Use the cars from last time
           </button>
-        )}
-        {mapTrack && (
-          <p className="muted">
-            Without the floor grid you get lap times but no speed.{" "}
-            <button type="button" className="text-btn inline" onClick={mapTrack}>
-              Map the track
-            </button>
-          </p>
         )}
       </div>
     </aside>

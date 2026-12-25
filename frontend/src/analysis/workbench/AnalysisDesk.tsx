@@ -11,6 +11,7 @@ import { replayHistory } from "./history";
 import { createReport, type DeskInput, type Report } from "./report";
 import type { AnalysisChoice } from "../../activity/model";
 import ReportView, { type ExportKind } from "./ReportView";
+import TrackNotice from "../../TrackNotice";
 
 const historyFor = replayHistory();
 
@@ -130,6 +131,13 @@ function ReportHost(props: Props) {
   const guard = inactive ? (event: SyntheticEvent) => event.stopPropagation() : undefined;
   return (
     <>
+      {!data.hasCalibration && (
+        <TrackNotice
+          state="missing"
+          source={historyKey}
+          setUp={blocked ? undefined : () => desk?.leave("scale")}
+        />
+      )}
       <section
         data-analysis-desk=""
         aria-label="Run analysis"

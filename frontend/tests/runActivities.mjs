@@ -52,11 +52,17 @@ try {
   const opened = [];
   const legacy = [];
   const calibrationWrites = [];
+  const detections = [];
   page.on("request", (req) => {
     if (new URL(req.url()).pathname.includes("/sessions"))
       legacy.push(req.url());
     if (req.url() === origin + "/api/videos") opened.push(req.url());
-    if (req.method() === "PUT" && req.url().includes("/calibration"))
+    if (new URL(req.url()).pathname === "/api/live/track") detections.push(req.url());
+    // Reopening a mapped recording must neither rescan nor rewrite its calibration.
+    if (
+      req.url().includes("/calibration") &&
+      (req.method() === "PUT" || req.url().includes("/calibration/auto"))
+    )
       calibrationWrites.push(req.url());
     if (req.url().startsWith(origin + "/api/videos/")) opened.push(req.url());
   });
@@ -715,11 +721,10 @@ try {
     const response = await scan;
     assert.equal(response.status(), 422);
     assert.match((await response.json()).detail, /^No reliable grid found\./);
-    await page.getByRole("heading", {
-      name: "We need a little help with this track",
-    }).waitFor();
+    await trackMissing.waitFor();
     return response.url();
   }
+  const trackMissing = page.getByRole("alert").filter({ hasText: "Track not recognized" });
   const firstScan = await importOval(() => drop(home.locator(".sessionRail")));
   assert.equal(
     await page.locator(".editorName").innerText(),
@@ -729,10 +734,16 @@ try {
   await button("Finish line", tools).click();
   await page.getByRole("heading", { name: "Mark the finish line" }).waitFor();
   await button("Scale", tools).click();
-  await page.getByRole("heading", {
-    name: "We need a little help with this track",
-  }).waitFor();
+  await trackMissing.waitFor();
+  // The manual tools are already open here. Laps stay available without a track.
+  assert.equal(await button("Set up track manually", trackMissing).count(), 0);
   await checkSelectionLimit();
+  await button("Set up track manually", trackMissing).waitFor();
+  await button("Try again", trackMissing).waitFor();
+  await button("简体中文", page).click();
+  await page.getByRole("alert").filter({ hasText: "未识别到赛道" })
+    .getByText("圈速和圈数仍可正常使用。俯视赛道图、速度、距离、加速度和 G 值需要先设置赛道。", { exact: true }).waitFor();
+  await button("English", page).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   const learn = settings.getByRole("switch", { name: "Tell similar cars apart" });
   await button("Settings", page).click();
@@ -740,6 +751,19 @@ try {
   await learn.click();
   assert.equal(await learn.isChecked(), !initialLearning);
   await button("Done", settings).click();
+  await button("Back to runs", page).click();
+  await heading("Session 3").waitFor();
+  // An unmapped recording is scanned once. Reopening it waits for the driver.
+  const scans = calibrationWrites.length;
+  await button("Open run", run("Run 1")).click();
+  await trackMissing.waitFor();
+  const steps = page.getByRole("navigation", { name: "Steps" });
+  await steps.getByRole("button", { name: "Track" }).click();
+  await button("Clear corners", tools).waitFor();
+  await steps.getByRole("button", { name: "Cars" }).click();
+  await button("Dismiss", trackMissing).click();
+  assert.equal(await trackMissing.count(), 0);
+  assert.equal(calibrationWrites.length, scans);
   await button("Back to runs", page).click();
   await heading("Session 3").waitFor();
   await button("Settings", page).click();
@@ -1029,9 +1053,14 @@ try {
   assert.ok(await button("Open camera").isDisabled());
   await field("Do not show again").check();
   await button("I understand, continue").click();
+  assert.deepEqual(detections, []);
+  // Automatic timing scans the first usable picture without a click. The oval has no tiles.
+  const automatic = page.waitForRequest((req) => req.method() === "POST" && req.url() === origin + "/api/live/track");
   await button("Open camera").click();
+  await automatic;
+  await trackMissing.waitFor();
   await expectMovingPreview();
-  await home.getByText(/Secure the camera/).waitFor();
+  assert.equal(detections.length, 1);
   assert.equal(await button("Start recording").count(), 0);
   await overlay.waitFor();
   // The oval has no tiles. Exercise the map and loss states separately from
@@ -1058,11 +1087,14 @@ try {
     });
   });
   await home.locator(".liveMetric image").waitFor();
+  await home.getByText("Track recognized.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await button("Detect again").waitFor();
   await expectMovingPreview();
   track = { state: "lost" };
   await home.getByText(/Track lost or changed/).waitFor();
   assert.equal(await home.locator(".liveMetric").count(), 0);
-  await button("Detect track again").waitFor();
+  await button("Try again", trackMissing).waitFor();
   await page.unroute("**/api/live");
   await page.unroute("**/api/live/track/fixture");
   await page.route("**/api/live", async (route) => {
@@ -1077,11 +1109,19 @@ try {
   assert.ok(await reuse.isChecked());
   await reuse.uncheck();
   const detection = page.waitForRequest("**/api/live/track?reuse_finish=false");
-  await button("Start track detection").click();
+  await button("Try again", trackMissing).click();
   await detection;
   await page.unroute("**/api/live");
-  await home.getByText(/No reliable tile grid found/).waitFor();
-  await button("Detect track again").waitFor();
+  await trackMissing.waitFor();
+  await button("Try again", trackMissing).waitFor();
+  // Only the driver repeats a scan. Polling and reloading never do.
+  assert.equal(detections.length, 2);
+  await page.reload();
+  await trackMissing.waitFor();
+  assert.equal(detections.length, 2);
+  await button("Set up track manually", trackMissing).click();
+  await home.getByText("Click around the outside of the track, then choose Save area.", { exact: true }).waitFor();
+  await button("Track area").click();
   await expectMovingPreview();
   async function markOval() {
     await button("Track area").click();
