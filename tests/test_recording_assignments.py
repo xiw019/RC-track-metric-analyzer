@@ -166,7 +166,7 @@ class RecordedAssignments(unittest.TestCase):
                          json={'name': 'Orange'}).raise_for_status()
             after = self.read(client)
             self.assertEqual(after['tracks_version'], version + ':1')
-            self.assertEqual(after['tracks'], linked['tracks'])
+            self.assertEqual(after['tracks'], [dict(linked['tracks'][0], name='Orange')])
             self.assertEqual(self.assigned(after['tracks_version']), self.assigned(version))
             undo = change(revision=1, undo=True)
             self.save(client, linked, undo, status=409)
@@ -180,24 +180,24 @@ class RecordedAssignments(unittest.TestCase):
             initial = self.read(client)
             version = initial['tracks_version']
             self.assertEqual(initial, dict(session_id=self.session, run_id=self.run, link_id=self.link,
-                tracks_version=version, identities=[], tracks=[dict(id=7, revision=0, vehicle=None, can_undo=False)]))
+                tracks_version=version, identities=[], tracks=[dict(id=7, revision=0, vehicle=None, can_undo=False, name='Amber')]))
             self.assertEqual(self.assigned(version), {})
             result = self.save(client, initial, change(), new_name=' Amber ')
             car, = result['identities']
             self.assertEqual((car['number'], car['name']), (1, 'Amber'))
             self.assertEqual(self.assigned(version), {7: car})
             self.assertEqual(self.assigned(version + ':3'), {7: car})
-            self.assertEqual(result['tracks'], [dict(id=7, revision=1, vehicle=car['id'], can_undo=True)])
+            self.assertEqual(result['tracks'], [dict(id=7, revision=1, vehicle=car['id'], can_undo=True, name='Amber')])
             cleared = self.save(client, result, change(revision=1))
             self.assertEqual(self.assigned(version), {})
             self.assertIsNone(cleared['tracks'][0]['vehicle'])
         with self.desktop() as client:
             self.assertEqual(self.read(client), cleared)
             restored = self.save(client, cleared, change(revision=2, undo=True))
-            self.assertEqual(restored['tracks'][0], dict(id=7, revision=3, vehicle=car['id'], can_undo=True))
+            self.assertEqual(restored['tracks'][0], dict(id=7, revision=3, vehicle=car['id'], can_undo=True, name='Amber'))
             self.save(client, result, change(revision=1), status=409)
             empty = self.save(client, restored, change(revision=3, undo=True))
-            self.assertEqual(empty['tracks'], [dict(id=7, revision=4, vehicle=None, can_undo=False)])
+            self.assertEqual(empty['tracks'], [dict(id=7, revision=4, vehicle=None, can_undo=False, name='Amber')])
             self.save(client, empty, change(revision=4, undo=True), status=409)
             journal = PracticeStore(self.ws, self.session)
             journal.prepare()
@@ -291,7 +291,7 @@ class RecordedAssignments(unittest.TestCase):
                 self.save(client, fresh, change(), new_name='Stale', status=409)
             replaced = self.read(client)
             self.assertEqual(replaced['identities'], first['identities'])
-            self.assertEqual(replaced['tracks'], [dict(id=8, revision=0, vehicle=None, can_undo=False)])
+            self.assertEqual(replaced['tracks'], [dict(id=8, revision=0, vehicle=None, can_undo=False, name='Amber')])
 
     def test_only_observed_intervals_can_be_assigned_and_invalid_batches_leave_no_trace(self):
         samples = self.car['samples']

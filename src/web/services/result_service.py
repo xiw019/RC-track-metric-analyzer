@@ -17,7 +17,6 @@ from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for, measure_samples
 from . import media
 from .activity_catalogue import CatalogueUnavailable
-from .recording_assignments import assigned_vehicles
 from .recording_store import Recording, RecordingStore, ReportSource, Setup, SetupChanged, Snapshot, TracksChanged
 from .report_projection import load_projection, projection_key, save_projection
 
@@ -230,35 +229,6 @@ class ResultService:
             self._save_laps(source, pinned, _measured(result))
         return body, versions
 
-    def _summary(self, source, setup, tracks):
-        """Read the lap list and confirmed identities in the same catalogue snapshot."""
-        owner = source.source
-        with source.catalogue.transaction() as db:
-            current = source.snapshot(setup, tracks, db=db)
-            if not current.published:
-                return None
-            cars = saved_cars(db, [current.analysis.id])[current.analysis.id]
-            scope = (owner.run_id, source.video_id, current.analysis.id)
-            assigned = assigned_vehicles(db, owner.session_id, [scope]).get(source.video_id, {})
-        line = current.setup.line
-        # A stored line means the system chose it for these laps because the setup has none.
-        chosen = current.analysis.finish is not None
-        return dict(cars=cars, has_finish=chosen or bool(line and line.finish), finish_default=chosen,
-                    fps=current.analysis.fps,
-                    damaged_names=False, assigned=assigned, link_id=source.video_id,
-                    session_id=owner.session_id, run_id=owner.run_id), current.versions
-
-    def summary(self, source, setup, tracks):
-        saved = self._summary(source, setup, tracks)
-        if saved is not None:
-            return saved
-        # Pending laps need the report geometry. Measure outside the read transaction.
-        _, versions = self.read(source, setup, tracks)
-        saved = self._summary(source, versions.setup, versions.tracks)
-        if saved is None:
-            raise CatalogueUnavailable('Timing summary pending. Try again.')
-        return saved
-
     def lap_samples(self, source, track, number, setup, tracks):
         """Measure one lap from its saved bounds, without building the whole report."""
         if not setup:
@@ -294,7 +264,7 @@ class ResultService:
         except (ValueError, TypeError, KeyError, ArithmeticError, cv2.error) as exc:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
         source.snapshot(versions.setup, versions.tracks)
-        return _lap_trace(source, track, number, video, rows, first), versions
+        return _lap_trace(source, video, rows, lap['started'], lap['at']), versions
 
     def _report_lap(self, source, track, number, versions):
         body, versions = self.read(source, versions.setup, versions.tracks)
@@ -304,11 +274,7 @@ class ResultService:
         lap = car and next((l for l in car['laps'] if l['lap_number'] == number), None)
         if not lap:
             raise HTTPException(404, 'Lap not found.')
-        video = result['video']
-        first = math.ceil(lap['start_time'] * video['fps'])
-        last = math.floor(lap['end_time'] * video['fps'])
-        rows = [row for row in car['samples'] if row['frame'] <= last]
-        return _lap_trace(source, track, number, video, rows, first), versions
+        return _lap_trace(source, result['video'], car['samples'], lap['start_time'], lap['end_time']), versions
 
     def _prepare_projection(self, source, raw, setup, unavailable):
         """Prepare just the missing measurement geometry, without rendering an editor preview."""
@@ -384,12 +350,21 @@ class ResultService:
             return result
 
 
-def _lap_trace(source, track, number, video, rows, first):
-    samples = [dict(frame=r['frame'], x=r['x'], y=r['y'], speed=r['speed'], observed=True)
-               for r in rows if r['observed'] and r['frame'] >= first]
-    return dict(session_id=source.source.session_id, run_id=source.source.run_id,
-                link_id=source.video_id, track=track, number=number, samples=samples,
-                width=video['width'], height=video['height'], frames=video['frames'])
+def _lap_trace(source, video, rows, start, end):
+    """One lap in the shape that a Live lap uses: [seconds, km/h, x, y, starts after a gap] in camera pixels."""
+    fps = video['fps']
+    first, last = math.ceil(start * fps), min(video['frames'] - 1, math.floor(end * fps))
+    step = max(1, math.ceil((last - first) / 600))
+    points, previous = [], None
+    for row in rows:
+        frame = row['frame']
+        if not row['observed'] or not first <= frame <= last:
+            continue
+        gap = previous is None or frame != previous + 1
+        previous = frame
+        if gap or (frame - first) % step == 0 or frame == last:
+            points.append([frame / fps - start, row['speed'], row['x'], row['y'], gap])
+    return dict(points=points, view=source.video_id, width=video['width'], height=video['height'])
 
 
 def _plane(recording, raw, setup):

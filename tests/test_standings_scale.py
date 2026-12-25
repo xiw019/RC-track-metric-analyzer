@@ -44,7 +44,6 @@ class StandingsScaleTests(unittest.TestCase):
         reads = sum(sql.lstrip().upper().startswith(('SELECT', 'WITH')) for sql in queries)
         self.assertGreater(reads, 0)
         self.assertEqual(board['pending'], [])
-        self.assertEqual(board['damaged_names'], [])
         return board['entries'], reads
 
     def test_more_recordings_do_not_add_queries_or_mix_assignments(self):

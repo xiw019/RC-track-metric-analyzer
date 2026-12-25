@@ -1,13 +1,14 @@
 """Select one timing result per outing without joining unrelated source clocks."""
 
 import hashlib
+from itertools import groupby
 import json
 
-from ...analysis.metrics import SUMMARY, car_summary
+from ...analysis.metrics import vehicle_summaries
 from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from .practice_identity import history
 from .recording_assignments import assigned_vehicles
-from .recording_store import Analysis, read_setup
+from .recording_store import Analysis, SetupChanged, TracksChanged, read_setup
 from .result_service import saved_cars
 from .vehicle_directory import VehicleDirectory
 from .vehicle_shells import Shells
@@ -94,22 +95,6 @@ def _car(key, run, *, link, vehicle_id, vehicle, name, review, reason, on_track,
                            missed=lap['missed'], sectors=lap['sectors']) for lap in laps])
 
 
-def _vehicles(cars):
-    """Lap values of each vehicle across all of its rows, by the rule of the stored record.
-
-    A vehicle can have several Stints or recorded tracks. Their laps join in row order.
-    """
-    grouped = {}
-    for car in cars:
-        grouped.setdefault(car['vehicle_id'], []).append(car)
-    vehicles = []
-    for key, rows in grouped.items():
-        summary = car_summary([lap['duration'] for car in rows for lap in car['laps']])
-        vehicles.append(dict(vehicle_id=key, cars=[car['id'] for car in rows],
-                             **{name: summary[name] for name in SUMMARY[:5]}))
-    return vehicles
-
-
 def _live_cars(db, workspace, session, runs):
     rows = history(db, session, runs)
     journal = {}
@@ -144,7 +129,10 @@ def _recorded_cars(run, link, analysis, cars, assigned):
 
 
 def standings(workspace, session):
-    """Read one clock per Run. Never fetch alternate cameras for an explicit or Live choice."""
+    """Read one clock per Run. Never fetch alternate cameras for an explicit or Live choice.
+
+    vehicles joins every Run. run_vehicles holds the same records for each Run on its own.
+    """
     entries, pending = [], []
     with workspace.catalogue.transaction() as db:
         inputs = workspace.catalogue.result_inputs(db, session)
@@ -177,8 +165,9 @@ def standings(workspace, session):
                 continue
             analysis = index[link][0].id
             entries.extend(_recorded_cars(run, link, analysis, cars[analysis], assignments.get(link, {})))
-    return dict(session_id=session, entries=entries, vehicles=_vehicles(entries), pending=pending,
-                damaged_names=[])
+    by_run = {run: vehicle_summaries(list(rows)) for run, rows in groupby(entries, key=lambda row: row['run'])}
+    return dict(session_id=session, entries=entries, vehicles=vehicle_summaries(entries), run_vehicles=by_run,
+                pending=pending)
 
 
 def _live_state(db, run):
@@ -203,7 +192,7 @@ def _recorded_state(db, link, analysis):
                 lap_length=analysis.length)
 
 
-def _read_metrics(workspace, db, session, run, source):
+def _read_metrics(workspace, db, session, run, source, pins=(None, None)):
     results, inputs = _snapshot(workspace, db, session, run)
     if source is None:
         result = _adopted(results, inputs.choice)
@@ -217,40 +206,44 @@ def _read_metrics(workspace, db, session, run, source):
             raise NotFound('This result is not available for this Run.')
     if result['kind'] == 'live':
         return dict(_live_state(db, run), source='live',
-                    cars=_live_cars(db, workspace, session, [run]).get(run, [])), None
+                    cars=_live_cars(db, workspace, session, [run]).get(run, [])), result
+    for pinned, current, changed in zip(pins, result['revision'].split('.'), (TracksChanged, SetupChanged)):
+        if pinned is not None and pinned != current:
+            raise changed()
     link = next(item for item in inputs.cameras if item.link.id == result['id'])
     if not result['published']:
-        return None, (link, result)
+        return link, result
     analysis = _published(db, [link])[link.link.id][0]
     scope = (run, link.link.id, analysis.id)
     assigned = assigned_vehicles(db, session, [scope]).get(link.link.id, {})
     cars = saved_cars(db, [analysis.id])[analysis.id]
     return dict(_recorded_state(db, link.link.id, analysis), source=link.link.id,
-                cars=_recorded_cars(run, link.link.id, analysis.id, cars, assigned)), None
+                cars=_recorded_cars(run, link.link.id, analysis.id, cars, assigned)), result
 
 
-def run_metrics(workspace, session, run, *, source=None, service):
+def run_metrics(workspace, session, run, *, source=None, pins=(None, None), service):
     """The stored metrics of one Run, in one shape for a recording and a Live capture.
 
     Read the adopted result, or the named one. Nothing is measured here unless a
     calibrated recording still waits for the geometry that only its report read prepares.
+    pins are the track and setup versions that a caller already displays. The second
+    value is the revision that was read, which the lap traces of a recording must match.
     """
     with workspace.catalogue.transaction() as db:
-        state, pending = _read_metrics(workspace, db, session, run, source)
-    if pending:
+        state, result = _read_metrics(workspace, db, session, run, source, pins)
+    if not result['published']:
         # Pending laps need the report geometry. Measure outside the read transaction.
-        link, result = pending
         tracks, setup = result['revision'].split('.')
-        service.read(workspace.store.bound_report(workspace.home, link), setup, tracks)
+        service.read(workspace.store.bound_report(workspace.home, state), setup, tracks)
         with workspace.catalogue.transaction() as db:
-            state, pending = _read_metrics(workspace, db, session, run, source)
-        if pending:
+            state, result = _read_metrics(workspace, db, session, run, source, (tracks, setup))
+        if not result['published']:
             raise CatalogueUnavailable('Timing summary pending. Try again.')
     cars = state.pop('cars')
-    return dict(session_id=session, run_id=run, **state,
+    return result['revision'], dict(session_id=session, run_id=run, **state,
                 cars=[dict(id=car['id'], label=car['name'], review=car['review'], on_track=car['on_track'],
                            vehicle_id=car['vehicle_id'], vehicle=car['vehicle'], **car['summary']) for car in cars],
-                vehicles=_vehicles(cars),
+                vehicles=vehicle_summaries(cars),
                 laps=[dict(id=lap['id'], car=lap['car'], number=lap['number'], duration=lap['duration'],
                            start=lap['start'], estimated=lap['estimated'], missed=lap['missed'],
                            sectors=lap['sectors']) for car in cars for lap in car['laps']])

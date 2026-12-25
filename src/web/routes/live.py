@@ -418,10 +418,6 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
 def register_practice(app: FastAPI, current_user, store: RecordingStore):
     """Read committed timing independently of camera operation."""
-    @app.get('/api/practice/{key}/runs/{run}')
-    def analysis(key: str, run: str, after: int = 0, username=current_user):
-        return RunAnalysis(ActivityWorkspace(store, username), key, run).summary(after)
-
     @app.get('/api/practice/{key}/runs/{run}/laps/{stint}/{number}')
     def trace(key: str, run: str, stint: str, number: int, username=current_user):
         return RunAnalysis(ActivityWorkspace(store, username), key, run).trace(stint, number)

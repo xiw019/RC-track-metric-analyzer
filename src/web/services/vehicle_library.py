@@ -3,6 +3,7 @@ from contextlib import contextmanager
 
 import cv2
 
+from ...analysis.metrics import vehicle_summaries
 from .activity_catalogue import Conflict, NotFound
 from .practice_identity import history, record_change, require_session, visible_stint
 from . import media, practice_video, reid_feedback, vehicle_shells
@@ -44,7 +45,7 @@ class VehicleLibrary:
                     row['previous_shell'] = True
             for car in identities:
                 car.update(cross_session=directory.shared(car['id']), shell_revision=shells.revision(car['id']))
-            data = dict(entries=rows, identities=identities)
+            data = dict(entries=rows, identities=identities, vehicles=vehicle_summaries(rows))
             training = reid_feedback.collect(db, self.session, data)
         return reid_feedback.recommend(data, *training, shells=shells)
 

@@ -31,12 +31,6 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
     saved = '/api/activities/{session_id}/runs/{run_id}/sources/{link_id}'
     tracks_header = Header(None, alias=TRACKS_HEADER)
 
-    @app.get(saved + '/summary')
-    def summary(session_id: str, run_id: str, link_id: str, response: Response, username=current_user,
-                setup: str | None = setup_header, tracks: str | None = tracks_header):
-        source = store.report_source(username, session_id, run_id, link_id)
-        return _versioned(response.headers, service.summary(source, setup, tracks))
-
     @app.get(saved + '/laps/{track}/{number}')
     def lap(session_id: str, run_id: str, link_id: str, track: int, number: int, response: Response,
             username=current_user, setup: str | None = setup_header, tracks: str | None = tracks_header):

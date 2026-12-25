@@ -96,7 +96,7 @@ def durations(entry):
 # The Run metrics contract. A client builds one panel against exactly these names.
 METRICS = {'session_id', 'run_id', 'source', 'open', 'calibrated', 'track_detected', 'finish', 'lap_length',
            'cars', 'vehicles', 'laps'}
-VEHICLE = {'vehicle_id', 'cars', *SUMMARY[:5]}
+VEHICLE = {'vehicle_id', 'cars', *SUMMARY}
 CAR = {'id', 'label', 'review', 'on_track', 'vehicle_id', 'vehicle', *SUMMARY}
 LAP = {'id', 'car', 'number', 'duration', 'start', 'estimated', 'missed', 'sectors'}
 
@@ -134,7 +134,7 @@ class RecordedGoldenTests(unittest.TestCase):
         self.assertEqual([(r['id'], r['kind'], r['published']) for r in result['results']],
                          [(self.link, 'recording', True)])
         board = self.get(f'/activities/{self.session}/standings').json()
-        self.assertEqual((board['pending'], board['damaged_names']), ([], []))
+        self.assertEqual(board['pending'], [])
         entry, = board['entries']
         self.assertEqual((entry['run'], entry['name'], entry['review']), (self.run_id, 'Amber', True))
         self.assertEqual([lap['number'] for lap in entry['laps']], [1, 2])
@@ -194,7 +194,7 @@ class RecordedGoldenTests(unittest.TestCase):
         # The marked 300 by 160 pixel plane is 6 by 3.2 metres.
         points = [(s['x'] * .02, s['y'] * .02) for s in self.car['samples']]
         length = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
-        self.assertAlmostEqual(car['stats']['measured_distance'], length, delta=.01 * length)
+        self.assertAlmostEqual(car['summary']['distance'], length, delta=.01 * length)
 
     def test_exports_repeat_the_displayed_report(self):
         exported = self.get(f'/videos/{self.link}/export/json').json()
@@ -274,10 +274,9 @@ class DefaultLineTests(unittest.TestCase):
         self.assertTrue(LAPS[0] < lap['duration'] < LAPS[1])
         self.assertEqual(metrics['cars'][0]['laps'], 1)
         self.assertEqual(report['calibration']['finish'], [])
-        # One held peak for the stored summary, the analysis JSON and the desk. A single sample can exceed it.
+        # The stored summary holds the peak. A single sample can exceed it.
         peak = metrics['cars'][0]['peak_speed']
-        self.assertEqual((report['cars'][0]['stats']['top_speed'], next(iter(report['chrono']['cars'].values()))['top_speed']),
-                         (peak, peak))
+        self.assertEqual(report['cars'][0]['summary']['peak_speed'], peak)
         self.assertGreater(max(s['speed'] for s in report['cars'][0]['samples'] if s['speed'] is not None), peak)
 
         save_setup(store, 'local', link, calibration=dict(plane, finish=FINISH))
@@ -302,11 +301,11 @@ class LiveGoldenTests(unittest.TestCase):
             session, = get('/activities').json()
             board = get(f"/activities/{session['id']}/standings").json()
             recent = get(f"/practice/{session['id']}/laps").json()
-            runs = [get(f"/practice/{session['id']}/runs/{run['id']}").json() for run in session['runs']]
+            runs = [get(f"/activities/{session['id']}/runs/{run['id']}/metrics").json() for run in session['runs']]
             replies.append((session, board, recent, runs))
         self.assertEqual(replies[0], replies[1])
         session, board, recent, runs = replies[1]
-        self.assertEqual((board['pending'], board['damaged_names']), ([], []))
+        self.assertEqual(board['pending'], [])
         entries = board['entries']
         self.assertEqual([e['run'] for e in entries], [run['id'] for run in session['runs']])
         first = entries[0]['vehicle_id']
@@ -332,10 +331,10 @@ class LiveGoldenTests(unittest.TestCase):
                          committed[::-1])
         self.assertFalse(recent['more'])
         self.assertEqual([[lap['duration'] for lap in run['laps']] for run in runs], [s[1] for s in STINTS])
-        self.assertEqual([run['reason'] for run in runs], [s[4] for s in STINTS])
         # Each crossing stored the Stint's summary. The metrics read loads it and measures nothing.
-        for run, entry, (start, laps, *_) in zip(session['runs'], entries, STINTS, strict=True):
-            metrics = get(f"/activities/{session['id']}/runs/{run['id']}/metrics").json()
+        for run, metrics, entry, (start, laps, *_) in zip(session['runs'], runs, entries, STINTS, strict=True):
+            # A Run filter on the dashboard reads the same vehicle record as the Run itself.
+            self.assertEqual(board['run_vehicles'][run['id']], metrics['vehicles'])
             assert_contract(self, metrics)
             self.assertEqual((metrics['source'], metrics['open'], metrics['calibrated'], metrics['lap_length']),
                              ('live', False, False, None))

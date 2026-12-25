@@ -19,32 +19,10 @@ class RunAnalysis:
 
     def _check(self, db):
         if db is not None:
-            row = db.execute(f"""SELECT u.name, r.reason FROM {VISIBLE_RUNS}
-                WHERE r.session=? AND r.id=?""",
-                             (self.session, self.run)).fetchone()
-            if row:
-                return row
+            if db.execute(f'SELECT 1 FROM {VISIBLE_RUNS} WHERE r.session=? AND r.id=?',
+                          (self.session, self.run)).fetchone():
+                return
         raise NotFound('Run not found.')
-
-    def summary(self, after=0):
-        with self.catalogue.transaction() as db:
-            run = self._check(db)
-            entries = db.execute("""SELECT s.id, s.vehicle, s.reason, v.name FROM stints s
-                LEFT JOIN practice_entries e ON e.session=? AND e.number=s.vehicle
-                LEFT JOIN practice_vehicles v ON v.id=e.vehicle_id
-                WHERE s.run=? ORDER BY s.rowid""", (self.session, self.run)).fetchall()
-            laps = db.execute("""SELECT p.rowid AS cursor, p.stint, p.number, p.duration
-                FROM passages p JOIN stints s ON s.id=p.stint
-                WHERE s.run=? AND p.rowid>? ORDER BY p.rowid LIMIT 500""",
-                              (self.run, after)).fetchall()
-        vehicles = []
-        for stint, number, reason, name in entries:
-            entry = dict(id=stint, vehicle=number, reason=reason)
-            if name is not None:
-                entry['name'] = name
-            vehicles.append(entry)
-        return dict(name=run['name'], reason=run['reason'], entries=vehicles,
-                    laps=[dict(lap) for lap in laps], more=len(laps) == 500)
 
     def _lap(self, db, stint, number):
         self._check(db)

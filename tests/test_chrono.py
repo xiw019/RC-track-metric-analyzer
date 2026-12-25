@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from src.analysis.metrics import SUMMARY, Chord, analyse_race, car_summary, held, lap_stats
+from src.analysis.metrics import SUMMARY, Chord, analyse_race, car_summary, held, vehicle_summaries
 
 
 def oval_car(car_id, lap_times, fps=30, slow_corner=True):
@@ -52,19 +52,14 @@ def point(d, straight=6.0, radius=1.0):
 
 class LapStatsTests(unittest.TestCase):
     def test_slow_laps_leave_the_average_and_consistency(self):
-        stats = lap_stats([10.0, 10.2, 9.9, 13.0, 10.1, 10.0])
-        self.assertEqual(stats['clean'], [True, True, True, False, True, True])
+        stats = car_summary([10.0, 10.2, 9.9, 13.0, 10.1, 10.0])
         self.assertAlmostEqual(stats['average'], 10.04)
-        self.assertAlmostEqual(stats['best5'], (9.9 + 10.0 + 10.0 + 10.1 + 10.2) / 5)
-        self.assertAlmostEqual(stats['best3_run'], 30.1)
         self.assertGreater(stats['consistency'], 98)
+        self.assertEqual((stats['laps'], stats['last'], stats['best']), (6, 10.0, 9.9))
 
     def test_few_laps_leave_out_what_cannot_be_judged(self):
-        stats = lap_stats([10.0, 10.5])
-        self.assertIsNone(stats['best5'])
-        self.assertIsNone(stats['best3_run'])
-        self.assertIsNone(stats['consistency'])
-        self.assertIsNone(lap_stats([]))
+        self.assertIsNone(car_summary([10.0, 10.5])['consistency'])
+        self.assertEqual(car_summary([]), dict(dict.fromkeys(SUMMARY), laps=0))
 
     def test_a_record_must_hold_for_a_tenth_of_a_second(self):
         values = [10, 10, 30, 10, 10, 20, 20, 20, 20, 10]
@@ -75,15 +70,33 @@ class LapStatsTests(unittest.TestCase):
 
 class SummaryTests(unittest.TestCase):
     def test_a_live_car_gets_lap_values_and_no_motion(self):
-        summary = car_summary([10.0, 10.2, 9.9, 13.0, 10.1, 10.0])
+        summary = car_summary([10.0, 10.2])
         self.assertEqual(tuple(summary), SUMMARY)
-        self.assertEqual((summary['laps'], summary['last'], summary['best']), (6, 10.0, 9.9))
-        # The slow lap is in neither the average nor the consistency.
-        self.assertAlmostEqual(summary['average'], 10.04)
-        self.assertGreater(summary['consistency'], 98)
         self.assertEqual([summary[k] for k in SUMMARY[5:]], [None] * 6)
-        self.assertEqual(car_summary([])['laps'], 0)
-        self.assertIsNone(car_summary([])['average'])
+
+    def test_a_vehicle_joins_its_tracks_in_driving_order(self):
+        def track(key, run, link, summary, *laps):
+            return dict(id=key, run=run, link=link, vehicle_id='amber', summary=dict(dict.fromkeys(SUMMARY), **summary),
+                        laps=[dict(at=at, duration=duration, sectors=sectors) for at, duration, sectors in laps])
+
+        # The recording stored its later track first.
+        late = track('late', 'a', 'cam', dict(peak_speed=30, distance=20, peak_g=1.5, observed=.9), (30, 9, [3, 2, 4]))
+        early = track('early', 'a', 'cam', dict(peak_speed=40, distance=22, average_speed=20), (10, 8, [2, 3, 3]),
+                      (19, 20, None))
+        joined, = vehicle_summaries([late, early])
+        self.assertEqual((joined['vehicle_id'], joined['cars']), ('amber', ['late', 'early']))
+        self.assertEqual((joined['laps'], joined['last'], joined['best'], joined['average']), (3, 9, 8, 8.5))
+        self.assertEqual((joined['peak_speed'], joined['peak_g'], joined['distance']), (40, 1.5, 42))
+        self.assertEqual(joined['ideal'], 7)
+        # The records do not hold the sample counts that these two need.
+        self.assertEqual((joined['average_speed'], joined['observed']), (None, None))
+        # Runs join in Session order. Their sectors belong to different start lines.
+        other = track('next', 'b', 'cam2', dict(distance=None), (5, 7, [1, 1, 5]))
+        joined, = vehicle_summaries([late, early, other])
+        self.assertEqual((joined['last'], joined['ideal'], joined['distance']), (7, None, 42))
+        # One row keeps its stored record.
+        single, = vehicle_summaries([early])
+        self.assertEqual({k: single[k] for k in SUMMARY}, early['summary'])
 
     def test_a_recorded_car_adds_held_peaks_and_the_ideal_lap(self):
         car = oval_car(1, [6.0, 6.2, 6.1])
@@ -91,8 +104,6 @@ class SummaryTests(unittest.TestCase):
         summary = race['cars']['1']['summary']
         self.assertEqual((summary['laps'], summary['best'], summary['distance']), (3, 6.0, 55.5))
         self.assertEqual(summary['ideal'], race['cars']['1']['ideal']['time'])
-        self.assertEqual(summary['peak_speed'], race['cars']['1']['top_speed'])
-        self.assertEqual(summary['peak_g'], race['cars']['1']['max_g'])
         speeds = [s['speed'] for s in car['samples'] if s['speed'] is not None]
         self.assertLessEqual(summary['peak_speed'], max(speeds))
         self.assertAlmostEqual(summary['average_speed'], sum(speeds) / len(speeds))
@@ -126,10 +137,9 @@ class RaceTests(unittest.TestCase):
         for number, lap_time in zip('123', [6.0, 6.2, 6.1]):
             self.assertAlmostEqual(sum(laps[number]['sectors']), lap_time, delta=.01)
             self.assertAlmostEqual(laps[number]['time'][-1], lap_time, delta=.01)
-            self.assertEqual(len(laps[number]['brakes']), 2)
         ideal = race['cars']['1']['ideal']
         self.assertLessEqual(ideal['time'], 6.0 + 1e-9)
-        self.assertEqual(race['cars']['2']['stats']['best'], 6.3)
+        self.assertEqual(race['cars']['2']['summary']['best'], 6.3)
 
     def test_without_floor_positions_only_lap_times_are_analysed(self):
         car = oval_car(1, [6.0, 6.2, 6.1])
@@ -137,7 +147,7 @@ class RaceTests(unittest.TestCase):
             s['world'] = None
         race = analyse_race([car], 30)
         self.assertNotIn('corners', race)
-        self.assertEqual(race['cars']['1']['stats']['laps'], 3)
+        self.assertEqual(race['cars']['1']['summary']['laps'], 3)
         self.assertEqual(race['cars']['1']['laps'], {})
 
 

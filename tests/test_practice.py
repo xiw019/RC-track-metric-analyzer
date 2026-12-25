@@ -29,6 +29,7 @@ from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
 from src.web.services.run_analysis import RunAnalysis, lap_trace
+from src.web.services.run_results import run_metrics
 import timed_run
 
 
@@ -69,7 +70,11 @@ class PracticeTests(unittest.TestCase):
         self.store.begin_run('all', 'Morning')
         run = self.store.run.id
         report = RunAnalysis(self.ws, self.key, run)
-        self.assertEqual(report.summary()['entries'], [])
+
+        def metrics(session=self.key):
+            return run_metrics(self.ws, session, run, source='live', service=None)[1]
+
+        self.assertEqual(metrics()['cars'], [])
         with self.assertRaises(Conflict):
             PracticeStore(self.ws, self.key).begin_run('selected')
         self.store.projection = dict(id='first', ppm=10, width=100, height=60,
@@ -79,20 +84,19 @@ class PracticeTests(unittest.TestCase):
         self.store.sample(stint, 1.1, (2, 2, 4, 4))
         self.store.flush(lap=(stint, 1, 1.2, .2))
         self.store.flush(leaving=[stint], reason='idle')
-        lap, = report.summary()['laps']
-        self.assertEqual(report.summary(lap['cursor'])['laps'], [])
+        lap, = metrics()['laps']
+        self.assertEqual((lap['id'], lap['duration']), (f'{stint}/1', .2))
         self.store.projection = None
         other, _ = self.store.admit(5)
-        self.assertIsNone(report.summary()['reason'])
+        self.assertTrue(metrics()['open'])
         self.assertEqual(report.trace(stint, 1)['points'][1][1], 3.6)
         with self.assertRaises(NotFound):
-            RunAnalysis(self.ws, 'b'*24, run).summary()
+            metrics('b'*24)
         with self.assertRaises(NotFound):
             report.trace(other, 1)
         self.store.end_run('stopped')
-        self.assertEqual(report.summary()['reason'], 'stopped')
-        self.assertEqual(report.summary()['name'], 'Morning')
-        self.assertEqual(len(report.summary()['entries']), 2)
+        self.assertFalse(metrics()['open'])
+        self.assertEqual(len(metrics()['cars']), 2)
 
     def test_only_clicks_start_clocks_and_write_samples(self):
         engine = Practice(self.store, [(145, 0), (145, 300)], selected_only=True)

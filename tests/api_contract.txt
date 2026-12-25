@@ -7,7 +7,7 @@ PUT /api/activities/{key}/order path:key:string body:application/json:RunOrder
 POST /api/activities/{key}/runs path:key:string body:application/json:RunCreate
 POST /api/activities/{key}/runs/import path:key:string body:application/json:RunImport
 PUT /api/activities/{key}/runs/{run_id} path:key:string path:run_id:string body:application/json:RunDraft
-GET /api/activities/{key}/runs/{run_id}/metrics path:key:string path:run_id:string query:source?:null|string
+GET /api/activities/{key}/runs/{run_id}/metrics header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:key:string path:run_id:string query:source?:null|string
 GET /api/activities/{key}/runs/{run_id}/results path:key:string path:run_id:string
 PUT /api/activities/{key}/runs/{run_id}/results path:key:string path:run_id:string body:application/json:AdoptResult
 POST /api/activities/{key}/runs/{run_id}/sources path:key:string path:run_id:string body:application/json:LinkDraft
@@ -18,7 +18,6 @@ GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/assignments pat
 PATCH /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/assignments path:link_id:string path:run_id:string path:session_id:string body:application/json:TrackBatch
 GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/laps/{track}/{number} header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:link_id:string path:number:integer path:run_id:string path:session_id:string path:track:integer
 GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/report header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:link_id:string path:run_id:string path:session_id:string
-GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/summary header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:link_id:string path:run_id:string path:session_id:string
 GET /api/activity-trash
 POST /api/activity-trash/{entry}/restore path:entry:string
 GET /api/device
@@ -51,7 +50,6 @@ GET /api/practice/{key}/identities/summary path:key:string
 GET /api/practice/{key}/laps path:key:string query:before?:integer|null query:limit?:integer
 DELETE /api/practice/{key}/photos/{stint} path:key:string path:stint:string query:revision:integer query:shell_revision:integer
 GET /api/practice/{key}/photos/{stint} path:key:string path:stint:string
-GET /api/practice/{key}/runs/{run} path:key:string path:run:string query:after?:integer
 GET /api/practice/{key}/runs/{run}/laps/{stint}/{number} path:key:string path:number:integer path:run:string path:stint:string
 GET /api/practice/{key}/runs/{run}/laps/{stint}/{number}/video path:key:string path:number:integer path:run:string path:stint:string
 GET /api/practice/{key}/runs/{run}/laps/{stint}/{number}/video/{source} path:key:string path:number:integer path:run:string path:source:string path:stint:string

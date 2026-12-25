@@ -125,8 +125,9 @@ def recording_assignments(workspace, session, run, link, *, change=None):
         # An alias edit invalidates a form without creating a new measurement.
         if change and change.tracks_version != analysis.version:
             raise TracksChanged()
-        spans = {track: (first, last) if first is not None else None for track, first, last in db.execute(
-            'SELECT track, first, last FROM analysis_track WHERE analysis=? ORDER BY rowid', (analysis.id,))}
+        rows = db.execute("""SELECT track, first, last, COALESCE(NULLIF(alias, ''), NULLIF(name, ''), '#' || track)
+            FROM analysis_track WHERE analysis=? ORDER BY rowid""", (analysis.id,)).fetchall()
+        spans = {track: (first, last) if first is not None else None for track, first, last, _ in rows}
         identities, tracks = _snapshot(db, workspace, (session, run, link, analysis.id), spans, change)
     return dict(session_id=session, run_id=run, link_id=link, tracks_version=analysis.version,
-                identities=identities, tracks=tracks)
+                identities=identities, tracks=[dict(track, name=name) for track, (*_, name) in zip(tracks, rows)])

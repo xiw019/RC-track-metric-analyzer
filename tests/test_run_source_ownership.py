@@ -464,7 +464,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
         path.unlink()
         real.replace(path)
         self.assert_report(0)
-        saved = '/api/activities/{}/runs/{}/sources/{}/summary'.format(*self.headers.values())
+        saved = '/api/activities/{}/runs/{}/sources/{}/assignments'.format(*self.headers.values())
         self.client.get(saved).raise_for_status()
         (self.folder / 'report-motion.npz').symlink_to(real)
         self.assertEqual(self.client.get(saved).status_code, 404)
@@ -544,7 +544,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.assertEqual(moved['id'], run)
         self.assertNotIn('timing', moved)
         for key in (other.id, self.session.id):
-            self.assertEqual(self.client.get(f'/api/practice/{key}/runs/{run}').status_code, 404)
+            self.assertEqual(self.client.get(f'/api/activities/{key}/runs/{run}/metrics').status_code, 404)
             self.assertEqual(self.client.get(f'/api/practice/{key}/laps').json()['laps'], [])
 
     def test_new_library_neither_adopts_nor_writes_the_document_store(self):
