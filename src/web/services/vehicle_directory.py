@@ -4,8 +4,7 @@ from collections import defaultdict
 from functools import cached_property
 import secrets
 
-from . import measurement_index
-from .activity_catalogue import Conflict, NotFound, bound_recordings
+from .activity_catalogue import Conflict, NotFound
 from .practice_identity import VISIBLE_STINTS
 
 
@@ -71,7 +70,7 @@ class VehicleDirectory:
         else:
             total = len(stints)
             cars.update(row['vehicle_id'] for row in stints)
-        cars.update(_recorded(self.db, self.workspace, self.session, cars))
+        cars.update(_recorded(self.db, self.session, cars))
         return total, cars
 
     def identities(self, stints=None):
@@ -99,7 +98,7 @@ class VehicleDirectory:
         return vehicle
 
 
-def _recorded(db, workspace, session, known):
+def _recorded(db, session, known):
     # A reserved number outlives clear, undo, Trash and reanalysis. Resolve only
     # anonymous candidates without a visible Stint, against their current link.
     candidates = defaultdict(set)
@@ -108,10 +107,8 @@ def _recorded(db, workspace, session, known):
         WHERE session=? AND vehicle IS NOT NULL""", (session,)):
         if vehicle not in known:
             candidates[link, version].add(vehicle)
-    links = bound_recordings(db, list({link for link, _ in candidates}))
-    reports = [workspace.store.bound_report(workspace.home, link) for link in links.values()]
-    index = measurement_index.lookup_many(db, reports)
-    for source in reports:
-        indexed = index.get(source.video_id)
-        version = indexed['analysis'] if indexed else source.artifact_version('tracks.json')
-        yield from candidates.get((source.video_id, version), ())
+    current = dict(db.execute("""SELECT a.source, a.id FROM analysis a
+        JOIN visible_sources s ON s.id=a.source WHERE s.session=?""", (session,)))
+    for (link, version), vehicles in candidates.items():
+        if current.get(link) == version:
+            yield from vehicles

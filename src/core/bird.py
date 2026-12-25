@@ -88,25 +88,20 @@ def _rectify(points, lens):
 
 @dataclass(frozen=True, slots=True)
 class ProjectionInputs:
-    """The lens and matching floor grid used by one camera projection."""
+    """The saved lens document and an optional floor grid for one camera projection."""
 
-    lens: dict | None
-    grid: dict | None
-
-    @classmethod
-    def read(cls, video, folder, use_grid):
-        lens = read_optional(folder / 'lens.json')
-        grid = read_optional(folder / 'floor.json') if use_grid else None
-        return cls(lens, grid if grid and grid['file'] == file_key(video) else None)
+    lens: dict | None = None
+    grid: dict | None = None
 
 
 class FloorProjection:
     """Reference image geometry, independent of the replay crop and camera motion."""
     def __init__(self, video, folder, cal, manual_matrix, *, inputs: ProjectionInputs | None = None):
         self.video, self.folder = video, folder
-        if inputs is None:
-            inputs = ProjectionInputs.read(video, folder, cal.use_grid)
-        self.lens, self.grid = inputs.lens, inputs.grid
+        inputs = inputs or ProjectionInputs()
+        # A grid measured on another file does not describe this camera.
+        self.lens = inputs.lens
+        self.grid = inputs.grid if cal.use_grid and inputs.grid and inputs.grid['file'] == file_key(video) else None
         self.reference = 0 if self.grid else cal.reference
         self.fit = None
         marks = self.grid.get('intersections') if self.grid else cal.tile_points

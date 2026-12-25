@@ -1,6 +1,5 @@
 """Check visible frame counts for existing, converted and damaged MP4 recordings."""
 from itertools import repeat
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -13,7 +12,7 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 from fastapi.testclient import TestClient
-from run_fixture import RunClient
+from run_fixture import RunClient, publish_tracks
 
 from src.core.bidirectional import refine
 from src.core.encoding import encoder
@@ -100,20 +99,22 @@ class VideoFrameTests(unittest.TestCase):
         self.assertEqual([row['frame'] for row in result['cars'][0]['samples']], list(range(60)))
 
         # Earlier workers saved the container count even on successful short runs.
-        saved = self.path.parent.parent / 'studio' / result['video']['id'] / 'tracks.json'
-        before = json.loads(saved.read_text())
+        link = result['video']['id']
+        recording = client.links[link]
+        before = recording.read_tracks()
         before['video']['frames'] = 72
-        saved.write_text(json.dumps(before))
+        publish_tracks(client.store, 'local', link, before)
         resume = dict(body, frame=30, keep_prefix=True)
         self.assertEqual(self.track(client, url, resume)['status'], 'done')
-        after = json.loads(saved.read_text())
+        after = recording.read_tracks()
         self.assertEqual(after['video']['frames'], 60)
         self.assertEqual(after['corrected_frame'], 30)
         self.assertEqual(after['cars'][0]['samples'][:30], before['cars'][0]['samples'][:30])
         before['video']['frames'] = 71
-        saved.write_text(json.dumps(before))
+        published = publish_tracks(client.store, 'local', link, before)
         self.assertEqual(self.track(client, url, resume)['status'], 'error')
-        self.assertEqual(json.loads(saved.read_text()), before)
+        self.assertEqual(recording.tracks_version(), published)
+        self.assertEqual(recording.read_tracks(), before)
 
     def test_preview_and_conversion_keep_the_final_frame_duration(self):
         from src.web.preview import make_preview, normalise_video

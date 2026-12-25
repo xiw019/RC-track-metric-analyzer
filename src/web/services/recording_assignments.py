@@ -3,6 +3,9 @@
 from dataclasses import dataclass
 import json
 
+from fastapi import HTTPException
+
+from .recording_store import TracksChanged, current_analysis
 from .vehicle_directory import VehicleDirectory
 from .activity_catalogue import Conflict, NotFound
 
@@ -41,14 +44,6 @@ def _previous(db, scope, track, revision):
     if not row:
         raise Conflict('Missing vehicle assignment history.')
     return _Assignment(*row)
-
-
-def _spans(saved):
-    spans = {}
-    for car in saved['cars']:
-        frames = [row['frame'] for row in car['samples'] if row.get('observed', True)]
-        spans[car['id']] = (min(frames), max(frames)) if frames else None
-    return spans
 
 
 def _check_overlap(states, spans):
@@ -119,19 +114,19 @@ def _snapshot(db, workspace, scope, spans, change):
 
 
 def recording_assignments(workspace, session, run, link, *, change=None):
-    store = workspace.store
-    report = store.report_source(workspace.owner, session, run, link)
-    with store.lock:
-        version = change.tracks_version if change else report.tracks_version()
-    # Parse large files outside both locks. Recheck ownership and publication before use.
-    spans = _spans(report.read_tracks(guard=store.lock, expected=version))
-    # An alias edit invalidates a form without creating a new measurement.
-    scope = session, run, link, version.partition(':')[0]
-    with store.lock:
-        store.bound_report(workspace.home, report.source).verify_tracks(version)
-        with workspace.catalogue.transaction(write=change is not None) as db:
-            if report.source != workspace.catalogue.bound_recording(db, link):
-                raise NotFound('Recording not found.')
-            identities, tracks = _snapshot(db, workspace, scope, spans, change)
-    return dict(session_id=session, run_id=run, link_id=link, tracks_version=version,
+    """Read the observed spans and apply the change in one snapshot of the committed analysis."""
+    report = workspace.store.report_source(workspace.owner, session, run, link)
+    with workspace.catalogue.transaction(write=change is not None) as db:
+        if report.source != workspace.catalogue.bound_recording(db, link):
+            raise NotFound('Recording not found.')
+        analysis = current_analysis(db, link)
+        if analysis is None:
+            raise HTTPException(404, 'No tracking results yet.')
+        # An alias edit invalidates a form without creating a new measurement.
+        if change and change.tracks_version != analysis.version:
+            raise TracksChanged()
+        spans = {track: (first, last) if first is not None else None for track, first, last in db.execute(
+            'SELECT track, first, last FROM analysis_track WHERE analysis=? ORDER BY rowid', (analysis.id,))}
+        identities, tracks = _snapshot(db, workspace, (session, run, link, analysis.id), spans, change)
+    return dict(session_id=session, run_id=run, link_id=link, tracks_version=analysis.version,
                 identities=identities, tracks=tracks)

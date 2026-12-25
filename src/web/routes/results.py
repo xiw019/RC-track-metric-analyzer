@@ -77,15 +77,16 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
                    version: str | None = Header(None, alias=TRACKS_HEADER)):
         with queue.idle_recording(recording.owner, recording.video_id, 'Wait for tracking to finish before renaming a car.'):
             expected = edit_version(version)
-            saved = recording.read_tracks(expected=expected)
-            if not saved:
-                raise HTTPException(404, 'Track the recording first.')
-            car = next((c for c in saved['cars'] if c['id'] == car_id), None)
-            if car is None:
-                raise HTTPException(404, 'This car is no longer in the saved results.')
-            car['name'] = body.name
             recording.verify_current()
-            path = recording.names_path(expected.partition(':')[0])
-            store.atomic_json(path, {str(c['id']): c['name'] for c in saved['cars'] if c.get('name')})
-            response.headers[TRACKS_HEADER] = recording.tracks_version()
+            with recording.catalogue.transaction(write=True) as db:
+                analysis = recording.snapshot(expected_tracks=expected, db=db).analysis
+                if analysis is None:
+                    raise HTTPException(404, 'Track the recording first.')
+                # The samples keep their original name. Only the display override changes.
+                if db.execute('UPDATE analysis_track SET alias=? WHERE analysis=? AND track=?',
+                              (body.name, analysis.id, car_id)).rowcount != 1:
+                    raise HTTPException(404, 'This car is no longer in the saved results.')
+                edits, = db.execute('UPDATE analysis SET edits=edits+1 WHERE id=? RETURNING edits',
+                                    (analysis.id,)).fetchone()
+            response.headers[TRACKS_HEADER] = f'{analysis.id}:{edits}'
             return {'id': car_id, 'name': body.name}

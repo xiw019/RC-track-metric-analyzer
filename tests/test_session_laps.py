@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import cv2
 import numpy as np
-from run_fixture import RunClient
+from run_fixture import RunClient, publish_tracks, save_setup
 
 from src.auth import UserManager
 from src.core.lap_detector import LapDetector
@@ -77,8 +77,8 @@ class TimingTests(unittest.TestCase):
                 preview = client.get(url+'/overhead').json()
                 raw = dict(video=dict(id=video_id, fps=30), start_frame=0, end_frame=84,
                            cars=[dict(id=1, samples=circuit()), dict(id=6, samples=circuit()[:60])])
-                tracks = user/'studio'/video_id/'tracks.json'
-                tracks.write_text(json.dumps(raw))
+                analysis = publish_tracks(client.store, 'driver', video_id, raw)
+                tracks = client.links[video_id].tracks_file(analysis)
                 original = client.get(url+'/results').json()
                 view = original['bird']
                 self.assertEqual(view['planeKey'], preview['planeKey'])
@@ -118,12 +118,11 @@ class TimingTests(unittest.TestCase):
                 client.post('/api/login', json=dict(username='driver', password='test-password-123'))
                 video_id = client.import_run()
                 url = f'/api/videos/{video_id}'
-                studio = user/'studio'/video_id
                 sample = circuit()
                 sample[20].update(observed=False, state='predicted')
                 raw = dict(video=dict(meta, id=video_id), start_frame=0, end_frame=84,
                            cars=[dict(id=1, samples=sample), dict(id=6, samples=circuit()[:60])])
-                (studio/'tracks.json').write_text(json.dumps(raw))
+                tracks = client.links[video_id].tracks_file(publish_tracks(client.store, 'driver', video_id, raw))
                 gate = dict(finish=[list(point) for point in GATE], finish_reference=7)
                 for changes in [dict(finish_reference=85), dict(finish=[[5,5]]),
                                 dict(finish=[[2,2],[2,2]]), dict(finish=[[1,1],[100,10]])]:
@@ -144,8 +143,8 @@ class TimingTests(unittest.TestCase):
                 self.assertTrue(all(s['speed'] is None for c in result['cars'] for s in c['samples']))
                 self.assertEqual(client.put(url+'/timing', json={'finish': []}).status_code, 200)
                 self.assertFalse(client.get(url+'/results').json()['cars'][0]['laps'])
-                self.assertEqual(json.loads((studio/'tracks.json').read_text()), raw)
-                (studio/'calibration.json').write_text(gate_calibration().model_dump_json())
+                self.assertEqual(json.loads(tracks.read_text()), raw)
+                save_setup(client.store, 'driver', video_id, calibration=gate_calibration())
                 self.assertEqual(client.put(url+'/timing', json=gate).status_code, 409)
 
     def test_subframe_timestamps_and_video_frame_indices(self):
@@ -299,14 +298,13 @@ class TimingTests(unittest.TestCase):
                 client.post('/api/login', json=dict(username='driver',password='test-password-123'))
                 with patch('src.web.services.media.video_metadata', return_value={'frames': 85}):
                     video_id = client.import_run()
-                studio = user/'studio'/video_id
                 samples = circuit()
                 samples[20]['observed'] = False
                 samples[73].update(observed=False, state='lost')
                 raw = dict(video=dict(id=video_id, fps=30), start_frame=0, end_frame=84,
                            cars=[dict(id=1,samples=samples)])
-                (studio/'tracks.json').write_text(json.dumps(raw))
-                (studio/'calibration.json').write_text(gate_calibration().model_dump_json())
+                save_setup(client.store, 'driver', video_id, calibration=gate_calibration())
+                publish_tracks(client.store, 'driver', video_id, raw)
                 with patch('src.web.services.result_service.TrackPlane', side_effect=ValueError('test image space')):
                     table = client.get(f'/api/videos/{video_id}/export/csv')
                 self.assertEqual(table.status_code, 200)

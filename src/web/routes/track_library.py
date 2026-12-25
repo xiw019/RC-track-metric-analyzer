@@ -104,8 +104,7 @@ def register_track_library(app: FastAPI, user, store: RecordingStore):
 
     @app.get('/api/track-library/sources/{video_id}')
     def review(video_id: str, username=current):
-        with store.lock:
-            source = library.snapshot(username, video_id)
+        source = library.snapshot(username, video_id)
         if not source.mask or not source.mask.outer:
             raise HTTPException(422, 'Set the track limits before publishing this recording.')
         return dict(video_id=video_id, source_key=source.source_key, **source.mask.model_dump())

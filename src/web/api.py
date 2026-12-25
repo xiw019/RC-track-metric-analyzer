@@ -49,8 +49,8 @@ def create_api(
     manager = None if desktop else UserManager(data_root / 'users.json')
     sessions: dict[str, tuple[str, float]] = {}
     store = RecordingStore(data_root)
-    queue = TrackingJobs(store)
     results = ResultService(store)
+    queue = TrackingJobs(store, results)
     live = None
 
     @asynccontextmanager
@@ -134,13 +134,13 @@ def create_api(
         response.delete_cookie('rc_session')
         return {'ok': True}
 
-    register_recordings(app, user, store)
+    register_recordings(app, user, store, results)
     register_activities(app, user, store, queue, results)
     if desktop:
         live = register_live(app, user, store, queue)
     register_vehicles(app, current_user, store, live)
     register_track_library(app, user, store)
-    register_calibration(app, user, store)
+    register_calibration(app, user, store, results)
     register_tracking(app, user, store, queue)
     register_results(app, user, store, queue, results)
     register_exports(app, user, results)

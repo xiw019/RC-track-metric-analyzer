@@ -86,7 +86,7 @@ class ActivityCatalogue:
     """All active reads use the same relational ownership and archive visibility rules."""
 
     def __init__(self, home: Path):
-        self.path = home / 'run-library-v4.sqlite3'
+        self.path = home / 'run-library-v5.sqlite3'
 
     @contextmanager
     def transaction(self, *, write=False, timeout=3):
@@ -159,7 +159,7 @@ class ActivityCatalogue:
             summaries = activity_rows.summaries(db) if index else {}
             if index:
                 if not summaries:
-                    return {}, [], {}, {}
+                    return {}, [], {}, {}, set()
                 if key not in summaries:
                     key = next(iter(summaries))
             records = self._sessions(db, key)
@@ -295,7 +295,10 @@ class ActivityCatalogue:
                     flags['timing'] = True
                 if choice:
                     flags['has_choice'] = True
-        return timing, bound_recordings(db, link_ids)
+        tracked = {row[0] for row in db.execute(
+            'SELECT source FROM analysis WHERE source IN (SELECT value FROM json_each(?))',
+            (json.dumps(link_ids),))} if link_ids else set()
+        return timing, bound_recordings(db, link_ids), tracked
 
 
 def bound_recordings(db, keys: list[str]) -> dict[str, RunRecording]:

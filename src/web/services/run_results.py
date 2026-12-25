@@ -3,46 +3,40 @@
 import hashlib
 import json
 
-from . import measurement_index
 from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from .practice_identity import history
 from .recording_assignments import assigned_vehicles
+from .recording_store import Analysis
+from .result_service import saved_cars
 from .vehicle_directory import VehicleDirectory
 from .vehicle_shells import Shells
 
 
-def _reports(workspace, db, links):
-    reports = {}
-    if links:
-        studio = workspace.home.resolve() / 'studio'
-        for link in links:
-            report = workspace.store.bound_report(workspace.home, link, studio=studio)
-            reports[report.video_id] = report
-    return reports, measurement_index.lookup_many(db, reports.values())
+def _published(db, links):
+    """The current analysis and setup revision of each tracked link, in the caller's snapshot."""
+    rows = db.execute("""SELECT a.source, COALESCE(s.revision, 0), a.id, a.fps, a.laps_setup, a.edits
+        FROM analysis a LEFT JOIN setup s ON s.source=a.source
+        WHERE a.source IN (SELECT value FROM json_each(?))""", (json.dumps([link.link.id for link in links]),))
+    return {source: (Analysis(*row), setup) for source, setup, *row in rows}
 
 
-def _candidates(run, inputs, reports, index):
+def _candidates(run, inputs, index):
     results = []
     if inputs.live:
         # A live journal grows by committed passages. Its identity survives each append.
         results.append(dict(id='live', kind='live', revision=run, published=True))
     for link in inputs.cameras:
         key = link.link.id
-        report = reports[key]
-        indexed = index.get(key)
-        tracks = report.editor_version(indexed['analysis']) if indexed else report.tracks_version()
-        if tracks == 'none':
-            continue
-        setup = report.setup_version()
-        results.append(dict(id=key, kind='recording', revision=tracks + '.' + setup,
-                            published=bool(indexed and indexed['setup'] == setup)))
+        if key in index:
+            analysis, setup = index[key]
+            results.append(dict(id=key, kind='recording', revision=f'{analysis.version}.{setup}',
+                                published=analysis.laps_setup == setup))
     return results
 
 
 def _snapshot(workspace, db, session, run):
     inputs = workspace.catalogue.result_inputs(db, session, run)[run]
-    reports, index = _reports(workspace, db, inputs.cameras)
-    return _candidates(run, inputs, reports, index), inputs, reports
+    return _candidates(run, inputs, _published(db, inputs.cameras)), inputs
 
 
 def _measurement(result):
@@ -63,7 +57,7 @@ def _adopted(results, choice):
 
 def _present(session, run, results, choice):
     selected = _adopted(results, choice)
-    # Filling a missing index should not invalidate the preview that prepared it.
+    # Publishing pending laps must not invalidate the preview that prepared them.
     candidates = [(r['id'], r['revision']) for r in results]
     token = json.dumps([session, run, candidates, list(choice) if choice else None])
     version = int.from_bytes(hashlib.blake2b(token.encode(), digest_size=6).digest(), 'big') + 1
@@ -115,7 +109,7 @@ def _recorded_rows(run, link, analysis, cars, assigned):
 
 def standings(workspace, session):
     """Read one clock per Run. Never fetch alternate cameras for an explicit or Live choice."""
-    entries, pending, damaged = [], [], []
+    entries, pending = [], []
     with workspace.catalogue.transaction() as db:
         inputs = workspace.catalogue.result_inputs(db, session)
         links = []
@@ -125,54 +119,52 @@ def standings(workspace, session):
             elif item.live:
                 item.cameras = []
             links.extend(item.cameras)
-        reports, index = _reports(workspace, db, links)
+        index = _published(db, links)
         selected = {}
         for run, item in inputs.items():
-            results = _candidates(run, item, reports, index)
+            results = _candidates(run, item, index)
             result = _adopted(results, item.choice)
             if result and result['published']:
                 selected[run] = result
             elif results or item.choice:
                 pending.append(run)
-        scopes = [(run, result['id'], index[result['id']]['analysis'])
+        scopes = [(run, result['id'], index[result['id']][0].id)
                   for run, result in selected.items() if result['kind'] == 'recording']
         assignments = assigned_vehicles(db, session, scopes)
         live = [run for run, result in selected.items() if result['kind'] == 'live']
         journal = _live_rows(db, workspace, session, live)
+        cars = saved_cars(db, [analysis for _, _, analysis in scopes])
         for run, result in selected.items():
             link = result['id']
             if link == 'live':
                 entries.extend(journal.get(run, ()))
                 continue
-            summary = measurement_index.read(index[link], reports[link], *result['revision'].split('.'))
-            if summary['damaged_names']:
-                damaged.append(run)
-            entries.extend(_recorded_rows(run, link, index[link]['analysis'], summary['cars'], assignments.get(link, {})))
-    return dict(session_id=session, entries=entries, pending=pending, damaged_names=damaged)
+            analysis = index[link][0].id
+            entries.extend(_recorded_rows(run, link, analysis, cars[analysis], assignments.get(link, {})))
+    return dict(session_id=session, entries=entries, pending=pending, damaged_names=[])
 
 
 def run_results(workspace, session, run, *, change=None, service=None):
-    # A cold measurement may require the original media. Never hold the writer
-    # transaction or publication lock during video decoding or measurement.
-    with workspace.store.lock, workspace.catalogue.transaction() as db:
-        results, inputs, reports = _snapshot(workspace, db, session, run)
+    with workspace.catalogue.transaction() as db:
+        results, inputs = _snapshot(workspace, db, session, run)
         current = _present(session, run, results, inputs.choice)
     if change is None:
         return dict(current, sources=[link.camera() for link in inputs.cameras])
     selected = _select(current, change)
-    if selected['kind'] == 'recording':
+    if selected['kind'] == 'recording' and not selected['published']:
+        # Pending laps need the report geometry, which may decode the original
+        # media. Never hold the writer transaction during that measurement.
+        link = next(link for link in inputs.cameras if link.link.id == selected['id'])
         tracks, setup = selected['revision'].split('.')
-        service.read(reports[selected['id']], setup, tracks)
-    with workspace.store.lock, workspace.catalogue.transaction(write=True) as db:
-        results, inputs, checked = _snapshot(workspace, db, session, run)
+        service.read(workspace.store.bound_report(workspace.home, link), setup, tracks)
+    with workspace.catalogue.transaction(write=True) as db:
+        # The version covers every candidate generation, so a rebound, rerun or
+        # edited source is a conflict here.
+        results, inputs = _snapshot(workspace, db, session, run)
         choice = inputs.choice
         selected = _select(_present(session, run, results, choice), change)
-        if checked.get(selected['id']) != reports.get(selected['id']):
-            raise Conflict('Run results changed. Refresh before choosing a result.')
         if not selected['published']:
             raise CatalogueUnavailable('Timing summary pending. Try again.')
-        if selected['kind'] == 'recording':
-            checked[selected['id']].verify_tracks(tracks)
         updated = (selected['id'], _measurement(selected), choice[2] + 1 if choice else 1)
         db.execute('INSERT OR REPLACE INTO run_result_choices VALUES (?,?,?,?,?)', (session, run, *updated))
     return dict(_present(session, run, results, updated), sources=[link.camera() for link in inputs.cameras])

@@ -1,7 +1,8 @@
-"""A warm report must honor the same evidence and ownership checks as a cold read."""
+"""Every report read must honor the evidence and ownership checks of the first one."""
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -19,18 +20,29 @@ from src.web.api import create_api
 from src.web.services import result_service
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.recording_store import RecordingStore, ReportSource
+from run_fixture import publish_tracks, save_setup
 
 
 class ReportReopenTests(unittest.TestCase):
     def setUp(self):
+        self.open()
+
+    def open(self, measured=True):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        measured_run(root, *seed(root))
+        asset, car, video = seed(root)
+        # Measuring adds fields to the samples. Keep them as the tracker wrote them.
+        self.samples = json.dumps(dict(video=video, start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
+        if measured:
+            measured_run(root, asset, car, video)
         self.store = RecordingStore(root)
         workspace = ActivityWorkspace(self.store, 'local')
+        if not measured:
+            workspace.import_session('Oval practice', date(2026, 12, 17), asset)
         self.catalogue = workspace.catalogue
         (self.session, self.version), = self.catalogue.activities()
         run, = self.session.runs
         link, = run.sources
+        self.link = link.id
         self.folder = workspace.home / 'studio' / link.id
         self.video = workspace.home / 'videos' / 'Oval.avi'
         self.editor = f'/api/videos/{link.id}'
@@ -64,13 +76,38 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return {**self.headers, 'X-RC-Tracks': response.headers['X-RC-Tracks']}
 
+    def recording(self):
+        return self.store.recording('local', self.link)
+
+    def republish(self, name='Amber'):
+        """Another rerun commits the same samples as a new analysis."""
+        tracks = json.loads(self.samples)
+        tracks['video']['id'] = self.link
+        tracks['cars'][0]['name'] = name
+        return publish_tracks(self.store, 'local', self.link, tracks)
+
+    def published(self):
+        """The version editors pin and every samples file on disk, staged ones included."""
+        files = sorted(self.folder.glob('tracks-*.json'))
+        return self.recording().tracks_version(), [(path.name, path.read_bytes()) for path in files]
+
+    def interrupted(self, action):
+        """Run a peer's change once, inside the first measurement of the next read."""
+        measure, done = result_service.analyse, []
+
+        def analyse(*args, **kwargs):
+            if not done:
+                done.append(True)
+                action()
+            return measure(*args, **kwargs)
+
+        return patch.object(result_service, 'analyse', side_effect=analyse)
+
     def test_old_editor_cannot_write_after_replacement_or_undo(self):
         old = self.edit_headers()
-        path = self.folder / 'tracks.json'
-        original = path.read_bytes()
         # Another window republishes the exact same data, including car ID, box and name.
-        self.store.atomic_json(path, json.loads(original))
-        self.assertEqual(path.read_bytes(), original)
+        self.republish()
+        original = self.published()
         job = dict(frame=20, end_frame=389, bidirectional=False,
                    cars=[dict(id=7, name='Old', bbox=[101, 36, 14, 14])])
         actions = [
@@ -88,7 +125,7 @@ class ReportReopenTests(unittest.TestCase):
                     self.assertEqual(reply.headers['X-RC-Conflict'], 'tracks')
                     self.assertEqual(reply.json()['detail'], 'The saved tracks changed. Reopen this Run before editing.')
             worker.assert_not_called()
-        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.published(), original)
         current = self.edit_headers()
         self.assertNotEqual(old, current)
         self.assertEqual(self.edit_headers(), current)
@@ -97,27 +134,29 @@ class ReportReopenTests(unittest.TestCase):
         updated = self.edit_headers()
         self.assertNotEqual(updated, current)
         self.assertEqual(rename.headers['X-RC-Tracks'], updated['X-RC-Tracks'])
-        self.assertEqual(path.read_bytes(), original)
-        self.replace_bytes('tracks.json', b'Amber', b'White')
+        # A rename is a display override. The samples stay as published.
+        self.assertEqual(self.published()[1], original[1])
+        self.republish('White')
         conflict = self.client.patch(self.editor + '/cars/7', headers=updated, json={'name': 'Stale'})
         self.assertEqual(conflict.status_code, 409)
         self.assertEqual(self.read(self.online)['cars'][0]['name'], 'White')
 
     def test_missing_result_is_a_precondition_not_permission_to_overwrite(self):
-        path = self.folder / 'tracks.json'
-        saved = path.read_bytes()
-        path.unlink()
+        self.open(measured=False)
         job = dict(frame=0, end_frame=50, bidirectional=False,
                    cars=[dict(id=7, name='New', bbox=[101, 36, 14, 14])])
         url = self.editor + '/track'
         self.assertEqual(self.client.post(url, headers=self.headers, json=job).status_code, 409)
-        headers = {**self.headers, 'X-RC-Tracks': 'none'}
+        headers = {**self.setup_headers(), 'X-RC-Tracks': 'none'}
         with patch('src.web.services.tracking_jobs.TrackingJobs._execute') as worker:
             # A competing publication after a window opened an empty editor.
-            path.write_bytes(saved)
-            self.assertEqual(self.client.post(url, headers=headers, json=job).status_code, 409)
+            self.republish()
+            saved = self.published()
+            reply = self.client.post(url, headers=headers, json=job)
+            self.assertEqual(reply.status_code, 409)
+            self.assertEqual(reply.headers['X-RC-Conflict'], 'tracks')
             worker.assert_not_called()
-        self.assertEqual(path.read_bytes(), saved)
+        self.assertEqual(self.published(), saved)
 
     def setup_headers(self):
         opened = self.client.get(self.editor, headers=self.headers).raise_for_status()
@@ -211,7 +250,7 @@ class ReportReopenTests(unittest.TestCase):
     def test_scan_discards_suggestions_after_peer_edit_and_releases_capture(self):
         self.draw_job_limits()
         headers = self.setup_headers()
-        tracks = (self.folder / 'tracks.json').read_bytes()
+        tracks = self.published()
         result = dict(candidates=[dict(bbox=[100, 32, 14, 14], score=0.94)])
 
         def detect(image, backgrounds, device, allowed):
@@ -234,7 +273,7 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(response.json(), result)
         for key, value in current.items():
             self.assertEqual(response.headers[key], value)
-        self.assertTrue((self.folder / 'tracks.json').read_bytes() == tracks)
+        self.assertEqual(self.published(), tracks)
 
     def test_jobs_require_the_displayed_setup_even_when_tracks_are_current(self):
         current = self.edit_headers()
@@ -278,11 +317,11 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(job['status'], 'error', job)
         self.assertEqual(job['conflict'], 'setup')
         self.assertIn('Calibration changed', job['message'])
-        self.assertTrue((self.folder / 'tracks.json').read_bytes() == original)
-        self.assertFalse((self.folder / 'previous.json').exists())
+        # The saved analysis is still current and the rejected one left no samples behind.
+        self.assertEqual(self.published(), original)
 
     def test_queued_job_cannot_start_with_a_new_boundary(self):
-        original = (self.folder / 'tracks.json').read_bytes()
+        original = self.published()
         run = self.held_recovery()
         self.draw_job_limits()
         with patch('src.web.services.tracking_jobs.review_gaps') as review:
@@ -292,7 +331,7 @@ class ReportReopenTests(unittest.TestCase):
 
     def change_job_lens(self):
         lens = dict(K=[[160, 0, 160], [0, 160, 90], [0, 0, 1]], D=[0.5, 0, 0, 0, 0], width=320, height=180)
-        self.store.atomic_json(self.folder / 'lens.json', lens)
+        save_setup(self.store, 'local', self.link, lens=lens)
 
     def test_temporary_lens_during_projection_does_not_move_the_admitted_boundary(self):
         self.draw_job_limits()
@@ -304,7 +343,7 @@ class ReportReopenTests(unittest.TestCase):
             try:
                 yield
             finally:
-                (self.folder / 'lens.json').unlink()
+                save_setup(self.store, 'local', self.link, lens=None)
 
         with patch.object(self.store, 'projection_lock', temporary_lens()), \
                 patch('src.web.services.tracking_jobs.review_gaps') as review:
@@ -314,12 +353,12 @@ class ReportReopenTests(unittest.TestCase):
         self.assertTrue(review.call_args.kwargs['allowed']((308, 90), 0))
 
     def test_recovery_cannot_publish_after_limits_or_their_projection_change(self):
-        original = (self.folder / 'tracks.json').read_bytes()
-        path = self.folder / 'calibration.json'
+        original = self.published()
 
         def change_scale():
             # Keep the mask identical to isolate the projection from polygon edits.
-            self.store.atomic_json(path, dict(json.loads(path.read_bytes()), width=7))
+            cal = self.recording().setup().calibration
+            save_setup(self.store, 'local', self.link, calibration=cal.model_copy(update=dict(width=7)))
 
         for change in (lambda: self.change_job_calibration(drive_mask=None), change_scale, self.change_job_lens):
             with self.subTest(change=change):
@@ -348,11 +387,10 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(updated['calibration']['finish'], line)
         self.assertAlmostEqual(updated['cars'][0]['laps'][0]['lap_time'], 8.375, places=3)
 
-    def test_editor_snapshot_matches_both_reads_and_keeps_the_cached_report_bytes(self):
+    def test_editor_snapshot_matches_both_reads_and_keeps_the_report_bytes(self):
         metadata = self.client.get(self.editor, headers=self.headers).raise_for_status()
         report = self.client.get(self.online, headers=self.headers).raise_for_status()
-        with patch.object(result_service, 'analyse', side_effect=AssertionError('recomputed report')), \
-                patch.object(self.store, 'listing', wraps=self.store.listing) as listing:
+        with patch.object(self.store, 'listing', wraps=self.store.listing) as listing:
             opened = self.client.get(self.open_editor, headers=self.headers).raise_for_status()
         listing.assert_called_once()
         self.assertEqual(opened.json(), dict(video=metadata.json(), result=report.json()))
@@ -364,7 +402,7 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(opened.headers['X-RC-Tracks'], report.headers['X-RC-Tracks'])
 
     def test_untracked_editor_does_not_read_results_or_allow_unbound_requests(self):
-        (self.folder / 'tracks.json').unlink()
+        self.open(measured=False)
         with patch.object(result_service.ResultService, 'read', side_effect=AssertionError('read missing tracks')):
             opened = self.client.get(self.open_editor, headers=self.headers).raise_for_status()
             metadata = self.client.get(self.editor, headers=self.headers).raise_for_status()
@@ -403,11 +441,14 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(fresh.json()['video']['calibration']['finish'], [])
         self.assertEqual(fresh.json()['result']['cars'][0]['laps'], [])
 
-    def test_peer_finish_change_between_metadata_and_report_rejects_even_a_warm_hit(self):
+    def test_peer_finish_change_between_metadata_and_report_rejects_every_stale_read(self):
         previous = self.setup_headers()
         before = self.client.get(self.online, headers=previous).raise_for_status()
         body = dict(before.json()['calibration'], finish=[])
-        saved = self.client.put(self.editor + '/calibration', headers=previous, json=body).raise_for_status()
+        # A finish edit keeps the camera fit. The saved geometry re-times the laps without the video.
+        with patch.object(result_service, '_plane', side_effect=AssertionError('decoded video')):
+            saved = self.client.put(self.editor + '/calibration', headers=previous, json=body).raise_for_status()
+        self.assertTrue(self.recording().snapshot().published)
         current = self.setup_headers()
         self.assertEqual(current['X-RC-Setup'], saved.headers['X-RC-Setup'])
         with patch.object(result_service, 'analyse', wraps=result_service.analyse) as measure:
@@ -420,21 +461,19 @@ class ReportReopenTests(unittest.TestCase):
             self.assertEqual(fresh.json()['cars'][0]['laps'], [])
             measure.reset_mock()
             self.assert_setup_conflict(self.client.get(self.online, headers=previous))
-            cached = self.client.get(self.online, headers=current).raise_for_status()
-            self.assertEqual(cached.content, fresh.content)
-            self.assertEqual(cached.headers['X-RC-Setup'], current['X-RC-Setup'])
             measure.assert_not_called()
+            again = self.client.get(self.online, headers=current).raise_for_status()
+            self.assertEqual(again.content, fresh.content)
+            self.assertEqual(again.headers['X-RC-Setup'], current['X-RC-Setup'])
 
-    def test_finish_change_during_cold_measurement_cannot_publish_a_mixed_report(self):
+    def test_finish_change_during_measurement_cannot_publish_a_mixed_report(self):
         previous = self.setup_headers()
-        path = self.folder / 'calibration.json'
-        measure = result_service.analyse
 
-        def change_finish(*args, **kwargs):
-            self.store.atomic_json(path, dict(json.loads(path.read_bytes()), finish=[]))
-            return measure(*args, **kwargs)
+        def change_finish():
+            cal = self.recording().setup().calibration
+            save_setup(self.store, 'local', self.link, calibration=cal.model_copy(update=dict(finish=[])))
 
-        with patch.object(result_service, 'analyse', side_effect=change_finish):
+        with self.interrupted(change_finish):
             self.assert_setup_conflict(self.client.get(self.online, headers=previous))
         fresh = self.client.get(self.online, headers=self.setup_headers()).raise_for_status()
         self.assertEqual(fresh.json()['calibration']['finish'], [])
@@ -472,16 +511,15 @@ class ReportReopenTests(unittest.TestCase):
         self.video.unlink()
         self.assertEqual(self.read(self.saved)['calibration']['width'], 7)
 
-    def test_timing_change_during_serialization_rejects_same_stamp_edit(self):
-        (self.folder / 'calibration.json').unlink()
-        self.store.atomic_json(self.folder / 'timing.json', dict(finish=[[160, 10], [160, 60]]))
+    def test_timing_change_during_serialization_rejects_the_stale_report(self):
+        save_setup(self.store, 'local', self.link, calibration=None, timing=dict(finish=[[160, 10], [160, 60]]))
         previous = self.setup_headers()
         render = JSONResponse.render
 
         def replace_line(response, content):
             body = render(response, content)
             if 'cars' in content:
-                self.replace_bytes('timing.json', b'160', b'300')
+                save_setup(self.store, 'local', self.link, timing=dict(finish=[[300, 10], [300, 60]]))
             return body
 
         with patch.object(JSONResponse, 'render', replace_line):
@@ -489,13 +527,7 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(self.read(self.online)['cars'][0]['laps'], [])
 
     def test_editor_rejects_a_report_changed_during_measurement(self):
-        measure = result_service.analyse
-
-        def replace(*args, **kwargs):
-            self.replace_bytes('tracks.json', b'Amber', b'Green')
-            return measure(*args, **kwargs)
-
-        with patch.object(result_service, 'analyse', side_effect=replace):
+        with self.interrupted(lambda: self.republish('Green')):
             response = self.client.get(self.online, headers=self.headers)
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.headers['X-RC-Conflict'], 'tracks')
@@ -511,14 +543,14 @@ class ReportReopenTests(unittest.TestCase):
         options = AnalysisOptions(rf_detr=False)
 
         def replace(*args, **kwargs):
-            self.replace_bytes('tracks.json', b'Amber', b'Green')
+            self.republish('Green')
 
         for queued in (True, False):
             with self.subTest(queued=queued), patch.object(queue, 'tracking_guard', return_value=None), \
                     patch('src.web.services.tracking_jobs.review_gaps', side_effect=replace) as review:
                 # Hold the executor so another publisher can replace the tracks after admission.
                 with patch.object(queue._executor, 'submit') as submit:
-                    job = queue.enqueue(recording, options, setup=recording.setup_version())
+                    job = queue.enqueue(recording, options, setup=recording.setup().version)
                 if queued:
                     replace()
                 run, pending, body = submit.call_args.args
@@ -529,52 +561,33 @@ class ReportReopenTests(unittest.TestCase):
                 self.assertIn('saved tracks changed', finished['message'])
                 self.assertEqual(finished['conflict'], 'tracks')
                 self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Green')
-                self.assertFalse((self.folder / 'previous.json').exists())
-                self.replace_bytes('tracks.json', b'Green', b'Amber')
+                # Only the other generation is on disk. The stale job left no samples behind.
+                self.assertEqual([name for name, _ in self.published()[1]],
+                                 [recording.tracks_file(recording.analysis().id).name])
+                self.republish()
 
-    def test_unchanged_reads_skip_measurement_and_keep_request_headers_separate(self):
+    def test_repeated_reads_match_and_keep_request_headers_separate(self):
         for calibrated in (True, False):
             if not calibrated:
-                (self.folder / 'calibration.json').unlink()
+                save_setup(self.store, 'local', self.link, calibration=None)
             for url in (self.online, self.saved):
                 with self.subTest(calibrated=calibrated, url=url):
-                    with patch.object(result_service, 'analyse', wraps=result_service.analyse) as cold:
-                        first = self.client.get(url)
+                    first = self.client.get(url)
                     self.assertEqual(first.status_code, 200)
-                    if url == self.online:
-                        self.assertEqual(cold.call_count, 1)
                     self.assertNotIn('X-RC-Run', first.headers)
                     headers = self.headers if url == self.online else {}
-                    with patch.object(result_service, 'analyse', wraps=result_service.analyse) as analyse:
+                    with patch.object(result_service, '_plane', wraps=result_service._plane) as align:
                         second = self.client.get(url, headers=headers)
                     self.assertEqual(second.status_code, 200)
                     self.assertEqual(second.content, first.content)
                     for name, value in headers.items():
                         self.assertEqual(second.headers.get(name), value)
-                    self.assertEqual(analyse.call_count, 0)
-
-    def test_report_file_handles_do_not_block_windows_publication_during_measurement(self):
-        opened, measured = [], []
-        original, analyse = Path.open, result_service.analyse
-
-        def watch(path, *args, **kwargs):
-            if path == self.folder / 'tracks.json':
-                opened.append(self.store.lock.locked())
-            return original(path, *args, **kwargs)
-
-        def measure(*args, **kwargs):
-            measured.append(self.store.lock.locked())
-            return analyse(*args, **kwargs)
-
-        with patch.object(Path, 'open', watch), patch.object(result_service, 'analyse', measure):
-            for url in (self.online, self.saved):
-                self.read(url)
-                self.read(url)
-        self.assertTrue(opened and all(opened))
-        self.assertEqual(measured, [False, False])
+                    # Only the editor preview aligns frames. The saved geometry answers the Run report.
+                    self.assertEqual(align.call_count, int(calibrated and url == self.online))
 
     def test_temporary_windows_sharing_conflict_retries_only_the_rename(self):
-        path = self.folder / 'tracks.json'
+        path = self.folder / 'marks.json'
+        self.store.atomic_json(path, dict(lap=1))
         original = path.read_bytes()
         replace = Path.replace
         blocked = PermissionError('Temporary sharing conflict')
@@ -588,90 +601,81 @@ class ReportReopenTests(unittest.TestCase):
                 raise blocked
             return replace(staged, target)
 
-        headers = self.edit_headers()
         with patch.object(Path, 'replace', commit):
-            rename = self.client.patch(self.editor + '/cars/7', headers=headers, json={'name': 'Blue'})
-            self.assertEqual(rename.status_code, 200)
-        aliases, = self.folder.glob('names-*.json')
-        self.assertEqual(attempts, [aliases.read_bytes()] * 2)
-        self.assertEqual(path.read_bytes(), original)
-        self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Blue')
+            self.store.atomic_json(path, dict(lap=2))
+        self.assertEqual(attempts, [path.read_bytes()] * 2)
+        self.assertNotEqual(path.read_bytes(), original)
         with patch.object(Path, 'replace', side_effect=blocked) as denied:
             with self.assertRaises(PermissionError):
-                self.store.atomic_json(aliases, {})
+                self.store.atomic_json(path, {})
         self.assertEqual(denied.call_count, 4)
-        self.assertEqual(aliases.read_bytes(), attempts[-1])
+        self.assertEqual(path.read_bytes(), attempts[-1])
 
-    def test_rename_and_same_stamp_track_edit_are_visible_in_both_views(self):
+    def test_rename_and_rerun_are_visible_in_both_views(self):
         for url in (self.online, self.saved):
             self.assertEqual(self.read(url)['cars'][0]['name'], 'Amber')
+        samples = self.published()[1]
         renamed = self.client.patch(self.editor + '/cars/7', json={'name': 'Green'}, headers=self.edit_headers())
         self.assertEqual(renamed.status_code, 200)
         for url in (self.online, self.saved):
             self.assertEqual(self.read(url)['cars'][0]['name'], 'Green')
-        self.replace_bytes('tracks.json', b'Amber', b'White')
+        self.assertEqual(self.published()[1], samples)
+        self.republish('White')
         for url in (self.online, self.saved):
             self.assertEqual(self.read(url)['cars'][0]['name'], 'White')
 
-    def test_finish_line_edit_changes_laps_without_changing_file_stamp(self):
-        (self.folder / 'calibration.json').unlink()
-        timing = self.folder / 'timing.json'
-        RecordingStore.atomic_json(timing, dict(finish=[[160, 10], [160, 60]]))
+    def test_finish_line_edit_changes_laps_in_both_views(self):
+        save_setup(self.store, 'local', self.link, calibration=None, timing=dict(finish=[[160, 10], [160, 60]]))
         for url in (self.online, self.saved):
             self.assertEqual(len(self.read(url)['cars'][0]['laps']), 2)
-        self.replace_bytes('timing.json', b'160', b'300')
+        save_setup(self.store, 'local', self.link, timing=dict(finish=[[300, 10], [300, 60]]))
         for url in (self.online, self.saved):
             self.assertEqual(self.read(url)['cars'][0]['laps'], [])
 
     def test_edit_during_measurement_cannot_poison_the_next_read(self):
-        measure = result_service.analyse
-        edited = False
-
-        def rename_while_measuring(*args, **kwargs):
-            nonlocal edited
-            if not edited:
-                self.replace_bytes('tracks.json', b'Amber', b'Green')
-                edited = True
-            return measure(*args, **kwargs)
-
-        with patch.object(result_service, 'analyse', side_effect=rename_while_measuring):
+        with self.interrupted(lambda: self.republish('Green')) as measure:
             response = self.client.get(self.online)
-        self.assertTrue(edited)
+        self.assertTrue(measure.called)
         self.assertIn(response.status_code, (200, 409))
         self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Green')
 
-    def test_atomic_edit_then_undo_cannot_pin_the_temporary_name(self):
-        path = self.folder / 'tracks.json'
-        original = path.read_bytes()
-        tracks = json.loads(original)
+    def test_rename_then_undo_cannot_pin_the_temporary_name(self):
+        version, original = self.published()
         read = ReportSource.read_tracks
 
+        def rename(name):
+            headers = {**self.headers, 'X-RC-Tracks': self.recording().tracks_version()}
+            self.client.patch(self.editor + '/cars/7', headers=headers, json={'name': name}).raise_for_status()
+
         def temporary_rename(source, *args, **kwargs):
-            tracks['cars'][0]['name'] = 'Green'
-            RecordingStore.atomic_json(path, tracks)
+            rename('Green')
             try:
                 return read(source, *args, **kwargs)
             finally:
-                tracks['cars'][0]['name'] = 'Amber'
-                RecordingStore.atomic_json(path, tracks)
+                rename('Amber')
 
         with patch.object(ReportSource, 'read_tracks', autospec=True, side_effect=temporary_rename) as load:
             response = self.client.get(self.online)
         self.assertTrue(load.called)
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.headers['X-RC-Conflict'], 'tracks')
-        self.assertEqual(path.read_bytes(), original)
+        # The undo restores the name, not the version an editor may have pinned.
+        self.assertEqual(self.published(), (f'{version}:2', original))
         self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Amber')
 
     def test_new_calibration_requires_new_geometry_and_changes_distance(self):
         original = self.read(self.online)['cars'][0]['stats']['measured_distance']
         self.assertEqual(self.read(self.saved)['calibration']['width'], 6)
-        self.replace_bytes('calibration.json', b'"width": 6', b'"width": 7')
+        cal = self.recording().setup().calibration
+        save_setup(self.store, 'local', self.link, calibration=cal.model_copy(update=dict(width=7)))
         self.assertEqual(self.client.get(self.saved).status_code, 409)
+        # The laps wait for the video to supply the new geometry.
+        self.assertFalse(self.recording().snapshot().published)
         for url in (self.online, self.saved):
             result = self.read(url)
             self.assertEqual(result['calibration']['width'], 7)
             self.assertGreater(result['cars'][0]['stats']['measured_distance'], original)
+        self.assertTrue(self.recording().snapshot().published)
 
     def test_warm_online_read_repairs_missing_preview_and_damaged_saved_geometry(self):
         self.read(self.online)
@@ -695,15 +699,19 @@ class ReportReopenTests(unittest.TestCase):
         self.assertIn('bird', result)
 
     def test_broken_calibration_is_rejected_until_repaired(self):
-        path = self.folder / 'calibration.json'
-        original = path.read_bytes()
+        def replace(document):
+            with self.recording().catalogue.transaction(write=True) as db:
+                saved, = db.execute('SELECT calibration FROM setup WHERE source=?', (self.link,)).fetchone()
+                db.execute('UPDATE setup SET calibration=? WHERE source=?', (document, self.link))
+            return saved
+
         for url in (self.online, self.saved):
             self.read(url)
-        path.write_bytes(b'{')
+        original = replace('{')
         for url in (self.saved, self.online):
             self.assertEqual(self.client.get(url).status_code, 409)
-        self.assertEqual(path.read_bytes(), b'{')
-        path.write_bytes(original)
+        # A failed read does not repair or discard the damaged document.
+        self.assertEqual(replace(original), '{')
         for url in (self.online, self.saved):
             self.assertEqual(len(self.read(url)['cars'][0]['laps']), 2)
 

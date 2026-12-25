@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sqlite3
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -19,6 +20,7 @@ from src.web.services.activity_catalogue import CatalogueUnavailable
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+from run_fixture import publish_tracks, save_setup
 import timed_run
 
 
@@ -48,9 +50,10 @@ class RunSourceOwnershipTests(unittest.TestCase):
             self.urls.append('/api/videos/' + key)
             report = dict(video=dict(id=key, fps=20), start_frame=4, end_frame=15,
                           cars=[dict(id=1, name=run.name, samples=[])])
-            store.atomic_json(store.artifact('local', key, 'tracks.json'), report)
+            publish_tracks(store, 'local', key, report)
         self.link = session.runs[0].sources[0]
-        self.report = workspace.home / 'studio' / self.link.id / 'tracks.json'
+        self.recording = store.recording('local', self.link.id)
+        self.folder = self.recording.folder
         self.headers = {'X-RC-Session': session.id, 'X-RC-Run': runs[0].id, 'X-RC-Source': self.link.id}
         self.corners = dict(points=[[5, 5], [85, 5], [85, 45], [5, 45]], width=2, height=1)
 
@@ -59,9 +62,17 @@ class RunSourceOwnershipTests(unittest.TestCase):
             db.execute('UPDATE run_sources SET run=?, position=2 WHERE id=?',
                        (self.session.runs[1].id, self.link.id))
 
-    def work_files(self):
-        studio = self.report.parent.parent
-        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in studio.rglob('*') if p.is_file()}
+    def samples(self):
+        return self.recording.tracks_file(self.recording.analysis().id)
+
+    def saved_work(self):
+        """Every saved fact of both links: studio files, setups, analyses, names and laps."""
+        files = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.folder.parent.rglob('*') if p.is_file()}
+        # Read beside the application, so a damaged catalogue can still be compared.
+        with closing(sqlite3.connect(self.catalogue.path)) as db:
+            rows = [db.execute(f'SELECT * FROM {table} ORDER BY 1, 2, 3').fetchall()
+                    for table in ('setup', 'analysis', 'analysis_track', 'lap')]
+        return files, rows
 
     def test_editor_reads_confirm_all_three_ids_without_changing_the_payload(self):
         with patch('src.web.services.media.video_metadata', return_value=dict(frames=24)):
@@ -96,28 +107,34 @@ class RunSourceOwnershipTests(unittest.TestCase):
         url, other = self.urls
         opened = self.setup_headers()
         token = opened['X-RC-Setup']
-        self.assertNotEqual(token, self.client.get(other).headers['X-RC-Setup'])
         tracks = self.client.get(url + '/results').headers['X-RC-Tracks']
-        before = self.work_files()
+        before = self.saved_work()
         for headers in ({}, self.headers, {'X-RC-Setup': tracks}, {'X-RC-Setup': 'none'}):
             self.assert_setup_conflict(self.client.put(url + '/calibration', headers=headers,
                                                        json=self.corners))
-        self.assert_setup_conflict(self.client.put(other + '/timing', headers={'X-RC-Setup': token},
-                                                   json={'finish': []}))
-        self.assertEqual(self.work_files(), before)
+        self.assertEqual(self.saved_work(), before)
+        peer = self.store.recording('local', self.session.runs[1].sources[0].id)
+        untouched = peer.setup()
         saved = self.client.put(url + '/calibration', headers=opened, json=self.corners).raise_for_status()
         next_token = saved.headers['X-RC-Setup']
         self.assertNotEqual(next_token, token)
+        # A version only means something for the link it was read from.
+        gate = {'finish': []}
+        self.assert_setup_conflict(self.client.put(other + '/timing', headers={'X-RC-Setup': next_token}, json=gate))
+        claimed = self.client.put(other + '/timing', headers={**self.headers, 'X-RC-Setup': token}, json=gate)
+        self.assertEqual(claimed.status_code, 404)
+        self.assertEqual(peer.setup(), untouched)
+        self.assertEqual(self.client.get(other).headers['X-RC-Setup'], untouched.version)
         self.assertEqual(next_token, self.client.get(url).headers['X-RC-Setup'])
         self.assertEqual(tracks, self.client.get(url + '/results').headers['X-RC-Tracks'])
         self.client.patch(url + '/cars/1', headers={'X-RC-Tracks': tracks},
                           json={'name': 'Copper'}).raise_for_status()
         self.assertEqual(next_token, self.client.get(url).headers['X-RC-Setup'])
-        before = self.work_files()
+        before = self.saved_work()
         self.assert_setup_conflict(self.client.delete(url + '/lens', headers=opened))
         self.assert_setup_conflict(self.client.put(url + '/calibration', headers=opened,
                                                    json=dict(self.corners, width=3)))
-        self.assertEqual(self.work_files(), before)
+        self.assertEqual(self.saved_work(), before)
 
     def test_previews_require_the_displayed_setup_before_projecting(self):
         url = self.urls[0]
@@ -152,7 +169,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
 
     def test_changed_lens_rejects_stale_tiles_before_fitting(self):
         headers = self.setup_headers()
-        self.store.atomic_json(self.report.with_name('lens.json'), {'rms': 0.2})
+        save_setup(self.store, 'local', self.link.id, lens={'rms': 0.2})
         corners = [(0, 0), (4, 0), (4, 2), (0, 2)]
         indices = corners + [(x, y) for x in range(1, 4) for y in range(3)]
         tiles = [[5 + x * 20, 5 + y * 20, x, y] for x, y in indices]
@@ -179,12 +196,11 @@ class RunSourceOwnershipTests(unittest.TestCase):
         current = self.client.get(url).json()
         self.assertIsNone(current['lens'])
         self.assertEqual(current['calibration']['drive_mask'], mask)
-        self.assertFalse(list(self.report.parent.glob('cal-*.avi')))
+        self.assertFalse(list(self.folder.glob('cal-*.avi')))
 
     def test_backfill_only_returns_a_version_for_its_own_publication(self):
         url = self.urls[0]
-        path = self.report.with_name('calibration.json')
-        self.store.atomic_json(path, self.corners)
+        save_setup(self.store, 'local', self.link.id, calibration=self.corners)
         headers = self.setup_headers()
         check = url + '/calibration/backfill-limits'
 
@@ -199,7 +215,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
                 self.assertNotIn('X-RC-Setup', skipped.headers)
         detect.assert_called_once()
         self.assertTrue(self.client.get(url).json()['calibration']['limits_checked'])
-        self.store.atomic_json(path, self.corners)
+        save_setup(self.store, 'local', self.link.id, calibration=self.corners)
         reopened = self.client.get(url)
         self.assertNotEqual(reopened.headers['X-RC-Setup'], headers['X-RC-Setup'])
         headers['X-RC-Setup'] = reopened.headers['X-RC-Setup']
@@ -257,10 +273,10 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_reparented_link_rejects_the_original_editor_before_writes_or_tracking(self):
+        save_setup(self.store, 'local', self.link.id, lens={'rms': 0.2})
         self.move_link()
         url = self.urls[0]
-        self.report.with_name('lens.json').write_text('{}')
-        before = self.work_files()
+        before = self.saved_work()
         meta = dict(frames=24, width=128, height=90, fps=20)
         calibration = dict(points=[[5, 5], [85, 5], [85, 45], [5, 45]], width=2, height=1)
         track = dict(frame=4, cars=[dict(id=1, name='Test', bbox=[5, 5, 10, 10])])
@@ -282,7 +298,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
                     response = self.client.request(method, url + suffix, headers=self.headers, json=body)
                     self.assertEqual(response.status_code, 404)
             enqueue.assert_not_called()
-        self.assertEqual(self.work_files(), before)
+        self.assertEqual(self.saved_work(), before)
         current = {**self.headers, 'X-RC-Run': self.session.runs[1].id}
         token = self.client.get(url + '/results', headers=current).headers['X-RC-Tracks']
         rename = self.client.patch(url + '/cars/1', headers={**current, 'X-RC-Tracks': token}, json=dict(name='New'))
@@ -295,14 +311,14 @@ class RunSourceOwnershipTests(unittest.TestCase):
             self.move_link()
             raise ValueError('No outline found')
 
-        before = self.work_files()
+        before = self.saved_work()
         headers = self.setup_headers()
         with patch('src.web.services.media.read_frame', side_effect=move_during_detection) as decode:
             response = self.client.put(self.urls[0] + '/calibration?auto_limits=true',
                                        headers=headers, json=self.corners)
         decode.assert_called_once()
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(self.work_files(), before)
+        self.assertEqual(self.saved_work(), before)
 
     def assert_report(self, index):
         response = self.client.get(self.urls[index] + '/results')
@@ -310,14 +326,14 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.assertEqual(response.json()['cars'][0]['name'], self.session.runs[index].name)
 
     def assert_unavailable(self):
-        original = self.report.read_bytes()
+        before = self.saved_work()
         url = self.urls[0]
         results = self.client.get(url + '/results')
         export = self.client.get(url + '/export/json')
         rename = self.client.patch(url + '/cars/1', json=dict(name='Wrong Run'))
         for response in (results, export, rename):
             self.assertIn(response.status_code, (404, 503), response.request.url)
-        self.assertEqual(self.report.read_bytes(), original)
+        self.assertEqual(self.saved_work(), before)
 
     def test_view_without_its_run_cannot_read_or_rename_a_report(self):
         self.assert_report(0)
@@ -331,28 +347,43 @@ class RunSourceOwnershipTests(unittest.TestCase):
 
     def test_incomplete_bounds_cannot_be_inferred_from_one_car(self):
         source = self.store.report_source('local', self.session.id, self.session.runs[0].id, self.link.id)
-        raw = json.loads(self.report.read_bytes())
+        raw = json.loads(self.samples().read_bytes())
         raw['cars'][0]['samples'] = [dict(frame=5), dict(frame=14)]
+        current = publish_tracks(self.store, 'local', self.link.id, raw)
         for field in ('start_frame', 'end_frame'):
             with self.subTest(field=field):
-                self.store.atomic_json(self.report, {k: v for k, v in raw.items() if k != field})
-                with self.assertRaises(HTTPException) as error:
-                    source.read_tracks()
-                self.assertEqual(error.exception.status_code, 409)
+                partial = {k: v for k, v in raw.items() if k != field}
+                self.assert_mismatch(publish_tracks, self.store, 'local', self.link.id, partial)
+                self.assertEqual(source.analysis().id, current)
+                self.assertEqual(source.read_tracks(), raw)
+                # The same samples damaged on disk after their publication.
+                self.samples().write_text(json.dumps(partial))
+                self.assert_mismatch(source.read_tracks)
+                self.samples().write_text(json.dumps(raw))
+
+    def assert_mismatch(self, call, *args):
+        with self.assertRaises(HTTPException) as error:
+            call(*args)
+        self.assertEqual(error.exception.status_code, 409)
 
     def test_saved_observations_must_be_inside_both_inclusive_clip_bounds(self):
         source = self.store.report_source('local', self.session.id, self.session.runs[0].id, self.link.id)
-        raw = json.loads(self.report.read_bytes())
+        raw = json.loads(self.samples().read_bytes())
         for frame in (4, 15, 3, 16):
             with self.subTest(frame=frame):
                 raw['cars'][0]['samples'] = [dict(frame=frame)]
-                self.store.atomic_json(self.report, raw)
                 if frame in (4, 15):
+                    publish_tracks(self.store, 'local', self.link.id, raw)
                     self.assertEqual(source.read_tracks(), raw)
                 else:
-                    with self.assertRaises(HTTPException) as error:
-                        source.read_tracks()
-                    self.assertEqual(error.exception.status_code, 409)
+                    current = source.analysis()
+                    self.assert_mismatch(publish_tracks, self.store, 'local', self.link.id, raw)
+                    self.assertEqual(source.analysis(), current)
+                    self.assertEqual(source.read_tracks()['cars'][0]['samples'], [dict(frame=15)])
+                    self.samples().write_text(json.dumps(raw))
+                    self.assert_mismatch(source.read_tracks)
+                    raw['cars'][0]['samples'] = [dict(frame=15)]
+                    self.samples().write_text(json.dumps(raw))
 
     def test_view_must_match_the_link_asset_and_inclusive_frame_bounds(self):
         for change in [dict(asset_id='e' * 24), dict(start_frame=3), dict(end_frame=16)]:
@@ -398,20 +429,53 @@ class RunSourceOwnershipTests(unittest.TestCase):
             self.assertEqual(changed.exception.status_code, 404)
 
     def test_correct_id_cannot_expand_a_saved_clip_into_another_run(self):
-        report = json.loads(self.report.read_bytes())
+        path = self.samples()
+        report = json.loads(path.read_bytes())
+        url = self.urls[0]
         for change in (dict(start_frame=3), dict(end_frame=16),
                        dict(cars=[dict(id=1, name='Other', samples=[dict(frame=16)])])):
             with self.subTest(change=change):
-                self.store.atomic_json(self.report, dict(report, **change))
-                before = self.report.read_bytes()
-                url = self.urls[0]
-                self.assertEqual(self.client.get(url + '/results').status_code, 409)
-                self.assertEqual(self.client.get(url + '/export/csv').status_code, 409)
-                token = self.store.recording('local', self.link.id).tracks_version()
-                rename = self.client.patch(url + '/cars/1', headers={'X-RC-Tracks': token}, json=dict(name='Wrong'))
-                self.assertEqual(rename.status_code, 409)
-                self.assertEqual(self.report.read_bytes(), before)
+                # Samples are validated at publication. Damage the committed file afterwards.
+                path.write_text(json.dumps(dict(report, **change)))
+                before = path.read_bytes()
+                for _ in range(2):
+                    self.assertEqual(self.client.get(url + '/results').status_code, 409)
+                    self.assertEqual(self.client.get(url + '/export/csv').status_code, 409)
+                    # A rename stores only a display name. It neither reads nor repairs the samples.
+                    token = self.recording.tracks_version()
+                    rename = self.client.patch(url + '/cars/1', headers={'X-RC-Tracks': token},
+                                               json=dict(name='Wrong'))
+                    self.assertEqual(rename.status_code, 200)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(self.samples(), path)
                 self.assert_report(1)
+
+    def test_linked_samples_and_studio_folders_are_not_followed(self):
+        url = self.urls[0]
+        path = self.samples()
+        real = path.with_name('elsewhere.json')
+        path.replace(real)
+        try:
+            path.symlink_to(real)
+        except OSError:
+            self.skipTest('Symbolic links are unavailable.')
+        self.assertEqual(self.client.get(url + '/results').status_code, 409)
+        self.assertEqual(self.client.get(url + '/export/json').status_code, 409)
+        path.unlink()
+        real.replace(path)
+        self.assert_report(0)
+        saved = '/api/activities/{}/runs/{}/sources/{}/summary'.format(*self.headers.values())
+        self.client.get(saved).raise_for_status()
+        (self.folder / 'report-motion.npz').symlink_to(real)
+        self.assertEqual(self.client.get(saved).status_code, 404)
+        (self.folder / 'report-motion.npz').unlink()
+        self.client.get(saved).raise_for_status()
+        # The other Run's folder must not stand in for this one.
+        real = self.folder.with_name('moved')
+        self.folder.replace(real)
+        self.folder.symlink_to(self.folder.with_name(self.session.runs[1].sources[0].id), target_is_directory=True)
+        self.assertEqual(self.client.get(saved).status_code, 404)
+        self.assert_report(1)
 
     def test_rebinding_during_measurement_discards_the_result(self):
         def move(tracks, *args, **kwargs):
@@ -420,8 +484,34 @@ class RunSourceOwnershipTests(unittest.TestCase):
                            (self.session.runs[1].id, self.link.id))
             return tracks
 
-        with patch('src.web.services.result_service.analyse', move):
+        with patch('src.web.services.result_service.analyse', side_effect=move) as measured:
             self.assertEqual(self.client.get(self.urls[0] + '/results').status_code, 404)
+        measured.assert_called_once()
+
+    def test_two_editors_saving_from_one_revision_produce_exactly_one_conflict(self):
+        url = self.urls[0]
+        headers = self.setup_headers()
+        start = threading.Barrier(2)
+        responses = {}
+
+        def save(width):
+            start.wait(10)
+            responses[width] = self.client.put(url + '/calibration', headers=headers,
+                                               json=dict(self.corners, width=width))
+
+        editors = [threading.Thread(target=save, args=(width,)) for width in (2, 3)]
+        for editor in editors:
+            editor.start()
+        for editor in editors:
+            editor.join(30)
+        (width, saved), = [item for item in responses.items() if item[1].status_code == 200]
+        lost, = [r for r in responses.values() if r is not saved]
+        self.assert_setup_conflict(lost)
+        current = self.client.get(url)
+        self.assertEqual(current.headers['X-RC-Setup'], saved.headers['X-RC-Setup'])
+        self.assertEqual(self.recording.setup().revision, 1)
+        self.assertEqual(current.json()['calibration']['width'], width)
+        self.assertEqual(saved.json()['width'], width)
 
     def test_renaming_a_session_does_not_rewrite_runs_links_or_stamps(self):
         with self.catalogue.transaction(write=True) as db:

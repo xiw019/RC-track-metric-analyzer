@@ -45,17 +45,16 @@ class ReportExportTests(unittest.TestCase):
             self.assertEqual(reply.headers['X-RC-Conflict'], name.split('-')[-1].lower())
 
     def test_downloads_use_the_displayed_measurement_and_owner(self):
-        with patch('src.web.services.result_service.analyse', side_effect=AssertionError('measured twice')):
-            for fmt in ('json', 'csv'):
-                reply = self.client.get(self.url + '/export/' + fmt, headers=self.headers).raise_for_status()
-                for key, value in self.headers.items():
-                    self.assertEqual(reply.headers.get(key), value)
-                if fmt == 'json':
-                    self.assertEqual(reply.json(), self.screen)
-                else:
-                    rows = list(csv.DictReader(io.StringIO(reply.text)))
-                    self.assertEqual(len(rows), len(self.screen['cars'][0]['samples']))
-                    self.assertEqual(rows[0]['car_name'], self.screen['cars'][0]['name'])
+        for fmt in ('json', 'csv'):
+            reply = self.client.get(self.url + '/export/' + fmt, headers=self.headers).raise_for_status()
+            for key, value in self.headers.items():
+                self.assertEqual(reply.headers.get(key), value)
+            if fmt == 'json':
+                self.assertEqual(reply.json(), self.screen)
+            else:
+                rows = list(csv.DictReader(io.StringIO(reply.text)))
+                self.assertEqual(len(rows), len(self.screen['cars'][0]['samples']))
+                self.assertEqual(rows[0]['car_name'], self.screen['cars'][0]['name'])
 
     def test_peer_changes_cannot_silently_replace_the_displayed_report(self):
         self.client.patch(self.url + '/cars/7', headers=self.headers, json={'name': 'New'}).raise_for_status()

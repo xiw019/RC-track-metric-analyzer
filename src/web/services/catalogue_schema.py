@@ -21,10 +21,31 @@ def install(db):
         id TEXT NOT NULL PRIMARY KEY REFERENCES run_sources(id) ON DELETE CASCADE,
         asset_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
         modified INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL)''')
-    db.execute('''CREATE TABLE measurements (
-        source TEXT NOT NULL REFERENCES recording_views(id) ON DELETE CASCADE,
-        stamp TEXT NOT NULL, analysis TEXT NOT NULL, setup TEXT, laps BLOB, checksum BLOB NOT NULL,
-        PRIMARY KEY(source, stamp)) WITHOUT ROWID''')
+    # Editable inputs of one source. Every write bumps revision in its own transaction.
+    db.execute('''CREATE TABLE setup (
+        source TEXT NOT NULL PRIMARY KEY REFERENCES recording_views(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL, calibration TEXT, timing TEXT, lens TEXT)''')
+    # One row per tracking publication. Its samples live in the immutable file
+    # studio/{source}/tracks-{id}.json. Inserting the row is the commit, and a
+    # rerun replaces the row for its source in the same transaction.
+    db.execute('''CREATE TABLE analysis (
+        id TEXT NOT NULL PRIMARY KEY,
+        source TEXT NOT NULL UNIQUE REFERENCES recording_views(id) ON DELETE CASCADE,
+        fps REAL NOT NULL, laps_setup INTEGER, edits INTEGER NOT NULL DEFAULT 0,
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)''')
+    # Rows keep the order of the samples file. first and last bound the observed
+    # frames. alias is a display override.
+    db.execute('''CREATE TABLE analysis_track (
+        analysis TEXT NOT NULL REFERENCES analysis(id) ON DELETE CASCADE, track INTEGER NOT NULL,
+        name TEXT, alias TEXT, first INTEGER, last INTEGER,
+        PRIMARY KEY(analysis, track))''')
+    # Seconds on the source clock, measured with setup revision analysis.laps_setup.
+    # A lap ends at its crossing, like a Live passage.
+    db.execute('''CREATE TABLE lap (
+        analysis TEXT NOT NULL, track INTEGER NOT NULL, number INTEGER NOT NULL,
+        at REAL NOT NULL, duration REAL NOT NULL, started REAL NOT NULL, estimated INTEGER NOT NULL,
+        PRIMARY KEY(analysis, track, number),
+        FOREIGN KEY(analysis, track) REFERENCES analysis_track(analysis, track) ON DELETE CASCADE) WITHOUT ROWID''')
     db.execute('''CREATE TABLE activity_trash (
         id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL REFERENCES activities(id),
         run TEXT UNIQUE, removed TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -47,9 +68,10 @@ def install(db):
         FOREIGN KEY(session, run) REFERENCES runs(session, id))''')
     _vehicles(db)
     _journal(db)
+    # tracks is the published generation the job started from.
     db.execute("""CREATE TABLE tracking_receipts (
         id TEXT PRIMARY KEY, source TEXT NOT NULL, binding TEXT NOT NULL,
-        setup TEXT NOT NULL, tracks TEXT NOT NULL, snapshot TEXT NOT NULL, candidate TEXT)""")
+        tracks TEXT NOT NULL, snapshot TEXT NOT NULL)""")
 
 
 def _vehicles(db):

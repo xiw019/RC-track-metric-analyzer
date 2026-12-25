@@ -25,8 +25,8 @@ class ActivityWorkspace:
         return self.store.videos_dir(self.owner) / name
 
     def read(self, key=None, *, index=False) -> list[dict]:
-        summaries, records, timing, sources = self.catalogue.snapshot(key, index=index)
-        items = self._present(records, timing, sources)
+        summaries, records, *details = self.catalogue.snapshot(key, index=index)
+        items = self._present(records, *details)
         if not index:
             return items
         for item in items:
@@ -35,15 +35,15 @@ class ActivityWorkspace:
 
     def present(self, records: list[tuple[ActivitySession, int]]) -> list[dict]:
         with self.catalogue.transaction() as db:
-            timing, sources = self.catalogue.run_details(db, records)
-        return self._present(records, timing, sources)
+            details = self.catalogue.run_details(db, records)
+        return self._present(records, *details)
 
-    def _present(self, records, timing, sources):
+    def _present(self, records, timing, sources, tracked):
         names = {source.view.name for source in sources.values()}
         files = self.store.listing(self.owner, names=names) if names else {}
 
         def present_run(session_id: str, run: Run) -> dict:
-            links = tuple(self._present_link(session_id, run.id, link, sources.get(link.id), files)
+            links = tuple(self._present_link(session_id, run.id, link, sources.get(link.id), files, tracked)
                           for link in run.sources)
             return dict(id=run.id, name=run.name, notes=run.notes, sources=links,
                         **timing.get((session_id, run.id), {}))
@@ -54,12 +54,12 @@ class ActivityWorkspace:
                      track_revision_id=s.track_revision_id, version=version) for s, version in records]
 
     def _present_link(self, session_id: str, run_id: str, link: SourceLink,
-                      source: RunRecording | None, files: dict[str, Path]) -> dict:
+                      source: RunRecording | None, files: dict[str, Path], tracked: set[str]) -> dict:
         if not source or (source.session_id, source.run_id, source.link) != (session_id, run_id, link):
             raise CatalogueUnavailable('Missing recording view. Check the activity library.')
         view = source.view
         return dict(source.camera(), available=view.available(files.get(view.asset_id)),
-                    tracked=(self.home / 'studio' / view.id / 'tracks.json').is_file())
+                    tracked=view.id in tracked)
 
     def import_session(self, name: str, day: date, asset_id: str) -> tuple[ActivitySession, int]:
         session = ActivitySession(secrets.token_hex(12), name, day)

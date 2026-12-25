@@ -1,120 +1,276 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
+import logging
 import math
+import secrets
 
 import cv2
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 import numpy as np
 
-from ...core.bird import TrackPlane
+from ...core.bird import ProjectionInputs, TrackPlane
 from ...core.drivable import mask_origin
-from ..measurements import analyse, matrix_for
-from . import media, measurement_index
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable
+from ..measurements import analyse, matrix_for, measure_samples
+from . import media
+from .activity_catalogue import CatalogueUnavailable
 from .recording_assignments import assigned_vehicles
-from .recording_store import Recording, RecordingStore, ReportSource, SetupChanged, TracksChanged
-from .report_cache import ReportCache, revision
-from .report_projection import ProjectionFiles, alignment_stamp, load_projection, projection_key, save_projection
+from .recording_store import Recording, RecordingStore, ReportSource, Setup, SetupChanged, Snapshot, TracksChanged
+from .report_projection import load_projection, projection_key, save_projection
+
+
+@dataclass(frozen=True, slots=True)
+class Publication:
+    """Samples written once under a new analysis id. Only a committed row makes them readable."""
+
+    source: ReportSource
+    id: str
+    fps: float
+    tracks: list[tuple]
+    setup: int
+    laps: list[tuple] | None
+
+    def discard(self) -> None:
+        self.source.tracks_file(self.id).unlink(missing_ok=True)
+
+
+def _lap_rows(result) -> list[tuple]:
+    return [(car['id'], lap['lap_number'], lap['end_time'], lap['lap_time'], lap['start_time'],
+             bool(lap.get('estimated'))) for car in result['cars'] for lap in car['laps']]
+
+
+def _write_laps(db, analysis: str, setup: str, laps: list[tuple]) -> None:
+    db.execute('DELETE FROM lap WHERE analysis=?', (analysis,))
+    db.executemany('INSERT INTO lap VALUES(?,?,?,?,?,?,?)', [(analysis, *lap) for lap in laps])
+    db.execute('UPDATE analysis SET laps_setup=? WHERE id=?', (setup, analysis))
+
+
+def saved_cars(db, analyses: list[str]) -> dict[str, list[dict]]:
+    """Read the lap lists of the given analyses in two queries, without opening their samples."""
+    keys = json.dumps(analyses)
+    cars = {}
+    for analysis, track, name, alias in db.execute(
+            """SELECT analysis, track, name, alias FROM analysis_track
+               WHERE analysis IN (SELECT value FROM json_each(?)) ORDER BY rowid""", (keys,)):
+        cars.setdefault(analysis, {})[track] = dict(track=track, name=alias or name or f'#{track}', laps=[])
+    for analysis, track, number, at, duration, started, estimated in db.execute(
+            """SELECT analysis, track, number, at, duration, started, estimated FROM lap
+               WHERE analysis IN (SELECT value FROM json_each(?)) ORDER BY analysis, track, number""", (keys,)):
+        cars[analysis][track]['laps'].append(dict(number=number, duration=duration, estimated=bool(estimated),
+                                                  start=started, end=at))
+    return {analysis: list(cars.get(analysis, {}).values()) for analysis in analyses}
 
 
 class ResultService:
     def __init__(self, store: RecordingStore):
         self.store = store
-        self.cache = ReportCache()
 
-    def read(self, source: ReportSource, expected_setup=None, expected_tracks=None, *, summary=False):
-        """Share a validated snapshot across preview, adoption, editor and downloads."""
-        with self.store.lock:
-            versions = source.report_versions(expected_setup, expected_tracks)
-            before = revision(source, versions)
-        body = self.cache.get(source, before) if before else None
-        publish = summary or isinstance(source, Recording) or bool(expected_setup and expected_tracks)
-        if body is not None:
-            source.verify_current()
-            if publish:
-                self._index(source, versions, body)
-            return body, versions
-
-        tracks = versions.tracks
-        if isinstance(source, Recording):
-            report, products = self.measure(source, expected=tracks)
-        else:
-            report, prepared = self.saved_report(source, tracks, prepare=bool(expected_setup and expected_tracks))
-            products = None
-            if before and prepared:
-                before = before._replace(saved_motion=prepared)
-        body = JSONResponse(report).body
-        with self.store.lock:
-            source.verify_setup(versions.setup)
-            source.verify_tracks(versions.tracks)
-            after = revision(source, versions) if before else None
-            self.cache.remember(source, before, after, products, report, body)
-        if publish and 'bird_error' not in report:
-            self._index(source, versions, body, report)
-        return body, versions
-
-    def _index(self, source, versions, body, report=None):
-        """Retry a missing publication on a warm read without repeating measurement."""
-        catalogue = ActivityCatalogue(source.owner_root)
+    def stage(self, source: ReportSource, result: dict, analysis: str | None = None) -> Publication:
+        """Write the samples file and measure its laps. Readers still see the previous analysis."""
+        if not source.owns_tracks(result):
+            raise HTTPException(409, 'The saved report does not match this Run source.')
+        analysis = analysis or secrets.token_hex(12)
+        data = json.dumps(result, allow_nan=False)
+        tracks = []
+        for car in result['cars']:
+            frames = [row['frame'] for row in car['samples'] if row.get('observed', True)]
+            tracks.append((car['id'], car.get('name'), min(frames, default=None), max(frames, default=None)))
+        source.folder.mkdir(parents=True, exist_ok=True)
+        fps = result['video'].get('fps')
+        setup = source.setup()
         try:
-            with catalogue.transaction(timeout=0) as db:
-                indexed = measurement_index.lookup(db, source)
-                if measurement_index.matches(indexed, versions.tracks, versions.setup):
-                    return
-            if report is None:
-                report = json.loads(body)
-            result = report.get('result', report)
-            original = (source.read_tracks(guard=self.store.lock, expected=versions.tracks, original_names=True)
-                        if ':' in versions.tracks else result)
-            facts = measurement_index.compact(result, {c['id']: c.get('name') for c in original['cars']})
-            with self.store.lock:
-                source.verify_setup(versions.setup)
-                source.verify_tracks(versions.tracks)
-                with catalogue.transaction(write=True, timeout=0) as db:
-                    measurement_index.publish(db, source, versions, facts)
-        except CatalogueUnavailable:
-            # Live owns the writer. Run and Session both show publication as
-            # pending until a validated reread or explicit adoption succeeds.
+            with source.tracks_file(analysis).open('x', encoding='utf-8') as stream:
+                stream.write(data)
+            laps = self._stage_laps(source, result, setup)
+        except BaseException:
+            source.tracks_file(analysis).unlink(missing_ok=True)
+            raise
+        return Publication(source, analysis, fps if type(fps) in (int, float) else 0, tracks, setup.revision, laps)
+
+    def _stage_laps(self, source, raw, setup):
+        """A new analysis may need new geometry. Only the worker, which has the video, aligns frames here."""
+        laps = self._laps(source, raw, setup)
+        if laps is None and setup.calibration and isinstance(source, Recording):
+            try:
+                with self.store.projection_lock:
+                    source.verify_current()
+                    if source.setup().revision != setup.revision:
+                        return None
+                    plane = _plane(source, raw, setup)
+                    save_projection(source, projection_key(source, raw, setup), plane.ground)
+                laps = _lap_rows(analyse(raw, setup.calibration, plane))
+            except (ValueError, OSError, TypeError, KeyError, IndexError, ArithmeticError, cv2.error):
+                return None
+        return laps
+
+    def commit(self, staged: Publication, *, base: str | None = None, receipt: dict | None = None) -> str:
+        """Replace the source's analysis, its tracks and its laps in one transaction."""
+        source = staged.source
+        try:
+            with source.catalogue.transaction(write=True) as db:
+                current = source.snapshot(expected_tracks=base, db=db)
+                # Assignments keep the retired id as history. Its laps and names go with the row.
+                db.execute('DELETE FROM analysis WHERE source=?', (source.video_id,))
+                db.execute('INSERT INTO analysis(id, source, fps) VALUES(?,?,?)',
+                           (staged.id, source.video_id, staged.fps))
+                db.executemany('INSERT INTO analysis_track(analysis, track, name, first, last) VALUES(?,?,?,?,?)',
+                               [(staged.id, *track) for track in staged.tracks])
+                # Laps measured before a concurrent setup edit stay pending for the next report read.
+                if staged.laps is not None and staged.setup == current.setup.revision:
+                    _write_laps(db, staged.id, staged.setup, staged.laps)
+                if receipt and db.execute('UPDATE tracking_receipts SET snapshot=? WHERE id=?',
+                                          (json.dumps(receipt), receipt['id'])).rowcount != 1:
+                    raise CatalogueUnavailable('Could not save the tracking result reference.')
+        except BaseException:
+            staged.discard()
+            raise
+        for old in source.folder.glob('tracks-*.json'):
+            if old != source.tracks_file(staged.id):
+                try:
+                    old.unlink(missing_ok=True)
+                except OSError:
+                    # A retired file is never read again. The next start removes it.
+                    logging.getLogger(__name__).warning('Could not remove %s', old, exc_info=True)
+        return staged.id
+
+    def publish(self, source: ReportSource, result: dict, *, base: str | None = None) -> str:
+        return self.commit(self.stage(source, result), base=base)
+
+    def save_setup(self, recording: Recording, expected: str | None, **changes) -> Setup:
+        """Commit a setup edit, then bring the laps of the current analysis up to it."""
+        saved = recording.save_setup(expected, **changes)
+        self.refresh_laps(recording)
+        return saved
+
+    def _laps(self, source: ReportSource, raw: dict, setup: Setup) -> list[tuple] | None:
+        """Laps for one setup. None leaves them pending until the video can supply geometry."""
+        cal = setup.calibration
+        try:
+            if not cal:
+                return _lap_rows(analyse(raw, None, timing=setup.timing))
+            try:
+                projection = load_projection(source, raw, setup)
+            except HTTPException:
+                # Aligning frames decodes the video. A setup edit leaves that to the report read.
+                return None
+            return _lap_rows(analyse(raw, cal, projection))
+        except (ValueError, OSError, TypeError, KeyError, IndexError, ArithmeticError, cv2.error):
+            # The report read explains what is wrong with these samples or this calibration.
+            return None
+
+    def refresh_laps(self, source: ReportSource) -> None:
+        """Rewrite the laps after a setup change when the saved geometry still applies."""
+        try:
+            current = source.snapshot()
+            if current.analysis is None or current.published:
+                return
+            raw = source.read_tracks(expected=current.versions.tracks, original_names=True)
+        except HTTPException:
             return
+        self._save_laps(source, current, self._laps(source, raw, current.setup))
+
+    def _save_laps(self, source, measured: Snapshot, laps) -> None:
+        if laps is None:
+            return
+        try:
+            with source.catalogue.transaction(write=True) as db:
+                current = source.snapshot(db=db)
+                if (current.analysis and current.analysis.id == measured.analysis.id
+                        and current.setup.revision == measured.setup.revision):
+                    _write_laps(db, current.analysis.id, current.setup.revision, laps)
+        except (CatalogueUnavailable, HTTPException):
+            # The laps stay marked for the previous setup. The next report read retries.
+            logging.getLogger(__name__).warning('Could not save laps for %s', source.video_id, exc_info=True)
+
+    def read(self, source: ReportSource, expected_setup=None, expected_tracks=None):
+        """Share a validated snapshot across preview, adoption, editor and downloads."""
+        pinned = source.snapshot(expected_setup, expected_tracks)
+        versions = pinned.versions
+        raw = source.read_tracks(expected=versions.tracks)
+        if isinstance(source, Recording):
+            report = result = self.measure(source, pinned.setup, raw)
+        else:
+            report = self.saved_report(source, pinned.setup, raw, prepare=bool(expected_setup and expected_tracks))
+            result = report['result']
+        body = JSONResponse(report).body
+        # The body matches its versions by construction. Still refuse to hand a
+        # report to a source that was edited, hidden or rebound while it was measured.
+        source.verify_current()
+        source.snapshot(versions.setup, versions.tracks)
+        if not pinned.published and 'bird_error' not in result:
+            # Only a calibration whose geometry needed the video can still be pending here.
+            self._save_laps(source, pinned, _lap_rows(result))
+        return body, versions
 
     def _summary(self, source, setup, tracks):
         """Read the lap list and confirmed identities in the same catalogue snapshot."""
-        catalogue = ActivityCatalogue(source.owner_root)
         owner = source.source
-        with self.store.lock:
-            versions = source.report_versions(setup, tracks)
-            with catalogue.transaction() as db:
-                if owner != catalogue.bound_recording(db, owner.link.id):
-                    raise HTTPException(404, 'Recording not found.')
-                indexed = measurement_index.lookup(db, source)
-                info = measurement_index.read(indexed, source, versions.tracks, versions.setup)
-                if info is None:
-                    return None
-                scope = (owner.run_id, source.video_id, versions.tracks.partition(':')[0])
-                assigned = assigned_vehicles(db, owner.session_id, [scope]).get(source.video_id, {})
-        return dict(info, assigned=assigned, link_id=source.video_id,
-                    session_id=owner.session_id, run_id=owner.run_id), versions
+        with source.catalogue.transaction() as db:
+            current = source.snapshot(setup, tracks, db=db)
+            if not current.published:
+                return None
+            cars = saved_cars(db, [current.analysis.id])[current.analysis.id]
+            scope = (owner.run_id, source.video_id, current.analysis.id)
+            assigned = assigned_vehicles(db, owner.session_id, [scope]).get(source.video_id, {})
+        line = current.setup.line
+        return dict(cars=cars, has_finish=bool(line and line.finish), fps=current.analysis.fps,
+                    damaged_names=False, assigned=assigned, link_id=source.video_id,
+                    session_id=owner.session_id, run_id=owner.run_id), current.versions
 
     def summary(self, source, setup, tracks):
         saved = self._summary(source, setup, tracks)
         if saved is not None:
             return saved
-        # Build missing facts outside the read transaction and recheck the exact generation.
-        _, versions = self.read(source, setup, tracks, summary=True)
+        # Pending laps need the report geometry. Measure outside the read transaction.
+        _, versions = self.read(source, setup, tracks)
         saved = self._summary(source, versions.setup, versions.tracks)
         if saved is None:
             raise CatalogueUnavailable('Timing summary pending. Try again.')
         return saved
 
     def lap_samples(self, source, track, number, setup, tracks):
+        """Measure one lap from its saved bounds, without building the whole report."""
         if not setup:
             raise SetupChanged()
         if not tracks:
             raise TracksChanged()
-        body, versions = self.read(source, setup, tracks)
-        result = json.loads(body)['result']
+        with source.catalogue.transaction() as db:
+            pinned = source.snapshot(setup, tracks, db=db)
+            lap = pinned.published and db.execute(
+                'SELECT started, at FROM lap WHERE analysis=? AND track=? AND number=?',
+                (pinned.analysis.id, track, number)).fetchone()
+        versions, cal = pinned.versions, pinned.setup.calibration
+        if pinned.published and not lap:
+            raise HTTPException(404, 'Lap not found.')
+        raw = car = None
+        if lap:
+            raw = source.read_tracks(expected=versions.tracks)
+            car = next((c for c in raw['cars'] if c['id'] == track), None)
+        try:
+            projection = load_projection(source, raw, pinned.setup) if car and cal else None
+        except HTTPException:
+            car = None
+        if not car:
+            # Pending laps or missing saved geometry. Measure the whole report as the editor does.
+            return self._report_lap(source, track, number, versions)
+        try:
+            video = _report_video(raw, source.view)
+            fps = video['fps']
+            first, last = math.ceil(lap['started'] * fps), math.floor(lap['at'] * fps)
+            # A speed looks back at most four frames. Measure only the lap and that lead-in.
+            rows = [row.copy() for row in car['samples'] if first - 4 <= row['frame'] <= last]
+            measure_samples(rows, fps, cal, projection)
+        except (ValueError, TypeError, KeyError, ArithmeticError, cv2.error) as exc:
+            raise HTTPException(409, 'The saved report does not match this Run source.') from exc
+        source.snapshot(versions.setup, versions.tracks)
+        return _lap_trace(source, track, number, video, rows, first), versions
+
+    def _report_lap(self, source, track, number, versions):
+        body, versions = self.read(source, versions.setup, versions.tracks)
+        result = json.loads(body)
+        result = result.get('result', result)
         car = next((c for c in result['cars'] if c['id'] == track), None)
         lap = car and next((l for l in car['laps'] if l['lap_number'] == number), None)
         if not lap:
@@ -122,17 +278,14 @@ class ResultService:
         video = result['video']
         first = math.ceil(lap['start_time'] * video['fps'])
         last = math.floor(lap['end_time'] * video['fps'])
-        samples = [dict(frame=r['frame'], x=r['x'], y=r['y'], speed=r['speed'], observed=True)
-                   for r in car['samples'] if r['observed'] and first <= r['frame'] <= last]
-        return dict(session_id=source.source.session_id, run_id=source.source.run_id,
-                    link_id=source.video_id, track=track, number=number, samples=samples,
-                    width=video['width'], height=video['height'], frames=video['frames']), versions
+        rows = [row for row in car['samples'] if row['frame'] <= last]
+        return _lap_trace(source, track, number, video, rows, first), versions
 
-    def _prepare_projection(self, source, raw, cal, unavailable):
+    def _prepare_projection(self, source, raw, setup, unavailable):
         """Prepare just the missing measurement geometry, without rendering an editor preview."""
         with self.store.projection_lock:
             try:
-                return load_projection(source, raw, cal), None
+                return load_projection(source, raw, setup)
             except HTTPException:
                 pass
             try:
@@ -141,74 +294,54 @@ class ResultService:
                 if exc.status_code == 404:
                     raise unavailable from exc
                 raise
-            if recording.source != source.source or recording.calibration() != cal:
-                raise SetupChanged()
-            key = projection_key(recording, raw, cal)
-            plane = _plane(recording, raw, cal)
+            if recording.source != source.source:
+                raise HTTPException(404, 'Recording not found.')
+            recording.verify_setup(setup.version)
+            plane = _plane(recording, raw, setup)
             recording.verify_current()
-            saved = save_projection(recording, raw, cal, key, plane.ground)
-            if not saved:
+            if not save_projection(recording, projection_key(recording, raw, setup), plane.ground):
                 raise unavailable
-            return plane.ground, saved
+            return plane.ground
 
-    def saved_report(self, source: ReportSource, tracks: str, *, prepare: bool = False):
-        prepared = None
+    def saved_report(self, source: ReportSource, setup: Setup, raw: dict, *, prepare: bool = False):
+        cal = setup.calibration
         try:
-            raw = source.read_tracks(guard=self.store.lock, expected=tracks)
             video = _report_video(raw, source.view)
-            cal, timing = source.report_setup()
             if cal:
                 try:
-                    projection = load_projection(source, raw, cal)
+                    projection = load_projection(source, raw, setup)
                 except HTTPException as exc:
                     if not prepare:
                         raise
-                    projection, prepared = self._prepare_projection(source, raw, cal, exc)
+                    projection = self._prepare_projection(source, raw, setup, exc)
                 result = analyse(raw, cal, projection)
             else:
-                result = analyse(raw, None, timing=timing)
+                result = analyse(raw, None, timing=setup.timing)
         except (OSError, ValueError, TypeError, KeyError, IndexError, ArithmeticError, cv2.error) as exc:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
-        source.verify_current()
         result['video'] = dict(video, calibration=result['calibration'], timing=result.get('timing'))
-        return dict(session_id=source.source.session_id, run_id=source.source.run_id, result=result), prepared
+        return dict(session_id=source.source.session_id, run_id=source.source.run_id, result=result)
 
-    def measure(self, recording: Recording, *, expected: str | None = None) -> tuple[dict, ProjectionFiles | None]:
+    def measure(self, recording: Recording, setup: Setup, raw: dict) -> dict:
         """Return measurements with the exact geometry used for their preview."""
-        cal, timing = recording.report_setup()
-        if cal:
-            result, products = self._project(recording, cal, expected)
-        else:
-            raw = recording.read_tracks(guard=self.store.lock, expected=expected)
-            result = analyse(raw, None, timing=timing)
-            products = None
-        recording.verify_current()
-        return result, products
-
-    def _project(self, recording: Recording, cal, expected: str | None) -> tuple[dict, ProjectionFiles | None]:
+        cal = setup.calibration
+        if not cal:
+            return analyse(raw, None, timing=setup.timing)
         with self.store.projection_lock:
-            # A newer request may have prepared offline geometry while this one waited.
-            # Verify the camera and read the tracks only after taking the projection lock.
+            # Aligning frames writes one cache per source. Serialize video decoding. A
+            # reader that waited here must not replace geometry saved for a newer setup.
             recording.verify_current()
-            with self.store.lock:
-                if recording.calibration() != cal:
-                    raise SetupChanged()
-            raw = recording.read_tracks(guard=self.store.lock, expected=expected)
+            recording.verify_setup(setup.version)
             try:
-                key = projection_key(recording, raw, cal)
-                plane = _plane(recording, raw, cal)
+                key = projection_key(recording, raw, setup)
+                plane = _plane(recording, raw, setup)
             except (ValueError, OSError, cv2.error, np.linalg.LinAlgError) as exc:
                 result = analyse(raw, cal)
                 result['bird_error'] = _preview_error(exc)
-                return result, None
-
-            try:
-                alignment = alignment_stamp(recording.folder)
-            except OSError:
-                alignment = None
+                return result
             result = analyse(raw, cal, plane)
             recording.verify_current()
-            saved = save_projection(recording, raw, cal, key, plane.ground)
+            save_projection(recording, key, plane.ground)
             try:
                 plane.render(result, recording.video_id, boundary=cal.drive_mask.outer if cal.drive_mask else [])
                 result['bird']['maskOrigin'] = mask_origin(plane, result['bird'])
@@ -219,14 +352,21 @@ class ResultService:
                     for sample in car['samples']:
                         sample.pop('bev', None)
                 result['bird_error'] = _preview_error(exc)
-                return result, None
-            files = ProjectionFiles(saved, *alignment) if saved and alignment and alignment[0] else None
-            return result, files
+            return result
 
 
-def _plane(recording, raw, cal):
+def _lap_trace(source, track, number, video, rows, first):
+    samples = [dict(frame=r['frame'], x=r['x'], y=r['y'], speed=r['speed'], observed=True)
+               for r in rows if r['observed'] and r['frame'] >= first]
+    return dict(session_id=source.source.session_id, run_id=source.source.run_id,
+                link_id=source.video_id, track=track, number=number, samples=samples,
+                width=video['width'], height=video['height'], frames=video['frames'])
+
+
+def _plane(recording, raw, setup):
+    cal = setup.calibration
     return TrackPlane(recording.path, recording.folder, cal, matrix_for(cal),
-                      frame_range=media.tracked_range(raw))
+                      frame_range=media.tracked_range(raw), inputs=ProjectionInputs(setup.lens))
 
 
 def _report_video(raw, view):
