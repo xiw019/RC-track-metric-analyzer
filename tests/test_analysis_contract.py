@@ -32,10 +32,10 @@ def measured(video_id):
             row(30, 'predicted', False),
             row(40, 'tracked', True),
         ], laps=[
-            dict(lap_number=1, start_frame=20, end_frame=30, lap_time=.5123456789,
-                 estimated=True, has_gaps=True),
-            dict(lap_number=2, start_frame=30, end_frame=40, lap_time=.5,
-                 estimated=False, has_gaps=False),
+            dict(lap_number=1, start_frame=20, end_frame=30, start_time=1., end_time=1.5123456789,
+                 lap_time=.5123456789, estimated=True, has_gaps=True),
+            dict(lap_number=2, start_frame=30, end_frame=40, start_time=1.5123456789, end_time=2.0123456789,
+                 lap_time=.5, estimated=False, has_gaps=False),
         ])],
     )
 

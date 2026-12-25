@@ -18,15 +18,11 @@ from .track_observation import recording_floor
 def changed():
     return HTTPException(409, 'The camera or map changed. Check the match again.')
 
-
 def _stamp(db, session, source):
     if not db:
         return (0, 0, 0, 0)
-    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
     def last(table, where='', args=()):
-        if table not in tables:
-            return 0
         return db.execute('SELECT COALESCE(MAX(rowid),0) FROM ' + table + where, args).fetchone()[0]
 
     return (last('revisions'), last('floor_references', ' WHERE id=?', (session,)),
@@ -90,7 +86,6 @@ class TrackRecognition:
             if self.stamp[3]:
                 self.saved = json.loads(db.execute('SELECT body FROM match_decisions WHERE rowid=?',
                                                    (self.stamp[3],)).fetchone()[0])
-            has_floors = db.execute("SELECT 1 FROM sqlite_master WHERE name='floor_references'").fetchone()
             if self.stamp[1]:
                 row = db.execute('SELECT body FROM floor_references WHERE id=?', (self.session,)).fetchone()
                 ref = json.loads(row[0])
@@ -101,8 +96,8 @@ class TrackRecognition:
             for track in self.library._tracks(db):
                 for layout in track.layouts:
                     for revision in layout.revisions:
-                        row = has_floors and db.execute('SELECT body FROM floor_references WHERE id=?',
-                                                        (revision.id,)).fetchone()
+                        row = db.execute('SELECT body FROM floor_references WHERE id=?',
+                                         (revision.id,)).fetchone()
                         ref = json.loads(row[0]) if row else {}
                         label = f'{track.name} / {layout.name} / v{revision.number}'
                         self.references[revision.id] = dict(ref, outer=revision.outer, holes=revision.holes,

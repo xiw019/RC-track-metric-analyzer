@@ -64,8 +64,7 @@ def compact(result, originals):
 
     def lap_fact(lap):
         return dict(number=lap['lap_number'], duration=lap['lap_time'], estimated=bool(lap.get('estimated')),
-                    start=lap.get('start_time', lap['start_frame'] / fps),
-                    end=lap.get('end_time', lap['end_frame'] / fps))
+                    start=lap['start_time'], end=lap['end_time'])
 
     cars = [dict(track=car['id'], name=originals.get(car['id']) or f"#{car['id']}",
                  laps=[lap_fact(lap) for lap in car['laps']]) for car in result['cars']]
