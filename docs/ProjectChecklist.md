@@ -6,9 +6,9 @@ Branch `refactor/unified-architecture`. Baseline 47,410 production lines (Python
 
 Clone, dead code, dead CSS and unused dependency scans came back nearly empty. The remaining size is parallel features. The register is ordered by removed complexity against risk.
 
-* [ ] R53 Core. Safe retirements. Collapse the recorded read model into the CSV export, delete the implicit automatic Run, the unused report route, duplicate finish mark files, compatibility fallbacks and dead symbols.
-* [ ] R54 Client. One `useResource` read hook, a module store for Events and Tracks, one route reducer in Studio and one write path for Session forms. Remove test-only exports and dead locale keys.
-* [ ] R55 Product, Client and QA. One analysis surface for a recorded Run. Move gap repair, rename and export out of the legacy review, then delete the review reached through All tools. Owner decision pending on Braking, Consistency, map PNG and the offline HTML export.
+* [x] R53 Core. Safe retirements. Collapse the recorded read model into the CSV export, delete the implicit automatic Run, the unused report route, duplicate finish mark files, compatibility fallbacks and dead symbols.
+* [x] R54 Client. One `useResource` read hook and a module cache for Events and Tracks. Remove dead locale keys. The route reducer and the write path were dropped because the three return paths and the eight writes already share one owner.
+* [x] R55 Product, Client and QA. One analysis surface for a recorded Run. Gap repair and rename moved to the Cars step, export and finish editing to the desk header. The legacy review and the offline HTML export are deleted with owner approval. R64 restores the values that are no longer visible.
 * [ ] R56 Architecture, Core and Client. Immutable analysis generations with a `lap` table written by Live crossings and by recorded publication. Retire `track_publication`, `measurement_index`, alias files, digest versions and the report cache. Setup moves into SQLite with an integer revision.
 * [ ] R57 Core and Client. One Run result and trace contract for Live and recordings. Delete the `RunSource` union, both row adapters and the duplicate lap shapes.
 * [ ] R58 Core and Client. One observation and assignment log with one undo rule. Merge the Live Stint editor and the recording assignment form into one vehicle module outside `live/`.
@@ -16,6 +16,7 @@ Clone, dead code, dead CSS and unused dependency scans came back nearly empty. T
 * [ ] R60 Core and Client. Owner decision pending. Retire the manual Live provisional tracker and accounts mode.
 * [ ] R61 Client. Shared point canvas for the calibration, layout and camera editors. Product cut on parallel calibration methods stays open.
 * [ ] R62 Core. Schema tidy. Merge source tables, trash columns, WAL, drop owner headers and fold `tracks.sqlite3` into the catalogue.
+* [ ] R64 Product, Core and Client. One Track Metric panel for recorded, active Live and finished Live Runs. One Python metrics module computes lap, car and sample values and stores them at publication or on a crossing. The client loads and formats them and keeps only the reference-lap difference. Average lap excludes slow laps everywhere. Unavailable cells show a dash and columns never disappear.
 * [ ] R63 QA, Quality and Performance. Verify each stage with focused checks, rerun the guard rails after large rewrites and record size and state counts.
 
 Rejected after research. No query, store, chart, routing or code generation dependency. Each deletes less than the in-house consolidation. Localization stays a source-string dictionary. Tracker and ReID code stays unchanged while that work is paused.

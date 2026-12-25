@@ -6,6 +6,8 @@ Baseline at 94622bc by the git archive count is 47,410 production lines. Python 
 
 **Review evidence.** Exact six-line clones are zero in Python and in TS, TSX and JS. Three Python symbols and four test-only client exports are unused. No unreferenced CSS class or unused dependency was found. About 56 of 1,386 locale keys have no source string. Hook counts are 217 `useState`, 60 `useEffect`, 27 `useLayoutEffect` and 59 `useRef`. All 100 routes except the saved report read have a client caller. Synthetic reports for six cars reach 30 MB at 18,000 frames and 90 MB at 54,000 frames, above the 32 MB cache limit. These timings are from an M4 Pro and are not comparable with earlier Windows numbers.
 
+**Stage results through dbc50a9.** Production is 41,181 lines, 6,229 below the baseline. Python 18,067, TS 7,425, TSX 14,438 and JS 1,251. CSS is 6,908. Workspace is 868 lines and RacePlayer 562. Hook counts fell to 192 `useState`, 52 `useEffect` and 48 `useRef`. Verified 783 Python tests with two Windows skips, 205 client tests after 33 left with deleted modules, TypeScript, the production build and all three Chrome fixtures on macOS. The safety net adds an HTTP contract snapshot, recorded and Live goldens and a parity check where both clocks agree to about 1e-14 s on one trajectory. Seven designated recordings are available locally. Model weights, a camera and Windows packaging are not.
+
 **Estimated reach.** The quality review estimates 44,420 with the single analysis surface, the manual Live retirement and cleanup, 42,320 with storage and calibration consolidation and 39,670 only with tracker deletion, which stays out of scope. Estimates are unmeasured until each stage lands.
 
 ## Workspace and import cleanup from 488ce18
