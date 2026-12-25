@@ -219,14 +219,14 @@ class CameraTests(unittest.TestCase):
                 capture = self.app.state.live.session
                 self.assertIsNone(capture._receiver.target)
                 self.assertFalse(capture.status()['tracking'])
-                self.assertFalse(list((self.root / 'users/local/live').iterdir()))
+                self.assertFalse(list((self.root / 'live').iterdir()))
                 reply = self.client.post('/api/live/stop', json={})
                 # Each automatic capture reserves one Run. None of them recorded video.
                 runs = reply.json()['session']['runs']
                 self.assertEqual(len(runs), reserved)
                 self.assertFalse(any(run['sources'] for run in runs))
                 self.assertFalse(capture._thread.is_alive())
-                self.assertFalse(list((self.root / 'users/local').rglob('*.mp4')))
+                self.assertFalse(list(self.root.rglob('*.mp4')))
                 if automatic is None:
                     self.assertEqual(first.headers['X-Preview-Id'], live['preview_id'])
                 else:
@@ -332,7 +332,7 @@ class CameraTests(unittest.TestCase):
             self.start_capture(dict(self.request, preview=True))
             preview = self.wait_for(lambda s: s['seconds'] > 2.1)
             self.assertFalse(preview['can_save'])
-            self.assertFalse(list((self.root / 'users/local/live').iterdir()))
+            self.assertFalse(list((self.root / 'live').iterdir()))
             self.assertEqual(self.client.post('/api/live/record', json={'preview_id': 'a'*24}).status_code, 409)
             request = dict(preview_id=preview['preview_id'])
             other = self.peer()
@@ -349,7 +349,7 @@ class CameraTests(unittest.TestCase):
             other.headers['X-RC-Capture'] = live['capture_id']
             reply = other.post('/api/live/stop', json={'save': True})
             self.assertEqual(len(reply.json()['session']['runs']), 1)
-            path, = (self.root / 'users/local/videos').glob('*.mp4')
+            path, = (self.root / 'videos').glob('*.mp4')
             self.assertAlmostEqual(video_metadata(path)['duration'], live['seconds'], delta=.65)
 
     def test_stale_or_missing_capture_cannot_edit_or_discard_a_reopened_camera(self):
@@ -388,7 +388,7 @@ class CameraTests(unittest.TestCase):
             reopened = self.client.get('/api/activities/' + self.session['id']).json()
             self.assertEqual(reopened['runs'], saved['session']['runs'])
             self.assertEqual(len(reopened['runs']), 1)
-            path, = (self.root / 'users/local/videos').glob('*.mp4')
+            path, = (self.root / 'videos').glob('*.mp4')
             self.assertGreaterEqual(video_metadata(path)['duration'], 2)
 
     def test_save_local_camera_to_run_without_network_or_sound(self):
@@ -406,7 +406,7 @@ class CameraTests(unittest.TestCase):
             self.assertEqual(saved.status_code, 200, saved.text)
             self.assertEqual(saved.json()['session']['runs'][0]['name'], 'Run 1')
             self.assertEqual(len(saved.json()['sources']), 1)
-            path, = (self.root / 'users/local/videos').glob('*.mp4')
+            path, = (self.root / 'videos').glob('*.mp4')
             self.assertAlmostEqual(video_metadata(path)['duration'], live['seconds'], delta=.65)
             self.assertEqual(self.client.get('/api/live').json(), {'state': 'off'})
             port.assert_not_called()
@@ -422,7 +422,7 @@ class CameraTests(unittest.TestCase):
             self.assertEqual(source.call_count, 2)
             reply = self.client.post('/api/live/stop', json={'save': False})
             self.assertEqual(reply.json()['sources'], [])
-            self.assertEqual(list((self.root / 'users/local/live').iterdir()), [])
+            self.assertEqual(list((self.root / 'live').iterdir()), [])
 
     def test_failed_camera_returns_to_idle_without_an_empty_run(self):
         with patch.object(WindowsReceiver, 'source', return_value=['-f', 'lavfi', '-i', 'invalidtest']):
@@ -452,7 +452,7 @@ class CameraTests(unittest.TestCase):
             marks = dict(area=[[1, 1], [1279, 1], [1279, 719], [1, 719]], finish=[[640, 5], [640, 250]])
             self.client.put('/api/live/marks', json=marks).raise_for_status()
             # A Run keeps its confirmed finish in the library. No capture writes a marks file.
-            self.assertFalse(list((self.root / 'users/local').glob('live*.json')))
+            self.assertFalse(list(self.root.glob('live*.json')))
             self.client.post('/api/live/arm').raise_for_status()
             self.assertEqual(self.client.put('/api/live/marks', json=marks).status_code, 409)
             self.assertEqual(self.client.post('/api/activities/' + self.session['id'] + '/trash',
@@ -659,5 +659,5 @@ class CameraTests(unittest.TestCase):
             reply = self.client.post('/api/live/stop', json={})
             run, = reply.json()['session']['runs']
             self.assertEqual((run['id'], run['sources']), (status['run_id'], []))
-            self.assertFalse(list((self.root / 'users/local/live').iterdir()))
+            self.assertFalse(list((self.root / 'live').iterdir()))
             self.assertEqual(self.client.get('/api/live').json(), {'state': 'off'})

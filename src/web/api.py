@@ -1,4 +1,4 @@
-"""Local API for the React workspace (one process, one worker, one owner)."""
+"""Local API for the React workspace (one process, one worker)."""
 
 from __future__ import annotations
 
@@ -26,11 +26,6 @@ from .services.result_service import ResultService
 from .services.tracking_jobs import TrackingJobs
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def local_owner() -> str:
-    """Every request belongs to the one local owner. Services key each library by its owner."""
-    return 'local'
 
 
 def create_api(
@@ -89,15 +84,15 @@ def create_api(
         # The launcher recognises a running Studio by this exact reply.
         return {'app': 'RC Track Studio', 'desktop': True}
 
-    register_recordings(app, local_owner, store, results)
-    register_activities(app, local_owner, store, queue, results)
-    live = register_live(app, local_owner, store, queue)
-    register_vehicles(app, local_owner, store, live)
-    register_track_library(app, local_owner, store)
-    register_calibration(app, local_owner, store, results)
-    register_tracking(app, local_owner, store, queue)
-    register_results(app, local_owner, store, queue, results)
-    register_exports(app, local_owner, results)
+    register_recordings(app, store, results)
+    register_activities(app, store, queue, results)
+    live = register_live(app, store, queue)
+    register_vehicles(app, store, live)
+    register_track_library(app, store)
+    register_calibration(app, store, results)
+    register_tracking(app, store, queue)
+    register_results(app, store, queue, results)
+    register_exports(app, results)
 
     dist = Path(frontend_dir or ROOT / 'frontend/dist')
     if serve_frontend and dist.exists():

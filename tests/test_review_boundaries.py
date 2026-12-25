@@ -26,7 +26,7 @@ class ReviewTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.media = RecordingStore(self.root)
-        self.workspace = ActivityWorkspace(self.media, 'local')
+        self.workspace = ActivityWorkspace(self.media)
         self.key = 'a' * 24
         self.workspace.catalogue.save(ActivitySession(self.key, 'Test', date.today()))
         self.store = PracticeStore(self.workspace, self.key)
@@ -208,7 +208,7 @@ class ReviewTests(unittest.TestCase):
         root = self.root / 'queued-report'
         measured_run(root, *seed(root))
         media = RecordingStore(root)
-        catalogue = ActivityWorkspace(media, 'local').catalogue
+        catalogue = ActivityWorkspace(media).catalogue
         (session, version), = catalogue.activities()
         link = session.runs[0].sources[0].id
 
@@ -220,19 +220,19 @@ class ReviewTests(unittest.TestCase):
         with patch.object(media, 'projection_lock', remove_while_waiting()), \
                 patch('src.web.services.result_service.TrackPlane') as plane:
             with self.assertRaises(HTTPException) as denied:
-                ResultService(media).read(media.recording('local', link))
+                ResultService(media).read(media.recording(link))
             self.assertEqual(denied.exception.status_code, 404)
             plane.assert_not_called()
 
     def test_render_failure_preserves_ground_measurements(self):
-        (self.media.videos_dir('local') / 'race.mp4').touch()
-        key = stub_link(self.media, 'local', frames=11)
+        (self.media.videos_dir() / 'race.mp4').touch()
+        key = stub_link(self.media, frames=11)
         samples = [dict(frame=i, x=10+i, y=10, observed=True, state='tracked') for i in range(11)]
         raw = dict(video=dict(id=key, fps=10, frames=11), start_frame=0, end_frame=10,
                    cars=[dict(id=1, name='red', samples=samples)])
         cal = dict(points=[[0,0],[100,0],[100,100],[0,100]], width=10, height=10)
-        save_setup(self.media, 'local', key, calibration=cal)
-        publish_tracks(self.media, 'local', key, raw)
+        save_setup(self.media, key, calibration=cal)
+        publish_tracks(self.media, key, raw)
         with patch('src.web.services.result_service.save_projection', return_value=None), \
                 patch('src.web.services.result_service.TrackPlane') as plane, \
                 patch('src.web.services.result_service.mask_origin', return_value=None):
@@ -240,12 +240,12 @@ class ReviewTests(unittest.TestCase):
             plane.return_value.finish = []
             plane.return_value.render.side_effect = lambda r, *a, **k: r.update(bird={})
             service = ResultService(self.media)
-            ok = json.loads(service.read(self.media.recording('local', key))[0])
+            ok = json.loads(service.read(self.media.recording(key))[0])
             def fail_partial(result, *args, **kwargs):
                 result['cars'][0]['samples'][0]['bev'] = [5, 5]
                 raise OSError('Failed to write JPEG')
             plane.return_value.render.side_effect = fail_partial
-            failed = json.loads(service.read(self.media.recording('local', key))[0])
+            failed = json.loads(service.read(self.media.recording(key))[0])
         self.assertIn('bird_error', failed)
         self.assertNotIn('bird', failed)
         self.assertEqual(failed['cars'], ok['cars'])

@@ -40,7 +40,7 @@ def oval_measurement(store):
 
 def seed(root: Path):
     store = RecordingStore(root)
-    path = store.videos_dir('local') / 'Oval.avi'
+    path = store.videos_dir() / 'Oval.avi'
     asset, car, video = oval_measurement(store)
     size = video['width'], video['height']
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*'MJPG'), video['fps'], size)
@@ -57,16 +57,16 @@ def seed(root: Path):
 
 
 def save_oval(store, view, car, video):
-    save_setup(store, 'local', view, calibration=dict(
+    save_setup(store, view, calibration=dict(
         points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
         height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
-    publish_tracks(store, 'local', view,
+    publish_tracks(store, view,
                    dict(video=dict(video, id=view), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
 
 
 def measured_run(root, asset, car, video):
     store = RecordingStore(root)
-    workspace = ActivityWorkspace(store, 'local')
+    workspace = ActivityWorkspace(store)
     linked, _ = workspace.import_session('Oval practice', date(2026, 12, 17), asset)
     view = linked.runs[0].sources[0].id
     save_oval(store, view, car, video)

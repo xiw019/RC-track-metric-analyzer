@@ -146,10 +146,6 @@ class PracticeVideoTests(VehicleLibraryCase):
         for url in (self.video.replace('/1/video', '/2/video'), self.video.replace(self.stint, stint),
                     self.video.replace(self.run, run), self.video.replace(self.store.session, other.session)):
             self.denied(url, link)
-        route = next(r for r in self.client.app.routes if r.path == '/api/practice/{key}/laps')
-        user = route.dependant.dependencies[0].call
-        with patch.dict(self.client.app.dependency_overrides, {user: lambda: 'other'}):
-            self.denied(self.video, link)
         session, version = self.catalogue.get(self.store.session)
         trash, _ = self.catalogue.move_to_trash(session, version, 0)
         self.denied(self.video, link)

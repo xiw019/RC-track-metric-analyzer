@@ -27,7 +27,7 @@ class VehicleLibraryCase(unittest.TestCase):
             app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1',
                                                    client=('127.0.0.1', 5000)))
-        self.workspace = ActivityWorkspace(RecordingStore(Path(root)), 'local')
+        self.workspace = ActivityWorkspace(RecordingStore(Path(root)))
         self.store = self.session('a')
         self.url = '/api/activities/' + self.store.session + '/vehicles'
 

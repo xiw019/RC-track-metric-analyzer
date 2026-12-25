@@ -38,7 +38,7 @@ def projection_key(source: ReportSource, raw, setup: Setup) -> ProjectionKey:
         'finish', 'finish_reference', 'drive_mask', 'limits_checked',
     })
     interval = tracked_range(raw)
-    inputs = [3, source.owner, asdict(source.source), interval, raw['video'], geometry, setup.lens]
+    inputs = [3, asdict(source.source), interval, raw['video'], geometry, setup.lens]
     digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode())
     extra = extra_finish_frame(cal.reference, interval, cal.finish_reference if cal.finish else None)
     return ProjectionKey(digest.hexdigest(), cal.reference, extra)

@@ -63,7 +63,7 @@ def publish_recorded(root, get):
 
 def publish_live(root, key, feed):
     """The only storage coupling for Live results: open a journal on a new Session and feed it."""
-    workspace = ActivityWorkspace(RecordingStore(root), 'local')
+    workspace = ActivityWorkspace(RecordingStore(root))
     workspace.catalogue.save(ActivitySession(key, 'Live oval', date(2026, 12, 17)))
     store = PracticeStore(workspace, key)
     store.prepare()
@@ -143,7 +143,7 @@ class RecordedGoldenTests(unittest.TestCase):
         self.assertAlmostEqual(entry['laps'][-1]['end'], (LEAD + sum(PERIODS)) / FPS)
 
     def test_publication_stores_the_summary_sectors_and_lap_length(self):
-        with ActivityWorkspace(RecordingStore(self.root), 'local').catalogue.transaction() as db:
+        with ActivityWorkspace(RecordingStore(self.root)).catalogue.transaction() as db:
             (summary,), = db.execute('SELECT summary FROM analysis_track').fetchall()
             length, = db.execute('SELECT length FROM analysis').fetchone()
             laps = db.execute('SELECT duration, missed, sectors FROM lap ORDER BY number').fetchall()
@@ -242,12 +242,12 @@ class LostCarTests(unittest.TestCase):
             get = serve(self.enterContext, root)
             session, run, link, _, _ = publish_recorded(root, get)
             store = RecordingStore(root)
-            tracks = saved_source(store, 'local', link).read_tracks()
+            tracks = saved_source(store, link).read_tracks()
             samples = tracks['cars'][0]['samples']
             # Lose the car for half a second inside the first lap, which is the faster one.
             for row in samples[60:70]:
                 row.update(observed=False, state='lost')
-            publish_tracks(store, 'local', link, tracks)
+            publish_tracks(store, link, tracks)
             metrics = get(f'/activities/{session}/runs/{run}/metrics').json()
             assert_contract(self, metrics)
             first, second = metrics['laps']
@@ -274,13 +274,13 @@ class DefaultLineTests(unittest.TestCase):
         store = RecordingStore(root)
         plane = dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6, height=3.2,
                      use_grid=False, limits_checked=True)
-        save_setup(store, 'local', link, calibration=dict(plane, finish=[]))
-        publish_tracks(store, 'local', link,
+        save_setup(store, link, calibration=dict(plane, finish=[]))
+        publish_tracks(store, link,
                        dict(video=dict(video, id=link), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
         url = f"/activities/{session['id']}/runs/{run}/metrics"
 
         def stored():
-            with ActivityWorkspace(store, 'local').catalogue.transaction() as db:
+            with ActivityWorkspace(store).catalogue.transaction() as db:
                 return db.execute('SELECT finish FROM analysis').fetchone()[0]
 
         metrics = get(url).json()
@@ -307,7 +307,7 @@ class DefaultLineTests(unittest.TestCase):
         self.assertEqual(report['cars'][0]['summary']['peak_speed'], peak)
         self.assertGreater(max(s['speed'] for s in report['cars'][0]['samples'] if s['speed'] is not None), peak)
 
-        save_setup(store, 'local', link, calibration=dict(plane, finish=FINISH))
+        save_setup(store, link, calibration=dict(plane, finish=FINISH))
         metrics = get(url).json()
         self.assertEqual(metrics['finish'], dict(placed=True, default=False))
         self.assertIsNone(stored())

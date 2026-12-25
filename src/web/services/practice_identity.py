@@ -1,4 +1,4 @@
-"""Durable car numbers, owner identities and observation track boundaries."""
+"""Durable car numbers, identities and observation track boundaries."""
 
 import json
 import re

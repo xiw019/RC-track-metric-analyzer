@@ -32,7 +32,7 @@ IMAGE = np.zeros((160, 320, 3), np.uint8)
 class TimingHealthTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        workspace = ActivityWorkspace(RecordingStore(self.root), 'local')
+        workspace = ActivityWorkspace(RecordingStore(self.root))
         self.key = 'a' * 24
         workspace.catalogue.save(ActivitySession(self.key, 'Practice', date.today()))
         self.store = PracticeStore(workspace, self.key)

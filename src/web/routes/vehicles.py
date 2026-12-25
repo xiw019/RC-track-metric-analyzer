@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Query, Response
+from fastapi import FastAPI, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..schemas import SourceId, VehicleId, VehicleLabel
@@ -43,45 +43,44 @@ class AssignmentBatch(BaseModel):
     new_name: VehicleLabel | None = None
 
 
-def register_vehicles(app: FastAPI, user, store: RecordingStore, camera: LiveCamera):
-    current_user = Depends(user)
+def register_vehicles(app: FastAPI, store: RecordingStore, camera: LiveCamera):
     vehicles = '/api/activities/{key}/vehicles'
 
-    def library(key, username):
-        return VehicleLibrary(ActivityWorkspace(store, username), key)
+    def library(key):
+        return VehicleLibrary(ActivityWorkspace(store), key)
 
     @app.get(vehicles + '/summary')
-    def vehicle_summary(key: str, username=current_user):
-        return library(key, username).summary()
+    def vehicle_summary(key: str):
+        return library(key).summary()
 
     @app.get(vehicles)
-    def read_vehicles(key: str, response: Response, source: SourceId = LIVE, username=current_user):
+    def read_vehicles(key: str, response: Response, source: SourceId = LIVE):
         response.headers['Cache-Control'] = 'private, no-store'
-        return library(key, username).read(source)
+        return library(key).read(source)
 
     @app.post(vehicles)
-    def name_vehicle(key: str, body: VehicleName, username=current_user):
+    def name_vehicle(key: str, body: VehicleName):
         with camera.editing_identities():
-            session = library(key, username)
+            session = library(key)
             options = body.model_dump(exclude={'vehicle', 'name', 'previous'}, exclude_unset=True)
             session.save_name(body.vehicle, body.name, body.previous, **options)
         return session.read()
 
     @app.patch(vehicles)
-    def assign_vehicles(key: str, body: AssignmentBatch, source: SourceId = LIVE, username=current_user):
+    def assign_vehicles(key: str, body: AssignmentBatch, source: SourceId = LIVE):
         with camera.editing_identities() if input_rules(source).locked_by_camera else nullcontext():
-            return library(key, username).assign(source, body)
+            return library(key).assign(source, body)
 
     @app.get(vehicles + '/photos/{stint}')
-    def photo(key: str, stint: str, username=current_user):
-        data = library(key, username).photo(stint)
+    def photo(key: str, stint: str):
+        data = library(key).photo(stint)
         return Response(data, media_type='image/jpeg', status_code=200 if data else 204,
                         headers={'Cache-Control': 'private, no-store'})
 
     @app.delete(vehicles + '/photos/{stint}')
     def delete_photo(key: str, stint: str, revision: int = Query(ge=0),
-                     shell_revision: int = Query(ge=1), username=current_user):
+                     shell_revision: int = Query(ge=1)):
         with camera.editing_identities():
-            session = library(key, username)
+            session = library(key)
             session.delete_photo(stint, revision, shell_revision)
         return session.read()

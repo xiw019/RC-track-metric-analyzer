@@ -72,7 +72,7 @@ A pinned outline identifies the intended layout. Each [manual registration](Digi
 
 ## Storage and recovery
 
-Each owner has a directory under `users`. The development branch uses [run-library-v7.sqlite3](Architecture.md#session-and-run-ownership) for Events, Sessions, Runs, sources, tracks, timing and identities. The first launch opens an empty activity list even when an earlier experimental database exists. No old catalogue is imported or converted. Original media can be linked again. Each new link owns `studio/{link_id}` and starts without earlier reports.
+The library is one folder. The development branch uses [run-library-v7.sqlite3](Architecture.md#session-and-run-ownership) for Events, Sessions, Runs, sources, tracks, timing and identities. The first launch opens an empty activity list even when an earlier experimental database exists. No old catalogue is imported or converted. Original media can be linked again. Each new link owns `studio/{link_id}` and starts without earlier reports.
 
 Recording availability uses the filename, byte count and modification time. A replacement preserving all three fields may evade detection. Treat a missing source as unavailable for playback. Restore the original media before opening the Run. A broken catalogue must never trigger a library reset.
 

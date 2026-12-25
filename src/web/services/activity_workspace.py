@@ -8,21 +8,20 @@ from pathlib import Path
 
 from ...domain.activity import ActivitySession, Run, SourceLink
 from . import media
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Conflict, NotFound, RunRecording
+from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound, RunRecording
 from .recording_store import RecordingStore
 
 
 class ActivityWorkspace:
-    def __init__(self, store: RecordingStore, owner: str):
+    def __init__(self, store: RecordingStore):
         self.store = store
-        self.owner = owner
-        self.home = store.data_root / 'users' / owner
-        self.catalogue = ActivityCatalogue(self.home)
+        self.home = store.home
+        self.catalogue = store.catalogue
 
     def clip_path(self, name) -> Path:
         if Path(name).name != name:
             raise ValueError('Invalid clip name.')
-        return self.store.videos_dir(self.owner) / name
+        return self.store.videos_dir() / name
 
     def read(self, key=None, *, index=False) -> list[dict]:
         summaries, records, *details = self.catalogue.snapshot(key, index=index)
@@ -40,7 +39,7 @@ class ActivityWorkspace:
 
     def _present(self, records, timing, sources, tracked):
         names = {source.link.name for source in sources.values()}
-        files = self.store.listing(self.owner, names=names) if names else {}
+        files = self.store.listing(names=names) if names else {}
 
         def present_run(session_id: str, run: Run) -> dict:
             links = tuple(self._present_link(session_id, run.id, link, sources.get(link.id), files, tracked)
@@ -81,7 +80,7 @@ class ActivityWorkspace:
 
     def _attach(self, session: ActivitySession, run: Run, asset_id: str, start: int | None,
                 end: int | None, version: int | None, current: int | None = None) -> tuple[ActivitySession, int]:
-        path = self.store.listing(self.owner).get(asset_id)
+        path = self.store.listing().get(asset_id)
         if path is None:
             raise NotFound('Recording not found.')
         stat = path.stat()

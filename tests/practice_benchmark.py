@@ -138,8 +138,8 @@ def snapshot(source, copy, start, first):
 def exercise(runs, cars):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        source = ActivityWorkspace(RecordingStore(root / 'source'), 'local')
-        restored = ActivityWorkspace(RecordingStore(root / 'restored'), 'local')
+        source = ActivityWorkspace(RecordingStore(root / 'source'))
+        restored = ActivityWorkspace(RecordingStore(root / 'restored'))
         store = practice_fixture(source, runs, cars)
         path = source.catalogue.path
         size = path.stat().st_size

@@ -19,7 +19,7 @@ python dev.py
 
 On the configured Windows development machine, start with just `python dev.py`. If the active interpreter lacks OpenCV, the launcher checks the project virtual environment and then the local Conda environment named `rc-tracker`. The first launch installs the web dependencies if needed. Run `npm ci --prefix frontend` after changing the dependency lock.
 
-Open [the development preview](http://127.0.0.1:5173/) to work on a feature. React refreshes components as you save. The API listens on port 8790 and restarts when you edit Python files in `src` or `desktop.py`. It waits for queued and running tracking jobs. Stop both services with Ctrl+C. The preview saves recordings in `local_data/preview/users/local/` and leaves the installed library alone.
+Open [the development preview](http://127.0.0.1:5173/) to work on a feature. React refreshes components as you save. The API listens on port 8790 and restarts when you edit Python files in `src` or `desktop.py`. It waits for queued and running tracking jobs. Stop both services with Ctrl+C. The preview saves recordings in `local_data/preview/` and leaves the installed library alone.
 
 ### Choose a check
 
@@ -115,7 +115,7 @@ cd ..
 python desktop.py --open
 ```
 
-Studio has one local owner and no accounts. `python desktop.py --open` serves [Local Studio](http://127.0.0.1:8787/) on localhost and keeps Sessions under `local_data/users/local/`. An earlier account library under `data/users/<username>/` is no longer read. After a successful rerun Studio keeps the prior result as `previous.json`.
+Studio has no accounts. `python desktop.py --open` serves [Local Studio](http://127.0.0.1:8787/) on localhost and keeps Sessions under `local_data/`. Libraries of earlier versions under a `users` folder are not read.
 
 Git excludes recordings, model checkpoints, installed runtimes and binaries. To enable CPU detection from source, install `onnxruntime` and supply `models/rf-detr-small/mini-z.onnx`. The build steps below cover exporting this model. CUDA requires compatible PyTorch, Torchvision, Transformers and Safetensors packages and the RF-DETR Small checkpoint. OpenCV tracking works without the model.
 

@@ -10,7 +10,6 @@ from fastapi import HTTPException
 
 from ...core.track_features import VERSION, rank
 from ...domain.registration import Registration
-from .activity_catalogue import ActivityCatalogue
 from .track_library import TrackLibrary
 from .track_observation import recording_floor
 
@@ -38,10 +37,10 @@ def _inverse(fit, points):
 
 
 class TrackRecognition:
-    def __init__(self, store, owner, session, source):
+    def __init__(self, store, session, source):
         self.library = TrackLibrary(store)
-        self.owner, self.session, self.source = owner, session, source
-        self.catalogue = ActivityCatalogue(store.data_root / 'users' / owner)
+        self.session, self.source = session, source
+        self.catalogue = store.catalogue
         self.asset = None
         self.bird = None
         self.references = {}
@@ -53,11 +52,11 @@ class TrackRecognition:
         activity, _ = self.catalogue.get(self.session)
         if not any(s.id == self.source for run in activity.runs for s in run.sources):
             raise HTTPException(404, 'Recording not found.')
-        return self.library.snapshot(self.owner, self.source)
+        return self.library.snapshot(self.source)
 
     def recording(self):
         self.asset = self._recording()
-        self.bird, query = recording_floor(self.library.store, self.owner, self.asset)
+        self.bird, query = recording_floor(self.library.store, self.asset)
         self._validate()
         return self.search(query, (self.asset.source_key, self.bird['planeKey']))
 
@@ -72,7 +71,7 @@ class TrackRecognition:
         if not any(s.id == ref['source'] for run in activity.runs for s in run.sources):
             return False
         try:
-            source = self.library.snapshot(self.owner, ref['source'])
+            source = self.library.snapshot(ref['source'])
             return source.source_key == ref['source_key']
         except HTTPException:
             return False

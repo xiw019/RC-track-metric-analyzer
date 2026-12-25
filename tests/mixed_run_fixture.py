@@ -13,7 +13,7 @@ import timed_run
 
 def seed_mixed(root):
     store = RecordingStore(root)
-    workspace = ActivityWorkspace(store, 'local')
+    workspace = ActivityWorkspace(store)
     session = ActivitySession('a' * 24, 'Morning', date(2026, 12, 17))
     workspace.catalogue.save(session)
     journal = PracticeStore(workspace, session.id)

@@ -12,7 +12,7 @@ import timed_run
 
 
 def seed_dashboard(root):
-    workspace = ActivityWorkspace(RecordingStore(root), 'local')
+    workspace = ActivityWorkspace(RecordingStore(root))
     key = 'a' * 24
     workspace.catalogue.save(ActivitySession(key, 'Club practice', date.today()))
     store = PracticeStore(workspace, key)

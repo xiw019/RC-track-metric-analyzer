@@ -4,7 +4,7 @@ import math
 from typing import Literal
 
 import cv2
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi import FastAPI, Header, HTTPException, Response
 
 from ...core.refinement import find_cars
 from ...core.rf_recovery import available
@@ -19,9 +19,8 @@ from ..services.tracking_jobs import TrackingJobs
 from .recordings import SETUP_HEADER, TRACKS_HEADER, edit_version, editor_recording, setup_header
 
 
-def register_tracking(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs):
-    current_user = Depends(user)
-    selected = editor_recording(user, store)
+def register_tracking(app: FastAPI, store: RecordingStore, queue: TrackingJobs):
+    selected = editor_recording(store)
 
     @app.post('/api/videos/{video_id}/find')
     def suggest(
@@ -114,8 +113,8 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
         return queue.enqueue(recording, options, expected=edit_version(version), setup=setup)
 
     @app.get('/api/jobs')
-    def active_jobs(username=current_user):
-        return queue.active(username)
+    def active_jobs():
+        return queue.active()
 
     @app.get('/api/videos/{video_id}/last-job')
     def last_job(response: Response, recording=selected):
@@ -124,9 +123,9 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
         return queue.last(recording)
 
     @app.get('/api/jobs/{jid}')
-    def job_status(jid: str, username=current_user):
-        return queue.status(username, jid)
+    def job_status(jid: str):
+        return queue.status(jid)
 
     @app.post('/api/jobs/{jid}/cancel')
-    def cancel_job(jid: str, username=current_user):
-        return queue.cancel(username, jid)
+    def cancel_job(jid: str):
+        return queue.cancel(jid)

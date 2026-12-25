@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi import FastAPI, Header, HTTPException, Response
 from fastapi.responses import JSONResponse
 
 from ..schemas import CarName
@@ -24,23 +24,21 @@ def report_body(service: ResultService, source: ReportSource, headers,
     return _versioned(headers, service.read(source, expected_setup, expected_tracks))
 
 
-def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs, service: ResultService):
-    current_user = Depends(user)
-    selected = editor_recording(user, store)
+def register_results(app: FastAPI, store: RecordingStore, queue: TrackingJobs, service: ResultService):
+    selected = editor_recording(store)
 
     saved = '/api/activities/{session_id}/runs/{run_id}/sources/{link_id}'
     tracks_header = Header(None, alias=TRACKS_HEADER)
 
     @app.get(saved + '/laps/{track}/{number}')
-    def lap(session_id: str, run_id: str, link_id: str, track: int, number: int, response: Response,
-            username=current_user, setup: str | None = setup_header, tracks: str | None = tracks_header):
-        source = store.report_source(username, session_id, run_id, link_id)
+    def lap(session_id: str, run_id: str, link_id: str, track: int, number: int, response: Response, setup: str | None = setup_header, tracks: str | None = tracks_header):
+        source = store.report_source(session_id, run_id, link_id)
         return _versioned(response.headers, service.lap_samples(source, track, number, setup, tracks))
 
     @app.get(saved + '/report')
-    def saved_report(session_id: str, run_id: str, link_id: str, response: Response, username=current_user,
+    def saved_report(session_id: str, run_id: str, link_id: str, response: Response,
                      setup: str | None = setup_header, tracks: str | None = Header(None, alias=TRACKS_HEADER)):
-        source = store.report_source(username, session_id, run_id, link_id)
+        source = store.report_source(session_id, run_id, link_id)
         try:
             body = report_body(service, source, response.headers, setup, tracks)
             return Response(body, media_type='application/json', headers=response.headers)
@@ -48,7 +46,7 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
 
     @app.get('/api/videos/{video_id}/editor')
-    def editor(response: Response, recording=editor_recording(user, store, require_source=True)):
+    def editor(response: Response, recording=editor_recording(store, require_source=True)):
         headers = response.headers
         video = recording_info(store, recording, headers)
         if video['tracked']:
@@ -69,7 +67,7 @@ def register_results(app: FastAPI, user, store: RecordingStore, queue: TrackingJ
     @app.patch('/api/videos/{video_id}/cars/{car_id}')
     def rename_car(car_id: int, body: CarName, response: Response, recording=selected,
                    version: str | None = Header(None, alias=TRACKS_HEADER)):
-        with queue.idle_recording(recording.owner, recording.video_id, 'Wait for tracking to finish before renaming a car.'):
+        with queue.idle_recording(recording.video_id, 'Wait for tracking to finish before renaming a car.'):
             expected = edit_version(version)
             recording.verify_current()
             with recording.catalogue.transaction(write=True) as db:

@@ -11,7 +11,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from browser_fixture import seed
-from run_fixture import LOCAL, act_as, publish_tracks, saved_source
+from run_fixture import LOCAL, publish_tracks, saved_source
 from src.web.api import create_api
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
@@ -29,7 +29,7 @@ class RecordedAssignments(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.asset, self.car, self.video = seed(self.root)
         self.store = RecordingStore(self.root)
-        self.ws = ActivityWorkspace(self.store, 'local')
+        self.ws = ActivityWorkspace(self.store)
         self.session, self.run, self.link = self.import_session()
         self.owner = (self.session, self.run, self.link)
         self.url = self.path(*self.owner)
@@ -45,11 +45,11 @@ class RecordedAssignments(unittest.TestCase):
     def publish(self, link, *cars, end_frame=None):
         if end_frame is None:
             end_frame = self.video['frames'] - 1
-        return publish_tracks(self.store, 'local', link, dict(
+        return publish_tracks(self.store, link, dict(
             video=dict(self.video, id=link), start_frame=0, end_frame=end_frame, cars=list(cars)))
 
     def samples(self):
-        source = saved_source(self.store, 'local', self.link)
+        source = saved_source(self.store, self.link)
         return source.tracks_file(source.analysis().id)
 
     @staticmethod
@@ -159,13 +159,10 @@ class RecordedAssignments(unittest.TestCase):
             self.assertEqual(self.read(client)['identities'], [])
             self.assertEqual(client.post(self.live, json=dict(vehicle=car['id'], name='Stale')).status_code, 409)
 
-    def test_directory_belongs_to_its_owner_and_follows_its_session_through_trash(self):
+    def test_directory_follows_its_session_through_trash(self):
         app = create_api(self.root, serve_frontend=False)
         with TestClient(app, **LOCAL) as client:
-            for name, status in [('other', 404), ('local', 200)]:
-                act_as(app, name)
-                self.assertEqual(client.get(self.live).status_code, status)
-                self.assertEqual(client.post(self.live, json=dict(name='Mint', cross_session=False)).status_code, status)
+            self.assertEqual(client.post(self.live, json=dict(name='Mint', cross_session=False)).status_code, 200)
             car, = self.read(client, self.live)['identities']
             self.assertIsNone(car['number'])
             self.save(client, self.read(client), change(vehicle=car['id']))

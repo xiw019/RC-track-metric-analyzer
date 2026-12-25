@@ -232,7 +232,7 @@ def run_metrics(workspace, session, run, *, source=None, pins=(None, None), serv
     if not result['published']:
         # Pending laps need the report geometry. Measure outside the read transaction.
         tracks, setup = result['revision'].split('.')
-        service.read(workspace.store.bound_report(workspace.home, state), setup, tracks)
+        service.read(workspace.store.bound_report(state), setup, tracks)
         with workspace.catalogue.transaction() as db:
             state, result = _read_metrics(workspace, db, session, run, source, (tracks, setup))
         if not result['published']:
@@ -259,7 +259,7 @@ def run_results(workspace, session, run, *, change=None, service=None):
         # media. Never hold the writer transaction during that measurement.
         link = next(link for link in inputs.cameras if link.link.id == selected['id'])
         tracks, setup = selected['revision'].split('.')
-        service.read(workspace.store.bound_report(workspace.home, link), setup, tracks)
+        service.read(workspace.store.bound_report(link), setup, tracks)
     with workspace.catalogue.transaction(write=True) as db:
         # The version covers every candidate generation, so a rebound, rerun or
         # edited source is a conflict here.

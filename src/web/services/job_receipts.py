@@ -4,12 +4,12 @@ from dataclasses import asdict
 import json
 import logging
 
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable
+from .activity_catalogue import CatalogueUnavailable
 from .recording_store import Recording, RecordingStore, TracksChanged, current_analysis, tracks_version
 
 
 def admit(recording: Recording, snapshot, tracks, limit):
-    with ActivityCatalogue(recording.owner_root).transaction(write=True) as db:
+    with recording.catalogue.transaction(write=True) as db:
         db.execute('INSERT INTO tracking_receipts VALUES(?,?,?,?,?)',
                    (snapshot['id'], recording.video_id, json.dumps(asdict(recording.source)),
                     tracks, json.dumps(snapshot)))
@@ -20,7 +20,7 @@ def admit(recording: Recording, snapshot, tracks, limit):
 
 def finish(recording, snapshot):
     try:
-        with ActivityCatalogue(recording.owner_root).transaction(write=True) as db:
+        with recording.catalogue.transaction(write=True) as db:
             return db.execute('UPDATE tracking_receipts SET snapshot=? WHERE id=?',
                               (json.dumps(snapshot), snapshot['id'])).rowcount == 1
     except CatalogueUnavailable:
@@ -28,9 +28,9 @@ def finish(recording, snapshot):
         return False
 
 
-def read(store: RecordingStore, owner, *, job_id=None, recording=None, unsaved=None):
+def read(store: RecordingStore, *, job_id=None, recording=None, unsaved=None):
     """Resolve a job this worker is no longer running. The analysis it committed carries its id."""
-    catalogue = ActivityCatalogue(store.data_root / 'users' / owner)
+    catalogue = store.catalogue
     with catalogue.transaction() as db:
         if db is None:
             return None
@@ -48,8 +48,8 @@ def read(store: RecordingStore, owner, *, job_id=None, recording=None, unsaved=N
         return None
     # A final write may have failed. Its public status is subject to the same
     # binding, archive and retention checks as the durable admission record.
-    if unsaved and (owner, row['id']) in unsaved:
-        return unsaved[owner, row['id']].copy()
+    if unsaved and row['id'] in unsaved:
+        return unsaved[row['id']].copy()
     if job['status'] in ('cancelled', 'error'):
         return job
     current = tracks_version(analysis)

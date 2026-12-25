@@ -34,8 +34,8 @@ def _calibration_response(response: Response, saved: SavedCalibration | None):
     return saved.calibration
 
 
-def register_calibration(app: FastAPI, user, store: RecordingStore, results: ResultService):
-    selected = editor_recording(user, store)
+def register_calibration(app: FastAPI, store: RecordingStore, results: ResultService):
+    selected = editor_recording(store)
 
     @app.post('/api/videos/{video_id}/calibration/inspect')
     def inspect_calibration(body: Calibration, recording=selected):

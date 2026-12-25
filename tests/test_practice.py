@@ -50,7 +50,7 @@ def _approach(first=5, darkness=.62, separation=120):
 class PracticeTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.ws = ActivityWorkspace(RecordingStore(self.root), 'local')
+        self.ws = ActivityWorkspace(RecordingStore(self.root))
         self.key = 'a' * 24
         self.ws.catalogue.save(ActivitySession(self.key, 'Thursday', date.today()))
         self.store = PracticeStore(self.ws, self.key)
@@ -272,7 +272,7 @@ class PracticeTests(unittest.TestCase):
         for i in range(100):
             data.frame(i / 30, jpeg, run)
             clips.frame(i / 30, jpeg, None)
-        self.assertFalse(self.ws.store.listing('local'))
+        self.assertFalse(self.ws.store.listing())
         self.assertFalse(data.lead)
         self.assertLessEqual(len(clips.lead), 61)
         clips.seconds = 2.1
@@ -290,8 +290,8 @@ class PracticeTests(unittest.TestCase):
         full = Clips(self.store, 'continuous')
         full.frame(0, jpeg, run)
         full.close()
-        self.assertEqual(len(self.ws.store.listing('local')), 3)
-        for file in self.ws.store.listing('local').values():
+        self.assertEqual(len(self.ws.store.listing()), 3)
+        for file in self.ws.store.listing().values():
             stream = cv2.VideoCapture(str(file))
             try:
                 self.assertTrue(stream.read()[0])

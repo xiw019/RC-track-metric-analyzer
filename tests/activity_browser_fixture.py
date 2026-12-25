@@ -18,7 +18,7 @@ def check_activities():
     source = ['-re', '-stream_loop', '-1', '-i']
 
     def prepare(root: Path):
-        library = root / 'users' / 'local'
+        library = root
         source.append(str(library / 'videos' / 'Oval.avi'))
         # Obsolete unowned files must stay untouched and never initialize the editor.
         store = RecordingStore(root)

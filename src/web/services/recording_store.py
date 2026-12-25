@@ -127,13 +127,9 @@ class Snapshot:
 class ReportSource:
     """Saved evidence belongs to a Run source even while its media is offline."""
 
-    owner_root: Path
+    home: Path
     video_id: str
     source: RunRecording
-
-    @property
-    def owner(self) -> str:
-        return self.owner_root.name
 
     @property
     def link(self) -> SourceLink:
@@ -141,11 +137,11 @@ class ReportSource:
 
     @property
     def folder(self) -> Path:
-        return self.owner_root / 'studio' / self.video_id
+        return self.home / 'studio' / self.video_id
 
     @property
     def catalogue(self) -> ActivityCatalogue:
-        return ActivityCatalogue(self.owner_root)
+        return ActivityCatalogue(self.home)
 
     def tracks_file(self, analysis: str) -> Path:
         return self.folder / f'tracks-{analysis}.json'
@@ -287,39 +283,36 @@ class Recording(ReportSource):
         return path, link, meta
 
 
-def _discard_uncommitted(data_root: Path) -> None:
+def _discard_uncommitted(home: Path) -> None:
     """A samples file without an analysis row belongs to a publication that never committed."""
-    users = data_root / 'users'
-    if users.is_symlink() or not users.is_dir():
+    files = [
+        path for path in home.glob('studio/*/tracks-*.json')
+        if not path.is_symlink() and not path.parent.is_symlink() and not path.parents[1].is_symlink()]
+    if not files:
         return
-    for home in users.iterdir():
-        files = [] if home.is_symlink() else [
-            path for path in home.glob('studio/*/tracks-*.json')
-            if not path.is_symlink() and not path.parent.is_symlink() and not path.parents[1].is_symlink()]
-        if not files:
-            continue
-        try:
-            with ActivityCatalogue(home).transaction() as db:
-                known = {row[0] for row in db.execute('SELECT id FROM analysis')} if db is not None else set()
-            for path in files:
-                if path.stem.removeprefix('tracks-') not in known:
-                    path.unlink(missing_ok=True)
-        except (CatalogueUnavailable, OSError):
-            # Unreferenced files are never read. The next start retries.
-            logging.getLogger(__name__).warning('Could not discard unpublished tracks in %s', home, exc_info=True)
+    try:
+        with ActivityCatalogue(home).transaction() as db:
+            known = {row[0] for row in db.execute('SELECT id FROM analysis')} if db is not None else set()
+        for path in files:
+            if path.stem.removeprefix('tracks-') not in known:
+                path.unlink(missing_ok=True)
+    except (CatalogueUnavailable, OSError):
+        # Unreferenced files are never read. The next start retries.
+        logging.getLogger(__name__).warning('Could not discard unpublished tracks in %s', home, exc_info=True)
 
 
 class RecordingStore:
     """Paths and locks shared by the routes and the single tracking worker."""
 
-    def __init__(self, data_root: Path):
-        self.data_root = data_root
+    def __init__(self, home: Path):
+        self.home = home
+        self.catalogue = ActivityCatalogue(self.home)
         self.lock = threading.Lock()
         self.projection_lock = threading.Lock()
-        _discard_uncommitted(data_root)
+        _discard_uncommitted(home)
 
-    def videos_dir(self, username, *, create=True):
-        path = self.data_root / 'users' / username / 'videos'
+    def videos_dir(self, *, create=True):
+        path = self.home / 'videos'
         if create:
             path.mkdir(parents=True, exist_ok=True)
         return path
@@ -329,13 +322,13 @@ class RecordingStore:
         # This key also addresses media imported by earlier desktop builds.
         return hashlib.sha256(name.encode()).hexdigest()[:24]
 
-    def listing(self, username: str, *, names: set[str] | None = None) -> dict[str, Path]:
+    def listing(self, *, names: set[str] | None = None) -> dict[str, Path]:
         """Only explicit library discovery creates a missing media directory."""
         if names is None:
-            return self._scan(self.videos_dir(username))
+            return self._scan(self.videos_dir())
         if not names:
             return {}
-        folder = self.videos_dir(username, create=False)
+        folder = self.videos_dir(create=False)
         try:
             return {} if folder.is_symlink() else self._scan(folder, names)
         except OSError:
@@ -357,47 +350,43 @@ class RecordingStore:
                     break
         return files
 
-    def report_source(self, username: str, session_id: str, run_id: str, link_id: str) -> ReportSource:
-        owner_root = self.data_root / 'users' / username
+    def report_source(self, session_id: str, run_id: str, link_id: str) -> ReportSource:
         if not _VIDEO_ID.fullmatch(link_id):
             raise HTTPException(404, 'Recording not found.')
-        source = ActivityCatalogue(owner_root).recording(link_id)
+        source = self.catalogue.recording(link_id)
         if source is None or (source.session_id, source.run_id) != (session_id, run_id):
             raise HTTPException(404, 'Recording not found.')
-        return self.bound_report(owner_root, source)
+        return self.bound_report(source)
 
-    @staticmethod
-    def bound_report(owner_root: Path, source: RunRecording, *, studio=None) -> ReportSource:
+    def bound_report(self, source: RunRecording) -> ReportSource:
         """Use the verified link in the caller's catalogue snapshot, even with offline media."""
         link_id = source.link.id
         if not _VIDEO_ID.fullmatch(link_id):
             raise HTTPException(404, 'Recording not found.')
-        report = ReportSource(owner_root, link_id, source)
+        report = ReportSource(self.home, link_id, source)
         folder = report.folder
-        studio = studio or owner_root.resolve() / 'studio'
-        if folder.resolve() != studio / link_id or (folder / 'report-motion.npz').is_symlink():
+        if folder.resolve() != self.home.resolve() / 'studio' / link_id or (folder / 'report-motion.npz').is_symlink():
             raise HTTPException(404, 'Recording not found.')
         return report
 
-    def _resolve(self, username: str, video_id: str) -> Recording | None:
+    def _resolve(self, video_id: str) -> Recording | None:
         # The ID also names the work directory. Reject malformed saved links.
         if not isinstance(video_id, str) or not _VIDEO_ID.fullmatch(video_id):
             return None
-        owner_root = self.data_root / 'users' / username
-        source = ActivityCatalogue(owner_root).recording(video_id)
+        source = self.catalogue.recording(video_id)
         if source is None:
             return None
         link = source.link
-        path = self.listing(username, names={link.name}).get(link.asset_id)
+        path = self.listing(names={link.name}).get(link.asset_id)
         if not link.available(path):
             return None
-        return Recording(owner_root, video_id, source, path)
+        return Recording(self.home, video_id, source, path)
 
-    def recording(self, username: str, video_id: str) -> Recording:
-        recording = self._resolve(username, video_id)
+    def recording(self, video_id: str) -> Recording:
+        recording = self._resolve(video_id)
         if recording is None:
             raise HTTPException(404, 'Recording not found.')
         return recording
 
-    def artifact(self, username, video_id, name):
-        return self.recording(username, video_id).artifact(name)
+    def artifact(self, video_id, name):
+        return self.recording(video_id).artifact(name)

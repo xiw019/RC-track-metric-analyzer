@@ -18,7 +18,7 @@ import timed_run
 class ArchiveTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.ws = ActivityWorkspace(RecordingStore(root), 'local')
+        self.ws = ActivityWorkspace(RecordingStore(root))
         self.catalogue = self.ws.catalogue
         self.key = 'a' * 24
         runs = tuple(Run(str(i) * 24, f'Run {i}') for i in range(1, 5))
@@ -30,7 +30,7 @@ class ArchiveTests(unittest.TestCase):
         return entry
 
     def test_saving_an_incomplete_run_rolls_back_the_session_and_media_binding(self):
-        path = self.ws.store.videos_dir('local') / 'race.avi'
+        path = self.ws.store.videos_dir() / 'race.avi'
         path.touch()
         run = self.original.runs[0]
         with patch('src.web.services.media.video_metadata', return_value={'frames': 120}):
@@ -44,7 +44,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(self.catalogue.recording(link), binding)
 
     def test_nested_archive_keeps_the_same_rows_and_blocks_all_parent_operations(self):
-        path = self.ws.store.videos_dir('local') / 'race.avi'
+        path = self.ws.store.videos_dir() / 'race.avi'
         path.touch()
         with patch('src.web.services.media.video_metadata', return_value={'frames': 120}):
             for i, run in enumerate(self.original.runs[:2]):
@@ -102,8 +102,8 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(result.runs[-1].id, live)
 
     def test_new_library_leaves_the_snapshot_catalogue_untouched(self):
-        ws = ActivityWorkspace(self.ws.store, 'old')
-        ws.home.mkdir()
+        ws = ActivityWorkspace(RecordingStore(self.ws.home / 'fresh'))
+        ws.home.mkdir(parents=True)
         previous = [ws.home / name for name in (
             'activities.sqlite3', 'run-library.sqlite3', 'run-library-v2.sqlite3', 'run-library-v3.sqlite3')]
         for old in previous:

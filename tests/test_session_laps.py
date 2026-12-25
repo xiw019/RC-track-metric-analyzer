@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import cv2
 import numpy as np
-from run_fixture import RunClient, act_as, publish_tracks, save_setup
+from run_fixture import RunClient, publish_tracks, save_setup
 
 from src.analysis.timing import LIVE, Clock, Policy, default_finish, session_laps
 from src.web.api import create_api
@@ -60,7 +60,7 @@ class TimingTests(unittest.TestCase):
     def test_overhead_line_updates_both_cars_without_retracking_or_realigning(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            user = root/'users'/'driver'
+            user = root
             (user/'videos').mkdir(parents=True)
             video = user/'videos'/'test.avi'
             writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*'MJPG'), 30, (100, 80))
@@ -68,7 +68,6 @@ class TimingTests(unittest.TestCase):
                 writer.write(np.full((80,100,3), 80, np.uint8))
             writer.release()
             with RunClient(create_api(root, serve_frontend=False), root) as client:
-                act_as(client.app, 'driver')
                 video_id = client.import_run()
                 url = f'/api/videos/{video_id}'
                 endpoint = url + '/calibration/finish'
@@ -79,7 +78,7 @@ class TimingTests(unittest.TestCase):
                 preview = client.get(url+'/overhead').json()
                 raw = dict(video=dict(id=video_id, fps=30), start_frame=0, end_frame=84,
                            cars=[dict(id=1, samples=circuit()), dict(id=6, samples=circuit()[:60])])
-                analysis = publish_tracks(client.store, 'driver', video_id, raw)
+                analysis = publish_tracks(client.store, video_id, raw)
                 tracks = client.links[video_id].tracks_file(analysis)
                 original = client.get(url+'/results').json()
                 view = original['bird']
@@ -111,19 +110,18 @@ class TimingTests(unittest.TestCase):
     def test_fixed_camera_line_survives_reload_without_making_up_a_scale(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            user = root/'users'/'driver'
+            user = root
             (user/'videos').mkdir(parents=True)
             (user/'videos'/'test.mp4').touch()
             meta = dict(width=100, height=80, fps=30, frames=85)
             with RunClient(create_api(root, serve_frontend=False), root) as client, patch('src.web.services.media.video_metadata', return_value=meta):
-                act_as(client.app, 'driver')
                 video_id = client.import_run()
                 url = f'/api/videos/{video_id}'
                 sample = circuit()
                 sample[20].update(observed=False, state='predicted')
                 raw = dict(video=dict(meta, id=video_id), start_frame=0, end_frame=84,
                            cars=[dict(id=1, samples=sample), dict(id=6, samples=circuit()[:60])])
-                tracks = client.links[video_id].tracks_file(publish_tracks(client.store, 'driver', video_id, raw))
+                tracks = client.links[video_id].tracks_file(publish_tracks(client.store, video_id, raw))
                 gate = dict(finish=[list(point) for point in GATE], finish_reference=7)
                 for changes in [dict(finish_reference=85), dict(finish=[[5,5]]),
                                 dict(finish=[[2,2],[2,2]]), dict(finish=[[1,1],[100,10]])]:
@@ -145,7 +143,7 @@ class TimingTests(unittest.TestCase):
                 self.assertEqual(client.put(url+'/timing', json={'finish': []}).status_code, 200)
                 self.assertFalse(client.get(url+'/results').json()['cars'][0]['laps'])
                 self.assertEqual(json.loads(tracks.read_text()), raw)
-                save_setup(client.store, 'driver', video_id, calibration=gate_calibration())
+                save_setup(client.store, video_id, calibration=gate_calibration())
                 self.assertEqual(client.put(url+'/timing', json=gate).status_code, 409)
 
     def test_subframe_timestamps_and_video_frame_indices(self):
@@ -309,11 +307,10 @@ class TimingTests(unittest.TestCase):
     def test_csv_assigns_shared_crossing_to_next_lap_and_omits_partial_laps(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            user = root/'users'/'driver'
+            user = root
             (user/'videos').mkdir(parents=True)
             (user/'videos'/'test.mp4').touch()
             with RunClient(create_api(root, serve_frontend=False), root) as client:
-                act_as(client.app, 'driver')
                 with patch('src.web.services.media.video_metadata', return_value={'frames': 85}):
                     video_id = client.import_run()
                 samples = circuit()
@@ -321,8 +318,8 @@ class TimingTests(unittest.TestCase):
                 samples[73].update(observed=False, state='lost')
                 raw = dict(video=dict(id=video_id, fps=30), start_frame=0, end_frame=84,
                            cars=[dict(id=1,samples=samples)])
-                save_setup(client.store, 'driver', video_id, calibration=gate_calibration())
-                publish_tracks(client.store, 'driver', video_id, raw)
+                save_setup(client.store, video_id, calibration=gate_calibration())
+                publish_tracks(client.store, video_id, raw)
                 with patch('src.web.services.result_service.TrackPlane', side_effect=ValueError('test image space')):
                     table = client.get(f'/api/videos/{video_id}/export/csv')
                 self.assertEqual(table.status_code, 200)

@@ -85,11 +85,6 @@ class VehiclePhotoTests(VehicleLibraryCase):
         url = photo + '?revision=0&shell_revision=1'
         with patch.object(self.client.app.state.live, 'session', object()):
             self.assertEqual(self.client.delete(url).status_code, 409)
-        routes = self.client.app.routes
-        library = next(r for r in routes if getattr(r, 'name', '') == 'read_vehicles' and 'GET' in r.methods)
-        user = library.dependant.dependencies[0].call
-        with patch.dict(self.client.app.dependency_overrides, {user: lambda: 'other'}):
-            self.assertEqual(self.client.delete(url).status_code, 404)
         other = self.session('b')
         self.assertEqual(self.client.delete(url.replace(self.store.session, other.session)).status_code, 404)
         _, missing, _ = self.add(5, run)

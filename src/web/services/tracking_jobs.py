@@ -127,20 +127,20 @@ class TrackingJobs:
         saved = job_receipts.finish(job.recording, job.snapshot())
         self._job = None
         if not saved and status in ('error', 'cancelled'):
-            self._unsaved[job.recording.owner, job.id] = job.snapshot()
+            self._unsaved[job.id] = job.snapshot()
             if len(self._unsaved) > _HISTORY_LIMIT:
                 del self._unsaved[next(iter(self._unsaved))]
 
-    def _snapshot_locked(self, owner: str, job_id: str, *, cancel: bool = False) -> dict:
+    def _snapshot_locked(self, job_id: str, *, cancel: bool = False) -> dict:
         job = self._job
-        if job and job.id == job_id and job.recording.owner == owner:
+        if job and job.id == job_id:
             if cancel:
                 job.cancel.set()
                 # An acknowledged cancellation under this lock permanently prevents publication.
                 job_receipts.finish(job.recording, dict(job.snapshot(), status='cancelled',
                                                         message='Tracking cancelled'))
             return job.snapshot()
-        receipt = job_receipts.read(self.store, owner, job_id=job_id, unsaved=self._unsaved)
+        receipt = job_receipts.read(self.store, job_id=job_id, unsaved=self._unsaved)
         if receipt:
             return receipt
         raise HTTPException(404, 'Job not found.')
@@ -150,32 +150,32 @@ class TrackingJobs:
             recording.verify_current()
             if self._job and self._job.recording == recording:
                 return self._job.snapshot()
-            return job_receipts.read(self.store, recording.owner, recording=recording, unsaved=self._unsaved)
+            return job_receipts.read(self.store, recording=recording, unsaved=self._unsaved)
 
-    def status(self, owner: str, job_id: str) -> dict:
+    def status(self, job_id: str) -> dict:
         with self.store.lock:
-            return self._snapshot_locked(owner, job_id)
+            return self._snapshot_locked(job_id)
 
-    def cancel(self, owner: str, job_id: str) -> dict:
+    def cancel(self, job_id: str) -> dict:
         with self.store.lock:
-            return self._snapshot_locked(owner, job_id, cancel=True)
+            return self._snapshot_locked(job_id, cancel=True)
 
-    def active(self, owner: str) -> list[dict]:
+    def active(self) -> list[dict]:
         with self.store.lock:
             job = self._job
-            return [job.snapshot()] if job and job.recording.owner == owner else []
+            return [job.snapshot()] if job else []
 
     @contextmanager
-    def idle_recording(self, owner: str, video_id: str, detail: str) -> Iterator[None]:
+    def idle_recording(self, video_id: str, detail: str) -> Iterator[None]:
         """Keep admission and a short recording operation mutually exclusive."""
-        with self.idle_recordings(owner, {video_id}, detail):
+        with self.idle_recordings({video_id}, detail):
             yield
 
     @contextmanager
-    def idle_recordings(self, owner: str, video_ids: set[str], detail: str) -> Iterator[None]:
+    def idle_recordings(self, video_ids: set[str], detail: str) -> Iterator[None]:
         with self.store.lock:
             job = self._job
-            if job and job.recording.owner == owner and job.recording.video_id in video_ids:
+            if job and job.recording.video_id in video_ids:
                 raise HTTPException(409, detail)
             yield
 

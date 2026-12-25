@@ -35,7 +35,7 @@ class ReportReopenTests(unittest.TestCase):
         if measured:
             measured_run(root, asset, car, video)
         self.store = RecordingStore(root)
-        workspace = ActivityWorkspace(self.store, 'local')
+        workspace = ActivityWorkspace(self.store)
         if not measured:
             workspace.import_session('Oval practice', date(2026, 12, 17), asset)
         self.catalogue = workspace.catalogue
@@ -77,14 +77,14 @@ class ReportReopenTests(unittest.TestCase):
         return {**self.headers, 'X-RC-Tracks': response.headers['X-RC-Tracks']}
 
     def recording(self):
-        return self.store.recording('local', self.link)
+        return self.store.recording(self.link)
 
     def republish(self, name='Amber'):
         """Another rerun commits the same samples as a new analysis."""
         tracks = json.loads(self.samples)
         tracks['video']['id'] = self.link
         tracks['cars'][0]['name'] = name
-        return publish_tracks(self.store, 'local', self.link, tracks)
+        return publish_tracks(self.store, self.link, tracks)
 
     def published(self):
         """The version editors pin and every samples file on disk, staged ones included."""
@@ -204,7 +204,7 @@ class ReportReopenTests(unittest.TestCase):
         from src.web.services import media
 
         run, = self.session.runs
-        workspace = ActivityWorkspace(self.store, 'local')
+        workspace = ActivityWorkspace(self.store)
         updated, _ = workspace.attach(self.session.id, run.id, run.sources[0].asset_id, 5, 45, self.version)
         other = self.client.get('/api/videos/' + updated.runs[0].sources[-1].id).raise_for_status()
         foreign = {**self.headers, 'X-RC-Setup': other.headers['X-RC-Setup']}
@@ -331,7 +331,7 @@ class ReportReopenTests(unittest.TestCase):
 
     def change_job_lens(self):
         lens = dict(K=[[160, 0, 160], [0, 160, 90], [0, 0, 1]], D=[0.5, 0, 0, 0, 0], width=320, height=180)
-        save_setup(self.store, 'local', self.link, lens=lens)
+        save_setup(self.store, self.link, lens=lens)
 
     def test_temporary_lens_during_projection_does_not_move_the_admitted_boundary(self):
         self.draw_job_limits()
@@ -343,7 +343,7 @@ class ReportReopenTests(unittest.TestCase):
             try:
                 yield
             finally:
-                save_setup(self.store, 'local', self.link, lens=None)
+                save_setup(self.store, self.link, lens=None)
 
         with patch.object(self.store, 'projection_lock', temporary_lens()), \
                 patch('src.web.services.tracking_jobs.review_gaps') as review:
@@ -358,7 +358,7 @@ class ReportReopenTests(unittest.TestCase):
         def change_scale():
             # Keep the mask identical to isolate the projection from polygon edits.
             cal = self.recording().setup().calibration
-            save_setup(self.store, 'local', self.link, calibration=cal.model_copy(update=dict(width=7)))
+            save_setup(self.store, self.link, calibration=cal.model_copy(update=dict(width=7)))
 
         for change in (lambda: self.change_job_calibration(drive_mask=None), change_scale, self.change_job_lens):
             with self.subTest(change=change):
@@ -474,7 +474,7 @@ class ReportReopenTests(unittest.TestCase):
 
         def change_finish():
             cal = self.recording().setup().calibration
-            save_setup(self.store, 'local', self.link, calibration=cal.model_copy(update=dict(finish=[])))
+            save_setup(self.store, self.link, calibration=cal.model_copy(update=dict(finish=[])))
 
         with self.interrupted(change_finish):
             self.assert_setup_conflict(self.client.get(self.online, headers=previous))
@@ -516,14 +516,14 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(self.read(self.saved)['calibration']['width'], 7)
 
     def test_timing_change_during_serialization_rejects_the_stale_report(self):
-        save_setup(self.store, 'local', self.link, calibration=None, timing=dict(finish=[[160, 10], [160, 60]]))
+        save_setup(self.store, self.link, calibration=None, timing=dict(finish=[[160, 10], [160, 60]]))
         previous = self.setup_headers()
         render = JSONResponse.render
 
         def replace_line(response, content):
             body = render(response, content)
             if 'cars' in content:
-                save_setup(self.store, 'local', self.link, timing=dict(finish=[[300, 10], [300, 60]]))
+                save_setup(self.store, self.link, timing=dict(finish=[[300, 10], [300, 60]]))
             return body
 
         with patch.object(JSONResponse, 'render', replace_line):
@@ -541,7 +541,7 @@ class ReportReopenTests(unittest.TestCase):
         from src.web.schemas import AnalysisOptions
         from src.web.services.tracking_jobs import TrackingJobs
 
-        recording = self.store.recording('local', self.headers['X-RC-Source'])
+        recording = self.store.recording(self.headers['X-RC-Source'])
         queue = TrackingJobs(self.store)
         self.addCleanup(queue.shutdown)
         options = AnalysisOptions(rf_detr=False)
@@ -560,7 +560,7 @@ class ReportReopenTests(unittest.TestCase):
                 run, pending, body = submit.call_args.args
                 run(pending, body)
                 self.assertEqual(review.call_count, int(not queued))
-                finished = queue.status(recording.owner, job['id'])
+                finished = queue.status(job['id'])
                 self.assertEqual(finished['status'], 'error', finished)
                 self.assertIn('saved tracks changed', finished['message'])
                 self.assertEqual(finished['conflict'], 'tracks')
@@ -573,7 +573,7 @@ class ReportReopenTests(unittest.TestCase):
     def test_repeated_reads_match_and_keep_request_headers_separate(self):
         for calibrated in (True, False):
             if not calibrated:
-                save_setup(self.store, 'local', self.link, calibration=None)
+                save_setup(self.store, self.link, calibration=None)
             for url in (self.online, self.saved):
                 with self.subTest(calibrated=calibrated, url=url):
                     first = self.client.get(url)
@@ -603,10 +603,10 @@ class ReportReopenTests(unittest.TestCase):
             self.assertEqual(self.read(url)['cars'][0]['name'], 'White')
 
     def test_finish_line_edit_changes_laps_in_both_views(self):
-        save_setup(self.store, 'local', self.link, calibration=None, timing=dict(finish=[[160, 10], [160, 60]]))
+        save_setup(self.store, self.link, calibration=None, timing=dict(finish=[[160, 10], [160, 60]]))
         for url in (self.online, self.saved):
             self.assertEqual(len(self.read(url)['cars'][0]['laps']), 2)
-        save_setup(self.store, 'local', self.link, timing=dict(finish=[[300, 10], [300, 60]]))
+        save_setup(self.store, self.link, timing=dict(finish=[[300, 10], [300, 60]]))
         for url in (self.online, self.saved):
             self.assertEqual(self.read(url)['cars'][0]['laps'], [])
 
@@ -645,7 +645,7 @@ class ReportReopenTests(unittest.TestCase):
         original = self.read(self.online)['cars'][0]['summary']['distance']
         self.assertEqual(self.read(self.saved)['calibration']['width'], 6)
         cal = self.recording().setup().calibration
-        save_setup(self.store, 'local', self.link, calibration=cal.model_copy(update=dict(width=7)))
+        save_setup(self.store, self.link, calibration=cal.model_copy(update=dict(width=7)))
         self.assertEqual(self.client.get(self.saved).status_code, 409)
         # The laps wait for the video to supply the new geometry.
         self.assertFalse(self.recording().snapshot().published)

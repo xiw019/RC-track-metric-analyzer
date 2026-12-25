@@ -288,7 +288,7 @@ class ResultService:
             except HTTPException:
                 pass
             try:
-                recording = self.store.recording(source.owner, source.video_id)
+                recording = self.store.recording(source.video_id)
             except HTTPException as exc:
                 if exc.status_code == 404:
                     raise unavailable from exc

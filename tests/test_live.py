@@ -145,13 +145,13 @@ class LiveCameraTests(unittest.TestCase):
         done = self.client.post('/api/live/stop', json={}).json()
         self.assertEqual(len(done['session']['runs']), 1)
         self.assertEqual(done['session']['runs'][0]['sources'][0]['id'], done['sources'][0])
-        saved = next((self.root / 'users/local/videos').iterdir())
+        saved = next((self.root / 'videos').iterdir())
         meta = media.video_metadata(saved)
         self.assertAlmostEqual(meta['duration'], 14, delta=.3)
         self.assertAlmostEqual(meta['fps'], FPS, delta=.05)
-        self.assertEqual(list((self.root / 'users/local/live').iterdir()), [])
+        self.assertEqual(list((self.root / 'live').iterdir()), [])
         self.assertEqual(self.status(), {'state': 'off'})
-        self.assertFalse(list((self.root / 'users/local').glob('live*.json')))
+        self.assertFalse(list(self.root.glob('live*.json')))
 
     def test_a_wrong_key_is_refused_and_leaves_no_picture(self):
         info = self.start()

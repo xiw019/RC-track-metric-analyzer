@@ -11,8 +11,8 @@ from .recordings import TRACKS_HEADER, editor_recording, setup_header
 from .results import report_body
 
 
-def register_exports(app: FastAPI, user, service: ResultService):
-    selected = editor_recording(user, service.store)
+def register_exports(app: FastAPI, service: ResultService):
+    selected = editor_recording(service.store)
 
     @app.get('/api/videos/{video_id}/export/{format}')
     def export(format: str, response: Response, recording=selected, setup: str | None = setup_header,

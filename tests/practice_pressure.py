@@ -158,7 +158,7 @@ def verify_recovery(store, interrupted):
 
 
 def capture(home, path, marks, fps, *, delay, at, paced=True, video=True, full=False, checkpoint=None):
-    workspace = ActivityWorkspace(RecordingStore(Path(home)), 'local')
+    workspace = ActivityWorkspace(RecordingStore(Path(home)))
     store = PressureStore(workspace, delay, at)
     store.catalogue.save(ActivitySession(store.session, 'Pressure', date.today()))
     store.prepare()

@@ -1,4 +1,4 @@
-"""Fit an owner-local classifier from explicit labels, never from predictions."""
+"""Fit a local classifier from explicit labels, never from predictions."""
 from collections import defaultdict
 from itertools import combinations
 import sqlite3

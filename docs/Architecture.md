@@ -92,7 +92,7 @@ Session standings return the same rows as `entries`, each with its stored `summa
 * The Studio package includes only the matching solver from `src/core/mot.py`. The fixed-camera experiment owns its tracker. The constant-velocity comparison filter belongs to its regression test.
 * The vehicle directory owns the name and visibility of a car across Live and recordings. A training label is a column of the assignment that confirmed it. Without its photo it has no effect.
 * Read Stint history from `GET /api/activities/{key}/vehicles` and recent passages from `/laps` under the same Session. Neither read constructs a capture writer. Standings read the adopted clock without loading raw track records. The [photo contract](IdentityStorage.md#photo-provenance) is owner-local.
-* Studio has one local owner and no accounts. Every request resolves to that owner and the API accepts only same-origin requests from this computer. Services still key each library by owner. The application factory owns HTTP assembly. Import measurements, schema types and frame readers directly from their owners.
+* Studio has no accounts and one library. `RecordingStore` holds its folder and catalogue. The API accepts only same-origin requests from this computer. The application factory owns HTTP assembly. Import measurements, schema types and frame readers directly from their owners.
 * Grid and tile editors share the reference frame viewport. Replay draws from ordered samples and preserves correction gaps. Comparison requests retain only selected laps and use the same snapshot retry behavior as Run review.
 
 ## How to decide what to keep
@@ -226,7 +226,7 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 ## Session and Run ownership
 
-The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v7.sqlite3` per owner. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. The v5 file adds the setup, analysis and lap tables. The v7 file replaces three assignment and feedback tables with one log. A v4 library and its `studio` files are left untouched and unread.
+The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v7.sqlite3`. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. The v5 file adds the setup, analysis and lap tables. The v7 file replaces three assignment and feedback tables with one log. A v4 library and its `studio` files are left untouched and unread.
 
 A Session save cannot drop a Run or detach a recording by omission. Only explicit Trash changes Run visibility. A stale version or incomplete tree rolls back the whole transaction. Hiding a Session also hides the original Run evidence from photo learning and standings. Restoration keeps independently hidden children hidden.
 
@@ -537,16 +537,16 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 ## Persistence and recovery
 
 ```text
-users/{owner}/
+local_data/
     run-library-v7.sqlite3     events, activities, runs, run_sources, setup, analysis, analysis_track, lap, activity_trash, tracks, layouts, revisions, registrations, timing and identities
     videos/                 original media
     studio/{link_id}/       tracks-{analysis}.json, report-motion.npz, alignment.npz, bird-*.jpg, preview.mp4
     sessions/{id}.zip       historical archives only
 ```
 
-**Write boundaries.** SQLite serializes writers of the one library. The Session version protects edits to the ordered Runs and their sources. The track service reserves its writer before allocating the next revision number. The application checks the owner's published revision when saving an activity. The database and the files have no shared transaction. Preserve the entire library when backing up or restoring.
+**Write boundaries.** SQLite serializes writers of the one library. The Session version protects edits to the ordered Runs and their sources. The track service reserves its writer before allocating the next revision number. The application checks the published revision when saving an activity. The database and the files have no shared transaction. Preserve the entire library when backing up or restoring.
 
-**Worker lifetime.** Detection and tracking use one worker per application. Job history is temporary and scoped to the owner. A cancellation request signals the worker. The worker checks cancellation before publication under the recording lock. Never reacquire that regular lock inside a recording guard or wait for worker shutdown while holding it. The projection lock protects a different operation. See [queue guarantees](TrackingQueue.md).
+**Worker lifetime.** Detection and tracking use one worker per application. Job history is temporary. A cancellation request signals the worker. The worker checks cancellation before publication under the recording lock. Never reacquire that regular lock inside a recording guard or wait for worker shutdown while holding it. The projection lock protects a different operation. See [queue guarantees](TrackingQueue.md).
 
 **Failure handling.** [Publication](../src/web/services/result_service.py) writes a new samples file and commits its analysis row. The previous analysis stays current until that commit. Startup removes samples files that no row names. When the activity catalogue is unreadable, preserve it and inspect a copy. Never use a raw asset ID as a fallback for a missing view.
 

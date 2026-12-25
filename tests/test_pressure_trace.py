@@ -27,7 +27,7 @@ class PressureTraceTests(unittest.TestCase):
 
     def writer(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        workspace = ActivityWorkspace(RecordingStore(root), 'local')
+        workspace = ActivityWorkspace(RecordingStore(root))
         self.store = PracticeStore(workspace, 'a' * 24)
         workspace.catalogue.save(ActivitySession(self.store.session, 'Practice', date.today()))
         self.store.prepare()

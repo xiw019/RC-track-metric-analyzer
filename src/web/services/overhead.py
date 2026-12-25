@@ -10,8 +10,8 @@ from ..measurements import matrix_for
 from .recording_store import Recording, RecordingStore
 
 
-def overhead(store: RecordingStore, username: str, video_id: str, suggest=None):
-    recording = store.recording(username, video_id)
+def overhead(store: RecordingStore, video_id: str, suggest=None):
+    recording = store.recording(video_id)
     return recording_overhead(store, recording, recording.setup().version, suggest)
 
 

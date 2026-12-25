@@ -36,7 +36,7 @@ IMAGE = np.zeros((720, 1280, 3), np.uint8)
 class StartLineTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.ws = ActivityWorkspace(RecordingStore(root), 'local')
+        self.ws = ActivityWorkspace(RecordingStore(root))
         self.key = 'a' * 24
         self.ws.catalogue.save(ActivitySession(self.key, 'Oval', date(2026, 12, 24)))
         self.store = PracticeStore(self.ws, self.key)
@@ -199,7 +199,7 @@ class SessionTests(unittest.TestCase):
     def session(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(LiveSession, '_receive'))
-        ws = ActivityWorkspace(RecordingStore(folder), 'local')
+        ws = ActivityWorkspace(RecordingStore(folder))
         ws.catalogue.save(ActivitySession('a' * 24, 'Oval', date(2026, 12, 24)))
         store = PracticeStore(ws, 'a' * 24)
         store.prepare()

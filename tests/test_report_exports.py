@@ -20,7 +20,7 @@ class ReportExportTests(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         measured_run(root, *seed(root))
         store = RecordingStore(root)
-        (session, _), = ActivityWorkspace(store, 'local').catalogue.activities()
+        (session, _), = ActivityWorkspace(store).catalogue.activities()
         run, = session.runs
         link, = run.sources
         self.url = '/api/videos/' + link.id

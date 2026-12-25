@@ -32,9 +32,9 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         store = RecordingStore(root)
         self.store = store
-        workspace = ActivityWorkspace(store, 'local')
+        workspace = ActivityWorkspace(store)
         self.catalogue = workspace.catalogue
-        video = store.videos_dir('local') / 'Oval.avi'
+        video = store.videos_dir() / 'Oval.avi'
         video.touch()
         asset = store.asset_id(video.name)
         runs = (Run('1' * 24, 'First'), Run('2' * 24, 'Second'))
@@ -50,9 +50,9 @@ class RunSourceOwnershipTests(unittest.TestCase):
             self.urls.append('/api/videos/' + key)
             report = dict(video=dict(id=key, fps=20), start_frame=4, end_frame=15,
                           cars=[dict(id=1, name=run.name, samples=[])])
-            publish_tracks(store, 'local', key, report)
+            publish_tracks(store, key, report)
         self.link = session.runs[0].sources[0]
-        self.recording = store.recording('local', self.link.id)
+        self.recording = store.recording(self.link.id)
         self.folder = self.recording.folder
         self.headers = {'X-RC-Session': session.id, 'X-RC-Run': runs[0].id, 'X-RC-Source': self.link.id}
         self.corners = dict(points=[[5, 5], [85, 5], [85, 45], [5, 45]], width=2, height=1)
@@ -113,7 +113,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
             self.assert_setup_conflict(self.client.put(url + '/calibration', headers=headers,
                                                        json=self.corners))
         self.assertEqual(self.saved_work(), before)
-        peer = self.store.recording('local', self.session.runs[1].sources[0].id)
+        peer = self.store.recording(self.session.runs[1].sources[0].id)
         untouched = peer.setup()
         saved = self.client.put(url + '/calibration', headers=opened, json=self.corners).raise_for_status()
         next_token = saved.headers['X-RC-Setup']
@@ -169,7 +169,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
 
     def test_changed_lens_rejects_stale_tiles_before_fitting(self):
         headers = self.setup_headers()
-        save_setup(self.store, 'local', self.link.id, lens={'rms': 0.2})
+        save_setup(self.store, self.link.id, lens={'rms': 0.2})
         corners = [(0, 0), (4, 0), (4, 2), (0, 2)]
         indices = corners + [(x, y) for x in range(1, 4) for y in range(3)]
         tiles = [[5 + x * 20, 5 + y * 20, x, y] for x, y in indices]
@@ -200,7 +200,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
 
     def test_backfill_only_returns_a_version_for_its_own_publication(self):
         url = self.urls[0]
-        save_setup(self.store, 'local', self.link.id, calibration=self.corners)
+        save_setup(self.store, self.link.id, calibration=self.corners)
         headers = self.setup_headers()
         check = url + '/calibration/backfill-limits'
 
@@ -215,7 +215,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
                 self.assertNotIn('X-RC-Setup', skipped.headers)
         detect.assert_called_once()
         self.assertTrue(self.client.get(url).json()['calibration']['limits_checked'])
-        save_setup(self.store, 'local', self.link.id, calibration=self.corners)
+        save_setup(self.store, self.link.id, calibration=self.corners)
         reopened = self.client.get(url)
         self.assertNotEqual(reopened.headers['X-RC-Setup'], headers['X-RC-Setup'])
         headers['X-RC-Setup'] = reopened.headers['X-RC-Setup']
@@ -273,7 +273,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_reparented_link_rejects_the_original_editor_before_writes_or_tracking(self):
-        save_setup(self.store, 'local', self.link.id, lens={'rms': 0.2})
+        save_setup(self.store, self.link.id, lens={'rms': 0.2})
         self.move_link()
         url = self.urls[0]
         before = self.saved_work()
@@ -346,14 +346,14 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.assert_report(1)
 
     def test_incomplete_bounds_cannot_be_inferred_from_one_car(self):
-        source = self.store.report_source('local', self.session.id, self.session.runs[0].id, self.link.id)
+        source = self.store.report_source(self.session.id, self.session.runs[0].id, self.link.id)
         raw = json.loads(self.samples().read_bytes())
         raw['cars'][0]['samples'] = [dict(frame=5), dict(frame=14)]
-        current = publish_tracks(self.store, 'local', self.link.id, raw)
+        current = publish_tracks(self.store, self.link.id, raw)
         for field in ('start_frame', 'end_frame'):
             with self.subTest(field=field):
                 partial = {k: v for k, v in raw.items() if k != field}
-                self.assert_mismatch(publish_tracks, self.store, 'local', self.link.id, partial)
+                self.assert_mismatch(publish_tracks, self.store, self.link.id, partial)
                 self.assertEqual(source.analysis().id, current)
                 self.assertEqual(source.read_tracks(), raw)
                 # The same samples damaged on disk after their publication.
@@ -367,17 +367,17 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 409)
 
     def test_saved_observations_must_be_inside_both_inclusive_clip_bounds(self):
-        source = self.store.report_source('local', self.session.id, self.session.runs[0].id, self.link.id)
+        source = self.store.report_source(self.session.id, self.session.runs[0].id, self.link.id)
         raw = json.loads(self.samples().read_bytes())
         for frame in (4, 15, 3, 16):
             with self.subTest(frame=frame):
                 raw['cars'][0]['samples'] = [dict(frame=frame)]
                 if frame in (4, 15):
-                    publish_tracks(self.store, 'local', self.link.id, raw)
+                    publish_tracks(self.store, self.link.id, raw)
                     self.assertEqual(source.read_tracks(), raw)
                 else:
                     current = source.analysis()
-                    self.assert_mismatch(publish_tracks, self.store, 'local', self.link.id, raw)
+                    self.assert_mismatch(publish_tracks, self.store, self.link.id, raw)
                     self.assertEqual(source.analysis(), current)
                     self.assertEqual(source.read_tracks()['cars'][0]['samples'], [dict(frame=15)])
                     self.samples().write_text(json.dumps(raw))
@@ -414,7 +414,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
 
     def test_in_flight_read_rechecks_the_run_even_if_the_view_did_not_change(self):
-        recording = self.store.recording('local', self.link.id)
+        recording = self.store.recording(self.link.id)
         with self.catalogue.transaction(write=True) as db:
             db.execute('UPDATE run_sources SET run=?, position=2 WHERE id=?', (self.session.runs[1].id, self.link.id))
         with self.assertRaises((HTTPException, CatalogueUnavailable)) as changed:
@@ -514,7 +514,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.assert_report(0)
 
     def test_timing_cannot_follow_a_run_into_another_session(self):
-        workspace = ActivityWorkspace(self.store, 'local')
+        workspace = ActivityWorkspace(self.store)
         timing = PracticeStore(workspace, self.session.id)
         timing.prepare()
         run, stint, _ = timed_run.admit(timing, None, 1)
@@ -535,17 +535,6 @@ class RunSourceOwnershipTests(unittest.TestCase):
         for key in (other.id, self.session.id):
             self.assertEqual(self.client.get(f'/api/activities/{key}/runs/{run}/metrics').status_code, 404)
             self.assertEqual(self.client.get(f'/api/practice/{key}/laps').json()['laps'], [])
-
-    def test_new_library_neither_adopts_nor_writes_the_document_store(self):
-        workspace = ActivityWorkspace(self.store, 'fresh')
-        workspace.home.mkdir()
-        old = workspace.home / 'activities.sqlite3'
-        old.write_bytes(b'original library')
-        self.assertEqual(workspace.catalogue.activities(), [])
-        session = ActivitySession('b' * 24, 'Test', self.session.date)
-        workspace.catalogue.save(session)
-        self.assertEqual(workspace.catalogue.activities(), [(session, 1)])
-        self.assertEqual(old.read_bytes(), b'original library')
 
     def test_shared_file_survives_reorder_trash_and_restore(self):
         session = replace(self.session, name='Renamed', runs=self.session.runs[::-1])

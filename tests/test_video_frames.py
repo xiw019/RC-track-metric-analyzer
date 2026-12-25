@@ -49,7 +49,7 @@ class VideoFrameTests(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.path = self.root / 'users' / 'local' / 'videos' / 'race.mp4'
+        self.path = self.root / 'videos' / 'race.mp4'
         self.path.parent.mkdir(parents=True)
         self.path.write_bytes(self.trimmed)
 
@@ -103,7 +103,7 @@ class VideoFrameTests(unittest.TestCase):
         recording = client.links[link]
         before = recording.read_tracks()
         before['video']['frames'] = 72
-        publish_tracks(client.store, 'local', link, before)
+        publish_tracks(client.store, link, before)
         resume = dict(body, frame=30, keep_prefix=True)
         self.assertEqual(self.track(client, url, resume)['status'], 'done')
         after = recording.read_tracks()
@@ -111,7 +111,7 @@ class VideoFrameTests(unittest.TestCase):
         self.assertEqual(after['corrected_frame'], 30)
         self.assertEqual(after['cars'][0]['samples'][:30], before['cars'][0]['samples'][:30])
         before['video']['frames'] = 71
-        published = publish_tracks(client.store, 'local', link, before)
+        published = publish_tracks(client.store, link, before)
         self.assertEqual(self.track(client, url, resume)['status'], 'error')
         self.assertEqual(recording.tracks_version(), published)
         self.assertEqual(recording.read_tracks(), before)

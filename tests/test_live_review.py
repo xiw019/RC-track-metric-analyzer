@@ -59,16 +59,11 @@ class LiveReviewTests(VehicleLibraryCase):
     def test_empty_and_legacy_reads_do_not_migrate_or_reveal_other_sessions(self):
         self.assertEqual(self.page(), dict(laps=[], more=False))
         self.add(0)
-        other = ActivityWorkspace(self.workspace.store, 'other')
-        other.catalogue.save(ActivitySession('b' * 24, 'Untimed', date.today()))
-        before = other.catalogue.path.read_bytes()
-        route = next(r for r in self.client.app.routes if r.path == '/api/practice/{key}/laps')
-        user = route.dependant.dependencies[0].call
-        with patch.dict(self.client.app.dependency_overrides, {user: lambda: 'other'}):
-            self.assertEqual(self.client.get(self.laps).status_code, 404)
-            response = self.client.get('/api/practice/' + 'b' * 24 + '/laps')
-            self.assertEqual(response.json(), dict(laps=[], more=False))
-        self.assertEqual(other.catalogue.path.read_bytes(), before)
+        self.catalogue.save(ActivitySession('b' * 24, 'Untimed', date.today()))
+        before = self.catalogue.path.read_bytes()
+        response = self.client.get('/api/practice/' + 'b' * 24 + '/laps')
+        self.assertEqual(response.json(), dict(laps=[], more=False))
+        self.assertEqual(self.catalogue.path.read_bytes(), before)
         self.catalogue.move_to_trash(*self.catalogue.get(self.key), None)
         self.assertEqual(self.client.get(self.laps).status_code, 404)
 

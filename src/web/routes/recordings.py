@@ -27,24 +27,23 @@ def edit_version(version: str | None) -> str:
     return version
 
 
-def editor_recording(user, store: RecordingStore, *, require_source=False):
+def editor_recording(store: RecordingStore, *, require_source=False):
     """Resolve once and pin the caller's selection throughout the operation."""
     def resolve(
         video_id: str,
         response: Response,
-        username=Depends(user),
         session: str | None = Header(None, alias='X-RC-Session'),
         run: str | None = Header(None, alias='X-RC-Run'),
         link: str | None = Header(None, alias='X-RC-Source'),
     ) -> Recording:
-        recording = store.recording(username, video_id)
+        recording = store.recording(video_id)
         if not require_source and session is None and run is None and link is None:
             return recording
-        owner = recording.source
-        if (session, run, link) != (owner.session_id, owner.run_id, recording.video_id):
+        source = recording.source
+        if (session, run, link) != (source.session_id, source.run_id, recording.video_id):
             raise HTTPException(404, 'Run source unavailable.')
         response.headers.update({
-            'X-RC-Session': owner.session_id, 'X-RC-Run': owner.run_id,
+            'X-RC-Session': source.session_id, 'X-RC-Run': source.run_id,
             'X-RC-Source': recording.video_id, 'Cache-Control': 'no-store',
         })
         return recording
@@ -74,23 +73,22 @@ def recording_info(store: RecordingStore, recording: Recording, headers):
     return info
 
 
-def register_recordings(app: FastAPI, user, store: RecordingStore, results: ResultService):
-    current_user = Depends(user)
-    selected = editor_recording(user, store)
+def register_recordings(app: FastAPI, store: RecordingStore, results: ResultService):
+    selected = editor_recording(store)
 
     @app.get('/api/videos')
-    def list_videos(username=current_user):
-        rows = [(key, path.name, path.stat()) for key, path in store.listing(username).items()]
+    def list_videos():
+        rows = [(key, path.name, path.stat()) for key, path in store.listing().items()]
         rows.sort(key=lambda row: row[2].st_mtime, reverse=True)
         return [{'id': key, 'name': name} for key, name, _ in rows]
 
     @app.post('/api/videos')
-    def upload(file: UploadFile, username=current_user):
+    def upload(file: UploadFile):
         suffix = Path(file.filename or '').suffix.lower()
         if suffix not in VIDEO_EXTENSIONS:
             raise HTTPException(415, 'Use MP4, MOV, AVI, MKV or WebM.')
         safe_name = Path(file.filename.replace('\\', '/')).name
-        path = store.videos_dir(username) / f'{secrets.token_hex(4)}_{safe_name}'
+        path = store.videos_dir() / f'{secrets.token_hex(4)}_{safe_name}'
         total = 0
         try:
             with path.open('wb') as dest:

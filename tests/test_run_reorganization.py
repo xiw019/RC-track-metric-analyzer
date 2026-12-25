@@ -46,19 +46,19 @@ class MixedRunTests(unittest.TestCase):
         return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000))
 
     def samples(self, link):
-        source = saved_source(self.store, 'local', link)
+        source = saved_source(self.store, link)
         return source.tracks_file(source.analysis().id)
 
     def rerun(self, link, **changes):
         """Publish another analysis of the same samples without changing the Run or link."""
         raw = json.loads(self.samples(link).read_bytes())
-        return publish_tracks(self.store, 'local', link, dict(raw, **changes))
+        return publish_tracks(self.store, link, dict(raw, **changes))
 
     def move_camera(self, link):
         # New calibration points need a new frame alignment, which only a report read prepares.
-        cal = saved_source(self.store, 'local', link).setup().calibration
+        cal = saved_source(self.store, link).setup().calibration
         points = [(x, y + 2) for x, y in cal.points]
-        save_setup(self.store, 'local', link, calibration=cal.model_copy(update=dict(points=points)))
+        save_setup(self.store, link, calibration=cal.model_copy(update=dict(points=points)))
 
     def forget_laps(self, link, value='NULL', *, rows=True):
         with self.catalogue.transaction(write=True) as db:
@@ -271,7 +271,7 @@ class MixedRunTests(unittest.TestCase):
             for fault, cars in faults:
                 with self.subTest(fault=fault):
                     with self.assertRaises(HTTPException) as refused:
-                        publish_tracks(self.store, 'local', self.a, dict(raw, cars=cars))
+                        publish_tracks(self.store, self.a, dict(raw, cars=cars))
                     self.assertEqual(refused.exception.status_code, 409)
                     # The refused analysis leaves the previous one current and no file behind.
                     self.assertEqual(list(samples.parent.glob('tracks-*.json')), [samples])
@@ -525,11 +525,11 @@ class MixedRunTests(unittest.TestCase):
             body = dict(asset_id=self.store.asset_id('Second.avi'), version=version)
             session = client.post(f'{base}/runs/{run.id}/sources', json=body).raise_for_status().json()
             link = session['runs'][0]['sources'][1]['id']
-            publish_tracks(self.store, 'local', first, dict(raw, video=dict(raw['video'], id=first)))
+            publish_tracks(self.store, first, dict(raw, video=dict(raw['video'], id=first)))
             single = client.get(url).raise_for_status().json()
             # An uncalibrated source has nothing to prepare. It is ready without a report read.
             self.assertEqual((single['adopted'], single['publication']), (first, 'ready'))
-            publish_tracks(self.store, 'local', link, dict(raw, video=dict(raw['video'], id=link)))
+            publish_tracks(self.store, link, dict(raw, video=dict(raw['video'], id=link)))
             ambiguous = client.get(url).raise_for_status().json()
             self.assertCountEqual([r['id'] for r in ambiguous['results']], [first, link])
             self.assertIsNone(ambiguous['adopted'])
@@ -542,8 +542,8 @@ class MixedRunTests(unittest.TestCase):
         run = session.runs[0]
         link = run.sources[0].id
         base = f'/api/activities/{session.id}'
-        save_setup(self.store, 'local', link, timing=dict(finish=[[160, 10], [160, 60]]))
-        publish_tracks(self.store, 'local', link, dict(raw, video=dict(raw['video'], id=link)))
+        save_setup(self.store, link, timing=dict(finish=[[160, 10], [160, 60]]))
+        publish_tracks(self.store, link, dict(raw, video=dict(raw['video'], id=link)))
         self.samples(link).unlink()
         self.media.rename(self.root / 'disconnected')
         with self.desktop() as client, \

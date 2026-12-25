@@ -23,7 +23,7 @@ import timed_run
 class PracticeStorageTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.workspace = ActivityWorkspace(RecordingStore(self.root), 'local')
+        self.workspace = ActivityWorkspace(RecordingStore(self.root))
         self.catalogue = self.workspace.catalogue
         self.key = 'a' * 24
         self.store = PracticeStore(self.workspace, self.key)
@@ -35,7 +35,7 @@ class PracticeStorageTests(unittest.TestCase):
         self.assertGreaterEqual(result['saved_laps'], 1)
 
     def test_failed_first_write_rolls_back_the_entire_schema_and_can_retry(self):
-        workspace = ActivityWorkspace(self.workspace.store, 'fresh')
+        workspace = ActivityWorkspace(RecordingStore(self.workspace.home / 'fresh'))
         catalogue = workspace.catalogue
         session = ActivitySession(self.key, 'Retry', date.today())
         install = catalogue_schema.install

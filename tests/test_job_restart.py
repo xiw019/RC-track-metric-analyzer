@@ -25,7 +25,7 @@ def stop_worker(root, link, point):
     """Exit on either side of the commit point, bypassing all Python cleanup."""
     store = RecordingStore(root)
     queue = TrackingJobs(store)
-    recording = store.recording('local', link)
+    recording = store.recording(link)
     commit = ResultService.commit
 
     def stop(service, staged, **kwargs):
@@ -36,7 +36,7 @@ def stop_worker(root, link, point):
     def stop_at_entry(queue, job, body):
         (root / 'job').write_text(job.id)
         if point == 'cancel':
-            queue.cancel('local', job.id)
+            queue.cancel(job.id)
             os._exit(73)
         if point == 'queued':
             os._exit(73)
@@ -54,14 +54,14 @@ class JobRestartTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         measured_run(self.root, *seed(self.root))
-        self.home = self.root / 'users' / 'local'
+        self.home = self.root
         self.catalogue = ActivityCatalogue(self.home)
         (self.session, self.version), = self.catalogue.activities()
         self.run, = self.session.runs
         self.link = self.run.sources[0].id
         self.url = '/api/videos/' + self.link + '/last-job'
         self.store = RecordingStore(self.root)
-        self.recording = self.store.recording('local', self.link)
+        self.recording = self.store.recording(self.link)
         self.before = self.recording.tracks_version()
 
     def client(self):
@@ -117,7 +117,7 @@ class JobRestartTests(unittest.TestCase):
         self.assertEqual(job['tracks_version'], job_id)
         # The committed analysis carries its laps. No report read is needed after the restart.
         self.assertEqual(len(self.standings()), 2)
-        publish_tracks(self.store, 'local', self.link, self.recording.read_tracks())
+        publish_tracks(self.store, self.link, self.recording.read_tracks())
         changed = self.reopened(job_id)
         self.assertEqual(changed['status'], 'error')
         self.assertEqual(changed['conflict'], 'tracks')
@@ -132,9 +132,8 @@ class JobRestartTests(unittest.TestCase):
         queue = TrackingJobs(self.store)
         self.addCleanup(queue.shutdown)
         with self.assertRaises(HTTPException) as denied:
-            queue.status('other', job['id'])
+            queue.status('unknown')
         self.assertEqual(denied.exception.status_code, 404)
-        self.assertFalse((self.home.parent / 'other').exists())
         entry, _ = self.catalogue.move_to_trash(self.session, self.version, 0)
         with self.client() as client:
             self.assertEqual(client.get('/api/jobs/' + job['id']).status_code, 404)
@@ -153,11 +152,11 @@ class JobRestartTests(unittest.TestCase):
                                 setup=self.recording.setup().version)
         execute, queued, body = submit.call_args.args
         if cancel:
-            queue.cancel('local', job['id'])
+            queue.cancel(job['id'])
         with patch('src.web.services.tracking_jobs.review_gaps',
                    side_effect=ValueError('Bad frame') if error else None):
             execute(queued, body)
-        return queue.status('local', job['id'])
+        return queue.status(job['id'])
 
     def test_history_retains_cancel_and_failure_without_replaying_them(self):
         with patch('src.web.services.tracking_jobs._HISTORY_LIMIT', 2):
@@ -187,14 +186,14 @@ class JobRestartTests(unittest.TestCase):
                                             setup=self.recording.setup().version)
                     execute, queued, body = submit.call_args.args
                     if cancel:
-                        queue.cancel('local', job['id'])
+                        queue.cancel(job['id'])
                     with patch('src.web.services.tracking_jobs.review_gaps',
                                side_effect=None if cancel else ValueError('Bad frame')):
                         execute(queued, body)
                     if fail_write:
                         with self.catalogue.transaction(write=True) as db:
                             db.execute('DROP TRIGGER no_finish')
-                    result = queue.status('local', job['id'])
+                    result = queue.status(job['id'])
                     self.assertEqual(result['status'], 'cancelled' if cancel else 'error')
                     if not cancel:
                         self.assertEqual(result['message'], 'Bad frame')
@@ -202,10 +201,10 @@ class JobRestartTests(unittest.TestCase):
                     entry, _ = self.catalogue.move_to_trash(*self.catalogue.get(self.session.id), 0)
                     for read in (queue.cancel, queue.status):
                         with self.assertRaises(HTTPException) as denied:
-                            read('local', job['id'])
+                            read(job['id'])
                         self.assertEqual(denied.exception.status_code, 404)
                     self.catalogue.restore(entry)
-                    self.assertEqual(queue.status('local', job['id']), result)
+                    self.assertEqual(queue.status(job['id']), result)
 
     def test_cancel_acknowledged_before_worker_exit_survives_process_loss(self):
         cancelled = self.reopened(self.crash('cancel'))

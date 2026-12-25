@@ -50,12 +50,12 @@ class ContractTests(unittest.TestCase):
         self.client = self.enterContext(TestClient(app, client=('127.0.0.1', 50000),
                                                   base_url='http://127.0.0.1'))
         store = RecordingStore(root)
-        self.video = store.videos_dir('local') / 'test.mp4'
+        self.video = store.videos_dir() / 'test.mp4'
         self.video.touch()
-        self.key = stub_link(store, 'local')
+        self.key = stub_link(store)
         self.url = '/api/videos/' + self.key
         tracks = dict(measured(self.key), start_frame=19, end_frame=40)
-        publish_tracks(store, 'local', self.key, tracks)
+        publish_tracks(store, self.key, tracks)
 
     def test_public_bytes_and_csv_crossings(self):
         result = measured(self.key)

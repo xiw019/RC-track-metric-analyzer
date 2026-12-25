@@ -10,10 +10,10 @@ from ...core.track_features import fingerprint
 from .overhead import overhead
 
 
-def recording_floor(store, owner, source):
-    bird = overhead(store, owner, source.video_id)
+def recording_floor(store, source):
+    bird = overhead(store, source.video_id)
     origin, ppm = bird['maskOrigin'], bird['ppm']
-    path = store.artifact(owner, source.video_id, 'bird-' + Path(bird['image']).name)
+    path = store.artifact(source.video_id, 'bird-' + Path(bird['image']).name)
     try:
         image = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
         if image is None:

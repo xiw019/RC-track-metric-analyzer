@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 import numpy as np
 
 from browser_fixture import measured_run, seed
-from run_fixture import LOCAL, act_as, publish_tracks, save_setup
+from run_fixture import LOCAL, publish_tracks, save_setup
 from src.core.bird import TrackPlane
 from src.web.api import create_api
 from src.web.services.activity_workspace import ActivityWorkspace
@@ -26,7 +26,7 @@ class OfflineReportTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         measured_run(self.root, *seed(self.root))
         self.store = RecordingStore(self.root)
-        self.workspace = ActivityWorkspace(self.store, 'local')
+        self.workspace = ActivityWorkspace(self.store)
         (self.session, self.version), = self.workspace.catalogue.activities()
         self.run, = self.session.runs
         self.link, = self.run.sources
@@ -43,11 +43,11 @@ class OfflineReportTests(unittest.TestCase):
 
     def samples(self):
         """The committed, immutable samples file of the current analysis."""
-        source = self.store.report_source('local', self.session.id, self.run.id, self.link.id)
+        source = self.store.report_source(self.session.id, self.run.id, self.link.id)
         return source.tracks_file(source.analysis().id)
 
     def setup(self, **documents):
-        return save_setup(self.store, 'local', self.link.id, **documents)
+        return save_setup(self.store, self.link.id, **documents)
 
     def online(self):
         response = self.client.get(self.editor + '/results')
@@ -162,7 +162,7 @@ class OfflineReportTests(unittest.TestCase):
         raw = json.loads(self.samples().read_text())
         raw['end_frame'] = 360
         raw['cars'][0]['samples'] = raw['cars'][0]['samples'][:361]
-        publish_tracks(self.store, 'local', self.link.id, raw)
+        publish_tracks(self.store, self.link.id, raw)
         self.online()
         self.edit_then_disconnect(finish=[[160, 110], [160, 165]], finish_reference=380)
         self.offline(409)
@@ -222,7 +222,7 @@ class OfflineReportTests(unittest.TestCase):
     def test_changed_calibration_cannot_reuse_obsolete_measurements(self):
         self.online()
         self.video.unlink()
-        calibration = self.store.report_source('local', self.session.id, self.run.id, self.link.id).setup().calibration
+        calibration = self.store.report_source(self.session.id, self.run.id, self.link.id).setup().calibration
         points = [[calibration.points[0][0] + 5, calibration.points[0][1]], *calibration.points[1:]]
         self.setup(calibration=calibration.model_copy(update=dict(points=points)))
         self.offline(409)
@@ -247,11 +247,9 @@ class OfflineReportTests(unittest.TestCase):
         path.write_text(json.dumps(tracks))
         self.offline(409)
 
-    def test_report_belongs_to_its_owner(self):
+    def test_report_opens_after_a_restart_without_its_video(self):
         self.online()
         self.video.unlink()
         app = create_api(self.root, serve_frontend=False)
-        with TestClient(app, **LOCAL) as guest:
-            self.assertEqual(guest.get(self.url).status_code, 200)
-            act_as(app, 'visitor')
-            self.assertEqual(guest.get(self.url).status_code, 404)
+        with TestClient(app, **LOCAL) as client:
+            self.assertEqual(client.get(self.url).status_code, 200)

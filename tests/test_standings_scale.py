@@ -67,7 +67,7 @@ class StandingsScaleTests(unittest.TestCase):
             save_oval(workspace.store, link, dict(car, name=name), video)
             editor = '/api/videos/' + link
             # No report is read in this Session. Laps measured at publication feed the standings.
-            tracks = workspace.store.recording('local', link).tracks_version()
+            tracks = workspace.store.recording(link).tracks_version()
             if action in ('assign', 'clear', 'reanalyse'):
                 url = f'{self.home}/vehicles?source={link}'
                 key, = [row['id'] for row in self.client.get(url).raise_for_status().json()['entries']]

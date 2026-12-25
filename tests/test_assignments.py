@@ -26,7 +26,7 @@ class SharedAssignments(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.asset, self.car, self.video = seed(root)
         self.store = RecordingStore(root)
-        self.workspace = ActivityWorkspace(self.store, 'local')
+        self.workspace = ActivityWorkspace(self.store)
         with patch.dict('os.environ', RC_STUDIO_DATA=str(root)):
             app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
@@ -48,7 +48,7 @@ class SharedAssignments(unittest.TestCase):
     def recording(self):
         cars = [dict(self.car, id=n, samples=self.car['samples'][start:end + 1])
                 for n, (start, end) in enumerate(self.spans, 1)]
-        publish_tracks(self.store, 'local', self.link, dict(
+        publish_tracks(self.store, self.link, dict(
             video=dict(self.video, id=self.link), start_frame=0, end_frame=self.video['frames'] - 1, cars=cars))
         return self.link
 

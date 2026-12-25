@@ -1,4 +1,4 @@
-"""The owner photo limit must never discard timing or evict another crop."""
+"""The photo limit must never discard timing or evict another crop."""
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
@@ -41,16 +41,9 @@ class PhotoArchiveTests(VehicleLibraryCase):
             self.assertEqual(self.client.put(ARCHIVE, json=dict(limit=0, revision=1)).status_code, 409)
         self.assert_archive(0, 1_000_000, 1)
 
-    def test_limit_and_count_belong_to_the_current_owner(self):
+    def test_limit_and_count_describe_the_library(self):
         self.photo_stint(0, (40, 210, 80))
         self.configure(2)
-        routes = self.client.app.routes
-        library = next(r for r in routes if getattr(r, 'name', '') == 'read_vehicles' and 'GET' in r.methods)
-        user = library.dependant.dependencies[0].call
-        with patch.dict(self.client.app.dependency_overrides, {user: lambda: 'other'}):
-            self.assert_archive()
-            self.configure(0)
-            self.assert_archive(0, 0, 1)
         self.assert_archive(1, 2, 1)
 
     def test_batch_order_replacement_and_return_to_unlimited(self):
