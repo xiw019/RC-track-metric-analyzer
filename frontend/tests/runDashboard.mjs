@@ -206,5 +206,7 @@ try {
     "Session dashboard totals, corrections, filters, bilingual keyboard and rotated lap playback passed.",
   );
 } finally {
-  await browser.close();
+  // Chrome can hang while closing. Playwright kills it when this process exits.
+  await Promise.race([browser.close(), new Promise((done) => setTimeout(done, 5000))]);
 }
+process.exit();
