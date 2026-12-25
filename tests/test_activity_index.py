@@ -15,19 +15,20 @@ from src.web.services.activity_catalogue import ActivityCatalogue
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+import timed_run
 
 
 class ActivityIndexTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         with patch.dict('os.environ', RC_STUDIO_DATA=str(root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
-        self.ws = ActivityWorkspace(RecordingStore(root), 'local')
+        self.ws = ActivityWorkspace(RecordingStore(root))
         self.day = date(2026, 12, 17)
 
     def add(self, name):
-        path = self.ws.store.videos_dir('local') / (name + '.avi')
+        path = self.ws.store.videos_dir() / (name + '.avi')
         path.touch()
         with patch('src.web.services.media.video_metadata', return_value=dict(frames=24)):
             session, _ = self.ws.import_session(name, self.day, self.ws.store.asset_id(path.name))
@@ -73,9 +74,9 @@ class ActivityIndexTests(unittest.TestCase):
         visited = []
         original = RecordingStore.listing
 
-        def listing(store, owner, **kwargs):
+        def listing(store, **kwargs):
             visited.append(kwargs['names'])
-            return original(store, owner, **kwargs)
+            return original(store, **kwargs)
 
         with patch.object(RecordingStore, 'listing', listing):
             latest, detail = self.index(first)
@@ -103,8 +104,8 @@ class ActivityIndexTests(unittest.TestCase):
             run = session.runs[1]
             link = run.sources[0].id
             self.assertNotIn(link, (first, asset))
-            recording = self.ws.store.recording('local', link)
-            headers = {'X-RC-Setup': recording.setup_version(), 'X-RC-Tracks': recording.tracks_version()}
+            recording = self.ws.store.recording(link)
+            headers = {'X-RC-Setup': recording.setup().version, 'X-RC-Tracks': recording.tracks_version()}
             body = dict(frame=0, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
             # Hold the request at admission so the same snapshot is visible to all three reads.
             with patch('src.web.services.tracking_jobs.TrackingJobs._execute'):
@@ -126,8 +127,8 @@ class ActivityIndexTests(unittest.TestCase):
         first, _, file = self.add('First')
         journal = PracticeStore(self.ws, first)
         journal.prepare()
-        run, stint, _ = journal.admit(None, 0, {})
-        journal.flush(leaving=[stint], reason='stopped', run=run)
+        run, stint, _ = timed_run.admit(journal, None, 0)
+        timed_run.finish(journal, run, 'stopped', leaving=[stint])
         self.add('Last')
         file.rename(file.with_suffix('.offline'))
         _, selected = self.index(first)
@@ -145,7 +146,7 @@ class ActivityIndexTests(unittest.TestCase):
         headers = {'X-RC-Index': '1', 'X-RC-Selected': selected, 'X-RC-Source': link}
         with patch.object(RecordingStore, 'listing', autospec=True, return_value={}) as listing:
             response = self.client.get('/api/activities', headers=headers).raise_for_status()
-        listing.assert_called_once_with(ANY, 'local', names={'Selected.avi'})
+        listing.assert_called_once_with(ANY, names={'Selected.avi'})
         self.assertNotIn('X-RC-Source', response.headers['Vary'])
         self.assertEqual([row['id'] for row in response.json() if 'runs' in row], [selected])
 

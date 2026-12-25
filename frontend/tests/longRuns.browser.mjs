@@ -26,7 +26,7 @@ export async function checkLongRuns(page, origin) {
   await page.route(list, (r) => r.fulfill({ json: [{ ...owner, runs }] }));
   const row = page.locator(`[data-run-id="${timed.id}"]`);
   const timing = row.locator("[data-run-timing]");
-  for (const width of [1366, 360]) {
+  for (const width of [1366, 720]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(origin);
     const link = row
@@ -67,7 +67,10 @@ export async function checkLongRuns(page, origin) {
     assert.ok(await sources.last().isEnabled());
     assert.equal(await sources.last().innerText(), "Saved report");
     assert.ok(await row.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    await page.keyboard.press("Control+End");
+    // The native "end of document" shortcut differs on macOS.
+    await page.keyboard.press(
+      process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End",
+    );
     await page.waitForFunction(() =>
       Math.abs(document.documentElement.scrollHeight - innerHeight - scrollY) <= 1,
     );

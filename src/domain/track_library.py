@@ -2,8 +2,7 @@
 
 from dataclasses import dataclass
 
-from .race import Point
-
+Point = tuple[float, float]
 Ring = tuple[Point, ...]
 
 

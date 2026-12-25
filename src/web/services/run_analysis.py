@@ -3,9 +3,9 @@
 import json
 import math
 
-import cv2
 import numpy as np
 
+from ...analysis.metrics import LIVE_GAP, Chord, floor_points
 from . import practice_video
 from .activity_catalogue import VISIBLE_RUNS, NotFound
 
@@ -19,32 +19,10 @@ class RunAnalysis:
 
     def _check(self, db):
         if db is not None:
-            row = db.execute(f"""SELECT u.name, r.reason FROM {VISIBLE_RUNS}
-                WHERE r.session=? AND r.id=?""",
-                             (self.session, self.run)).fetchone()
-            if row:
-                return row
+            if db.execute(f'SELECT 1 FROM {VISIBLE_RUNS} WHERE r.session=? AND r.id=?',
+                          (self.session, self.run)).fetchone():
+                return
         raise NotFound('Run not found.')
-
-    def summary(self, after=0):
-        with self.catalogue.transaction() as db:
-            run = self._check(db)
-            entries = db.execute("""SELECT s.id, s.vehicle, s.reason, v.name FROM stints s
-                LEFT JOIN practice_entries e ON e.session=? AND e.number=s.vehicle
-                LEFT JOIN practice_vehicles v ON v.id=e.vehicle_id
-                WHERE s.run=? ORDER BY s.rowid""", (self.session, self.run)).fetchall()
-            laps = db.execute("""SELECT p.rowid AS cursor, p.stint, p.number, p.duration
-                FROM passages p JOIN stints s ON s.id=p.stint
-                WHERE s.run=? AND p.rowid>? ORDER BY p.rowid LIMIT 500""",
-                              (self.run, after)).fetchall()
-        vehicles = []
-        for stint, number, reason, name in entries:
-            entry = dict(id=stint, vehicle=number, reason=reason)
-            if name is not None:
-                entry['name'] = name
-            vehicles.append(entry)
-        return dict(name=run['name'], reason=run['reason'], entries=vehicles,
-                    laps=[dict(lap) for lap in laps], more=len(laps) == 500)
 
     def _lap(self, db, stint, number):
         self._check(db)
@@ -66,8 +44,8 @@ class RunAnalysis:
     def trace(self, stint, number):
         with self.catalogue.transaction() as db:
             start, end = self._lap(db, stint, number)
-            row = db.execute('SELECT projection FROM live_geometry WHERE stint=?', (stint,)).fetchone()
-            geometry = json.loads(row[0]) if row else None
+            row = db.execute('SELECT projection FROM stints WHERE id=?', (stint,)).fetchone()
+            geometry = json.loads(row[0]) if row[0] else None
             rows = db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
                 WHERE stint=? AND at BETWEEN ? AND ? ORDER BY at LIMIT 36001""",
                               (stint, start, end)).fetchall()
@@ -80,29 +58,21 @@ def lap_trace(rows, start, geometry):
     """Use capture timestamps. Never infer physical speed from unscaled pixels."""
     if not rows:
         return dict(points=[])
-    values = np.float64(rows)
-    xy = np.ascontiguousarray(values[:, 1:].reshape(-1, 1, 2))
+    xy = np.float64([row[1:] for row in rows])
     calibrated = geometry and 'matrix' in geometry
     if calibrated:
-        lens = geometry['lens']
-        if lens:
-            k = np.float64(lens['K'])
-            xy = cv2.undistortPoints(xy, k, np.float64(lens['D']), P=k)
-        xy = cv2.perspectiveTransform(xy, np.float64(geometry['matrix']))
+        xy = floor_points(xy, geometry['matrix'], geometry['lens'])
+    scale = geometry['ppm'] if calibrated else 1
+    chord = Chord(LIVE_GAP)
     points = []
-    first = 0
     step = max(1, math.ceil(len(rows) / 600))
-    for i, (at, x, y) in enumerate(rows):
-        if i and at - rows[i-1][0] > .2:
-            first = i
-        if i % step and i != len(rows)-1 and first != i:
+    for i, row in enumerate(rows):
+        speed, _ = chord.push(row[0], xy[i] / scale)
+        first = len(chord.window) == 1
+        if i % step and i != len(rows)-1 and not first:
             continue
-        speed = None
-        origin = max(first, i - 4)
-        if calibrated and origin < i:
-            metres = math.dist(xy[i, 0], xy[origin, 0]) / geometry['ppm']
-            speed = round(3.6 * metres / (at - rows[origin][0]), 3)
-        points.append([round(at-start, 4), speed, *xy[i, 0].round(2).tolist(), first == i])
+        points.append([round(row[0]-start, 4), round(speed, 3) if calibrated and speed is not None else None,
+                       *xy[i].round(2).tolist(), first])
     return dict(points=points, view=geometry and geometry['id'],
                 width=geometry['width'] if geometry else 1280,
                 height=geometry['height'] if geometry else 720,

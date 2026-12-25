@@ -1,9 +1,9 @@
-import { ReferenceFrame, useReferenceFrame } from "./ReferenceFrame";
+import { ReferenceFrame, useReferenceFrame, videoFrame } from "./ReferenceFrame";
 import ZoomControls from "./ZoomControls";
-import {type Tie,type Entry,checkRows,seedFromGrid,tileMap} from "./tileGeometry";
+import {type Tie,type Entry,checkRows,tileMap} from "./tileGeometry";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { createPortal } from "react-dom";
 import { useSaveDialog } from "../useSaveDialog";
+import EditorDialog from "./EditorDialog";
 import {
   Check,
   ChevronRight,
@@ -14,13 +14,12 @@ import {
   ScanSearch,
   Trash2,
   Undo2,
-  X,
 } from "lucide-react";
 import type { Cal, Video, GridInspection } from "../types";
 import type { EditorSource } from "../library/recording";
 import { inspectGrid } from "./useGridEdits";
 import GridInspector from "./GridInspector";
-import { cornersOf, dragPosition, moveIssue, withMarks } from "./pointEdits";
+import { cornersOf, moveIssue, withMarks } from "./pointEdits";
 import { usePointDrag } from "./usePointDrag";
 import "./tile-fit.css";
 
@@ -30,7 +29,6 @@ type Props = {
   cal: Cal;
   onApply: (candidate: Cal) => Promise<void>;
   locked: boolean;
-  fromGrid?: boolean;
 };
 type Snapshot = { rows: Entry[]; active: number };
 export default function TileFit({
@@ -39,11 +37,8 @@ export default function TileFit({
   cal,
   onApply,
   locked,
-  fromGrid,
 }: Props) {
   const [editing, setEditing] = useState<Cal | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [problem, setProblem] = useState("");
   const map = useMemo(
     () => tileMap(editing ?? cal, video),
     [editing, cal, video],
@@ -51,75 +46,48 @@ export default function TileFit({
   // The seam detector accepts up to 64 whole tiles on each side.
   const searchFromCorners =
     !!map && !cal.tile_points?.length && cal.width <= 32 && cal.height <= 32;
-  async function open() {
-    if (!fromGrid) {
-      setEditing(cal);
-      return;
-    }
-    setProblem("");
-    setLoading(true);
-    try {
-      const grid = await inspectGrid(editor, cal);
-      setEditing(seedFromGrid(grid, cal));
-    } catch (e) {
-      setProblem((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
   return (
     <>
       <button
         type="button"
         className="tf-open"
-        disabled={locked || loading || (!fromGrid && !map)}
-        onClick={() => void open()}
+        disabled={locked || !map}
+        onClick={() => setEditing(cal)}
         title={
-          fromGrid
-            ? "Use four measured corners to search for seams again"
-            : map
-              ? "Use tile intersections to refine this reference frame"
-              : "Mark four corners and enter whole numbers of 50 cm tiles."
+          map
+            ? "Use tile intersections to refine this reference frame"
+            : "Mark four corners and enter whole numbers of 50 cm tiles."
         }
       >
-        {loading ? (
-          <LoaderCircle className="spin" size={16} />
-        ) : fromGrid || searchFromCorners ? (
+        {searchFromCorners ? (
           <ScanSearch size={16} />
         ) : (
           <Grid3X3 size={16} />
         )}
-        {fromGrid
-          ? "RCP Tile Detection"
-          : cal.tile_points?.length
-            ? "Edit tile fit"
-            : searchFromCorners
-              ? "Find RCP tiles from corners"
-              : "Refine with 50 cm tiles"}
+        {cal.tile_points?.length
+          ? "Edit tile fit"
+          : searchFromCorners
+            ? "Find RCP tiles from corners"
+            : "Refine with 50 cm tiles"}
         {cal.tile_points?.length ? (
           <small>{cal.tile_points.length} points</small>
         ) : null}
         <ChevronRight size={15} />
       </button>
-      {problem && <small role="alert">{problem}</small>}
-      {editing &&
-        map &&
-        createPortal(
-          <TileEditor
-            {...{ map, editor, video, onApply, locked, fromGrid }}
-            autoDetect={fromGrid || searchFromCorners}
-            cal={editing}
-            close={() => setEditing(null)}
-          />,
-          document.body,
-        )}
+      {editing && map && (
+        <TileEditor
+          {...{ map, editor, video, onApply, locked }}
+          autoDetect={searchFromCorners}
+          cal={editing}
+          close={() => setEditing(null)}
+        />
+      )}
     </>
   );
 }
 export function TileEditor({
   editor,
   map,
-  fromGrid,
   autoDetect,
   video,
   cal,
@@ -150,7 +118,7 @@ export function TileEditor({
     [guide, showGuide] = useState(true),
     [moving, move] = useState(false);
   const [u, v, x, y] = rows[active];
-  const frame = useReferenceFrame(video, cal.reference ?? 0, rows[active]);
+  const frame = useReferenceFrame(videoFrame(video, cal.reference ?? 0), rows[active]);
   const { ready, zoom, setZoom } = frame;
   const frozen = locked || saving || !!pending;
   const { drag, bind } = usePointDrag(
@@ -197,8 +165,7 @@ export function TileEditor({
   }
   function mark(e: MouseEvent<HTMLDivElement>) {
     if (!ready || frozen) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const [px, py] = dragPosition([0, 0], e.clientX - r.left, e.clientY - r.top, r, video);
+    const [px, py] = frame.locate(e);
     if (moving) {
       replace([px, py, x, y]);
       return;
@@ -223,7 +190,7 @@ export function TileEditor({
     try {
       const result = await editor.request<{ points: Tie[] }>("/calibration/detect", {
         method: "POST",
-        body: { ...cal, points: corners, tile_points: null, use_grid: false },
+        body: { ...cal, points: corners, tile_points: null },
       });
       const combined = rows.slice();
       for (const [a, b, c, r] of result.points) {
@@ -280,51 +247,36 @@ export function TileEditor({
   }
 
   return (
-    <dialog
-      className="tf-modal"
-      ref={dialog}
-      aria-labelledby="tf-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!frozen) close();
-      }}
+    <EditorDialog
+      dialog={dialog}
+      name="tf"
+      title={<><Grid3X3 size={19} />50 cm tile calibration</>}
+      closeLabel="Close tile calibration"
+      busy={frozen}
+      onClose={close}
     >
-      <div className="tf-top">
-        {preview && (
-          <GridInspector
-            editor={editor}
-            data={preview}
-            video={video}
-            correction={{
-              cal: withMarks(cal, ties),
-              label: "Keep changes",
-              apply: (value) =>
-                change(
-                  value.tile_points!.map(([a, b, c, r]) => [
-                    a,
-                    b,
-                    String(c),
-                    String(r),
-                  ]),
-                  active,
-                ),
-            }}
-            onClose={() => setPreview(null)}
-          />
-        )}
-        <h2 id="tf-title">
-          <Grid3X3 size={19} />
-          50 cm tile calibration
-        </h2>
-        <button
-          type="button"
-          aria-label="Close tile calibration"
-          disabled={frozen}
-          onClick={close}
-        >
-          <X size={19} />
-        </button>
-      </div>
+      {preview && (
+        <GridInspector
+          editor={editor}
+          data={preview}
+          video={video}
+          correction={{
+            cal: withMarks(cal, ties),
+            label: "Keep changes",
+            apply: (value) =>
+              change(
+                value.tile_points!.map(([a, b, c, r]) => [
+                  a,
+                  b,
+                  String(c),
+                  String(r),
+                ]),
+                active,
+              ),
+          }}
+          onClose={() => setPreview(null)}
+        />
+      )}
       <div className="tf-layout">
         <section className="tf-media">
           <div className="tf-bar">
@@ -381,8 +333,7 @@ export function TileEditor({
                   {...bind(i, px, py)}
                   style={{
                     pointerEvents: moving ? "none" : "auto",
-                    left: (100 * a) / video.width + "%",
-                    top: (100 * b) / video.height + "%",
+                    ...frame.at([a, b]),
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -415,9 +366,7 @@ export function TileEditor({
           <p>
             {moving
               ? "Click the new position. The tile coordinates stay the same."
-              : fromGrid
-                ? "Four blue corners come from the saved grid. Applying a new fit updates the manual scale. The original grid remains available."
-                : "Drag any mark to a seam or click an empty spot to add one. Check at least 12 points. The dashed grid is a guide."}
+              : "Drag any mark to a seam or click an empty spot to add one. Check at least 12 points. The dashed grid is a guide."}
           </p>
           <div className="tf-tools">
             <button
@@ -568,6 +517,6 @@ export function TileEditor({
           )}
         </button>
       </div>
-    </dialog>
+    </EditorDialog>
   );
 }

@@ -44,9 +44,10 @@ const car = {
     },
     { frame: 61, observed: false, x: 0, y: 0, world: [0, 0], speed: 0 },
   ],
-  stats: { top_speed: 23, observed_fraction: 0.93 },
+  summary: { peak_speed: 23, observed: 0.93 },
 };
 const result = {
+  finish: { placed: true, default: false, world: [[0, 0], [2, 0]] },
   start_frame: 55,
   end_frame: 220,
   cars: [car],
@@ -57,6 +58,7 @@ const result = {
     cars: { 7: { laps: { 1: trace, 2: trace } } },
   },
 };
+const unplaced = { finish: { placed: false, default: false, world: null } };
 test("Reports preserve absolute video frames and leave tracking gaps empty", () => {
   const d = recordingSession(v, result);
   assert.equal(d.basic, false);
@@ -90,6 +92,20 @@ test("Replay keeps the world origin separate from the manual grid anchor", () =>
   assert.deepEqual(recordingSession(v, result).origin, [0, 0]);
   assert.equal(recordingSession(v, { ...result, bird: undefined }).origin, undefined);
 });
+test("The overhead map draws the line of the driver, else the default line at its floor position", () => {
+  const world = [[1, 2], [1, 3]];
+  const bird = { ...result.bird, maskOrigin: [0.4, 0.2] };
+  const draw = (changes, drawn = []) =>
+    recordingSession(v, { ...result, bird: { ...bird, finish: drawn }, finish: { placed: true, default: true, world, ...changes } });
+  const chosen = draw();
+  assert.deepEqual(chosen.finish, [[15, 45], [15, 70]]);
+  assert.equal(chosen.hasFinish, true);
+  assert.deepEqual(chosen.bird.finish, [], "the editor still starts without a line");
+  const drawn = [[4, 5], [6, 7]];
+  assert.deepEqual(draw({ default: false }, drawn).finish, drawn);
+  const none = draw({ placed: false, default: false, world: null });
+  assert.deepEqual([none.finish, none.hasFinish], [[], false]);
+});
 test("The last 30 seconds of a three-hour recording keep the original clock", () => {
   const frames = 3 * 3600 * 60;
   const first = frames - 1800;
@@ -101,6 +117,7 @@ test("The last 30 seconds of a three-hour recording keep the original clock", ()
   const data = recordingSession(
     { ...v, frames, duration: 10800, fps: 60 },
     {
+      ...unplaced,
       start_frame: first,
       end_frame: frames - 1,
       cars: [{
@@ -140,7 +157,7 @@ test("Sparse lap ranges exclude the finish frame and never interpolate missing r
   assert.deepEqual([...index.range(end.frame, end.frame)], []);
   assert.deepEqual([...index.range(end.frame, end.frame + 1)], [end]);
   const view = recordingSession({ ...v, frames: 648000 }, {
-    start_frame: 8, end_frame: end.frame, cars: [{ ...car, samples: rows, laps: [] }],
+    ...unplaced, start_frame: 8, end_frame: end.frame, cars: [{ ...car, samples: rows, laps: [] }],
   });
   assert.equal(view.hasSpeed, false);
   assert.equal(view.cars[0].samples, index);
@@ -196,7 +213,7 @@ test("A corrected report replaces measurements and rescales the shared field", (
         name: "Blue",
         samples: [updated],
         laps: car.laps.slice(1),
-        stats: { top_speed: 42 },
+        summary: { peak_speed: 42 },
       },
       { ...car, id: 8 },
     ],

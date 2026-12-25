@@ -1,7 +1,7 @@
 export type LapKey = { car: number; lap: number };
 type Cars = readonly { laps: readonly { total: number }[] }[];
 
-export function same(left: LapKey, right: LapKey) {
+function same(left: LapKey, right: LapKey) {
   return left.car === right.car && left.lap === right.lap;
 }
 

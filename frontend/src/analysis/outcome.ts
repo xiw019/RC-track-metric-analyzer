@@ -1,36 +1,46 @@
-import type { Result } from "../types";
+import type { DriveMaskData } from "../calibration/maskGeometry";
+import type { Point, Result, ResultCar } from "../types";
 
-// Open on a real observation, never a prediction. Prefer the first stable
-// stretch and fall back to the longest one if the clip is very short.
-export function reviewFrame(result: Result, fps: number) {
-  const samples = result.cars[0]?.samples ?? [];
-  let best = result.start_frame,
-    longest = 0;
-  const minimum = Math.max(2, Math.ceil(fps / 4));
-  for (let i = 0; i < samples.length;) {
-    if (!samples[i].observed) {
-      i++;
-      continue;
-    }
-    const first = i++;
-    while (
-      i < samples.length &&
-      samples[i].observed &&
-      samples[i].frame === samples[i - 1].frame + 1
-    )
-      i++;
-    const n = i - first;
-    if (n > longest) {
-      longest = n;
-      best = samples[first + Math.floor(n / 2)].frame;
-      if (n >= minimum) break;
-    }
-  }
-  if (samples.some((s) => s.frame === best && s.g_total != null)) return best;
-  return samples.find((s) => s.g_total != null)?.frame ?? best;
+const missed = (cars: ResultCar[]) =>
+  cars.reduce((total, car) => total + car.samples.filter((s) => !s.observed).length, 0);
+
+/** Compare the measured frames, because the recovery passes count overlapping attempts. */
+export function gapScanNotice(before: Result, after: Result) {
+  const total = missed(before.cars);
+  return `Gap scan finished. Recovered ${total - missed(after.cars)} of ${total} missed frames.`;
 }
 
-export function recoverySummary(res: Result) {
+function distanceToRing([x, y]: Point, ring: Point[]) {
+  return Math.min(...ring.map(([ax, ay], i) => {
+    const [bx, by] = ring[(i + 1) % ring.length];
+    const dx = bx - ax, dy = by - ay;
+    const along = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy);
+    const t = Math.max(0, Math.min(1, along));
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+  }));
+}
+
+/**
+ * Tracking ignores everything outside the limits. Automatic limits run 16 cm outside
+ * the rails, so a car centre within 10 cm of them is driving out of the covered area.
+ * One exit can be a crash. Two or more mean that the outline cuts through a lane.
+ */
+export function limitsCutTrack(result: Result) {
+  const outer = result.limits?.outer;
+  if (!outer?.length) return false;
+  const exits = result.cars.flatMap(({ samples }) => samples.filter((row, i) =>
+    row.observed && row.world && samples[i + 1]?.observed === false &&
+    distanceToRing(row.world, outer) <= 0.1));
+  return exits.length > 1;
+}
+
+const limitsKey = (mask?: DriveMaskData | null) => mask?.outer.length ? JSON.stringify([mask.outer, mask.holes]) : "";
+
+/** The driver changed the track limits after this tracking, so its positions still follow the old ones. */
+export const limitsOutdated = ({ limits, calibration }: Pick<Result, "limits" | "calibration">) =>
+  limits !== undefined && limitsKey(limits) !== limitsKey(calibration?.drive_mask);
+
+function recoverySummary(res: Result) {
   const hits = res.recovery;
   return [
     hits?.device &&

@@ -54,7 +54,6 @@ test("Updated corners match the tile list while the old scale and timing stay in
     ],
     points: marks.slice(0, 4).map((p) => p.slice(0, 2)),
     tile_points: marks,
-    use_grid: false,
   };
   const before = structuredClone(saved);
   const edited = structuredClone(marks);

@@ -18,6 +18,7 @@ from src.live.session import LiveSession
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.media import video_metadata
 from src.web.services.practice_writer import Measurements
+import timed_run
 
 
 class LiveReviewTests(VehicleLibraryCase):
@@ -48,8 +49,6 @@ class LiveReviewTests(VehicleLibraryCase):
         videos = self.workspace.home / 'videos'
         if videos.exists():
             videos.rmdir()
-        with self.catalogue.transaction(write=True) as db:
-            db.execute('DROP TABLE recording_views')
         session, = self.client.get('/api/activities').json()
         self.assertEqual(self.client.get('/api/activities/' + self.key).json(), session)
         timed, = session['runs']
@@ -60,16 +59,11 @@ class LiveReviewTests(VehicleLibraryCase):
     def test_empty_and_legacy_reads_do_not_migrate_or_reveal_other_sessions(self):
         self.assertEqual(self.page(), dict(laps=[], more=False))
         self.add(0)
-        other = ActivityWorkspace(self.workspace.store, 'other')
-        other.catalogue.save(ActivitySession('b' * 24, 'Untimed', date.today()))
-        before = other.catalogue.path.read_bytes()
-        route = next(r for r in self.client.app.routes if r.path == '/api/practice/{key}/laps')
-        user = route.dependant.dependencies[0].call
-        with patch.dict(self.client.app.dependency_overrides, {user: lambda: 'other'}):
-            self.assertEqual(self.client.get(self.laps).status_code, 404)
-            response = self.client.get('/api/practice/' + 'b' * 24 + '/laps')
-            self.assertEqual(response.json(), dict(laps=[], more=False))
-        self.assertEqual(other.catalogue.path.read_bytes(), before)
+        self.catalogue.save(ActivitySession('b' * 24, 'Untimed', date.today()))
+        before = self.catalogue.path.read_bytes()
+        response = self.client.get('/api/practice/' + 'b' * 24 + '/laps')
+        self.assertEqual(response.json(), dict(laps=[], more=False))
+        self.assertEqual(self.catalogue.path.read_bytes(), before)
         self.catalogue.move_to_trash(*self.catalogue.get(self.key), None)
         self.assertEqual(self.client.get(self.laps).status_code, 404)
 
@@ -102,7 +96,7 @@ class LiveReviewTests(VehicleLibraryCase):
         self.assertEqual(self.page(before=1), dict(more=False, laps=[]))
 
     def test_default_page_size_and_query_bounds(self):
-        _, stint, _ = self.store.admit(None, 0, {})
+        _, stint, _ = timed_run.admit(self.store, None, 0)
         for number in range(1, 102):
             self.store.flush(lap=(stint, number, number * 2, 2))
         page = self.page()
@@ -117,7 +111,8 @@ class LiveReviewTests(VehicleLibraryCase):
     def test_active_run_only_exposes_committed_passages(self):
         live = self.start()
         store = live.practice.store
-        run, stint, car = store.admit(None, 5, {})
+        run = store.run.id
+        stint, car = store.admit(5)
         store.start_stream()
         applied, release = Event(), Event()
         apply = Measurements.apply
@@ -186,7 +181,7 @@ class LiveReviewTests(VehicleLibraryCase):
         entry, = saved.json()['entries']
         self.assertTrue(entry['in_training'])
         stint = entry['id']
-        photo = f'{self.practice}/photos/{stint}'
+        photo = f'{self.url}/photos/{stint}'
         jpeg = self.client.get(photo).content
         self.start()
         _, version = self.catalogue.get(self.key)

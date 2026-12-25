@@ -23,7 +23,8 @@ article {
   margin: 0;
 }
 body {
-  min-width: 300px;
+  /* Half of a 1440 px screen. Studio does not support phone widths. */
+  min-width: 720px;
 }
 button,
 input,
@@ -111,9 +112,6 @@ option {
 .local-status,
 .command,
 .format,
-.pop-btn,
-.menu button,
-.menu a,
 .icon-btn,
 .cta,
 .text-btn,
@@ -121,16 +119,12 @@ option {
 .toggle,
 .segments,
 .segments button,
-.actions button,
-.foot,
-.monitor-actions button,
-.observed {
+.actions button {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.line,
-.foot {
+.line {
   justify-content: space-between;
 }
 .mast-inner {
@@ -155,12 +149,6 @@ option {
   color: var(--subtle);
   font-weight: 500;
 }
-.divider {
-  width: 1px;
-  height: 24px;
-  background: var(--line);
-  margin-left: 6px;
-}
 .push {
   flex: 1;
 }
@@ -170,9 +158,7 @@ option {
   color: var(--muted);
   white-space: nowrap;
 }
-.local-status i,
-.observed i,
-.car-choose i {
+.local-status i {
   width: 7px;
   height: 7px;
   flex: none;
@@ -209,83 +195,6 @@ option {
 }
 .cta:active:not(:disabled) {
   transform: translateY(1px);
-}
-.pop {
-  position: relative;
-  min-width: 0;
-}
-.pop-btn {
-  height: 36px;
-  max-width: 100%;
-  border-radius: 8px;
-  padding: 0 11px;
-  color: var(--text);
-  font-size: 13px;
-}
-.pop-btn strong {
-  font-weight: 550;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.pop-btn svg:last-child {
-  color: var(--muted);
-}
-.downloads .pop-btn {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  font-weight: 550;
-  padding-inline: 14px;
-}
-.pop-btn:hover:not(:disabled),
-.pop-btn[aria-expanded="true"] {
-  background: var(--raised);
-}
-.menu {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 7px);
-  background: var(--panel);
-  padding: 6px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  box-shadow: 0 18px 40px #0008;
-  width: 330px;
-  max-width: calc(100vw - 28px);
-  max-height: 55vh;
-  overflow: auto;
-}
-.menu button,
-.menu a {
-  width: 100%;
-  text-align: left;
-  font-size: 13px;
-  border-radius: 7px;
-  padding: 11px 12px;
-  gap: 10px;
-}
-.menu button:hover,
-.menu a:hover {
-  background: var(--hover);
-}
-.menu button span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.menu button[aria-current="true"] {
-  color: var(--accent);
-}
-.menu small {
-  margin-left: auto;
-  white-space: nowrap;
-}
-.downloads .menu {
-  right: 0;
-  width: 208px;
-}
-.downloads .menu svg {
-  color: var(--accent);
 }
 .command {
   gap: 23px;

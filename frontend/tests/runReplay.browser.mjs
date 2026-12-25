@@ -1,20 +1,14 @@
 import assert from "node:assert/strict";
 
-// Reuse the 20 Hz mixed Run fixture. Only the clock alignment changes.
+// Reuse the 20 Hz mixed Run fixture. Two links of one recording share its clock. Other cameras do not.
 export async function checkRunReplay(browser, origin, sessions) {
-  for (const [offset, expected] of [
-    [null, null],
-    [0, [172, 347, 223]],
-    [2, [132, 307, 183]],
-    [-1, [192, 367, 243]],
-  ]) {
+  for (const shared of [false, true]) {
     const page = await browser.newPage();
     try {
       page.setDefaultTimeout(15000);
       const fixtures = structuredClone(sessions);
       const [front, side] = fixtures.find((s) => s.name === "Morning").runs[0].sources;
-      front.offset_s = 0;
-      side.offset_s = offset;
+      if (shared) side.asset_id = front.asset_id;
       await page.route("**/api/activities/*/runs/*/results", async (route) => {
         const response = await route.fetch();
         const index = await response.json();
@@ -49,7 +43,7 @@ export async function checkRunReplay(browser, origin, sessions) {
           await page.locator(".runResultChoice select").locator(option).textContent());
       }
       assert.deepEqual(media, [], "Do not open recordings before the viewer selects a camera");
-      if (offset === null) {
+      if (!shared) {
         const metadata = origin + "/api/videos/" + front.id;
         await page.route(metadata, (route) => route.fulfill({ status: 503 }), { times: 1 });
         await camera.selectOption(front.id);
@@ -60,12 +54,12 @@ export async function checkRunReplay(browser, origin, sessions) {
       assert.deepEqual((await bounds()).slice(0, 2), [172, 347]);
       await frames.fill("223");
       await open(side.id);
-      if (offset === null) {
+      if (!shared) {
         await scope.getByLabel("Time in clip").waitFor();
         assert.deepEqual((await bounds()).slice(0, 2), [0, 389]);
       } else {
         await scope.getByLabel("Elapsed time in lap").waitFor();
-        assert.deepEqual(await bounds(), expected);
+        assert.deepEqual(await bounds(), [172, 347, 223]);
       }
       await camera.selectOption("");
       assert.equal(await scope.locator("video").count(), 0);

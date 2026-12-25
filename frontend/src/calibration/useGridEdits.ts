@@ -31,7 +31,7 @@ export function useGridEdits(editor: EditorSource, cal?: Cal, source?: GridInspe
       request.current = null;
     };
   }, [editor, source]);
-  if (!source || !cal?.tile_points?.length || cal.use_grid) return;
+  if (!source || !cal?.tile_points?.length) return;
   const current = edits?.source === source ? edits : undefined;
   const history = current?.history ?? [];
   const confirmed = history.at(-1) ?? source;

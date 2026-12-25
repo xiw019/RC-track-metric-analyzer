@@ -50,10 +50,10 @@ class DrivableTests(unittest.TestCase):
             start = np.array([left, top])
             bird = dict(gridOrigin=(self.plane.corners[0]-start)*ppm, ppm=ppm)
             self.assertTrue(np.allclose(mask_origin(self.plane, bird), start))
-            self.plane.grid = {'shape': [10, 6]}
+            self.plane.fit = {'points': 12}
             bird['gridOrigin'] = -start * ppm
             self.assertTrue(np.allclose(mask_origin(self.plane, bird), start))
-            self.plane.grid = None
+            self.plane.fit = None
 
     def test_invalid_geometry_and_payload_sizes(self):
         for ring in (OUTER[:1], OUTER[:2], OUTER+[OUTER[0]],

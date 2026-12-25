@@ -11,7 +11,6 @@ export const sessionKinds = {
 type Named = { id: string; name: string };
 export type ReplaySource = Named & {
   asset_id: string;
-  offset_s?: number | null;
   start_frame: number | null;
   end_frame: number | null;
 };

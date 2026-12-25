@@ -1,5 +1,88 @@
 # Timing and identity verification
 
+## System rebuild from 94622bc
+
+Baseline at 94622bc by the git archive count is 47,410 production lines. Python 18,316, TS 8,400, TSX 19,443 and JS 1,251. CSS is 9,977. Tests are 17,980 Python and 11,442 client lines. The review ran on a Mac with a fresh Python 3.11 and Node 22 environment. No recordings, weights, camera or Windows packaging were available there.
+
+**Review evidence.** Exact six-line clones are zero in Python and in TS, TSX and JS. Three Python symbols and four test-only client exports are unused. No unreferenced CSS class or unused dependency was found. About 56 of 1,386 locale keys have no source string. Hook counts are 217 `useState`, 60 `useEffect`, 27 `useLayoutEffect` and 59 `useRef`. All 100 routes except the saved report read have a client caller. Synthetic reports for six cars reach 30 MB at 18,000 frames and 90 MB at 54,000 frames, above the 32 MB cache limit. These timings are from an M4 Pro and are not comparable with earlier Windows numbers.
+
+**Stage results through dbc50a9.** Production is 41,181 lines, 6,229 below the baseline. Python 18,067, TS 7,425, TSX 14,438 and JS 1,251. CSS is 6,908. Workspace is 868 lines and RacePlayer 562. Hook counts fell to 192 `useState`, 52 `useEffect` and 48 `useRef`. Verified 783 Python tests with two Windows skips, 205 client tests after 33 left with deleted modules, TypeScript, the production build and all three Chrome fixtures on macOS. The safety net adds an HTTP contract snapshot, recorded and Live goldens and a parity check where both clocks agree to about 1e-14 s on one trajectory. Seven designated recordings are available locally. Model weights, a camera and Windows packaging are not.
+
+**Estimated reach.** The quality review estimates 44,420 with the single analysis surface, the manual Live retirement and cleanup, 42,320 with storage and calibration consolidation and 39,670 only with tracker deletion, which stays out of scope. Estimates are unmeasured until each stage lands.
+
+**Recorded storage, R56.** Removed `track_publication.py`, `measurement_index.py`, `report_cache.py`, the four setup files, the alias files, the digest versions and the receipt columns that pinned a staged file. Recorded setup, analysis generations and laps are rows in `run-library-v5.sqlite3`. Tests cover a failed insert of the analysis or lap rows and an interrupted commit, which leave the previous analysis and no staged samples. They cover a worker killed before and after the commit, two threads saving setup from one revision with exactly one conflict, standings after the samples files were deleted and a timing-only Run that is ready without a report read. On the synthetic oval on an M4 Pro, medians of five runs moved as follows. A repeated report read rose from 2.4 ms to 11.4 ms without the cache and the first read fell from 18.5 ms to 15.7 ms. A single lap read fell from 10.6 ms to 5.4 ms. Standings stayed at 2 ms and showed both laps before any report read, where the baseline showed none. Publication rose from 70 ms to 81 ms because it measures the laps. No real recording or long clip was measured.
+
+**Metrics, start line and panel through 9fa5479.** Production is 40,450 lines, 6,960 below the baseline. Python is 17,844 and the client is 22,606. CSS is 6,814. The low point was 39,901 after R56. Automatic recognition, the default start line in both inputs and the recording fixes added lines, and the panel removed 363. Verified 786 Python tests with two Windows skips, 211 client tests, TypeScript, the production build and the three Chrome fixtures on macOS.
+
+**Real recordings.** Seven clips of one car on one circuit ran from import to a report on e987656 with no server traceback. With a finish line chosen to match the historical laps of IMG_0174, laps are 5.333, 5.169, 5.373 and 5.350 s against 5.335, 5.171, 5.369 and 5.349 s. That line was selected for the match, so the result shows stable timing and is not an independent accuracy check. The shared clock returned identical laps before and after R57. With the automatic line, laps are 5.373, 5.251, 5.335, 5.305 and 6.490 s from the recording, and Live fed from the same file differs by at most 7 ms per lap. On IMG_0164 the automatic limits leave out the far straight. After the driver extended the outline and tracked again, unobserved frames fell from 554 to 4.
+
+**Detection model.** `mini-z.onnx` from the v0.4.19 release (SHA-256 `f56f44cc`) found the car in 13 of 14 sampled frames on the CPU. All four false positives lay outside the track. No track area was passed in that check. Two frames per clip do not measure accuracy.
+
+**Browser fixtures.** `cameraSession.browser.mjs` failed intermittently because the paused Playwright clock slipped back by one second. The page timers polled on time. `runDashboard.mjs` hit its time limit after all checks had passed because Chrome hung while closing. Both are fixed in the tests.
+
+**Size after R73.** Production is 39,839 lines, 7,571 below the baseline. Python is 17,608 and the client is 22,231. CSS fell from 9,977 to 6,336. Hook counts are 177 `useState`, 48 `useEffect` and 51 `useRef`. The baseline counts are in the review evidence above. The schema has no triggers.
+
+### Recorded laps on the rebuilt system
+
+Measured on 25 December 2026 on a Mac with the CPU engine, from upload to stored laps. Each run used automatic calibration, automatic limits, the first car found and the default line. The clips are private.
+
+| Clip | Length | Recognition | Tracking | Seen | Laps in seconds |
+| --- | --- | --- | --- | --- | --- |
+| IMG_0159 | 30.0 s | 2.5 s | 7.1 s | 99% | 5.364, 5.059, 5.329, 5.256 |
+| IMG_0164 | 38.4 s | 2.8 s | 25.0 s | 100% | 5.402, 5.306, 5.340, 5.417, 5.164 |
+| IMG_0170 | 44.2 s | 3.3 s | 26.0 s | 100% | 5.558, 5.416, 5.439, 5.408, 5.466, 5.344 |
+| IMG_0173 | 48.3 s | 5.1 s | 29.4 s | 100% | 5.191, 5.293, 5.308, 5.560, 5.311, 5.231, 5.261 |
+| IMG_0174 | 39.4 s | 2.6 s | 26.2 s | 100% | 5.373, 5.251, 5.335, 5.305, 6.490 |
+| IMG_0175 | 58.1 s | 4.1 s | 45.2 s | 100% | 5.322, 5.199, 5.318, 5.227, 5.081, 5.299, 5.497, 5.288, 5.173 |
+
+Every lap equals the export taken before R68 to the millisecond. The exception is IMG_0164. Its old export had two false laps of 10.641 s and 15.977 s, because the automatic limits left out the far straight. R76 includes the straight, and the car is seen for the whole clip. No independent timing exists for these five laps.
+
+**Live motion, R73.** The same clips ran through the Live receiver, detector, clock and writer in place of a camera. Both columns come from the stored metrics.
+
+| IMG_0170 | Recording | Live |
+| --- | --- | --- |
+| Laps, best, average | 6, 5.34 s, 5.44 s | 6, 5.34 s, 5.44 s |
+| Peak speed | 29.70 km/h | 29.72 km/h |
+| Average speed | 14.31 km/h | 13.33 km/h |
+| Distance | 176.1 m | 170.4 m |
+
+Live starts after recognition and admission, so its distance is shorter. The test source repeats the last picture after the clip ends, which lowers the average speed. On IMG_0159 the car is hidden for 0.4 s. Before R77 Live split it into two Stints with one lap each. It now keeps one Stint with three laps, a best of 5.07 s and a peak of 27.8 km/h against 27.6 km/h in the recording. IMG_0164 gives five laps in Live, with a best of 5.16 s.
+
+**Short losses in Live, R77.** The check replayed the detections of the six clips through the Live identity engine and removed them for 0.1 to 1.8 s. The same car then continued, or a car with the same paint appeared 1 to 4 s further along the lap.
+
+| Rule | Same car keeps its Stint | Same paint elsewhere wrongly joined |
+| --- | --- | --- |
+| Before R77 | 73 of 168 | 131 of 672 |
+| Route only, rejected | 168 of 168 | 613 of 672 |
+| Route and time on the lap before | 167 of 168 | 160 of 672 |
+
+The Activity browser fixture found the fault of the route only rule. Its video jumps by more than half a lap when it repeats, and the rule accepted the jump.
+
+**Two cars, R74.** The test clip is IMG_0170 with the same drive pasted 2.5 s apart in another colour, saved with strong compression. The Mac bundle analysed it.
+
+| Car | Seen | Laps in seconds | Peak speed |
+| --- | --- | --- | --- |
+| 1 | 100% | 5.560, 5.415, 5.438, 5.404, 5.470 | 29.3 km/h |
+| 2 | 88% | 5.557, 5.413, one incomplete, 5.462 | 29.4 km/h |
+
+Live timed the first car for four laps with a best of 5.41 s. It split the second car into two Stints, with one lap between them, after the pasted car was hidden.
+
+**False scale from compression, R74 and R75.** Before the fix the same clip gave a peak of 211 km/h. Recognition had taken the 8 pixel compression blocks for tiles. The check used twelve frames of six clips, each original and at five JPEG qualities, 432 pictures at 1280 x 720.
+
+| Result | Before R75 | After R75 |
+| --- | --- | --- |
+| Correct scale | 189 | 183 |
+| Wrong scale by more than 10% | 24 | 7 |
+| Wrong scale on the original pictures | 1 | 0 |
+
+A lattice is rejected when more than 30% of its crossings lie within a pixel of a block corner. Correct lattices had at most 19%, and every error of four times or more had at least 44%. A lattice now needs 20 crossings instead of 16. The seven remaining errors are on compressed pictures. Six are 0.84 to 1.29 times the scale and one is 3.24 times. Blocks that were resized after compression, as in a Live stream from a compressed source, do not lie on the 8 pixel grid and are not covered.
+
+Removing outliers from a lattice now measures only the neighbours of a removed crossing again. All 42 benchmark pictures gave identical points. A picture at JPEG quality 20 took 6 s instead of 17 s. Ordinary pictures gained about 5%.
+
+**Mac bundle.** `apps/macos/build_studio.py --app-only` built the application, and its own Python and FFmpeg repeated the six laps of IMG_0170 exactly. The window itself, the disk image and an upgrade were not tested, and nothing was installed.
+
+**Checks.** 780 Python tests passed with two skipped, 208 client tests passed, and the three Chrome fixtures passed on the Mac. The Windows and Linux workflows passed on GitHub for `c8846dc`. A physical camera, the Windows package and CUDA were not tested.
+
 ## Workspace and import cleanup from 488ce18
 
 At 4d3ec94, the 34 production files changed by 316 insertions and 451 deletions. Using the same git archive count, the total fell from 47,545 to 47,410. Python fell from 18,330 to 18,316, TypeScript from 8,444 to 8,400 and TSX from 19,520 to 19,443. JavaScript stayed at 1,251 and CSS at 9,980. Tests gained 85 lines.
@@ -317,7 +400,7 @@ To undo this round, revert `14fc404`, `7f5058f` and `b4ef282` in that order. No 
 
 Against `fa9d71d`, `7c45856` removed 91 net production lines from replay and `bfcc3e2` removed 153 from the workbench. The 12 affected client files including the new hooks gained 423 and lost 667 lines. A TypeScript syntax tree scan over these files counted 41 → 30 calls to `useState` and 16 → 14 to `useEffect`. Counting nested if statements, conditional expressions, for loops, switches and try blocks, the maximum depth fell from 7 to 3 in BirdView and from 4 to 3 in both RaceCharts and the timeline. This is a source comparison. The offline JavaScript bundle grew by 281 bytes.
 
-* [Editor and offline playback](../frontend/src/replay/useRecordingPlayback.ts) share the active car, lap, position, seek and rate. Each entry still chooses its initial frame. The [screen hooks](../frontend/src/replay/useReplayScreen.ts) retain different zero-width policies for the camera, map and charts. The [Chrome checks](../frontend/tests/lapReview.browser.mjs) covered rejected fullscreen, Escape and button exits, a 0.25× lap, seeking and returning to the full recording. Independent checks matched all 12 telemetry empty states.
+* [Editor and offline playback](../frontend/src/replay/useRecordingPlayback.ts) share the active car, lap, position, seek and rate. Each entry still chooses its initial frame. The [screen hooks](../frontend/src/replay/useReplayScreen.ts) retain different zero-width policies for the camera, map and charts. The Chrome checks covered rejected fullscreen, Escape and button exits, a 0.25× lap, seeking and returning to the full recording. Independent checks matched all 12 telemetry empty states.
 * [Workbench measurements](../frontend/src/analysis/workbench/measurements.js) keep the first fastest index on the mounted car copy. A two-car pace graph with 50, 100, 200 and 500 laps per car read the lap time 10,202 / 40,402 / 160,802 / 1,002,002 times before cleanup and 202 / 402 / 802 / 2,002 afterwards. These are property reads after mounting, not elapsed times. The [regression test](../frontend/tests/lapComparison.test.mjs) failed at 40,402 reads on the baseline. It also checks ties after sorting. Six incomplete report cases check the message and the action independently.
 * Each recording completed 20 exits and reopens in Chrome with saved observations. Car IDs, lap counts, assignments and frame 80 survived. Each arrow press advanced one frame. No active player remained after leaving and two video objects were reachable at each sampled checkpoint. The boundary check saved once per library.
 * Offline HTML exports of A and B opened without HTTP requests. They started at frames 44 and 461. Controlled variants with zero G and missing G opened at 46 and 0. Native fullscreen worked for both views. Switching cars cleared the lap, selecting the same car kept it and the playback rate survived exit. A first canvas comparison varied on the baseline after hiding and restoring the path. With the image and fonts ready and software canvas rendering fixed, speed, trend and hidden layers matched the baseline on both recordings. The overlay used saved positions on a fixed test backdrop. No tracking or calibration accuracy claim follows.
@@ -326,7 +409,7 @@ The initial `python dev.py changed --base fa9d71d` completed TypeScript, the pro
 
 ### Retiring unused measurement code at 3883fe1
 
-The only production caller of the old calibration editor supplied four ordered corners and one rectangle. [The measurement function](../src/web/measurements.py) now builds that matrix directly. It retains the centered 20 × 30 m canvas, 100 pixels per metre and the previous error messages. The old warning log for a singular inverse is gone. Grid fitting and lens correction remain separate. [Lap timing](../src/core/lap_detector.py) has one production input. The text summary and two test-only adapters have been removed. No data conversion is involved. Revert `3883fe1` as a unit to restore the old Python interfaces.
+The only production caller of the old calibration editor supplied four ordered corners and one rectangle. [The measurement function](../src/web/measurements.py) now builds that matrix directly. It retains the centered 20 × 30 m canvas, 100 pixels per metre and the previous error messages. The old warning log for a singular inverse is gone. Grid fitting and lens correction remain separate. Lap timing has one production input. The text summary and two test-only adapters have been removed. No data conversion is involved. Revert `3883fe1` as a unit to restore the old Python interfaces.
 
 * Against `2efa5f4`, 500 matrices and 25 synthetic analyses matched. The [timing tests](../tests/test_session_laps.py) passed all 13 cases on both implementations, including the 0.345 s interval, original sample indices, gate touches, a trapezoid mapped to 4 × 2 m, 10 m travel, 28.8 km/h and invalid inputs.
 * The two saved recording controls used cars 4 and 5 on A and 14 and 17 on B. A rectangular and a skewed 6 × 3.2 m calibration each used a vertical gate at x = 640 from y = 360 to 720. For each calibration, the matrix and full serialized analysis matched across 1,340 and 1,060 observations, 1,325 and 1,043 speed values and four and two counted laps respectively. This compares existing observations and does not establish the accuracy of the selected gate or tracker.
@@ -362,7 +445,7 @@ The production inventory at `c58df3d` is 19,121 Python lines, 27,974 TS and TSX 
 
 ### Client cleanup at b5f55a5
 
-* The [review](../frontend/src/replay/ReviewDetails.tsx) no longer scans every observed frame and fits an affine map. The workbench and review share the calibrated projection. QA checked a synthetic 6 × 3.2 m floor with a manual anchor and two grid controls against the Python viewport. The largest single-axis corner error in the manual workbench case fell from 3,206.84 pixels to below 0.001 pixel. Both grid controls stayed below 0.001 pixel. These are coordinate checks, not a camera accuracy estimate.
+* The review no longer scans every observed frame and fits an affine map. The workbench and review share the calibrated projection. QA checked a synthetic 6 × 3.2 m floor with a manual anchor and two grid controls against the Python viewport. The largest single-axis corner error in the manual workbench case fell from 3,206.84 pixels to below 0.001 pixel. Both grid controls stayed below 0.001 pixel. These are coordinate checks, not a camera accuracy estimate.
 * The [workbench controls](../frontend/src/analysis/workbench/report.ts) now send editor and home actions directly. The comparison saves and opens the same camera frame, pausing once. Overview reads only the selected car's speed. Replay still reads all visible cars. The [navigation tests](../frontend/tests/lapComparison.test.mjs) cover rejected comparison, bookmarking, editor entry and sample reads. Removed 54 unused translation keys and one duplicate match. The editor still exposes All tools and the offline report uses the shared chart code.
 * Relative to `87e0239`, eight production client files gained 64 lines and lost 204. Of the net 140 removed, 80 were projection or control logic and 60 were localization. Relative to `38e0ac2`, Python, TS, TSX and JS under `src` and `frontend/src` total 49,697 lines, up 2,092. Git with rename detection off reports 5,736 insertions and 3,644 deletions, including moves. Existing files grew by 727 lines, 17 added files contain 1,478 lines and the retired saved-session module contained 113. CSS and HTML are separate. Tests, generated output and packaging are excluded.
 
@@ -543,7 +626,7 @@ With 1,000 synthetic Sessions and 5,000 links, recovery formatted four labels fo
 
 ## Run data and recovery
 
-The [Run read model](Architecture.md#reading-a-run-on-the-development-branch) replaces a recording key passed in place of a timing endpoint. Compared with `418f0fb`, an independent check matched 100 timing summaries, 100 recordings and 2,100 sparse traces. The [row tests](../frontend/tests/runRows.test.mjs) check a data-only Run, changed ownership, separate views and fractional recording times. The domain suite, split-view API test, practice video and live review suites passed 24 tests.
+The [Run read model](Architecture.md#reading-a-run-on-the-development-branch) replaces a recording key passed in place of a timing endpoint. Compared with `418f0fb`, an independent check matched 100 timing summaries, 100 recordings and 2,100 sparse traces. The row tests check a data-only Run, changed ownership, separate views and fractional recording times. The domain suite, split-view API test, practice video and live review suites passed 24 tests.
 
 In Chrome, a simulated live Run returned 1,500 laps across three full pages and an empty final page. The driver selected the last lap and stopped timing. A failure after the first 500 laps left all 1,500 visible. The refresh requested cursors 0, 500, 500, 1000 and 1500. After reassignment the selection moved from Green lap 1,500 to Blue lap 1,000 while the trace request count stayed at one. With the old client the first page temporarily replaced all 1,500 rows and the selection retained its previous label.
 
@@ -582,7 +665,7 @@ To roll back, revert the recording adapter, replay helpers, consumers and their 
 
 ## Reopening a measured report
 
-At `c71c42c`, even an unchanged report repeated measurement and JSON serialization on every visit. The [reopen tests](../tests/test_report_reopen.py) counted one extra measurement in all four combinations of online or offline and calibrated or uncalibrated. Repeating each read now skips both steps. [Storage tests](../tests/test_report_cache.py) check owner and parent identity, separate online and offline entries, replacement and eviction by count and bytes.
+At `c71c42c`, even an unchanged report repeated measurement and JSON serialization on every visit. The [reopen tests](../tests/test_report_reopen.py) counted one extra measurement in all four combinations of online or offline and calibrated or uncalibrated. Repeating each read now skips both steps. Storage tests check owner and parent identity, separate online and offline entries, replacement and eviction by count and bytes.
 
 Use the [390-frame oval](../tests/browser_fixture.py) with two laps. Prepare the alignment and offline geometry once and copy the same library with timestamps preserved. Compare desktop TestClient GETs in baseline, candidate, candidate, baseline order. Start a fresh app for each mode, discard the initial read and two warm-ups, then measure 12 requests per block. Delete the video in the disposable copy before the offline block. The uncalibrated variant omits the calibration and timing files. Times are medians in milliseconds over 24 reads per version. They exclude client JSON parsing. Run the measurements after the other checks finish.
 
@@ -627,7 +710,7 @@ The main worktree passed `python dev.py changed` with 205 frontend tests, TypeSc
 
 At `c905d10`, pressing Escape in Preview fit also closed TileEditor and discarded unsaved intersections. The preview is a React child even though its native dialog is rendered through a portal. The [inspection dialog](../frontend/src/calibration/GridInspector.tsx) now consumes the cancel event. TileEditor restores focus to Preview fit after inspection because the pending lookup temporarily disables that button. The next Escape closes the editor.
 
-[useCalibrationDialog](../frontend/src/calibration/useCalibrationDialog.ts) owns the native dialog lifetime, save progress and local error. It accepts the typed draft and its writer, including synchronous changes inside a preview. DriveMask, OverheadFinish, GridInspector and TileFit still own geometry, validation and cancellation rules. Across the four files and the new hook, production code fell from 1,956 to 1,925 lines. A TypeScript syntax walk counted 38 to 32 state hooks, nine to seven effects and seven to four try statements. Maximum nesting of if, conditional expressions and try statements stayed at three.
+useCalibrationDialog owns the native dialog lifetime, save progress and local error. It accepts the typed draft and its writer, including synchronous changes inside a preview. DriveMask, OverheadFinish, GridInspector and TileFit still own geometry, validation and cancellation rules. Across the four files and the new hook, production code fell from 1,956 to 1,925 lines. A TypeScript syntax walk counted 38 to 32 state hooks, nine to seven effects and seven to four try statements. Maximum nesting of if, conditional expressions and try statements stayed at three.
 
 The [grid regression](../frontend/tests/gridPreview.browser.mjs) supplied 16 marks in the oval metadata and used the real inspection service. The old build lost the edit from column 4 to 5. The candidate kept it, returned focus to Preview fit and closed on the second Escape without a PUT. Independent desktop and narrow Chrome probes also covered delayed inspection, dragging, Keep changes and a rejected outer save. [Dialog save checks](../frontend/tests/setupRead.browser.mjs) held limits and finish requests, tried Escape and Enter, returned a 503 and retried the identical draft against the server. A separate fit check retained the edited column and closed on successful retry. After a failed write the user must focus the save button again for keyboard retry.
 
@@ -647,10 +730,10 @@ Chrome loaded the two local MP4 previews with saved selections in isolated catal
 
 ## Fastest lap and comparison selection
 
-From `10dc5b6`, [records](../frontend/src/replay/records.ts) selects the original lap object and keeps the first equal time in input order. The timing panel still filters invalid laps. All equal fastest times can be highlighted while the CSV marks a single personal best. [Comparison selection](../frontend/src/replay/chrono.ts) now checks the fastest lap from each other car without building and sorting a list of all laps. It falls back to a different lap of the displayed car when no rival has laps. Across six production files the change removes 38 lines net.
+From `10dc5b6`, [records](../frontend/src/replay/records.ts) selects the original lap object and keeps the first equal time in input order. The timing panel still filters invalid laps. All equal fastest times can be highlighted while the CSV marks a single personal best. Comparison selection now checks the fastest lap from each other car without building and sorting a list of all laps. It falls back to a different lap of the displayed car when no rival has laps. Across six production files the change removes 38 lines net.
 
-* [Records tests](../frontend/tests/records.test.mjs) and [comparison tests](../frontend/tests/chrono.test.mjs) cover empty results, ties, an estimated winner, lap zero and a slower rival. An independent seeded comparison found identical choices in 11,261 cases and identical CSV text for 701 tables. A separate check of the panel, chart and playback clock covered 27,000, 18,000 and 18,000 cases respectively.
-* The [Chrome exercise](../frontend/tests/lapReview.browser.mjs) selects lap two, returns to the fastest lap, then switches to full playback at the shared crossing. Frame 173 shows 8.001 s at the finish and 0.024 s into the next lap. The comparison opens with Amber lap 1 against Amber lap 2. Additional temporary responses checked tied estimates, zero duration and a zero-length frame interval.
+* [Records tests](../frontend/tests/records.test.mjs) and comparison tests cover empty results, ties, an estimated winner, lap zero and a slower rival. An independent seeded comparison found identical choices in 11,261 cases and identical CSV text for 701 tables. A separate check of the panel, chart and playback clock covered 27,000, 18,000 and 18,000 cases respectively.
+* The Chrome exercise selects lap two, returns to the fastest lap, then switches to full playback at the shared crossing. Frame 173 shows 8.001 s at the finish and 0.024 s into the next lap. The comparison opens with Amber lap 1 against Amber lap 2. Additional temporary responses checked tied estimates, zero duration and a zero-length frame interval.
 * The previous two-recording fixtures had no complete laps. Both returned no comparison. A second run used temporary copies of the same stored observations and a test gate from (1100, 500) to (1260, 500) in both images. On A, car 4 lap 1 and car 5 lap 2 were the fastest for their cars and selected each other. On B, car 14 had no lap and car 17 lap 2 was its fastest. B lacked a reliable reference trace for a comparison plot in either build. The six lap intervals, selected rows, chart labels and downloaded lap CSV files matched the baseline. Each offline file matched its editor's CSV byte for byte. This verifies review behavior with stored observations, not detection accuracy or official timing.
 * On Node 24.22.3 generate six cars with zero-based indices i and j for car and lap. Use lap times `10 + ((71*i + 613*j) % 983)/100` and show car 1 lap 1 with both identifiers one-based. Alternate builds, discard one warmup and take the median of five batches of 10 calls each for 1,000 laps per car, or 8 calls each for 10,000. Time per comparison went from 1.890 to 0.019 ms and 21.630 to 0.163 ms respectively. This operation runs on comparison changes. Decoding and rendering are excluded.
 
@@ -658,7 +741,7 @@ Reverting the client change restores the previous readers. The stored reports, A
 
 ## Telemetry and frame navigation
 
-Starting at `d1ca9b0`, the editor and offline player each built their own car picker and lap, distance, speed and coverage readouts. [Shared telemetry](../frontend/src/replay/Telemetry.tsx) keeps the offline distance-first order and the editor's speed-first order. The editor shows frame detail, uncalibrated records or calibrated readings. Changing the car or the speed unit refreshes the totals independently of the playhead. Counting the shared component, the affected production code shrank from 873 to 842 lines. A TypeScript syntax tree walk counting conditional expressions and their conditional ancestors found 45 ternaries before and 38 after. Maximum ternary nesting fell from five levels to two.
+Starting at `d1ca9b0`, the editor and offline player each built their own car picker and lap, distance, speed and coverage readouts. Shared telemetry keeps the offline distance-first order and the editor's speed-first order. The editor shows frame detail, uncalibrated records or calibrated readings. Changing the car or the speed unit refreshes the totals independently of the playhead. Counting the shared component, the affected production code shrank from 873 to 842 lines. A TypeScript syntax tree walk counting conditional expressions and their conditional ancestors found 45 ternaries before and 38 after. Maximum ternary nesting fell from five levels to two.
 
 [Frame navigation](../frontend/src/replay/frameData.ts) uses the ordered search in [paths](../frontend/src/replay/paths.ts). It finds the first gap whose last frame is at or after the playhead, and the first identity match strictly ahead. Only identity navigation wraps. The panel finds the first gap lasting at least half a second once for a given gap list and frame rate. [Boundary tests](../frontend/tests/paths.test.mjs) include leading, trailing and absent gaps. A late seek through 8,192 gaps and 8,192 matches dropped from 16,386 indexed reads to 29. [Chrome](../frontend/tests/sparseReplay.browser.mjs) exercises gap navigation with Enter and wraps a simulated identity match to frame zero.
 
@@ -752,7 +835,7 @@ This check coordinates windows served by one Studio instance. It does not add cr
 
 On the editor and playback code shared by `3bc0f06` and `15f221b`, omitting rows F20–24 made the editor show the position for F25 at F20 and the one for F30 at F25. Restoring the five rows as explicitly lost samples made the original flow work. The [Chrome regression](../frontend/tests/sparseReplay.browser.mjs) removes those rows for one response. At F20 check an empty overlay, blank coordinates, a highlighted No data row and the camera label. At F25 check the actual position and highlight. Seek back, then jump to F19 and return to F20 with the gap controls.
 
-[Frame tests](../frontend/tests/paths.test.mjs) combine absent and predicted frames in one interval without enabling recovery for nonexistent rows. They also cover empty data, duplicate frame numbers, clipped ends and a long gap. [Camera tests](../frontend/tests/car-cameras.test.mjs) check that zoom smoothing stops at a gap and tags return on the first observed frame. An independent comparison of 29,100 dense crops matched the baseline. Another 29,100 sparse crops matched a reference built from contiguous neighbors.
+[Frame tests](../frontend/tests/paths.test.mjs) combine absent and predicted frames in one interval without enabling recovery for nonexistent rows. They also cover empty data, duplicate frame numbers, clipped ends and a long gap. Camera tests check that zoom smoothing stops at a gap and tags return on the first observed frame. An independent comparison of 29,100 dense crops matched the baseline. Another 29,100 sparse crops matched a reference built from contiguous neighbors.
 
 For [recordings A and B](#recording-checks), use the original frame numbers from the stored detections. A contains 900 frames for two cars and B contains 1,799 for two cars. Compare lookup, nearby rows, gap membership, tags and crop availability with a separate map keyed by frame. All 5,398 car and frame pairs agreed, including 2,400 observed rows and 2,998 absent rows. In Chrome check both overlays and the selected car's pixel coordinates at nine positions per recording. These include cars 4 and 5 at F103, cars 14 and 17 at F633, and the gaps at F222 and F716. All 36 report replay hashes, results and JSON and CSV exports matched the previous build.
 
@@ -873,7 +956,7 @@ On `9e1608f`, place the second Run's `tracks.json` in the first link's folder in
 
 The [API regression](../tests/test_activity_api.py) uses frames 0–11 and 4–15. Both contain frame 5. A different or missing link ID now returns 409 for results, both exports, rename and resume. Restoring the original allows resume from frame 5 with the prefix intact. The [worker check](../tests/test_web_services.py) verifies that a queued recovery encountering a raw asset ID stops before gap review or publication. The original bytes remain intact. A new analysis that discards the old result still follows the regular publication workflow.
 
-[Report model tests](../tests/test_race_domain.py) check the lazy projection and compatibility names. [Archive checks](../tests/test_analysis_contract.py) open two snapshots of the same recording and an old result without a video ID after the file is removed. Renaming the Python model adds no fields to JSON or ZIP payloads. Complete OpenAPI documents matched the baseline for Studio (76 paths) and legacy mode (80 paths). A link ID check cannot establish that the contents of an externally edited report are trustworthy when its ID was also rewritten.
+The typed report model and its tests were later removed with the projection. [Archive checks](../tests/test_analysis_contract.py) open two snapshots of the same recording and an old result without a video ID after the file is removed. Renaming the Python model adds no fields to JSON or ZIP payloads. Complete OpenAPI documents matched the baseline for Studio (76 paths) and legacy mode (80 paths). A link ID check cannot establish that the contents of an externally edited report are trustworthy when its ID was also rewritten.
 
 In English desktop and narrow Chinese Chrome, the client refused a mismatched report both on direct open and when switching from a valid report. The original report remained selected after a failed switch. Restoring the correct file allowed retry and keyboard return to the second Run. The client also rejected an injected 200 response carrying another ID. These exercises used a generated AVI, two links and distinct car names. The [job recovery exercise](../frontend/tests/runDesk.mjs) covers a server returning the asset key in place of a link.
 
@@ -1117,7 +1200,7 @@ Compared production builds in Chrome at 1366 × 768 using one simulated live car
 
 Timing starts at the button click or parsed journal response and includes a synchronous layout read after the DOM update. It excludes network time, camera capture and painting. The [picker](../frontend/src/analysis/workbench/LapPicker.tsx) still creates every button so keyboard and browser search can reach them. At 5,000 laps the median reopen time before the layout read grew from 45.5 to 58.0 ms. Most of the overall saving on open comes from skipping offscreen layout. Selecting the sixth lap still changes the disabled state across the list.
 
-The [browser check](../frontend/tests/longLaps.browser.mjs) crossed the boundary from lap 768 to 769 and back. After lap 1,001 arrived and the car was renamed, the selection, focus and scroll offset stayed in place at 1366 and 360 pixels wide. In a separate two-car check, adding laps to the earlier car moved the scroll offset by the exact increase in height. The focused lap stayed at the same screen position even when the earlier group filled. The [row tests](../frontend/tests/runRows.test.mjs) cover shared Stints and roster changes. A 1,500-lap stop with a failed second page retained all laps and the selected trace through reassignment.
+The [browser check](../frontend/tests/longLaps.browser.mjs) crossed the boundary from lap 768 to 769 and back. After lap 1,001 arrived and the car was renamed, the selection, focus and scroll offset stayed in place at 1366 and 360 pixels wide. In a separate two-car check, adding laps to the earlier car moved the scroll offset by the exact increase in height. The focused lap stayed at the same screen position even when the earlier group filled. The row tests cover shared Stints and roster changes. A 1,500-lap stop with a failed second page retained all laps and the selected trace through reassignment.
 
 Selecting six laps in sequence requested six traces, down from 21. A failure on the second lap followed by retry yielded requests 1, 2, 2. Clear cancelled a delayed third request. A separate check delayed lap 3, added laps 7 and 10 and removed 7. Traces 3 and 10 appeared in order with their matching colors. Revert the picker, comparison hook and incremental row changes together. The journal and recording formats are unchanged.
 
@@ -1160,7 +1243,7 @@ The update method went from 99 lines to 20. The file grew by 20 lines. In 44 det
 
 ## Live workflow refactor
 
-Baseline `1d6e1f8`. [Vehicle changes](../frontend/src/live/vehicleChanges.ts) build the assignment, confirmation and undo payloads. The library computes car statistics once per data snapshot and keeps selection in a set. [Camera state](../frontend/src/live/cameraState.ts) owns status text, manual picks and selection geometry. The preview hook owns decoding and releases each bitmap even on cancellation. Camera commands recheck session identity under the lock. A bulk assignment validates the catalogue and prepares its tables once, retaining the per-Stint revision, overlap and ownership checks.
+Baseline `1d6e1f8`. Vehicle changes build the assignment, confirmation and undo payloads. The library computes car statistics once per data snapshot and keeps selection in a set. [Camera state](../frontend/src/live/cameraState.ts) owns status text, manual picks and selection geometry. The preview hook owns decoding and releases each bitmap even on cancellation. Camera commands recheck session identity under the lock. A bulk assignment validates the catalogue and prepares its tables once, retaining the per-Stint revision, overlap and ownership checks.
 
 The TypeScript syntax tree showed the longest function in LiveCamera.tsx falling from 978 to 393 lines and the deepest conditional expression from eight levels to two. PracticeHistory.tsx went from 553 to 87 lines for its longest function. Extracted components and types add 317 production source lines overall. This change targets repeated work and nesting. The general Workspace and ActivityWorkspace components remain separate follow-up work.
 

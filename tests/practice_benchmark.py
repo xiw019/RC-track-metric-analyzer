@@ -16,14 +16,14 @@ from time import perf_counter, sleep
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from practice_journal import read_history
+from practice_journal import assign_stint, read_history
 from src.domain.activity import ActivitySession
-from src.web.routes.live import StintMove
 from src.web.services.vehicle_directory import VehicleDirectory
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
 from src.web.services.vehicle_library import VehicleLibrary
+import timed_run
 
 
 SESSION = 'a' * 24
@@ -46,7 +46,7 @@ def practice_fixture(workspace, runs, cars):
     for n in range(runs):
         run, stints = None, []
         for car in range(cars):
-            run, stint, _ = store.admit(run, 0, {}, vehicle=car + 2 if n else None)
+            run, stint, _ = timed_run.admit(store, run, 0, vehicle=car + 2 if n else None)
             stints.append(stint)
         with workspace.catalogue.transaction(write=True) as db:
             for car, stint in enumerate(stints):
@@ -56,8 +56,8 @@ def practice_fixture(workspace, runs, cars):
                 db.executemany('INSERT INTO passages VALUES(?,?,?,10)',
                                ((stint, lap, lap * 10) for lap in range(1, SECONDS // 10 + 1)))
             db.execute('UPDATE stints SET seen=? WHERE run=?', (SECONDS, run))
-        store.flush(leaving=stints, run=run, reason='stopped')
-        VehicleLibrary(workspace, SESSION).move([StintMove(stint=stints[0], previous=2, target=target, revision=0)])
+        timed_run.finish(store, run, 'stopped', leaving=stints)
+        assign_stint(VehicleLibrary(workspace, SESSION), stints[0], target)
     return store
 
 
@@ -138,8 +138,8 @@ def snapshot(source, copy, start, first):
 def exercise(runs, cars):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        source = ActivityWorkspace(RecordingStore(root / 'source'), 'local')
-        restored = ActivityWorkspace(RecordingStore(root / 'restored'), 'local')
+        source = ActivityWorkspace(RecordingStore(root / 'source'))
+        restored = ActivityWorkspace(RecordingStore(root / 'restored'))
         store = practice_fixture(source, runs, cars)
         path = source.catalogue.path
         size = path.stat().st_size
@@ -158,7 +158,7 @@ def exercise(runs, cars):
         if read_history(store) != history:
             raise AssertionError('Identity changed on second open.')
 
-        run, stint, number = store.admit(None, 0, {})
+        run, stint, number = timed_run.admit(store, None, 0)
         if number != cars + 2:
             raise AssertionError('A historical number was recycled.')
         start, first = Event(), Event()
@@ -169,7 +169,7 @@ def exercise(runs, cars):
                 writes = pool.submit(write, store, stint, start, first)
                 elapsed = snapshot(path, restored.catalogue.path, start, first)
                 reads, commits = ranges.result(), writes.result()
-            store.flush(leaving=[stint], reason='stopped', run=run)
+            timed_run.finish(store, run, 'stopped', leaving=[stint])
         finally:
             store.stop_stream()
 

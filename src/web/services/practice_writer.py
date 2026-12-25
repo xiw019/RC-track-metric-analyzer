@@ -5,21 +5,36 @@ from __future__ import annotations
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import sqlite3
 
+from ...analysis.metrics import MOTION, car_summary
 from ...core.reid import PHOTO_DESCRIPTOR_VERSION
 from . import practice_archive
 from .activity_catalogue import CatalogueUnavailable
 
 
+def save_summary(db, stint, motion=None):
+    """Store the record of a Stint from its saved laps.
+
+    Another finish line changes only the laps, so without motion the stored motion stays.
+    """
+    if motion is None:
+        stored, = db.execute('SELECT summary FROM stints WHERE id=?', (stint,)).fetchone()
+        motion = {key: value for key, value in json.loads(stored or '{}').items() if key in MOTION}
+    durations = [row[0] for row in db.execute(
+        'SELECT duration FROM passages WHERE stint=? ORDER BY number', (stint,))]
+    db.execute('UPDATE stints SET summary=? WHERE id=?', (json.dumps(car_summary(durations, motion)), stint))
+
+
 @dataclass(frozen=True, slots=True)
 class Measurements:
     samples: tuple
-    lap: tuple | None = None
+    lap: tuple | None = None                # stint, number, at, duration
+    motion: tuple[tuple[str, dict], ...] = ()   # Motion.summary of the Stints to measure
     leaving: tuple[str, ...] = ()
     reason: str | None = None
-    run: str | None = None
     photos: tuple[tuple[str, bytes, float | None, str | None], ...] = ()
 
     def apply(self, db):
@@ -31,21 +46,18 @@ class Measurements:
         if self.photos:
             rejected = practice_archive.rejected(db, [photo[0] for photo in self.photos])
             accepted = [photo for photo in self.photos if photo[0] not in rejected]
-            db.executemany('INSERT OR REPLACE INTO practice_photos VALUES(?,?)',
-                           ((stint, jpeg) for stint, jpeg, _, _ in accepted))
-            # Resolve the track active at capture, not whichever track is latest at flush.
-            db.executemany("""INSERT INTO practice_photo_sources(stint, at, track, camera, descriptor_version)
-                SELECT stint, ?, id, ?, ? FROM practice_tracks
-                WHERE stint=? AND started<=? ORDER BY started DESC LIMIT 1""",
-                           ((at, camera, PHOTO_DESCRIPTOR_VERSION, stint, at)
-                            for stint, _, at, camera in accepted if at is not None))
+            db.executemany("""INSERT INTO photos VALUES(?,?,?,?,?) ON CONFLICT(stint) DO UPDATE SET
+                at=excluded.at, camera=excluded.camera, descriptor=excluded.descriptor, jpeg=excluded.jpeg
+                WHERE photos.jpeg IS NOT NULL""",
+                           ((stint, at, camera, PHOTO_DESCRIPTOR_VERSION, jpeg) for stint, jpeg, at, camera in accepted))
+        summaries = dict(self.motion)
         if self.lap:
             db.execute('INSERT INTO passages VALUES(?,?,?,?)', self.lap)
+            summaries.setdefault(self.lap[0])
+        for stint, motion in summaries.items():
+            save_summary(db, stint, motion)
         db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',
                        [(self.reason, key) for key in self.leaving])
-        if self.run:
-            db.execute('UPDATE practice_runs SET reason=? WHERE id=? AND reason IS NULL',
-                       (self.reason, self.run))
         return bool(rejected)
 
 

@@ -2,25 +2,6 @@ import assert from "node:assert/strict";
 import { editorHeaders } from "./manualLimits.browser.mjs";
 
 export async function checkFeedback(page, origin) {
-  // Dismissing a login error must never submit the enclosing form.
-  await page.route("**/api/me", (route) => route.fulfill({ status: 401, json: {} }), { times: 1 });
-  await page.route("**/api/health", (route) => route.fulfill({ json: { desktop: false } }), { times: 1 });
-  let attempts = 0;
-  await page.route("**/api/login", (route) => {
-    attempts++;
-    return route.fulfill({ status: 401, json: { detail: "Test sign-in failed" } });
-  });
-  await page.goto(origin);
-  await page.locator("input[name=username]").fill("fixture");
-  await page.locator("input[name=password]").fill("fixture");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const login = page.getByRole("alert").filter({ hasText: "Test sign-in failed" });
-  const dismiss = login.getByRole("button", { name: "Dismiss" });
-  assert.equal(await dismiss.getAttribute("type"), "button");
-  await dismiss.press("Enter");
-  await login.waitFor({ state: "hidden" });
-  assert.equal(attempts, 1);
-
   // Deliver notice callbacks explicitly, including one already queued when the error arrives.
   await page.addInitScript(() => {
     const schedule = window.setTimeout.bind(window);

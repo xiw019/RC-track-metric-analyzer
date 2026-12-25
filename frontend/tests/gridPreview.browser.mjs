@@ -10,7 +10,7 @@ export async function checkGridPreview(page, origin) {
     );
     Object.assign(json.video.calibration, {
       width: 6, height: 3, points: [[10, 10], [310, 10], [310, 160], [10, 160]],
-      tile_points: marks, use_grid: false,
+      tile_points: marks,
     });
     await route.fulfill({ response, json });
   }, { times: 1 });

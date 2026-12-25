@@ -66,14 +66,15 @@ export async function checkDialogSaves(page, origin) {
   const dialog = page.getByRole("dialog");
   const calibration = url + "/calibration";
   try {
-    await button(page.locator("[data-analysis-desk]"), "All tools").click();
+    const desk = page.locator("[data-analysis-desk]");
+    await button(desk, "Tracking").click();
     await page.locator("button.track-limits-toggle").click();
     await drawLimits(page, dialog);
     await retryDraft(page, calibration, "Save limits");
-    await page.locator(".track-menu .pop-btn").click();
-    await page.getByRole("button", { name: /Move the finish line/ }).click();
+    await button(page, "Analysis report").click();
+    await button(desk, "Finish line").click();
     await button(dialog, "Clear line").click();
-    await retryDraft(page, calibration + "/finish", "Remove finish line");
+    await retryDraft(page, calibration + "/finish", "Use automatic line");
     const saved = (await (await page.request.get(url)).json()).calibration;
     assert.equal(saved.drive_mask.outer.length, 4);
     assert.deepEqual(saved.finish, []);
@@ -115,7 +116,9 @@ export async function checkSetupRead(page, origin) {
     const frame = page.locator("[data-analysis-desk]");
     const place = button(frame, "Place the line");
     await place.waitFor();
-    await frame.getByText("No complete laps", { exact: true }).waitFor();
+    // The peer left no line, so the fresh report times its one lap from the default line.
+    await frame.locator('.metricLaps [data-lap$="/7/1"]').waitFor();
+    assert.equal(await frame.getByText("No complete laps", { exact: true }).count(), 0);
     assert.equal(snapshots.length, 2);
     assert.equal(reports.length, 0);
     assert.ok(prior && cleared && cleared !== prior);
@@ -123,12 +126,13 @@ export async function checkSetupRead(page, origin) {
     assert.equal(snapshots[1].url(), snapshots[0].url());
     const { video, result } = await snapshots[1].json();
     assert.deepEqual(result.calibration.finish, []);
+    assert.equal(result.finish.default, true);
     assert.deepEqual(video.calibration.finish, []);
     assert.deepEqual(writes, []);
 
     // The driver has no line to clear in the freshly opened editor.
     await place.click();
-    const plane = page.locator('.of-plane[data-draw="true"]');
+    const plane = page.locator('.of-modal .cal-plane[data-draw="true"]');
     await plane.locator("img").evaluate((img) => img.decode());
     assert.ok(await button(page.getByRole("dialog"), "Clear line").isDisabled());
 
@@ -279,7 +283,7 @@ export async function checkSetupDuringJob(page, origin) {
       return route.continue();
     }, { times: 1 });
     const write = page.waitForResponse(finish);
-    await button(page, "Remove finish line").click();
+    await button(page, "Use automatic line").click();
     const committed = await write;
     assert.ok(committed.ok());
     const current = committed.headers()[version];

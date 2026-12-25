@@ -8,38 +8,21 @@ const enableDetector = (page) => page.route("**/api/device", (route) => route.fu
 
 export async function checkFirstScan(page, origin) {
   await enableDetector(page);
-  await page.route("**/api/videos/*/editor", (route) => untrackedEditor(route, true));
+  await page.route("**/api/videos/*/editor", (route) => untrackedEditor(route));
   const scans = [];
   await page.route("**/api/videos/*/find?*", (route) => {
     scans.push(route.request().headers()["x-rc-setup"]);
     return route.fulfill({ status: 409, headers: { "X-RC-Conflict": "setup" }, json: { detail: "Peer edit" } });
   });
-  for (const outcome of ["checked", "failed"]) {
-    const check = Promise.withResolvers();
-    await page.route("**/api/videos/*/calibration/backfill-limits", (route) => check.resolve(route), { times: 1 });
-    await page.goto(origin);
-    await page.locator(".actRun .actOpen").first().click();
-    const held = await check.promise;
-    const before = editorHeaders(held);
-    const manual = page.getByRole("button", { name: "Add manually", exact: true });
-    await manual.waitFor();
-    assert.ok(await manual.isEnabled());
-    assert.equal(scans.length, 0);
-    if (outcome === "checked") {
-      await held.fulfill({
-        headers: { ...before, "x-rc-setup": "checked" },
-        json: { ...held.request().postDataJSON(), limits_checked: true },
-      });
-    } else {
-      await held.fulfill({ status: 503, json: { detail: "Optional check failed" } });
-    }
-    const alert = page.locator(".report-refresh");
-    await alert.getByRole("button", { name: "Back to runs" }).and(page.locator(":focus")).waitFor();
-    await page.keyboard.press("Enter");
-    await page.locator(".actRun .actOpen").first().waitFor();
-    assert.deepEqual(scans.splice(0), [outcome === "checked" ? "checked" : before["x-rc-setup"]]);
-  }
-  console.log("First scan waited for the outline, released on failure and stopped on conflict.");
+  await page.goto(origin);
+  await page.locator(".actRun .actOpen").first().click();
+  const alert = page.locator(".report-refresh");
+  await alert.getByRole("button", { name: "Back to runs" }).and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Enter");
+  await page.locator(".actRun .actOpen").first().waitFor();
+  assert.equal(scans.length, 1);
+  assert.ok(scans[0]);
+  console.log("The first scan pinned its setup and stopped on conflict.");
 }
 
 // Exercise the actual player and picker with two repeatable detector suggestions.

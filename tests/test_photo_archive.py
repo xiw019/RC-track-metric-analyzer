@@ -1,4 +1,4 @@
-"""The owner photo limit must never discard timing or evict another crop."""
+"""The photo limit must never discard timing or evict another crop."""
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
@@ -9,6 +9,7 @@ import numpy as np
 from practice_journal import read_history
 from src.web.services.activity_catalogue import CatalogueUnavailable
 from test_vehicle_library import VehicleLibraryCase
+import timed_run
 
 
 ARCHIVE = '/api/live/photo-archive'
@@ -40,16 +41,9 @@ class PhotoArchiveTests(VehicleLibraryCase):
             self.assertEqual(self.client.put(ARCHIVE, json=dict(limit=0, revision=1)).status_code, 409)
         self.assert_archive(0, 1_000_000, 1)
 
-    def test_limit_and_count_belong_to_the_current_owner(self):
+    def test_limit_and_count_describe_the_library(self):
         self.photo_stint(0, (40, 210, 80))
         self.configure(2)
-        routes = self.client.app.routes
-        library = next(r for r in routes if getattr(r, 'name', '') == 'identities' and 'GET' in r.methods)
-        user = library.dependant.dependencies[0].call
-        with patch.dict(self.client.app.dependency_overrides, {user: lambda: 'other'}):
-            self.assert_archive()
-            self.configure(0)
-            self.assert_archive(0, 0, 1)
         self.assert_archive(1, 2, 1)
 
     def test_batch_order_replacement_and_return_to_unlimited(self):
@@ -72,7 +66,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.store.flush()
         self.assert_archive(2, 0, 2)
         with self.store.catalogue.transaction() as db:
-            sources = db.execute('SELECT stint, at FROM practice_photo_sources').fetchall()
+            sources = db.execute('SELECT stint, at FROM photos WHERE at IS NOT NULL').fetchall()
         self.assertEqual([tuple(row) for row in sources], [(c, 13)])
         self.configure(None, 2)
         self.store.capture_photo(a, JPEG)
@@ -91,7 +85,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.photo_stint(0, (40, 40, 220))
         self.assertFalse(self.client.get(self.url).json()['entries'][0].get('photo'))
         catalogue.restore(trash)
-        url = f"/api/practice/{other.session}/photos/{old['id']}"
+        url = f"/api/activities/{other.session}/vehicles/photos/{old['id']}"
         self.client.delete(url, params=dict(revision=0, shell_revision=1)).raise_for_status()
         self.assert_archive(0, 1, 1)
         self.photo_stint(5, (40, 40, 220))
@@ -120,14 +114,14 @@ class PhotoArchiveTests(VehicleLibraryCase):
         ready = Barrier(2)
 
         def write(store):
-            run, key, _ = store.admit(None, 0, {})
+            run, key, _ = timed_run.admit(store, None, 0)
             store.start_stream()
             try:
                 store.sample(key, 3, (10, 10, 30, 20))
                 store.capture_photo(key, JPEG, 3, 'stream')
                 ready.wait(timeout=5)
                 store.flush(wait=False)
-                store.flush(lap=(key, 1, 3, 3), leaving=[key], reason='absent', run=run)
+                timed_run.finish(store, run, 'absent', lap=(key, 1, 3, 3), leaving=[key])
             finally:
                 store.stop_stream()
             return read_history(store)[0]
@@ -138,6 +132,5 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.assert_archive(1, 1, 1)
         self.assertEqual(sum(s.photo_limit_reached for s in stores), 1)
         with self.store.catalogue.transaction() as db:
-            photos = list(db.execute('SELECT stint FROM practice_photos'))
-            self.assertEqual(len(photos), 1)
-            self.assertEqual(list(db.execute('SELECT stint FROM practice_photo_sources')), photos)
+            photos = db.execute('SELECT at IS NOT NULL, jpeg IS NOT NULL FROM photos').fetchall()
+        self.assertEqual([tuple(row) for row in photos], [(1, 1)])

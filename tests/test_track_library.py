@@ -11,8 +11,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.web.routes.track_library import register_track_library
+from src.web.services.activity_catalogue import CatalogueUnavailable
 from src.web.services.recording_store import RecordingStore
-from run_fixture import stub_link
+from run_fixture import save_setup, stub_link
 from src.web.services.track_library import TrackLibrary
 
 
@@ -27,15 +28,15 @@ class TrackLibraryTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.store = RecordingStore(Path(temp.name))
         self.library = TrackLibrary(self.store)
-        self.client = self.open_library('alice')
+        self.client = self.open_library()
         track = self.post(LIBRARY, {'name': ' A Track '})
         self.layouts = f"{LIBRARY}/{track['id']}/layouts"
         layout = self.post(self.layouts, {'name': 'Circuit'})['layouts'][0]
         self.revisions = f"{self.layouts}/{layout['id']}/revisions"
 
-    def open_library(self, owner):
+    def open_library(self):
         app = FastAPI()
-        register_track_library(app, lambda: owner, self.store)
+        register_track_library(app, self.store)
         return self.enterContext(TestClient(app))
 
     def post(self, url, data):
@@ -55,52 +56,48 @@ class TrackLibraryTests(unittest.TestCase):
         self.assertEqual(track['name'], 'A Track')
         rcp, = track['layouts'][1]['revisions']
         self.assertEqual((rcp['number'], rcp['outer'], rcp['tile_size_m']), (1, OUTER, .3))
-        self.assertEqual(self.open_library('alice').get(LIBRARY).json(), [track])
-        revision = self.library.revision('alice', first['id'])
+        self.assertEqual(self.open_library().get(LIBRARY).json(), [track])
+        revision = self.library.revision(first['id'])
         self.assertEqual(revision.holes[0][0], (1, 1))
         with self.assertRaises(TypeError):
             revision.holes[0][0] = (0, 0)
 
     def test_publication_keeps_source_snapshot_without_access_to_original_video(self):
-        source = self.store.videos_dir('alice') / 'practice.mp4'
+        source = self.store.videos_dir() / 'practice.mp4'
         source.touch()
-        key = stub_link(self.store, 'alice')
-        path = self.store.artifact('alice', key, 'calibration.json')
+        key = stub_link(self.store)
         data = dict(points=OUTER, width=6.5, height=5)
-        self.store.atomic_json(path, data)
+        save_setup(self.store, key, calibration=dict(data))
         self.assertEqual(self.client.post(self.revisions, json=dict(video_id=key)).status_code, 422)
         data['drive_mask'] = dict(outer=OUTER, holes=[HOLE])
-        self.store.atomic_json(path, data)
-        before = path.read_bytes()
+        before = save_setup(self.store, key, calibration=dict(data))
         track = self.post(self.revisions, dict(video_id=key))
-        self.assertEqual(before, path.read_bytes())
+        self.assertEqual(before, self.store.recording(key).setup())
         first, = track['layouts'][0]['revisions']
         self.assertEqual((first['video_id'], first['outer'], first['holes']), (key, OUTER, [HOLE]))
         self.assertEqual(len(first['calibration_digest']), 64)
         self.assertEqual(first['source_stamp'], [0, source.stat().st_mtime_ns])
         data['drive_mask'] = None
-        self.store.atomic_json(path, data)
+        save_setup(self.store, key, calibration=dict(data))
         source.unlink()
         self.assertEqual(self.client.get(LIBRARY).json(), [track])
 
     def test_review_is_read_only_and_rejects_changed_inputs(self):
-        source = self.store.videos_dir('alice') / 'practice.mp4'
+        source = self.store.videos_dir() / 'practice.mp4'
         source.touch()
-        key = stub_link(self.store, 'alice')
-        path = self.store.artifact('alice', key, 'calibration.json')
+        key = stub_link(self.store)
         data = dict(points=OUTER, width=6.5, height=5, drive_mask=dict(outer=OUTER))
-        self.store.atomic_json(path, data)
+        save_setup(self.store, key, calibration=dict(data))
         url = f'{LIBRARY}/sources/{key}'
-        self.assertEqual(self.open_library('bob').get(url).status_code, 404)
         draft = self.client.get(url).json()
         self.assertEqual(self.client.get(LIBRARY).json()[0]['layouts'][0]['revisions'], [])
         draft['holes'] = [HOLE]
         first, = self.post(self.revisions, draft)['layouts'][0]['revisions']
         self.assertEqual(first['source_key'], draft['source_key'])
         self.assertEqual(first['holes'], [HOLE])
-        self.assertFalse(self.store.recording('alice', key).calibration().drive_mask.holes)
-        for change in (lambda: self.store.atomic_json(path, dict(data, width=7)),
-                       lambda: self.store.atomic_json(path.with_name('lens.json'), {})):
+        self.assertFalse(self.store.recording(key).setup().calibration.drive_mask.holes)
+        for change in (lambda: save_setup(self.store, key, calibration=dict(data, width=7)),
+                       lambda: save_setup(self.store, key, lens={})):
             draft = self.client.get(url).json()
             change()
             self.assertEqual(self.client.post(self.revisions, json=draft).status_code, 409)
@@ -122,28 +119,23 @@ class TrackLibraryTests(unittest.TestCase):
         self.assertEqual(history[0], first)
         self.assertEqual(history[1]['base_revision_id'], first['id'])
 
-    def test_owner_and_layout_scope(self):
+    def test_layouts_belong_to_their_track(self):
         track = self.post(self.revisions, dict(outer=OUTER))
-        rid = track['layouts'][0]['revisions'][0]['id']
-        bob = self.open_library('bob')
-        self.assertEqual(bob.get(LIBRARY).json(), [])
-        self.assertIsNone(self.library.revision('bob', rid))
-        self.assertEqual(bob.post(self.layouts, json={'name': 'Other'}).status_code, 404)
-        self.assertEqual(bob.post(self.revisions, json=dict(outer=OUTER)).status_code, 404)
         other = self.post(LIBRARY, {'name': 'A Track'})
         wrong = self.revisions.replace(track['id'], other['id'])
         self.assertEqual(self.client.post(wrong, json=dict(outer=OUTER)).status_code, 404)
 
-    def test_damaged_calibration_keeps_previous_map_and_rejects_foreign_sources(self):
+    def test_damaged_calibration_keeps_previous_map_and_rejects_unknown_sources(self):
         track = self.post(self.revisions, dict(outer=OUTER))
-        source = self.store.videos_dir('alice') / 'practice.mp4'
+        source = self.store.videos_dir() / 'practice.mp4'
         source.touch()
-        key = stub_link(self.store, 'alice')
-        self.store.artifact('alice', key, 'calibration.json').write_bytes(b'{')
+        key = stub_link(self.store)
+        save_setup(self.store, key, calibration=dict(points=OUTER, width=6.5, height=5,
+                                                              drive_mask=dict(outer=OUTER)))
+        with self.store.recording(key).catalogue.transaction(write=True) as db:
+            db.execute("UPDATE setup SET calibration='{' WHERE source=?", (key,))
         self.assertEqual(self.client.post(self.revisions, json=dict(video_id=key)).status_code, 422)
-        (self.store.videos_dir('bob') / 'other.mp4').touch()
-        other = stub_link(self.store, 'bob')
-        self.assertEqual(self.client.post(self.revisions, json=dict(video_id=other)).status_code, 404)
+        self.assertEqual(self.client.post(self.revisions, json=dict(video_id='0' * 24)).status_code, 404)
         self.assertEqual(self.client.get(LIBRARY).json(), [track])
 
     def test_invalid_input_never_publishes(self):
@@ -154,8 +146,9 @@ class TrackLibraryTests(unittest.TestCase):
         self.assertEqual(self.client.get(LIBRARY).json()[0]['layouts'][0]['revisions'], [])
 
     def test_failed_publication_rolls_back_and_concurrent_writers_get_distinct_numbers(self):
-        with patch.object(TrackLibrary, '_tracks', side_effect=sqlite3.OperationalError('full')):
-            self.assertEqual(self.client.post(self.revisions, json=dict(outer=OUTER)).status_code, 500)
+        with patch.object(TrackLibrary, '_tracks', side_effect=sqlite3.OperationalError('full')), \
+                self.assertRaises(CatalogueUnavailable):
+            self.client.post(self.revisions, json=dict(outer=OUTER))
         with ThreadPoolExecutor(2) as pool:
             writes = [pool.submit(self.post, self.revisions, dict(outer=OUTER)) for _ in range(2)]
             for write in writes:

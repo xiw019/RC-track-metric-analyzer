@@ -157,7 +157,7 @@ export async function checkManualLimits({ page, button, recording, writes, car }
   assert.equal(report.cars[0].name, "Copper");
   await warning.waitFor({ state: "hidden" });
   await button("Track limits · On").waitFor();
-  assert.equal(await car.locator("option:checked").innerText(), "Copper");
+  assert.equal(await car.innerText(), "Copper");
   await checkBoundaryDrag(page, dialog);
   assert.equal(reads, 3);
   page.off("request", countReads);

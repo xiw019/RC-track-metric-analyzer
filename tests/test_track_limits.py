@@ -35,6 +35,26 @@ class TrackLimitsTests(unittest.TestCase):
                     self.assertLess(cv2.pointPolygonTest(ring, point, False), 0)
                 self.assertEqual(mask.holes, [])
 
+    def rails(self):
+        for a, b in (((100, 150), (190, 150)), ((580, 280), (640, 280))):
+            cv2.line(self.frame, a, b, (50, 40, 200), 11)
+
+    def test_a_far_lane_under_glare_belongs_to_the_track(self):
+        self.rails()
+        cv2.rectangle(self.frame, (100, 158), (800, 198), (160, 158, 158), -1)
+        ring = np.float32(detect_limits(self.frame, self.plane).outer)
+        for point in [(-1.8, -.3), (3, -.35), (4.8, 3.3)]:
+            self.assertGreaterEqual(cv2.pointPolygonTest(ring, point, False), 0)
+
+    def test_a_grey_floor_beside_the_mat_stays_outside(self):
+        self.rails()
+        mat = (self.frame[..., 1] != 232)
+        self.frame[~mat] = 165
+        ring = np.float32(detect_limits(self.frame, self.plane).outer)
+        self.assertGreaterEqual(cv2.pointPolygonTest(ring, (4.8, 3.3), False), 0)
+        for point in [(5.7, 1), (0, 4.2), (-2.7, 1)]:
+            self.assertLess(cv2.pointPolygonTest(ring, point, False), 0)
+
     def test_insufficient_evidence_leaves_tracking_unrestricted(self):
         self.assertIsNone(detect_limits(self.frame, self.plane))
         self.assertIsNone(detect_limits(np.zeros_like(self.frame), self.plane))

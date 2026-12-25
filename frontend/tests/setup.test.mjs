@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cropForCar, placeCar, placeSelection, selectionTarget } from "../src/analysis/selection.ts";
-import { completedLimits, editorSource, fetchSavedSummary, tracksVersion, withoutLimits } from "../src/library/recording.ts";
+import { editorSource, fetchMetrics, tracksVersion } from "../src/library/recording.ts";
 import { openRecording } from "../src/library/openRecording.ts";
 import { captureDraft, restoreDraft } from "../src/library/drafts.ts";
 
@@ -301,22 +301,22 @@ test("A draft follows a renamed Run but cannot move with a reassigned link", asy
 
 test("A saved report belongs to the requested Session, Run and source", async (t) => {
   const owner = { sessionId: "s", runId: "r", linkId: "camera" };
-  const report = { session_id: "s", run_id: "r", link_id: "camera", cars: [], assigned: {} };
+  const report = { session_id: "s", run_id: "r", source: "camera", cars: [], vehicles: [], laps: [] };
   let payload = report;
   t.mock.method(globalThis, "fetch", async (path, init) => {
-    assert.equal(path, "/api/activities/s/runs/r/sources/camera/summary");
+    assert.equal(path, "/api/activities/s/runs/r/metrics?source=camera");
     assert.equal(init.method ?? "GET", "GET");
     return Response.json(payload, { headers: { "X-RC-Setup": "setup", "X-RC-Tracks": "tracks" } });
   });
-  assert.deepEqual((await fetchSavedSummary(owner)).owner, owner);
+  assert.deepEqual(await fetchMetrics(owner), { data: report, revision: "tracks.setup" });
   for (const invalid of [
-    { session_id: "other" }, { run_id: "other" }, { link_id: "other" }, { assigned: null },
+    { session_id: "other" }, { run_id: "other" }, { source: "other" }, { laps: null },
   ]) {
     payload = { ...report, ...invalid };
-    await assert.rejects(fetchSavedSummary(owner), /does not match this Run source/);
+    await assert.rejects(fetchMetrics(owner), /does not match this Run source/);
   }
   const controller = new AbortController();
-  const pending = fetchSavedSummary(owner, controller.signal);
+  const pending = fetchMetrics(owner, undefined, controller.signal);
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
 });
@@ -506,63 +506,32 @@ const mapped = {
   ...cal,
   points: [[0, 0], [90, 0], [90, 70], [0, 70]],
   reference: 0,
-  use_grid: false,
   drive_mask: null,
-  limits_checked: false,
 };
 const outline = { outer: [[0, 0], [80, 0], [80, 60]], holes: [] };
-const checked = { ...mapped, limits_checked: true, drive_mask: outline };
+const checked = { ...mapped, drive_mask: outline };
 const cleared = { ...checked, drive_mask: null };
 
-test("Setup saves use the accepted snapshot even after another read or a delayed check", async (t) => {
+test("Setup saves use the accepted snapshot even after another read", async (t) => {
   const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
   const metadata = { ...video, source_start: 0, calibration: mapped };
   const writes = [];
   let version = "before";
-  let finishCheck;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const headers = { ...init.headers, "X-RC-Setup": version };
     assert.equal(init.headers["X-RC-Tracks"], undefined);
     if (!init.method) return Response.json(metadata, { headers });
     writes.push([init.method, init.headers["X-RC-Setup"]]);
-    if (url.endsWith("backfill-limits"))
-      return new Promise(resolve => {
-        finishCheck = () => resolve(Response.json(checked, { headers }));
-      });
     return Response.json(init.method === "DELETE" ? null : cleared, { headers });
   });
   const before = await source.metadata();
-  version = "outline";
-  const pending = source.checkLimits(before.video, before.setup, new AbortController().signal);
   version = "manual";
   const saved = await source.saveSetup(before.setup, "/calibration", { method: "PUT" });
-  finishCheck();
-  assert.deepEqual(await pending, { data: checked, version: "outline" });
   assert.deepEqual(saved, { data: cleared, version: "manual" });
   version = "peer";
   assert.equal((await source.metadata()).setup.version, "peer");
   await source.saveSetup(saved, "/lens", { method: "DELETE" });
-  assert.deepEqual(writes, [["POST", "before"], ["PUT", "before"], ["DELETE", "manual"]]);
-});
-
-test("Only a matching first outline can adopt the version from a skipped check", async (t) => {
-  const source = editorSource({ sessionId: "s", runId: "r", id: video.id });
-  const current = { data: mapped, version: "before" };
-  const original = { ...video, source_start: 0, calibration: mapped };
-  let latest = { ...original, calibration: checked };
-  t.mock.method(globalThis, "fetch", async (_, { method, headers }) => {
-    if (method === "POST") {
-      assert.equal(headers["X-RC-Setup"], current.version);
-      const { "X-RC-Setup": ignored, ...owner } = headers;
-      return Response.json(null, { headers: owner });
-    }
-    return Response.json(latest, { headers: { ...headers, "X-RC-Setup": "peer" } });
-  });
-  const check = () => source.checkLimits(original, current, new AbortController().signal);
-  assert.deepEqual(await check(), { data: checked, version: "peer" });
-  latest = { ...latest, calibration: { ...checked, finish: [[0, 0], [1, 1]] } };
-  assert.equal(await check(), null);
-  assert.equal(current.version, "before");
+  assert.deepEqual(writes, [["PUT", "before"], ["DELETE", "manual"]]);
 });
 
 test("Missing setup versions cannot authorize writes or confirm a lens removal", async (t) => {
@@ -583,88 +552,9 @@ test("Missing setup versions cannot authorize writes or confirm a lens removal",
   assert.equal(writes, 1);
 });
 
-test("A lens change drops saved and draft limits without changing marks", () => {
-  const draft = { ...checked, points: checked.points.slice(0, 2), finish: [[1, 9]] };
-  assert.deepEqual(withoutLimits(draft), { ...draft, drive_mask: null, limits_checked: false });
-  assert.deepEqual(withoutLimits(cleared), mapped);
-  assert.equal(withoutLimits(cal), cal);
-  assert.equal(draft.drive_mask, outline);
-});
-
-test("A skipped check can recover only the first outline on identical inputs", () => {
-  const fresh = { ...video, calibration: checked };
-  assert.equal(completedLimits(video, mapped, fresh), checked);
-  assert.equal(completedLimits(video, mapped, { ...fresh, calibration: cleared }), cleared);
-  assert.equal(completedLimits(video, cleared, fresh), null);
-  assert.equal(completedLimits(video, checked, fresh), null);
-  for (const change of [
-    { id: "other" }, { lens: { rms: 1 } }, { frames: 290 }, { fps: 60 },
-    { source_start: 1 }, { source_end: 50 }, { calibration: null },
-    { calibration: mapped }, { calibration: { ...checked, width: 10 } },
-    { calibration: { ...checked, finish: [[0, 0], [1, 1]] } },
-  ]) assert.equal(completedLimits(video, mapped, { ...fresh, ...change }), null);
-  assert.equal(completedLimits(video, { ...mapped, use_grid: true }, {
-    ...fresh, grid: [4, 6], calibration: { ...checked, use_grid: true },
-  }), null);
-});
-
-test("Republishing identical setup cannot rebase a draft, except for a first matching outline", () => {
+test("Another window's setup or limits replace an unfinished draft", () => {
   const draft = captureDraft(video, null, snapshot(mapped, "before"), { ...initial, cal: mapped, cars: [red] });
+  assert.deepEqual(restoreDraft(draft, video, null, snapshot(mapped, "before")).cars, [red]);
   assert.equal(restoreDraft(draft, video, null, snapshot(mapped, "peer")), undefined);
-  const restored = restoreDraft(draft, video, null, snapshot(checked, "automatic"));
-  assert.deepEqual(restored.cal, checked);
-  assert.equal(restored.basis.version, "automatic");
-  assert.equal(restoreDraft(restored, video, null, snapshot(checked, "peer")), undefined);
-});
-
-test("A completed limits check keeps car selections and pending finish marks", () => {
-  const carsOnly = captureDraft(video, null, snapshot(mapped), {
-    ...initial, cars: [green], cal: mapped,
-  });
-  assert.deepEqual(restoreDraft(carsOnly, video, null, snapshot(checked)).cal, checked);
-  const pending = { ...mapped, finish: [[10, 20]], finish_reference: 12 };
-  const draft = captureDraft(video, null, snapshot(mapped), {
-    ...initial, cars: [green], cal: pending, mode: "finish",
-  });
-  for (const saved of [checked, cleared]) {
-    const restored = restoreDraft(draft, video, null, snapshot(saved));
-    assert.deepEqual(restored.cars, [green]);
-    assert.equal(restored.frame, 12);
-    assert.deepEqual(restored.cal, { ...saved, finish: pending.finish, finish_reference: 12 });
-  }
-  assert.deepEqual(draft.cal, pending);
-});
-
-test("New automatic limits stay off a changed projection, drawn outline or explicit clear", () => {
-  const drawn = { ...mapped, drive_mask: { ...outline, outer: [...outline.outer, [0, 30]] } };
-  for (const pending of [
-    { ...mapped, width: 4 },
-    { ...mapped, reference: 50 },
-    { ...mapped, use_grid: true },
-    { ...mapped, tile_points: [[0, 0, 0, 0]] },
-    { ...mapped, points: mapped.points.slice(0, 3) },
-    drawn,
-    cleared,
-  ]) {
-    const draft = captureDraft(video, null, snapshot(mapped), { ...initial, cal: pending });
-    assert.deepEqual(restoreDraft(draft, video, null, snapshot(checked)).cal, pending);
-  }
-});
-
-test("Only the first limits check can change a draft's saved calibration", () => {
-  const capture = (saved) => captureDraft(video, null, snapshot(saved), {
-    ...initial, cal: saved, cars: [green],
-  });
-  const draft = capture(mapped);
-  for (const saved of [
-    { ...checked, width: 4 },
-    { ...checked, finish: [[0, 0], [6, 8]] },
-    { ...checked, finish_reference: 40 },
-    { ...checked, limits_checked: false },
-  ]) assert.equal(restoreDraft(draft, video, null, snapshot(saved)), undefined);
-  assert.equal(restoreDraft(draft, { ...video, lens: { rms: 1 } }, null, snapshot(checked)), undefined);
-  assert.equal(restoreDraft(capture(cleared), video, null, snapshot(checked)), undefined);
-  assert.equal(restoreDraft(capture(checked), video, null, snapshot(cleared)), undefined);
-  const drawn = { ...checked, limits_checked: false };
-  assert.equal(restoreDraft(capture(drawn), video, null, snapshot(checked)), undefined);
+  assert.equal(restoreDraft(draft, video, null, snapshot(checked, "peer")), undefined);
 });

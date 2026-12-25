@@ -3,19 +3,19 @@ import assert from "node:assert/strict";
 export async function checkVehicleConflict(page, origin) {
   const sessions = await (await page.request.get(origin + "/api/activities")).json();
   const session = sessions.find((s) => s.name === "Club practice");
-  const url = origin + "/api/practice/" + session.id + "/identities";
-  const button = (name) => page.getByRole("button", { name, exact: true });
+  const url = origin + "/api/activities/" + session.id + "/vehicles?source=live";
+  const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   const [first, , other] = (await (await page.request.get(url)).json()).entries;
   const english = "Car " + first.vehicle;
   const chinese = "车辆 " + first.vehicle;
-  const action = "New car identity";
+  const action = "New identity";
   for (const name of [english, chinese, action]) {
     const created = await page.request.post(url, { data: { name } });
     assert.equal(created.status(), 200);
   }
   async function move(row, target) {
     const response = await page.request.patch(url, { data: { changes: [{
-      stint: row.id, previous: row.vehicle, revision: row.revision, target,
+      car: row.id, revision: row.revision, vehicle: target,
     }] } });
     assert.equal(response.status(), 200);
     return response;
@@ -35,18 +35,15 @@ export async function checkVehicleConflict(page, origin) {
   assert.equal(await button("Clear selection").count(), 0);
   assert.equal(await page.getByLabel("Filter by car").inputValue(), "");
 
-  // Simulate the second commit between a successful write and its directory read.
-  await page.route(url, async (route) => {
-    const response = await route.fetch();
-    assert.equal(response.status(), 200);
-    const [saved] = (await response.json()).entries;
-    const latest = await move(saved, first.vehicle_id);
-    await route.fulfill({ response: latest });
-  }, { times: 1 });
+  // Another window moves the Stint after this window saved it. Undo must not replace that decision.
   await page.locator(".vlTile").first().click();
   const coral = page.locator(".vlTarget").filter({ hasText: "Coral" });
+  const written = page.waitForResponse((r) => r.url() === url && r.request().method() === "PATCH");
   await coral.getByRole("button", { name: "Assign", exact: true }).click();
-  await page.getByText(/Assignments changed again/).waitFor();
+  await move((await (await written).json()).entries[0], first.vehicle_id);
+  await button("Undo assignment").click();
+  await button("Refresh library").first().click();
+  await page.locator(".vlTile").first().getByText(english, { exact: true }).waitFor();
   assert.equal(await button("Undo assignment").count(), 0);
   const [latest] = (await (await page.request.get(url)).json()).entries;
   assert.equal(latest.vehicle_id, first.vehicle_id);
@@ -71,7 +68,8 @@ export async function checkVehicleConflict(page, origin) {
   assert.equal(await picker.inputValue(), first.vehicle_id);
   await button("English").click();
   const saved = page.waitForResponse((r) => r.url() === url && r.request().method() === "PATCH");
-  await picker.press("Home");
+  await picker.selectOption(named(english));
+  await button("Assign", page.locator(".vlHistory")).click();
   assert.equal((await (await saved).json()).entries[0].vehicle_id, named(english));
   await button("Undo assignment").click();
   await page.getByText("Previous assignments restored.", { exact: true }).waitFor();

@@ -4,6 +4,7 @@ from unittest.mock import patch
 from practice_journal import read_history
 from src.web.services.reid_feedback import MAX_VIEWS
 from test_vehicle_library import VehicleLibraryCase
+import timed_run
 
 
 GREEN = (40, 210, 80)
@@ -11,7 +12,7 @@ GREEN = (40, 210, 80)
 
 class VehiclePhotoTests(VehicleLibraryCase):
     def photo(self, stint):
-        return self.url.replace('identities', 'photos/' + stint)
+        return self.url.replace('vehicles', 'vehicles/photos/' + stint)
 
     def edit(self, *changes):
         response = self.client.patch(self.url, json=dict(changes=changes))
@@ -47,7 +48,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
         self.assertEqual(deleted['identities'][0]['examples'], 1)
         self.assertEqual(self.client.delete(photo, params={'revision': 2, 'shell_revision': 1}).status_code, 404)
 
-        undo = dict(self.change(before[1], b['vehicle_id']), undo=True)
+        undo = self.undo(before[1])
         restored = self.edit(undo)['entries'][1]
         self.assertEqual(restored['vehicle_id'], b['vehicle_id'])
         for row in (deleted['entries'][1], restored):
@@ -55,8 +56,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
             flags = ('can_learn', 'confirmed', 'in_training', 'suggestion')
             self.assertFalse(any(row.get(k) for k in flags))
         with self.store.catalogue.transaction() as db:
-            for table in ('practice_photos', 'practice_feedback'):
-                self.assertEqual([r[0] for r in db.execute(f'SELECT stint FROM {table}')], [a['id']])
+            self.assertEqual([r[0] for r in db.execute('SELECT stint FROM photos WHERE jpeg IS NOT NULL')], [a['id']])
         with patch('src.web.services.vehicle_library.cv2.VideoCapture') as capture:
             self.assertEqual(self.client.get(photo).status_code, 204)
             capture.assert_not_called()
@@ -69,7 +69,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
         photo = self.photo(row['id'])
         jpeg = self.client.get(photo).content
         with self.store.catalogue.transaction(write=True) as db:
-            db.execute("""CREATE TRIGGER stop_removal BEFORE DELETE ON practice_feedback
+            db.execute("""CREATE TRIGGER stop_removal AFTER UPDATE ON photos
                           BEGIN SELECT RAISE(ABORT, 'test interruption'); END""")
         self.assertEqual(self.client.delete(photo + '?revision=1&shell_revision=1').status_code, 503)
         self.assertEqual(self.client.get(photo).content, jpeg)
@@ -85,16 +85,11 @@ class VehiclePhotoTests(VehicleLibraryCase):
         url = photo + '?revision=0&shell_revision=1'
         with patch.object(self.client.app.state.live, 'session', object()):
             self.assertEqual(self.client.delete(url).status_code, 409)
-        routes = self.client.app.routes
-        library = next(r for r in routes if getattr(r, 'name', '') == 'identities' and 'GET' in r.methods)
-        user = library.dependant.dependencies[0].call
-        with patch.dict(self.client.app.dependency_overrides, {user: lambda: 'other'}):
-            self.assertEqual(self.client.delete(url).status_code, 404)
         other = self.session('b')
         self.assertEqual(self.client.delete(url.replace(self.store.session, other.session)).status_code, 404)
         _, missing, _ = self.add(5, run)
         self.assertEqual(self.client.delete(self.photo(missing) + '?revision=0&shell_revision=1').status_code, 404)
-        _, active, _ = self.store.admit(None, 10, {})
+        _, active, _ = timed_run.admit(self.store, None, 10)
         self.store.capture_photo(active, jpeg)
         self.store.flush()
         self.assertEqual(self.client.delete(self.photo(active) + '?revision=0&shell_revision=1').status_code, 409)

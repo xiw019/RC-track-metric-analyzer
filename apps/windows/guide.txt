@@ -26,7 +26,7 @@ to the executable), use a writable folder. This copy keeps Library, WebView
 preferences and the startup log next to the executable. Portable preferences
 start fresh and persist in that copy. Keep the WebView folder private.
 Close Studio and back up the entire Library folder before upgrading.
-This version uses run-library-v4.sqlite3. Sessions from earlier catalogue
+This version uses run-library-v8.sqlite3. Sessions from earlier catalogue
 formats are not migrated. Setup leaves original recordings in place.
 To reopen older Sessions, use the matching version with a backup copy.
 

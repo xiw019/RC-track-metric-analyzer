@@ -4,7 +4,8 @@ from math import isclose
 import re
 
 from ...live.clips import Clips
-from .activity_catalogue import NotFound, RecordingView
+from .activity_catalogue import NotFound
+from .activity_rows import source_link
 from .media import video_metadata
 
 # Clips rounds each input timestamp onto the writer's regular frame clock.
@@ -35,24 +36,15 @@ def linked(db, workspace, session, run, start, end):
     """Read only generated, whole-file bindings from this visible Run's snapshot."""
     # Reject ambiguous links before checking whether their files are available.
     rows = db.execute(f"""WITH whole AS (
-        SELECT min(id) AS id, asset_id FROM visible_sources WHERE run=? AND kind='video'
-          AND start_frame IS NULL AND end_frame IS NULL AND offset_s IS NULL
+        SELECT min(id) AS id FROM visible_sources WHERE run=? AND start_frame IS NULL AND end_frame IS NULL
         GROUP BY asset_id HAVING count(*)=1)
-        SELECT v.*, c.started FROM whole
-        JOIN recording_views v ON v.id=whole.id AND v.asset_id=whole.asset_id
-        JOIN ({_SAVED}) c ON c.name=v.name
-        WHERE v.first=0 AND c.started>? AND c.started<?
-        ORDER BY c.started, v.id""",
+        SELECT s.*, c.started FROM whole JOIN run_sources s ON s.id=whole.id
+        JOIN ({_SAVED}) c ON c.name=s.name WHERE c.started>? AND c.started<?
+        ORDER BY c.started, s.id""",
         (run, session, run, start - Clips.seconds - _FRAME, end))
-    clips = []
-    for row in rows:
-        fields = dict(row)
-        at = fields.pop('started')
-        view = RecordingView(**fields)
-        if (re.fullmatch(r'[0-9a-f]{24}', view.id)
-                and view.asset_id == workspace.store.asset_id(view.name)):
-            clips.append((at, view))
-    return clips
+    links = [(row['started'], source_link(row)) for row in rows]
+    return [(at, link) for at, link in links if re.fullmatch(r'[0-9a-f]{24}', link.id)
+            and link.asset_id == workspace.store.asset_id(link.name)]
 
 
 def _verified(folder, clips, start):

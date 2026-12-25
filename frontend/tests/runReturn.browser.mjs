@@ -60,7 +60,7 @@ export async function checkRunReturn(page, origin) {
   // A different Session must not inherit focus even if its Run IDs match.
   const id = "c".repeat(24);
   await page.route(
-    origin + "/api/practice/" + id + "/identities/summary",
+    origin + "/api/activities/" + id + "/vehicles/summary",
     (r) => r.fulfill({ json: { cars: 0, stints: 0 } }),
   );
   await visit({ id, name: "Other visit", runs: [initial] });

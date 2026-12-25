@@ -9,6 +9,9 @@ import numpy as np
 from .drivable import DriveMask
 
 
+GLARE = 185     # Brightest green value of a mat under glare. White rails start at 170.
+
+
 class FloorGeometry(Protocol):
     matrix: np.ndarray
     lens: dict | None
@@ -81,9 +84,23 @@ def _mat_boundary(image, seeds, ppm):
     sample = g[(seed != 0) & neutral]
     if len(sample) < .5 * seed.sum():
         return None
-    ceiling = min(185, np.percentile(sample, 85) + 30)
-    surface = (neutral & ~red & (g >= 12) & (g < ceiling)).astype(np.uint8)
+    # Glare can make a far lane much brighter than the calibrated tiles. Allow for it first.
+    # A floor beside the mat can be as bright, so then keep close to the shade of the tiles.
+    foam = neutral & ~red & (g >= 12)
+    strict = min(GLARE, np.percentile(sample, 85) + 30)
+    bright = cv2.dilate((red | white).astype(np.uint8), disk(.3))
+    for ceiling in (GLARE, strict):
+        surface = (foam & (g < ceiling)).astype(np.uint8)
+        polygon = _outline(surface, seed, seeds, red, white, b > g + 8, ppm, disk)
+        if polygon is None:
+            continue
+        ring = cv2.polylines(np.zeros_like(seed), [polygon], True, 1)
+        if ceiling == strict or bright[ring > 0].mean() > .5:
+            return polygon
+    return None
 
+
+def _outline(surface, seed, seeds, red, white, pink, ppm, disk):
     # Disconnect narrow bridges to furniture before joining lanes across the rails.
     mat = cv2.morphologyEx(surface, cv2.MORPH_OPEN, disk(.19))
     mat = cv2.morphologyEx(mat, cv2.MORPH_CLOSE, disk(.095))
@@ -122,7 +139,7 @@ def _mat_boundary(image, seeds, ppm):
     # Allow room for a car centre above the floor and small registration errors.
     # Bright curved rails can be separated from the mat by foreground tape.
     distance = cv2.distanceTransform(1 - floor, cv2.DIST_L2, 3)
-    floor |= red & ((distance < .18 * ppm) | ((b > g + 8) & (distance < .49 * ppm)))
+    floor |= red & ((distance < .18 * ppm) | (pink & (distance < .49 * ppm)))
     padded = cv2.dilate(floor, disk(.16))
     contours, _ = cv2.findContours(padded, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     contour = max(contours, key=cv2.contourArea)

@@ -1,19 +1,7 @@
-import { reviewFrame, trackingNotice } from "../src/analysis/outcome.ts";
+import { gapScanNotice, limitsCutTrack, limitsOutdated, trackingNotice } from "../src/analysis/outcome.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 
-test("The first stable observed run supplies the review frame", () => {
-  const samples = Array.from({ length: 20 }, (_, i) => ({
-    frame: i + 50,
-    observed: i !== 2,
-    g_total: 1,
-  }));
-  const video = { cars: [{ samples }], start_frame: 50 };
-  assert.equal(reviewFrame(video, 12), 61);
-  samples[11].g_total = null;
-  assert.equal(reviewFrame(video, 12), 50);
-  assert.equal(reviewFrame({ start_frame: 7, cars: [] }, 30), 7);
-});
 test("The completion message omits missing diagnostics and preserves reported counts", () => {
   assert.equal(trackingNotice({}), "Tracking complete.");
   assert.equal(
@@ -23,4 +11,37 @@ test("The completion message omits missing diagnostics and preserves reported co
     }),
     "Tracking complete.  /  ReID matches · 0  /  Bidirectional · 4 recovered",
   );
+});
+
+const lap = (marks) => ({ samples: marks.map((y) =>
+  y === null ? { observed: false, world: null } : { observed: true, world: [2, y] }) });
+
+test("A gap scan reports measured frames gained across all cars", () => {
+  const before = { cars: [lap([1, null, null, 1]), lap([1, null, 1])] };
+  assert.equal(gapScanNotice(before, { cars: [lap([1, 1, null, 1]), lap([1, 1, 1])] }),
+    "Gap scan finished. Recovered 2 of 3 missed frames.");
+  assert.equal(gapScanNotice(before, before), "Gap scan finished. Recovered 0 of 3 missed frames.");
+});
+
+test("Repeated losses at the outline mean that it cuts through the track", () => {
+  const outer = [[0, 0], [4, 0], [4, 3], [0, 3]];
+  const result = (...cars) => ({ limits: { outer, holes: [] }, cars });
+  const cut = lap([1, 0.05, null, null, 1, 0.05, null, 1]);
+  assert.equal(limitsCutTrack(result(cut)), true);
+  assert.equal(limitsCutTrack(result(lap([1, 0.05, null, 1]))), false, "one crash");
+  assert.equal(limitsCutTrack(result(lap([1.5, null, 1.5, null, 1.5]))), false, "lost inside");
+  assert.equal(limitsCutTrack(result(lap([0.05, 1, 0.05, 1]))), false, "never lost");
+  assert.equal(limitsCutTrack({ ...result(cut), limits: { outer: [], holes: [] } }), false, "no outline");
+  assert.equal(limitsCutTrack({ ...result(cut), limits: null }), false, "no calibration");
+});
+
+test("Results predate the limits until tracking runs with the current outline", () => {
+  const mask = (y) => ({ outer: [[0, y], [4, y], [4, 3]], holes: [] });
+  const outdated = (limits, now) => limitsOutdated({ limits, calibration: now && { drive_mask: now } });
+  assert.equal(outdated(mask(0), mask(0)), false);
+  assert.equal(outdated(mask(0), mask(-1)), true);
+  assert.equal(outdated(null, mask(0)), true, "limits added after tracking");
+  assert.equal(outdated(mask(0), null), true, "limits cleared after tracking");
+  assert.equal(outdated(null, { outer: [], holes: [] }), false);
+  assert.equal(outdated(undefined, mask(0)), false, "a report of an older version");
 });

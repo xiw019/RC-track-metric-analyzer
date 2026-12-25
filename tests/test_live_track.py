@@ -12,6 +12,7 @@ import numpy as np
 
 from src.live.continuous import Continuous
 from src.live.devices import CameraDevice
+from src.core.grid_detection import detect_grid
 from src.live.session import LiveSession
 from src.live.track import Plane, TrackMap, scan_track
 from test_grid_detection import camera, floor
@@ -33,11 +34,34 @@ def metric(frame):
 class LiveTrackTests(unittest.TestCase):
     def test_real_grid_does_not_imply_a_drivable_area(self):
         frame, _ = camera(floor())
-        track = scan_track(frame, Event())
+        track = scan_track([frame], Event())
         self.assertIsNotNone(track)
         self.assertEqual(track.area, [])
         self.assertTrue(track.check.matches(frame))
-        self.assertIsNone(scan_track(np.zeros_like(frame), Event()))
+        self.assertIsNone(scan_track([np.zeros_like(frame)], Event()))
+
+    def test_a_failed_search_moves_to_the_latest_picture_before_the_slow_pattern(self):
+        frame, _ = camera(floor())
+        grid = detect_grid(frame)
+        for shown, expected in ((2, [(0, False), (1, False), (2, False)]),
+                                (9, [(0, False), (1, False), (2, False), (3, False), (3, True)])):
+            with self.subTest(shown=shown):
+                session = self.session('all')
+                views = [np.full_like(frame, 40 * (n + 1)) for n in range(6)]
+                session._arrived(1, .1, views[0])
+                searched = []
+
+                def search(image, *, dotted, cancel):
+                    view = round(image.mean() / 40) - 1
+                    searched.append((view, dotted))
+                    session._arrived(view + 2, .1 * (view + 2), views[view + 1])
+                    return grid if dotted or view == shown else None
+                with (patch('src.live.track.detect_grid', side_effect=search),
+                      patch('src.live.track.detect_limits', return_value=None),
+                      patch('src.live.track.ViewCheck')):
+                    session.detect_track()
+                    session._scan.join(5)
+                self.assertEqual(searched, expected)
 
     def test_projection_and_guard_allow_moving_cars_and_short_occlusions(self):
         frame = scene()
@@ -60,18 +84,18 @@ class LiveTrackTests(unittest.TestCase):
         self.assertFalse(track.check.lost(2., moved))
         self.assertTrue(track.check.lost(2.5, moved))
 
-    def session(self, scope=None, setup=None):
+    def session(self, scope='all', setup=None):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(LiveSession, '_receive'))
         store = Mock(scope=scope, run=SimpleNamespace(id='run', name='Morning'))
         session = LiveSession(folder, 'session', setup or {}, device=CameraDevice('Test', '@test'),
-                              practice=Continuous(store, 'data'))
+                              practice=Continuous(store, 'data'), finish_scope='session:session')
         self.addCleanup(session.stop)
         session._arrived(0, 0, scene())
         return session
 
     def test_confirmed_finish_is_scoped_to_matching_camera_view_and_session(self):
-        setup = dict(session='session', anchors=metric(scene()).check.anchors(),
+        setup = dict(scope='session:session', anchors=metric(scene()).check.anchors(),
                      finish=[[100, 100], [200, 100]])
         for scope in ('all', 'selected'):
             session = self.session(scope, setup)
@@ -80,7 +104,9 @@ class LiveTrackTests(unittest.TestCase):
                 session._scan.join(2)
             self.assertTrue(session.status()['tracking'])
             self.assertEqual(session.practice.selected_only, scope == 'selected')
-        for other in (dict(setup, session='other'), dict(setup, anchors=[[1, 2]])):
+        legacy = dict(setup, session='session')
+        del legacy['scope']
+        for other in (dict(setup, scope='session:other'), legacy, dict(setup, anchors=[[1, 2]])):
             session = self.session('all', other)
             with patch('src.live.session.scan_track', return_value=metric(scene())):
                 session.detect_track()
@@ -123,7 +149,7 @@ class LiveTrackTests(unittest.TestCase):
         session.set_marks(track.area, [[100, 100], [200, 100]], track_id=track.id, begin=True)
         session._arrived(1, .1, scene())
         engine = session.practice.engine
-        car = dict(id=5, position=dict(bbox=[1, 2, 3, 4], observed=True))
+        car = dict(id=5, stint='s', count=0, current=None, speed=None, position=dict(bbox=[1, 2, 3, 4], observed=True))
         with patch.object(engine, 'step', return_value=[car]) as step:
             session._arrived(2, .15, scene())
             self.assertEqual(session.preview(1, 1)[3], ((5, True, 1, 2, 3, 4),))
@@ -136,14 +162,14 @@ class LiveTrackTests(unittest.TestCase):
             self.assertTrue(session.status()['tracking'])
 
     def test_loss_closes_timing_and_rejects_stale_map(self):
-        session = self.session()
+        session = self.session('selected')
         with patch('src.live.session.scan_track', return_value=metric(scene())):
             session.detect_track()
             session._scan.join(2)
         status = session.status()
         key = status['track']['id']
         self.assertTrue(session.track_image(key))
-        session.set_marks(status['area'], [[100, 100], [200, 100]])
+        session.set_marks(status['area'], [[100, 100], [200, 100]], track_id=key)
         session.arm()
         self.assertTrue(session.status()['selected_only'])
         with self.assertRaises(ValueError):
@@ -166,10 +192,10 @@ class LiveTrackTests(unittest.TestCase):
         session = self.session()
         entered, release = Event(), Event()
 
-        def scan(frame, cancel):
+        def scan(pictures, cancel):
             entered.set()
             release.wait(2)
-            return metric(frame)
+            return metric(next(pictures))
 
         with patch('src.live.session.scan_track', side_effect=scan):
             session.detect_track()
@@ -177,7 +203,7 @@ class LiveTrackTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 session.detect_track()
             session._arrived(1, .1, scene())
-            self.assertEqual(session.picture(1, 0)[1], 1)
+            self.assertEqual(session.preview(1, 0)[1], 1)
             with session._change:
                 session._invalidate_map()
             release.set()

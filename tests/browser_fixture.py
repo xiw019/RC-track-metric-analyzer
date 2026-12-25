@@ -18,6 +18,7 @@ from src.web.services.activity_catalogue import CatalogueUnavailable
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.api import create_api
 from src.web.services.recording_store import RecordingStore
+from run_fixture import publish_tracks, save_setup
 
 
 def oval_measurement(store):
@@ -39,7 +40,7 @@ def oval_measurement(store):
 
 def seed(root: Path):
     store = RecordingStore(root)
-    path = store.videos_dir('local') / 'Oval.avi'
+    path = store.videos_dir() / 'Oval.avi'
     asset, car, video = oval_measurement(store)
     size = video['width'], video['height']
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*'MJPG'), video['fps'], size)
@@ -56,16 +57,16 @@ def seed(root: Path):
 
 
 def save_oval(store, view, car, video):
-    store.atomic_json(store.artifact('local', view, 'calibration.json'),
-                      dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
-                           height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
-    store.atomic_json(store.artifact('local', view, 'tracks.json'),
-                      dict(video=dict(video, id=view), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
+    save_setup(store, view, calibration=dict(
+        points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
+        height=3.2, finish=[[160, 10], [160, 60]]))
+    publish_tracks(store, view,
+                   dict(video=dict(video, id=view), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
 
 
 def measured_run(root, asset, car, video):
     store = RecordingStore(root)
-    workspace = ActivityWorkspace(store, 'local')
+    workspace = ActivityWorkspace(store)
     linked, _ = workspace.import_session('Oval practice', date(2026, 12, 17), asset)
     view = linked.runs[0].sources[0].id
     save_oval(store, view, car, video)
@@ -104,7 +105,7 @@ def main(runner='frontend/tests/runDesk.mjs', setup=None, verify=None):
             measured_run(Path(directory), *fixture)
         listener.bind(('127.0.0.1', 0))
         url = f'http://127.0.0.1:{listener.getsockname()[1]}'
-        app = create_api(desktop=True)
+        app = create_api()
         server = uvicorn.Server(uvicorn.Config(trace_catalogue_errors(app), log_level='warning', ws='none'))
         worker = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
         worker.start()

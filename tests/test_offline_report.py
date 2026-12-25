@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 import numpy as np
 
 from browser_fixture import measured_run, seed
-from src.auth import UserManager
+from run_fixture import LOCAL, publish_tracks, save_setup
 from src.core.bird import TrackPlane
 from src.web.api import create_api
 from src.web.services.activity_workspace import ActivityWorkspace
@@ -26,7 +26,7 @@ class OfflineReportTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         measured_run(self.root, *seed(self.root))
         self.store = RecordingStore(self.root)
-        self.workspace = ActivityWorkspace(self.store, 'local')
+        self.workspace = ActivityWorkspace(self.store)
         (self.session, self.version), = self.workspace.catalogue.activities()
         self.run, = self.session.runs
         self.link, = self.run.sources
@@ -38,8 +38,16 @@ class OfflineReportTests(unittest.TestCase):
 
     def desktop(self):
         with patch.dict('os.environ', RC_STUDIO_DATA=str(self.root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         return self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
+
+    def samples(self):
+        """The committed, immutable samples file of the current analysis."""
+        source = self.store.report_source(self.session.id, self.run.id, self.link.id)
+        return source.tracks_file(source.analysis().id)
+
+    def setup(self, **documents):
+        return save_setup(self.store, self.link.id, **documents)
 
     def online(self):
         response = self.client.get(self.editor + '/results')
@@ -47,7 +55,7 @@ class OfflineReportTests(unittest.TestCase):
         result = response.json()
         car, = result['cars']
         self.assertEqual(len(car['laps']), 2)
-        self.assertGreater(car['stats']['measured_distance'], 0)
+        self.assertGreater(car['summary']['distance'], 0)
         self.assertTrue(any(s['speed'] and s['world'] for s in car['samples']))
         return result
 
@@ -95,6 +103,8 @@ class OfflineReportTests(unittest.TestCase):
         transforms[:, 0, 2] = np.sin(np.arange(390) / 10)
         ok = np.ones(390, bool)
         ok[64] = False
+        # Publication already aligned the fixed fixture. Register this camera again.
+        (self.folder / 'alignment.npz').unlink()
         with patch('src.core.bird.align_frames', return_value=(transforms, ok)):
             return self.online()
 
@@ -132,8 +142,8 @@ class OfflineReportTests(unittest.TestCase):
         car, = saved['cars']
         lap, = car['laps']
         self.assertAlmostEqual(lap['lap_time'], 8.375, places=3)
-        self.assertAlmostEqual(car['stats']['best_lap_time'], 8.375, places=3)
-        self.assertEqual(car['stats']['measured_distance'], online['cars'][0]['stats']['measured_distance'])
+        self.assertAlmostEqual(car['summary']['best'], 8.375, places=3)
+        self.assertEqual(car['summary']['distance'], online['cars'][0]['summary']['distance'])
 
     def test_new_limits_preserve_moving_camera_measurements_and_gaps(self):
         online = self.moving_camera_report()
@@ -149,11 +159,10 @@ class OfflineReportTests(unittest.TestCase):
         self.assertEqual(saved['cars'], online['cars'])
 
     def test_new_finish_outside_prepared_frames_requires_original_camera(self):
-        path = self.folder / 'tracks.json'
-        raw = json.loads(path.read_text())
+        raw = json.loads(self.samples().read_text())
         raw['end_frame'] = 360
         raw['cars'][0]['samples'] = raw['cars'][0]['samples'][:361]
-        self.store.atomic_json(path, raw)
+        publish_tracks(self.store, self.link.id, raw)
         self.online()
         self.edit_then_disconnect(finish=[[160, 110], [160, 165]], finish_reference=380)
         self.offline(409)
@@ -172,20 +181,23 @@ class OfflineReportTests(unittest.TestCase):
         self.assertEqual(self.offline()['cars'][0]['name'], 'Green')
 
     def test_unprepared_and_damaged_geometry_require_reopening_with_the_original(self):
+        path = self.folder / 'report-motion.npz'
+        # Publication prepared the geometry. A run published while its video could not be decoded has none.
+        path.unlink()
         self.offline(409)
         self.online()
-        path = self.folder / 'report-motion.npz'
         path.write_bytes(path.read_bytes()[:100])
         self.offline(409)
         self.online()
         self.offline()
-        (self.folder / 'lens.json').write_text('{}')
+        self.video.unlink()
+        self.setup(lens=dict(K=[[300, 0, 160], [0, 300, 90], [0, 0, 1]], D=[0, 0, 0, 0, 0], width=320, height=180))
         self.offline(409)
 
     def test_invalid_measurements_cannot_be_rendered(self):
-        path = self.folder / 'tracks.json'
+        path = self.samples()
         raw = json.loads(path.read_text())
-        (self.folder / 'calibration.json').unlink()
+        self.setup(calibration=None)
         for field, value in (('x', float('nan')), ('frame', 1.25), ('frame', raw['video']['frames'])):
             sample = raw['cars'][0]['samples'][1]
             old = sample[field]
@@ -194,27 +206,25 @@ class OfflineReportTests(unittest.TestCase):
             self.offline(409)
             sample[field] = old
         raw['video']['fps'] = 0
-        self.store.atomic_json(path, raw)
+        path.write_text(json.dumps(raw))
         self.offline(409)
 
     def test_timing_only_report_does_not_require_an_online_open(self):
-        (self.folder / 'calibration.json').unlink()
-        self.store.atomic_json(self.folder / 'timing.json', dict(finish=[[160, 10], [160, 60]]))
         self.video.unlink()
+        self.setup(calibration=None, timing=dict(finish=[[160, 10], [160, 60]]))
         result = self.offline()
         car, = result['cars']
         self.assertEqual(len(car['laps']), 2)
-        self.assertAlmostEqual(car['stats']['best_lap_time'], 8, places=2)
-        self.assertIsNone(car['stats']['measured_distance'])
+        self.assertAlmostEqual(car['summary']['best'], 8, places=2)
+        self.assertIsNone(car['summary']['distance'])
         self.assertTrue(all(s['speed'] is None and s['world'] is None for s in car['samples']))
 
     def test_changed_calibration_cannot_reuse_obsolete_measurements(self):
         self.online()
         self.video.unlink()
-        path = self.folder / 'calibration.json'
-        calibration = json.loads(path.read_text())
-        calibration['points'][0][0] += 5
-        self.store.atomic_json(path, calibration)
+        calibration = self.store.report_source(self.session.id, self.run.id, self.link.id).setup().calibration
+        points = [[calibration.points[0][0] + 5, calibration.points[0][1]], *calibration.points[1:]]
+        self.setup(calibration=calibration.model_copy(update=dict(points=points)))
         self.offline(409)
 
     def test_only_the_current_parent_can_read_a_link_even_for_shared_media(self):
@@ -231,18 +241,15 @@ class OfflineReportTests(unittest.TestCase):
         self.workspace.catalogue.restore(entry)
         self.offline()
         # Both links cover the same frames. A file copied between them is still foreign.
-        path = self.folder / 'tracks.json'
+        path = self.samples()
         tracks = json.loads(path.read_text())
         tracks['video']['id'] = other.sources[0].id
-        self.store.atomic_json(path, tracks)
+        path.write_text(json.dumps(tracks))
         self.offline(409)
 
-    def test_report_requires_the_authenticated_owner(self):
+    def test_report_opens_after_a_restart_without_its_video(self):
         self.online()
         self.video.unlink()
-        credentials = dict(username='visitor', password='test-password-123')
-        UserManager(str(self.root / 'users.json')).register(**credentials)
-        with TestClient(create_api(self.root, serve_frontend=False)) as guest:
-            self.assertEqual(guest.get(self.url).status_code, 401)
-            self.assertEqual(guest.post('/api/login', json=credentials).status_code, 200)
-            self.assertEqual(guest.get(self.url).status_code, 404)
+        app = create_api(self.root, serve_frontend=False)
+        with TestClient(app, **LOCAL) as client:
+            self.assertEqual(client.get(self.url).status_code, 200)

@@ -1,3 +1,4 @@
+import type { Clock } from "../TrackMetrics";
 import type { Lap, ReportState } from "./report";
 
 export function createRenderer(root: ShadowRoot, state: ReportState, env?: typeof globalThis): {
@@ -17,6 +18,9 @@ export function createRenderer(root: ShadowRoot, state: ReportState, env?: typeo
   updateColors(): void;
   videos: HTMLVideoElement[];
   image: HTMLImageElement;
+  /** The car identity in the Run metrics. */
+  carId(car: { id: number }): string;
+  clock: Clock;
   paint(): void;
   halt(): void;
   play(): void;

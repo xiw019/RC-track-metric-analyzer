@@ -10,7 +10,6 @@ from fastapi import HTTPException
 
 from ...core.track_features import VERSION, rank
 from ...domain.registration import Registration
-from .activity_catalogue import ActivityCatalogue
 from .track_library import TrackLibrary
 from .track_observation import recording_floor
 
@@ -22,11 +21,8 @@ def changed():
 def _stamp(db, session, source):
     if not db:
         return (0, 0, 0, 0)
-    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
     def last(table, where='', args=()):
-        if table not in tables:
-            return 0
         return db.execute('SELECT COALESCE(MAX(rowid),0) FROM ' + table + where, args).fetchone()[0]
 
     return (last('revisions'), last('floor_references', ' WHERE id=?', (session,)),
@@ -41,10 +37,10 @@ def _inverse(fit, points):
 
 
 class TrackRecognition:
-    def __init__(self, store, owner, session, source):
+    def __init__(self, store, session, source):
         self.library = TrackLibrary(store)
-        self.owner, self.session, self.source = owner, session, source
-        self.catalogue = ActivityCatalogue(store.data_root / 'users' / owner)
+        self.session, self.source = session, source
+        self.catalogue = store.catalogue
         self.asset = None
         self.bird = None
         self.references = {}
@@ -56,14 +52,12 @@ class TrackRecognition:
         activity, _ = self.catalogue.get(self.session)
         if not any(s.id == self.source for run in activity.runs for s in run.sources):
             raise HTTPException(404, 'Recording not found.')
-        return self.library.snapshot(self.owner, self.source)
+        return self.library.snapshot(self.source)
 
     def recording(self):
-        with self.library.store.lock:
-            self.asset = self._recording()
-        self.bird, query = recording_floor(self.library.store, self.owner, self.asset)
-        with self.library.store.lock:
-            self._validate()
+        self.asset = self._recording()
+        self.bird, query = recording_floor(self.library.store, self.asset)
+        self._validate()
         return self.search(query, (self.asset.source_key, self.bird['planeKey']))
 
     def _validate(self):
@@ -77,20 +71,19 @@ class TrackRecognition:
         if not any(s.id == ref['source'] for run in activity.runs for s in run.sources):
             return False
         try:
-            source = self.library.snapshot(self.owner, ref['source'])
+            source = self.library.snapshot(ref['source'])
             return source.source_key == ref['source_key']
         except HTTPException:
             return False
 
     def _references(self):
-        with self.library._open(self.owner) as db:
+        with self.catalogue.transaction() as db:
             self.stamp = _stamp(db, self.session, self.source)
             if not db:
                 return
             if self.stamp[3]:
                 self.saved = json.loads(db.execute('SELECT body FROM match_decisions WHERE rowid=?',
                                                    (self.stamp[3],)).fetchone()[0])
-            has_floors = db.execute("SELECT 1 FROM sqlite_master WHERE name='floor_references'").fetchone()
             if self.stamp[1]:
                 row = db.execute('SELECT body FROM floor_references WHERE id=?', (self.session,)).fetchone()
                 ref = json.loads(row[0])
@@ -101,8 +94,8 @@ class TrackRecognition:
             for track in self.library._tracks(db):
                 for layout in track.layouts:
                     for revision in layout.revisions:
-                        row = has_floors and db.execute('SELECT body FROM floor_references WHERE id=?',
-                                                        (revision.id,)).fetchone()
+                        row = db.execute('SELECT body FROM floor_references WHERE id=?',
+                                         (revision.id,)).fetchone()
                         ref = json.loads(row[0]) if row else {}
                         label = f'{track.name} / {layout.name} / v{revision.number}'
                         self.references[revision.id] = dict(ref, outer=revision.outer, holes=revision.holes,
@@ -142,7 +135,7 @@ class TrackRecognition:
     def remember(self, query, *, token=None):
         if not query.get('features') and not query['outer']:
             raise HTTPException(422, 'No distinctive track features found.')
-        with self.library._open(self.owner, write=True) as db:
+        with self.catalogue.transaction(write=True) as db:
             if token is not None:
                 self._check(db, token)
                 if self.outdated:
@@ -168,11 +161,11 @@ class TrackRecognition:
                       pose=asdict(pose), support=match.support, conflicts=match.conflicts)
         if key == self.session and not self._reference_valid(self.references[key]):
             raise changed()
-        with self.library._open(self.owner, write=True) as db:
+        with self.catalogue.transaction(write=True) as db:
             self._check(db, token)
             entry = secrets.token_hex(12)
-            db.execute('INSERT INTO match_decisions (id,session,source,body) VALUES (?,?,?,?)',
-                       (entry, self.session, self.source, json.dumps(record)))
+            db.execute('INSERT INTO match_decisions (session,source,body) VALUES (?,?,?)',
+                       (self.session, self.source, json.dumps(record)))
             if accepted and self.asset and key != self.session:
                 reg = Registration(entry, self.session, key, self.source, self.asset.asset_id,
                                    self.asset.interval, self.asset.source_key, self.bird['planeKey'],
@@ -185,10 +178,9 @@ class TrackRecognition:
 
     def review_recording(self, token, action):
         self.recording()
-        with self.library.store.lock:
-            self._validate()
-            if action == 'remember':
-                self.remember(self.query, token=token)
-            else:
-                self.decide(token, action == 'confirm')
+        self._validate()
+        if action == 'remember':
+            self.remember(self.query, token=token)
+        else:
+            self.decide(token, action == 'confirm')
         return dict(action=action)

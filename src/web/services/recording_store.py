@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from contextlib import nullcontext
 import hashlib
+from contextlib import nullcontext
 import json
+import logging
 import os
 import re
 import threading
-import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -17,8 +17,8 @@ from ..schemas import (
     TimingLine,
 )
 from . import media
-from .activity_catalogue import ActivityCatalogue, RecordingView, RunRecording
-from .track_publication import recover_publications
+from ...domain.activity import SourceLink
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, RunRecording
 
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
 _VIDEO_ID = re.compile(r'[0-9a-f]{24}')
@@ -47,156 +47,188 @@ class ReportVersions:
 
 
 @dataclass(frozen=True, slots=True)
+class Setup:
+    """The editable inputs of one source at one revision. A source without a row is at revision 0."""
+
+    revision: int = 0
+    calibration: Calibration | None = None
+    timing: TimingLine | None = None
+    lens: dict | None = None
+
+    @property
+    def version(self) -> str:
+        return str(self.revision)
+
+    @property
+    def line(self) -> Calibration | TimingLine | None:
+        """A calibration owns the finish line. The camera-view line times uncalibrated sources."""
+        return self.calibration or self.timing
+
+
+def read_setup(db, source: str) -> Setup:
+    row = db.execute('SELECT revision, calibration, timing, lens FROM setup WHERE source=?',
+                     (source,)).fetchone() if db is not None else None
+    if not row:
+        return Setup()
+    try:
+        return Setup(row[0], Calibration.model_validate_json(row[1]) if row[1] else None,
+                     TimingLine.model_validate_json(row[2]) if row[2] else None,
+                     json.loads(row[3]) if row[3] else None)
+    except ValueError as exc:
+        raise HTTPException(409, 'The saved report does not match this Run source.') from exc
+
+
+@dataclass(frozen=True, slots=True)
+class Analysis:
+    """One committed tracking publication. Its samples file never changes."""
+
+    id: str
+    fps: float
+    laps_setup: int | None
+    edits: int
+    # Lap length in metres that the stored sectors divide, when laps align by distance.
+    length: float | None = None
+    # JSON of the finish line the system chose for these laps. None when the driver placed the line.
+    finish: str | None = None
+
+    @property
+    def version(self) -> str:
+        """Editors and exports include display names. Timing and assignments pin only the id."""
+        return f'{self.id}:{self.edits}' if self.edits else self.id
+
+
+def current_analysis(db, source: str) -> Analysis | None:
+    row = db.execute('SELECT id, fps, laps_setup, edits, length, finish FROM analysis WHERE source=?',
+                     (source,)).fetchone() if db is not None else None
+    return Analysis(*row) if row else None
+
+
+def tracks_version(analysis: Analysis | None) -> str:
+    return analysis.version if analysis else 'none'
+
+
+@dataclass(frozen=True, slots=True)
+class Snapshot:
+    """Setup and analysis of a visible source, read in one transaction."""
+
+    setup: Setup
+    analysis: Analysis | None
+
+    @property
+    def versions(self) -> ReportVersions:
+        return ReportVersions(tracks_version(self.analysis), self.setup.version)
+
+    @property
+    def published(self) -> bool:
+        return self.analysis is not None and self.analysis.laps_setup == self.setup.revision
+
+
+@dataclass(frozen=True, slots=True)
 class ReportSource:
     """Saved evidence belongs to a Run source even while its media is offline."""
 
-    owner_root: Path
+    home: Path
     video_id: str
     source: RunRecording
 
     @property
-    def owner(self) -> str:
-        return self.owner_root.name
-
-    @property
-    def view(self) -> RecordingView:
-        return self.source.view
+    def link(self) -> SourceLink:
+        return self.source.link
 
     @property
     def folder(self) -> Path:
-        return self.owner_root / 'studio' / self.video_id
+        return self.home / 'studio' / self.video_id
 
     @property
-    def tracks_path(self) -> Path:
-        return self.folder / 'tracks.json'
+    def catalogue(self) -> ActivityCatalogue:
+        return ActivityCatalogue(self.home)
 
-    def _version(self, stamp, digest) -> str:
-        # Atomic replacements can preserve the content. In-place edits can preserve the stamp.
-        digest.update(f'{self.video_id}:{stamp.st_ino}:{stamp.st_mtime_ns}'.encode())
-        return digest.hexdigest()
+    def tracks_file(self, analysis: str) -> Path:
+        return self.folder / f'tracks-{analysis}.json'
 
-    def artifact_version(self, name: str) -> str:
-        try:
-            with (self.folder / name).open('rb') as stream:
-                return self._version(os.fstat(stream.fileno()), hashlib.file_digest(stream, 'sha256'))
-        except FileNotFoundError:
-            return 'none'
+    def snapshot(self, expected_setup: str | None = None, expected_tracks: str | None = None, *, db=None) -> Snapshot:
+        """Reject a moved or hidden source and a stale editor before any slow work."""
+        with nullcontext(db) if db is not None else self.catalogue.transaction() as db:
+            if self.source != ActivityCatalogue.bound_recording(db, self.video_id):
+                raise HTTPException(404, 'Recording not found.')
+            current = Snapshot(read_setup(db, self.video_id), current_analysis(db, self.video_id))
+        if expected_setup is not None and expected_setup != current.setup.version:
+            raise SetupChanged()
+        if expected_tracks is not None and expected_tracks != current.versions.tracks:
+            raise TracksChanged()
+        return current
 
-    def names_path(self, analysis: str) -> Path:
-        # Only a locally computed generation can select an alias file.
-        path = self.folder / f'names-{analysis}.json'
-        if path.is_symlink():
-            raise HTTPException(409, 'Invalid recording names.')
-        return path
+    def setup(self) -> Setup:
+        with self.catalogue.transaction() as db:
+            return read_setup(db, self.video_id)
 
-    def editor_version(self, analysis: str) -> str:
-        if analysis == 'none':
-            return analysis
-        names = self.artifact_version(self.names_path(analysis).name)
-        return analysis if names == 'none' else f'{analysis}:{names}'
+    def verify_setup(self, expected: str | None) -> Setup:
+        setup = self.setup()
+        if expected != setup.version:
+            raise SetupChanged()
+        return setup
 
-    def aliases(self, tracks: str) -> dict[str, str] | None:
-        """None flags a damaged display override. The measurement remains valid."""
-        analysis, separator, _ = tracks.partition(':')
-        if not separator:
-            return {}
-        try:
-            names = json.loads(self.names_path(analysis).read_bytes())
-        except (OSError, ValueError):
-            return None
-        if isinstance(names, dict) and all(isinstance(name, str) for name in names.values()):
-            return names
-        return None
+    def save_setup(self, expected: str | None, **changes) -> Setup:
+        """Replace whole documents at the revision the editor saw. Exactly one concurrent writer wins."""
+        with self.catalogue.transaction(write=True) as db:
+            current = self.snapshot(db=db).setup
+            if expected != current.version:
+                raise SetupChanged()
+            saved = replace(current, revision=current.revision + 1, **changes)
+            db.execute('INSERT OR REPLACE INTO setup VALUES(?,?,?,?,?)', (
+                self.video_id, saved.revision,
+                saved.calibration and saved.calibration.model_dump_json(),
+                saved.timing and saved.timing.model_dump_json(),
+                None if saved.lens is None else json.dumps(saved.lens, allow_nan=False)))
+        return saved
+
+    def analysis(self) -> Analysis | None:
+        with self.catalogue.transaction() as db:
+            return current_analysis(db, self.video_id)
 
     def tracks_version(self) -> str:
-        """Editors and exports include aliases. Timing and assignments pin only the measurement."""
-        return self.editor_version(self.artifact_version('tracks.json'))
+        return tracks_version(self.analysis())
 
-    def setup_version(self) -> str:
-        """Pin the editable inputs, independently of tracks and derived projections."""
-        digest = hashlib.sha256(self.video_id.encode())
-        for name in ('calibration.json', 'timing.json', 'lens.json', 'floor.json'):
-            digest.update(self.artifact_version(name).encode())
-        return digest.hexdigest()
-
-    def verify_setup(self, expected: str | None) -> str:
-        version = self.setup_version()
-        if expected != version:
-            raise SetupChanged()
-        return version
-
-    def report_versions(self, expected_setup: str | None = None, expected_tracks: str | None = None) -> ReportVersions:
-        # Reject a stale editor before reading a potentially long tracking file.
-        setup = self.setup_version() if expected_setup is None else self.verify_setup(expected_setup)
-        tracks = self.tracks_version()
-        if expected_tracks is not None and tracks != expected_tracks:
-            raise TracksChanged()
-        return ReportVersions(tracks, setup)
-
-    def verify_tracks(self, expected: str) -> None:
-        if expected != self.tracks_version():
-            raise TracksChanged()
-
-    def read_tracks(self, *, guard=None, expected: str | None = None, original_names=False) -> dict:
-        """Check the saved link before using a report, even for another clip of the same file."""
+    def read_tracks(self, *, expected: str | None = None, original_names=False) -> dict:
+        """Read the committed generation and check that it belongs to this link."""
+        with self.catalogue.transaction() as db:
+            analysis = current_analysis(db, self.video_id)
+            if expected is not None and expected != tracks_version(analysis):
+                raise TracksChanged()
+            if analysis is None:
+                raise HTTPException(404, 'No tracking results yet.')
+            names = {} if original_names else dict(db.execute(
+                'SELECT track, alias FROM analysis_track WHERE analysis=? AND alias IS NOT NULL', (analysis.id,)))
+        path = self.tracks_file(analysis.id)
         try:
-            # Windows cannot replace an open file. Release the publication
-            # lock before parsing and checking a potentially long recording.
-            with guard or nullcontext(), self.tracks_path.open('rb') as stream:
-                stamp = os.fstat(stream.fileno())
-                data = stream.read()
-            analysis = self._version(stamp, hashlib.sha256(data))
-            with guard or nullcontext():
-                version = self.editor_version(analysis)
-                if expected is not None and expected != version:
-                    raise TracksChanged()
-                names = None if original_names else self.aliases(version)
-            tracks = json.loads(data.decode('utf-8'), parse_constant=_invalid_number)
-        except FileNotFoundError as exc:
-            raise HTTPException(404, 'No tracking results yet.') from exc
-        except ValueError as exc:
+            tracks = None if path.is_symlink() else json.loads(path.read_bytes(), parse_constant=_invalid_number)
+        except (OSError, ValueError) as exc:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
-        if not self._owns_tracks(tracks):
+        if not self.owns_tracks(tracks):
             raise HTTPException(409, 'The saved report does not match this Run source.')
-        if names:
-            for car in tracks['cars']:
-                if str(car['id']) in names:
-                    car['name'] = names[str(car['id'])]
+        for car in tracks['cars']:
+            if car['id'] in names:
+                car['name'] = names[car['id']]
         return tracks
 
-    def _owns_tracks(self, tracks: dict) -> bool:
-        view = self.view
+    def owns_tracks(self, tracks: dict) -> bool:
+        link = self.link
         try:
-            if tracks['video']['id'] != view.id:
+            if tracks['video']['id'] != link.id:
                 return False
             # Each saved observation must map to one unambiguous assignment and lap key.
             ids = [car['id'] for car in tracks['cars']]
             if len(set(ids)) != len(ids) or any(type(i) is not int or not 1 <= i < 2**63 for i in ids):
                 return False
             first, last = media.tracked_range(tracks)
-            return (type(first) is int and type(last) is int and view.first <= first <= last <= view.last
+            return (type(first) is int and type(last) is int and link.first <= first <= last <= link.last
                     and all(type(row['frame']) is int and first <= row['frame'] <= last
                             for car in tracks['cars'] for row in car['samples']))
         except (KeyError, IndexError, TypeError):
             return False
 
-    def calibration(self) -> Calibration | None:
-        path = self.folder / 'calibration.json'
-        return Calibration.model_validate_json(path.read_text()) if path.exists() else None
-
-    def timing_line(self) -> TimingLine | None:
-        path = self.folder / 'timing.json'
-        return TimingLine.model_validate_json(path.read_text()) if path.exists() else None
-
-    def report_setup(self) -> tuple[Calibration | None, TimingLine | None]:
-        try:
-            cal = self.calibration()
-            return cal, None if cal else self.timing_line()
-        except (OSError, ValueError) as exc:
-            raise HTTPException(409, 'The saved report does not match this Run source.') from exc
-
     def verify_current(self) -> None:
-        if ActivityCatalogue(self.owner_root).recording(self.video_id) != self.source:
+        if self.catalogue.recording(self.video_id) != self.source:
             raise HTTPException(404, 'Recording not found.')
 
 
@@ -219,7 +251,7 @@ class Recording(ReportSource):
                 return False
         except (OSError, RuntimeError):
             return False
-        return self.view.available(self.path)
+        return self.link.available(self.path)
 
     def verify_current(self) -> None:
         """Recheck the binding after a slow operation without another directory scan."""
@@ -227,52 +259,75 @@ class Recording(ReportSource):
             raise HTTPException(404, 'Recording not found.')
         ReportSource.verify_current(self)
 
+    def save_setup(self, expected: str | None, **changes) -> Setup:
+        if not self._matches_media():
+            raise HTTPException(404, 'Recording not found.')
+        return ReportSource.save_setup(self, expected, **changes)
+
     def analysis_source(self, *, default_end=False):
         """Intersect a saved view with visible frames without changing the original link."""
-        path, view = self.path, self.view
+        path, link = self.path, self.link
         try:
             meta = media.video_metadata(path)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         self.verify_current()
-        if view.last >= meta['frames']:
+        if link.last >= meta['frames']:
             # A saved short result can still be reviewed. A new job must not silently
             # shorten an explicitly pinned end when the caller omits its own range.
-            if view.first >= meta['frames'] - 1:
+            if link.first >= meta['frames'] - 1:
                 raise HTTPException(422, 'Choose at least two frames inside this recording.')
-            if default_end and self.source.link.end_frame is not None:
+            if default_end and link.end_frame is not None:
                 raise HTTPException(422, 'Choose an end frame inside the recording.')
-            view = replace(view, last=meta['frames'] - 1)
-        return path, view, meta
+            link = replace(link, frames=meta['frames'], end_frame=None)
+        return path, link, meta
+
+
+def _discard_uncommitted(home: Path) -> None:
+    """A samples file without an analysis row belongs to a publication that never committed."""
+    files = [
+        path for path in home.glob('studio/*/tracks-*.json')
+        if not path.is_symlink() and not path.parent.is_symlink() and not path.parents[1].is_symlink()]
+    if not files:
+        return
+    try:
+        with ActivityCatalogue(home).transaction() as db:
+            known = {row[0] for row in db.execute('SELECT id FROM analysis')} if db is not None else set()
+        for path in files:
+            if path.stem.removeprefix('tracks-') not in known:
+                path.unlink(missing_ok=True)
+    except (CatalogueUnavailable, OSError):
+        # Unreferenced files are never read. The next start retries.
+        logging.getLogger(__name__).warning('Could not discard unpublished tracks in %s', home, exc_info=True)
 
 
 class RecordingStore:
     """Paths and locks shared by the routes and the single tracking worker."""
 
-    def __init__(self, data_root: Path):
-        self.data_root = data_root
+    def __init__(self, home: Path):
+        self.home = home
+        self.catalogue = ActivityCatalogue(self.home)
         self.lock = threading.Lock()
         self.projection_lock = threading.Lock()
-        recover_publications(data_root)
+        _discard_uncommitted(home)
 
-    def videos_dir(self, username, *, create=True):
-        path = self.data_root / 'users' / username / 'videos'
+    def videos_dir(self, *, create=True):
+        path = self.home / 'videos'
         if create:
             path.mkdir(parents=True, exist_ok=True)
         return path
 
     @staticmethod
     def asset_id(name: str) -> str:
-        # This key also addresses media imported by earlier desktop builds.
         return hashlib.sha256(name.encode()).hexdigest()[:24]
 
-    def listing(self, username: str, *, names: set[str] | None = None) -> dict[str, Path]:
+    def listing(self, *, names: set[str] | None = None) -> dict[str, Path]:
         """Only explicit library discovery creates a missing media directory."""
         if names is None:
-            return self._scan(self.videos_dir(username))
+            return self._scan(self.videos_dir())
         if not names:
             return {}
-        folder = self.videos_dir(username, create=False)
+        folder = self.videos_dir(create=False)
         try:
             return {} if folder.is_symlink() else self._scan(folder, names)
         except OSError:
@@ -294,65 +349,43 @@ class RecordingStore:
                     break
         return files
 
-    def report_source(self, username: str, session_id: str, run_id: str, link_id: str) -> ReportSource:
-        owner_root = self.data_root / 'users' / username
+    def report_source(self, session_id: str, run_id: str, link_id: str) -> ReportSource:
         if not _VIDEO_ID.fullmatch(link_id):
             raise HTTPException(404, 'Recording not found.')
-        source = ActivityCatalogue(owner_root).recording(link_id)
+        source = self.catalogue.recording(link_id)
         if source is None or (source.session_id, source.run_id) != (session_id, run_id):
             raise HTTPException(404, 'Recording not found.')
-        return self.bound_report(owner_root, source)
+        return self.bound_report(source)
 
-    @staticmethod
-    def bound_report(owner_root: Path, source: RunRecording, *, studio=None) -> ReportSource:
+    def bound_report(self, source: RunRecording) -> ReportSource:
         """Use the verified link in the caller's catalogue snapshot, even with offline media."""
         link_id = source.link.id
         if not _VIDEO_ID.fullmatch(link_id):
             raise HTTPException(404, 'Recording not found.')
-        report = ReportSource(owner_root, link_id, source)
-        inputs = ('tracks.json', 'calibration.json', 'timing.json', 'lens.json', 'floor.json', 'report-motion.npz')
+        report = ReportSource(self.home, link_id, source)
         folder = report.folder
-        studio = studio or owner_root.resolve() / 'studio'
-        if folder.resolve() != studio / link_id or any((folder / name).is_symlink() for name in inputs):
+        if folder.resolve() != self.home.resolve() / 'studio' / link_id or (folder / 'report-motion.npz').is_symlink():
             raise HTTPException(404, 'Recording not found.')
         return report
 
-    def _resolve(self, username: str, video_id: str) -> Recording | None:
+    def _resolve(self, video_id: str) -> Recording | None:
         # The ID also names the work directory. Reject malformed saved links.
         if not isinstance(video_id, str) or not _VIDEO_ID.fullmatch(video_id):
             return None
-        owner_root = self.data_root / 'users' / username
-        source = ActivityCatalogue(owner_root).recording(video_id)
+        source = self.catalogue.recording(video_id)
         if source is None:
             return None
-        view = source.view
-        files = self.listing(username, names={view.name})
-        path = files.get(view.asset_id)
-        if path is None or not view.available(path):
+        link = source.link
+        path = self.listing(names={link.name}).get(link.asset_id)
+        if not link.available(path):
             return None
-        return Recording(owner_root, video_id, source, path)
+        return Recording(self.home, video_id, source, path)
 
-    def recording(self, username: str, video_id: str) -> Recording:
-        recording = self._resolve(username, video_id)
+    def recording(self, video_id: str) -> Recording:
+        recording = self._resolve(video_id)
         if recording is None:
             raise HTTPException(404, 'Recording not found.')
         return recording
 
-    def artifact(self, username, video_id, name):
-        return self.recording(username, video_id).artifact(name)
-
-    @staticmethod
-    def atomic_json(path, value):
-        temp = path.with_suffix('.tmp')
-        temp.write_text(json.dumps(value, allow_nan=False), encoding='utf-8')
-        # Windows readers outside Studio's publication lock can briefly
-        # prevent replacement. Retry only the commit of the same staged bytes.
-        for delay in (0.001, 0.004, 0.016):
-            try:
-                temp.replace(path)
-                return
-            except PermissionError as exc:
-                if getattr(exc, 'winerror', None) not in (5, 32):
-                    raise
-                time.sleep(delay)
-        temp.replace(path)
+    def artifact(self, video_id, name):
+        return self.recording(video_id).artifact(name)

@@ -18,8 +18,8 @@ class PracticeVideoTests(VehicleLibraryCase):
         super().setUp()
         self.run, self.stint, self.car = self.add(10.5)  # One lap from 10.5 to 13.5.
         self.practice = '/api/practice/' + self.store.session
-        self.summary = f'{self.practice}/runs/{self.run}'
-        self.video = f'{self.summary}/laps/{self.stint}/1/video'
+        self.metrics = f'/api/activities/{self.store.session}/runs/{self.run}/metrics'
+        self.video = f'{self.practice}/runs/{self.run}/laps/{self.stint}/1/video'
         self.catalogue = self.workspace.catalogue
 
     def clips(self, start, count=1, *, run=None):
@@ -29,7 +29,7 @@ class PracticeVideoTests(VehicleLibraryCase):
         return next(r for r in session.runs if r.id == run).sources[-count:]
 
     def path(self, link):
-        return self.store.workspace.clip_path(self.catalogue.view(link.id).name)
+        return self.store.workspace.clip_path(link.name)
 
     def manifest(self):
         response = self.client.get(self.video)
@@ -51,7 +51,7 @@ class PracticeVideoTests(VehicleLibraryCase):
         row, = self.client.get(self.url).json()['entries']
         self.assertEqual(row['photo'], 'video')
         self.assertFalse(row.get('can_learn'))
-        url = f'{self.practice}/photos/{self.stint}'
+        url = f'/api/activities/{self.store.session}/vehicles/photos/{self.stint}'
         reply = self.client.get(url)
         self.assertEqual(reply.status_code, 200)
         image = cv2.imdecode(np.frombuffer(reply.content, np.uint8), cv2.IMREAD_COLOR)
@@ -65,7 +65,7 @@ class PracticeVideoTests(VehicleLibraryCase):
         link, = self.clips(10)
         folder = self.path(link).parent
         original = type(folder).is_symlink
-        url = f'{self.practice}/photos/{self.stint}'
+        url = f'/api/activities/{self.store.session}/vehicles/photos/{self.stint}'
         with patch.object(type(folder), 'is_symlink', lambda p: p == folder or original(p)):
             self.assertEqual(self.client.get(url).status_code, 204)
             self.assertEqual(self.manifest(), EMPTY)
@@ -146,10 +146,6 @@ class PracticeVideoTests(VehicleLibraryCase):
         for url in (self.video.replace('/1/video', '/2/video'), self.video.replace(self.stint, stint),
                     self.video.replace(self.run, run), self.video.replace(self.store.session, other.session)):
             self.denied(url, link)
-        route = next(r for r in self.client.app.routes if r.path == '/api/practice/{key}/laps')
-        user = route.dependant.dependencies[0].call
-        with patch.dict(self.client.app.dependency_overrides, {user: lambda: 'other'}):
-            self.denied(self.video, link)
         session, version = self.catalogue.get(self.store.session)
         trash, _ = self.catalogue.move_to_trash(session, version, 0)
         self.denied(self.video, link)
@@ -158,18 +154,14 @@ class PracticeVideoTests(VehicleLibraryCase):
 
     def test_only_original_full_recording_links_are_eligible(self):
         link, = self.clips(10)
-        session, version = self.catalogue.get(self.store.session)
-        run, = session.runs
-        for change in (dict(start_frame=1), dict(end_frame=55), dict(offset_s=1), dict(kind='telemetry')):
-            with self.subTest(change=change):
-                changed = replace(run, sources=(replace(link, **change),))
-                version = self.catalogue.save(replace(session, runs=(changed,)), version)
+        for column, value in (('start_frame', 1), ('end_frame', 15), ('frames', 16)):
+            with self.subTest(column=column), self.catalogue.transaction(write=True) as db:
+                saved, = db.execute(f'SELECT {column} FROM run_sources WHERE id=?', (link.id,)).fetchone()
+                db.execute(f'UPDATE run_sources SET {column}=? WHERE id=?', (value, link.id))
+                db.commit()
                 self.assertEqual(self.manifest(), EMPTY)
                 self.assertEqual(self.client.get(self.video + '/' + link.id).status_code, 404)
-        self.catalogue.save(session, version)
-        with self.catalogue.transaction(write=True) as db:
-            db.execute('UPDATE recording_views SET last=15 WHERE id=?', (link.id,))
-        self.assertEqual(self.manifest(), EMPTY)
+                db.execute(f'UPDATE run_sources SET {column}=? WHERE id=?', (saved, link.id))
         self.assertEqual(self.client.get(self.video + '/' + link.asset_id).status_code, 404)
 
     def test_reassignment_changes_the_car_but_preserves_the_lap_and_journal(self):
@@ -183,9 +175,11 @@ class PracticeVideoTests(VehicleLibraryCase):
         journal = self.client.get(self.url).raise_for_status().json()['entries']
         self.assertEqual([row['vehicle'] for row in reply.json()['entries']], [target, target])
         self.assertEqual([row['vehicle'] for row in journal], [target, target])
-        summary = self.client.get(self.summary).json()
-        self.assertEqual([row['vehicle'] for row in summary['entries']], [target, target])
+        metrics = self.client.get(self.metrics).json()
+        self.assertEqual([row['vehicle'] for row in metrics['cars']], [target, target])
+        vehicle, = metrics['vehicles']
+        self.assertEqual((vehicle['cars'], vehicle['laps']), ([row['id'] for row in journal], 2))
         laps = [(row['id'], lap['number'], lap['duration']) for row in journal for lap in row['laps']]
-        self.assertEqual([(lap['stint'], lap['number'], lap['duration']) for lap in summary['laps']], laps)
+        self.assertEqual([(lap['car'], lap['number'], lap['duration']) for lap in metrics['laps']], laps)
         self.assertEqual(len(laps), 2)
         self.assertEqual(self.manifest(), before)

@@ -17,6 +17,7 @@ from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.practice_writer import Measurements
 from src.web.services.recording_store import RecordingStore
+import timed_run
 
 
 class PressureTraceTests(unittest.TestCase):
@@ -26,11 +27,11 @@ class PressureTraceTests(unittest.TestCase):
 
     def writer(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        workspace = ActivityWorkspace(RecordingStore(root), 'local')
+        workspace = ActivityWorkspace(RecordingStore(root))
         self.store = PracticeStore(workspace, 'a' * 24)
         workspace.catalogue.save(ActivitySession(self.store.session, 'Practice', date.today()))
         self.store.prepare()
-        _, self.key, _ = self.store.admit(None, 0, {})
+        _, self.key, _ = timed_run.admit(self.store, None, 0)
         return self.trace.writer(workspace.catalogue.path, photo_limit_reached=Event())
 
     def batch(self, *times, lap=None):

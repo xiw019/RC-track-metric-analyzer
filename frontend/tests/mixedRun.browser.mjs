@@ -8,7 +8,7 @@ const browser = await chromium.launch({ channel: "chrome" });
 const errors = [];
 try {
   const a = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-  const b = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  const b = await browser.newPage({ viewport: { width: 720, height: 800 } });
   const sessions = await (await a.request.get(origin + "/api/activities")).json();
   await checkRunReplay(browser, origin, sessions);
   const owner = sessions.find((s) => s.name === "Morning");
@@ -20,8 +20,9 @@ try {
   const picker = (page) => page.locator(".runResultChoice select");
   const rows = (page) => page.locator(".runSummary tbody tr");
   const selected = (page) => page.locator('.runLaps button[aria-pressed="true"]');
-  const panel = (page) => page.locator(".recordedAssignments");
-  const directory = url.replace(/results$/, "sources/" + side.id + "/assignments");
+  const panel = (page) => page.locator("details.vehicleAssignments");
+  const vehicles = origin + "/api/activities/" + owner.id + "/vehicles?source=";
+  const directory = vehicles + side.id;
   async function delayedWrite(page, path, action, back = "Back to runs") {
     const held = Promise.withResolvers();
     const release = Promise.withResolvers();
@@ -50,21 +51,20 @@ try {
     page.setDefaultTimeout(10000);
     page.on("pageerror", (err) => errors.push(err.message));
     await page.goto(origin);
-    if (page === b) await page.getByLabel("Choose a session").selectOption(owner.id);
-    else await page.locator(".sessionRail .actPick").filter({ hasText: "Morning" }).click();
+    await page.locator(".sessionRail .actPick").filter({ hasText: "Morning" }).click();
     await button(page, "Open run").click();
     await rows(page).nth(1).waitFor();
     assert.equal(await picker(page).inputValue(), "live");
     assert.deepEqual(await rows(page).locator("td:nth-child(2)").allTextContents(), ["1", "1"]);
   }
-  const liveDirectory = origin + "/api/practice/" + owner.id + "/identities";
+  const liveDirectory = vehicles + "live";
   const review = (page) => page.getByRole("dialog", { name: "Review identity" });
   const car = (page) => review(page).getByRole("combobox");
   const journal = origin + "/api/practice/" + owner.id + "/runs/" + run.id;
+  const metrics = url.replace(/results$/, "metrics?source=");
   const liveReads = [];
   a.on("request", (r) => {
-    if (r.url().startsWith(journal + "?") ||
-        (r.url().startsWith(journal + "/laps/") && /\/\d+$/.test(r.url()))) liveReads.push(r.url());
+    if (r.url().startsWith(journal + "/laps/") && /\/\d+$/.test(r.url())) liveReads.push(r.url());
   });
   for (const page of [a, b]) {
     await button(page, "Car 1").click();
@@ -74,18 +74,22 @@ try {
     assert.equal(await car(page).locator(":checked").innerText(), "Car 2");
     assert.match(await review(page).innerText(), /Car 2 · 1 · 4.000 s/);
   }
-  await button(a, "Confirm car").press("Enter");
-  await button(a, "Undo assignment").press("Enter");
-  await button(a, "Confirm car").waitFor();
-  await delayedWrite(a, liveDirectory, () => car(a).selectOption({ label: "Car 1" }));
+  const dialogButton = (page, name) => button(review(page), name);
+  assert.equal(await dialogButton(a, "Clear assignment").count(), 0, "A Stint always has a car");
+  await dialogButton(a, "Confirm car").press("Enter");
+  await dialogButton(a, "Undo").click();
+  await dialogButton(a, "Confirm car").waitFor();
+  await car(a).selectOption({ label: "Car 1" });
+  await delayedWrite(a, liveDirectory, () => dialogButton(a, "Assign").press("Enter"));
   await a.locator(".runLegend").getByText("Car 1 · 2").waitFor();
   assert.equal(await selected(a).count(), 2);
   await car(a).and(a.locator(":focus")).waitFor();
   await car(b).selectOption({ label: "Car 1" });
-  await button(b, "Refresh library").and(b.locator(":focus")).press("Enter");
+  await dialogButton(b, "Assign").press("Enter");
+  await button(b, "Reload").and(b.locator(":focus")).press("Enter");
   await b.locator(".runLegend").getByText("Car 1 · 2").waitFor();
   assert.ok(await review(b).evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await button(a, "Undo assignment").press("Enter");
+  await dialogButton(a, "Undo").click();
   await a.locator(".runLegend").getByText("Car 2 · 1").waitFor();
   assert.equal(liveReads.length, 2, "Regrouping Stints must preserve both original traces");
   assert.equal(await selected(a).count(), 2);
@@ -103,7 +107,7 @@ try {
     assert.deepEqual(await a.locator(".runLegend span").allTextContents(), [label + " 1 · 1", label + " 2 · 1"]);
     await a.keyboard.press("Escape");
     assert.deepEqual(await selected(a).locator("b").allTextContents(), liveSelection);
-    assert.equal(liveReads.length, 2, "Language changes must reuse the journal and both Live traces");
+    assert.equal(liveReads.length, 2, "Language changes must reuse both Live traces");
   }
   await button(b, "简体中文").click();
   await button(b, "核对归属").press("Enter");
@@ -112,7 +116,7 @@ try {
   assert.ok(await narrow.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await button(narrow, "关闭").click();
   await button(b, "English").click();
-  const frontReport = "**/sources/" + front.id + "/summary";
+  const frontReport = metrics + front.id;
   await a.route(frontReport, (route) => route.fulfill({ status: 503,
     json: { detail: "Preview unavailable" } }), { times: 1 });
   await picker(a).selectOption(front.id);
@@ -126,9 +130,9 @@ try {
   assert.equal((await read()).adopted, "live");
   await picker(b).selectOption(side.id);
   await button(b, "Side").waitFor();
-  await b.route(journal + "?after=0", async (route) => {
-    const rows = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...rows, reason: null } });
+  await b.route(metrics + "live", async (route) => {
+    const saved = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...saved, open: true } });
   }, { times: 1 });
   await picker(b).selectOption("live");
   await button(b, "Car 1").click();
@@ -149,7 +153,7 @@ try {
   await button(a, "Reload").press("Enter");
   await button(a, "Use this result").and(a.locator(":enabled")).waitFor();
   assert.equal(await selected(a).innerText(), lap);
-  const frontDirectory = directory.replace(side.id, front.id);
+  const frontDirectory = vehicles + front.id;
   await a.route(frontDirectory, (route) => route.fulfill({ status: 503,
     json: { detail: "Directory unavailable" } }), { times: 1 });
   await picker(a).selectOption(side.id);
@@ -184,17 +188,18 @@ try {
   await car(a).selectOption({ label: "Car 1" });
   await a.route(directory, (route) => route.fulfill({ status: 503,
     json: { detail: "Assignment unavailable" } }), { times: 1 });
-  await button(a, "Assign").press("Enter");
+  await dialogButton(a, "Assign").press("Enter");
   await a.getByText("Assignment unavailable").waitFor();
   await button(a, "Reload").and(a.locator(":focus")).press("Enter");
-  await button(a, "Assign").and(a.locator(":enabled")).waitFor();
+  await dialogButton(a, "Assign").and(a.locator(":enabled")).waitFor();
   assert.equal(await selected(a).innerText(), lap);
   assert.equal(await car(a).locator(":checked").innerText(), "Car 1");
-  await delayedWrite(a, directory, "Assign");
+  await delayedWrite(a, directory, () => dialogButton(a, "Assign").press("Enter"));
   await a.locator(".runLegend").getByText(/Car 1/).waitFor();
-  await button(a, "Undo").press("Enter");
+  await dialogButton(a, "Undo").click();
   await a.locator(".runLegend").getByText(/Side/).waitFor();
-  await button(a, "Assign").press("Enter");
+  await car(a).selectOption({ label: "Car 1" });
+  await dialogButton(a, "Assign").click();
   await a.locator(".runLegend").getByText(/Car 1/).waitFor();
   await button(a, "Close").click();
   await button(a, "Review identity").and(a.locator(":focus")).waitFor();
@@ -212,7 +217,7 @@ try {
     assert.equal(await panel(a).getByRole("combobox").locator(":checked").innerText(), label + " 2");
     assert.equal(await selected(a).locator("b").innerText(), recordedSelection);
   }
-  const current = async () => (await (await a.request.get(directory)).json()).tracks;
+  const current = async () => (await (await a.request.get(directory)).json()).entries;
   const reviewed = await current();
   await button(panel(a), "Use current assignments").press("Enter");
   assert.ok(await button(panel(a), "Assign").isEnabled());
@@ -222,6 +227,8 @@ try {
   await button(a, "Overview").click();
   await button(a, "Car 1").waitFor();
   assert.equal(await rows(a).locator("td:nth-child(2)").innerText(), "2");
+  const average = await rows(a).locator("td:nth-child(5)").innerText();
+  assert.match(average, /^\d+\.\d{3}$/);
   await button(a, "Back to runs").click();
   await a.locator(".sessionDashboard > summary").click();
   const summary = a.locator(".dashCar > summary");
@@ -231,11 +238,12 @@ try {
   await button(a, "English").click();
   assert.equal(await summary.count(), 1, "The original Live stints must not be counted again");
   assert.equal(await summary.locator(".dashBest").evaluate((el) => el.lastChild.textContent), "8.001");
+  assert.equal(await summary.locator(":scope > span").last().evaluate((el) => el.lastChild.textContent), average);
   await button(a, "Open run").click();
   await button(a, "Car 1").waitFor();
   await panel(a).locator("summary").click();
   await panel(a).getByRole("checkbox").check();
-  await button(a, "Undo").click();
+  await button(panel(a), "Undo").click();
   await button(a, "Side").waitFor();
   assert.equal((await read()).adopted, side.id);
   await button(a, "Back to runs").click();
@@ -254,7 +262,7 @@ try {
   await a.route(url, async (route) => {
     await route.fulfill({ json: { ...beforeRecovery, publication: "pending" } });
   }, { times: 1 });
-  await a.route(directory.replace("/assignments", "/summary"), (route) =>
+  await a.route(metrics + side.id, (route) =>
     route.fulfill({ status: 503, json: { detail: "Publication temporarily unavailable" } }), { times: 1 });
   await button(a, "Open run").click();
   await a.getByText("Timing summary pending.").waitFor();
@@ -290,6 +298,8 @@ try {
   // The same lock also covers Run data over the editor's mounted player.
   await a.locator(`button[data-link-id="${side.id}"]`).click();
   const desk = a.locator("[data-analysis-desk]");
+  assert.equal(await desk.locator(".runSummary tbody td:nth-child(5)").innerText(), average,
+    "The desk, Run data and the Session dashboard share one average");
   await button(desk, "Run data").click();
   await button(a, "Side").waitFor();
   await panel(a).locator("summary").click();
@@ -314,10 +324,10 @@ try {
   assert.ok(await button(a, "Car 1").isVisible());
   const saved = a.waitForResponse((r) => r.url() === directory && r.request().method() === "PATCH");
   await assign.click();
-  const { identities, tracks } = await (await saved).json();
+  const { identities, entries } = await (await saved).json();
   const created = identities.filter((v) => v.name === "Side racer");
   assert.equal(created.length, 1);
-  assert.equal(tracks.find((t) => t.id === 7).vehicle, created[0].id);
+  assert.equal(entries.find((car) => car.id.endsWith("/7")).vehicle_id, created[0].id);
   await button(a, "Side racer").waitFor();
   await identity.and(a.locator(":enabled")).waitFor();
   assert.equal(await identity.inputValue(), created[0].id);

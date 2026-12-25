@@ -68,6 +68,11 @@ class TrackAlignmentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             align_frames(self.path, 4, self.points, frame_range=(5,4))
 
+    def test_progress_covers_the_selected_range(self):
+        seen = []
+        align_frames(self.path, 0, self.points, frame_range=(2, 5), progress=seen.append)
+        self.assertEqual(seen, [0, .25, .5, .75])
+
     def test_cancellation(self):
         event = Event()
         event.set()

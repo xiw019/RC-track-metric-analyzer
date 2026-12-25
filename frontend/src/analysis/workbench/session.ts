@@ -1,8 +1,7 @@
-import { overheadOrigin } from "../../replay/chrono.ts";
 import { bySamples, sampleAtFrame, samplesBetween } from "../../replay/paths.ts";
 import { speedCeiling } from "../../replay/speedColors.ts";
 import { clipRange } from "../../activity/model.ts";
-import type { Result, Sample, Video } from "../../types";
+import type { BirdProjection, Point, Result, Sample, Video } from "../../types";
 import type { ReportOwner } from "../../library/recording";
 
 // Source frame numbers belong to the observations, independent of video
@@ -42,9 +41,22 @@ export const frameIndex = bySamples((rows) => {
   };
 });
 
+// Manual calibration can anchor the grid at a corner other than world (0, 0).
+// maskOrigin is the floor position in metres at the top left of the image.
+function overheadOrigin({ maskOrigin, gridOrigin, ppm }: BirdProjection): Point {
+  return maskOrigin ? [-maskOrigin[0] * ppm, -maskOrigin[1] * ppm] : gridOrigin;
+}
+
+/** The default finish line in map pixels. The report has it in floor metres. */
+export function automaticLine({ bird, finish }: Pick<Result, "bird" | "finish">): Point[] {
+  if (!bird || !finish.default || !finish.world) return [];
+  const [left, top] = overheadOrigin(bird);
+  return finish.world.map(([x, y]) => [left + x * bird.ppm, top + y * bird.ppm]);
+}
+
 // All recordings share one timeline. Aligned traces unlock comparison only
 // when every recorded lap is represented, including laps from slower cars.
-export function recordingSession(v: Video, r: Result | null, tracks?: string, owner?: ReportOwner) {
+export function recordingSession(v: Video, r: Result | null, version?: string, owner?: ReportOwner) {
   const chrono = r?.chrono,
     bird = r?.bird,
     calibration = r?.calibration ?? v.calibration;
@@ -56,8 +68,10 @@ export function recordingSession(v: Video, r: Result | null, tracks?: string, ow
     const measured = chrono?.cars?.[String(car.id)];
     const samples = frameIndex(car.samples);
     hasSpeed ||= samples.hasSpeed;
-    if (!car.laps.length) complete = false;
-    const laps = car.laps.map((l) => {
+    // A span in which the car was lost has no lap time to compare.
+    const timed = car.laps.flatMap((lap) => lap.lap_time == null ? [] : { ...lap, lap_time: lap.lap_time });
+    if (!timed.length) complete = false;
+    const laps = timed.map((l) => {
       count++;
       const trace = measured?.laps?.[String(l.lap_number)];
       if (
@@ -80,20 +94,14 @@ export function recordingSession(v: Video, r: Result | null, tracks?: string, ow
         est: !!l.estimated,
         sec: trace?.sectors,
         time: trace?.time,
-        speed: trace?.speed,
       };
     });
     return {
       id: car.id,
       name: car.name,
-      stats: car.stats,
       samples,
       laps,
-      average: measured?.stats?.average,
-      consistency: measured?.stats?.consistency,
-      // Held peaks are steadier than single-frame maxima.
-      peak: measured?.top_speed ?? car.stats.top_speed,
-      maxG: measured?.max_g,
+      ideal: measured?.ideal?.sectors,
     };
   });
   const aligned =
@@ -108,8 +116,8 @@ export function recordingSession(v: Video, r: Result | null, tracks?: string, ow
   return {
     basic: !aligned,
     key: v.id,
-    revision: tracks?.split(":", 1)[0],
-    tracks,
+    revision: version?.split(/[:.]/, 1)[0],
+    version,
     owner,
     title: v.name.replace(/^[a-f0-9]{8}_/i, ""),
     fps: v.fps,
@@ -122,16 +130,14 @@ export function recordingSession(v: Video, r: Result | null, tracks?: string, ow
     ceiling,
     hasSpeed,
     hasCalibration: !!calibration?.points?.length,
-    hasFinish:
-      (calibration?.finish ?? r?.timing?.finish ?? v.timing?.finish)?.length ===
-      2,
+    hasFinish: r?.finish.placed ?? false,
     image: bird?.image,
     // The virtual circuit needs the projection and track limits.
     bird,
     limits: calibration?.drive_mask?.outer,
     origin: bird && overheadOrigin(bird),
     ppm: bird?.ppm,
-    finish: bird?.finish ?? [],
+    finish: bird?.finish.length ? bird.finish : r ? automaticLine(r) : [],
     turns: chrono?.corners ?? [],
     length: chrono?.length,
     path: chrono?.path,

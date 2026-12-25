@@ -1,6 +1,7 @@
-import { Flag, Radio, ScanSearch, Spline } from "lucide-react";
+import { Flag, Radio, Spline } from "lucide-react";
 import {
   cameraHint,
+  linePending,
   type Mode,
   type Point,
   type CameraDraft,
@@ -14,8 +15,9 @@ type ToolProps = {
   enter: (mode?: Mode) => void;
   arm: () => void;
   saveArea: (points: Point[]) => void;
-  startTiming: () => void;
 };
+
+/** Marking tools for automatic timing. A manual capture has nothing to mark. */
 
 export default function CameraTools({
   status,
@@ -24,21 +26,14 @@ export default function CameraTools({
   enter,
   arm,
   saveArea,
-  startTiming,
 }: ToolProps) {
   const mode = draft?.mode;
   const metric = status.track?.state === "ready";
   const scanning = status.track?.state === "scanning";
   const toggle = (tool: Mode) => enter(mode === tool ? undefined : tool);
   const hint = cameraHint(status, mode);
-  const marksLocked =
-    busy || scanning || !!(status.automatic && status.tracking);
-  const canArm =
-    !status.preview_id &&
-    status.automatic &&
-    !status.run_id &&
-    !status.tracking &&
-    !mode;
+  const marksLocked = busy || scanning || status.tracking;
+  const canArm = !status.tracking && !mode;
   return (
     <div className="liveTools">
       <button
@@ -50,10 +45,7 @@ export default function CameraTools({
         <Spline size={16} /> Track area
       </button>
       <button
-        disabled={marksLocked}
-        className={
-          metric && status.area.length && !status.finish.length ? "cta" : ""
-        }
+        disabled={marksLocked && (busy || !linePending(status))}
         aria-pressed={mode === "finish"}
         onClick={() => toggle("finish")}
       >
@@ -62,24 +54,10 @@ export default function CameraTools({
       {canArm && (
         <button
           className="cta"
-          disabled={
-            busy ||
-            scanning ||
-            status.area.length < 3 ||
-            status.finish.length !== 2
-          }
+          disabled={busy || scanning || status.area.length < 3}
           onClick={arm}
         >
           <Radio size={16} /> Find cars
-        </button>
-      )}
-      {!status.preview_id && !status.automatic && (
-        <button
-          disabled={busy || scanning || status.finish.length !== 2}
-          aria-pressed={mode === "cars"}
-          onClick={() => toggle("cars")}
-        >
-          <ScanSearch size={16} /> Select cars
         </button>
       )}
       {draft?.mode === "area" && (
@@ -91,16 +69,7 @@ export default function CameraTools({
           Save area
         </button>
       )}
-      {draft?.mode === "cars" && (
-        <button
-          className="cta"
-          disabled={busy || !draft.picks.length || draft.picks.some((p) => !p.id)}
-          onClick={startTiming}
-        >
-          Start timing
-        </button>
-      )}
-      {hint && <small>{hint}</small>}
+      {hint && <small aria-live="polite">{hint}</small>}
     </div>
   );
 }

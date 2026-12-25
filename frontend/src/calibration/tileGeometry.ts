@@ -1,4 +1,4 @@
-import type { Cal, Point, Video, GridInspection } from "../types";
+import type { Cal, Point, Video } from "../types";
 export type Tie = [number, number, number, number];
 export type Entry = [number, number, string, string];
 const cross = (a: Point, b: Point, c: Point) =>
@@ -184,44 +184,4 @@ export function checkRows(rows: Entry[], video: Video) {
   if (hullArea(ties.map(([, , x, y]) => [x, y])) < 6)
     return problem("Mark a wider area, covering at least six tiles.");
   return { ties, error: "" };
-}
-// For recordings with a preset, choose a wide rectangle whose four corners
-// are real measurements. Other saved points are not sent to the detector.
-export function seedFromGrid(grid: GridInspection, cal: Cal): Cal {
-  const accepted = grid.points.filter((_, i) => !grid.rejected.includes(i));
-  const byIndex = new Map(accepted.map((p) => [p[2] + "," + p[3], p]));
-  let score = 0,
-    seed: Cal | null = null;
-  for (const a of accepted)
-    for (const c of accepted) {
-      const w = c[2] - a[2],
-        h = c[3] - a[3];
-      if (w < 2 || h < 2) continue;
-      const b = byIndex.get(c[2] + "," + a[3]),
-        d = byIndex.get(a[2] + "," + c[3]);
-      if (!b || !d) continue;
-      const points: Point[] = [a, b, c, d].map((p) => [p[0], p[1]]);
-      const quality =
-        w *
-        h *
-        Math.sqrt(hullArea(points)) *
-        Math.sqrt(Math.min(w, h) / Math.max(w, h));
-      if (quality > score) {
-        seed = {
-          ...cal,
-          points,
-          width: w / 2,
-          height: h / 2,
-          reference: grid.reference,
-          tile_points: null,
-          use_grid: false,
-        };
-        score = quality;
-      }
-    }
-  if (!seed)
-    throw new Error(
-      "No wide rectangle found. Turn off Track grid and mark four corners.",
-    );
-  return seed;
 }

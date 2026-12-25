@@ -88,17 +88,6 @@
 .livePoint {
   fill: var(--grid-mark);
 }
-.liveFound {
-  stroke: #fff;
-  stroke-dasharray: 3 3;
-}
-.liveCar {
-  stroke-width: 2;
-}
-.liveCar.guessed {
-  stroke-dasharray: 4 4;
-  opacity: 0.6;
-}
 .livePicture text {
   font-size: 18px;
   font-weight: 600;
@@ -148,15 +137,6 @@
 .liveBoard h3 small {
   margin-left: auto;
 }
-.liveBoard label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.liveBoard label input {
-  min-width: 0;
-  flex: 1;
-}
 .liveBoard i {
   width: 9px;
   height: 9px;
@@ -174,7 +154,7 @@
   grid-template-columns: 1fr 1fr;
   margin: 0 0 8px;
 }
-.liveBoard :is(dt, small, p, li span) {
+.liveBoard :is(dt, small, p) {
   color: var(--muted);
 }
 .liveBoard dt {
@@ -187,18 +167,6 @@
 }
 .liveBoard .liveBest {
   color: var(--best);
-}
-.liveBoard ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.liveBoard li {
-  display: flex;
-  justify-content: space-between;
-  padding: 3px 0;
-  border-top: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
 }
 .liveGuide {
   display: flex;

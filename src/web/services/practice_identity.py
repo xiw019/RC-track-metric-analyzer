@@ -1,26 +1,22 @@
-"""Durable car numbers, owner identities and observation track boundaries."""
+"""Durable car numbers, identities and observation track boundaries."""
 
 import json
 import re
 import secrets
 
+from ...analysis.metrics import car_summary
 from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound
 from .vehicle_shells import CURRENT_SHELL
 
 
 # These aliases are shared by history, car photos, labels and live recall.
 # Keep visibility inside the caller's transaction and ahead of any ranking limit.
-VISIBLE_STINTS = f"{VISIBLE_RUNS} JOIN stints s ON s.run=r.id"
-
-
-# The audit log stays in SQLite. Readers need only the version and current decision.
-REVISION = '(SELECT count(*) FROM assignments WHERE stint=s.id)'
-REVIEW = """COALESCE((SELECT after_review FROM assignments WHERE stint=s.id ORDER BY rowid DESC LIMIT 1),
-                         EXISTS (SELECT 1 FROM practice_tracks WHERE stint=s.id AND method='review'))"""
+VISIBLE_STINTS = f"""{VISIBLE_RUNS} JOIN stints s ON s.run=r.id
+    JOIN current_assignments a ON a.car=s.id"""
 
 
 def visible_stint(db, session, stint):
-    row = db.execute(f"""SELECT s.*, {REVISION} AS revision, {REVIEW} AS review FROM {VISIBLE_STINTS}
+    row = db.execute(f"""SELECT s.*, a.vehicle, a.revision FROM {VISIBLE_STINTS}
         WHERE s.id=? AND r.session=?""", (stint, session)).fetchone()
     if not row:
         raise NotFound('Stint not found.')
@@ -30,14 +26,13 @@ def visible_stint(db, session, stint):
 def recall_profiles(db, session):
     # A corrected number cannot inherit the previous car's visual evidence.
     # Explicit confirmation may clear a review flag. Undo must restore it.
-    return [(r['vehicle'], json.loads(r['profile'])) for r in db.execute(f"""
-        SELECT s.vehicle, s.profile FROM {VISIBLE_STINTS}
-        JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+    return [(number, json.loads(profile)) for number, profile in db.execute(f"""
+        SELECT e.number, s.profile FROM {VISIBLE_STINTS}
+        JOIN practice_entries e ON e.session=r.session AND e.vehicle_id=a.vehicle
         WHERE r.session=? AND s.reason IS NOT NULL AND s.profile!='null'
         {CURRENT_SHELL}
-        AND s.vehicle=COALESCE((SELECT previous FROM assignments WHERE stint=s.id ORDER BY rowid LIMIT 1),
-                               s.vehicle)
-        AND NOT {REVIEW}
+        AND a.vehicle=(SELECT vehicle FROM assignments WHERE car=s.id AND revision=0)
+        AND NOT a.review
         ORDER BY s.rowid DESC LIMIT 100""", (session,))]
 
 
@@ -48,35 +43,8 @@ def photo_camera(value):
     return None
 
 
-def add_track(db, stint, at, method, profile):
-    db.execute('INSERT INTO practice_tracks VALUES(?,?,?,?,?)',
-               (secrets.token_hex(12), stint, at, method, json.dumps(profile, allow_nan=False)))
-
-
-def record_change(db, row, vehicle, *, learn, undo):
-    """Append an audit record and restore prior review and feedback on explicit undo."""
-    stint, previous, review = row['id'], row['vehicle'], row['review']
-    example = db.execute('SELECT rowid FROM practice_feedback WHERE stint=?', (stint,)).fetchone()
-    rank = example[0] if example else None
-    if undo:
-        last = db.execute("""SELECT previous, before_review, before_example
-                             FROM assignments WHERE stint=? ORDER BY rowid DESC LIMIT 1""", (stint,)).fetchone()
-        if not last or last['previous'] != vehicle:
-            raise Conflict('Reopen the completed Stint before assigning a car.')
-        after = last['before_review']
-        restore = last['before_example']
-    else:
-        after = review if not learn and vehicle == previous else False
-        restore = None
-    change = db.execute("""INSERT INTO assignments
-        (stint,previous,vehicle,before_review,after_review,before_example) VALUES(?,?,?,?,?,?)""",
-                        (stint, previous, vehicle, review, after, rank))
-    db.execute('UPDATE stints SET vehicle=? WHERE id=?', (vehicle, stint))
-    db.execute('DELETE FROM practice_feedback WHERE stint=?', (stint,))
-    if restore is not None or (not undo and learn):
-        # Preserve the old rank on undo, but never revive feedback for a deleted photo.
-        db.execute('INSERT INTO practice_feedback(rowid,stint) SELECT ?,stint FROM practice_photos WHERE stint=?',
-                   (restore if undo else change.lastrowid, stint))
+def add_segment(db, stint, at, method):
+    db.execute('INSERT INTO stint_segments VALUES(?,?,?)', (stint, at, method))
 
 
 def require_session(db, session):
@@ -95,11 +63,12 @@ def recent_laps(catalogue, session, before, limit):
         # collect and sort the entire session before returning the first page.
         rows = db.execute(f"""WITH visible AS ({visible})
             SELECT p.rowid AS cursor, s.run, visible.name AS run_name, p.stint, s.started,
-                s.vehicle, (SELECT v.name FROM practice_entries e JOIN practice_vehicles v
-                    ON v.id=e.vehicle_id WHERE e.session=:session AND e.number=s.vehicle) AS name,
-                p.number, p.duration
+                e.number AS vehicle, v.name, p.number, p.duration
             FROM passages p CROSS JOIN stints s ON s.id=p.stint
             CROSS JOIN visible ON visible.id=s.run
+            CROSS JOIN current_assignments a ON a.car=s.id
+            CROSS JOIN practice_entries e ON e.session=:session AND e.vehicle_id=a.vehicle
+            CROSS JOIN practice_vehicles v ON v.id=a.vehicle
             WHERE p.rowid<=:last
             ORDER BY p.rowid DESC LIMIT :size""",
             dict(last=before-1 if before is not None else 2**63-1,
@@ -112,13 +81,16 @@ def history(db, session, runs=None):
     require_session(db, session)
     if runs == []:
         return []
-    rows = db.execute(f"""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
-        e.id AS entry_id, e.vehicle_id, {REVISION} AS revision, {REVIEW} AS review
+    rows = db.execute(f"""SELECT s.id, s.run, e.number AS vehicle, s.started, s.seen, s.reason, s.summary, r.created,
+        e.id AS entry_id, e.vehicle_id, a.revision, a.review, a.undo_to IS NOT NULL AS can_undo
         FROM {VISIBLE_STINTS}
-        JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
+        JOIN practice_entries e ON e.session=r.session AND e.vehicle_id=a.vehicle
         WHERE r.session=:session AND (:runs IS NULL OR s.run IN (SELECT value FROM json_each(:runs)))
         ORDER BY s.rowid""", dict(session=session, runs=None if runs is None else json.dumps(runs)))
-    records = {row['id']: dict(row, review=bool(row['review']), laps=[]) for row in rows}
+    records = {row['id']: dict(row, review=bool(row['review']), can_undo=bool(row['can_undo']),
+                               on_track=row['reason'] is None, laps=[],
+                               summary=json.loads(row['summary']) if row['summary'] else car_summary([]))
+               for row in rows}
     if not records:
         return []
     keys = (json.dumps(list(records)),)

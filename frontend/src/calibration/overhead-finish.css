@@ -73,34 +73,22 @@
   gap: 1px;
   font: 12px var(--mono);
 }
-.of-viewport {
-  display: flex;
-  position: relative;
-  overflow: auto;
-  max-height: 60svh;
+.of-modal .cal-viewport {
+  --frame-height: 60svh;
+  max-height: var(--frame-height);
   background: var(--surface-deep);
-  overscroll-behavior: contain;
 }
-.of-plane {
-  flex: none;
-  overflow: hidden;
-  position: relative;
-  margin-inline: auto;
-  user-select: none;
-}
-.of-plane[data-draw="true"] {
+.of-modal .cal-plane[data-draw="true"] {
   cursor: crosshair;
 }
-.of-plane img,
-.of-plane > svg,
-.of-plane canvas {
+.of-modal .cal-plane canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
 }
-.of-plane .of-end {
+.of-modal .of-end {
   position: absolute;
   transform: translate(-50%, -50%);
   height: 24px;
@@ -157,26 +145,4 @@
 }
 .of-modal footer button.cta {
   padding: 10px 16px;
-}
-@media (max-width: 610px) {
-  .of-modal header small {
-    display: none;
-  }
-  .of-modal header,
-  .of-modal footer,
-  .of-hint,
-  .of-toolbar {
-    padding: 8px;
-  }
-  .of-modal button:not(.of-end) {
-    font-size: 12px;
-    padding: 7px;
-    gap: 4px;
-  }
-  .of-toolbar button span {
-    max-width: 88px;
-  }
-  .of-modal footer button.cta {
-    flex: auto;
-  }
 }

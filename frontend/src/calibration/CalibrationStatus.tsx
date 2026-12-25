@@ -7,6 +7,7 @@ type Props = {
   ready: boolean;
   failed: boolean;
   count?: number;
+  limited: boolean;
 };
 
 export default function CalibrationStatus({
@@ -15,6 +16,7 @@ export default function CalibrationStatus({
   ready,
   failed,
   count,
+  limited,
 }: Props) {
   const automatic = searching || !!count || !calibrated;
   function message() {
@@ -36,7 +38,11 @@ export default function CalibrationStatus({
     <div role="status" aria-atomic="true">
       <FlowHead
         title={automatic ? "RCP Tile Detection" : "Track calibration"}
-        sub={message()}
+        sub={<>
+          {message()}
+          {ready && !searching && !failed && limited &&
+            <span> The outline must cover every lane. Change it in Track limits.</span>}
+        </>}
       >
         {!failed && (
           <Milestones
@@ -79,13 +85,8 @@ export function ManualCalibration({
         sub="Click both ends of a line across one lane. Every car should pass it once per lap."
       />
     );
-  if (!calibrated && !adjusting)
-    return (
-      <FlowHead
-        title="We need a little help with this track"
-        sub="Studio could not find the floor tiles by itself. Show it four tile corners and it can do the rest."
-      />
-    );
+  // The shared track notice explains an unmapped track.
+  if (!calibrated && !adjusting) return null;
   return (
     <FlowHead
       title="Adjust the grid"

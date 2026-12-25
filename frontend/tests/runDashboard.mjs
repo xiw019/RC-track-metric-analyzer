@@ -56,7 +56,7 @@ try {
     lookups = 0;
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    if (path.endsWith("/identities") && request.method() === "GET")
+    if (path.endsWith("/vehicles") && request.method() === "GET")
       detailReads++;
     if (path.endsWith("/video")) lookups++;
   });
@@ -85,11 +85,11 @@ try {
   await summaries.nth(2).waitFor();
   assert.equal(detailReads, 0, "Standings should not load identity history or training data");
   assert.equal(lookups, 0);
-  await expectTotals(0, ["2", "3", "2.000", "4.000"]);
+  await expectTotals(0, ["2", "3", "2.000", "2.500"]);
   await expectTotals(2, ["1", "0", "—", "—"]);
   const id = await car.locator("option").nth(1).getAttribute("value");
   await run.selectOption({ index: 1 });
-  await expectTotals(0, ["1", "2", "2.000", "2.500"]);
+  await expectTotals(0, ["1", "2", "2.000", "2.000"]);
   await dash.getByRole("checkbox").check();
   await dash.getByText("No matching stints", { exact: true }).waitFor();
   await run.selectOption({ index: 0 });
@@ -134,7 +134,7 @@ try {
   await laps.nth(1).click();
   await dialog.getByText(/Only part of this lap/).waitFor();
   await button("Close", dialog).click();
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文").click();
   await home.getByText("场次看板", { exact: true }).waitFor();
   await laps.nth(2).press("Enter");
@@ -148,22 +148,27 @@ try {
   await button("Reset", dash).click();
   await home.getByText("Practice history", { exact: true }).click();
   await home.locator(".vlHistory .actAssets > summary").nth(2).click();
+  async function assign(vehicle) {
+    const stint = home.locator(".vlHistory");
+    await stint.getByLabel("Vehicle identity", { exact: true }).selectOption(vehicle);
+    await button("Assign", stint).click();
+  }
   const moved = page.waitForResponse(
-    (r) => r.url().endsWith("/identities") && r.request().method() === "PATCH",
+    (r) => r.url().endsWith("/vehicles?source=live") && r.request().method() === "PATCH",
   );
-  await home.getByLabel("Assign car", { exact: true }).selectOption(id);
+  await assign(id);
   assert.equal((await moved).status(), 200);
   await summaries.nth(2).waitFor({ state: "detached" });
-  await expectTotals(0, ["3", "4", "1.000", "3.250"]);
+  await expectTotals(0, ["3", "4", "1.000", "1.500"]);
   await home.getByText("Vehicle library", { exact: true }).click();
   await button("Undo assignment").click();
   await summaries.nth(2).waitFor();
-  await expectTotals(0, ["2", "3", "2.000", "4.000"]);
+  await expectTotals(0, ["2", "3", "2.000", "2.500"]);
   assert.equal(detailReads, 1);
   // A failed roster refresh must not resurrect pre-edit totals on a later read.
   const standings = "**/api/activities/*/standings";
   await page.route(standings, (route) => route.fulfill({ status: 503, json: { detail: "Busy" } }), { times: 1 });
-  await home.getByLabel("Assign car", { exact: true }).selectOption(id);
+  await assign(id);
   const board = home.locator(".sessionDashboard");
   await board.getByRole("alert").waitFor();
   const pending = Promise.withResolvers();
@@ -177,13 +182,13 @@ try {
     await request.continue();
   }
   await summaries.nth(2).waitFor();
-  await expectTotals(0, ["2", "3", "2.000", "4.000"]);
+  await expectTotals(0, ["2", "3", "2.000", "2.500"]);
   await heading.press("Space");
   await dash.waitFor({ state: "detached" });
   await page.reload();
   await heading.press("Enter");
   await summaries.nth(2).waitFor();
-  await expectTotals(0, ["2", "3", "2.000", "4.000"]);
+  await expectTotals(0, ["2", "3", "2.000", "2.500"]);
   await checkLiveReview({ page, home, button });
   for (const check of [
     checkLateCameraRecovery,
@@ -206,5 +211,7 @@ try {
     "Session dashboard totals, corrections, filters, bilingual keyboard and rotated lap playback passed.",
   );
 } finally {
-  await browser.close();
+  // Chrome can hang while closing. Playwright kills it when this process exits.
+  await Promise.race([browser.close(), new Promise((done) => setTimeout(done, 5000))]);
 }
+process.exit();

@@ -23,7 +23,7 @@ export async function checkPhotoLimit({ page, home, button, select, field, read 
   await limit.press("Escape");
   assert.deepEqual(await read(path), { count: 0, limit: null, revision: 0 });
 
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   await button("车辆照片上限").click();
   await select("保存方式").selectOption("limited");
@@ -108,7 +108,7 @@ async function checkIdentityEditor({ page, home, button, field, library, url }) 
   await form.waitFor({ state: "hidden" });
   await edit.click();
   assert.ok(await scope.isChecked());
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   await form.getByText(/允许本机 ReID 跨场次/).waitFor();
   assert.ok(await form.evaluate((el) => el.scrollWidth <= el.clientWidth));
@@ -134,7 +134,7 @@ async function checkShellChange({ page, home, button, field, target, tile, libra
   await change.press("Escape");
   await edit.click();
   assert.equal(await change.isChecked(), false);
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   await form.getByText("这辆车已换壳").click();
   await form.getByText(/换壳后无法撤销/).waitFor();
@@ -146,17 +146,16 @@ async function checkShellChange({ page, home, button, field, target, tile, libra
   await button("English", page).click();
   await page.setViewportSize({ width: 1366, height: 768 });
   await target.getByText("Body shell 2").waitFor();
-  await tile.click();
+  // The moved Stint stays selected for Undo.
+  assert.equal(await tile.getAttribute("aria-pressed"), "true");
   assert.equal(await button("Confirm current identities").count(), 0);
   assert.equal(await button("Remove from training").count(), 0);
-  await tile.click();
 }
 
 async function checkPhotoRemoval({ page, home, button, tile, target, patch, sample, photoResponse }) {
   await tile.click();
   const confirmed = await patch(() => button("Confirm current identities").click());
   assert.ok(confirmed.in_training);
-  await tile.click();
   const panel = home.locator(".vlPhoto");
   await panel.getByText("Currently used for training").first().waitFor();
   const source = panel.locator(".vlSource");
@@ -183,12 +182,11 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   const moved = await patch(() => tile.dragTo(target));
   assert.ok(moved.previous_shell);
   assert.equal(moved.photo, "saved");
-  await tile.click();
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   assert.deepEqual(moved.photo_source, shot);
-  assert.equal(await source.getAttribute("open"), null);
-  await source.getByText("照片来源", { exact: true }).click();
+  // The moved Stint stays selected, so its open photo details stay open.
+  await source.getByText("照片来源", { exact: true }).waitFor();
   await source.getByText("采集时的特征版本").waitFor();
   assert.equal(await source.getByText("训练使用的特征版本").count(), 0);
   assert.ok(await source.evaluate((el) => el.scrollWidth <= el.clientWidth));
@@ -203,6 +201,7 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   assert.equal((await photoResponse(sample.id)).status(), 204);
   await button("English", page).click();
   await page.setViewportSize({ width: 1366, height: 768 });
+  await home.locator(".vlTile").filter({ hasText: "Photo deleted" }).click();
   const undone = await patch(() => button("Undo assignment").click());
   assert.equal(undone.vehicle_id, sample.vehicle_id);
   assert.deepEqual(undone.laps, sample.laps);
@@ -221,12 +220,12 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
 }
 
 export async function checkVehicleLibrary({
-  page, home, button, field, read, practice, photoResponse, runId,
+  page, home, button, field, read, path, photoResponse, runId,
 }) {
   const libraryToggle = home.getByText("Vehicle library", { exact: true });
   await libraryToggle.waitFor();
   assert.equal(await home.locator(".vlTile, .vlHistory option").count(), 0);
-  const library = () => read(practice + "/identities");
+  const library = () => read(path);
   const { entries } = await library();
   const sample = entries.find((e) => e.run === runId && e.can_learn);
   assert.equal(sample?.photo, "saved");
@@ -252,7 +251,7 @@ export async function checkVehicleLibrary({
   const patch = async (action) => {
     const saved = page.waitForResponse(
       (r) =>
-        r.url().endsWith("/identities") && r.request().method() === "PATCH",
+        r.url().endsWith("/vehicles?source=live") && r.request().method() === "PATCH",
     );
     await action();
     const result = await saved;
@@ -266,7 +265,7 @@ export async function checkVehicleLibrary({
   const pairs = home.locator(".vlPairs");
   await pairs.getByText("Photo pairs in this session").press("Enter");
   await pairs.getByText("Same car", { exact: true }).waitFor();
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   await pairs.getByText("同时出现的不同车辆").waitFor();
   assert.ok((await pairs.innerText()).includes("两张照片可以截自不同帧"));
@@ -278,11 +277,11 @@ export async function checkVehicleLibrary({
   assert.deepEqual(await pairs.locator("b").allTextContents(), ["0", "0"]);
   const { target, mint } = await checkIdentityEditor({
     page, home, button, field, library,
-    url: new URL("/api/" + practice + "/identities", page.url()).href,
+    url: new URL("/api/" + path, page.url()).href,
   });
   // Simulate a slow pair query only. The server still commits the assignment.
   await page.route(
-    "**/identities",
+    "**/vehicles?source=live",
     async (route) => {
       const response = await route.fetch();
       const json = { ...(await response.json()), pairs: null };

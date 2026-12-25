@@ -1,6 +1,5 @@
 """Check visible frame counts for existing, converted and damaged MP4 recordings."""
 from itertools import repeat
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -13,7 +12,7 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 from fastapi.testclient import TestClient
-from run_fixture import RunClient
+from run_fixture import RunClient, publish_tracks
 
 from src.core.bidirectional import refine
 from src.core.encoding import encoder
@@ -50,7 +49,7 @@ class VideoFrameTests(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.path = self.root / 'users' / 'local' / 'videos' / 'race.mp4'
+        self.path = self.root / 'videos' / 'race.mp4'
         self.path.parent.mkdir(parents=True)
         self.path.write_bytes(self.trimmed)
 
@@ -83,7 +82,7 @@ class VideoFrameTests(unittest.TestCase):
 
     def test_existing_recording_uses_the_last_visible_frame_for_tracking(self):
         with patch.dict(os.environ, RC_STUDIO_DATA=str(self.root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         client = self.enterContext(RunClient(app, self.root, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         url = '/api/videos/' + client.import_run()
         self.assertEqual(client.get(url + '/frames/59').status_code, 200)
@@ -100,20 +99,22 @@ class VideoFrameTests(unittest.TestCase):
         self.assertEqual([row['frame'] for row in result['cars'][0]['samples']], list(range(60)))
 
         # Earlier workers saved the container count even on successful short runs.
-        saved = self.path.parent.parent / 'studio' / result['video']['id'] / 'tracks.json'
-        before = json.loads(saved.read_text())
+        link = result['video']['id']
+        recording = client.links[link]
+        before = recording.read_tracks()
         before['video']['frames'] = 72
-        saved.write_text(json.dumps(before))
+        publish_tracks(client.store, link, before)
         resume = dict(body, frame=30, keep_prefix=True)
         self.assertEqual(self.track(client, url, resume)['status'], 'done')
-        after = json.loads(saved.read_text())
+        after = recording.read_tracks()
         self.assertEqual(after['video']['frames'], 60)
         self.assertEqual(after['corrected_frame'], 30)
         self.assertEqual(after['cars'][0]['samples'][:30], before['cars'][0]['samples'][:30])
         before['video']['frames'] = 71
-        saved.write_text(json.dumps(before))
+        published = publish_tracks(client.store, link, before)
         self.assertEqual(self.track(client, url, resume)['status'], 'error')
-        self.assertEqual(json.loads(saved.read_text()), before)
+        self.assertEqual(recording.tracks_version(), published)
+        self.assertEqual(recording.read_tracks(), before)
 
     def test_preview_and_conversion_keep_the_final_frame_duration(self):
         from src.web.preview import make_preview, normalise_video
@@ -147,7 +148,7 @@ class VideoFrameTests(unittest.TestCase):
 
     def test_truncated_upload_cannot_publish_a_partial_conversion(self):
         with patch.dict(os.environ, RC_STUDIO_DATA=str(self.root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)) as client:
             damaged = self.trimmed[:len(self.trimmed) * 3 // 4]
             response = client.post('/api/videos', files={'file': ('cut.mp4', damaged, 'video/mp4')})

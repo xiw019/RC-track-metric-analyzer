@@ -5,7 +5,7 @@ export async function checkSavedReport(page, origin) {
   const [session] = await (await page.request.get(list)).json();
   const [run] = session.runs;
   const [link] = run.sources;
-  const url = list + `/${session.id}/runs/${run.id}/sources/${link.id}/summary`;
+  const url = list + `/${session.id}/runs/${run.id}/metrics?source=${link.id}`;
   // The fixture keeps its video for the editor exercises. Only change discovery.
   link.available = false;
   await page.route(list, (route) => route.fulfill({ json: [session] }));
@@ -58,11 +58,13 @@ export async function checkSavedReport(page, origin) {
     await button("Amber").click();
     await page.getByRole("alert").getByText(/Calibration changed/).waitFor();
     await button("Reload").click();
-    await page.getByText("No finish line is set. Lap times are unavailable.").waitFor();
-    await row.waitFor();
-    const [car, count, ...times] = await row.locator("td").allInnerTexts();
-    assert.deepEqual([car, count], ["Amber", "0"]);
-    assert.ok(times.every((value) => !/\d/.test(value)), "Old lap times survived a finish clear");
+    // Without a line from the driver the laps come from the default line. One lap fits it.
+    await row.locator("td").nth(1).getByText("1", { exact: true }).waitFor();
+    const [car, count, last] = await row.locator("td").allInnerTexts();
+    assert.deepEqual([car, count], ["Amber", "1"]);
+    assert.ok(Number(last) > 8.01 && Number(last) < 8.74, "Old lap times survived a finish clear");
+    assert.equal(await page.getByText("No finish line is set. Lap times are unavailable.").count(), 0);
+    await page.getByText("Finish line chosen automatically at the entry of the longest straight.").waitFor();
     await back.press("Enter");
     await saved.and(page.locator(":focus")).waitFor();
   } finally {
@@ -73,7 +75,7 @@ export async function checkSavedReport(page, origin) {
 
   // The source is still tracked, but its sibling has no saved measurements.
   run.sources.unshift({ ...link, id: link.asset_id, tracked: false });
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await page.reload();
   assert.ok(await page.locator(`[data-link-id="${link.asset_id}"]`).isDisabled());
   await page.route(url, async (route) => {

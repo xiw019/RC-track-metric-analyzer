@@ -73,6 +73,7 @@
     0 5px 20px #0009;
 }
 .race-player .rp-message,
+.race-player .rp-preparing,
 .race-player .rp-frame {
   position: absolute;
   display: flex;
@@ -96,6 +97,14 @@
   padding: 9px 15px;
   white-space: nowrap;
 }
+.race-player .rp-preparing {
+  z-index: 2;
+  top: auto;
+  bottom: 15px;
+  left: 15px;
+  font-size: 12px;
+  padding: 7px 10px;
+}
 .race-player .rp-frame {
   left: 15px;
   font: 500 12px/1.2 var(--mono);
@@ -108,56 +117,8 @@
   font-weight: 700;
   color: white;
 }
-.race-player:not(:has(.rp-heading))
-  .rp-screen:has(.rp-overlay:hover)
-  .rp-frame {
+.race-player .rp-screen:has(.rp-overlay:hover) .rp-frame {
   opacity: 0;
-}
-.rp-heading,
-.rp-heading-data,
-.rp-camera-tools {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.rp-heading {
-  background: var(--panel);
-  padding: 11px 16px;
-  flex: none;
-  gap: 15px;
-  border-bottom: 1px solid var(--line);
-}
-.rp-heading h3 {
-  font-weight: 650;
-  font-size: 15px;
-  line-height: 1.4;
-  letter-spacing: -0.2px;
-}
-.rp-heading-data {
-  gap: 10px;
-  padding-left: 15px;
-  border-left: 1px solid var(--line);
-  white-space: nowrap;
-  font-size: 13px;
-  color: var(--muted);
-}
-.rp-heading-data span {
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.rp-heading-data strong {
-  font: 600 15px var(--mono);
-  color: var(--text);
-}
-.rp-heading-data small {
-  font:
-    400 12px "Segoe UI",
-    sans-serif;
-}
-.rp-camera-tools {
-  margin-left: auto;
-  gap: 6px;
-  flex-shrink: 0;
 }
 .race-player button {
   display: inline-flex;
@@ -187,33 +148,6 @@
 }
 .race-player button[aria-pressed="true"]:hover {
   color: var(--accent);
-}
-.race-player .rp-camera-tools button {
-  width: auto;
-  height: 31px;
-  min-width: 31px;
-  padding: 0 9px;
-  gap: 5px;
-  font-size: 12px;
-  background: var(--raised);
-  border: 1px solid var(--line);
-}
-.race-player .rp-camera-tools button[aria-pressed="true"] {
-  border-color: var(--accent-ring);
-  background: var(--accent-soft);
-}
-.race-player .rp-camera-tools button:hover {
-  background: #ffffff1a;
-}
-.race-player .rp-camera-tools .rp-exit-lap {
-  white-space: nowrap;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  font-weight: 600;
-}
-.rp-exit-lap .rp-estimate {
-  color: var(--amber);
 }
 .race-player .rp-deck {
   padding: 6px 18px 14px;
@@ -346,63 +280,6 @@
 @keyframes rp-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-@container (max-width:545px) {
-  .rp-heading {
-    padding-inline: 12px;
-    gap: 10px;
-  }
-  .rp-heading-data {
-    padding-left: 10px;
-  }
-  .rp-camera-tools button[aria-label="Follow car"] span {
-    display: none;
-  }
-  .race-player .rp-camera-tools button[aria-label="Follow car"] {
-    padding: 0;
-  }
-}
-@container (max-width:480px) {
-  .rp-scoped .rp-heading-data {
-    display: none;
-  }
-  .rp-camera-tools .co-trigger .lucide-chevron-down {
-    display: none;
-  }
-}
-@container (max-width:380px) {
-  .rp-camera-tools .rp-estimate {
-    display: none;
-  }
-  .rp-heading-data:has(strong) span {
-    display: none;
-  }
-  .rp-heading {
-    gap: 7px;
-    padding-inline: 9px;
-  }
-  .rp-heading-data {
-    padding-left: 7px;
-  }
-  .rp-camera-tools {
-    gap: 3px;
-  }
-  .race-player .rp-camera-tools .rp-exit-lap,
-  .race-player .rp-camera-tools .co-trigger {
-    padding-inline: 6px;
-    gap: 4px;
-  }
-}
-@container (max-width:310px) {
-  .rp-heading-data {
-    display: none;
-  }
-  .rp-heading h3 {
-    font-size: 13px;
-  }
-  .race-player .rp-camera-tools button {
-    min-width: 26px;
   }
 }
 @container (max-width:550px) {

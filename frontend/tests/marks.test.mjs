@@ -16,14 +16,12 @@ const saved = {
   reference: 12,
   finish_reference: 27,
   tile_points: [[1, 2, 0, 0]],
-  use_grid: true,
 };
 
 test("a new rectangle restarts on the current frame without changing the finish", () => {
   const { value } = addMark(saved, "scale", 30, [9, 10]);
   assert.deepEqual(value.points, [[9, 10]]);
   assert.equal(value.reference, 30);
-  assert.equal(value.use_grid, false);
   assert.equal(value.tile_points, null);
   assert.equal(value.finish, saved.finish);
   assert.equal(value.finish_reference, 27);

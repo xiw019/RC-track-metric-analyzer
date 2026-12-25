@@ -11,11 +11,11 @@ The illustrations use White and Red. The separate race example uses Green and Re
 Live timing on Windows is experimental. Use a powerful computer and test the setup with one car. Live detection runs on the CPU. A dedicated GPU with CUDA helps supported offline tracking. Slow input or processing can miss crossings.
 
 1. Open a Session and choose **Live run**. You can also use **New run** or **Live camera**. Select **All cars** for automatic admission or **Selected cars only** to time cars you click. **Automatic · data only** is the default and saves no pictures. **Automatic · timing and car photos** keeps one representative crop per Stint when available. Choose driving clips or all video to keep footage as well. Leave the name blank for the next numbered Run.
-2. Read the warning and confirm. **Open camera** creates the Run and previews the picture. Secure the camera above the entire circuit. Press **Start track detection** when the 50 cm seams are visible. For a preview without a Run, choose **Manual recording** instead.
-3. Check the metric reference beside the moving picture. Draw **Track area** if necessary. Click both ends of the **Finish line** across one lane if prompted. When the same Windows camera sees the same view, Studio can reuse a saved finish. With no grid, mark the area and finish manually. Unscaled timing has no physical speed.
+2. Read the warning and confirm. **Open camera** creates the Run and previews the picture. Secure the camera above the entire circuit with the 50 cm seams visible. Studio recognizes the track from the first usable picture. For a preview without a Run, choose **Manual recording** instead.
+3. Check the metric reference beside the moving picture. Draw **Track area** if necessary, then choose **Find cars**. You do not need a finish line. Studio shows **Choosing a finish line…** until one car completes a circuit, places the line at the entry of the longest straight and counts the laps driven so far. To use your own line, choose **Finish line** and click both ends across one lane, before you start or while Studio uses its own line. Your line replaces it and the laps are measured again. When the same Windows camera sees the same view, Studio can reuse a saved finish. If **Track not recognized** appears, choose **Try again** after moving the camera or **Set up track manually** to mark the area and finish. Lap times and lap counts still work. The overhead map, speed, distance, acceleration and G-force need a recognized track.
 4. Watch **Overview** as cars arrive and leave. In selection mode, click a highlighted car in either view or use its numbered button. Timing starts at the first valid crossing after admission. Select again after a departure or identity loss. In **Lap Analysis**, choose up to six completed laps while timing continues. Compare speed by elapsed time. Overlay paths only from the same view.
-5. A sustained change to a detected view pauses timing. Detect the track again and check the finish. Previous laps remain in the Run. A manual setup without a detected map needs your supervision.
-6. Choose **End run**. Inspect the results or return to the Run list and choose **Run data** later. The same view opens from a tracked recording. Use **Practice history** for identity corrections. A Stint covers one car's attendance in the Run.
+5. A sustained change to a detected view pauses timing. Choose **Try again** and check the finish. Previous laps remain in the Run. A manual setup without a detected map needs your supervision.
+6. Choose **End run**. Inspect the results or return to the Run list and choose **Open run** later. The same view opens from a tracked recording. Use **Practice history** for identity corrections. A Stint covers one car's attendance in the Run.
 
 **Timing board (development build).** Once automatic timing starts, choose **Timing board** for large lap times. Each card covers the current Stint. **Check identity** flags an uncertain assignment. **Out of view** means the car was missing in the latest picture. Only a closed absence appears in **Recent exits**. A returning car can appear there more than once. Choose **Back to camera** or press Escape to pick another car. You can end the Run from either view.
 
@@ -63,9 +63,9 @@ Check the numbers after close passes, long gaps or camera movement. Similar pain
 
 ### Reuse a finish in Live Run
 
-After you draw a valid finish or confirm a projected one, Studio remembers it for that camera. Start detection on the next Run. Leave **Reuse saved finish if the view matches** checked to use the line after the camera view is verified. Clear the checkbox before detection to draw a replacement. The replacement becomes the default once timing starts. If the track area is missing, draw it before timing can begin.
+After you draw a valid finish or confirm a projected one, Studio remembers it for that camera. The next Run recognizes the track by itself and uses the line once the camera view is verified. To draw a replacement, clear **Reuse saved finish if the view matches** and choose **Detect again**. The replacement becomes the default once timing starts. If the track area is missing, draw it before timing can begin.
 
-Sessions pinned to the same map revision share their latest confirmed line for each camera. Without a pinned revision, the default belongs only to the current Session. Changing the angle requires checking the proposed alignment or drawing a new line. After a lost view, start detection again.
+Sessions pinned to the same map revision share their latest confirmed line for each camera. Without a pinned revision, the default belongs only to the current Session. Changing the angle requires checking the proposed alignment or drawing a new line. After a lost view, choose **Try again**.
 
 ## Recognize a track
 
@@ -81,11 +81,10 @@ Choose **Manual recording** to record one Run. Studio can use a built in camera 
 
 1. Create or open a Session. Choose **Live camera**. Opening the list does not start recording.
 2. Select the device under **Windows camera**. Use **Refresh** after plugging in a camera. Choose **Open camera** to preview. Choose **Start recording** when ready. A short pause is possible as Studio reopens the device for silent video. Preview time is excluded. Studio tries 1280 × 720 at 30 fps first, then the device default.
-3. For provisional timing, mark the **Track area** and choose **Save area**. Click **Finish line** and select both ends across one lane. Check these marks whenever the camera moves.
-4. Let the cars drive a lap. Choose **Select cars** and click each moving car or drag a box around it. When reselecting, use **Resume car** to pick an earlier car by number and lap count. A new identity starts with zero laps. Changing the track clears this manual roster. Choose **Start timing**. You can record without timing.
-5. After at least two seconds, choose **Stop and save run**. Open the new Run for calibration, tracking and final analysis. Live times are provisional. **Discard** removes the unsaved recording.
+3. A manual recording has no live lap times and no track marks. Use [automatic practice timing](#automatic-practice-timing) to time while driving.
+4. After at least two seconds, choose **Stop and save run**. Open the new Run for calibration, tracking and analysis. **Discard** removes the unsaved recording.
 
-If the list is empty, check the cable and Windows camera privacy settings for desktop apps. Close other camera apps and refresh. If the camera disconnects during preview, wait for the new picture and check the framing. Mark the area and finish again before timing. The preview reconnects automatically. Starting a recording deliberately keeps the marks and starts a fresh clock. If the camera disconnects during a manual recording, save the available video before reconnecting. Saving requires at least two seconds of recording.
+If the list is empty, check the cable and Windows camera privacy settings for desktop apps. Close other camera apps and refresh. If the camera disconnects during preview, wait for the new picture and check the framing. The preview reconnects automatically. Starting a recording starts a fresh clock. If the camera disconnects during a manual recording, save the available video before reconnecting. Saving requires at least two seconds of recording.
 
 For a phone, choose **Connect a phone** and use the displayed RTMP settings on a trusted network. Keep the stream key private. Only this option opens a network receiver. A local Windows camera needs no phone or network connection.
 
@@ -109,7 +108,7 @@ The illustrations show Studio 0.4.7. In Mac 0.4.8, select **Choose a race video*
 
 In the guide, drag the blue ring onto the amber cross. You can also select the ring with the keyboard and press Enter. Switch from **Camera** to **Overhead**. The same tile looks smaller in the distance in the camera view and square in the overhead view.
 
-On a new import, wait for **RCP Tile Detection**. To revisit the map from analysis, open **Track setup**. Compare a nearby tile and a distant one against the grid. If a square covers two tiles, the speed scale will be wrong even if the grid lines look straight.
+A new import starts **RCP Tile Detection** by itself, once. If **Track not recognized** appears, mark the track below or choose **Try again**. A saved calibration is never scanned again or replaced when you reopen the recording. Check that the outline covers every lane, because tracking ignores cars outside it. If **Part of the track is not covered** appears after tracking, choose **Extend track limits**, drag the outline over the missing lanes, save it and choose **Track again**. To revisit the map from analysis, open **Track setup**. Compare a nearby tile and a distant one against the grid. If a square covers two tiles, the speed scale will be wrong even if the grid lines look straight.
 
 * **Good fit.** Choose **Looks right, choose cars**.
 * **One point misses a seam.** Choose **Adjust the grid**. Drag the point to the crossing. Press Esc during a drag to cancel it. Review the fit and save.
@@ -138,7 +137,7 @@ For a missed car, select **Add manually** and draw a tight box. Keep drawing to 
 
 ![The endpoints A and B span only the lane on the near straight](lessons/Finish.png)
 
-With a map, select **Place the line** while Studio follows the cars. After tracking, choose **All tools → Track → Move the finish line**. If the timeline offers **Place the line**, you can use that shortcut. Without a map, Studio opens the camera view. Drag from the inside edge to the outside edge of one lane. Adjust A and B, then choose **Save finish line**.
+With a map, select **Place the line** while Studio follows the cars. After tracking, choose **Finish line** in the analysis header. Without a map, Studio opens the camera view. Drag from the inside edge to the outside edge of one lane. Adjust A and B, then choose **Save finish line**.
 
 The first pass starts the clock. The second pass in the same direction completes the lap. The third gives you another lap to compare. A line across two lanes can register unrelated passes. Move it and save again to recalculate without repeating detection.
 
@@ -174,7 +173,7 @@ Source footage by [M.A.R.A Auto](https://www.youtube.com/@maraauto). Watch the [
 
 1. Use a local copy you have permission to analyze. For the original 1920 × 1080 recording at 60 fps, try **F1571** through **F3183**. If your copy begins elsewhere, locate the start visually. The separate test clip below has 1,614 frames after import and begins at **F0**.
 2. On the starting grid, name the green car **Green** and the red car farther right **Red**. In the test clip their centers were near **(1281, 768)** and **(1813, 563)** in pixels from the upper left. Verify the paint before trusting the coordinates.
-3. To reproduce the timing check, skip the floor scale. Enable **Find cars again after a gap** and **Double-check gaps** in **Settings**. Follow both cars, then choose **All tools → Track → Move the finish line**. On the first frame, draw the line from approximately **(1020, 680)** to **(1275, 935)**. These positions apply only to the uncropped test view.
+3. To reproduce the timing check, skip the floor scale. Enable **Find cars again after a gap** and **Double-check gaps** in **Settings**. Follow both cars, then choose **Finish line** in the analysis header. On the first frame, draw the line from approximately **(1020, 680)** to **(1275, 935)**. These positions apply only to the uncropped test view.
 4. Around **00:34** in the source video, watch the green car alongside another car and the red car near a moving pole. Step through the encounter. A visible box can still be following the wrong car.
 
 ### Earlier timing exercise without a floor scale

@@ -1,0 +1,167 @@
+.trackMetrics {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px 16px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.trackMetrics :is(section, .metricTable) {
+  min-width: 0;
+}
+.trackMetrics :is(h2, h3, p) {
+  margin: 0;
+}
+.trackMetrics h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.trackMetrics h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.metricHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 32px;
+  margin-bottom: 4px;
+}
+.metricHead h3 {
+  margin-right: auto;
+}
+.trackMetrics small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.trackMetrics small b {
+  color: var(--text);
+}
+.metricNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  background: var(--raised);
+  color: var(--text);
+  border-left: 3px solid var(--amber);
+}
+.metricTable {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+.metricLaps {
+  max-height: min(46vh, 480px);
+}
+.metricTable:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.metricTable table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+.metricTable :is(th, td) {
+  height: 32px;
+  padding: 0 11px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.metricTable tr:last-child td {
+  border-bottom: 0;
+}
+.metricTable th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.metricTable th small {
+  margin-left: 4px;
+}
+/* The car stays readable while a narrow window scrolls the values. */
+.metricTable :is(th, td):first-child,
+.metricLaps :is(th, td):nth-child(2) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  max-width: 34vw;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.metricLaps :is(th, td):first-child {
+  width: 58px;
+  min-width: 58px;
+  max-width: 58px;
+}
+.metricLaps :is(th, td):nth-child(2) {
+  left: 58px;
+}
+.metricTable th:first-child,
+.metricLaps th:nth-child(2) {
+  z-index: 2;
+}
+.metricTable .sel td {
+  background: var(--raised);
+}
+.metricTable td i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border: 0;
+  border-radius: 50%;
+}
+.metricTable td small {
+  margin-left: 8px;
+}
+.metricTable td button {
+  display: inline-block;
+  min-height: 26px;
+  max-width: calc(34vw - 14px);
+  padding: 2px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.metricTable td:first-child button {
+  margin-left: -8px;
+}
+.metricTable input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  vertical-align: middle;
+}
+.trackMetrics :is(.metricHead, .metricNote, td) button {
+  font-size: 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--control-radius);
+}
+.trackMetrics :is(.metricHead, .metricNote) button {
+  padding: 4px 10px;
+}
+.metricBest {
+  color: var(--positive);
+}
+@media (max-width: 1200px) {
+  .trackMetrics {
+    padding: 12px;
+  }
+  .metricTable :is(th, td) {
+    padding: 0 7px;
+  }
+}

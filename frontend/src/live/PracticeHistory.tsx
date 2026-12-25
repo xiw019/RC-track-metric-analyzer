@@ -1,14 +1,15 @@
 import Disclosure from "./Disclosure";
 import SessionDashboard, { StintFlags } from "./SessionDashboard";
 import { CarFront } from "lucide-react";
-import StintEditor from "./StintEditor";
-import { useVehicleLibrary, type VehicleLibrary } from "./useVehicleLibrary";
+import { num } from "../format";
+import AssignmentForm from "../vehicles/AssignmentForm";
+import { useVehicleLibrary, type VehicleLibrary } from "../vehicles/useVehicleLibrary";
 import PhotoArchive from "./PhotoArchive";
-import { SelectedPhoto } from "./VehiclePhoto";
-import VehicleBoard from "./VehicleBoard";
-import { VehicleControls, TrainingControls } from "./VehicleControls";
-import IdentityForm from "./IdentityForm";
-import "./vehicleLibrary.css";
+import { SelectedPhoto } from "../vehicles/VehiclePhoto";
+import VehicleBoard from "../vehicles/VehicleBoard";
+import { VehicleControls, TrainingControls } from "../vehicles/VehicleControls";
+import IdentityForm from "../vehicles/IdentityForm";
+import "../vehicles/vehicleLibrary.css";
 
 function StintList({
   library,
@@ -17,7 +18,7 @@ function StintList({
   library: VehicleLibrary;
   runNames: Record<string, string>;
 }) {
-  const { entries, label } = library;
+  const { data, entries, label } = library;
   return entries.map((e, i) => (
     <Disclosure
       key={e.id}
@@ -31,7 +32,14 @@ function StintList({
         </>
       }
     >
-      <StintEditor library={library} row={e} />
+      <div className="actBar">
+        {e.laps.map((l) => (
+          <span key={l.number}>
+            <small>{l.number}</small> <b>{num(l.duration)} s</b>
+          </span>
+        ))}
+      </div>
+      {data && <AssignmentForm vehicles={library} data={data} cars={[e]} single />}
     </Disclosure>
   ));
 }

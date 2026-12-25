@@ -1,8 +1,9 @@
 import asyncio
+from contextlib import closing
 import csv
 import io
-import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -15,8 +16,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from fastapi import Request
-from run_fixture import RunClient
-from src.auth import UserManager
+from run_fixture import RunClient, save_setup
 from src.web.api import create_api
 from src.web.measurements import analyse
 from src.web.schemas import Calibration
@@ -26,13 +26,10 @@ class StudioTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        manager = UserManager(str(self.root/'users.json'))
-        manager.register('alice', 'test-password-123')
-        manager.register('bobby', 'test-password-123')
-        self.client = RunClient(create_api(self.root, serve_frontend=False), self.root)
+        self.app = create_api(self.root, serve_frontend=False)
+        self.client = RunClient(self.app, self.root)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
-        self.login('alice')
         source = self.root/'source.avi'
         writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*'MJPG'), 20, (160, 100))
         for n in range(12):
@@ -44,23 +41,6 @@ class StudioTests(unittest.TestCase):
         response = self.client.post('/api/videos', files={'file':('race.avi',self.payload,'video/x-msvideo')})
         self.assertEqual(response.status_code,200,response.text)
         self.id = self.client.import_run(response.json()['id'])
-
-    def login(self,name):
-        self.assertEqual(self.client.post('/api/login',json={'username':name,'password':'test-password-123'}).status_code,200)
-
-    def test_login_uses_the_registered_workspace_key(self):
-        self.client.post('/api/logout')
-        self.login(' ALICE ')
-        self.assertEqual(self.client.get('/api/me').json()['username'], 'alice')
-        self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code, 200)
-
-    def test_auth_and_recording_isolation(self):
-        self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code,200)
-        self.login('bobby')
-        self.assertEqual(self.client.get('/api/videos').json(),[])
-        self.assertEqual(self.client.get(f'/api/videos/{self.id}').status_code,404)
-        self.client.post('/api/logout')
-        self.assertEqual(self.client.get('/api/videos').status_code,401)
 
     def test_duplicate_recordings_report_separate_saved_results(self):
         other = self.client.post('/api/videos', files={'file': ('race.avi', self.payload, 'video/x-msvideo')})
@@ -100,7 +80,7 @@ class StudioTests(unittest.TestCase):
     def test_preview_range_skips_busy_encoder_but_refreshes_stale_file(self):
         from src.web.services.recording_store import RecordingStore
         url = f'/api/videos/{self.id}/preview'
-        folder = self.root/'users'/'alice'/'studio'/self.id
+        folder = self.root/'studio'/self.id
         folder.mkdir(parents=True, exist_ok=True)
         preview = folder/'preview.mp4'
         preview.write_bytes(b'ready preview')
@@ -123,7 +103,7 @@ class StudioTests(unittest.TestCase):
 
     def test_shutdown_stops_encoder_and_preserves_previous_preview(self):
         url = f'/api/videos/{self.id}/preview'
-        folder = self.root/'users'/'alice'/'studio'/self.id
+        folder = self.root/'studio'/self.id
         folder.mkdir(parents=True, exist_ok=True)
         preview = folder/'preview.mp4'
         preview.write_bytes(b'previous')
@@ -148,7 +128,10 @@ class StudioTests(unittest.TestCase):
             start.assert_called_once()
 
     def test_invalid_inputs_and_cross_origin_are_rejected(self):
-        self.assertEqual(self.client.post('/api/logout',headers={'Origin':'https://example.com'}).status_code,403)
+        before = self.client.get('/api/activities').json()
+        self.assertEqual(self.client.post('/api/activities',json={'name':'Club','date':'2026-12-16'},
+                                          headers={'Origin':'https://example.com'}).status_code,403)
+        self.assertEqual(self.client.get('/api/activities').json(), before)
         self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/99').status_code,422)
         body={'frame':0,'cars':[{'id':1,'name':'Car','bbox':[-5,0,20,20]}]}
         self.assertEqual(self.client.post(f'/api/videos/{self.id}/track',json=body).status_code,422)
@@ -161,7 +144,7 @@ class StudioTests(unittest.TestCase):
         indices = corners + [(i,j) for i in range(1,6) for j in range(1,4)]
         tiles = [[20+20*i,10+20*j,i,j] for i,j in indices]
         body = dict(points=[p[:2] for p in tiles[:4]], width=3, height=2,
-                    use_grid=False, tile_points=tiles)
+                    tile_points=tiles)
         response = self.client.put(url+'/calibration',json=body)
         self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.json()['tile_points'],tiles)
@@ -180,13 +163,10 @@ class StudioTests(unittest.TestCase):
         for change in (dict(reference=15),dict(width=1.25),dict(height=100)):
             self.assertEqual(self.client.post(url+'/calibration/detect',json=draft|change).status_code,422)
         self.assertEqual(self.client.get(url).json()['calibration']['reference'],0)
-        for changes in [dict(use_grid=True),dict(width=2),dict(tile_points=tiles[:11]),
+        for changes in [dict(width=2),dict(tile_points=tiles[:11]),
                         dict(tile_points=tiles+[tiles[-1]])]:
             self.assertEqual(self.client.put(url+'/calibration',json=body | changes).status_code,422)
         self.assertEqual(self.client.get(url).json()['calibration']['tile_points'],tiles)
-        self.login('bobby')
-        for route in ('inspect','detect'):
-            self.assertEqual(self.client.post(url+'/calibration/'+route,json=body).status_code,404)
 
     def test_automatic_tile_grid_is_a_draft_until_saved(self):
         url = f'/api/videos/{self.id}'
@@ -226,15 +206,13 @@ class StudioTests(unittest.TestCase):
             self.assertFalse(any(call.kwargs['dotted'] for call in detect.call_args_list))
         self.assertIsNone(self.client.get(url).json()['calibration'])
         # The draft is a valid calibration when the user saves it.
-        body = {k: draft[k] for k in ('points','width','height','reference','tile_points')} | dict(use_grid=False)
+        body = {k: draft[k] for k in ('points','width','height','reference','tile_points')}
         self.assertEqual(self.client.put(url+'/calibration',json=body).status_code,200)
         # The test clip has no floor. A grid that cannot be fitted is refused too.
         self.assertEqual(self.client.post(url+'/calibration/auto').status_code,422)
         with patch('src.web.routes.calibration.detect_grid',return_value=found | dict(tile_points=tiles[:8])):
             self.assertEqual(self.client.post(url+'/calibration/auto').status_code,422)
         self.assertEqual(self.client.post(url+'/calibration/auto?reference=12').status_code,422)
-        self.login('bobby')
-        self.assertEqual(self.client.post(url+'/calibration/auto').status_code,404)
 
     def test_completed_calibration_does_not_wait_for_another_message(self):
         url = f'/api/videos/{self.id}'
@@ -261,9 +239,10 @@ class StudioTests(unittest.TestCase):
         # Simulate the browser dropping a live request through the real middleware.
         url = f'/api/videos/{self.id}'
         request = self.client.build_request('POST', url + '/calibration/auto',
-                                            headers={'X-RC-Setup': self.client.links[self.id].setup_version()})
+                                            headers={'X-RC-Setup': self.client.links[self.id].setup().version})
         scope = dict(type='http', method='POST', path=request.url.path, query_string=b'',
-                     headers=[(k.lower(), v) for k, v in request.headers.raw], scheme='http', http_version='1.1')
+                     headers=[(k.lower(), v) for k, v in request.headers.raw], scheme='http', http_version='1.1',
+                     client=('127.0.0.1', 5000))
         started = threading.Event()
         stopped = threading.Event()
         events = [{'type': 'http.request', 'body': b''}]
@@ -304,7 +283,7 @@ class StudioTests(unittest.TestCase):
         def submit():
             return self.client.post(url+'/lens',files={'file':('board.avi',self.payload,'video/x-msvideo')})
         with patch('src.web.routes.recordings.calibrate_video',return_value=lens) as estimate:
-            self.assertEqual(submit().json(), lens)
+            self.assertEqual(submit().json(), dict(lens=lens, calibration=None))
             self.assertEqual(estimate.call_args.args[1:],(160,100))
             self.assertFalse(estimate.call_args.args[0].exists())
         self.assertEqual(submit().status_code,422)
@@ -312,194 +291,88 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.delete(url+'/lens').status_code,200)
         self.assertIsNone(self.client.get(url).json()['lens'])
 
+    def test_lens_change_finds_the_limits_again_in_the_same_revision(self):
+        url = f'/api/videos/{self.id}'
+        lens = dict(K=[[150.,0.,80.],[0.,150.,50.],[0.,0.,1.]],D=[-.04,0.,0.,0.,0.],
+                    width=160,height=100,rms=.25,views=15)
+        mask = dict(outer=[[0,0],[.8,0],[.8,.5],[0,.5]], holes=[])
+        cal = dict(points=[[20,20],[100,20],[100,70],[20,70]], width=.8, height=.5, drive_mask=mask)
+        self.client.put(url+'/calibration', json=cal).raise_for_status()
+        recording = self.client.links[self.id]
+        found = self.limits_fixture()[2]
+        outline = found.model_dump(mode='json')
+        with patch('src.web.routes.recordings.calibrate_video', return_value=lens), \
+                patch('src.web.services.calibration_edits.detect_limits', return_value=found):
+            changes = [lambda: self.client.post(url+'/lens', files={'file':('board.avi',self.payload,'video/x-msvideo')}),
+                       lambda: self.client.delete(url+'/lens')]
+            for change, expected in zip(changes, (lens, None)):
+                self.client.put(url+'/calibration', json=cal).raise_for_status()
+                before = recording.setup()
+                stale = self.client.delete(url+'/lens', headers={'X-RC-Setup': str(before.revision - 1)})
+                self.assertEqual((stale.status_code, stale.headers['X-RC-Conflict']), (409, 'setup'))
+                reply = change().raise_for_status()
+                saved = recording.setup()
+                self.assertEqual((saved.revision, reply.headers['X-RC-Setup']), (before.revision + 1, saved.version))
+                self.assertEqual(saved.lens, expected)
+                self.assertEqual(reply.json(), dict(lens=expected, calibration=saved.calibration.model_dump(mode='json')))
+                self.assertEqual(saved.calibration.drive_mask, found)
+
+    def peer_setup(self, **documents):
+        # Another window commits a setup edit, which moves the revision.
+        return save_setup(self.client.store, self.id, **documents)
+
+    def saved_calibration(self):
+        calibration = self.client.links[self.id].setup().calibration
+        return calibration and calibration.model_dump(mode='json')
+
     def limits_fixture(self):
         from src.core.drivable import DriveMask
         url = f'/api/videos/{self.id}/calibration'
-        path = self.root/'users'/'alice'/'studio'/self.id/'calibration.json'
-        path.parent.mkdir(parents=True, exist_ok=True)
         saved = Calibration(points=[[20,20],[100,20],[100,70],[20,70]],
                             width=.8, height=.5).model_dump(mode='json')
         found = DriveMask(outer=[[-.15,-.15],[1.3,-.15],[1.3,.75],[-.15,.75]])
-        return url, path, saved, found
+        return url, saved, found
 
-    def test_backfill_checks_old_calibration_once_even_when_no_limits_found(self):
-        url, path, saved, found = self.limits_fixture()
-        endpoint = url + '/backfill-limits'
-        for mask in (found, None):
-            with self.subTest(found=bool(mask)), patch('src.web.routes.calibration.detect_limits',
-                                                       return_value=mask) as detect:
-                path.write_text(json.dumps(saved))
-                expected = dict(saved, limits_checked=True, drive_mask=mask and mask.model_dump(mode='json'))
-                response = self.client.post(endpoint, json=saved)
-                self.assertEqual(response.status_code, 200, response.text)
-                self.assertEqual(response.json(), expected)
-                self.assertIsNone(self.client.post(endpoint, json=expected).raise_for_status().json())
-                self.assertEqual(json.loads(path.read_text()), expected)
-                detect.assert_called_once()
-
-    def test_backfill_skips_missing_changed_drawn_and_cleared_calibrations(self):
-        url, path, saved, found = self.limits_fixture()
-
-        def skip(body):
-            before = path.read_bytes() if path.exists() else None
-            response = self.client.post(url + '/backfill-limits', json=body)
-            self.assertEqual(response.status_code, 200, response.text)
-            self.assertIsNone(response.json())
-            self.assertEqual(path.read_bytes() if path.exists() else None, before)
-
-        with patch('src.web.routes.calibration.detect_limits') as detect:
-            skip(saved)
-            path.write_text(json.dumps(dict(saved, width=1.2)))
-            skip(saved)
-            for mask in (found.model_dump(mode='json'), None):
-                current = self.client.put(url, json=dict(saved, drive_mask=mask)).raise_for_status().json()
-                skip(current)
-                skip(saved)
-            detect.assert_not_called()
-
-    def test_backfill_and_legacy_save_reject_changes_during_detection(self):
-        url, path, saved, found = self.limits_fixture()
+    def test_save_rejects_changes_during_detection(self):
+        url, saved, found = self.limits_fixture()
         lens = dict(K=[[150.,0.,80.],[0.,150.,50.],[0.,0.,1.]], D=[-.04,0.,0.,0.,0.],
                     width=160, height=100, rms=.25, views=15)
-        for method, suffix, status in [('PUT', '?auto_limits=true', 409), ('POST', '/backfill-limits', 200)]:
-            for field, value in [('width', 1.2), ('finish', [[40,20],[40,70]]), ('lens', lens)]:
-                with self.subTest(method=method, field=field):
-                    path.write_text(json.dumps(saved))
-                    lens_path = path.with_name('lens.json')
-                    lens_path.unlink(missing_ok=True)
-                    newer = saved if field == 'lens' else {**saved, field: value}
+        moved = dict(saved, width=1.1)
+        for field, value in [('width', 1.2), ('finish', [[40,20],[40,70]]), ('lens', lens)]:
+            with self.subTest(field=field):
+                self.peer_setup(calibration=saved, lens=None)
+                newer = saved if field == 'lens' else {**saved, field: value}
 
-                    def update(*args):
-                        # Simulate publication after reading the old projection but before committing its mask.
-                        if field == 'lens':
-                            lens_path.write_text(json.dumps(lens))
-                        else:
-                            path.write_text(json.dumps(newer))
-                        return found
+                def update(*args):
+                    # A peer commits after the old projection was read but before its mask is saved.
+                    self.peer_setup(**(dict(lens=lens) if field == 'lens' else dict(calibration=newer)))
+                    return found
 
-                    with patch('src.web.routes.calibration.detect_limits', side_effect=update) as detect:
-                        response = self.client.request(method, url + suffix, json=saved)
-                    self.assertEqual(response.status_code, status, response.text)
-                    if method == 'POST':
-                        self.assertIsNone(response.json())
-                    detect.assert_called_once()
-                    self.assertEqual(json.loads(path.read_text()), newer)
-                    if field == 'lens':
-                        self.assertEqual(json.loads(lens_path.read_text()), lens)
+                with patch('src.web.services.calibration_edits.detect_limits', side_effect=update) as detect:
+                    response = self.client.put(url + '?auto_limits=true', json=moved)
+                self.assertEqual(response.status_code, 409, response.text)
+                self.assertEqual(response.headers['X-RC-Conflict'], 'setup')
+                detect.assert_called_once()
+                self.assertEqual(self.saved_calibration(), newer)
+                self.assertEqual(self.client.links[self.id].setup().lens, lens if field == 'lens' else None)
 
-    def overlapping_backfills(self, url, saved, outcome, during=None):
-        from src.web.services.recording_store import Recording
-        endpoint = url + '/backfill-limits'
-        entered, reopened, release = threading.Event(), threading.Event(), threading.Event()
-        read = Recording.calibration
-
-        def mark_read(*args, **kwargs):
-            current = read(*args, **kwargs)
-            reopened.set()
-            return current
-
-        def pause(*args):
-            entered.set()
-            self.assertTrue(release.wait(10))
-            if isinstance(outcome, Exception):
-                raise outcome
-            return outcome
-
-        with patch('src.web.routes.calibration.detect_limits', side_effect=pause) as detect, \
-                ThreadPoolExecutor(3) as pool:
-            first = pool.submit(self.client.post, endpoint, json=saved)
-            try:
-                self.assertTrue(entered.wait(5))
-                # The second request reads the snapshot under the same lock used for publication.
-                with patch.object(Recording, 'calibration', mark_read):
-                    second = pool.submit(self.client.post, endpoint, json=saved)
-                    self.assertTrue(reopened.wait(5))
-                if during:
-                    pool.submit(during).result(timeout=5)
-            finally:
-                release.set()
-        self.assertEqual(detect.call_count, 1)
-        return first, second
-
-    def test_overlapping_backfills_detect_limits_once(self):
-        url, path, saved, found = self.limits_fixture()
-
-        def stale():
-            response = self.client.post(url + '/backfill-limits', json=dict(saved, width=1.2))
-            self.assertEqual(response.status_code, 200)
-            self.assertIsNone(response.json())
-
-        for mask in (found, None):
-            with self.subTest(found=bool(mask)):
-                path.write_text(json.dumps(saved))
-                expected = dict(saved, limits_checked=True, drive_mask=mask and mask.model_dump(mode='json'))
-                for request in self.overlapping_backfills(url, saved, mask, stale):
-                    response = request.result(timeout=5)
-                    self.assertEqual(response.status_code, 200)
-                    self.assertEqual(response.json(), expected)
-                self.assertEqual(json.loads(path.read_text()), expected)
-
-    def test_explicit_clear_supersedes_both_backfills(self):
-        url, path, saved, found = self.limits_fixture()
-        path.write_text(json.dumps(saved))
-
-        def clear():
-            self.client.put(url, json=dict(saved, drive_mask=None)).raise_for_status()
-
-        for request in self.overlapping_backfills(url, saved, found, clear):
-            response = request.result(timeout=5)
-            self.assertEqual(response.status_code, 200)
-            self.assertIsNone(response.json())
-        self.assertEqual(json.loads(path.read_text()), dict(saved, limits_checked=True))
-
-    def test_failed_backfill_releases_waiters_and_allows_retry(self):
-        url, path, saved, found = self.limits_fixture()
-        path.write_text(json.dumps(saved))
-        first, second = self.overlapping_backfills(url, saved, RuntimeError('detector failed'))
-        with self.assertRaisesRegex(RuntimeError, 'detector failed'):
-            first.result(timeout=5)
-        error = second.exception(timeout=5)
-        if error is None:
-            self.assertIsNone(second.result().json())
-        else:
-            self.assertIsInstance(error, RuntimeError)
-            self.assertIn('detector failed', str(error))
-        self.assertEqual(json.loads(path.read_text()), saved)
-        with patch('src.web.routes.calibration.detect_limits', return_value=found) as retry:
-            result = self.client.post(url + '/backfill-limits', json=saved).raise_for_status()
-            self.assertEqual(result.json()['drive_mask'], found.model_dump(mode='json'))
-            retry.assert_called_once()
-
-    def test_backfill_yields_to_explicit_projection_save_even_if_it_finishes_first(self):
-        url, path, saved, found = self.limits_fixture()
-        path.write_text(json.dumps(saved))
-        entered = [threading.Event(), threading.Event()]
-        release = [threading.Event(), threading.Event()]
-
-        def pause(*args):
-            index = 1 if entered[0].is_set() else 0
-            entered[index].set()
-            self.assertTrue(release[index].wait(10))
-            return None if index else found
-
-        with patch('src.web.routes.calibration.detect_limits', side_effect=pause), ThreadPoolExecutor(2) as pool:
-            reading = pool.submit(self.client.post, url + '/backfill-limits', json=saved)
-            try:
-                self.assertTrue(entered[0].wait(5))
-                writing = pool.submit(self.client.put, url + '?auto_limits=true', json=dict(saved, width=1.2))
-                self.assertTrue(entered[1].wait(5))
-                release[0].set()
-                skipped = reading.result(timeout=5)
-                interim = json.loads(path.read_text())
-            finally:
-                for event in release:
-                    event.set()
-            updated = writing.result(timeout=5)
-        self.assertEqual((skipped.status_code, updated.status_code), (200, 200))
-        self.assertIsNone(skipped.json())
-        self.assertEqual(interim, saved)
-        self.assertEqual(updated.json(), dict(saved, width=1.2, limits_checked=True))
-        self.assertEqual(json.loads(path.read_text()), updated.json())
+    def test_limits_are_found_once_per_projection(self):
+        url, saved, found = self.limits_fixture()
+        outline = found.model_dump(mode='json')
+        with patch('src.web.services.calibration_edits.detect_limits', return_value=found) as detect:
+            first = self.client.put(url + '?auto_limits=true', json=saved).json()
+            self.assertEqual(first['drive_mask'], outline)
+            # The driver clears the limits. Later saves of this projection keep that choice.
+            cleared = self.client.put(url, json=dict(first, drive_mask=None)).json()
+            self.assertIsNone(cleared['drive_mask'])
+            self.assertIsNone(self.client.put(url + '?auto_limits=true', json=cleared).json()['drive_mask'])
+            detect.assert_called_once()
+            self.assertEqual(self.client.put(url + '?auto_limits=true', json=dict(cleared, width=1)).json()['drive_mask'], outline)
+            self.assertEqual(detect.call_count, 2)
+            # An outline of the previous projection does not fit the new one.
+            detect.return_value = None
+            self.assertIsNone(self.client.put(url, json=dict(first, width=1.3)).json()['drive_mask'])
+            self.assertEqual(detect.call_count, 3)
 
     def test_detect_limits_on_first_save_and_preview_without_overwriting(self):
         from src.core.drivable import DriveMask
@@ -507,65 +380,33 @@ class StudioTests(unittest.TestCase):
         cal = dict(points=[[20,20],[100,20],[100,70],[20,70]], width=.8, height=.5)
         first = DriveMask(outer=[[-.15,-.15],[1.3,-.15],[1.3,.75],[-.15,.75]])
         auto = url + '/calibration?auto_limits=true'
-        with patch('src.web.routes.calibration.detect_limits', return_value=first):
+        with patch('src.web.services.calibration_edits.detect_limits', return_value=first):
             saved = self.client.put(auto, json=cal).json()
         self.assertEqual(saved['drive_mask'], first.model_dump(mode='json'))
         manual = dict(outer=[[0,0],[.8,0],[.8,.5],[0,.5]], holes=[])
         self.client.put(url+'/calibration', json=dict(cal, drive_mask=manual)).raise_for_status()
-        with patch('src.web.routes.calibration.detect_limits', return_value=first):
+        with patch('src.web.services.calibration_edits.detect_limits', return_value=first):
             view = self.client.get(url+'/limits?detect=true').json()
             self.assertEqual(view['suggestedLimits'], saved['drive_mask'])
             for point in first.outer:
                 for n, dimension in enumerate(('width', 'height')):
                     pixel = (point[n] - view['maskOrigin'][n]) * view['ppm']
                     self.assertTrue(0 <= pixel < view[dimension])
+            # A driver can only extend the outline over floor that the editor shows.
+            low = np.asarray(view['maskOrigin'])
+            high = low + np.divide([view['width'], view['height']], view['ppm'])
+            self.assertTrue((low <= np.min(first.outer, axis=0) - 1).all())
+            self.assertTrue((high >= np.max(first.outer, axis=0) + 1).all())
             self.assertEqual(self.client.get(url).json()['calibration']['drive_mask'], manual)
             self.assertEqual(self.client.put(auto, json=cal).json()['drive_mask'], manual)
             removed = self.client.put(url+'/calibration', json=dict(cal, drive_mask=None)).json()
             self.assertIsNone(removed['drive_mask'])
             self.assertIsNone(self.client.put(auto, json=cal).json()['drive_mask'])
 
-    def test_detect_limits_once_for_calibrations_saved_before_detection(self):
-        from src.core.drivable import DriveMask
-        url = f'/api/videos/{self.id}'
-        cal = dict(points=[[20,20],[100,20],[100,70],[20,70]], width=.8, height=.5)
-        auto = url + '/calibration?auto_limits=true'
-        found = DriveMask(outer=[[-.15,-.15],[1.3,-.15],[1.3,.75],[-.15,.75]])
-        self.client.put(url+'/calibration', json=cal).raise_for_status()
-        # A calibration file from 0.4.4 has neither limits nor the checked flag.
-        path = next((self.root/'users'/'alice').rglob('calibration.json'))
-        legacy = json.loads(path.read_text())
-        legacy.pop('limits_checked')
-        path.write_text(json.dumps(legacy))
-        self.assertFalse(self.client.get(url).json()['calibration']['limits_checked'])
-        with patch('src.web.routes.calibration.detect_limits', return_value=found) as detect:
-            saved = self.client.put(auto, json=cal).json()
-            self.assertEqual(saved['drive_mask'], found.model_dump(mode='json'))
-            self.assertTrue(saved['limits_checked'])
-            # The driver clears the limits. Later saves never detect them again.
-            cleared = self.client.put(url+'/calibration', json=dict(saved, drive_mask=None)).json()
-            self.assertIsNone(cleared['drive_mask'])
-            self.assertIsNone(self.client.put(auto, json=cleared).json()['drive_mask'])
-            self.assertEqual(detect.call_count, 1)
-            # A new projection invalidates the decision and detects again.
-            moved = self.client.put(auto, json=dict(cleared, width=1)).json()
-            self.assertEqual(moved['drive_mask'], found.model_dump(mode='json'))
-            self.assertEqual(detect.call_count, 2)
-        with patch('src.web.routes.calibration.detect_limits', return_value=None) as detect:
-            # Nothing found is also a decision. Opening the recording again does not retry.
-            missing = self.client.put(url+'/calibration', json=dict(moved, drive_mask=None, width=.8)).json()
-            missing['limits_checked'] = False
-            path.write_text(json.dumps(missing))
-            first = self.client.put(auto, json=missing).json()
-            self.assertIsNone(first['drive_mask'])
-            self.assertTrue(first['limits_checked'])
-            self.client.put(auto, json=first).raise_for_status()
-            self.assertEqual(detect.call_count, 1)
-
     def test_boundary_failure_does_not_block_mapping(self):
         url = f'/api/videos/{self.id}'
         cal = dict(points=[[0,0],[100,0],[100,80],[0,80]], width=1, height=.8)
-        with patch('src.web.routes.calibration.detect_limits', side_effect=ValueError('no mat')):
+        with patch('src.web.services.calibration_edits.detect_limits', side_effect=ValueError('no mat')):
             result = self.client.put(url+'/calibration?auto_limits=true', json=cal)
             self.assertEqual(result.status_code, 200)
             self.assertIsNone(result.json()['drive_mask'])
@@ -612,17 +453,36 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(job['status'], 'done', job)
         return self.client.get(f'/api/videos/{self.id}/results').json()
 
+    def test_a_report_names_the_limits_that_its_tracking_used(self):
+        url = f'/api/videos/{self.id}'
+        body = dict(frame=2, end_frame=9, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
+        self.assertIsNone(self.wait_for_result(self.client.post(url + '/track', json=body))['limits'])
+        cal = dict(points=[[0, 0], [100, 0], [100, 80], [0, 80]], width=1, height=.8)
+        narrow = dict(outer=[[0, 0], [20, 0], [20, 30], [0, 30]], holes=[])
+        wide = dict(narrow, outer=[[0, 0], [20, 0], [20, 30], [0, 29]])
+        self.client.put(url + '/calibration', json=dict(cal, drive_mask=narrow)).raise_for_status()
+        report = self.wait_for_result(self.client.post(url + '/track', json=body))
+        self.assertEqual(report['limits'], report['calibration']['drive_mask'])
+        self.client.put(url + '/calibration', json=dict(cal, drive_mask=wide)).raise_for_status()
+        current = self.client.get(url + '/results').json()
+        self.assertEqual((current['limits'], current['calibration']['drive_mask']), (narrow, wide))
+        # A gap scan and a correction keep positions that the old limits decided.
+        self.assertEqual(self.wait_for_result(self.client.post(url + '/recover', json=dict(
+            rf_detr=False, bidirectional=True)))['limits'], narrow)
+        corrected = dict(id=1, name='A', bbox=[30, 40, 20, 15])
+        self.assertEqual(self.wait_for_result(self.client.post(url + '/track', json=dict(
+            frame=5, end_frame=9, cars=[corrected], keep_prefix=True)))['limits'], narrow)
+        self.assertEqual(self.wait_for_result(self.client.post(url + '/track', json=body))['limits'], wide)
+
     def test_job_visibility_and_cancellation_before_publication(self):
         url = f'/api/videos/{self.id}'
         body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
         self.wait_for_result(self.client.post(url + '/track', json=body))
-        path = self.root / 'users' / 'alice' / 'studio' / self.id / 'tracks.json'
-        before = path.read_bytes()
-        self.login('bobby')
+        recording = self.client.links[self.id]
+        before = recording.tracks_version(), self.client.get(url + '/results').content
         other = self.client.post('/api/videos', files={'file': ('other.avi', self.payload)})
         other_url = '/api/videos/' + self.client.import_run(other.json()['id'])
         self.assertEqual(self.wait_for_job(self.client.post(other_url + '/track', json=body))['status'], 'done')
-        self.login('alice')
         entered, release = threading.Event(), threading.Event()
 
         def pause(*args, **kwargs):
@@ -643,9 +503,7 @@ class StudioTests(unittest.TestCase):
                                      (source.session_id, source.run_id, self.id))
                 self.assertEqual(self.client.get('/api/jobs').json(), [job])
                 self.assertEqual(self.client.patch(url + '/cars/1', json={'name': 'Busy'}).status_code, 409)
-                self.login('bobby')
-                self.assertEqual(self.client.get('/api/jobs').json(), [])
-                for denied in (self.client.get(job_url), self.client.post(job_url + '/cancel')):
+                for denied in (self.client.get('/api/jobs/unknown'), self.client.post('/api/jobs/unknown/cancel')):
                     self.assertEqual(denied.status_code, 404)
                     self.assertEqual(denied.json(), {'detail': 'Job not found.'})
                 conflict = self.client.post(other_url + '/track', json=body)
@@ -656,14 +514,13 @@ class StudioTests(unittest.TestCase):
                 self.assertEqual(scan.status_code, 409)
                 self.assertEqual(scan.json()['detail'], 'Finish the current tracking run first.')
                 self.assertEqual(self.client.patch(other_url + '/cars/1', json={'name': 'B'}).status_code, 200)
-                self.login('alice')
                 self.assertEqual(self.client.post(job_url + '/cancel').json(), job)
             finally:
                 release.set()
             self.assertEqual(self.wait_for_job(reply)['status'], 'cancelled')
         self.assertEqual(self.client.get('/api/jobs').json(), [])
-        self.assertEqual(path.read_bytes(), before)
-        self.assertFalse(path.with_name('previous.json').exists())
+        self.assertEqual((recording.tracks_version(), self.client.get(url + '/results').content), before)
+        self.assertEqual(list(recording.folder.glob('tracks-*.json')), [recording.tracks_file(before[0])])
         self.wait_for_result(self.client.post(url + '/track', json=body))
         self.assertEqual(self.client.get(job_url).json()['status'], 'cancelled')
 
@@ -704,22 +561,19 @@ class StudioTests(unittest.TestCase):
         self.wait_for_result(self.client.post(url + '/track', json=body))
         self.assertEqual(self.client.get('/api/jobs/' + job['id']).json(), job)
 
-    def test_terminal_status_survives_another_owner_and_a_late_cancel(self):
+    def test_terminal_status_survives_another_job_and_a_late_cancel(self):
         url = f'/api/videos/{self.id}'
         body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
         done = self.wait_for_job(self.client.post(url + '/track', json=body))
         self.assertEqual(done['status'], 'done')
         old = '/api/jobs/' + done['id']
-        self.login('bobby')
         other = self.client.post('/api/videos', files={'file': ('second.avi', self.payload)})
         other_url = '/api/videos/' + self.client.import_run(other.json()['id'])
         result = self.wait_for_job(self.client.post(other_url + '/track', json=body))
         self.assertEqual(result['status'], 'done')
-        self.assertEqual(self.client.get(old).status_code, 404)
-        self.assertEqual(self.client.post(old + '/cancel').status_code, 404)
-        self.login('alice')
+        self.assertEqual(self.client.post(old + '/cancel').json(), done)
         self.assertEqual(self.client.get(old).json(), done)
-        self.assertEqual(self.client.get('/api/jobs/' + result['id']).status_code, 404)
+        self.assertEqual(self.client.get('/api/jobs/' + result['id']).json(), result)
         entered, release = threading.Event(), threading.Event()
 
         def pause(*args, **kwargs):
@@ -757,33 +611,50 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(self.client.get(second).status_code, 404)
             self.assertEqual(self.client.get(latest).json()['conflict'], 'tracks')
 
-    def test_failed_publication_preserves_both_generations_and_allows_retry(self):
+    def test_failed_publication_preserves_the_previous_analysis_and_allows_retry(self):
         url = f'/api/videos/{self.id}'
         body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
-        current = self.root / 'users' / 'alice' / 'studio' / self.id / 'tracks.json'
-        previous = current.with_name('previous.json')
+        recording = self.client.links[self.id]
         self.wait_for_result(self.client.post(url + '/track', json=dict(body, end_frame=7)))
-        first = current.read_bytes()
+        first = recording.tracks_version()
         self.wait_for_result(self.client.post(url + '/track', json=dict(body, end_frame=8)))
-        second = current.read_bytes()
+        second = recording.tracks_version()
         self.assertNotEqual(first, second)
-        self.assertEqual(previous.read_bytes(), first)
-        replace = Path.replace
+        report = self.client.get(url + '/results').content
+        saved = [recording.tracks_file(second)]
+        self.assertEqual(list(recording.folder.glob('tracks-*.json')), saved)
+        samples = saved[0].read_bytes()
+        opened = Path.open
 
-        def fail_current(source, target):
-            if target == current:
+        def full_disk(path, mode='r', *args, **kwargs):
+            if 'x' in mode and path.name.startswith('tracks-'):
                 raise OSError('Cannot publish result')
-            return replace(source, target)
+            return opened(path, mode, *args, **kwargs)
 
-        with patch.object(Path, 'replace', fail_current):
+        def rejected(message):
             for action, options in (('/track', body), ('/recover', {'rf_detr': False})):
                 job = self.wait_for_job(self.client.post(url + action, json=options))
-                self.assertEqual((job['status'], job['message']), ('error', 'Cannot publish result'))
-                self.assertEqual(current.read_bytes(), second)
-                self.assertEqual(previous.read_bytes(), first)
+                self.assertEqual((job['status'], job['message']), ('error', message))
+                self.assertEqual(recording.tracks_version(), second)
+                self.assertEqual(self.client.get(url + '/results').content, report)
+                self.assertEqual(list(recording.folder.glob('tracks-*.json')), saved)
+                self.assertEqual(saved[0].read_bytes(), samples)
+
+        with patch.object(Path, 'open', full_disk):
+            rejected('Cannot publish result')
+        # The samples are written but the catalogue refuses the new analysis.
+        with closing(sqlite3.connect(recording.catalogue.path)) as db:
+            with db:
+                db.execute("""CREATE TRIGGER fail BEFORE INSERT ON analysis
+                              BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
+            rejected('Could not access the activity library.')
+            with db:
+                db.execute('DROP TRIGGER fail')
         result = self.wait_for_result(self.client.post(url + '/track', json=body))
         self.assertEqual(result['end_frame'], 11)
-        self.assertEqual(previous.read_bytes(), second)
+        self.assertNotEqual(recording.tracks_version(), second)
+        self.assertEqual(list(recording.folder.glob('tracks-*.json')),
+                         [recording.tracks_file(recording.tracks_version())])
 
     def test_analysis_range_is_inclusive_and_keeps_source_times(self):
         from src.core.frame_reader import read_frames
@@ -898,12 +769,15 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(result['association']['appearance_status'], 'off')
         self.assertNotIn('appearance_returns', result['association'])
 
+    def test_car_cannot_be_renamed_before_tracking(self):
+        response = self.client.patch(f'/api/videos/{self.id}/cars/4', json=dict(name='Red'))
+        self.assertEqual(response.status_code, 404, response.text)
+
     def test_names_persist_without_retracking_or_reordering_cars(self):
         url = f'/api/videos/{self.id}'
         cars = [dict(id=4, name='  赤兔  ', bbox=[20,40,20,15]),
                 dict(id=2, name='White', bbox=[102,55,18,14])]
         rename = url + '/cars/4'
-        self.assertEqual(self.client.patch(rename, json=dict(name='Red')).status_code, 404)
         before = self.wait_for_result(self.client.post(url+'/track', json=dict(frame=0,end_frame=7,cars=cars)))
         self.assertEqual(before['cars'][0]['name'], '赤兔')
         for invalid in ('', '   ', 'x'*41, 'a\nb'):
@@ -920,8 +794,6 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.patch(rename, json=dict(name='=1+2')).status_code, 200)
         row = next(csv.DictReader(io.StringIO(self.client.get(url+'/export/csv').text)))
         self.assertEqual(row['car_name'], "'=1+2")
-        self.login('bobby')
-        self.assertEqual(self.client.patch(rename, json=dict(name='Other')).status_code, 404)
 
     def test_real_tracking_from_nonzero_frame_and_download(self):
         cal={'points':[[0,0],[100,0],[100,80],[0,80]],'width':1,'height':.8}
@@ -948,9 +820,6 @@ class StudioTests(unittest.TestCase):
         image = result['bird']['image']
         self.assertEqual(self.client.get(image).headers['content-type'],'image/jpeg')
         self.assertEqual(self.client.get(f'/api/videos/{self.id}/export/json').json()['bird'],result['bird'])
-        self.login('bobby')
-        self.assertEqual(self.client.get(image).status_code,404)
-        self.assertEqual(self.client.get('/api/jobs/'+jid).status_code,404)
 
     def test_correcting_one_car_preserves_prefix_and_starts_new_speed_window(self):
         url = '/api/videos/'+self.id
@@ -974,6 +843,36 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(samples[5]['state'],'corrected')
         self.assertIsNone(samples[5]['speed'])
         self.assertEqual(corrected['start_frame'],2)
+
+    def test_frame_registration_reports_progress_and_stops_on_cancel(self):
+        url = f'/api/videos/{self.id}'
+        ring = [[0, 0], [1, 0], [1, .8], [0, .8]]
+        cal = dict(points=[[0, 0], [100, 0], [100, 80], [0, 80]], width=1, height=.8,
+                   drive_mask=dict(outer=ring, holes=[]))
+        self.client.put(url + '/calibration', json=cal).raise_for_status()
+        halfway, release = threading.Event(), threading.Event()
+
+        def register(path, reference, anchors, *, progress, **options):
+            progress(.5)
+            halfway.set()
+            self.assertTrue(release.wait(5))
+            progress(.75)
+            self.fail('Registration continued after the job was cancelled')
+
+        body = dict(frame=0, cars=[dict(id=1, name='Car', bbox=[20, 40, 20, 15])])
+        with patch('src.core.bird.align_frames', side_effect=register):
+            job = self.client.post(url + '/track', json=body).raise_for_status()
+            job_url = '/api/jobs/' + job.json()['id']
+            try:
+                self.assertTrue(halfway.wait(5))
+                running = self.client.get(job_url).json()
+                self.assertEqual(running['message'], 'Matching each frame to the track map')
+                self.assertAlmostEqual(running['progress'], .175)
+                self.client.post(job_url + '/cancel').raise_for_status()
+            finally:
+                release.set()
+            self.assertEqual(self.wait_for_job(job)['status'], 'cancelled')
+        self.assertEqual(self.client.get(url + '/results').status_code, 404)
 
     def test_cancel_does_not_publish_partial_results(self):
         started, release = threading.Event(), threading.Event()

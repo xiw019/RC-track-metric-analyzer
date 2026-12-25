@@ -8,25 +8,24 @@ from pathlib import Path
 
 from ...domain.activity import ActivitySession, Run, SourceLink
 from . import media
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Conflict, NotFound, RecordingView, RunRecording
+from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound, RunRecording
 from .recording_store import RecordingStore
 
 
 class ActivityWorkspace:
-    def __init__(self, store: RecordingStore, owner: str):
+    def __init__(self, store: RecordingStore):
         self.store = store
-        self.owner = owner
-        self.home = store.data_root / 'users' / owner
-        self.catalogue = ActivityCatalogue(self.home)
+        self.home = store.home
+        self.catalogue = store.catalogue
 
     def clip_path(self, name) -> Path:
         if Path(name).name != name:
             raise ValueError('Invalid clip name.')
-        return self.store.videos_dir(self.owner) / name
+        return self.store.videos_dir() / name
 
     def read(self, key=None, *, index=False) -> list[dict]:
-        summaries, records, timing, sources = self.catalogue.snapshot(key, index=index)
-        items = self._present(records, timing, sources)
+        summaries, records, *details = self.catalogue.snapshot(key, index=index)
+        items = self._present(records, *details)
         if not index:
             return items
         for item in items:
@@ -35,15 +34,15 @@ class ActivityWorkspace:
 
     def present(self, records: list[tuple[ActivitySession, int]]) -> list[dict]:
         with self.catalogue.transaction() as db:
-            timing, sources = self.catalogue.run_details(db, records)
-        return self._present(records, timing, sources)
+            details = self.catalogue.run_details(db, records)
+        return self._present(records, *details)
 
-    def _present(self, records, timing, sources):
-        names = {source.view.name for source in sources.values()}
-        files = self.store.listing(self.owner, names=names) if names else {}
+    def _present(self, records, timing, sources, tracked):
+        names = {source.link.name for source in sources.values()}
+        files = self.store.listing(names=names) if names else {}
 
         def present_run(session_id: str, run: Run) -> dict:
-            links = tuple(self._present_link(session_id, run.id, link, sources.get(link.id), files)
+            links = tuple(self._present_link(session_id, run.id, link, sources.get(link.id), files, tracked)
                           for link in run.sources)
             return dict(id=run.id, name=run.name, notes=run.notes, sources=links,
                         **timing.get((session_id, run.id), {}))
@@ -54,12 +53,11 @@ class ActivityWorkspace:
                      track_revision_id=s.track_revision_id, version=version) for s, version in records]
 
     def _present_link(self, session_id: str, run_id: str, link: SourceLink,
-                      source: RunRecording | None, files: dict[str, Path]) -> dict:
+                      source: RunRecording | None, files: dict[str, Path], tracked: set[str]) -> dict:
         if not source or (source.session_id, source.run_id, source.link) != (session_id, run_id, link):
             raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-        view = source.view
-        return dict(source.camera(), available=view.available(files.get(view.asset_id)),
-                    tracked=(self.home / 'studio' / view.id / 'tracks.json').is_file())
+        return dict(source.camera(), available=link.available(files.get(link.asset_id)),
+                    tracked=link.id in tracked)
 
     def import_session(self, name: str, day: date, asset_id: str) -> tuple[ActivitySession, int]:
         session = ActivitySession(secrets.token_hex(12), name, day)
@@ -82,36 +80,27 @@ class ActivityWorkspace:
 
     def _attach(self, session: ActivitySession, run: Run, asset_id: str, start: int | None,
                 end: int | None, version: int | None, current: int | None = None) -> tuple[ActivitySession, int]:
-        path = self.store.listing(self.owner).get(asset_id)
+        path = self.store.listing().get(asset_id)
         if path is None:
             raise NotFound('Recording not found.')
         stat = path.stat()
         frames = media.video_metadata(path)['frames']
-        first, last = start or 0, frames - 1 if end is None else end
-        if not 0 <= first < last < frames:
-            raise ValueError('Choose at least two frames inside this recording.')
+        link = SourceLink(secrets.token_hex(12), asset_id, path.name, stat.st_size, stat.st_mtime_ns, frames, start, end)
         # Retries after a lost response must return the same view, including its work.
         for existing in run.sources:
-            if existing.asset_id == asset_id:
-                bound = self.catalogue.view(existing.id)
-                if bound is None:
-                    raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-                bound_last = bound.last if existing.end_frame is not None else min(bound.last, frames - 1)
-                if current is not None and (bound.first, bound_last) == (first, last) and bound.available(path):
-                    return session, current
+            if (current is not None and existing.asset_id == asset_id and existing.available(path)
+                    and (existing.first, min(existing.last, frames - 1)) == (link.first, link.last)):
+                return session, current
         if current != version:
             raise Conflict('This session changed. Reopen it before attaching a recording.')
-        link_id = secrets.token_hex(12)
-        link = SourceLink(link_id, asset_id, start_frame=start, end_frame=end)
         updated = session.link_source(run.id, link)
-        view = RecordingView(link_id, asset_id, path.name, stat.st_size, stat.st_mtime_ns, first, last)
         # Asset IDs identify filenames. Only a SourceLink owns setup and derived files.
-        folder = self.home / 'studio' / link_id
+        folder = self.home / 'studio' / link.id
         folder.mkdir(parents=True)
         try:
-            if not view.available(path):
+            if not link.available(path):
                 raise Conflict('The recording changed. Reopen it before attaching.')
-            return updated, self.catalogue.save(updated, version, view)
+            return updated, self.catalogue.save(updated, version)
         except Exception:
             # This fresh directory has never been exposed by a committed link.
             folder.rmdir()

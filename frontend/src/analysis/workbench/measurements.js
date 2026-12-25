@@ -1,4 +1,4 @@
-import { num } from "./format.ts";
+import { num } from "../../format.ts";
 import { elapsedAt, positionAt } from "./alignment.ts";
 import { displaySpeed } from "../../replay/speedColors.ts";
 

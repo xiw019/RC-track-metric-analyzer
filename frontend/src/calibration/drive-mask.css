@@ -146,26 +146,3 @@
   background-color: var(--primary-hover);
   color: var(--on-primary);
 }
-@media (max-width: 610px) {
-  .dm-tools {
-    justify-content: space-between;
-    gap: 6px;
-  }
-  .dm-modal header small,
-  .dm-tools small {
-    display: none;
-  }
-  .dm-tools .dm-mode {
-    flex-basis: 100%;
-  }
-  .dm-tools button:first-of-type {
-    margin-left: 0;
-  }
-  .dm-tools button {
-    font-size: 12px;
-    padding: 7px 8px;
-  }
-  .dm-modal footer small {
-    flex-basis: 100%;
-  }
-}

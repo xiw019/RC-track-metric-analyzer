@@ -1,5 +1,5 @@
 import { clamp, sec } from "./measurements.js";
-import { num, sg } from "./format.ts";
+import { num, sg } from "../../format.ts";
 
 export function createPlayback(desk) {
   const { state, root, env } = desk;
@@ -10,8 +10,33 @@ export function createPlayback(desk) {
     const el = desk.$(id);
     if (el && el.textContent !== String(s)) el.textContent = s;
   };
+  // The metrics panel reads the sample at the playhead after each paint.
+  const listeners = new Set();
+  let readings = [];
+  const carId = (car) => [state.data.key, state.data.revision, car.id].join("/");
+  function readNow() {
+    readings = state.data.cars.map((car, i) => {
+      const lap = car.laps[desk.lapIndexAt(i)];
+      const { speed, accel, g_long, g_lat, g_total } = desk.currentSample(i) ?? {};
+      return {
+        car: carId(car),
+        lap: lap?.n ?? null,
+        elapsed: lap ? state.frame / state.data.fps - lap.start : null,
+        speed, accel, g_long, g_lat, g_total,
+      };
+    });
+    for (const listener of listeners) listener();
+  }
+  const clock = {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    read: () => readings,
+  };
   function paint() {
     if (!desk.$("slider")) return;
+    if (state.page !== 3) readNow();
     desk.sync(0);
     desk.sync(1);
     desk.paintVideo();
@@ -34,28 +59,6 @@ export function createPlayback(desk) {
         desk.paceGraph();
         graph.layout = key;
       }
-      state.data.cars.forEach((_, i) => {
-        const j = desk.lapIndexAt(i);
-        put(
-          "liveSpeed" + i,
-          num(desk.speed(desk.currentSample(i)?.speed), 1) + " " + state.unit,
-        );
-        put(
-          "liveLap" + i,
-          j < 0
-            ? "—"
-            : "L" +
-                desk.lapsFor(i)[j].n +
-                " · " +
-                num(state.frame / state.data.fps - desk.lapsFor(i)[j].start) +
-                " s",
-        );
-        const jump = desk.$("jump" + i);
-        if (jump.currentLap !== j) {
-          jump.currentLap = j;
-          jump.disabled = j < 0;
-        }
-      });
       desk.liveG();
       put(
         "where",
@@ -162,6 +165,8 @@ export function createPlayback(desk) {
     state.token = env.requestAnimationFrame(tick);
   }
   return {
+    carId,
+    clock,
     put,
     paint,
     halt,

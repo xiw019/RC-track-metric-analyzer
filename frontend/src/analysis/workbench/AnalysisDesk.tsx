@@ -7,10 +7,13 @@ import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
 import { attachLanguage, toggleLanguage, tr } from "../../locale/Language";
 import RunWorkbench from "./RunWorkbench";
 import styles from "./desk.css?inline";
+import metricStyles from "../trackMetrics.css?inline";
+import { useMetrics } from "../useMetrics";
 import { replayHistory } from "./history";
 import { createReport, type DeskInput, type Report } from "./report";
 import type { AnalysisChoice } from "../../activity/model";
-import ReportView from "./ReportView";
+import ReportView, { type ExportKind } from "./ReportView";
+import TrackNotice from "../../TrackNotice";
 
 const historyFor = replayHistory();
 
@@ -18,6 +21,7 @@ type Props = Omit<DeskInput, "display" | "onRunData"> & {
   library: AnalysisChoice[];
   historyKey: string;
   blocked: boolean;
+  exportRun?: (kind: ExportKind) => void;
 };
 
 // A failed report must leave the Session and the editor draft reachable.
@@ -44,6 +48,7 @@ export default class AnalysisDesk extends Component<Props> {
 function ReportHost(props: Props) {
   const { data, historyKey, blocked, library } = props;
   const display = useReplayDisplay();
+  const metrics = useMetrics(data.version ? data.owner : undefined, data.version);
   const [insights, setInsights] = useState(false);
   const [root, setRoot] = useState<ShadowRoot | null>(null);
   const attach = useCallback((host: HTMLElement | null) => {
@@ -88,10 +93,7 @@ function ReportHost(props: Props) {
         tr,
         generateCircuit,
         drawCircuit,
-        setUnit(unit) {
-          const { mode, changeDisplay } = latest.current.display;
-          changeDisplay({ mode, unit });
-        },
+        setUnit: (unit) => latest.current.display.setUnit(unit),
       },
     }, () => {
       setView({ desk });
@@ -132,6 +134,13 @@ function ReportHost(props: Props) {
   const guard = inactive ? (event: SyntheticEvent) => event.stopPropagation() : undefined;
   return (
     <>
+      {!data.hasCalibration && (
+        <TrackNotice
+          state="missing"
+          source={historyKey}
+          setUp={blocked ? undefined : () => desk?.leave("scale")}
+        />
+      )}
       <section
         data-analysis-desk=""
         aria-label="Run analysis"
@@ -163,18 +172,29 @@ function ReportHost(props: Props) {
         {root &&
           createPortal(
             <>
-              <style>{styles}</style>
-              {desk && <ReportView desk={desk} library={library} />}
+              <style>{styles + metricStyles}</style>
+              {desk && <ReportView desk={desk} library={library} metrics={data.version ? metrics : undefined} exportRun={props.exportRun} />}
             </>,
             root,
           )}
       </section>
-      {insights && (
+      {insights && data.owner && (
         <div className="replayInsights">
           <RunWorkbench
             title={data.title}
-            source={{ kind: "recording", replay: data }}
-            back={() => setInsights(false)}
+            owner={data.owner}
+            revision={data.version}
+            now={desk?.clock.read()}
+            backTo="Back to replay"
+            back={() => {
+              setInsights(false);
+              // A vehicle assignment can change the name and the joined laps.
+              metrics.reload();
+            }}
+            placeLine={() => {
+              setInsights(false);
+              desk?.leave("finish");
+            }}
           />
         </div>
       )}

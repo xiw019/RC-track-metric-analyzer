@@ -1,0 +1,133 @@
+GET /api/activities
+POST /api/activities body:application/json:ActivityDraft
+POST /api/activities/import body:application/json:VideoImport
+GET /api/activities/{key} path:key:string
+PUT /api/activities/{key} path:key:string body:application/json:ActivityUpdate
+PUT /api/activities/{key}/order path:key:string body:application/json:RunOrder
+POST /api/activities/{key}/runs path:key:string body:application/json:RunCreate
+POST /api/activities/{key}/runs/import path:key:string body:application/json:RunImport
+PUT /api/activities/{key}/runs/{run_id} path:key:string path:run_id:string body:application/json:RunDraft
+GET /api/activities/{key}/runs/{run_id}/metrics header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:key:string path:run_id:string query:source?:null|string
+GET /api/activities/{key}/runs/{run_id}/results path:key:string path:run_id:string
+PUT /api/activities/{key}/runs/{run_id}/results path:key:string path:run_id:string body:application/json:AdoptResult
+POST /api/activities/{key}/runs/{run_id}/sources path:key:string path:run_id:string body:application/json:LinkDraft
+POST /api/activities/{key}/runs/{run_id}/trash path:key:string path:run_id:string body:application/json:Revision
+GET /api/activities/{key}/standings path:key:string
+POST /api/activities/{key}/trash path:key:string body:application/json:Revision
+GET /api/activities/{key}/vehicles path:key:string query:source?:string
+PATCH /api/activities/{key}/vehicles path:key:string query:source?:string body:application/json:AssignmentBatch
+POST /api/activities/{key}/vehicles path:key:string body:application/json:VehicleName
+DELETE /api/activities/{key}/vehicles/photos/{stint} path:key:string path:stint:string query:revision:integer query:shell_revision:integer
+GET /api/activities/{key}/vehicles/photos/{stint} path:key:string path:stint:string
+GET /api/activities/{key}/vehicles/summary path:key:string
+GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/laps/{track}/{number} header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:link_id:string path:number:integer path:run_id:string path:session_id:string path:track:integer
+GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/report header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:link_id:string path:run_id:string path:session_id:string
+GET /api/activity-trash
+POST /api/activity-trash/{entry}/restore path:entry:string
+GET /api/device
+GET /api/events
+POST /api/events body:application/json:ActivityName
+PUT /api/events/{key} path:key:string body:application/json:EventUpdate
+GET /api/health
+GET /api/jobs
+GET /api/jobs/{jid} path:jid:string
+POST /api/jobs/{jid}/cancel path:jid:string
+GET /api/live
+POST /api/live/arm header:X-RC-Capture?:null|string
+POST /api/live/choose/{token} header:X-RC-Capture?:null|string path:token:string
+GET /api/live/devices
+GET /api/live/frame query:after?:integer query:connection?:integer
+PUT /api/live/marks header:X-RC-Capture?:null|string query:begin?:boolean query:track_id?:null|string body:application/json:LiveMarks
+GET /api/live/matches/{key} path:key:string
+POST /api/live/matches/{key} header:X-RC-Capture?:null|string path:key:string body:application/json:LiveDecision
+GET /api/live/photo-archive
+PUT /api/live/photo-archive body:application/json:PhotoArchive
+POST /api/live/record header:X-RC-Capture?:null|string body:application/json:RecordPreview
+POST /api/live/start body:application/json:LiveStart
+POST /api/live/stop header:X-RC-Capture?:null|string body:application/json:LiveStop
+POST /api/live/track header:X-RC-Capture?:null|string query:reuse_finish?:boolean
+GET /api/live/track/{key} path:key:string
+GET /api/practice/{key}/laps path:key:string query:before?:integer|null query:limit?:integer
+GET /api/practice/{key}/runs/{run}/laps/{stint}/{number} path:key:string path:number:integer path:run:string path:stint:string
+GET /api/practice/{key}/runs/{run}/laps/{stint}/{number}/video path:key:string path:number:integer path:run:string path:stint:string
+GET /api/practice/{key}/runs/{run}/laps/{stint}/{number}/video/{source} path:key:string path:number:integer path:run:string path:source:string path:stint:string
+GET /api/track-library
+POST /api/track-library body:application/json:TrackName
+GET /api/track-library/matches/{session_id}/{video_id} path:session_id:string path:video_id:string
+POST /api/track-library/matches/{session_id}/{video_id} path:session_id:string path:video_id:string body:application/json:MatchDecision
+GET /api/track-library/registrations/{session_id}/{revision_id}/{video_id} path:revision_id:string path:session_id:string path:video_id:string
+POST /api/track-library/registrations/{session_id}/{revision_id}/{video_id} path:revision_id:string path:session_id:string path:video_id:string body:application/json:MatchingPoints
+POST /api/track-library/registrations/{session_id}/{revision_id}/{video_id}/preview path:revision_id:string path:session_id:string path:video_id:string body:application/json:MatchingPoints
+GET /api/track-library/sources
+GET /api/track-library/sources/{video_id} path:video_id:string
+POST /api/track-library/{track_id}/layouts path:track_id:string body:application/json:TrackName
+POST /api/track-library/{track_id}/layouts/{layout_id}/revisions path:layout_id:string path:track_id:string body:application/json:LayoutDraft
+GET /api/videos
+POST /api/videos body:multipart/form-data:Body_upload_api_videos_post
+GET /api/videos/{video_id} header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:video_id:string
+GET /api/videos/{video_id}/bird/{key}.jpg header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:key:string path:video_id:string
+PUT /api/videos/{video_id}/calibration header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string query:auto_limits?:boolean body:application/json:Calibration
+POST /api/videos/{video_id}/calibration/auto header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:video_id:string query:dotted?:boolean|null query:reference?:integer
+POST /api/videos/{video_id}/calibration/detect header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:video_id:string body:application/json:Calibration
+PUT /api/videos/{video_id}/calibration/finish header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string body:application/json:OverheadLine
+POST /api/videos/{video_id}/calibration/inspect header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:video_id:string body:application/json:Calibration
+PATCH /api/videos/{video_id}/cars/{car_id} header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string header:X-RC-Tracks?:null|string path:car_id:integer path:video_id:string body:application/json:CarName
+GET /api/videos/{video_id}/editor header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:video_id:string
+GET /api/videos/{video_id}/export/{format} header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string header:X-RC-Tracks?:null|string path:format:string path:video_id:string
+POST /api/videos/{video_id}/find header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string query:device?:string query:end_frame?:integer|null query:frame:integer query:start_frame?:integer|null
+GET /api/videos/{video_id}/frames/{index} header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:index:integer path:video_id:string
+GET /api/videos/{video_id}/last-job header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:video_id:string
+DELETE /api/videos/{video_id}/lens header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string
+POST /api/videos/{video_id}/lens header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string body:multipart/form-data:Body_save_lens_api_videos__video_id__lens_post
+GET /api/videos/{video_id}/limits header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string query:detect?:boolean
+GET /api/videos/{video_id}/overhead header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string query:detect?:boolean
+GET /api/videos/{video_id}/preview header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:video_id:string
+POST /api/videos/{video_id}/recover header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string header:X-RC-Tracks?:null|string path:video_id:string body:application/json:AnalysisOptions|null
+GET /api/videos/{video_id}/results header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string header:X-RC-Tracks?:null|string path:video_id:string
+HEAD /api/videos/{video_id}/setup header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string
+PUT /api/videos/{video_id}/timing header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string body:application/json:TimingLine
+POST /api/videos/{video_id}/track header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string header:X-RC-Tracks?:null|string path:video_id:string body:application/json:TrackRequest
+MODEL ActivityDraft date:string event_id?:null|string kind?:string name:string notes?:string track_name?:string track_revision_id?:null|string
+MODEL ActivityName name:string
+MODEL ActivityUpdate date:string event_id?:null|string kind?:string name:string notes?:string track_name?:string track_revision_id?:null|string version:integer
+MODEL AdoptResult adopted:string version:integer
+MODEL Alignment angle_rad:number check_errors_m:number[] fit_errors_m:number[] scale_ratio:number support_m:any[][] translation_m:any[]
+MODEL AnalysisOptions bidirectional?:boolean device?:string rf_detr?:boolean
+MODEL Assignment car:string learn?:boolean revision:integer undo?:boolean vehicle:null|string|string
+MODEL AssignmentBatch changes:Assignment[] new_name?:null|string version?:null|string
+MODEL Body_save_lens_api_videos__video_id__lens_post file:string
+MODEL Body_upload_api_videos_post file:string
+MODEL Calibration drive_mask?:DriveMask|null finish?:any[][] finish_reference?:integer height:number points:any[][] reference?:integer tile_points?:any[][]|null width:number
+MODEL Car bbox:any[] id:integer name:string
+MODEL CarName name:string
+MODEL DigitalTrack id:string layouts?:TrackLayout[] name:string
+MODEL DriveMask holes?:any[][][] outer?:any[][]
+MODEL EventUpdate name:string version:integer
+MODEL HTTPValidationError detail?:ValidationError[]
+MODEL Landmark local:any[] target:any[]
+MODEL LayoutDraft base_revision_id?:null|string holes?:any[][][] outer?:any[][] source_key?:null|string tile_size_m?:null|number video_id?:null|string
+MODEL LinkDraft asset_id:string end_frame?:integer|null start_frame?:integer|null version:integer
+MODEL LiveDecision action:string token:string
+MODEL LiveMarks area?:any[][] finish?:any[][]
+MODEL LiveStart activity_id:string automatic?:null|string device_id?:null|string name?:string preview?:boolean scope?:null|string
+MODEL LiveStop save?:boolean
+MODEL MatchDecision action:string token:string
+MODEL MatchingPoints anchors:PointPair[] checks:PointPair[] plane_key:string previous_id:null|string source_key:string
+MODEL OverheadLine finish:any[][] plane_key:string
+MODEL PhotoArchive limit:integer|null revision:integer
+MODEL PointPair local:any[] target:any[]
+MODEL RecordPreview preview_id:string
+MODEL Registration alignment:Alignment anchors:Landmark[] asset_id:string checks:Landmark[] id:string interval:any[] method?:string plane_key:string reference:integer revision_id:string session_id:string source_key:string video_id:string
+MODEL Revision version:integer
+MODEL RunCreate name?:string notes?:string version:integer
+MODEL RunDraft name:string notes?:string version:integer
+MODEL RunImport asset_id:string version:integer
+MODEL RunOrder ids:string[] version:integer
+MODEL TimingLine finish:any[][] finish_reference?:integer
+MODEL TrackLayout id:string name:string revisions?:TrackRevision[]
+MODEL TrackName name:string
+MODEL TrackRequest bidirectional?:boolean cars:Car[] device?:string end_frame?:integer|null frame:integer keep_prefix?:boolean learn_appearance?:boolean rf_detr?:boolean
+MODEL TrackRevision base_revision_id?:null|string calibration_digest?:null|string holes?:any[][][] id:string number:integer outer:any[][] source_key?:null|string source_stamp?:any[]|null tile_size_m?:null|number video_id?:null|string
+MODEL ValidationError ctx?:object input?:any loc:integer|string[] msg:string type:string
+MODEL VehicleName cross_session?:boolean name:string new_shell?:boolean previous?:string previous_cross_session?:boolean previous_shell_revision?:integer vehicle?:null|string
+MODEL VideoImport asset_id:string date:string name:string

@@ -1,13 +1,50 @@
-import { CarTimes, timingNote } from "./CameraBoard";
+import { num } from "../format";
+import { timingNote } from "./CameraBoard";
 import {
   colors,
   freeSpace,
   hasRecentFrame,
   identifyingCount,
   policies,
+  startLine,
+  type LiveCar,
   type Status,
 } from "./cameraState";
 import "./timingBoard.css";
+
+function CarTimes({ car, color }: { car: LiveCar; color: string }) {
+  const last = car.laps.at(-1);
+  return (
+    <article>
+      <h3>
+        <i style={{ background: color }} />
+        <span translate="no">{car.name}</span>
+        <small>
+          <span>{car.count ?? car.laps.length}</span> laps
+        </small>
+      </h3>
+      <small>Last lap</small>
+      <strong className="liveLast">
+        {last?.estimated && "≈ "}
+        {num(last?.time)}
+      </strong>
+      <dl>
+        <div>
+          <dt>Current lap</dt>
+          <dd>{num(car.current, 1)}</dd>
+        </div>
+        <div>
+          <dt>Best lap</dt>
+          <dd className="liveBest">{num(car.best)}</dd>
+        </div>
+      </dl>
+      {car.review && <small className="liveWarn">Check identity</small>}
+      {!car.position?.observed && (
+        <small className="liveWarn">Out of view</small>
+      )}
+    </article>
+  );
+}
 
 const localClock = new Intl.DateTimeFormat("en-GB", { timeStyle: "medium" });
 
@@ -26,6 +63,7 @@ export default function TimingBoard({
 }) {
   const health = status.timing_health;
   const exits = health?.exits ?? [];
+  const line = startLine(status);
   const cars = status.cars.map((car, i) => ({
     car,
     color: colors[i % colors.length],
@@ -45,12 +83,13 @@ export default function TimingBoard({
           </b>
         </div>
       </div>
+      {line && <p role="status">{line}</p>}
       {stale || !hasRecentFrame(status) ? (
         <p className="liveWarn">Live times unavailable</p>
       ) : (
         <div className="liveBoard timingCars">
           {cars.map(({ car, color }) => (
-            <CarTimes key={car.id} car={car} color={color} focused />
+            <CarTimes key={car.id} car={car} color={color} />
           ))}
           {!cars.length && !identifyingCount(status) && (
             <p>

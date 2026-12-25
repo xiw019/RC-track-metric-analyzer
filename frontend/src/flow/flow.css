@@ -309,6 +309,12 @@
   font-size: 14px;
   margin-bottom: 8px;
 }
+.cp-saved h3 {
+  font-size: 14px;
+}
+.cp-saved .actions {
+  flex-wrap: wrap;
+}
 .cp-range .segments {
   width: 100%;
 }

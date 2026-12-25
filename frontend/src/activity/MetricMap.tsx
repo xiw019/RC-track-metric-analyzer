@@ -1,4 +1,3 @@
-import type { MouseEvent } from "react";
 import type { Track } from "./model";
 
 export type Revision = Track["layouts"][number]["revisions"][number];
@@ -21,15 +20,6 @@ export function extent(outer: number[][]) {
     span,
     box: [left - pad, top - pad, width + 2 * pad, height + 2 * pad].join(" "),
   };
-}
-
-export function metricPoint(event: MouseEvent<SVGSVGElement>) {
-  const matrix = event.currentTarget.getScreenCTM();
-  if (!matrix) return;
-  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(
-    matrix.inverse(),
-  );
-  return [p.x, p.y];
 }
 
 export function Boundary({ outline }: { outline: Outline }) {

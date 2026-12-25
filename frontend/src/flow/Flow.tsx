@@ -105,7 +105,7 @@ export function CarPicker({
   range,
   setNotice,
   restore,
-  mapTrack,
+  repair,
 }: {
   video: Video;
   frame: number;
@@ -119,9 +119,9 @@ export function CarPicker({
   range: RangeEditor;
   setNotice: (message: string) => void;
   restore?: () => void;
-  mapTrack?: () => void;
+  repair?: ReactNode;
 }) {
-  const { available, found, finding, pending, findCars } = picker;
+  const { available, found, finding, pending, findCars, missing } = picker;
   function thumbnail(bbox: Car["bbox"], at: number) {
     return (
       <svg viewBox={cropForCar(bbox, video.width, video.height)} aria-hidden="true">
@@ -150,6 +150,7 @@ export function CarPicker({
               <ScanSearch size={15} /> {found ? "Look again" : "Find cars"}
             </button>
           )}
+          {missing && <p>The car finder is not installed. Click each car in the picture to pick it.</p>}
         </div>
       )}
       <div className="cp-cards" role="group" aria-label="Cars" aria-busy={pending}>
@@ -184,20 +185,13 @@ export function CarPicker({
         <h3>How much of the video?</h3>
         <RangePresets range={range} fps={video.fps} setNotice={setNotice} />
       </div>
+      {repair}
       <div className="flex-end" inert={pending}>
         {restore && !cars.length && (
           <button type="button" className="text-btn" onClick={restore}>
             <RotateCcw size={14} />
             Use the cars from last time
           </button>
-        )}
-        {mapTrack && (
-          <p className="muted">
-            Without the floor grid you get lap times but no speed.{" "}
-            <button type="button" className="text-btn inline" onClick={mapTrack}>
-              Map the track
-            </button>
-          </p>
         )}
       </div>
     </aside>
@@ -266,7 +260,7 @@ export function FinishWhileTracking({
       <p>
         {hasLine
           ? "Laps are timed each time a car crosses it."
-          : "Drag across one lane where every car passes once per lap. This is what starts and stops your lap times."}
+          : "Studio chooses a line automatically when tracking finishes. To use your own, drag across one lane where every car passes once per lap."}
       </p>
       {canPlace ? (
         <button type="button" className={hasLine ? "text-btn" : "cta"} onClick={onPlace}>

@@ -52,11 +52,17 @@ try {
   const opened = [];
   const legacy = [];
   const calibrationWrites = [];
+  const detections = [];
   page.on("request", (req) => {
     if (new URL(req.url()).pathname.includes("/sessions"))
       legacy.push(req.url());
     if (req.url() === origin + "/api/videos") opened.push(req.url());
-    if (req.method() === "PUT" && req.url().includes("/calibration"))
+    if (new URL(req.url()).pathname === "/api/live/track") detections.push(req.url());
+    // Reopening a mapped recording must neither rescan nor rewrite its calibration.
+    if (
+      req.url().includes("/calibration") &&
+      (req.method() === "PUT" || req.url().includes("/calibration/auto"))
+    )
       calibrationWrites.push(req.url());
     if (req.url().startsWith(origin + "/api/videos/")) opened.push(req.url());
   });
@@ -72,7 +78,6 @@ try {
         width: 6,
         height: 3.2,
         finish: [[160, 10], [160, 60]],
-        use_grid: false,
         // A clipped corner distinguishes the two ends of the oval.
         drive_mask: {
           outer: [[7, 13.4], [13, 13.4], [13, 16.6], [7.4, 16.6], [7, 16.3]],
@@ -147,17 +152,7 @@ try {
     if (unavailable) await failProbe(route);
     else await route.continue();
   });
-  await page.route("**/api/me", (route) =>
-    route.fulfill({
-      json: { username: "local", desktop: false, rf_detr: false },
-    }),
-  );
   await page.goto(origin);
-  await expectHome();
-  assert.equal(await button("Live camera").count(), 0);
-  assert.equal(probes, 0);
-  await page.unroute("**/api/me");
-  await page.reload();
   await expectHome();
   const retrying = home.getByText("Camera service unavailable. Retrying…", {
     exact: true,
@@ -293,6 +288,24 @@ try {
   await button("Cancel").click();
   assert.deepEqual((await read("track-library"))[0], venue);
   await button("Draw map").click();
+  // Drag the corner at 6 m, 4 m. Escape gives up the drag and keeps the map open.
+  const outline = home.getByLabel("Edit outline");
+  await outline.scrollIntoViewIfNeeded();
+  const onScreen = (x, y) => outline.evaluate((node, [x, y]) => {
+    const p = new DOMPoint(x, y).matrixTransform(node.getScreenCTM());
+    return [p.x, p.y];
+  }, [x, y]);
+  const corner = async () => [Number(await field("X (m)").inputValue()), Number(await field("Y (m)").inputValue())];
+  for (const cancel of [true, false]) {
+    await page.mouse.move(...await onScreen(6, 4));
+    await page.mouse.down();
+    await page.mouse.move(...await onScreen(5, 3), { steps: 4 });
+    const [x, y] = await corner();
+    assert.ok(Math.abs(x - 5) < 0.05 && Math.abs(y - 3) < 0.05, `Dragged corner at ${x}, ${y}`);
+    if (cancel) await page.keyboard.press("Escape");
+    await page.mouse.up();
+    assert.deepEqual(await corner(), cancel ? [6, 4] : [x, y]);
+  }
   await button("Add exclusion").click();
   await field("X (m)").fill("1");
   await button("Publish revision").click();
@@ -354,12 +367,8 @@ try {
   await home.getByText("Manual alignment saved", { exact: true }).waitFor();
   await button("简体中文", page).click();
   await home.getByText("独立检验误差", { exact: true }).waitFor();
-  for (const width of [390, 768, 1366]) {
+  for (const width of [720, 768, 1366]) {
     await page.setViewportSize({ width, height: 768 });
-    // Wait for the compact Session rail to replace the desktop list (and back).
-    await home.locator(".sessionRail > select").waitFor({
-      state: width <= 680 ? "visible" : "detached",
-    });
     assert.equal(await views.count(), 2);
     for (const view of await views.all()) {
       const box = await view.boundingBox();
@@ -421,7 +430,7 @@ try {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     // A queued command from the old desk cannot open editing tools while loading.
-    await frame.getByText("All tools", { exact: true }).evaluate((el) => el.click());
+    await frame.getByRole("button", { name: "Tracking", exact: true }).evaluate((el) => el.click());
     await page.evaluate(() => new Promise(requestAnimationFrame));
     assert.equal(await page.locator(".stepper").count(), 0);
     assert.equal(await frame.count(), 1);
@@ -441,7 +450,7 @@ try {
   await button("简体中文", page).click();
   const back = button("返回出车记录", page);
   await back.waitFor();
-  for (const width of [1366, 540, 390]) {
+  for (const width of [1366, 1080, 720]) {
     await page.setViewportSize({ width, height: 768 });
     const box = await back.boundingBox();
     assert.ok(
@@ -483,14 +492,12 @@ try {
   assert.equal(await home.locator(".actRun").count(), 2);
   await button("简体中文", page).click();
   await button("新建出车").waitFor();
-  for (const width of [1080, 1366, 1440, 2560, 390]) {
+  for (const width of [1080, 1366, 1440, 2560, 720]) {
     await page.setViewportSize({ width, height: 800 });
     assert.ok(
       await page.evaluate(() => document.body.scrollWidth <= innerWidth),
     );
   }
-  await select("选择场次").selectOption({ index: 0 });
-  await heading("Race").waitFor();
   await page.setViewportSize({ width: 1366, height: 768 });
   await home.locator(".actPick").filter({ hasText: "Race" }).click();
   await heading("Race").waitFor();
@@ -635,8 +642,6 @@ try {
   assert.deepEqual(calibrationWrites, []);
   const path = join(
     process.env.RC_STUDIO_DATA,
-    "users",
-    "local",
     "videos",
     "Oval.avi",
   );
@@ -725,11 +730,10 @@ try {
     const response = await scan;
     assert.equal(response.status(), 422);
     assert.match((await response.json()).detail, /^No reliable grid found\./);
-    await page.getByRole("heading", {
-      name: "We need a little help with this track",
-    }).waitFor();
+    await trackMissing.waitFor();
     return response.url();
   }
+  const trackMissing = page.getByRole("alert").filter({ hasText: "Track not recognized" });
   const firstScan = await importOval(() => drop(home.locator(".sessionRail")));
   assert.equal(
     await page.locator(".editorName").innerText(),
@@ -739,10 +743,16 @@ try {
   await button("Finish line", tools).click();
   await page.getByRole("heading", { name: "Mark the finish line" }).waitFor();
   await button("Scale", tools).click();
-  await page.getByRole("heading", {
-    name: "We need a little help with this track",
-  }).waitFor();
+  await trackMissing.waitFor();
+  // The manual tools are already open here. Laps stay available without a track.
+  assert.equal(await button("Set up track manually", trackMissing).count(), 0);
   await checkSelectionLimit();
+  await button("Set up track manually", trackMissing).waitFor();
+  await button("Try again", trackMissing).waitFor();
+  await button("简体中文", page).click();
+  await page.getByRole("alert").filter({ hasText: "未识别到赛道" })
+    .getByText("圈速和圈数仍可正常使用。俯视赛道图、速度、距离、加速度和 G 值需要先设置赛道。", { exact: true }).waitFor();
+  await button("English", page).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   const learn = settings.getByRole("switch", { name: "Tell similar cars apart" });
   await button("Settings", page).click();
@@ -750,6 +760,19 @@ try {
   await learn.click();
   assert.equal(await learn.isChecked(), !initialLearning);
   await button("Done", settings).click();
+  await button("Back to runs", page).click();
+  await heading("Session 3").waitFor();
+  // An unmapped recording is scanned once. Reopening it waits for the driver.
+  const scans = calibrationWrites.length;
+  await button("Open run", run("Run 1")).click();
+  await trackMissing.waitFor();
+  const steps = page.getByRole("navigation", { name: "Steps" });
+  await steps.getByRole("button", { name: "Track" }).click();
+  await button("Clear corners", tools).waitFor();
+  await steps.getByRole("button", { name: "Cars" }).click();
+  await button("Dismiss", trackMissing).click();
+  assert.equal(await trackMissing.count(), 0);
+  assert.equal(calibrationWrites.length, scans);
   await button("Back to runs", page).click();
   await heading("Session 3").waitFor();
   await button("Settings", page).click();
@@ -864,7 +887,7 @@ try {
   assert.deepEqual((await read(activityPath)).runs, beforeTrash.runs);
 
   await button("简体中文", page).click();
-  await page.setViewportSize({ width: 390, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("删除出车", run("Run 2")).click();
   await dialog.getByText("删除这次出车？", { exact: true }).waitFor();
   await button("移到回收站", dialog).click();
@@ -980,36 +1003,11 @@ try {
   await expectMovingPreview();
   await page.reload();
   await expectMovingPreview();
-  // The oval has no tiles. Exercise the map and loss states separately from
-  // the real failed scan and manual fallback below.
-  let track = {
-    state: "ready",
-    id: "fixture",
-    width: 640,
-    height: 360,
-    ppm: 60,
-    finish: [],
-    positions: {},
-  };
-  await page.route("**/api/live/track/fixture", async (route) => {
-    const response = await page.request.get(origin + "/api/live/frame");
-    await route.fulfill({ response });
-  });
-  await page.route("**/api/live", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({
-      response,
-      json: { ...(await response.json()), track },
-    });
-  });
-  await home.locator(".liveMetric image").waitFor();
-  await expectMovingPreview();
-  track = { state: "lost" };
-  await home.getByText(/Track lost or changed/).waitFor();
-  assert.equal(await home.locator(".liveMetric").count(), 0);
-  await button("Detect track again").waitFor();
-  await page.unroute("**/api/live");
-  await page.unroute("**/api/live/track/fixture");
+  // A manual capture only previews and records. It never offers track marks.
+  assert.equal(
+    await home.locator(".liveTools, .liveGuide, .livePicture svg").count(),
+    0,
+  );
   await button("Close").click();
   await heading("Camera practice").waitFor();
   assert.equal((await read("live")).state, "off");
@@ -1027,34 +1025,7 @@ try {
   const capture = await read("live");
   assert.equal(capture.device, "Track camera");
   assert.equal(capture.port, 0);
-  await button("Finish line").click();
   const overlay = home.locator(".livePicture svg");
-  const box = await overlay.boundingBox();
-  for (const height of [0.05, 0.32]) {
-    await overlay.click({
-      position: { x: box.width / 2, y: box.height * height },
-    });
-  }
-  await button("Select cars").click();
-  await button("Select cars").and(page.locator(":enabled")).waitFor();
-  await overlay.scrollIntoViewIfNeeded();
-  const view = await overlay.boundingBox();
-  const move = (x) => page.mouse.move(view.x + x * view.width, view.y + x * view.height);
-  const names = home.getByLabel("Car name", { exact: true });
-  await move(0.25);
-  await page.mouse.down();
-  await move(0.45);
-  await page.keyboard.press("Escape");
-  await page.mouse.up();
-  assert.equal(await names.count(), 0);
-  await move(0.25);
-  await page.mouse.down();
-  await move(0.45);
-  await overlay.dispatchEvent("pointercancel", { pointerId: 999, pointerType: "touch" });
-  await page.mouse.up();
-  await names.waitFor();
-  assert.equal(await names.count(), 1);
-  await button("Select cars").click();
   await page.reload();
   await home.locator(".livePicture canvas").waitFor();
   await button("简体中文", page).click();
@@ -1091,11 +1062,50 @@ try {
   assert.ok(await button("Open camera").isDisabled());
   await field("Do not show again").check();
   await button("I understand, continue").click();
+  assert.deepEqual(detections, []);
+  // Automatic timing scans the first usable picture without a click. The oval has no tiles.
+  const automatic = page.waitForRequest((req) => req.method() === "POST" && req.url() === origin + "/api/live/track");
   await button("Open camera").click();
+  await automatic;
+  await trackMissing.waitFor();
   await expectMovingPreview();
-  await home.getByText(/Secure the camera/).waitFor();
+  assert.equal(detections.length, 1);
   assert.equal(await button("Start recording").count(), 0);
   await overlay.waitFor();
+  // The oval has no tiles. Exercise the map and loss states separately from
+  // the real failed scan and manual fallback below. A reviewed map asks for no match.
+  let track = {
+    state: "ready",
+    id: "fixture",
+    width: 640,
+    height: 360,
+    ppm: 60,
+    finish: [],
+    positions: {},
+    reviewed: true,
+  };
+  await page.route("**/api/live/track/fixture", async (route) => {
+    const response = await page.request.get(origin + "/api/live/frame");
+    await route.fulfill({ response });
+  });
+  await page.route("**/api/live", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), track },
+    });
+  });
+  await home.locator(".liveMetric image").waitFor();
+  await home.getByText("Track recognized.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await button("Detect again").waitFor();
+  await expectMovingPreview();
+  track = { state: "lost" };
+  await home.getByText(/Track lost or changed/).waitFor();
+  assert.equal(await home.locator(".liveMetric").count(), 0);
+  await button("Try again", trackMissing).waitFor();
+  await page.unroute("**/api/live");
+  await page.unroute("**/api/live/track/fixture");
   await page.route("**/api/live", async (route) => {
     const response = await route.fetch();
     await route.fulfill({
@@ -1108,13 +1118,21 @@ try {
   assert.ok(await reuse.isChecked());
   await reuse.uncheck();
   const detection = page.waitForRequest("**/api/live/track?reuse_finish=false");
-  await button("Start track detection").click();
+  await button("Try again", trackMissing).click();
   await detection;
   await page.unroute("**/api/live");
-  await home.getByText(/No reliable tile grid found/).waitFor();
-  await button("Detect track again").waitFor();
+  await trackMissing.waitFor();
+  await button("Try again", trackMissing).waitFor();
+  // Only the driver repeats a scan. Polling and reloading never do.
+  assert.equal(detections.length, 2);
+  await page.reload();
+  await trackMissing.waitFor();
+  assert.equal(detections.length, 2);
+  await button("Set up track manually", trackMissing).click();
+  await home.getByText("Click around the outside of the track, then choose Save area.", { exact: true }).waitFor();
+  await button("Track area").click();
   await expectMovingPreview();
-  async function markOval() {
+  async function markOval(line = true) {
     await button("Track area").click();
     const area = await overlay.boundingBox();
     for (const [x, y] of [
@@ -1128,7 +1146,9 @@ try {
       });
     }
     await button("Save area").click();
-    assert.equal(await button("Find cars").count(), 0);
+    // A line is optional. Drawing one still starts timing.
+    await button("Find cars").waitFor();
+    if (!line) return button("Find cars").click();
     await button("Finish line").click();
     for (const height of [0.05, 0.32]) {
       await overlay.click({
@@ -1143,7 +1163,7 @@ try {
   assert.equal(waiting.selected_only, true);
   assert.deepEqual(waiting.cars, []);
   const practice = "practice/" + capture.activity_id;
-  const readStints = async () => (await read(practice + "/identities")).entries;
+  const readStints = async () => (await read("activities/" + capture.activity_id + "/vehicles")).entries;
   assert.deepEqual(await readStints(), []);
   const token = waiting.choices[0].token;
   await candidate.dispatchEvent("pointerdown", { button: 0 });
@@ -1171,9 +1191,11 @@ try {
   const [beforeAssignment] = await readStints();
   assert.equal(beforeAssignment.vehicle, 1);
   const assigned = page.waitForResponse(
-    (r) => r.url().endsWith("/identities") && r.request().method() === "PATCH",
+    (r) => r.url().endsWith("/vehicles?source=live") && r.request().method() === "PATCH",
   );
-  await select("归属车辆").first().selectOption({ value: "" });
+  const stintForm = home.locator(".vlHistory");
+  await stintForm.getByLabel("车辆身份", { exact: true }).selectOption("new");
+  await button("归车", stintForm).click();
   const { entries: updatedStints } = await (await assigned).json();
   assert.ok(updatedStints[0].vehicle > 1);
   const [assignedStint] = updatedStints;
@@ -1186,7 +1208,7 @@ try {
   const reopened = await readStints();
   assert.deepEqual(reopened[0], assignedStint);
   const photoResponse = (id) =>
-    page.request.get(origin + "/api/" + practice + "/photos/" + id);
+    page.request.get(origin + "/api/activities/" + capture.activity_id + "/vehicles/photos/" + id);
   assert.equal((await photoResponse(assignedStint.id)).status(), 204);
   await button("English", page).click();
   await run("Run 2").waitFor();
@@ -1205,13 +1227,23 @@ try {
   assert.equal(await button("I understand, continue").count(), 0);
   await button("Open camera").click();
   await expectMovingPreview();
-  await markOval();
+  await markOval(false);
   await home.locator(".runSummary tbody tr").first().waitFor();
+  await home.getByText("Finish line chosen automatically.", { exact: true }).waitFor();
+  assert.ok(await button("Finish line").isEnabled());
   const all = await read("live");
   assert.equal(all.scope, "all");
   assert.equal(all.run_name, "Afternoon");
   assert.ok(!all.selected_only);
   await checkTimingBoard({ page, home, button, read, failProbe });
+  const number = home.locator(".metricLaps td button").first();
+  await number.waitFor({ timeout: 35000 });
+  const right = (cell) => cell.evaluate((el) => {
+    const { right } = el.getBoundingClientRect();
+    return el.matches("th") ? right - parseFloat(getComputedStyle(el).paddingRight) : right;
+  });
+  assert.ok(Math.abs(await right(number) - await right(home.locator(".metricLaps th").nth(2))) < 1.5,
+    "A lap number stands under its header");
   await button("Lap Analysis").click();
   const laps = home.locator(".runLaps section button");
   await laps.first().click({ timeout: 35000 });
@@ -1219,12 +1251,12 @@ try {
   await laps.nth(1).click({ timeout: 40000 });
   await home.locator(".runPath path").nth(1).waitFor();
   // A roster refresh must update the legend without clearing the comparison.
-  const summary = "**/api/practice/" + all.activity_id + "/runs/" + all.run_id + "?after=*";
+  const summary = "**/api/activities/" + all.activity_id + "/runs/" + all.run_id + "/metrics?source=live";
   const legend = home.locator(".runLegend span");
   await page.route(summary, async (route) => {
     const response = await route.fetch();
     const data = await response.json();
-    for (const entry of data.entries) entry.name = "New name";
+    for (const car of data.cars) car.label = "New name";
     await route.fulfill({ response, json: data });
   });
   try {
@@ -1250,15 +1282,15 @@ try {
   await button("Lap Analysis").click();
   await laps.nth(1).waitFor();
   const timedRun = await read(
-    "practice/" + capture.activity_id + "/runs/" + all.run_id,
+    "activities/" + capture.activity_id + "/runs/" + all.run_id + "/metrics?source=live",
   );
-  assert.equal(timedRun.reason, "stopped");
+  assert.equal(timedRun.open, false);
   assert.ok(timedRun.laps.length >= 2);
   assert.equal((await read("live")).state, "off");
   console.log("Live admission, comparison during timing and reopening passed.");
   await button("Back to runs").click();
   await checkVehicleLibrary({
-    page, home, button, field, read, practice, photoResponse, runId: all.run_id,
+    page, home, button, field, read, path: "activities/" + capture.activity_id + "/vehicles", photoResponse, runId: all.run_id,
   });
   await checkTimingFailure({
     page, home, button, field, run, camera, read, all, expectedFailures,

@@ -1,0 +1,422 @@
+{
+ "report": {
+  "video": {
+   "id": "<source>",
+   "fps": 20,
+   "frames": 390,
+   "width": 320,
+   "height": 180,
+   "duration": 19.5
+  },
+  "start_frame": 0,
+  "end_frame": 389,
+  "cars": [
+   {
+    "id": 7,
+    "name": "Amber",
+    "bbox": [
+     103.146359,
+     36.49433,
+     10,
+     10
+    ],
+    "samples": {
+     "count": 390,
+     "first": {
+      "frame": 0,
+      "observed": true,
+      "state": "tracked",
+      "x": 108.146359,
+      "y": 41.49433,
+      "bbox": [
+       103.146359,
+       36.49433,
+       10,
+       10
+      ],
+      "speed": null,
+      "world": [
+       8.962927,
+       14.029886
+      ],
+      "accel": null,
+      "phase": null,
+      "g_long": null,
+      "g_lat": null,
+      "g_total": null,
+      "turn_rate_dps": null,
+      "bev": [
+       591.812,
+       272.793
+      ]
+     },
+     "middle": {
+      "frame": 195,
+      "observed": true,
+      "state": "tracked",
+      "x": 239.507435,
+      "y": 51.991554,
+      "bbox": [
+       234.507435,
+       46.991554,
+       10,
+       10
+      ],
+      "speed": 4.623187,
+      "world": [
+       11.590149,
+       14.239831
+      ],
+      "accel": -0.54076,
+      "phase": "steady",
+      "g_long": -0.055142,
+      "g_lat": 0.074625,
+      "g_total": 0.092787,
+      "turn_rate_dps": 34.072369,
+      "bev": [
+       1220.548,
+       323.036
+      ]
+     },
+     "last": {
+      "frame": 389,
+      "observed": true,
+      "state": "tracked",
+      "x": 269.641264,
+      "y": 85.561721,
+      "bbox": [
+       264.641264,
+       80.561721,
+       10,
+       10
+      ],
+      "speed": 2.937961,
+      "world": [
+       12.192825,
+       14.911234
+      ],
+      "accel": null,
+      "phase": null,
+      "g_long": null,
+      "g_lat": null,
+      "g_total": null,
+      "turn_rate_dps": null,
+      "bev": [
+       1364.779,
+       483.714
+      ]
+     }
+    },
+    "laps": [
+     {
+      "lap_number": 1,
+      "start_frame": 13,
+      "end_frame": 173,
+      "start_time": 0.625,
+      "end_time": 8.626119,
+      "lap_time": 8.001119,
+      "traj_start_idx": 13,
+      "traj_end_idx": 173,
+      "has_gaps": false,
+      "missing_frames": 0,
+      "estimated": false,
+      "start_estimated": false,
+      "end_estimated": false
+     },
+     {
+      "lap_number": 2,
+      "start_frame": 173,
+      "end_frame": 348,
+      "start_time": 8.626119,
+      "end_time": 17.375,
+      "lap_time": 8.748881,
+      "traj_start_idx": 173,
+      "traj_end_idx": 348,
+      "has_gaps": false,
+      "missing_frames": 0,
+      "estimated": false,
+      "start_estimated": false,
+      "end_estimated": false
+     }
+    ],
+    "summary": {
+     "laps": 2,
+     "last": 8.748881,
+     "best": 8.001119,
+     "average": 8.375,
+     "consistency": null,
+     "ideal": 8.001119,
+     "peak_speed": 6.205879,
+     "average_speed": 4.62257,
+     "distance": 24.93645,
+     "peak_g": 0.13756,
+     "observed": 1.0
+    }
+   }
+  ],
+  "finish": {
+   "placed": true,
+   "default": false,
+   "line": [
+    [
+     160.0,
+     10.0
+    ],
+    [
+     160.0,
+     60.0
+    ]
+   ],
+   "frame": 0,
+   "world": [
+    [
+     10.0,
+     13.4
+    ],
+    [
+     10.0,
+     14.4
+    ]
+   ]
+  },
+  "chrono": {
+   "cars": {
+    "7": {
+     "laps": {
+      "1": {
+       "sectors": [
+        2.891678,
+        2.241601,
+        2.86784
+       ],
+       "time": {
+        "count": 201,
+        "first": 0.0,
+        "middle": 3.994,
+        "last": 8.0011
+       },
+       "speed": {
+        "count": 201,
+        "first": 6.21,
+        "middle": 6.2,
+        "last": 6.16
+       }
+      },
+      "2": {
+       "sectors": [
+        3.170229,
+        2.420332,
+        3.15832
+       ],
+       "time": {
+        "count": 201,
+        "first": 0.0,
+        "middle": 4.3863,
+        "last": 8.7489
+       },
+       "speed": {
+        "count": 201,
+        "first": 6.06,
+        "middle": 5.67,
+        "last": 5.67
+       }
+      }
+     },
+     "ideal": {
+      "time": 8.001119,
+      "sectors": [
+       {
+        "time": 2.891678,
+        "lap": 1
+       },
+       {
+        "time": 2.241601,
+        "lap": 1
+       },
+       {
+        "time": 2.86784,
+        "lap": 1
+       }
+      ]
+     }
+    }
+   },
+   "length": 10.473995,
+   "path": {
+    "count": 201,
+    "first": [
+     10.117051,
+     13.902632
+    ],
+    "middle": [
+     9.944945,
+     16.096164
+    ],
+    "last": [
+     9.943104,
+     13.901878
+    ]
+   },
+   "corners": []
+  },
+  "calibration": {
+   "finish": [
+    [
+     160.0,
+     10.0
+    ],
+    [
+     160.0,
+     60.0
+    ]
+   ],
+   "finish_reference": 0,
+   "points": [
+    [
+     10.0,
+     10.0
+    ],
+    [
+     310.0,
+     10.0
+    ],
+    [
+     310.0,
+     170.0
+    ],
+    [
+     10.0,
+     170.0
+    ]
+   ],
+   "width": 6.0,
+   "height": 3.2,
+   "reference": 0,
+   "drive_mask": null,
+   "tile_points": null
+  },
+  "bird": {
+   "image": "<generated>",
+   "width": 1680,
+   "height": 1010,
+   "planeKey": "<generated>",
+   "gridOrigin": [
+    122.051,
+    122.051
+   ],
+   "fit": null,
+   "ppm": 239.316239,
+   "finish": [
+    [
+     840.0,
+     122.051
+    ],
+    [
+     840.0,
+     361.367
+    ]
+   ],
+   "reference": 0,
+   "aligned": 1,
+   "total": 390,
+   "source": "Manual four-point calibration",
+   "fixed": true,
+   "rectified": false,
+   "threshold": 1.5,
+   "maskOrigin": [
+    6.490001,
+    12.890001
+   ]
+  }
+ },
+ "csv": {
+  "count": 391,
+  "first": [
+   "car_id",
+   "frame",
+   "time_s",
+   "x_px",
+   "y_px",
+   "state",
+   "observed",
+   "x_m",
+   "y_m",
+   "speed_kmh",
+   "rf_x_px",
+   "rf_y_px",
+   "rf_score",
+   "rf_x_m",
+   "rf_y_m",
+   "accel_m_s2",
+   "phase",
+   "g_long",
+   "g_lat",
+   "g_total",
+   "turn_rate_dps",
+   "lap_number",
+   "lap_time_s",
+   "lap_has_gaps",
+   "lap_estimated",
+   "car_name",
+   "reidentified"
+  ],
+  "middle": [
+   7.0,
+   194.0,
+   9.7,
+   236.727477,
+   50.589042,
+   "tracked",
+   1.0,
+   11.53455,
+   14.211781,
+   4.715429,
+   "",
+   "",
+   "",
+   "",
+   "",
+   -0.529742,
+   "steady",
+   -0.054019,
+   0.072998,
+   0.090812,
+   32.622387,
+   2.0,
+   8.748881,
+   0.0,
+   0.0,
+   "Amber",
+   0.0
+  ],
+  "last": [
+   7.0,
+   389.0,
+   19.45,
+   269.641264,
+   85.561721,
+   "tracked",
+   1.0,
+   12.192825,
+   14.911234,
+   2.937961,
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "",
+   "Amber",
+   0.0
+  ]
+ }
+}

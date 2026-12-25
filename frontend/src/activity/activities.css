@@ -171,10 +171,8 @@
 .activities[data-read-only] > .actStatus {
   background: var(--panel);
 }
-@media (width > 680px) {
-  .activities[data-read-only]:has(.sessionRail) > :is(.actStatus, .banner) {
-    margin-left: calc(var(--rail-width) + 14px);
-  }
+.activities[data-read-only]:has(.sessionRail) > :is(.actStatus, .banner) {
+  margin-left: calc(var(--rail-width) + 14px);
 }
 .activities .trashDelete {
   padding-inline: 9px;
@@ -265,19 +263,17 @@
   flex-shrink: 0;
 }
 /* Keep typing in the search field from resizing every row as a flex item. */
-@media (width > 680px) {
-  .sessionRail {
-    display: block;
-  }
-  .sessionRail > button {
-    width: 100%;
-  }
-  .sessionRail > :is(input, small) {
-    display: block;
-  }
-  .sessionRail > * + * {
-    margin-top: 8px;
-  }
+.sessionRail {
+  display: block;
+}
+.sessionRail > button {
+  width: 100%;
+}
+.sessionRail > :is(input, small) {
+  display: block;
+}
+.sessionRail > * + * {
+  margin-top: 8px;
 }
 .actBody:has(.sessionRail) {
   background: linear-gradient(
@@ -494,76 +490,4 @@ form.actBar {
   background: var(--inset);
   height: 75px;
   width: 100%;
-}
-@media (max-width: 680px) {
-  .actWelcome {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 26px;
-  }
-  .actWelcome > svg {
-    max-height: 180px;
-  }
-  .actOverview > svg {
-    width: 84px;
-    height: 56px;
-  }
-  .actBar.actOverview > div,
-  .actRun .actBar h3 {
-    flex-basis: 100%;
-  }
-  .actRun .actBar {
-    gap: 6px;
-  }
-  .actRun .actOpen {
-    margin-left: auto;
-  }
-  .actBody:has(.sessionRail) {
-    background: var(--panel);
-  }
-  .actBody .sessionRail {
-    flex-direction: row;
-    align-items: center;
-    padding: 12px;
-  }
-  .actBody .sessionRail > select {
-    flex: 1;
-  }
-  .actBody .actRail {
-    position: static;
-  }
-  .activities > header .push {
-    display: none;
-  }
-  .activities > header .actImport {
-    flex: 1 1 auto;
-  }
-  .activities > header .trashOpen {
-    flex: 0 0 auto;
-  }
-  .activities > header button {
-    flex: 1 1 42%;
-  }
-  .actBody {
-    grid-template-columns: 100%;
-    min-height: 0;
-  }
-  .actMain {
-    padding: 16px;
-  }
-  .actRail {
-    min-height: 0;
-    max-height: 26dvh;
-    overflow: auto;
-    border-bottom: 1px solid var(--line);
-  }
-  .activities > header {
-    gap: 6px;
-    padding: 8px;
-  }
-  .activities :where(button) {
-    padding: 6px;
-  }
-  .actFields {
-    grid-template-columns: 100%;
-  }
 }

@@ -1,5 +1,3 @@
-import type { Result } from "../types";
-
 export type DeviceInfo = {
   gpu_name: string | null;
   memory_mib: number | null;
@@ -30,20 +28,19 @@ export function effectiveEngine(
   };
 }
 
-export type LimitsStatus = "ready" | "checking" | "draft";
 export type AnalysisControls = ReturnType<typeof analysisControls>;
 
-// Manual selection and playback do not depend on the computer or outline check.
+// Manual selection and playback do not depend on the computer.
 export function analysisControls(
   { options, info, error }: { options: EngineOptions; info: DeviceInfo | null; error: string },
-  limits: LimitsStatus,
 ) {
   const engine = effectiveEngine(options, info);
-  const ready = limits === "ready" && !!(info || error);
+  const ready = !!(info || error);
   return {
     engine, ready,
     // Explicit car search remains available when automatic recovery is off.
     canFind: ready && !!info?.rf_detr,
+    finderMissing: !!info && !info.rf_detr,
     canRecover: ready && (engine.rf_detr || engine.bidirectional),
   };
 }
@@ -71,24 +68,5 @@ export function saveEnginePreferences(next: EngineOptions) {
     localStorage.setItem(engineKey, JSON.stringify(next));
   } catch {
     // The current session still has the new settings.
-  }
-}
-
-// A learned model also checks ambiguous assignments. It can be in use even
-// when it never brings a missing car back on its own.
-export function appearanceSummary(association: Result["association"]) {
-  switch (association?.appearance_status) {
-    case "active": {
-      const n = association.appearance_returns ?? 0;
-      return n ? `Active · ${n} ${n === 1 ? "return" : "returns"}` : "Active";
-    }
-    case "short":
-      return "Clip too short";
-    case "fallback":
-      return "Too few reliable matches";
-    case "unavailable":
-      return "Scene unsupported";
-    case "off":
-      return "Off";
   }
 }

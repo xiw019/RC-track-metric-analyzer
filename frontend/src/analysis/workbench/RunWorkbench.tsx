@@ -1,29 +1,23 @@
-import { vehicleLabel } from "../../VehicleOptions";
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Activity } from "lucide-react";
 import { ApiError } from "../../api";
 import type { ReplaySource } from "../../activity/model";
 import RunReplay from "./RunReplay";
-import { lapStats, seconds as time } from "../../lapStats";
+import { num } from "../../format";
+import type { ReportOwner } from "../../library/recording";
 import { useReplayDisplay } from "../../replay/ReplayDisplay";
 import { displaySpeed, type SpeedUnit } from "../../replay/speedColors";
-import {
-  useTraces,
-  useRows,
-  type Car,
-  type Lap,
-  type RunSource,
-  type Point,
-} from "./runData";
+import { vehicleRows, type Now, type Point, type Row, type RunLap } from "../metrics";
+import { useMetrics, useTraces } from "../useMetrics";
+import TrackMetrics from "../TrackMetrics";
 import { LapPicker, colors } from "./LapPicker";
-import { currentLaps } from "./runRows";
-import { useRecordedVehicles } from "./RecordingAssignments";
-import { LapIdentity, StintReview } from "./LapIdentity";
+import AssignmentForm from "../../vehicles/AssignmentForm";
+import { useVehicles } from "../../vehicles/useVehicles";
+import { vehicleLabel } from "../../vehicles/VehicleOptions";
+import LapIdentity from "./LapIdentity";
 import { useRunWrite } from "./runWrite";
+import "../trackMetrics.css";
 import "./runWorkbench.css";
-
-const speed = (kmh: number | undefined, unit: SpeedUnit) =>
-  displaySpeed(kmh, unit)?.toFixed(1) ?? "—";
 
 function line(points: Point[], xy: (p: Point) => number[] | null) {
   let first = true;
@@ -42,18 +36,20 @@ function line(points: Point[], xy: (p: Point) => number[] | null) {
 }
 
 const Comparison = memo(function Comparison({
-  chosen,
+  owner,
+  revision,
   laps,
   unit,
   refresh,
 }: {
-  chosen: Lap[];
-  laps: Lap[];
+  owner: ReportOwner;
+  revision?: string;
+  laps: RunLap[];
   unit: SpeedUnit;
   refresh?: () => void;
 }) {
   // Vehicle edits change the legend, never the selected observation or Stint.
-  const { data, error, reload } = useTraces(chosen);
+  const { data, error, reload } = useTraces(owner, laps, revision);
   if (!laps.length)
     return <p>Select laps to compare their times, paths and speed.</p>;
   if (refresh && error instanceof ApiError && error.response.status === 409)
@@ -78,13 +74,13 @@ const Comparison = memo(function Comparison({
         {laps.map((lap, i) => (
           <div key={lap.id}>
             <i style={{ background: colors[i] }} />
-            <span translate="no">{vehicleLabel(lap.label)} · {lap.number}</span>
-            <b>{time(lap.duration)} s</b>
+            <span translate="no">{vehicleLabel(lap.label)} · {lap.ordinal}</span>
+            <b>{num(lap.duration)} s</b>
             {lap.estimated && <small>Estimated</small>}
             {lap.duration === best ? (
               <small>Best lap</small>
             ) : (
-              <small>+{time(lap.duration - best)} s</small>
+              <small>+{num(lap.duration - best)} s</small>
             )}
           </div>
         ))}
@@ -140,7 +136,7 @@ const Comparison = memo(function Comparison({
                       opacity=".2"
                     />
                     <text x="40" y={164 - 146 * f} textAnchor="end">
-                      {speed(peak * f, unit)}
+                      {num(displaySpeed(peak * f, unit), 1)}
                     </text>
                     <text x={48 + 590 * f} y="182" textAnchor="middle">
                       {(end * f).toFixed(1)}s
@@ -170,73 +166,113 @@ const Comparison = memo(function Comparison({
 });
 
 type Props = {
-  source: RunSource;
+  owner: ReportOwner;
+  /** The tracks and setup that the caller already displays. */
+  revision?: string;
   sources?: ReplaySource[];
   title: string;
-  cars?: Car[];
+  /** A camera times this Run now. */
+  live?: boolean;
+  now?: Now[];
   setup?: boolean;
   focusCapture?: boolean;
   focusBack?: boolean;
   children?: ReactNode;
   confirm?: ReactNode;
   readOnly?: boolean;
-  back?: () => void;
+  backTo?: string;
+  back?: (failed: boolean) => void;
   refresh?: () => void;
+  published?: () => void;
+  placeLine?: () => void;
 };
 
 export default function RunWorkbench(props: Props) {
-  const { source } = props;
-  const key = source.kind === "timing"
-    ? `timing/${source.sessionId}/${source.runId}`
-    : [source.kind === "recording" ? source.replay.key : source.linkId, source.replay?.tracks].join("/");
-  return <RunView key={key} {...props} />;
+  const { owner, revision } = props;
+  return <LoadedRun key={[owner.sessionId, owner.runId, owner.linkId, revision].join("/")} {...props} />;
+}
+
+function LoadedRun(props: Props) {
+  const { owner, revision, live, published } = props;
+  const loaded = useMetrics(owner, revision, live, published);
+  // Another generation of tracks or setup starts a new view, selection and trace set.
+  return <RunView key={loaded.revision} {...props} loaded={loaded} />;
 }
 
 function RunView({
-  source,
+  owner,
   sources,
   title,
-  cars,
+  live = false,
+  now,
   children,
   confirm,
   readOnly,
   setup,
   focusCapture,
-  focusBack = source.kind !== "timing",
+  focusBack = owner.linkId !== "live",
+  backTo = "Back to runs",
   back,
   refresh,
-}: Props) {
+  placeLine,
+  loaded: { data, revision, error, reload },
+}: Props & { loaded: ReturnType<typeof useMetrics> }) {
   const { unit } = useReplayDisplay();
   const { saving } = useRunWrite();
   const [detail, setDetail] = useState(false);
-  const [chosen, select] = useState<Lap[]>([]);
+  const [chosen, select] = useState<string[]>([]);
   const [review, setReview] = useState(false);
-  const active = chosen.at(-1);
-  const replay = source.kind === "timing" ? undefined : source.replay;
-  const track = review && active && "replay" in active ? active.car : undefined;
-  const { assigned, panel, editor, known, failed } = useRecordedVehicles(replay, readOnly, track);
-  const { rows, error, ready, regroup } = useRows(source, !!cars, assigned);
-  const showData = known && !setup && !focusCapture && (source.kind !== "report" || !!source.replay);
-  const laps = useMemo(() => currentLaps(rows, chosen), [rows, chosen]);
-  const canCheck = !readOnly && detail && !!active && (source.kind === "timing" ? !!regroup : !!panel);
-  const overview = showData && !detail ? rows : undefined;
-  const summary = useMemo(
-    () => overview?.map((row) => ({ row, ...lapStats([row]) })),
-    [overview],
-  );
+  const rows = useMemo(() => (data ? vehicleRows(data) : []), [data]);
+  const laps = useMemo(() => {
+    const known = new Map(rows.flatMap((row) => row.runLaps).map((lap) => [lap.id, lap]));
+    return chosen.flatMap((id) => known.get(id) ?? []);
+  }, [rows, chosen]);
+  const active = laps.at(-1);
+  const timed = owner.linkId === "live";
+  const open = live || !!data?.open;
+  const vehicles = useVehicles(owner.sessionId, owner.linkId, { version: revision?.split(".")[0], changed: reload });
+  const summary = useRef<HTMLElement>(null);
+  const showData = !!data && !setup && !focusCapture;
+  const canCheck = !readOnly && !open && detail && !!active;
+  const selected = useMemo(() => new Map(chosen.map((id, i) => [id, colors[i]])), [chosen]);
+  const toggleLap = useCallback(({ id }: RunLap) => select((prev) =>
+    prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id].slice(0, colors.length)), []);
+  function reviewCar() {
+    // Another window can have moved this car since the last read.
+    if (vehicles.data) vehicles.refresh();
+    else vehicles.load();
+    setReview(true);
+  }
+  function refreshCars() {
+    vehicles.refresh();
+    if (!review) summary.current?.focus();
+  }
+  const cars = vehicles.data;
+  const carStatus = vehicles.error ? <div role="alert" className="banner warn">
+    <span>{vehicles.error}</span>
+    <button autoFocus disabled={vehicles.busy} onClick={refreshCars}>Reload</button>
+  </div> : !cars && vehicles.busy && <span role="status">Loading vehicle library...</span>;
+  const openLap = useCallback(({ id }: RunLap) => {
+    select([id]);
+    setDetail(true);
+  }, []);
+  const openCar = useCallback(({ runLaps }: Row) => {
+    select(runLaps.slice(-1).map((lap) => lap.id));
+    setDetail(true);
+  }, []);
   return (
     <section className="runWorkbench" aria-label="Run data">
       <header>
         {back && (
-          <button className="backToRuns" disabled={saving} onClick={back} autoFocus={focusBack}>
+          <button className="backToRuns" disabled={saving} onClick={() => back(!!error)} autoFocus={focusBack}>
             <ArrowLeft size={17} />
-            {source.kind === "recording" ? "Back to replay" : "Back to runs"}
+            {backTo}
           </button>
         )}
         <Activity size={20} />
         <strong translate="no">{title}</strong>
         {saving && !review && <span role="status">Saving…</span>}
-        {known && !failed && ready && confirm}
+        {data && !error && !vehicles.error && confirm}
         {setup && <b>Camera setup</b>}
         {showData && (
           <>
@@ -246,82 +282,45 @@ function RunView({
             <button aria-pressed={detail} onClick={() => setDetail(true)}>
               Lap Analysis
             </button>
-            {canCheck && <button aria-haspopup="dialog" disabled={saving} onClick={() => setReview(true)}>
+            {canCheck && <button aria-haspopup="dialog" disabled={saving} onClick={reviewCar}>
               Review identity
             </button>}
           </>
         )}
-        {cars && <small>Experimental</small>}
+        {live && <small>Experimental</small>}
       </header>
       {children}
-      {panel}
-      {review && canCheck && <LapIdentity lap={laps[laps.length - 1]} close={() => setReview(false)}>
-        {source.kind === "timing" && "stint" in active && regroup
-          ? <StintReview {...source} stint={active.stint} regroup={regroup} />
-          : editor}
-      </LapIdentity>}
-      {error && showData && <p role="alert">Cannot read lap data. Retrying…</p>}
-      {!showData ? null : summary ? (
-        <div className="runSummary">
-          <table>
-            <thead>
-              <tr>
-                <th>Car</th>
-                <th>Laps</th>
-                {cars && (
-                  <>
-                    <th>Current lap</th>
-                    <th>
-                      <span>Speed</span> · {unit}
-                    </th>
-                  </>
-                )}
-                <th>Last lap</th>
-                <th>Best lap</th>
-                <th>Average lap</th>
-              </tr>
-            </thead>
-            <tbody>
-              {summary.map(({ row, best, average }) => {
-                const car = cars?.find((x) => x.id === row.id);
-                const laps = row.laps;
-                return (
-                  <tr key={row.id}>
-                    <td>
-                      <button
-                        onClick={() => {
-                          const lap = laps.at(-1);
-                          select(lap ? [lap] : []);
-                          setDetail(true);
-                        }}
-                      >
-                        <span translate="no">{vehicleLabel(row.label)}</span>
-                      </button>
-                      {cars && !car && <small>Off track</small>}
-                      {car?.review && <small>Check identity</small>}
-                    </td>
-                    <td>{laps.length}</td>
-                    {cars && (
-                      <>
-                        <td>{time(car?.current)}</td>
-                        <td>{speed(car?.speed, unit)}</td>
-                      </>
-                    )}
-                    <td>{time(laps.at(-1)?.duration)}</td>
-                    <td className="runBest">{time(best)}</td>
-                    <td>{time(average)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {!rows.length && !cars && <p>No timed cars</p>}
+      {error && (timed ? data && showData && <p role="alert">Cannot read lap data. Retrying…</p> : (
+        <div className="banner warn" role="alert">
+          <span>{error.message || "Could not open analysis."}</span>
+          {refresh && error instanceof ApiError && error.response.status === 409
+            ? <button onClick={refresh}>Reload</button>
+            : <button onClick={reload}>Retry</button>}
         </div>
+      ))}
+      {!data && !error && !timed && <p role="status">Working…</p>}
+      {data && !open && <>
+        {!review && carStatus}
+        <details className="vehicleAssignments" onToggle={(e) => { if (e.currentTarget.open) vehicles.load(); }}>
+          <summary ref={summary}>Vehicle assignments</summary>
+          {cars && <AssignmentForm vehicles={vehicles} data={cars} readOnly={readOnly}
+            cars={cars.entries.filter((car) => car.run === owner.runId)} />}
+        </details>
+      </>}
+      {review && canCheck && <LapIdentity lap={active} close={() => setReview(false)}>
+        {carStatus}
+        {cars && <AssignmentForm key={active.car} vehicles={vehicles} data={cars} single
+          cars={cars.entries.filter((car) => car.id === active.car)} />}
+      </LapIdentity>}
+      {!showData ? null : !detail ? (
+        <TrackMetrics metrics={data} rows={rows} unit={unit} now={now} selected={selected} limit={colors.length}
+          toggleLap={toggleLap} openLap={openLap} openCar={openCar} reference={chosen[0]} placeLine={placeLine} />
       ) : (
         <div className="runDetails">
-          <LapPicker rows={rows} chosen={chosen} select={select} />
-          <Comparison chosen={chosen} laps={laps} unit={unit} refresh={saving ? undefined : refresh} />
-          {sources && active && <RunReplay source={source} lap={active} sources={sources} />}
+          <LapPicker rows={rows} selected={selected} toggle={toggleLap} clear={() => select([])} />
+          <Comparison owner={owner} revision={revision} laps={laps} unit={unit}
+            refresh={saving ? undefined : refresh ?? reload} />
+          {sources && active && <RunReplay owner={owner} lap={active} sources={sources} />}
         </div>
       )}
     </section>

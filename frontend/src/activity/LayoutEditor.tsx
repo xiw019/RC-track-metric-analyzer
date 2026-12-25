@@ -3,11 +3,13 @@ import { api } from "../api";
 import {
   Boundary,
   extent,
-  metricPoint,
   TrackMap,
   type Outline,
   type Revision,
 } from "./MetricMap";
+import type { Point } from "../types";
+import { svgPoint } from "../calibration/pointEdits";
+import { usePointDrag } from "../calibration/usePointDrag";
 
 type Draft = Outline & {
   tile_size_m?: number | null;
@@ -137,7 +139,6 @@ function Editor({
   const [ring, chooseRing] = useState(0);
   const [index, choosePoint] = useState(0);
   const [tile, setTile] = useState(draft.tile_size_m?.toString() ?? "");
-  const [drag, setDrag] = useState<string>();
   const bounds = extent(rings[0]);
   const points = rings[ring],
     point = points[index];
@@ -151,6 +152,14 @@ function Editor({
   function move(next: number[]) {
     change(points.map((p, i) => (i === index ? next : p)));
   }
+  // A drag starts by selecting its corner, so it always moves the selected one.
+  const { drag, bind } = usePointDrag(
+    (event) => svgPoint(event)?.map((v) => Number(v.toFixed(3))) as Point | null ?? null,
+    (_, next) => move(next),
+  );
+  const shown = drag
+    ? rings.map((ps, r) => r === ring ? ps.map((p, i) => i === index ? drag.point : p) : ps)
+    : rings;
   function addIsland() {
     const { left, top, width, height } = bounds;
     const rectangle = [
@@ -185,17 +194,10 @@ function Editor({
       <svg
         className="metricCanvas"
         aria-label="Edit outline"
-        viewBox={drag ?? bounds.box}
-        onPointerMove={(e) => {
-          if (drag && e.currentTarget.hasPointerCapture(e.pointerId)) {
-            const next = metricPoint(e);
-            if (next) move(next.map((v) => Number(v.toFixed(3))));
-          }
-        }}
-        onLostPointerCapture={() => setDrag(undefined)}
+        viewBox={bounds.box}
       >
-        <Boundary outline={{ outer: rings[0], holes: rings.slice(1) }} />
-        {rings.map((ps, r) =>
+        <Boundary outline={{ outer: shown[0], holes: shown.slice(1) }} />
+        {shown.map((ps, r) =>
           ps.map(([x, y], i) => (
             <circle
               key={r + "/" + i}
@@ -205,16 +207,11 @@ function Editor({
               fill={r === ring && index === i ? "var(--accent)" : "var(--text)"}
               stroke="var(--raised)"
               vectorEffect="non-scaling-stroke"
-              onPointerDown={(e) => {
-                if (
-                  !e.isPrimary ||
-                  e.currentTarget.closest("fieldset")?.disabled
-                )
-                  return;
-                e.currentTarget.ownerSVGElement?.setPointerCapture(e.pointerId);
-                select(r, i);
-                setDrag(bounds.box);
+              onPointerDownCapture={(e) => {
+                if (e.currentTarget.closest("fieldset")?.disabled) e.stopPropagation();
+                else if (e.isPrimary && !drag) select(r, i);
               }}
+              {...bind(i, x, y)}
             />
           )),
         )}
@@ -252,8 +249,8 @@ function Editor({
               min={-100000}
               max={100000}
               step="any"
-              key={[ring, index, points.length, drag].join("/")}
-              defaultValue={point[axis]}
+              key={[ring, index, points.length, drag?.point].join("/")}
+              defaultValue={(drag?.point ?? point)[axis]}
               onChange={(e) => {
                 if (Number.isFinite(e.target.valueAsNumber))
                   move(

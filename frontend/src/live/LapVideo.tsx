@@ -1,4 +1,4 @@
-import { seconds as formatSeconds } from "../lapStats";
+import { num as formatSeconds } from "../format";
 import {
   useEffect,
   useState,
@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from "react";
 import { api } from "../api";
-import { useSnapshot } from "../useSnapshot";
+import { useResource } from "../useResource";
 import { useModalDialog } from "../useModalDialog";
 import { runPath } from "../activity/model";
 import { usePlaybackClock } from "../replay/usePlaybackClock";
@@ -126,7 +126,7 @@ export function Unavailable({ retry }: { retry: () => void }) {
 }
 
 function LapPlayback({ path }: { path: string }) {
-  const { data, error, retry } = useSnapshot((signal) =>
+  const { data, error, retry } = useResource((signal) =>
     api<Manifest>(path, { signal, cache: "no-store" }));
   if (error || data === null) return <Unavailable retry={retry} />;
   if (!data) return <p role="status">Loading lap video…</p>;

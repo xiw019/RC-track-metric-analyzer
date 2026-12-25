@@ -60,7 +60,7 @@ class Plan:
         return " | ".join(steps)
 
 
-QUICK = Plan(("activity", "race_domain", "web_services", "release",
+QUICK = Plan(("activity", "analysis_contract", "web_services", "release",
               "activity_api.ActivityApiTests.test_studio_requires_run_sources_and_has_no_archive_routes"),
              web=True)
 FULL = Plan(all_python=True, web=True, build=True)
@@ -72,24 +72,29 @@ GROUPS = {
                 "motion_lock ort_detector reacquire rf_recovery tracker_adapters tracking_engine traffic",
     "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment track_limits",
     "metrics": "bird chrono frame_reader g_meter session_laps",
-    "api": "accounts studio_api activity activity_api track_library registration analysis_contract race_domain "
-           "web_services track_publication export_session",
+    "api": "studio_api activity activity_api track_library registration analysis_contract "
+           "web_services export_session api_contract run_golden",
     "windows": "ai_install payload release windows_upgrade",
 }
 
+# Behaviour-level checks that must survive storage and API rewrites.
+SAFETY_NET = (("src/web/", "src/live/", "src/domain/", "src/analysis/"), ("api_contract", "run_golden"))
+
 # Patterns match repository paths, including nested directories. Union every matching rule.
 ACTIVITY = "activity activity_api track_library"
-RESULTS = GROUPS["metrics"] + " analysis_contract race_domain export_session"
+RESULTS = GROUPS["metrics"] + " analysis_contract export_session"
 RULES = (
     ("src/core/tracker_factory.py src/core/tracking_samples.py src/core/foreground.py",
      "live frame_reader web_services studio_api " + GROUPS["tracking"]),
     ("src/web/services/tracking_jobs.py", "frame_reader"),
-    ("src/live/timing.py src/live/rejoin.py", "tracker_adapters"),
     ("src/live/session.py src/live/continuous.py src/live/track.py", "live_track"),
     ("src/core/encoding.py", "live windows_camera studio_api"),
-    ("src/domain/crossing.py src/core/lap_detector.py src/domain/practice.py",
+    ("src/analysis/timing.py src/domain/practice.py",
      "session_laps review_boundaries practice live"),
+    ("src/web/services/assignments.py src/web/services/vehicle_*.py src/web/routes/vehicles.py",
+     "assignments recording_assignments"),
     ("src/web/services/vehicle_library.py src/web/services/vehicle_shells.py src/web/services/reid_feedback.py "
+     "src/web/services/assignments.py src/web/services/vehicle_directory.py src/web/routes/vehicles.py "
      "src/web/services/practice_*.py src/web/routes/live.py",
      "review_boundaries vehicle_library vehicle_shells vehicle_photos photo_sources"),
     ("src/web/services/vehicle_shells.py", "practice practice_storage"),
@@ -101,7 +106,7 @@ RULES = (
     ("src/live/clips.py src/web/routes/live.py src/web/services/practice_*.py "
      "src/web/services/recording_store.py src/web/services/run_analysis.py src/core/video_frames.py",
      "practice_video"),
-    ("src/web/services/run_analysis.py", "practice live_track review_boundaries"),
+    ("src/web/services/run_analysis.py src/analysis/metrics.py", "practice live_track review_boundaries"),
     ("src/live/session.py src/live/continuous.py src/web/routes/live.py src/web/routes/activities.py "
      "src/web/services/practice_*.py src/web/services/activity_catalogue.py src/web/services/vehicle_library.py",
      "live_review"),
@@ -118,15 +123,19 @@ RULES = (
     ("src/domain/activity.py src/domain/track_library.py src/web/routes/activities.py "
      "src/web/services/activity_catalogue.py src/web/services/activity_workspace.py "
      "src/web/routes/track_library.py src/web/services/track_library.py", ACTIVITY),
-    ("src/analysis/*.py src/domain/race.py src/web/measurements.py src/web/services/result_service.py "
-     "src/web/routes/exports.py src/web/routes/results.py src/core/bird.py src/core/chrono.py "
-     "src/core/lap_detector.py src/web/services/report_projection.py src/web/services/report_cache.py",
-     RESULTS + " offline_report report_cache report_reopen"),
+    ("src/analysis/*.py src/web/measurements.py src/web/services/result_service.py "
+     "src/web/routes/exports.py src/web/routes/results.py src/core/bird.py "
+     "src/web/services/report_projection.py",
+     RESULTS + " offline_report report_reopen"),
     ("src/web/services/recording_store.py src/web/routes/calibration.py src/web/routes/recordings.py",
      "report_reopen"),
+    ("src/web/services/catalogue_schema.py src/web/services/recording_store.py "
+     "src/web/services/result_service.py src/web/services/run_results.py "
+     "src/web/services/job_receipts.py src/web/services/tracking_jobs.py",
+     "report_reopen job_restart run_reorganization run_source_ownership recording_assignments assignments "
+     "standings_scale offline_report web_services"),
     ("src/web/services/recording_store.py src/web/services/activity_catalogue.py "
      "src/web/routes/calibration.py src/core/track_alignment.py", "offline_report"),
-    ("src/domain/race.py", "activity"),
     ("src/web/routes/tracking.py src/web/services/tracking_jobs.py",
      "studio_api.StudioTests.test_job_visibility_and_cancellation_before_publication "
      "studio_api.StudioTests.test_worker_failure_reaches_the_owner"),
@@ -145,18 +154,20 @@ RULES = (
      "src/core/mot.py src/core/motion_lock.py src/core/refinement.py src/core/reid.py "
      "src/core/rf_recovery/*.py src/core/traffic.py", GROUPS["tracking"]),
     ("src/web/services/tracking_jobs.py src/web/services/tracking_samples.py "
-     "src/web/services/track_publication.py src/web/routes/tracking.py",
-     "web_services track_publication activity_api " + GROUPS["tracking"]),
+     "src/web/routes/tracking.py",
+     "web_services activity_api " + GROUPS["tracking"]),
     ("src/web/services/recording_store.py src/web/routes/recordings.py "
-     "src/web/camera.py src/web/preview.py src/web/routes/calibration.py src/auth.py", GROUPS["api"]),
+     "src/web/camera.py src/web/preview.py src/web/routes/calibration.py", GROUPS["api"]),
     ("src/live/*.py src/web/routes/live.py src/web/services/practice_*.py src/domain/practice.py src/domain/livery.py",
      "live windows_camera practice"),
     ("src/web/services/practice_*.py src/web/routes/live.py tests/practice_benchmark.py", "practice_storage"),
     ("tests/practice_pressure.py tests/pressure_trace.py src/web/services/practice_writer.py "
      "src/web/services/practice_store.py src/live/receiver.py src/live/continuous.py", "pressure_trace practice_pressure"),
     ("tests/run_fixture.py", "studio_api session_laps video_frames analysis_contract track_library "
-     "track_publication review_boundaries web_services"),
+     "review_boundaries web_services"),
     ("export_session.py", "export_session analysis_contract"),
+    ("tests/api_contract.txt", "api_contract"),
+    ("tests/golden_oval.json", "run_golden"),
     ("apps/windows/* apps/macos/* apps/common.py apps/set_version.py VERSION tests/*.cs", GROUPS["windows"]),
 )
 
@@ -172,10 +183,16 @@ def incremental(paths: set[str], root: Path) -> Plan:
             path.startswith("frontend/tests/") and not path.endswith(".test.mjs")
         ):
             web = build = browser = True
+            if path in BROWSER_FIXTURES:
+                # The golden results reuse these seeds.
+                modules.add("run_golden")
         elif path in ("frontend/package.json", "frontend/package-lock.json"):
             full = browser = True
         elif path.startswith("frontend/"):
             web = build = True
+            if path.startswith("frontend/src/"):
+                # Client paths must exist in the HTTP contract.
+                modules.add("api_contract")
         elif path == "docs/Practice.md" or path.startswith("apps/guide/"):
             web = True
             modules.add("release")
@@ -188,6 +205,8 @@ def incremental(paths: set[str], root: Path) -> Plan:
             else:
                 full = True
         else:
+            if path.startswith(SAFETY_NET[0]):
+                modules.update(SAFETY_NET[1])
             matches = [tests for patterns, tests in RULES
                        if any(fnmatchcase(path, pattern) for pattern in patterns.split())]
             if not matches:

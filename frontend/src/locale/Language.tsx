@@ -30,7 +30,8 @@ function syncLanguageButton(node: Element) {
 }
 // Text inside translate="no" belongs to React, including generated car numbers.
 export function useTranslation(text: string) {
-  return useSyncExternalStore(subscribe, () => tr(text));
+  const read = () => tr(text);
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 export function LanguageSwitch() {
@@ -64,7 +65,6 @@ const patterns: [RegExp, string][] = [
     /^Recorded timing \/ (\d+) of (\d+) laps contain tracking gaps$/,
     "计时记录 / 共 $2 圈，$1 圈有追踪缺口",
   ],
-  [/^Dashed lines show tracking gaps · (.+)$/, "虚线表示追踪缺口 · $1"],
   [/^Compared with best lap (\d+)$/, "对照最快圈 L$1"],
   [/^Max (km\/h|mph)$/, "极速 $1"],
   [
@@ -76,12 +76,13 @@ const patterns: [RegExp, string][] = [
     "从 F$1 继续追踪至 F$2？将保留此前的帧。",
   ],
   [/^Tracking (\d+) \/ (\d+) frames(.*)$/, "正在追踪 $1 / $2 帧$3"],
+  [/^Gap scan finished\. Recovered (\d+) of (\d+) missed frames\.$/, "缺口检查完成，$2 个丢失帧中补回了 $1 个。"],
   [/^(\d+) points$/, "$1 个点"],
   [/^Redraw box for (.+)$/, "重新框选 $1"],
+  [/^Rename (.+)$/, "修改车名 $1"],
   [/^Remove exclusion (\d+)$/, "移除排除区 $1"],
   [/^Stop following (.+)$/, "停止追踪 $1"],
   [/^Name of car (\d+)$/, "车名 $1"],
-  [/^Select (.+) for telemetry$/, "查看 $1 的 Telemetry"],
   [/^(\d+) laps$/, "$1 圈"],
 ];
 export function tr(value: string): string {

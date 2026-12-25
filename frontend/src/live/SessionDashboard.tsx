@@ -1,10 +1,11 @@
-import { useSnapshot } from "../useSnapshot";
+import { useResource } from "../useResource";
 import { useMemo, useState } from "react";
 import { ChevronRight, Play } from "lucide-react";
-import { lapStats, seconds } from "../lapStats";
+import { num } from "../format";
+import type { Summary, VehicleSummary } from "../analysis/metrics";
 import { api } from "../api";
-import { vehicleLabel } from "../VehicleOptions";
-import { compareStints, interrupted, type Stint } from "./vehicleChanges";
+import { vehicleLabel } from "../vehicles/VehicleOptions";
+import { compareStints, interrupted, type Stint } from "../vehicles/library";
 import Disclosure from "./Disclosure";
 import LapVideo, { lapVideoPath } from "./LapVideo";
 import "./sessionDashboard.css";
@@ -13,8 +14,15 @@ type Entry = Pick<Stint, "id" | "run" | "vehicle_id" | "laps" | "reason" | "revi
   name: string;
   vehicle: number | null;
   link?: string;
+  summary: Summary;
 };
-type Board = { session_id: string; entries: Entry[]; pending: string[]; damaged_names: string[] };
+type Board = {
+  session_id: string;
+  entries: Entry[];
+  vehicles: VehicleSummary[];
+  run_vehicles: Record<string, VehicleSummary[]>;
+  pending: string[];
+};
 
 export function StintFlags({ row }: { row: Pick<Stint, "reason" | "previous_shell" | "review"> }) {
   return (
@@ -41,7 +49,7 @@ function StintLaps({
 }) {
   const [number, select] = useState<number>();
   const lap = row.laps.find((l) => l.number === number);
-  const { best } = lapStats([row]);
+  const { best } = row.summary;
   return (
     <div className="dashStint">
       <div className="vlBar">
@@ -57,7 +65,7 @@ function StintLaps({
       <div className="vlBar">
         {row.laps.map((l) => row.link ? (
           <span key={l.number} className={l.duration === best ? "dashBest" : ""}>
-            <span>Lap</span> {l.number} · <b>{seconds(l.duration)} s</b>
+            <span>Lap</span> {l.number} · <b>{num(l.duration)} s</b>
           </span>
         ) : (
           <button
@@ -67,7 +75,7 @@ function StintLaps({
             title="Review lap"
           >
             <Play size={12} aria-hidden />
-            <span>Lap</span> {l.number} · <b>{seconds(l.duration)} s</b>
+            <span>Lap</span> {l.number} · <b>{num(l.duration)} s</b>
           </button>
         ))}
       </div>
@@ -80,7 +88,7 @@ function StintLaps({
             {name} · {run}
           </span>{" "}
           · <span>Stint</span> {ordinal} · <span>Lap</span> {lap.number} ·{" "}
-          {seconds(lap.duration)} s
+          {num(lap.duration)} s
         </LapVideo>
       )}
     </div>
@@ -104,7 +112,7 @@ function Standings({
   history,
   runNames,
 }: Props) {
-  const { data: board, error, loading, retry } = useSnapshot(async (signal) => {
+  const { data: board, error, loading, retry } = useResource(async (signal) => {
     const next = await api<Board>(`/activities/${session}/standings`, { signal });
     if (next.session_id !== session) throw new Error("Session not found.");
     return next;
@@ -113,17 +121,23 @@ function Standings({
   if (!board || error) return <p role="status">Working…</p>;
   return <>
     {loading && <p role="status">Working…</p>}
-    {board.damaged_names.map((id) => <p key={id} role="status" className="actHint">
-      <b translate="no">{runNames[id]}</b> · <span>Some recording names could not be read. Lap times are unchanged.</span>
-    </p>)}
     {board.pending.map((id) => <p key={id} className="actHint">
       <b translate="no">{runNames[id]}</b> · <span>Open this Run to review its timing source. It is excluded from totals.</span>
     </p>)}
-    <Totals session={session} runNames={runNames} entries={board.entries} />
+    <Totals session={session} runNames={runNames} board={board} />
   </>;
 }
 
-function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
+/** The stored record of the shown Stints. Without one, only their lap count is known here. */
+function record(vehicles: VehicleSummary[], id: string, stints: { row: Entry }[]) {
+  const vehicle = vehicles.find((car) => car.vehicle_id === id);
+  if (vehicle?.cars.length === stints.length) return vehicle;
+  if (stints.length === 1) return stints[0].row.summary;
+  return { laps: stints.reduce((total, { row }) => total + row.summary.laps, 0), best: null, average: null };
+}
+
+function Totals({ board, runNames, session }: Props & { board: Board }) {
+  const { entries } = board;
   const comparison = useMemo(() => compareStints(entries), [entries]);
   const [run, setRun] = useState("");
   const [car, setCar] = useState("");
@@ -192,8 +206,9 @@ function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
         </span>
       </div>
       {!visible.length && <p>No matching stints</p>}
-      {visible.map(({ id, stints, laps, best, average }) => (
-        <Disclosure
+      {visible.map(({ id, stints }) => {
+        const { laps, best, average } = record(run ? board.run_vehicles[run] : board.vehicles, id, stints);
+        return <Disclosure
           key={id}
           className="dashCar"
           title={
@@ -212,11 +227,11 @@ function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
               </span>
               <span className="dashBest">
                 <small>Best lap</small>
-                {seconds(best)}
+                {num(best)}
               </span>
               <span>
                 <small>Average lap</small>
-                {seconds(average)}
+                {num(average)}
               </span>
             </>
           }
@@ -236,8 +251,8 @@ function Totals({ entries, runNames, session }: Props & { entries: Entry[] }) {
               run={runNames[row.run]}
             />
           ))}
-        </Disclosure>
-      ))}
+        </Disclosure>;
+      })}
     </div>
   );
 }

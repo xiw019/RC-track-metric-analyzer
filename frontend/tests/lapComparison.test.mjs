@@ -1,23 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createReport } from "../src/analysis/workbench/report.ts";
-import { registerHooks } from "node:module";
-import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import "./tsx.mjs";
 
-// Node strips TypeScript but does not parse JSX. Compile only this presentation module.
-const loader = registerHooks({
-  load(url, context, next) {
-    if (!url.endsWith("/ReportView.tsx")) return next(url, context);
-    const { outputText } = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
-      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext, jsx: ts.JsxEmit.ReactJSX },
-    });
-    return { format: "module", shortCircuit: true, source: outputText };
-  },
-});
 const { default: ReportView } = await import("../src/analysis/workbench/ReportView.tsx");
-loader.deregister();
 
 function editorButton(node, text, scope) {
   if (Array.isArray(node)) return node.flatMap((child) => editorButton(child, text, scope));
@@ -81,6 +68,7 @@ function desk(input) {
       unit: "mph",
     },
   }, () => {}, context);
+  ui.repaint = ui.paint;
   ui.paint = () => context.paints.push(ui.state.page === 3 ? ui.state.q : ui.state.frame);
   const view = () => ReportView({ desk: ui, library });
   const html = () => renderToStaticMarkup(view());
@@ -101,6 +89,25 @@ function desk(input) {
     view,
   };
 }
+// The metrics read of the server for the same recording.
+function metricsOf(data) {
+  const { cars } = data;
+  const id = (car) => [data.key, data.revision, car.id].join("/");
+  const rows = cars.map((car) => ({
+    ...Object.fromEntries(summaryFields.map((name) => [name, null])),
+    laps: car.laps.length, best: 3.5, peak_speed: 32.18688, observed: 0.9,
+    id: id(car), label: car.name, vehicle_id: id(car), vehicle: null, review: false, on_track: null,
+  }));
+  return {
+    source: data.key, open: false, finish: { placed: true, default: false }, lap_length: 20, cars: rows,
+    vehicles: rows.map((car) => ({ ...car, cars: [car.id] })),
+    laps: cars.flatMap((car) => car.laps.map((lap) => ({
+      id: id(car) + "/" + lap.n, car: id(car), number: lap.n, duration: lap.total, start: lap.start,
+      estimated: lap.est, missed: lap.miss, sectors: null,
+    }))),
+  };
+}
+const summaryFields = ["last", "average", "consistency", "ideal", "average_speed", "distance", "peak_g"];
 const video = {
   id: "test",
   name: "Test",
@@ -118,7 +125,7 @@ function fixture() {
   const cars = [400, 1300].map((start, i) => ({
     id: 7 + i,
     name: "Car " + i,
-    stats: { top_speed: 17, best_lap_time: 4, observed_fraction: 0.9 },
+    summary: { peak_speed: 17, best: 4, observed: 0.9 },
     laps: [
       {
         lap_number: 1,
@@ -140,6 +147,7 @@ function fixture() {
   return {
     cars,
     start_frame: 0,
+    finish: { placed: true, default: false, world: null },
     bird: { finish: [] },
     chrono: {
       length: 20,
@@ -295,12 +303,19 @@ test("Predictions and missing frames never acquire measured telemetry", () => {
   for (const x of [50, 100])
     for (const k of [4, 5, 6, 7]) assert.equal(ui.channelAt(0, x, k), null);
 });
+test("The readout, the traces and the video label share the measured speed of one frame", () => {
+  const { ui } = desk(recordingSession(video, fixture()));
+  // Resampling over distance smooths the lap trace, so it differs from the frame.
+  const sample = ui.currentSample(0, ui.loc(0, 0));
+  sample.speed = 21.7;
+  assert.equal(ui.channelAt(0, 0, 4), ui.speed(sample.speed));
+});
 test("A reversed time axis leaves all cars in the workspace", () => {
   const data = fixture();
   data.chrono.cars[7].laps[1].time[10] = 0;
   const { ui, nodes } = desk(recordingSession(video, data));
   assert.equal(ui.state.page, 1);
-  assert.match(nodes.get("main").innerHTML, /Car 1/);
+  assert.match(nodes.get("ctx").innerHTML, /Car 1/);
   ui.go(3);
   assert.equal(ui.state.page, 1);
 });
@@ -334,26 +349,37 @@ test("Leaving comparison pauses once and bookmarks the editor's camera frame", (
   assert.equal(bookmark.frame, 420);
   assert.deepEqual(events, [["review", 420]]);
 });
-test("A partial report only reads the cars whose speeds it displays", () => {
+test("The focus views label every car with its own speed", () => {
   const { ui, nodes } = desk(recordingSession(video, { ...fixture(), chrono: null }));
-  const reads = [];
-  const sample = ui.currentSample;
-  ui.currentSample = (i) => {
-    reads.push(i);
-    return sample(i);
-  };
   nodes.delete("chart");
-  for (const id of ["slider", "speed", "rfocus0", "rfocus1"]) nodes.set(id, {});
+  for (const id of ["slider", "rfocus0", "rfocus1"]) nodes.set(id, {});
   ui.seek(400);
-  ui.paintTimeline();
-  assert.deepEqual(reads, [0]);
-  assert.equal(nodes.get("speed").textContent, "10.0");
-  reads.length = 0;
   ui.go(2);
   ui.paintTimeline();
-  assert.deepEqual(reads, [0, 1]);
   assert.equal(nodes.get("rfocus0").textContent, "10.0 mph");
   assert.equal(nodes.get("rfocus1").textContent, "— mph");
+});
+test("The metrics panel reads the loaded sample and lap at the playhead", () => {
+  const { ui, nodes, context } = desk(recordingSession(video, fixture(), "analysis:alias.setup"));
+  for (const id of ["slider", "pacegraph"]) nodes.set(id, nodes.get("chart"));
+  ui.setLayer(1);
+  nodes.set("bird", nodes.get("chart"));
+  let reads = 0;
+  const stop = ui.clock.subscribe(() => reads++);
+  ui.state.frame = 420;
+  ui.repaint();
+  const [first, second] = ui.clock.read();
+  assert.deepEqual(first, { car: "test/analysis/7", lap: 1, elapsed: 2, speed: undefined, accel: undefined,
+    g_long: undefined, g_lat: undefined, g_total: undefined });
+  assert.equal(second.lap, null);
+  assert.equal(ui.clock.read(), ui.clock.read(), "a reading is stable between paints");
+  ui.state.frame = 400;
+  ui.repaint();
+  assert.deepEqual([ui.clock.read()[0].speed, ui.clock.read()[0].accel, ui.clock.read()[0].g_lat], [16.09344, 2, -1.2]);
+  assert.equal(reads, 2);
+  stop();
+  ui.repaint();
+  assert.equal(reads, 2);
 });
 test("Untracked clips allow replay while comparison and telemetry remain disabled", () => {
   const { ui, nodes } = desk(recordingSession(video, null));
@@ -380,7 +406,6 @@ test("The pace graph reads each lap a bounded number of times and keeps the firs
   }
   const { ui, nodes } = desk(data);
   nodes.set("pacegraph", nodes.get("chart"));
-  ui.toggle("sorted");
   reads = 0;
   ui.paceGraph();
   assert.ok(reads <= 6 * 200, `Read lap times ${reads} times for 200 points`);
@@ -405,7 +430,9 @@ test("Incomplete reports explain the missing data and offer the next available e
     [cars.slice(0, 1), timed, "Two complete laps", "Review tracking", "select"],
     [cars, timed, "incomplete distance data", "Review tracking", "select"],
   ]) {
-    const { nodes, view, events, ui } = desk(recordingSession(video, { cars: lineup, calibration, start_frame: 0 }));
+    const { nodes, view, events, ui } = desk(recordingSession(video, {
+      cars: lineup, calibration, start_frame: 0, finish: { placed: calibration === timed, default: false, world: null },
+    }));
     assert.ok(nodes.get("main").innerHTML.includes(reason), reason);
     if (!lineup.length) assert.doesNotMatch(nodes.get("main").innerHTML, /<button/);
     assert.ok(nodes.get("ctx").innerHTML.includes(">" + button + "</button>"), button);
@@ -423,42 +450,29 @@ test("full and partial reports return to Runs without archive controls", () => {
   }
 });
 
-test("Classification and fastest car use the shown laps and the same held peak", () => {
-  const data = fixture();
-  data.cars[0].stats.best_lap_time = 3.123;
-  delete data.cars[1].stats.best_lap_time;
-  data.cars[1].laps[0].lap_time = 3.5;
-  data.chrono.cars[8].top_speed = 32.18688;
-  const { nodes } = desk(recordingSession(video, data));
-  const html = nodes.get("main").innerHTML;
-  const summary = html.split("</table>")[0];
-  assert.match(summary, /Car 1.*3\.500.*20\.0/);
-  assert.doesNotMatch(summary, /Car 0/);
-  const ranking = html.split("Ranked by best lap")[1].split("</table>")[0];
-  assert.match(ranking, /Car 1.*3\.500.*20\.0.*Car 0.*4\.000.*\+0\.500.*10\.6/);
-  assert.doesNotMatch(ranking, /3\.123|NaN|undefined/);
-});
-
-test("Partial reports use held peaks, then raw speed, and show a dash for missing values", () => {
-  const data = fixture();
-  data.cars.length = 1;
-  for (const [held, raw, expected] of [[32.18688, 17, "20.0"], [null, 17, "10.6"], [null, null, "—"]]) {
-    data.chrono.cars[7].top_speed = held;
-    data.cars[0].stats.top_speed = raw;
-    const { nodes } = desk(recordingSession(video, data));
-    const peak = nodes.get("main").innerHTML.split("<small>Peak</small>")[1].split("</strong>")[0];
-    assert.ok(peak.endsWith(">" + expected), peak);
+test("The desk shows the values of the server and marks the laps the driver compares", () => {
+  const data = recordingSession(video, fixture(), "analysis:alias.setup");
+  const { ui, events } = desk(data);
+  const metrics = { data: metricsOf(data), reload() {} };
+  const html = () => renderToStaticMarkup(ReportView({ desk: ui, library: [], metrics }));
+  for (const page of [html(), (ui.clear(), html())]) {
+    const cars = page.split('aria-label="Cars"')[2].split("</table>")[0];
+    // The best lap differs from the traces, so a client calculation would show 4.000.
+    assert.match(cars, /Car 0.*3\.500.*20\.0.*Car 1.*3\.500.*20\.0/);
   }
+  assert.doesNotMatch(html(), /checked=""/);
+  ui.toggleLap(1, 0);
+  const row = html().split('data-lap="')[2];
+  assert.ok(row.startsWith("test/analysis/8/1"));
+  assert.match(row, /checked=""/);
+  assert.deepEqual(events, []);
 });
 
-test("A partial session uses only the laps shown for the selected car", () => {
-  const data = fixture();
-  data.cars = [data.cars[0]];
-  data.cars[0].stats.best_lap_time = 3.123;
-  const { nodes } = desk(recordingSession(video, data));
-  const html = nodes.get("main").innerHTML;
-  assert.doesNotMatch(html, /3\.123/);
-  assert.equal(html.match(/4\.000/g).length, 3);
+test("A failed metrics read keeps the report usable and offers a retry", () => {
+  const { ui } = desk(recordingSession(video, fixture(), "analysis:alias.setup"));
+  const render = (metrics) => renderToStaticMarkup(ReportView({ desk: ui, library: [], metrics }));
+  assert.match(render({ error: new Error("Offline"), reload() {} }), /role="alert"><span>Offline<\/span> <button[^>]*>Retry/);
+  assert.match(render({ reload() {} }), /Working/);
 });
 
 test("A retained map redraws its lines when switching car or reference lap", () => {

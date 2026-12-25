@@ -9,15 +9,20 @@ import shutil
 import time
 from threading import Event, Lock
 
+from ...analysis.timing import LIVE, Clock
 from ...domain.activity import Run
-from . import practice_identity as identity
+from . import assignments, practice_identity as identity
 from .activity_catalogue import VISIBLE_RUNS, CatalogueUnavailable, Conflict, NotFound
 from .activity_workspace import ActivityWorkspace
-from .practice_writer import Measurements, PracticeWriter
+from .practice_writer import Measurements, PracticeWriter, save_summary
 from .vehicle_directory import add_entry
 
 
 log = logging.getLogger(__name__)
+
+
+def _document(projection):
+    return json.dumps(projection) if projection else None
 
 
 class PracticeStore:
@@ -58,7 +63,7 @@ class PracticeStore:
 
     def _committed(self, batch):
         # last_flush is an input timestamp at submission, not proof of a commit.
-        if batch.samples or batch.lap or batch.leaving or batch.run:
+        if batch.samples or batch.lap or batch.leaving:
             self.saved_at = time.time()
 
     def start_stream(self):
@@ -113,21 +118,16 @@ class PracticeStore:
             self.unlinked_clips = [row[0] for row in db.execute("""SELECT name FROM practice_clips
                 WHERE session=? AND state IN ('unreadable','writing') ORDER BY name""", (self.session,))]
 
-    def _start_run(self, db, at, marks, name=''):
-        name = name.strip() or self.catalogue.session(db, self.session).next_run_name()
-        run = Run(secrets.token_hex(12), name)
-        self.catalogue.append_run(db, self.session, run)
-        db.execute('INSERT INTO practice_runs(id,session,started,marks) VALUES(?,?,?,?)',
-                   (run.id, self.session, at, json.dumps(marks)))
-        return run
-
     def begin_run(self, scope, name=''):
-        """Reserve one Run before calibration. Empty intervals do not close it."""
+        """Reserve the one Run of this capture before calibration. Empty intervals do not close it."""
         with self.catalogue.transaction(write=True) as db:
             if self.run or db.execute(f'SELECT 1 FROM {VISIBLE_RUNS} WHERE r.session=? AND r.reason IS NULL',
                                       (self.session,)).fetchone():
                 raise Conflict('This Session already has an active Run.')
-            run = self._start_run(db, 0., dict(scope=scope), name)
+            name = name.strip() or self.catalogue.session(db, self.session).next_run_name()
+            run = Run(secrets.token_hex(12), name)
+            self.catalogue.append_run(db, self.session, run)
+            db.execute('INSERT INTO practice_runs(id,session,started) VALUES(?,?,0)', (run.id, self.session))
         self.run, self.scope = run, scope
 
     def end_run(self, reason):
@@ -136,37 +136,37 @@ class PracticeStore:
                 db.execute('UPDATE stints SET reason=? WHERE run=? AND reason IS NULL', (reason, self.run.id))
                 db.execute('UPDATE practice_runs SET reason=? WHERE id=? AND reason IS NULL', (reason, self.run.id))
 
-    def admit(self, run, at, marks, vehicle=None, profile=None, *, review=False):
+    def admit(self, at, vehicle=None, profile=None, *, review=False):
         self.flush()
-        if self.run:
-            run = self.run.id
+        run = self.run.id
         stint = secrets.token_hex(12)
         with self.catalogue.transaction(write=True) as db:
-            if run is None:
-                run = self._start_run(db, at, marks).id
-            elif not db.execute(
+            if not db.execute(
                     f'SELECT 1 FROM {VISIBLE_RUNS} WHERE r.id=? AND r.session=? AND r.reason IS NULL',
                     (run, self.session)).fetchone():
                 raise Conflict('This Run is no longer active.')
             method = 'review' if review else 'new'
             if vehicle is None:
-                vehicle = add_entry(db, self.session)
+                car, vehicle = add_entry(db, self.session)
             else:
                 method = 'recall'
-                if not db.execute('SELECT 1 FROM practice_entries WHERE session=? AND number=?',
-                                  (self.session, vehicle)).fetchone():
+                entry = db.execute('SELECT vehicle_id FROM practice_entries WHERE session=? AND number=?',
+                                   (self.session, vehicle)).fetchone()
+                if not entry:
                     raise NotFound('Car not found.')
-                if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=?
-                        AND (reason IS NULL OR seen>=?)""", (run, vehicle, at)).fetchone():
+                car = entry[0]
+                if db.execute("""SELECT 1 FROM stints s JOIN current_assignments a ON a.car=s.id
+                        WHERE s.run=? AND a.vehicle=? AND (s.reason IS NULL OR s.seen>=?)""",
+                              (run, car, at)).fetchone():
                     raise Conflict('This car was already on track at that time.')
-            db.execute('INSERT INTO stints VALUES(?,?,?,?,?,?,NULL)',
-                       (stint, run, vehicle, at, at, json.dumps(profile)))
-            identity.add_track(db, stint, at, method, profile)
-            if self.run and self.projection:
-                db.execute('INSERT INTO live_geometry VALUES(?,?)', (stint, json.dumps(self.projection)))
-        return run, stint, vehicle
+            db.execute("""INSERT INTO stints(id, run, started, seen, profile, projection, shell)
+                VALUES(?,?,?,?,?,?,(SELECT COALESCE(MAX(event), 0) FROM vehicle_shells))""",
+                       (stint, run, at, at, json.dumps(profile), _document(self.projection)))
+            assignments.record(db, self.session, stint, assignments.Decision(car, review=method == 'review'))
+            identity.add_segment(db, stint, at, method)
+        return stint, vehicle
 
-    def resume(self, stint, at, profile):
+    def resume(self, stint, at):
         """Add a boundary only after all earlier observations are committed."""
         self.flush()
         with self.catalogue.transaction(write=True) as db:
@@ -174,8 +174,42 @@ class PracticeStore:
                     WHERE s.id=? AND s.reason IS NULL AND r.session=? AND s.seen<?""",
                     (stint, self.session, at)).fetchone():
                 raise Conflict('This Stint cannot accept another observation track.')
-            identity.add_track(db, stint, at, 'resume', profile)
+            identity.add_segment(db, stint, at, 'resume')
             db.execute('UPDATE stints SET seen=? WHERE id=?', (at, stint))
+
+    def retime(self, finish, projection):
+        """Measure the laps of this Run and view again from the saved positions and another line.
+
+        Return the clock and the laps of every Stint, so that open Stints continue from them.
+        """
+        self.flush()
+        timed = {}
+        with self.catalogue.transaction(write=True) as db:
+            view = projection and projection['id']
+            stints = db.execute("""SELECT id FROM stints
+                WHERE run=? AND json_extract(projection, '$.id') IS ?""", (self.run.id, view)).fetchall()
+            for stint, in stints:
+                clock, laps = Clock(finish, LIVE), []
+                # A resumed car never continues the lap from before its absence.
+                resumed = [row[0] for row in db.execute(
+                    'SELECT started FROM stint_segments WHERE stint=? ORDER BY started DESC', (stint,))][:-1]
+                for at, x, y in db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
+                        WHERE stint=? ORDER BY at""", (stint,)):
+                    restart = False
+                    while resumed and at >= resumed[-1]:
+                        resumed.pop()
+                        restart = True
+                    lap = clock.observe(at, (x, y), restart=restart)
+                    if lap and lap.whole:
+                        laps.append(lap)
+                db.execute('DELETE FROM passages WHERE stint=?', (stint,))
+                db.execute('UPDATE stints SET projection=? WHERE id=?', (_document(projection), stint))
+                db.executemany('INSERT INTO passages VALUES(?,?,?,?)',
+                               [(stint, n, lap.at, lap.duration) for n, lap in enumerate(laps, 1)])
+                save_summary(db, stint)
+                timed[stint] = clock, laps
+        self.projection = projection
+        return timed
 
     def sample(self, stint, at, box):
         self.pending.append((stint, at, *box))
@@ -191,15 +225,14 @@ class PracticeStore:
         if self.pending and (self.last_flush is None or at < self.last_flush or at - self.last_flush >= 1):
             self.flush(wait=False)
 
-    def flush(self, *, lap=None, leaving=(), reason=None, run=None, wait=True):
-        if not (self.pending or self._photos or lap or leaving or run):
+    def flush(self, *, lap=None, motion=(), leaving=(), reason=None, wait=True):
+        if not (self.pending or self._photos or lap or leaving):
             if self.writer and wait:
                 self.writer.check(wait=True)
             return
-        batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, None if self.run else run,
-                             tuple(self._photos.values()))
+        batch = Measurements(tuple(self.pending), lap, tuple(motion), tuple(leaving), reason, tuple(self._photos.values()))
         if self.writer:
-            self.writer.submit(batch, wait=wait or bool(lap or leaving or run))
+            self.writer.submit(batch, wait=wait or bool(lap or leaving))
         else:
             with self.catalogue.transaction(write=True) as db:
                 limited = batch.apply(db)
@@ -229,8 +262,7 @@ class PracticeStore:
 
     def publish(self, name, run):
         # A retry after a crash returns the same recording view.
-        if run:
-            asset = self.workspace.store.asset_id(name)
-            _, version = self.catalogue.get(self.session)
-            self.workspace.attach(self.session, run, asset, None, None, version)
+        asset = self.workspace.store.asset_id(name)
+        _, version = self.catalogue.get(self.session)
+        self.workspace.attach(self.session, run, asset, None, None, version)
         self.clip_state(name, 'saved')

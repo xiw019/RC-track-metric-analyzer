@@ -38,7 +38,7 @@ type Props = {
   remove: (run?: Run) => void;
   upload: VideoUpload;
   importRun: (file: File) => void;
-  camera?: () => void;
+  camera: () => void;
   review: (run: Run, target: RunReview | "open") => void;
 };
 
@@ -177,15 +177,13 @@ function Overview({
 function RunActions({ camera, importRun, panel, readOnly }: Props) {
   return (
     <>
-      {camera && (
-        <button
-          className={panel ? undefined : "cameraEntry"}
-          disabled={readOnly}
-          onClick={camera}
-        >
-          <Radio size={16} /> Live run
-        </button>
-      )}
+      <button
+        className={panel ? undefined : "cameraEntry"}
+        disabled={readOnly}
+        onClick={camera}
+      >
+        <Radio size={16} /> Live run
+      </button>
       <VideoPicker
         disabled={readOnly}
         onPick={importRun}
@@ -202,7 +200,7 @@ function RunActions({ camera, importRun, panel, readOnly }: Props) {
 }
 
 function Runs(props: Props) {
-  const { session, readOnly, edit, save, upload, remove, review, camera } =
+  const { session, readOnly, edit, save, upload, remove, review } =
     props;
   const panel = readOnly ? undefined : props.panel;
   const { runs } = session;
@@ -223,7 +221,7 @@ function Runs(props: Props) {
     const { run } = panel;
     return (
       <>
-        {camera && !run && (
+        {!run && (
           <div className="actBar">
             <RunActions {...props} />
           </div>

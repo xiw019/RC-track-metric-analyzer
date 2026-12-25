@@ -38,7 +38,7 @@ import { SessionForm, EventForm, type VideoUpload } from "./ActivityForms";
 import TrackLibrary from "./TrackLibrary";
 import SessionView, { type Panel } from "./SessionView";
 import { SessionRail, Welcome } from "./SessionRail";
-import { readSession, useActivityCatalogue, type LibraryCache } from "./useActivityCatalogue";
+import { readSession, useActivityCatalogue } from "./useActivityCatalogue";
 import type { SessionNavigation } from "./useSessionNavigation";
 import { focusRun } from "./runReturn";
 import CameraSessionRecovery from "./CameraSessionRecovery";
@@ -48,14 +48,12 @@ import ActivityTrash, {
 } from "./ActivityTrash";
 import "./activities.css";
 
-const SavedReport = lazy(() => import("../analysis/workbench/SavedReport"));
+const RunWorkbench = lazy(() => import("../analysis/workbench/RunWorkbench"));
 const RunResults = lazy(() => import("../analysis/workbench/RunResults"));
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
 type Props = {
-  desktop: boolean;
   navigation: SessionNavigation;
-  libraryCache: LibraryCache;
   jobs: ActiveJob[];
   disabled: boolean;
   recover?: (match?: Recovery) => void;
@@ -69,9 +67,7 @@ function writeSession(owner: Activity | undefined, path: string, body: object, m
 }
 
 export default function ActivityWorkspace({
-  desktop,
   navigation,
-  libraryCache,
   jobs,
   disabled,
   recover,
@@ -86,7 +82,7 @@ export default function ActivityWorkspace({
     catalogue, item, session, recovery, updateSession, replaceSession, removeSession,
     events, eventsById, tracks, updateEvent, updateTrack,
     homeReady, loadError, refreshCatalogue,
-  } = useActivityCatalogue(libraryCache, selected, jobs, !view && tab === "sessions");
+  } = useActivityCatalogue(selected, jobs, !view && tab === "sessions");
   const items = catalogue ?? [];
   const [active, setActive] = useState<Panel | TrashPanel>();
   const inTrash = active?.kind === "confirm" || active?.kind === "list";
@@ -338,7 +334,7 @@ export default function ActivityWorkspace({
         upload={upload}
         save={(path, body, method) => save(session, path, body, method)}
         remove={(run) => setActive({ kind: "confirm", session, run })}
-        camera={desktop ? openCamera : undefined}
+        camera={openCamera}
         importRun={(file) => {
           close();
           importVideo(file, session);
@@ -415,7 +411,7 @@ export default function ActivityWorkspace({
         <div className="push" />
         {tab === "sessions" && (
           <>
-            {desktop && !live && (
+            {!live && (
               <button
                 className="cameraEntry"
                 disabled={blocked}
@@ -452,7 +448,7 @@ export default function ActivityWorkspace({
           </>
         )}
       </header>
-      {desktop && !(view && saving) && (!live || missing) && (
+      {!(view && saving) && (!live || missing) && (
         <CameraSessionRecovery
           key={missing}
           sessionId={missing}
@@ -539,9 +535,9 @@ export default function ActivityWorkspace({
           {view.kind === "results" ? (
             <RunResults key={view.runId} owner={view} readOnly={readOnly} back={() => backToRuns()} />
           ) : (
-            <SavedReport
-              key={view.linkId}
-              source={view}
+            <RunWorkbench
+              owner={view}
+              title={view.title}
               readOnly={readOnly}
               sources={session?.id === view.sessionId
                 ? session.runs.find((run) => run.id === view.runId)?.sources : undefined}
@@ -549,7 +545,9 @@ export default function ActivityWorkspace({
                 backToRuns();
                 if (refresh) refreshCatalogue();
               }}
-            />
+            >
+              <p role="status">Original video unavailable. Saved measurements are read-only.</p>
+            </RunWorkbench>
           )}
         </Suspense>
       )}

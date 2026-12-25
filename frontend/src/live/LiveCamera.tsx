@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useExclusive } from "../useExclusive";
-import { maxCars } from "../analysis/selection";
 import CameraTools from "./CameraTools";
 import { tr } from "../locale/Language";
 import { api } from "../api";
@@ -8,13 +7,14 @@ import RunWorkbench from "../analysis/workbench/RunWorkbench";
 import { TrackMatch } from "../activity/TrackMatch";
 import CameraPicker from "./CameraPicker";
 import LiveMetric from "./LiveMetric";
+import TrackNotice from "../TrackNotice";
 import { useCameraSession, type CameraProps } from "./useCameraSession";
 import CameraOverlay from "./CameraOverlay";
 import "./live.css";
 import {
+  awaitsDetection,
   colors,
-  pickCar,
-  type Box,
+  trackState,
   type Point,
   type Status,
   type CameraDraft,
@@ -31,7 +31,7 @@ import CameraBoard from "./CameraBoard";
 import { useCaptureView } from "./useCaptureView";
 import { useCameraPreview } from "./useCameraPreview";
 
-/** Live video, marks and provisional lap times for one open session. */
+/** Live video for one open session: a manual recording, or marks and automatic timing. */
 export default function LiveCamera(props: CameraProps) {
   const { session, done } = props;
   const { busy, exclusive } = useExclusive();
@@ -52,7 +52,6 @@ export default function LiveCamera(props: CameraProps) {
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<CameraDraft>();
   const mode = draft?.mode;
-  const picks = draft?.mode === "cars" ? draft.picks : [];
   const { panel, controls } = useCaptureView(
     status,
     retrying,
@@ -60,8 +59,8 @@ export default function LiveCamera(props: CameraProps) {
     busy || !!mode,
   );
   const previewId = status?.preview_id;
-  const { picture, shown, pause, ready } = useCameraPreview(
-    live && !panel && !busy && mode !== "cars",
+  const { picture, pause, ready } = useCameraPreview(
+    live && !panel && !busy,
     status?.capture_id,
     previewId,
   );
@@ -73,6 +72,14 @@ export default function LiveCamera(props: CameraProps) {
   useEffect(() => {
     if (track?.state === "lost") enter();
   }, [track?.state]);
+
+  // The driver's line measures the laps of the default line again. Read them from the start.
+  const [remeasured, setRemeasured] = useState(0);
+  const wasDefault = useRef(false);
+  useEffect(() => {
+    if (wasDefault.current && !status?.finish_default) setRemeasured((n) => n + 1);
+    wasDefault.current = !!status?.finish_default;
+  }, [status?.finish_default]);
 
   useLayoutEffect(() => {
     if (status) enter();
@@ -123,21 +130,10 @@ export default function LiveCamera(props: CameraProps) {
 
   function enter(next?: Mode) {
     setError("");
-    if (next !== "cars") return setDraft(next && { mode: next, points: [] });
-
-    // Keep the candidates with the frozen frame, even across a late response.
-    pause();
-    const selection: CameraDraft = { mode: "cars", found: [], picks: [] };
-    setDraft(selection);
-    const { connection, frame } = shown.current;
-    void act(async () => {
-      const found = await api<Box[]>(`/live/find?connection=${connection}&frame=${frame}`, { headers });
-      setDraft((current) => current === selection ? { ...selection, found } : current);
-    });
+    setDraft(next && { mode: next, points: [] });
   }
 
   function viewPath(path: "/track" | "/marks", query: URLSearchParams) {
-    if (previewId) query.set("preview_id", previewId);
     return query.size ? path + "?" + query : path;
   }
 
@@ -149,16 +145,21 @@ export default function LiveCamera(props: CameraProps) {
     updateCamera(viewPath("/marks", query), marks, "PUT", enter);
   }
 
-  function startTiming() {
-    updateCamera("/cars", { ...shown.current, cars: picks }, "POST", enter);
-  }
-
   function detectTrack() {
     enter();
     const query = new URLSearchParams();
     if (!reuseFinish) query.set("reuse_finish", "false");
     updateCamera(viewPath("/track", query));
   }
+
+  // Recognition starts by itself, once per camera view, when the picture is usable.
+  const scanned = useRef<string>(undefined);
+  const unscanned = !!status && visible && !busy && !mode && awaitsDetection(status);
+  useEffect(() => {
+    if (!unscanned || scanned.current === status.capture_id) return;
+    scanned.current = status.capture_id;
+    detectTrack();
+  }, [unscanned, status?.capture_id]);
 
   function chooseCar(token: string) {
     if (busy || mode) return;
@@ -182,17 +183,6 @@ export default function LiveCamera(props: CameraProps) {
     // The server can retire the frame source before the save response arrives.
     pause();
     void act(() => finishCapture(save));
-  }
-
-  function choose(bbox: Box) {
-    setDraft((current) => {
-      if (current?.mode !== "cars") return current;
-      const { picks } = current;
-      const remaining = picks.filter((pick) => pick.bbox.join() !== bbox.join());
-      if (remaining.length < picks.length) return { ...current, picks: remaining };
-      if (picks.length >= maxCars) return current;
-      return { ...current, picks: [...picks, pickCar(bbox, status?.roster, picks)] };
-    });
   }
 
   if (status === null)
@@ -234,7 +224,6 @@ export default function LiveCamera(props: CameraProps) {
         status={status}
         live={previewId ? visible : live && !status.retrying_camera}
         busy={busy}
-        marking={!!mode}
         stale={retrying}
         record={startRecording}
         stop={stop}
@@ -267,15 +256,23 @@ export default function LiveCamera(props: CameraProps) {
             disabled={busy}
           />
         )}
-      {!panel && visible && !mode && (
-        <CameraGuide
-          status={status}
-          busy={busy}
-          reuseFinish={reuseFinish}
-          setReuseFinish={setReuseFinish}
-          detectTrack={detectTrack}
-          chooseCar={chooseCar}
-        />
+      {!panel && status.automatic && visible && !mode && (
+        <>
+          <TrackNotice
+            // A bare view after the automatic request means that request failed.
+            state={unscanned && scanned.current === status.capture_id ? "missing" : trackState(status)}
+            source={status.capture_id + "/" + track?.state}
+            setUp={status.tracking || busy ? undefined : () => enter("area")}
+            retry={status.tracking || busy || track?.state === "scanning" ? undefined : detectTrack}
+          />
+          <CameraGuide
+            status={status}
+            busy={busy}
+            reuseFinish={reuseFinish}
+            setReuseFinish={setReuseFinish}
+            chooseCar={chooseCar}
+          />
+        </>
       )}
       {panel ?? (
         <div className={metric ? "liveGrid mapped" : "liveGrid"}>
@@ -289,7 +286,7 @@ export default function LiveCamera(props: CameraProps) {
                   role="img"
                   aria-label={status.device ? "Windows camera" : "Phone camera"}
                 />
-                {visible && (
+                {status.automatic && visible && (
                   <CameraOverlay
                     key={mode ?? "watch"}
                     status={status}
@@ -297,24 +294,21 @@ export default function LiveCamera(props: CameraProps) {
                     draft={draft}
                     setDraft={setDraft}
                     saveMarks={saveMarks}
-                    choose={choose}
                     chooseCar={chooseCar}
                   />
                 )}
               </div>
             )}
-            {visible ? (
+            {!visible && <CameraConnection status={status} />}
+            {visible && status.automatic && (
               <CameraTools
                 status={status}
                 busy={busy}
                 draft={draft}
                 enter={enter}
-                arm={() => updateCamera("/arm?selected_only=true")}
+                arm={() => updateCamera("/arm")}
                 saveArea={(area) => saveMarks({ area, finish: status.finish })}
-                startTiming={startTiming}
               />
-            ) : (
-              <CameraConnection status={status} />
             )}
           </div>
           <div className="liveBoard">
@@ -329,11 +323,7 @@ export default function LiveCamera(props: CameraProps) {
                 }))}
               />
             )}
-            <CameraBoard
-              status={status}
-              picks={picks}
-              setPicks={(picks) => draft?.mode === "cars" && setDraft({ ...draft, picks })}
-            />
+            <CameraBoard status={status} />
           </div>
         </div>
       )}
@@ -342,7 +332,8 @@ export default function LiveCamera(props: CameraProps) {
   if (!status.run_id) return capture;
   return (
     <RunWorkbench
-      source={{ kind: "timing", sessionId: session.id, runId: status.run_id }}
+      key={remeasured}
+      owner={{ sessionId: session.id, runId: status.run_id, linkId: "live" }}
       title={status.run_name ?? session.name}
       focusCapture={!!panel}
       setup={
@@ -352,7 +343,8 @@ export default function LiveCamera(props: CameraProps) {
         !status.tracking &&
         track?.state !== "lost"
       }
-      cars={ended || issue ? undefined : status.cars}
+      live={!ended && !issue}
+      now={ended || issue ? undefined : status.now}
       readOnly={!ended || !!issue}
       back={ended ? back : undefined}
     >

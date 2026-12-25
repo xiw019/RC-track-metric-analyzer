@@ -89,7 +89,8 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.select("README.MD"), QUICK)
         ui = self.select("frontend/src/Studio.tsx")
         self.assertTrue(ui.web and ui.build)
-        self.assertFalse(ui.all_python or ui.modules or ui.browser)
+        self.assertEqual(ui.modules, ("api_contract",))
+        self.assertFalse(ui.all_python or ui.browser)
         guide = self.select("apps/guide/steps.txt", "docs/Practice.md")
         self.assertIn("release", guide.modules)
         self.assertTrue(guide.web)
@@ -98,7 +99,8 @@ class PlanTests(unittest.TestCase):
         plan = self.select("frontend/src/Workspace.tsx", "src/domain/activity.py",
                            "src/web/services/activity_workspace.py", "tests/test_mot.py")
         self.assertTrue(plan.web and plan.build)
-        self.assertEqual(plan.modules, ("activity", "activity_api", "mot", "track_library"))
+        self.assertEqual(plan.modules, ("activity", "activity_api", "api_contract", "mot", "run_golden",
+                                        "track_library"))
         self.assertFalse(plan.all_python)
         merged = self.select("src/web/services/tracking_jobs.py", "src/web/routes/recordings.py")
         self.assertEqual([s for s in merged.modules if s.startswith("studio_api")], ["studio_api"])
@@ -112,8 +114,6 @@ class PlanTests(unittest.TestCase):
             ("src/core/rf_recovery/__init__.py", "video_frames"),
             ("src/core/tracking_samples.py", "tracker_adapters"),
             ("src/web/services/tracking_jobs.py", "frame_reader"),
-            ("src/live/timing.py", "tracker_adapters"),
-            ("src/live/rejoin.py", "tracker_adapters"),
             ("src/live/session.py", "live_track"),
             ("src/live/session.py", "timing_health"),
             ("src/web/services/practice_store.py", "live_review"),
@@ -147,15 +147,26 @@ class PlanTests(unittest.TestCase):
             ("tests/pressure_trace.py", "pressure_trace"),
             ("src/live/receiver.py", "practice_pressure"),
             ("src/web/services/practice_writer.py", "pressure_trace"),
+            ("src/analysis/metrics.py", "chrono"),
+            ("src/analysis/metrics.py", "live_track"),
             ("src/web/measurements.py", "session_laps"),
             ("src/web/measurements.py", "drivable"),
             ("src/web/measurements.py", "track_alignment"),
             ("src/web/measurements.py", "track_limits"),
-            ("src/web/services/report_cache.py", "report_cache"),
+            ("src/web/services/catalogue_schema.py", "report_reopen"),
+            ("src/web/services/job_receipts.py", "job_restart"),
             ("src/web/services/report_projection.py", "report_reopen"),
             ("src/web/routes/results.py", "report_reopen"),
             ("apps/windows/Upgrade.cs", "windows_upgrade"),
             ("export_session.py", "export_session"),
+            ("src/web/routes/exports.py", "api_contract"),
+            ("src/web/services/result_service.py", "run_golden"),
+            ("src/live/practice.py", "run_golden"),
+            ("src/analysis/timing.py", "run_golden"),
+            ("src/analysis/timing.py", "practice"),
+            ("src/analysis/timing.py", "session_laps"),
+            ("tests/api_contract.txt", "api_contract"),
+            ("tests/golden_oval.json", "run_golden"),
         ]:
             self.assertIn(name, self.select(path).modules)
         for group in GROUPS.values():
@@ -171,6 +182,7 @@ class PlanTests(unittest.TestCase):
         for path in ("frontend/tests/runDesk.mjs", "tests/activity_browser_fixture.py", "tests/dashboard_browser_fixture.py"):
             plan = self.select(path)
             self.assertTrue(plan.build and plan.web and plan.browser)
+        self.assertEqual(self.select("tests/browser_fixture.py").modules, ("run_golden",))
 
     def test_release_builds_once_and_runs_all_exercises(self):
         with patch.object(dev, "dependencies"), patch.object(dev, "run") as run, \
@@ -194,7 +206,7 @@ class PlanTests(unittest.TestCase):
     def test_plan_only_does_not_run_tests(self):
         with patch.object(os, "environ", os.environ.copy()), patch("builtins.print"), \
                 patch("sys.argv", ["dev.py", "changed", "--plan"]), \
-                patch.object(dev, "changed_files", return_value={"src/domain/race.py"}), \
+                patch.object(dev, "changed_files", return_value={"src/domain/activity.py"}), \
                 patch.object(dev, "verify") as verify:
             dev.main()
         verify.assert_not_called()

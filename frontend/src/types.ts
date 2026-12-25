@@ -1,3 +1,4 @@
+import type { Summary } from "./analysis/metrics";
 export type Point = [number, number];
 export type BirdProjection = {
   planeKey: string;
@@ -45,11 +46,9 @@ export type Car = {
 export type Cal = {
   drive_mask?: { outer: Point[]; holes: Point[][] } | null;
   // Set once automatic limit detection ran, or the limits were saved or cleared.
-  limits_checked?: boolean;
   tile_points?: [number, number, number, number][] | null;
   reference?: number;
   finish_reference?: number;
-  use_grid?: boolean;
   points: Point[];
   width: number;
   height: number;
@@ -59,7 +58,6 @@ export type Video = {
   source_start?: number;
   source_end?: number;
   timing?: Pick<Cal, "finish" | "finish_reference"> | null;
-  grid?: Point | null;
   lens?: { rms: number; views: number; K: number[][]; D: number[] } | null;
   id: string;
   name: string;
@@ -108,55 +106,35 @@ export type Lap = {
   missing_frames?: number;
   start_frame: number;
   end_frame: number;
-  lap_time: number;
+  /** Null when the car was lost too long to count the laps in this span. */
+  lap_time: number | null;
 };
 export type ResultCar = Car & {
   samples: Sample[];
   laps: Lap[];
-  stats: {
-    best_lap_time?: number | null;
-    best_lap_number?: number | null;
-    best_lap_estimated?: boolean | null;
-    top_speed: number | null;
-    average_speed: number | null;
-    measured_distance: number | null;
-    observed_fraction: number;
-  };
-};
-type LapStats = {
-  best: number;
-  average: number | null;
-  best5: number | null;
-  best3_run: number | null;
-  consistency: number | null;
-  clean: boolean[];
-  laps: number;
+  summary: Summary;
 };
 export type LapTrace = {
   sectors: number[];
   time: number[];
   speed: number[];
-  brakes: { before: number; min_speed: number; world: Point }[];
 };
 export type CarChrono = {
-  stats: LapStats | null;
-  top_speed: number | null;
-  max_g: number | null;
   laps: Record<string, LapTrace>;
   ideal?: { time: number; sectors: { time: number; lap: number }[] };
 };
 export type Chrono = {
   cars: Record<string, CarChrono>;
   length?: number;
-  sectors?: number[];
-  distance?: number[];
   path?: Point[];
-  corners?: { name: string; distance: number; start: number; world: Point }[];
+  corners?: { name: string; distance: number; world: Point }[];
 };
 export type Result = {
   video: { id: string };
   chrono?: Chrono;
   timing?: Pick<Cal, "finish" | "finish_reference"> | null;
+  /** The line that timed the laps. world is in floor metres. */
+  finish: { placed: boolean; default: boolean; world: Point[] | null };
   bird?: BirdProjection;
   bird_error?: string;
   engine?: string;
@@ -170,7 +148,8 @@ export type Result = {
     fallback?: boolean;
   };
   bidirectional?: { accepted: number; attempted: number };
-  limits_applied?: boolean;
+  /** The track limits during tracking. Null when the recording had no calibration. */
+  limits: Cal["drive_mask"] | null;
   association?: {
     high: number;
     low: number;

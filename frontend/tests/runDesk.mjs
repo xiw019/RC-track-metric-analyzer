@@ -1,18 +1,19 @@
 import { checkPreviewRelease } from "./previewRelease.browser.mjs";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { checkGridPreview } from "./gridPreview.browser.mjs";
 import { checkLimits } from "./limits.browser.mjs";
 import { checkDialogSaves, checkSetupRead, checkSetupDuringJob, checkJobBoundary } from "./setupRead.browser.mjs";
 import { checkSetupConflict } from "./setupConflict.browser.mjs";
 import { checkReportConflict, checkRefreshConflict } from "./reportConflict.browser.mjs";
-import { checkCarEdits, checkCarFocus } from "./carEdits.browser.mjs";
+import { checkCarEdits, checkJobReset } from "./carEdits.browser.mjs";
+import { checkDriverMessages, checkGapScan, checkPartialTrack } from "./driverMessages.browser.mjs";
 import { checkFeedback } from "./feedback.browser.mjs";
-import { checkLapReview } from "./lapReview.browser.mjs";
 import { checkSparseReplay } from "./sparseReplay.browser.mjs";
-import { checkCorrection, checkReviewReadiness } from "./correction.browser.mjs";
+import { checkCorrection } from "./correction.browser.mjs";
 import { checkSelectionScan, checkFirstScan } from "./selectionScan.browser.mjs";
-import { checkDesk } from "./desk.browser.mjs";
+import { checkDesk, deskLap } from "./desk.browser.mjs";
 import { checkSavedReport } from "./savedReport.browser.mjs";
 import { checkLibraryReuse, checkRunReturn } from "./runReturn.browser.mjs";
 import { checkStartup, checkStartupReload } from "./startup.browser.mjs";
@@ -40,7 +41,7 @@ function checkTelemetry(stats, result) {
       const gap = elapsed - other;
       const frame = Math.round((first.start_time + elapsed) * result.video.fps);
       const row = car.samples[frame];
-      const speed = laps[1].speed[i] / (unit === "mph" ? 1.609344 : 1);
+      const speed = row.speed / (unit === "mph" ? 1.609344 : 1);
       const metres = ((i * distance) / 200).toFixed(1);
       const sector = i < 67 ? 1 : i < 134 ? 2 : 3;
       assert.deepEqual(
@@ -141,13 +142,27 @@ try {
   assert.deepEqual(errors, []);
 
   const frame = page.locator("[data-analysis-desk]");
+  // One Export control saves the lap table, the frame rows and the full analysis.
+  const exported = [];
+  for (const name of ["Lap times CSV", "Frame data CSV", "Full analysis JSON"]) {
+    await frame.getByText("Export", { exact: true }).click();
+    const download = page.waitForEvent("download");
+    await frame.getByRole("button", { name, exact: true }).click();
+    const file = await download;
+    const text = readFileSync(await file.path(), "utf8");
+    exported.push(file.suggestedFilename());
+    if (name === "Full analysis JSON") assert.equal(JSON.parse(text).cars[0].laps.length, 2);
+    else assert.ok(text.trim().split("\n").length > 2, name + " is empty");
+    assert.equal(await frame.locator("#tools details[open]").count(), 0);
+  }
+  assert.deepEqual(exported, ["laps.csv", "trajectory.csv", "session.json"]);
   await frame.getByRole("button", { name: "Run data", exact: true }).click();
   const shared = page.locator(".replayInsights");
   await shared.getByText("Lap Analysis", { exact: true }).click();
   await shared.locator(".runLaps section button").first().click();
   await shared.locator(".runPath path").waitFor();
   await shared.getByText("Back to replay").click();
-  assert.equal(await frame.locator(".overviewTables input:checked").count(), 2);
+  assert.equal(await frame.locator(".metricLaps input:checked").count(), 2);
   await frame.locator("#primary button").last().click();
   assert.equal(await frame.locator("#slider").inputValue(), "200");
   await frame.locator("#primary button").first().click();
@@ -155,26 +170,52 @@ try {
     (result.cars[0].laps[0].start_time + 1) * result.video.fps,
   );
   await frame.locator("#slider").fill(String(atFrame));
+  // The desk and Run data show the values of one server read.
+  async function checkMetrics() {
+    const panel = frame.locator(".trackMetrics");
+    const [session] = await (await page.request.get(origin + "/api/activities")).json();
+    const read = await page.request.get(origin
+      + `/api/activities/${session.id}/runs/${session.runs[0].id}/metrics?source=${result.video.id}`);
+    const { vehicles: [car] } = await read.json();
+    const row = panel.locator(".runSummary tbody tr");
+    const cells = await row.locator("td").allInnerTexts();
+    assert.equal(cells[4], car.average.toFixed(3));
+    assert.equal(cells[10], car.peak_g.toFixed(2));
+    const at = Number(await frame.locator("#slider").inputValue());
+    const sample = result.cars[0].samples[at];
+    const elapsed = at / result.video.fps - result.cars[0].laps[0].start_time;
+    const now = await panel.locator(".metricNow tbody td").allInnerTexts();
+    assert.deepEqual(now.slice(1), ["1", elapsed.toFixed(3), sample.speed.toFixed(1), ...[sample.accel, sample.g_long, sample.g_lat,
+      sample.g_total].map((value) => value.toFixed(2))]);
+    await frame.getByRole("button", { name: "Run data", exact: true }).click();
+    const shared = page.locator(".replayInsights .runSummary tbody tr");
+    await shared.waitFor();
+    assert.deepEqual(await shared.locator("td").allInnerTexts(), cells);
+    await page.locator(".replayInsights").getByText("Back to replay").click();
+  }
   const rereads = [];
   const watchReport = (request) => {
     if (/\/(results|editor)$/.test(request.url())) rereads.push(request.url());
   };
   page.on("request", watchReport);
-  await frame.getByRole("button", { name: "All tools", exact: true }).click();
+  await frame.getByRole("button", { name: "Tracking", exact: true }).click();
   await page.getByRole("button", { name: "Analysis report", exact: true }).click();
-  await frame.locator("#lap0_0").waitFor();
+  await frame.locator(deskLap(1)).waitFor();
   page.off("request", watchReport);
   assert.deepEqual(rereads, []);
   assert.equal(await frame.locator("#slider").inputValue(), String(atFrame));
-  assert.equal(await frame.locator(".overviewTables input:checked").count(), 2);
-  await frame.locator("#jump0").click();
+  assert.equal(await frame.locator(".metricLaps input:checked").count(), 2);
+  await checkMetrics();
+  // Without a selection, Lap Analysis opens the lap at the playhead at the same moment.
+  await frame.getByRole("button", { name: "Clear", exact: true }).click();
+  await frame.locator("#primary button").last().click();
   assert.match(await frame.locator("#elapsed").textContent(), /^1\.0/);
   await frame.locator("#primary button").first().click();
-  await frame.locator("#lap0_1 button").press("Enter");
+  await frame.locator(deskLap(2) + " button").press("Enter");
   await frame.locator("#focusA").waitFor();
   assert.match(await frame.locator("#focusA + .tag").textContent(), /L2/);
   await frame.locator("#primary button").first().click();
-  await frame.locator("#lap0_0 td").nth(2).click();
+  await frame.locator(deskLap(1) + " button").click();
   await frame.locator("#focusA").waitFor();
   assert.equal(await frame.locator("#focusB").count(), 0);
   await frame.locator(".rowpick input").nth(1).check();
@@ -216,9 +257,11 @@ try {
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   await page.reload();
   await openRun();
-  await frame.locator("#lap0_0").waitFor();
+  await frame.locator(deskLap(1)).waitFor();
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   assert.equal(await page.locator("[data-analysis-desk]").count(), 1);
+  // A mapped Run raises no track alert.
+  assert.equal(await page.getByRole("alert").count(), 0);
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
   console.log(
@@ -247,10 +290,10 @@ try {
   await button("Stop following " + result.cars[0].name).click();
   const empty = button("Pick a car to follow");
   await empty.waitFor();
-  await button("Analysis report").click();
-  await button("All tools", frame).click();
-  await button("Frame data").click();
+  await button("Next gap").click();
   await page.getByText("Gap at F" + gap.frame, { exact: true }).waitFor();
+  const range = () => page.locator(".cp-actions .cta").getAttribute("title");
+  const whole = await range();
   const reselect = button("Reselect car");
   async function answerReselect(accept) {
     const answer = page.waitForEvent("dialog", { timeout: 5000 }).then(async (dialog) => {
@@ -262,12 +305,11 @@ try {
     await Promise.all([answer, reselect.click()]);
   }
   await answerReselect(false);
-  assert.ok(await reselect.isVisible());
-  assert.ok(await button("Back to telemetry").isVisible());
-  assert.ok(await empty.isHidden());
+  assert.equal(await range(), whole);
   await answerReselect(true);
   await empty.waitFor();
-  assert.ok(await reselect.isHidden());
+  assert.notEqual(await range(), whole);
+  assert.match(await range(), new RegExp("^F" + gap.frame + " to F"));
   const original = await page.request.get(opened.url().replace(/editor$/, "results"));
   assert.deepEqual((await original.json()).cars[0].samples[atFrame], gap);
   assert.deepEqual(writes, []);
@@ -288,7 +330,7 @@ try {
   await checkFresh(checkDialogSaves);
   await checkFresh(checkTrackingReconnect);
   await checkLimits({ page, opened, result, frame, openRun, button, writes, errors });
-  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkReviewReadiness, checkSparseReplay, checkLapReview, checkFeedback, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
+  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkJobReset, checkCorrection, checkSparseReplay, checkFeedback, checkDriverMessages, checkGapScan, checkPartialTrack, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
     await checkFresh(check);
   }
   assert.deepEqual(errors, []);

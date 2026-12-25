@@ -8,15 +8,16 @@ import {
   cameraLabel,
   isPreview,
   emptyBoard,
-  pickCar,
-  selectedBox,
   setupHint,
+  linePending,
+  awaitsDetection,
+  trackState,
 } from "../src/live/cameraState.ts";
 
 const live = { state: "live", cars: [], area: [], finish: [] };
 
 test("only fresh automatic timing can report cars awaiting identity", () => {
-  const all = { ...live, automatic: true, tracking: true };
+  const all = { ...live, automatic: true, tracking: true, finish: [[1, 2], [3, 4]] };
   const active = { ...all, identifying: 2, delay: 1 };
   assert.equal(identifyingCount(all), 0);
   assert.equal(emptyBoard(all), "Waiting for cars…");
@@ -37,21 +38,42 @@ test("only fresh automatic timing can report cars awaiting identity", () => {
 });
 
 test("explicit modes take precedence over automatic guidance and a saved map", () => {
-  const preview = { ...live, preview_id: "x", track: { state: "ready" } };
-  assert.equal(cameraHint(preview), "");
+  const setup = { ...live, automatic: true, track: { state: "ready" } };
+  assert.equal(cameraHint(setup), "");
   assert.equal(
-    cameraHint(preview, "finish"),
+    cameraHint(setup, "finish"),
     "Click both ends of the finish line.",
   );
-  assert.equal(emptyBoard(preview), "");
+  assert.equal(emptyBoard(setup), "");
   assert.equal(
-    setupHint(preview),
+    setupHint(setup),
     "Grid found. Mark the track area in the camera picture.",
   );
   assert.equal(
-    setupHint({ ...preview, area: [[1, 2]], finish: [[2, 3]] }),
-    "Start recording when ready.",
+    setupHint({ ...setup, area: [[1, 2]], finish: [[2, 3]] }),
+    "Check the marks, then find cars.",
   );
+});
+
+test("timing without a drawn line says how the finish line is found", () => {
+  const all = { ...live, automatic: true, run_id: "one", scope: "all", tracking: true };
+  assert.equal(cameraHint(all), "Choosing a finish line…");
+  const chosen = { ...all, finish: [[1, 2], [3, 4]], finish_default: true };
+  assert.equal(cameraHint(chosen), "Finish line chosen automatically.");
+  assert.equal(linePending(chosen), true);
+  // The driver's own line needs no message and stays locked while timing runs.
+  const drawn = { ...chosen, finish_default: false };
+  assert.equal(cameraHint(drawn), "");
+  assert.equal(linePending(drawn), false);
+  assert.equal(linePending({ ...live, tracking: false }), false);
+});
+
+test("a manual capture only previews and records", () => {
+  assert.equal(
+    emptyBoard({ ...live, preview_id: "x" }),
+    "Preview only. Start recording to save a run.",
+  );
+  assert.equal(emptyBoard(live), "");
 });
 
 test("camera labels distinguish setup, recording, selected timing and disconnection", () => {
@@ -94,41 +116,6 @@ test("preview readiness and local retries have distinct camera labels", () => {
   );
 });
 
-test("manual selection resumes a number only on request and never reuses a name as a key", () => {
-  const cars = [
-    { id: 1, name: "White" },
-    { id: 2, name: "White" },
-  ];
-  const box = [3, 5, 30, 20];
-  const fresh = pickCar(box, cars, []);
-  assert.equal(fresh.id, 3);
-  assert.equal(pickCar(box, cars, [fresh]).id, 4);
-  assert.deepEqual(pickCar(box, cars, [fresh], 2), {
-    id: 2,
-    name: "White",
-    bbox: box,
-  });
-  assert.equal(
-    pickCar(
-      box,
-      Array.from({ length: 99 }, (_, i) => ({ id: i + 1 })),
-      [],
-    ).id,
-    0,
-  );
-});
-
-test("manual drag normalizes endpoints and clicks choose the nearest visible body", () => {
-  const boxes = [
-    [0, 0, 10, 10],
-    [10, 0, 10, 10],
-  ];
-  assert.deepEqual(selectedBox([20, 40], [2, 5], boxes), [2, 5, 18, 35]);
-  assert.equal(selectedBox([14, 4], [14, 4], boxes), boxes[1]);
-  assert.equal(selectedBox([10, 5], [10, 5], boxes), boxes[0]);
-  assert.equal(selectedBox([250, 40], [250, 40], boxes), undefined);
-});
-
 test("delayed frames take precedence over low rate and clear on disconnect", () => {
   const slow = { ...live, processed_fps: 9, delay: 1 };
   assert.match(frameWarning(slow), /Low frame rate/);
@@ -144,4 +131,27 @@ test("disk budget distinguishes zero, unknown, and small positive values", () =>
   assert.equal(freeSpace(4096), "<1 MB");
   assert.equal(freeSpace(12500000), "12 MB");
   assert.equal(freeSpace(3120000000), "3.1 GB");
+});
+
+test("automatic timing scans a bare view once and reports one track state", () => {
+  const bare = { ...live, automatic: true, tracking: false };
+  assert.equal(awaitsDetection(bare), true);
+  assert.equal(trackState(bare), "recognizing");
+  // A manual capture, a result, drawn marks or running timing never start a scan.
+  for (const override of [
+    { automatic: false },
+    { track: { state: "missing" } },
+    { track: { state: "lost" } },
+    { track: { state: "ready" } },
+    { area: [[0, 0], [9, 0], [9, 9]] },
+    { finish: [[0, 0], [9, 9]] },
+    { tracking: true },
+  ])
+    assert.equal(awaitsDetection({ ...bare, ...override }), false);
+  assert.equal(trackState({ ...bare, track: { state: "scanning" } }), "recognizing");
+  assert.equal(trackState({ ...bare, track: { state: "ready" } }), "recognized");
+  for (const state of ["missing", "lost"])
+    assert.equal(trackState({ ...bare, track: { state } }), "missing");
+  // Timing on hand-drawn marks stays limited until a track is recognized.
+  assert.equal(trackState({ ...bare, tracking: true, finish: [[0, 0], [9, 9]] }), "missing");
 });

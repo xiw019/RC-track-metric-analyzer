@@ -6,7 +6,8 @@ import secrets
 import cv2
 import numpy as np
 
-from ..core.grid_detection import detect_grid, grid_attempts
+from ..analysis.metrics import floor_points
+from ..core.grid_detection import detect_grid
 from ..core.tile_fit import camera_pixels, fit_tiles
 from ..core.track_limits import detect_limits
 from ..core.track_features import fingerprint
@@ -17,6 +18,28 @@ class Plane:
     matrix: np.ndarray
     lens: dict | None
     corners: np.ndarray
+
+
+def floor_metres(points, projection):
+    """Camera pixels on the floor of a recognized track, or None without one."""
+    if not projection or 'matrix' not in projection:
+        return None
+    return (floor_points(points, projection['matrix'], projection['lens']) / projection['ppm']).tolist()
+
+
+def on_camera(points, projection):
+    """Floor metres of a recognized track as camera pixels."""
+    pixels = np.float64(points) * projection['ppm']
+    return camera_pixels(pixels, np.linalg.inv(np.float64(projection['matrix'])), projection['lens']).tolist()
+
+
+def with_finish(projection, finish, default):
+    """The saved view with another line. default tells that the system chose it."""
+    if projection is None:
+        return None
+    if 'matrix' in projection:
+        finish = floor_points(finish, projection['matrix'], projection['lens']).round(2).tolist()
+    return dict(projection, finish=finish, default=default)
 
 
 def _edges(frame):
@@ -125,11 +148,7 @@ class TrackMap:
     def project(self, points):
         if not points:
             return []
-        xy = np.float64(points).reshape(-1, 1, 2)
-        if self.lens:
-            k = np.float64(self.lens['K'])
-            xy = cv2.undistortPoints(xy, k, np.float64(self.lens['D']), P=k)
-        return cv2.perspectiveTransform(xy, self.matrix)[:, 0].round(2).tolist()
+        return floor_points(points, self.matrix, self.lens).round(2).tolist()
 
     def describe(self, status):
         positions = {}
@@ -143,29 +162,36 @@ class TrackMap:
         for car in status['cars']:
             recent = car.get('trail')
             if recent and car['position'] and car['position']['observed']:
-                xy = self.project([p for t, p in recent])
-                trails[str(car['id'])] = xy
-                if len(xy) > 1:
-                    elapsed = recent[-1][0] - recent[-2][0]
-                    if 0 < elapsed < .25:
-                        car['speed'] = round(float(np.linalg.norm(np.subtract(xy[-1], xy[-2])))
-                                             / self.ppm / elapsed * 3.6, 2)
+                trails[str(car['id'])] = self.project([p for t, p in recent])
         return dict(state='ready', id=self.id, reviewed=self.reviewed, width=self.width, height=self.height,
                     ppm=self.ppm, positions=dict(zip(positions, points)), trails=trails,
                     finish=self.project(status['finish']))
 
 
-def scan_track(frame, cancel):
-    for image, pattern in grid_attempts([frame], cancel=cancel):
-        grid = detect_grid(image, dotted=pattern, cancel=cancel)
-        if not grid or cancel.is_set():
-            continue
-        points = grid['tile_points']
-        try:
-            matrix, lens, fit = fit_tiles(points, frame.shape[1::-1])
-            corners = np.delete(np.float64(points), fit['rejected'], axis=0)[:, 2:] * .5
-            plane = Plane(matrix, lens, corners)
-            return TrackMap(frame, plane, detect_limits(frame, plane))
-        except (ValueError, np.linalg.LinAlgError):
-            continue
-    return None
+def scan_track(pictures, cancel):
+    """Find the track in the first of several pictures of one view that shows its tiles.
+
+    Faint seams show in one picture and not in the next, and looking for them takes about
+    one second. The search for dotted mats takes about ten times as long. It runs
+    once, on the last picture, when no picture showed ordinary seams.
+    """
+    picture = None
+    for picture in pictures:
+        track = _scan(picture, False, cancel)
+        if track or cancel.is_set():
+            return track
+    return None if picture is None else _scan(picture, True, cancel)
+
+
+def _scan(picture, dotted, cancel):
+    grid = detect_grid(picture, dotted=dotted, cancel=cancel)
+    if not grid or cancel.is_set():
+        return None
+    points = grid['tile_points']
+    try:
+        matrix, lens, fit = fit_tiles(points, picture.shape[1::-1])
+        corners = np.delete(np.float64(points), fit['rejected'], axis=0)[:, 2:] * .5
+        plane = Plane(matrix, lens, corners)
+        return TrackMap(picture, plane, detect_limits(picture, plane))
+    except (ValueError, np.linalg.LinAlgError):
+        return None

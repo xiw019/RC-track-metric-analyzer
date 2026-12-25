@@ -1,16 +1,11 @@
 .lapReview { padding: 16px; }
-.recordedAssignments {
+.vehicleAssignments {
   margin: 12px 0;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: var(--panel-radius);
 }
-.recordedAssignments summary { cursor: pointer; font-weight: 600; }
-.recordedAssignments fieldset { border: none; margin: 12px 0 0; padding: 0; min-width: 0; }
-.recordedAssignments label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.recordedAssignments label input { width: auto; }
-.recordedAssignments :is(select, input, span, b) { max-width: 100%; overflow-wrap: anywhere; }
-.recordedAssignments .actBar { flex-wrap: wrap; }
+.vehicleAssignments summary { cursor: pointer; font-weight: 600; }
 .runResultChoice {
   max-width: 1600px;
   margin: 0 auto 8px;
@@ -72,7 +67,6 @@
   border-color: var(--grid-mark);
   background: var(--raised);
 }
-.runSummary,
 .runDetails,
 .liveNotice {
   background: var(--panel);
@@ -80,33 +74,9 @@
   padding: 16px;
   border-radius: var(--panel-radius);
 }
-.runSummary {
-  overflow: auto;
-}
-.runSummary table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.runSummary :is(th, td) {
-  text-align: right;
-  white-space: nowrap;
-  padding: 10px;
-  border-bottom: 1px solid var(--line);
-}
-.runSummary :is(th, td):first-child {
-  text-align: left;
-}
-.runSummary th,
-.runSummary small,
 .runLegend small {
   color: var(--muted);
   font-weight: normal;
-}
-.runSummary small {
-  margin-left: 10px;
-}
-.runBest {
-  color: var(--positive);
 }
 .runDetails {
   display: grid;

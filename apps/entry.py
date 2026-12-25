@@ -31,7 +31,7 @@ def build():
     import cv2
     from src.web.api import create_api
     cv2.setNumThreads(4)
-    app = create_api(desktop=True)
+    app = create_api()
     if not (APP / 'frontend/dist/index.html').is_file() or not FFMPEG.is_file():
         raise RuntimeError('Missing interface or video runtime.')
     return app

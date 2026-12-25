@@ -23,9 +23,8 @@ type Props = {
   frame: number;
   calibration: ReturnType<typeof useCalibration>;
   fit: BirdProjection["fit"];
-  fitMode: string;
   locked: boolean;
-  switchMode: (mode: Exclude<Mode, "review">) => void;
+  switchMode: (mode: Mode) => void;
   pause: () => void;
   seek: (n: number) => void;
   inspect: (value: Cal) => void;
@@ -39,7 +38,6 @@ export default function CalibrationPanel({
   frame,
   calibration,
   fit,
-  fitMode,
   locked,
   switchMode,
   pause,
@@ -67,7 +65,6 @@ export default function CalibrationPanel({
   } = calibration;
   const tool = mode === "finish" ? "finish" : "scale";
   const { key: k, names: calNames } = markTools[tool];
-  const grid = !!v.grid && cal.use_grid !== false;
   const marks = cal[k];
   const full = marks.length === calNames.length;
   const scaleReady = mode === "scale" && full;
@@ -75,10 +72,9 @@ export default function CalibrationPanel({
     ? { width: "Columns", height: "Rows" }
     : { width: "Width", height: "Height" };
   const factor = tiles ? 2 : 1;
-  const tileFit = scaleReady && (grid || tiles) && (
+  const tileFit = scaleReady && tiles && (
     <TileFit
       editor={editor}
-      fromGrid={grid}
       video={v}
       cal={cal}
       onApply={applyTiles}
@@ -88,8 +84,6 @@ export default function CalibrationPanel({
   function instructions() {
     if (tool === "finish")
       return "Mark a line across one lane. Two passes in the same direction define a lap. With a fixed camera you can save this line without setting a scale.";
-    if (grid)
-      return "Uses 50 cm tile seams across the track. Switch off to use the four corners or mark your own grid.";
     if (!tiles)
       return "Mark the corners of a rectangle on the track and enter its actual dimensions.";
     if (full) return "Check the tile counts across and down before saving.";
@@ -144,23 +138,6 @@ export default function CalibrationPanel({
       )}
       {!autoScale && (
         <>
-          {mode === "scale" && v.grid && (
-            <label className="toggle mini-grid">
-              <TrackMap size={15} />
-              Track grid · {v.grid[0]} × {v.grid[1]} tiles
-              <input
-                type="checkbox"
-                checked={grid}
-                onChange={(e) =>
-                  setCal({
-                    ...cal,
-                    use_grid: e.target.checked,
-                    tile_points: null,
-                  })
-                }
-              />
-            </label>
-          )}
           <p>{instructions()}</p>
           {mode === "scale" && !full && (
             <div className="grid-next" role="status">
@@ -226,7 +203,6 @@ export default function CalibrationPanel({
                         onChange={(e) =>
                           setCal({
                             ...cal,
-                            use_grid: false,
                             tile_points: null,
                             [key]: +e.target.value / factor,
                           })
@@ -239,13 +215,6 @@ export default function CalibrationPanel({
               </div>
               {tiles && (
                 <small className="tile-size">
-                  {grid && v.grid
-                    ? "Track ≈ " +
-                      v.grid[0] / 2 +
-                      " × " +
-                      v.grid[1] / 2 +
-                      " m · "
-                    : ""}
                   Selection {+cal.width.toFixed(3)} × {+cal.height.toFixed(3)} m
                 </small>
               )}
@@ -258,7 +227,7 @@ export default function CalibrationPanel({
               </button>
             )
           )}
-          {scaleReady && (grid || !!cal.tile_points?.length) && (
+          {scaleReady && !!cal.tile_points?.length && (
             <button
               type="button"
               className="tf-open"
@@ -269,11 +238,16 @@ export default function CalibrationPanel({
               <ChevronRight size={15} />
             </button>
           )}
-          {grid && tileFit}
           {mode === "scale" && fit && !updated && (
             <div className="fit-report">
               <div className="line">
-                <b>{fitMode}</b>
+                <b>
+                  {fit.method === "radial"
+                    ? "Grid + radial correction"
+                    : fit.method === "board"
+                      ? "Grid + checkerboard"
+                      : "Tile grid"}
+                </b>
                 <span>
                   {fit.used}/{fit.points} points
                 </span>
@@ -299,8 +273,8 @@ export default function CalibrationPanel({
               </small>
             </div>
           )}
-          {!grid && tileFit}
-          {scaleReady && tiles && !grid && cal.tile_points && (
+          {tileFit}
+          {scaleReady && tiles && cal.tile_points && (
             <button
               className="text-btn"
               onClick={() => setCal({ ...cal, tile_points: null })}
@@ -309,7 +283,7 @@ export default function CalibrationPanel({
               Use four corners only
             </button>
           )}
-          {full && !grid && !cal.tile_points && (
+          {full && !cal.tile_points && (
             <p>
               Click the video to start a new{" "}
               {mode === "scale" ? "rectangle" : "finish line"}.

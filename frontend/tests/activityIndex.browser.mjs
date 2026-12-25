@@ -30,7 +30,7 @@ export async function checkActivityIndex(page, origin) {
     released.resolve();
   });
   await page.route(list + "/" + empty.id, (route) => route.fulfill({ json: empty }));
-  await page.route(origin + "/api/practice/" + empty.id + "/identities/summary",
+  await page.route(origin + "/api/activities/" + empty.id + "/vehicles/summary",
     (route) => route.fulfill({ json: { cars: 0, stints: 0 } }));
   const library = origin + "/api/track-library";
   const first = { id: "one", name: "New course", layouts: [] };

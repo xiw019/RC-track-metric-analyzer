@@ -15,7 +15,7 @@ export function floorLine(view: BirdProjection, points: Point[]) {
 }
 
 export function mapPoint(
-  view: BirdProjection,
+  view: Pick<BirdProjection, "width" | "height">,
   rect: Pick<DOMRect, "width" | "height" | "left" | "top">,
   x: number,
   y: number,

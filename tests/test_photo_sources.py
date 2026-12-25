@@ -12,6 +12,8 @@ from test_vehicle_library import VehicleLibraryCase
 
 class PhotoSourceTests(VehicleLibraryCase):
     def capture(self, policy='photos', *, brighter_return=True, **options):
+        if not self.store.run:
+            self.store.begin_run('all')
         live = Continuous(self.store, policy, **options)
         live.arm([(0, 0), (220, 0), (220, 90), (0, 90)], [(170, 0), (170, 90)])
         image = np.full((90, 220, 3), 40, np.uint8)
@@ -49,13 +51,10 @@ class PhotoSourceTests(VehicleLibraryCase):
         return response.json()['entries']
 
     def assert_winner(self, row, index, at, contrast, **extra):
-        url = self.url.replace('identities', 'photos/' + row['id'])
+        url = self.url.replace('vehicles', 'vehicles/photos/' + row['id'])
         jpeg = self.client.get(url).content
         image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         self.assertAlmostEqual(image.std(), contrast / 2, delta=2)
-        with self.store.catalogue.transaction() as db:
-            track, = db.execute('SELECT track FROM practice_photo_sources WHERE stint=?', (row['id'],)).fetchone()
-        self.assertEqual(track, read_history(self.store)[0]['tracks'][index]['id'])
         expected = dict(at=at, segment=index + 1, descriptor_version='photo-v1', **extra)
         self.assertEqual(row['photo_source'], expected)
         return url
@@ -88,7 +87,8 @@ class PhotoSourceTests(VehicleLibraryCase):
         deleted.raise_for_status()
         self.assertNotIn('photo_source', deleted.json()['entries'][0])
         with self.store.catalogue.transaction() as db:
-            self.assertIsNone(db.execute('SELECT 1 FROM practice_photo_sources WHERE stint=?', (row['id'],)).fetchone())
+            left = db.execute('SELECT at, camera, descriptor, jpeg FROM photos WHERE stint=?', (row['id'],)).fetchone()
+        self.assertEqual(tuple(left), (None,) * 4)
 
     def test_stream_source_stays_local_even_when_the_car_is_shared(self):
         row = self.capture(camera='stream')
@@ -102,42 +102,12 @@ class PhotoSourceTests(VehicleLibraryCase):
         data = self.client.get(url).json()
         self.assertEqual(next(c['examples'] for c in data['identities'] if c['id'] == car), 1)
         self.assertNotIn('photo_source', data['entries'][0])
-        self.assertNotIn(read_history(self.store)[0]['tracks'][1]['id'], str(data))
-
-    def test_a_track_from_another_stint_cannot_supply_photo_provenance(self):
-        row = self.capture(camera="stream")
-        self.add(12)
-        other = read_history(self.store)[-1]
-        self.assertNotEqual(row["id"], other["id"])
-        with self.store.catalogue.transaction(write=True) as db:
-            db.execute("UPDATE practice_photo_sources SET track=? WHERE stint=?",
-                       (other["tracks"][0]["id"], row["id"]))
-        current = self.client.get(self.url).raise_for_status().json()["entries"][0]
-        self.assertEqual(current["photo"], "saved")
-        self.assertNotIn("photo_source", current)
 
     def test_data_only_never_records_photo_provenance(self):
         row = self.capture('data')
         self.assertNotIn('photo', row)
         self.assertNotIn('photo_source', row)
         self.assertNotIn('training_descriptor', row)
-
-    def test_unrelated_audit_rank_never_implies_a_verified_label_source(self):
-        self.photo_stint(0, (40, 210, 80))
-        self.photo_stint(5, (100, 120, 80))
-        row, other = read_history(self.store)
-        self.edit(dict(self.change(other, other['vehicle_id']), learn=False))
-        with self.store.catalogue.transaction(write=True) as db:
-            db.execute('INSERT INTO practice_feedback(rowid,stint) SELECT rowid,? FROM assignments',
-                       (row['id'],))
-        unknown = self.client.get(self.url).json()['entries'][0]
-        self.assertTrue(unknown['confirmed'])
-        self.assertNotIn('label_source', unknown)
-        confirmed = self.edit(self.change(unknown, row['vehicle_id']))[0]
-        self.assertEqual(confirmed['label_source'], 'confirmation')
-        undone = self.edit(dict(self.change(confirmed, row['vehicle_id']), undo=True))[0]
-        self.assertTrue(undone['confirmed'])
-        self.assertNotIn('label_source', undone)
 
     def test_labels_follow_the_restored_audit_rank_not_the_last_action(self):
         for i in range(3):
@@ -152,10 +122,5 @@ class PhotoSourceTests(VehicleLibraryCase):
         self.assertEqual([r.get('training_descriptor') for r in rows], ['photo-v1', 'photo-v1', None])
         confirmed = self.edit(self.change(rows[1], car))[1]
         self.assertEqual(confirmed['label_source'], 'confirmation')
-        restored = self.edit(dict(self.change(confirmed, car), undo=True))[1]
+        restored = self.edit(self.undo(confirmed))[1]
         self.assertEqual(restored['label_source'], 'assignment')
-        with self.store.catalogue.transaction(write=True) as db:
-            db.execute('UPDATE practice_feedback SET rowid=1000 WHERE stint=?', (b['id'],))
-        [_, unknown, _] = self.client.get(self.url).json()['entries']
-        self.assertTrue(unknown['confirmed'])
-        self.assertNotIn('label_source', unknown)

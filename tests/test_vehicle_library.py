@@ -17,18 +17,19 @@ from src.web.api import create_api
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+import timed_run
 
 
 class VehicleLibraryCase(unittest.TestCase):
     def setUp(self):
         root = self.enterContext(tempfile.TemporaryDirectory())
         with patch.dict('os.environ', {'RC_STUDIO_DATA': root}):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1',
                                                    client=('127.0.0.1', 5000)))
-        self.workspace = ActivityWorkspace(RecordingStore(Path(root)), 'local')
+        self.workspace = ActivityWorkspace(RecordingStore(Path(root)))
         self.store = self.session('a')
-        self.url = '/api/practice/' + self.store.session + '/identities'
+        self.url = '/api/activities/' + self.store.session + '/vehicles'
 
     def session(self, letter):
         key = letter * 24
@@ -39,7 +40,7 @@ class VehicleLibraryCase(unittest.TestCase):
 
     def add(self, start, run=None, store=None, **admission):
         store = store or self.store
-        run, key, number = store.admit(run, start, {}, **admission)
+        run, key, number = timed_run.admit(store, run, start, **admission)
         store.sample(key, start, (100, 120, 20, 15))
         store.sample(key, start+3, (130, 120, 20, 15))
         store.flush(lap=(key, 1, start+3, 3), leaving=[key], reason='absent')
@@ -47,8 +48,11 @@ class VehicleLibraryCase(unittest.TestCase):
 
     @staticmethod
     def change(row, target):
-        return dict(stint=row['id'], previous=row['vehicle'], target=target,
-                    revision=row['revision'])
+        return dict(car=row['id'], vehicle=target or 'new', revision=row['revision'])
+
+    @staticmethod
+    def undo(row):
+        return dict(car=row['id'], vehicle=None, revision=row['revision'], undo=True)
 
     def photo_stint(self, at, color, run=None, store=None, **admission):
         store = store or self.store
@@ -82,10 +86,13 @@ class VehicleLibraryTests(VehicleLibraryCase):
         after = result['entries']
         self.assertEqual([e['vehicle_id'] for e in after], [target]*3)
         self.assertEqual([e['laps'] for e in after], [e['laps'] for e in before])
-        report = self.client.get(self.url.replace('identities', 'runs/'+run)).json()
-        self.assertEqual([e['name'] for e in report['entries']], ['Lime']*3)
+        # The library and the Run read one record for the joined car.
+        report = self.client.get(f'/api/activities/{self.store.session}/runs/{run}/metrics').json()
+        self.assertEqual([e['label'] for e in report['cars']], ['Lime']*3)
         self.assertEqual(len(report['laps']), 3)
-        undo = [dict(self.change(a, b['vehicle_id']), undo=True) for a, b in zip(after[1:], before[1:])]
+        self.assertEqual(report['vehicles'], result['vehicles'])
+        self.assertEqual([v['laps'] for v in result['vehicles']], [3])
+        undo = [self.undo(row) for row in after[1:]]
         self.assertEqual(self.client.patch(self.url, json=dict(changes=undo)).status_code, 200)
         self.assertEqual([e['vehicle_id'] for e in read_history(self.store)], [e['vehicle_id'] for e in before])
         self.assertEqual(self.client.patch(self.url, json=dict(changes=moves)).status_code, 409)
@@ -94,25 +101,23 @@ class VehicleLibraryTests(VehicleLibraryCase):
         run, good, _ = self.add(0)
         _, orphan, _ = self.add(5, run)
         with self.store.catalogue.transaction(write=True) as db:
-            db.execute('UPDATE stints SET vehicle=NULL WHERE id=?', (orphan,))
+            db.execute('DELETE FROM assignments WHERE car=?', (orphan,))
         row, = self.client.get(self.url).raise_for_status().json()['entries']
         self.assertEqual(row['id'], good)
         self.assertEqual(row['track_count'], 1)
 
     def test_directory_sees_split_and_name_inside_the_same_transaction(self):
-        from src.web.services.practice_identity import record_change, visible_stint
+        from src.web.services.assignments import Decision, record
         from src.web.services.vehicle_directory import VehicleDirectory
 
         _, stint, previous = self.add(0)
         with self.workspace.catalogue.transaction(write=True) as db:
             directory = VehicleDirectory(db, self.workspace, self.store.session)
-            number = directory.ensure_number(None)
-            row = visible_stint(db, self.store.session, stint)
-            self.assertEqual(row['vehicle'], previous)
-            record_change(db, row, number, learn=False, undo=False)
+            self.assertEqual([car['number'] for car in directory.identities()], [previous])
+            vehicle = directory.create()
+            record(db, self.store.session, stint, Decision(vehicle, 1))
             [car] = directory.identities()
-            self.assertEqual(car['number'], number)
-            self.assertTrue(car['id'])
+            self.assertEqual((car['id'], car['number']), (vehicle, previous + 1))
             directory.save_name(car['id'], 'Lime', cross_session=False)
             self.assertEqual(directory.identities(), [dict(car, name='Lime')])
             self.assertFalse(directory.shared(car['id']))
@@ -137,7 +142,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
         run, _, _ = self.add(0)
         self.add(5, run)
         self.add(1, run)
-        self.store.admit(run, 12, {})
+        timed_run.admit(self.store, run, 12)
         before = read_history(self.store)
         for bad in before[2:]:
             changes = [self.change(row, before[0]['vehicle_id']) for row in [before[1], bad]]
@@ -149,7 +154,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
         other = self.session('b')
         self.add(0, store=other)
         row = read_history(other)[0]
-        path = '/api/practice/' + other.session + '/identities'
+        path = '/api/activities/' + other.session + '/vehicles'
         private = read_history(self.store)[0]['vehicle_id']
         invalid = dict(changes=[self.change(row, private)])
         self.assertEqual(self.client.patch(path, json=invalid).status_code, 404)
@@ -163,6 +168,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
 
     def test_crop_is_scoped_and_data_only_never_saves_images(self):
         other = self.session('b')
+        self.store.begin_run('all')
         for policy in ('data', 'photos'):
             live = Continuous(self.store, policy)
             live.arm([(0,0),(1279,0),(1279,719),(0,719)], [(600,0),(600,719)])
@@ -174,7 +180,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
                 live.frame(i/30, frame, b'')
             live.disconnect('stopped')
             row = read_history(self.store)[-1]
-            url = self.url.replace('identities', 'photos/'+row['id'])
+            url = self.url.replace('vehicles', 'vehicles/photos/'+row['id'])
             response = self.client.get(url)
             self.assertEqual(self.client.get(url.replace(self.store.session, other.session)).status_code, 404)
             if policy == 'data':
@@ -190,7 +196,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
         self.store.clip_state(path.name, 'saved')
-        url = self.url.replace('identities', 'photos/' + stint)
+        url = self.url.replace('vehicles', 'vehicles/photos/' + stint)
         with patch('src.web.services.vehicle_library.cv2.VideoCapture') as capture:
             reader = capture.return_value
             reader.read.return_value = True, np.full((720, 1280, 3), 90, np.uint8)
@@ -222,7 +228,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
 
         first = submit([self.change(r, r['vehicle_id']) for r in rows[:4]], 1)
         first = submit([dict(self.change(first, first['vehicle_id']), learn=False)], 0)
-        submit([dict(self.change(first, first['vehicle_id']), undo=True)], 1)
+        submit([self.undo(first)], 1)
         # An interior sample alone makes a second pair, without changing either interval.
         history = read_history(self.store)
         with self.store.catalogue.transaction(write=True) as db:
@@ -391,7 +397,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
 
         with patch('src.web.services.reid_feedback.PAIR_QUERY_SECONDS', 0):
             last = submit([self.change(r, r['vehicle_id']) for r in rows], 4)
-            submit([dict(self.change(last, last['vehicle_id']), undo=True)], 3)
+            submit([self.undo(last)], 3)
         self.assert_pairs(self.client.get(self.url).json(), 0, 1)
 
     def test_co_visible_pairs_respect_the_training_car_limit(self):
@@ -423,7 +429,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
         self.assertEqual(sum(c['examples'] for c in result['identities']), 3)
         self.assertTrue(result['entries'][2]['confirmed'])
         self.assert_pairs(result, 1, 0)
-        undo = dict(self.change(result['entries'][2], before[2]['vehicle_id']), undo=True)
+        undo = self.undo(result['entries'][2])
         result = self.client.patch(self.url, json=dict(changes=[undo])).json()
         self.assertEqual(sum(c['examples'] for c in result['identities']), 2)
         self.assertNotIn('confirmed', result['entries'][2])
@@ -449,10 +455,11 @@ class VehicleLibraryTests(VehicleLibraryCase):
         rows = submit(rows[1], learn=False)
         self.assertFalse(rows[1].get('confirmed'))
         rows = submit(rows[2])
-        rows = submit(rows[1], undo=True)
+        rows = submit(rows[1], undo=True, vehicle=None)
         self.assertTrue(all(r['confirmed'] for r in rows))
         with self.store.catalogue.transaction() as db:
-            ranked = [r[0] for r in db.execute('SELECT stint FROM practice_feedback ORDER BY rowid')]
+            ranked = [r[0] for r in db.execute('''SELECT a.car FROM current_assignments a
+                JOIN assignments label ON label.car=a.car AND label.revision=a.label ORDER BY label.id''')]
         self.assertEqual(ranked, [r['id'] for r in rows])
 
     def test_training_respects_named_scope_trash_and_ambiguous_photos(self):
@@ -460,7 +467,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
         self.photo_stint(5, (30, 220, 30))
         other = self.session('b')
         self.photo_stint(0, (30, 220, 30), store=other)
-        url = '/api/practice/' + other.session + '/identities'
+        url = '/api/activities/' + other.session + '/vehicles'
         rows = read_history(self.store)
         labels = [self.change(r, r['vehicle_id']) for r in rows]
         self.client.patch(self.url, json=dict(changes=labels)).raise_for_status()

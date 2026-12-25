@@ -51,6 +51,8 @@ The private browser harness and fixtures stayed outside Git. Full recalibration,
 
 ## Track publication and recovery
 
+R56 replaced this protocol. A publication now writes a new immutable samples file and commits one analysis row. See [recorded evidence](Architecture.md#system-rebuild-from-94622bc). The rest of this section records the retired file rotation.
+
 The publication change starts at `286fd41`. Both tracking and gap recovery stage files in a private `.tracks.pending` directory beside the result. The caller holds the recording lock. The existing files keep their names and JSON layout. The temporary directory can require space for the incoming track, the current track and the older backup together.
 
 1. Serialize the candidate and validate the current track. Stage the exact current bytes as the next backup. Copy the previous generation for rollback or record that it was absent.

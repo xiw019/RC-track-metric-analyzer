@@ -2,36 +2,20 @@
 
 **Terminology.** This guide describes one measured report. The [activity workspace](ActivityWorkspace.md) stores the visit and its Runs. See the [architecture guide](Architecture.md#identity-and-ownership) for the distinction between a measured Track, a published layout revision and the camera calibration.
 
-[ResultService](../src/web/services/result_service.py) finishes measurement and projection before handing its result to [RecordedAnalysis](../src/analysis/recorded.py). Use `analysis.report` for lap and telemetry logic. Accessing it builds a [MeasuredReport](../src/domain/race.py) once for that result. There is no cache across requests.
-
-The adapter borrows sample rows, distance channels and the reference path. Treat both the payload and these sequences as read only. Frozen data classes protect field assignment, while nested arrays remain shared. Each pass over vehicle telemetry produces fresh typed samples. Reading lap counts never walks the frames.
+[ResultService](../src/web/services/result_service.py) finishes measurement and projection and returns the result payload. The payload is the only report model. The typed `MeasuredReport` projection was removed because the trajectory CSV was its single production reader. Treat the payload as read only.
 
 ## Choosing a boundary
 
-* Use a vehicle ID to select a car. Lap numbers belong to that vehicle. The adapter matches the existing positional key for legacy cars without IDs.
+* Use a vehicle ID to select a car. Lap numbers belong to that vehicle.
 * A timed lap only needs a number and duration. Crossing times retain their original precision. Frame indices stay relative to the source recording. Missing geometry, measurements and distance channels remain absent. A candidate alone cannot supply a measured position.
-* A source without video can construct domain values directly. It can omit frames, geometry and telemetry. Keep source specific diagnostics in the adapter.
 * The [CSV writer](../src/analysis/trajectory_csv.py) reads original pixel coordinates and recovery fields. For ordered frames it assigns each lap from its first frame up to the next crossing, excluding the end frame. Frames outside completed laps keep empty timing cells. This convention applies to CSV. The measurement engine retains its own sampling rules.
 * JSON responses and exports preserve the measured payload, including unfamiliar fields. Historical version 1 archives are left untouched. The [result routes](../src/web/routes/results.py) check the selected recording and versions.
 
-For a measured JSON export, pass the selected link ID separately. Studio no longer registers an archive reader or writer.
-
-```python
-from src.analysis.recorded import RecordedAnalysis
-
-analysis = RecordedAnalysis(result, report_id=link_id)
-for vehicle in analysis.report.vehicles:
-    for lap in vehicle.laps:
-        print(vehicle.id, lap.number, lap.duration_s)
-```
-
-For an open Studio report, `report.id` is the verified link ID and `report.recording_id` comes from `video.id` in the payload. Older results may have no source ID. Leave it absent. Resolve the owning visit and outing from the activity catalogue.
-
-Use `report_id` and `analysis.report` for measured data. A Session identifies the visit in the activity catalogue. The former snapshot aliases have been removed.
+Studio no longer registers an archive reader or writer. Resolve the owning visit and outing from the activity catalogue.
 
 ## Regression procedure
 
-Use the [verification levels](Development.md#choose-a-check) during development. Run `python dev.py release` for full automated coverage. The [model tests](../tests/test_race_domain.py) exercise missing data and source identity. The [contract tests](../tests/test_analysis_contract.py) pin response bytes, CSV escaping and timing, independent image URLs and archive behavior.
+Use the [verification levels](Development.md#choose-a-check) during development. Run `python dev.py release` for full automated coverage. The [contract tests](../tests/test_analysis_contract.py) pin response bytes, CSV escaping and timing, independent image URLs and archive behavior.
 
 For a recording comparison, isolate each run in a fresh library. Copy the same videos and setup files. Use the original selection, frame range, tracking options and device. Compare the published track digest, full result bytes, lap times and both exports. In the legacy API tests, read an older ZIP with the original video absent and verify that the image and analysis still open. Keep all recordings and captures outside Git.
 

@@ -96,7 +96,7 @@ export async function checkLiveReview({ page, home, button }) {
   }
   await rows.last().press("Enter");
   await player.getByRole("slider").waitFor();
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文").click();
   await button("返回计时大屏").waitFor();
   await button("结束自动计时").waitFor();

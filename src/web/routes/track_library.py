@@ -63,12 +63,11 @@ class MatchingPoints(BaseModel):
                              self.previous_id, confirm)
 
 
-def register_track_library(app: FastAPI, user, store: RecordingStore):
+def register_track_library(app: FastAPI, store: RecordingStore):
     library = TrackLibrary(store)
-    current = Depends(user)
 
-    def registration(session_id: str, revision_id: str, video_id: str, username=current):
-        return RegistrationService(library, username, session_id, revision_id, video_id)
+    def registration(session_id: str, revision_id: str, video_id: str):
+        return RegistrationService(library, session_id, revision_id, video_id)
 
     endpoint = '/api/track-library/registrations/{session_id}/{revision_id}/{video_id}'
 
@@ -87,46 +86,45 @@ def register_track_library(app: FastAPI, user, store: RecordingStore):
     matches = '/api/track-library/matches/{session_id}/{video_id}'
 
     @app.get(matches)
-    def identify(session_id: str, video_id: str, username=current):
-        return TrackRecognition(store, username, session_id, video_id).recording()
+    def identify(session_id: str, video_id: str):
+        return TrackRecognition(store, session_id, video_id).recording()
 
     @app.post(matches)
-    def review_match(session_id: str, video_id: str, body: MatchDecision, username=current):
-        service = TrackRecognition(store, username, session_id, video_id)
+    def review_match(session_id: str, video_id: str, body: MatchDecision):
+        service = TrackRecognition(store, session_id, video_id)
         return service.review_recording(body.token, body.action)
 
     @app.get('/api/track-library/sources')
-    def references(username=current):
-        sources = ActivityWorkspace(store, username).catalogue.map_sources()
-        files = store.listing(username, names={view.name for _, _, view in sources})
+    def references():
+        sources = ActivityWorkspace(store).catalogue.map_sources()
+        files = store.listing(names={view.name for _, _, view in sources})
         return [dict(id=view.id, session=session, run=run, name=view.name)
                 for session, run, view in sources if view.available(files.get(view.asset_id))]
 
     @app.get('/api/track-library/sources/{video_id}')
-    def review(video_id: str, username=current):
-        with store.lock:
-            source = library.snapshot(username, video_id)
+    def review(video_id: str):
+        source = library.snapshot(video_id)
         if not source.mask or not source.mask.outer:
             raise HTTPException(422, 'Set the track limits before publishing this recording.')
         return dict(video_id=video_id, source_key=source.source_key, **source.mask.model_dump())
 
     @app.get('/api/track-library')
-    def tracks(response: Response, username=current) -> list[DigitalTrack]:
-        items, version = library.versioned_tracks(username)
+    def tracks(response: Response) -> list[DigitalTrack]:
+        items, version = library.versioned_tracks()
         response.headers['X-Tracks-Version'] = version
         response.headers['Cache-Control'] = 'private, no-store'
         return items
 
     @app.post('/api/track-library', status_code=201)
-    def create_track(body: TrackName, username=current) -> DigitalTrack:
-        return library.create(username, body.name)
+    def create_track(body: TrackName) -> DigitalTrack:
+        return library.create(body.name)
 
     @app.post('/api/track-library/{track_id}/layouts', status_code=201)
-    def add_layout(track_id: str, body: TrackName, username=current) -> DigitalTrack:
-        return library.add_layout(username, track_id, body.name)
+    def add_layout(track_id: str, body: TrackName) -> DigitalTrack:
+        return library.add_layout(track_id, body.name)
 
     @app.post('/api/track-library/{track_id}/layouts/{layout_id}/revisions', status_code=201)
-    def publish_revision(track_id: str, layout_id: str, body: LayoutDraft, username=current) -> DigitalTrack:
-        return library.publish(username, track_id, layout_id, body,
+    def publish_revision(track_id: str, layout_id: str, body: LayoutDraft) -> DigitalTrack:
+        return library.publish(track_id, layout_id, body,
                                tile_size_m=body.tile_size_m, video_id=body.video_id,
                                source_key=body.source_key, base_revision_id=body.base_revision_id)

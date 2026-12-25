@@ -1,63 +1,39 @@
-import { vehicleLabel } from "../../VehicleOptions";
-import { useLayoutEffect, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useModalDialog } from "../../useModalDialog";
-import { seconds } from "../../lapStats";
-import StintEditor from "../../live/StintEditor";
-import { useVehicleLibrary } from "../../live/useVehicleLibrary";
-import type { Library } from "../../live/vehicleChanges";
-import type { Lap } from "./runRows";
+import { num } from "../../format";
+import { vehicleLabel } from "../../vehicles/VehicleOptions";
+import type { RunLap } from "../metrics";
 import { useRunWrite } from "./runWrite";
 
-export function LapIdentity({ lap, children, close }: {
-  lap: Lap;
+export default function LapIdentity({ lap, children, close }: {
+  lap: RunLap;
   children: ReactNode;
   close: () => void;
 }) {
   const modal = useModalDialog();
   const { saving } = useRunWrite();
+  const started = useRef(false);
   useLayoutEffect(() => {
     if (saving) return;
     const dialog = modal.current!;
     const retry = dialog.querySelector<HTMLButtonElement>('[role="alert"] button');
+    // The form can still load its cars after the dialog opened on its Close button.
+    const picker = dialog.querySelector<HTMLElement>("select:enabled");
     if (retry) retry.focus();
-    else if (!dialog.contains(document.activeElement))
+    else if (picker && !started.current) {
+      started.current = true;
+      picker.focus();
+    } else if (!dialog.contains(document.activeElement))
       dialog.querySelector<HTMLElement>("select:enabled, button:enabled")?.focus();
   });
   return (
     <dialog ref={modal} className="guide lapReview" aria-labelledby="reviewLap"
       onCancel={(e) => { e.preventDefault(); if (!saving) close(); }}>
       <h2 id="reviewLap">Review identity</h2>
-      <strong translate="no">{vehicleLabel(lap.label)} · {lap.number} · {seconds(lap.duration)} s</strong>
-      <div className="recordedAssignments">{children}</div>
+      <strong translate="no">{vehicleLabel(lap.label)} · {lap.ordinal} · {num(lap.duration)} s</strong>
+      <div className="vehicleAssignments">{children}</div>
       {saving && <span role="status">Saving…</span>}
       <button onClick={close} disabled={saving}>Close</button>
     </dialog>
   );
-}
-
-export function StintReview({ sessionId, runId, stint, regroup }: {
-  sessionId: string;
-  runId: string;
-  stint: string;
-  regroup: (data: Library) => void;
-}) {
-  const library = useVehicleLibrary(sessionId, regroup);
-  const { entries, busy, error, refresh, ready, undo, notice } = library;
-  if (error) return <div role="alert">
-    <span>{error}</span> <button autoFocus disabled={busy} onClick={refresh}>Refresh library</button>
-  </div>;
-  if (!ready) return <span role="status">Loading vehicle library...</span>;
-  const index = entries.findIndex((entry) => entry.run === runId && entry.id === stint);
-  const row = entries[index];
-  if (!row) return <span role="alert">Stint not found.</span>;
-  return <>
-    <b><span>Stint</span> {index + 1} · {row.laps.length} <span>laps</span></b>
-    <p className="actHint">
-      <span>All laps in this stint move together.</span>{" "}
-      <span>Vehicle assignments are saved immediately.</span>
-    </p>
-    <StintEditor library={library} row={row} compact />
-    {undo && <button disabled={busy} onClick={undo}>Undo assignment</button>}
-    <div role="status">{notice}</div>
-  </>;
 }

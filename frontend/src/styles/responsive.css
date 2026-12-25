@@ -8,27 +8,11 @@
     padding: 16px;
     gap: 12px;
   }
-  .metrics {
-    padding: 14px 0;
-    row-gap: 14px;
-  }
-  .metrics > div:nth-child(even) {
-    padding-left: 14px;
-  }
-  .speed strong {
-    font-size: 47px;
-  }
   .mast-inner {
     height: 62px;
   }
   .command {
     min-height: 70px;
-  }
-  .frame-details {
-    gap: 6px;
-  }
-  .tr {
-    min-height: 23px;
   }
   .flex-end {
     gap: 7px;
@@ -63,38 +47,10 @@
     gap: 6px;
   }
 }
-@media (min-width: 961px) and (max-width: 1450px),
-  (min-width: 961px) and (max-height: 780px) {
-  .inspector:has(.repair) {
-    padding-block: 15px;
-    gap: 11px;
-  }
-  .inspector:has(.repair) .metrics {
-    padding-block: 12px;
-    row-gap: 12px;
-  }
-  .inspector:has(.repair) .speed strong {
-    font-size: 48px;
-  }
-}
 @media (max-width: 960px) {
   .desk {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
-  }
-  .inspector {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 20px 28px;
-    align-items: center;
-  }
-  .inspector > .line,
-  .inspector > .frame-details {
-    grid-column: 1/-1;
-  }
-  .metrics {
-    border: none;
-    padding: 0;
   }
   .pane {
     padding: 20px;
@@ -112,9 +68,6 @@
   .command {
     min-height: 72px;
   }
-  .desk + .race-charts {
-    margin-top: 14px;
-  }
   .brand b {
     font-size: 16px;
   }
@@ -127,112 +80,9 @@
   .local-status {
     display: none;
   }
-  .foot {
-    font-size: 11px;
-  }
-  .monitor-actions {
-    flex-wrap: wrap;
-  }
-  .monitor-actions button {
-    white-space: nowrap;
-  }
 }
-@media (max-width: 700px) {
-  :root {
-    --edge: 14px;
-  }
-  .divider {
-    display: none;
-  }
-  .mast-inner {
-    height: auto;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 11px 0 7px;
-  }
-  .command {
-    gap: 5px;
-    min-height: 65px;
-  }
-  .command nav {
-    gap: 2px;
-  }
-  .command nav button {
-    padding: 0 11px;
-    gap: 5px;
-    font-size: 12px;
-  }
-  .downloads .pop-btn {
-    padding: 0 9px;
-    gap: 4px;
-  }
-  .downloads .pop-btn span {
-    display: none;
-  }
-  .inspector {
-    display: flex;
-    align-items: stretch;
-    gap: 17px;
-  }
-  .metrics {
-    border-block: 1px solid var(--line);
-    padding: 17px 0;
-  }
-  .pane {
-    padding: 17px;
-  }
-  .banner {
-    flex-wrap: wrap;
-  }
-  .foot {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 5px;
-  }
-  .brand b {
-    font-size: 16px;
-  }
-  .mast-inner .icon-btn {
-    width: 27px;
-  }
-  .command nav button svg {
-    width: 15px;
-  }
-}
-@media (max-width: 475px) {
-  .command nav {
-    flex: 1;
-  }
-  .command nav button {
-    padding-inline: 6px;
-    flex: 1;
-  }
-  .command .push {
-    display: none;
-  }
-  .downloads .pop-btn {
-    padding-inline: 8px;
-  }
-  .command nav button svg {
-    display: none;
-  }
-}
-@media (max-width: 355px) {
-  .brand b {
-    font-size: 14px;
-  }
-  .brand svg {
-    width: 24px;
-  }
-  .command nav button {
-    font-size: 11px;
-    padding-inline: 4px;
-  }
-  .downloads .pop-btn svg:last-child {
-    display: none;
-  }
-}
-@media (min-width: 701px) and (max-width: 1090px) {
+
+@media (max-width: 1090px) {
   .command nav button {
     padding-inline: 11px;
   }
@@ -241,29 +91,5 @@
   }
   .command .format {
     display: none;
-  }
-}
-@media (max-width: 610px) {
-  .command nav button {
-    padding-inline: 7px;
-    white-space: nowrap;
-  }
-  .command nav button svg {
-    display: none;
-  }
-  .command .downloads .pop-btn span {
-    display: none;
-  }
-}
-@media (max-width: 380px) {
-  .command nav button {
-    padding-inline: 4px;
-    font-size: 11px;
-  }
-  .command .downloads .pop-btn svg:last-child {
-    display: none;
-  }
-  .speed {
-    gap: 7px;
   }
 }

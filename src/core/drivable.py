@@ -82,7 +82,7 @@ class DriveMask(BaseModel):
 
 def mask_origin(plane: TrackPlane, bird: dict) -> list[float]:
     """Convert BEV pixels by adding this offset to pixel / ppm, as in TrackPlane.render."""
-    grid_anchor = np.zeros(2) if plane.grid or plane.fit else plane.corners[0]
+    grid_anchor = np.zeros(2) if plane.fit else plane.corners[0]
     return (grid_anchor - np.asarray(bird['gridOrigin']) / bird['ppm']).tolist()
 
 

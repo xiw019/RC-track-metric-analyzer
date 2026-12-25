@@ -1,12 +1,25 @@
-import { useEffect, useRef, useState, type CSSProperties, type MouseEventHandler, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type MouseEvent } from "react";
 import { LoaderCircle } from "lucide-react";
-import type { Video } from "../types";
+import type { Point, Video } from "../types";
+import { mapPoint } from "./finishLine";
 import "./reference-frame.css";
 
 type Mark = readonly [number, number, ...unknown[]];
+type Picture = { src: string; width: number; height: number };
+const frameText = {
+  alt: "Calibration reference frame",
+  loading: "Loading reference frame…",
+  failed: "Reference frame unavailable. Close and reopen to retry.",
+};
 
-export function useReferenceFrame(video: Video, frameNumber: number, selected?: Mark) {
-  const src = "/api/videos/" + video.id + "/frames/" + frameNumber;
+export const videoFrame = (video: Video, frame: number): Picture => ({
+  src: "/api/videos/" + video.id + "/frames/" + frame,
+  width: video.width,
+  height: video.height,
+});
+
+// One zoomable picture whose marks and pointer positions use image pixels.
+export function useReferenceFrame({ src, width, height }: Picture, selected?: Mark) {
   const [image, setImage] = useState<{ src: string; ready: boolean }>();
   const [zoom, setZoom] = useState(1);
   const plane = useRef<HTMLDivElement>(null);
@@ -18,8 +31,8 @@ export function useReferenceFrame(video: Video, frameNumber: number, selected?: 
     if (!frame || !view || !point) return;
     const [x, y] = point;
     view.scrollTo(
-      frame.offsetLeft + (x / video.width) * frame.clientWidth - view.clientWidth / 2,
-      frame.offsetTop + (y / video.height) * frame.clientHeight - view.clientHeight / 2,
+      frame.offsetLeft + (x / width) * frame.clientWidth - view.clientWidth / 2,
+      frame.offsetTop + (y / height) * frame.clientHeight - view.clientHeight / 2,
     );
   }
   // Dragging a mark or receiving a new fit must not move the viewport.
@@ -29,29 +42,29 @@ export function useReferenceFrame(video: Video, frameNumber: number, selected?: 
 
   return {
     src, plane, ready, center, zoom, setZoom,
-    ratio: video.width / video.height,
+    ratio: width / height,
     failed: image?.src === src && !image.ready,
     loaded: (ready: boolean) => setImage({ src, ready }),
+    locate: (event: MouseEvent): Point =>
+      mapPoint({ width, height }, event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY),
+    at: ([x, y]: Mark) => ({ left: (100 * x) / width + "%", top: (100 * y) / height + "%" }),
   };
 }
 
-export function ReferenceFrame({ view, children, onClick }: {
+export function ReferenceFrame({ view, text = frameText, children, ...surface }: {
   view: ReturnType<typeof useReferenceFrame>;
-  children: ReactNode;
-  onClick?: MouseEventHandler<HTMLDivElement>;
-}) {
+  text?: typeof frameText;
+} & HTMLAttributes<HTMLDivElement>) {
   const { src, plane, ratio, zoom, ready, failed, loaded } = view;
   const dimensions = { "--frame-ratio": ratio, "--frame-zoom": zoom } as CSSProperties;
   return (
     <div className="cal-viewport" style={dimensions}>
-      <div ref={plane} className="cal-plane" onClick={onClick}>
-        <img key={src} src={src} draggable={false} alt="Calibration reference frame"
+      <div ref={plane} className="cal-plane" {...surface}>
+        <img key={src} src={src} draggable={false} alt={text.alt}
           onLoad={() => loaded(true)} onError={() => loaded(false)} />
         {ready ? children : (
           <div className="cal-loading">
-            {failed ? "Reference frame unavailable. Close and reopen to retry." : (
-              <><LoaderCircle size={17} className="spin" /> Loading reference frame…</>
-            )}
+            {failed ? text.failed : <><LoaderCircle size={17} className="spin" /> {text.loading}</>}
           </div>
         )}
       </div>

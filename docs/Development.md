@@ -1,12 +1,12 @@
 # Build and test Studio
 
-Routine account logins are read-only. Registration and first-login credential upgrades reserve users.json.tmp beside users.json. If a write is interrupted, stop account writers and inspect both files before moving aside a stale temporary file. Preserve the original credentials.
-
 Read the [system architecture](Architecture.md) for runtime and data ownership. The [engineering handoff](../HANDOFF.md) covers the shipped baseline, open work and checks for each change.
 
 See the [module guide and regression checks](Refactoring.md) for the editor, analysis renderer, API and tracking worker.
 
 [Studio home](../README.MD) · [Practice session](Practice.md) · [Release process](../RELEASING.md)
+
+Design and check the client for computers. The smallest supported window is 720 px wide. Phone layouts are out of scope.
 
 ## Daily development
 
@@ -19,7 +19,7 @@ python dev.py
 
 On the configured Windows development machine, start with just `python dev.py`. If the active interpreter lacks OpenCV, the launcher checks the project virtual environment and then the local Conda environment named `rc-tracker`. The first launch installs the web dependencies if needed. Run `npm ci --prefix frontend` after changing the dependency lock.
 
-Open [the development preview](http://127.0.0.1:5173/) to work on a feature. React refreshes components as you save. The API listens on port 8790 and restarts when you edit Python files in `src` or `desktop.py`. It waits for queued and running tracking jobs. Stop both services with Ctrl+C. The preview saves recordings in `local_data/preview/users/local/` and leaves the installed library alone.
+Open [the development preview](http://127.0.0.1:5173/) to work on a feature. React refreshes components as you save. The API listens on port 8790 and restarts when you edit Python files in `src` or `desktop.py`. It waits for queued and running tracking jobs. Stop both services with Ctrl+C. The preview saves recordings in `local_data/preview/` and leaves the installed library alone.
 
 ### Choose a check
 
@@ -115,20 +115,15 @@ cd ..
 python desktop.py --open
 ```
 
-| Local mode | Address | Session storage |
-| --- | --- | --- |
-| `python desktop.py --open` | [Local Studio](http://127.0.0.1:8787/) | `local_data/users/local/` |
-| `python studio.py` | [Studio with accounts](http://127.0.0.1:8000/) | `data/users/<username>/` |
-
-Both servers listen on localhost. Account mode uses `data/users.json` and each account's video library. Create an account with `python -c "from src.auth import UserManager; print(UserManager('data/users.json').register('name', 'password'))"`. After a successful rerun Studio keeps the prior result as `previous.json`.
+Studio has no accounts. `python desktop.py --open` serves [Local Studio](http://127.0.0.1:8787/) on localhost and keeps Sessions under `local_data/`. Libraries of earlier versions under a `users` folder are not read.
 
 Git excludes recordings, model checkpoints, installed runtimes and binaries. To enable CPU detection from source, install `onnxruntime` and supply `models/rf-detr-small/mini-z.onnx`. The build steps below cover exporting this model. CUDA requires compatible PyTorch, Torchvision, Transformers and Safetensors packages and the RF-DETR Small checkpoint. OpenCV tracking works without the model.
 
-With local Studio running, use `python export_session.py` for the first available tracked Run source or `python export_session.py recording.mov` for a specific recording. If multiple Runs share the file, supply one of the source IDs shown by the command. Each export creates a new folder under `local_data/exports/` containing the private recording, an offline replay and telemetry files.
+With local Studio running, use `python export_session.py` for the first available tracked Run source or `python export_session.py recording.mov` for a specific recording. If multiple Runs share the file, supply one of the source IDs shown by the command. Each export creates a new folder under `local_data/exports/` containing the telemetry as CSV and JSON.
 
 ### Frontend development
 
-Run `python studio.py`, then `npm run dev` inside `frontend`. Vite proxies `/api` to the local backend. For normal use, build the frontend and let FastAPI serve it from the same origin. From the repository root, run these checks with a Node version that supports TypeScript stripping.
+Run `python dev.py`. It starts the preview backend on port 8790 and Vite, which proxies `/api` to it. For normal use, build the frontend and let FastAPI serve it from the same origin. From the repository root, run these checks with a Node version that supports TypeScript stripping.
 
 ```powershell
 python -m unittest discover -s tests -v

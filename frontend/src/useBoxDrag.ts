@@ -7,14 +7,12 @@ type Stroke = PointerEvent<SVGSVGElement>;
 export function useBoxDrag(
   scope: string | undefined,
   { width, height }: { width: number; height: number },
-  bounds: "pixel" | "edge",
 ) {
   function point(e: Stroke): Point {
     const r = e.currentTarget.getBoundingClientRect();
-    const inset = bounds === "pixel" ? 1 : 0;
     return [
-      Math.max(0, Math.min(width - inset, (e.clientX - r.left) * width / r.width)),
-      Math.max(0, Math.min(height - inset, (e.clientY - r.top) * height / r.height)),
+      Math.max(0, Math.min(width - 1, (e.clientX - r.left) * width / r.width)),
+      Math.max(0, Math.min(height - 1, (e.clientY - r.top) * height / r.height)),
     ];
   }
 

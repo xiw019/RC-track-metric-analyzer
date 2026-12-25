@@ -1,5 +1,6 @@
-import { apiResponse, ApiError, type ApiRequest } from "../api.ts";
-import type { Video, Result, Job, Cal, BirdProjection, Sample } from "../types";
+import { api, apiResponse, ApiError, type ApiRequest } from "../api.ts";
+import type { Lap, Metrics, Trace } from "../analysis/metrics";
+import type { Video, Result, Job, Cal, BirdProjection } from "../types";
 import type { Suggestion } from "../analysis/selection";
 import type { AnalysisChoice } from "../activity/model";
 import type { restoreDraft } from "./drafts";
@@ -108,17 +109,6 @@ export function editorSource(choice: AnalysisChoice) {
     const { data, headers } = await writeSetup<T>(current, suffix, init);
     return { data, version: requireVersion(headers.get(setupHeader), setupChanged) };
   }
-  async function checkLimits(video: Video, current: SavedSetup, signal: AbortSignal) {
-    const { data, headers } = await writeSetup<Cal | null>(current, "/calibration/backfill-limits", {
-      method: "POST",
-      body: current.data,
-      signal,
-    });
-    if (data) return { data, version: requireVersion(headers.get(setupHeader), setupChanged) };
-    // Another window may have completed the first check. Only accept its matching outline.
-    const latest = await metadata(signal);
-    return completedLimits(video, current.data, latest.video) ? latest.setup : null;
-  }
   async function readSetup<T>(setup: SavedSetup, path: string, init: ApiRequest) {
     const expected = requireVersion(setup.version, setupChanged);
     try {
@@ -202,99 +192,58 @@ export function editorSource(choice: AnalysisChoice) {
   }
   return {
     ...choice, base, key: JSON.stringify([sessionId, runId, id]),
-    request, metadata, open, saveSetup, checkLimits, projection, findCars, checkSetup, report, refresh, download, rename, track,
+    request, metadata, open, saveSetup, projection, findCars, checkSetup, report, refresh, download, rename, track,
   };
 }
 
+/** One timing result of a Run. linkId is a recording's Run source, or "live". */
 export type ReportOwner = { sessionId: string; runId: string; linkId: string };
+export const reportRevision = (report: EditorReport) => report[tracksVersion] + "." + report[setupVersion];
 
-type LapFact = { number: number; start: number; end: number; duration: number; estimated: boolean };
-type Summary = {
-  cars: { track: number; name: string; laps: LapFact[] }[];
-  fps: number;
-  has_finish: boolean;
-  damaged_names: boolean;
-  assigned: Record<string, { id: string; name: string; number: number }>;
-};
-
-async function savedRead<T>(owner: ReportOwner, path: string, signal?: AbortSignal, revision?: string) {
-  const { sessionId, runId, linkId } = owner;
+// A recording's values and lap traces must come from one generation of tracks and setup.
+async function pinnedRead<T>(path: string, revision?: string, signal?: AbortSignal) {
   const [tracks, setup, extra] = revision?.split(".") ?? [];
   if (revision !== undefined && (!tracks || !setup || extra !== undefined))
     throw new Error(mismatchedReport);
-  const response = await apiResponse(`/activities/${sessionId}/runs/${runId}/sources/${linkId}/${path}`, {
+  const response = await apiResponse(path, {
     signal, headers: revision ? { [versionHeader]: tracks, [setupHeader]: setup } : undefined,
   });
-  signal?.throwIfAborted();
   const current = requireVersion(response.headers.get(versionHeader));
   const inputs = requireVersion(response.headers.get(setupHeader), setupChanged);
   if (tracks && tracks !== current) throw new Error(tracksChanged);
   if (setup && setup !== inputs) throw new SetupChanged();
-  const data: T & { session_id: string; run_id: string; link_id: string } = await response.json();
+  const data: T = await response.json();
   signal?.throwIfAborted();
-  if (data?.session_id !== sessionId || data.run_id !== runId || data.link_id !== linkId)
+  return { data, revision: current + "." + inputs };
+}
+
+export type LoadedMetrics = { data: Metrics; revision?: string };
+
+// Load the stored values of one Run. The server measures, averages and groups them.
+export async function fetchMetrics(owner: ReportOwner, revision?: string, signal?: AbortSignal): Promise<LoadedMetrics> {
+  const { sessionId, runId, linkId } = owner;
+  const path = `/activities/${sessionId}/runs/${runId}/metrics?source=${linkId}`;
+  const loaded = linkId === "live"
+    ? { data: await api<Metrics>(path, { signal }) }
+    : await pinnedRead<Metrics>(path, revision, signal);
+  signal?.throwIfAborted();
+  const { data } = loaded;
+  if (data?.session_id !== sessionId || data.run_id !== runId || data.source !== linkId || !Array.isArray(data.laps))
     throw new Error(mismatchedReport);
-  return { data, tracks: current, setup: inputs };
+  return loaded;
 }
 
-export async function fetchSavedSummary(owner: ReportOwner, signal?: AbortSignal, revision?: string) {
-  const { data, tracks, setup } = await savedRead<Summary>(owner, "summary", signal, revision);
-  if (!data.assigned || !Array.isArray(data.cars)) throw new Error(mismatchedReport);
-  return {
-    owner, tracks, setup, key: owner.linkId, revision: tracks.split(":", 1)[0],
-    fps: data.fps, hasFinish: data.has_finish, damagedNames: data.damaged_names, assigned: data.assigned,
-    cars: data.cars.map(({ track, name, laps }) => ({
-      id: track, name, laps: laps.map(({ number, duration, estimated, start, end }) =>
-        ({ n: number, total: duration, est: estimated, start, end })),
-    })),
-  };
+export async function fetchLap(owner: ReportOwner, lap: Lap, revision: string | undefined, signal: AbortSignal) {
+  const { sessionId, runId, linkId } = owner;
+  if (linkId === "live") return api<Trace>(liveLapPath(owner, lap), { signal });
+  const track = lap.car.split("/").at(-1);
+  const path = `/activities/${sessionId}/runs/${runId}/sources/${linkId}/laps/${track}/${lap.number}`;
+  return (await pinnedRead<Trace>(path, revision, signal)).data;
 }
 
-export type SavedSummary = Awaited<ReturnType<typeof fetchSavedSummary>>;
-type Samples = {
-  track: number; number: number; frames: number; width: number; height: number;
-  samples: Pick<Sample, "frame" | "x" | "y" | "speed">[];
-};
-
-export async function fetchLap(view: SavedSummary, track: number, number: number, signal: AbortSignal) {
-  const { data } = await savedRead<Samples>(view.owner, `laps/${track}/${number}`, signal, view.tracks + "." + view.setup);
-  if (data.track !== track || data.number !== number) throw new Error(mismatchedReport);
-  return data;
-}
+export const liveLapPath = ({ sessionId, runId }: ReportOwner, lap: Lap) =>
+  `/practice/${sessionId}/runs/${runId}/laps/${lap.id}`;
 
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
 const recordingCal = (video: Video): Cal =>
   video.calibration ?? { ...emptyCal, ...video.timing };
-
-// A new lens invalidates the outline on disk and in any unfinished setup.
-export function withoutLimits(cal: Cal): Cal {
-  return cal.drive_mask || cal.limits_checked
-    ? { ...cal, drive_mask: null, limits_checked: false }
-    : cal;
-}
-
-// A limits check can change the outline without changing these inputs.
-export function calibrationInputs(video: Video, saved: Cal) {
-  const { drive_mask, limits_checked, ...cal } = saved;
-  return [
-    video.id,
-    video.width,
-    video.height,
-    video.frames,
-    video.fps,
-    video.source_start,
-    video.source_end,
-    video.lens,
-    saved.use_grid && video.grid,
-    cal,
-  ];
-}
-
-export function completedLimits(video: Video, saved: Cal, latest: Video) {
-  const current = latest.calibration;
-  if (!current?.limits_checked || saved.limits_checked || saved.drive_mask)
-    return null;
-  const before = JSON.stringify(calibrationInputs(video, saved));
-  const after = JSON.stringify(calibrationInputs(latest, current));
-  return before === after ? current : null;
-}

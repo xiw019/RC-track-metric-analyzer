@@ -77,13 +77,6 @@ type Props = {
   create: () => void;
 };
 
-// Match the single-column layout in activities.css.
-const compactLayout = window.matchMedia("(max-width: 680px)");
-function subscribe(listener: () => void) {
-  compactLayout.addEventListener("change", listener);
-  return () => compactLayout.removeEventListener("change", listener);
-}
-
 const SessionButton = memo(function SessionButton({
   session,
   active,
@@ -117,30 +110,15 @@ export function SessionRail({
   select,
   create,
 }: Props) {
-  const compact = useSyncExternalStore(subscribe, () => compactLayout.matches);
   const query = useSyncExternalStore(search.subscribe, search.read);
-  const visible = compact ? null : matchingSessions(items, events, query);
+  const visible = matchingSessions(items, events, query);
   return (
     <div className="actRail sessionRail">
-      {compact && (
-        <select
-          aria-label="Choose a session"
-          disabled={locked}
-          value={session.id}
-          onChange={(e) => select(e.target.value)}
-        >
-          {items.map((item) => (
-            <option key={item.id} value={item.id} translate="no">
-              {item.name} · {item.date}
-            </option>
-          ))}
-        </select>
-      )}
       <button className="cta" disabled={locked || readOnly} onClick={create}>
         <Plus size={16} />
         New session
       </button>
-      {!compact && (items.length > 1 || query !== "") && (
+      {(items.length > 1 || query !== "") && (
         <input
           type="search"
           placeholder="Find a session or track"
@@ -149,8 +127,8 @@ export function SessionRail({
           onChange={(e) => search.set(e.target.value)}
         />
       )}
-      {visible?.length === 0 && <small>No matching sessions</small>}
-      {visible?.map((s) => (
+      {visible.length === 0 && <small>No matching sessions</small>}
+      {visible.map((s) => (
         <SessionButton
           key={s.id}
           session={s}

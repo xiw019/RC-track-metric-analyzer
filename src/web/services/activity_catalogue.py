@@ -6,7 +6,7 @@ import json
 import secrets
 import sqlite3
 from contextlib import closing, contextmanager
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ...domain.activity import ActivitySession, Event, Run, SourceLink
@@ -19,10 +19,6 @@ VISIBLE_RUNS = "practice_runs r JOIN visible_runs u ON u.id=r.id AND u.session=r
 _RUN_CLOCKS = """visible_runs r
     LEFT JOIN practice_runs p ON p.session=r.session AND p.id=r.id
     LEFT JOIN run_result_choices c ON c.session=r.session AND c.run=r.id"""
-
-_RECORDINGS = """SELECT v.*, s.session, s.run, s.kind, s.asset_id AS source_asset,
-    s.start_frame, s.end_frame, s.offset_s FROM recording_views v
-    JOIN visible_sources s ON s.id=v.id"""
 
 
 class NotFound(Exception):
@@ -38,41 +34,17 @@ class CatalogueUnavailable(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class RecordingView:
-    id: str
-    asset_id: str
-    name: str
-    size: int
-    modified: int
-    first: int
-    last: int
-
-    def matches(self, link: SourceLink) -> bool:
-        return (link.kind == 'video' and link.id == self.id and link.asset_id == self.asset_id
-                and self.first == (link.start_frame or 0) and self.first < self.last
-                and (link.end_frame is None or self.last == link.end_frame))
-
-    def available(self, path: Path | None) -> bool:
-        if path is None or path.name != self.name:
-            return False
-        try:
-            stat = path.stat()
-        except OSError:
-            return False
-        return (stat.st_size, stat.st_mtime_ns) == (self.size, self.modified)
-
-
-@dataclass(frozen=True, slots=True)
 class RunRecording:
     """The stable part of a recording's ownership, independent of names and display order."""
 
     session_id: str
     run_id: str
     link: SourceLink
-    view: RecordingView
 
     def camera(self):
-        return dict(asdict(self.link), name=self.view.name)
+        link = self.link
+        return dict(id=link.id, asset_id=link.asset_id, name=link.name,
+                    start_frame=link.start_frame, end_frame=link.end_frame)
 
 
 @dataclass(slots=True)
@@ -86,7 +58,7 @@ class ActivityCatalogue:
     """All active reads use the same relational ownership and archive visibility rules."""
 
     def __init__(self, home: Path):
-        self.path = home / 'run-library-v4.sqlite3'
+        self.path = home / 'run-library-v8.sqlite3'
 
     @contextmanager
     def transaction(self, *, write=False, timeout=3):
@@ -146,12 +118,10 @@ class ActivityCatalogue:
         with self.transaction() as db:
             if db is None:
                 return []
-            rows = db.execute("""SELECT v.*, s.kind, s.asset_id AS source_asset, s.start_frame, s.end_frame,
-                s.offset_s, s.session, s.run, a.name AS visit, r.name AS outing
-                FROM visible_sources s JOIN recording_views v ON v.id=s.id
-                JOIN runs r ON r.id=s.run JOIN activities a ON a.id=s.session
+            rows = db.execute("""SELECT s.*, a.name AS visit, r.name AS outing
+                FROM visible_sources s JOIN runs r ON r.id=s.run JOIN activities a ON a.id=s.session
                 ORDER BY a.rowid DESC, r.position, s.position""")
-            return [(row['visit'], row['outing'], _recording(row).view) for row in rows]
+            return [(row['visit'], row['outing'], _recording(row).link) for row in rows]
 
     def snapshot(self, key=None, *, index=False):
         """Resolve parents, timing and pinned views together. Never hold SQLite open during media I/O."""
@@ -159,7 +129,7 @@ class ActivityCatalogue:
             summaries = activity_rows.summaries(db) if index else {}
             if index:
                 if not summaries:
-                    return {}, [], {}, {}
+                    return {}, [], {}, {}, set()
                 if key not in summaries:
                     key = next(iter(summaries))
             records = self._sessions(db, key)
@@ -190,7 +160,7 @@ class ActivityCatalogue:
                               (session_id,)).fetchone()[0]
         activity_rows.insert_run(db, session_id, position, run)
 
-    def save(self, activity: ActivitySession, version: int | None = None, view: RecordingView | None = None):
+    def save(self, activity: ActivitySession, version: int | None = None):
         with self.transaction(write=True) as db:
             if activity.event_id is not None:
                 if not db.execute('SELECT 1 FROM events WHERE id=?', (activity.event_id,)).fetchone():
@@ -201,9 +171,6 @@ class ActivityCatalogue:
                 if not activity_rows.update_session(db, activity, version):
                     raise Conflict('This session changed. Reopen it before saving.')
                 activity_rows.sync_runs(db, activity, self.session(db, activity.id).runs)
-            if view is not None:
-                db.execute("""INSERT INTO recording_views VALUES
-                    (:id, :asset_id, :name, :size, :modified, :first, :last)""", asdict(view))
         return (version or 0) + 1
 
     def trash_items(self) -> list[dict]:
@@ -255,12 +222,8 @@ class ActivityCatalogue:
     def bound_recording(db, key):
         if db is None:
             return None
-        row = db.execute(_RECORDINGS + ' WHERE v.id=?', (key,)).fetchone()
+        row = db.execute('SELECT * FROM visible_sources WHERE id=?', (key,)).fetchone()
         return _recording(row) if row else None
-
-    def view(self, key: str) -> RecordingView | None:
-        source = self.recording(key)
-        return source.view if source else None
 
     @staticmethod
     def result_inputs(db, session, run=None):
@@ -274,8 +237,8 @@ class ActivityCatalogue:
                   for key, live, source, revision, generation in runs}
         if run is not None and not inputs:
             raise NotFound('Run not found.')
-        sql = _RECORDINGS + ' WHERE s.session=?' + ('' if run is None else ' AND s.run=?')
-        for row in db.execute(sql + ' ORDER BY s.run, s.position', params):
+        sql = 'SELECT * FROM visible_sources WHERE session=?' + ('' if run is None else ' AND run=?')
+        for row in db.execute(sql + ' ORDER BY run, position', params):
             inputs[row['run']].cameras.append(_recording(row))
         return inputs
 
@@ -295,24 +258,21 @@ class ActivityCatalogue:
                     flags['timing'] = True
                 if choice:
                     flags['has_choice'] = True
-        return timing, bound_recordings(db, link_ids)
+        tracked = {row[0] for row in db.execute(
+            'SELECT source FROM analysis WHERE source IN (SELECT value FROM json_each(?))',
+            (json.dumps(link_ids),))} if link_ids else set()
+        return timing, bound_recordings(db, link_ids), tracked
 
 
 def bound_recordings(db, keys: list[str]) -> dict[str, RunRecording]:
     if not keys or db is None:
         return {}
-    rows = db.execute(_RECORDINGS + ' WHERE v.id IN (SELECT value FROM json_each(?))', (json.dumps(keys),))
+    rows = db.execute('SELECT * FROM visible_sources WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(keys),))
     return {row['id']: _recording(row) for row in rows}
 
 
 def _recording(row) -> RunRecording:
-    view = RecordingView(row['id'], row['asset_id'], row['name'], row['size'], row['modified'],
-                         row['first'], row['last'])
     try:
-        link = SourceLink(row['id'], row['source_asset'], row['kind'], row['start_frame'],
-                          row['end_frame'], row['offset_s'])
+        return RunRecording(row['session'], row['run'], activity_rows.source_link(row))
     except (TypeError, ValueError) as exc:
         raise CatalogueUnavailable('Invalid recording link. Check the activity library.') from exc
-    if not view.matches(link):
-        raise CatalogueUnavailable('Inconsistent recording ownership. Check the activity library.')
-    return RunRecording(row['session'], row['run'], link, view)

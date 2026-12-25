@@ -11,12 +11,10 @@ from ..core.drivable import DriveMask
 
 
 VehicleId = Annotated[str, Field(pattern='^[a-f0-9]{24}$')]
+# One result of a Run: its Live capture, or the link of a recording.
+SourceId = Annotated[str, Field(pattern='^(live|[a-f0-9]{24})$')]
 VehicleLabel = Annotated[str, Field(min_length=1, max_length=60, pattern=r'^[^\x00-\x1f\x7f]+$')]
 
-
-class Credentials(BaseModel):
-    username: str = Field(min_length=1, max_length=20)
-    password: str = Field(min_length=1, max_length=256)
 
 class CarName(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, allow_inf_nan=False)
@@ -71,9 +69,5 @@ class Calibration(TimingLine):
     height: float = Field(gt=0, le=1000)
     finish: list[tuple[float, float]] = Field(default_factory=list, max_length=2)
     reference: int = Field(default=0, ge=0)
-    use_grid: bool = True
     drive_mask: DriveMask | None = None
-    # True once automatic detection has run for this projection, or the driver
-    # saved or cleared the limits. Calibrations from before 0.4.5 are detected once.
-    limits_checked: bool = False
     tile_points: list[tuple[float,float,int,int]] | None = Field(default=None, min_length=12, max_length=96)

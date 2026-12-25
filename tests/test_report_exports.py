@@ -20,13 +20,13 @@ class ReportExportTests(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         measured_run(root, *seed(root))
         store = RecordingStore(root)
-        (session, _), = ActivityWorkspace(store, 'local').catalogue.activities()
+        (session, _), = ActivityWorkspace(store).catalogue.activities()
         run, = session.runs
         link, = run.sources
         self.url = '/api/videos/' + link.id
         self.saved = f'/api/activities/{session.id}/runs/{run.id}/sources/{link.id}/report'
         with patch.dict(os.environ, RC_STUDIO_DATA=str(root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         owner = {'X-RC-Session': session.id, 'X-RC-Run': run.id, 'X-RC-Source': link.id}
         report = self.client.get(self.url + '/results', headers=owner).raise_for_status()
@@ -45,17 +45,16 @@ class ReportExportTests(unittest.TestCase):
             self.assertEqual(reply.headers['X-RC-Conflict'], name.split('-')[-1].lower())
 
     def test_downloads_use_the_displayed_measurement_and_owner(self):
-        with patch('src.web.services.result_service.analyse', side_effect=AssertionError('measured twice')):
-            for fmt in ('json', 'csv'):
-                reply = self.client.get(self.url + '/export/' + fmt, headers=self.headers).raise_for_status()
-                for key, value in self.headers.items():
-                    self.assertEqual(reply.headers.get(key), value)
-                if fmt == 'json':
-                    self.assertEqual(reply.json(), self.screen)
-                else:
-                    rows = list(csv.DictReader(io.StringIO(reply.text)))
-                    self.assertEqual(len(rows), len(self.screen['cars'][0]['samples']))
-                    self.assertEqual(rows[0]['car_name'], self.screen['cars'][0]['name'])
+        for fmt in ('json', 'csv'):
+            reply = self.client.get(self.url + '/export/' + fmt, headers=self.headers).raise_for_status()
+            for key, value in self.headers.items():
+                self.assertEqual(reply.headers.get(key), value)
+            if fmt == 'json':
+                self.assertEqual(reply.json(), self.screen)
+            else:
+                rows = list(csv.DictReader(io.StringIO(reply.text)))
+                self.assertEqual(len(rows), len(self.screen['cars'][0]['samples']))
+                self.assertEqual(rows[0]['car_name'], self.screen['cars'][0]['name'])
 
     def test_peer_changes_cannot_silently_replace_the_displayed_report(self):
         self.client.patch(self.url + '/cars/7', headers=self.headers, json={'name': 'New'}).raise_for_status()

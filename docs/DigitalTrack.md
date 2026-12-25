@@ -31,7 +31,7 @@ Use `GET /api/track-library/registrations/{session_id}/{revision_id}/{video_id}`
 * [Grid detection](../src/core/grid_detection.py) assigns local tile indices. [Tile fitting](../src/core/tile_fit.py) and [floor projection](../src/core/bird.py) currently use a tile spacing of 0.5 metres. The same local index can refer to different physical intersections in another recording.
 * [TrackPlane](../src/core/bird.py) accounts for camera motion within a recording. Its world coordinates are local to that calibration. An overhead image crop can move independently.
 * [Track limits](../src/core/track_limits.py) detects an outer mat boundary. [DriveMask](../src/core/drivable.py) supports excluded islands. [Virtual Circuit](../frontend/src/replay/circuit.ts) reconstructs rails for display and can infer edges. Rendered edges need review before they can become measured geometry.
-* [Race analysis](../src/core/chrono.py) builds a distance reference from an eligible fast lap in that result. Equal sample indices from two recordings need not describe the same physical location.
+* [Race analysis](../src/analysis/metrics.py) builds a distance reference from an eligible fast lap in that result. Equal sample indices from two recordings need not describe the same physical location.
 
 These modules support a first prototype. They do not yet establish that two recordings agree in position, direction or distance.
 

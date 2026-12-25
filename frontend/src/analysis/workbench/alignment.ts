@@ -1,6 +1,6 @@
 type Lap = { time: number[]; sec: number[]; total: number };
 
-export function interpolate(arr: number[], x: number) {
+function interpolate(arr: number[], x: number) {
   const j = Math.min(199, Math.max(0, Math.floor(x)));
   return arr[j] + (arr[j + 1] - arr[j]) * (x - j);
 }

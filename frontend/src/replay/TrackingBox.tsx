@@ -1,8 +1,6 @@
-import type { Tag } from "./tracking";
 import { clamp } from "./clamp";
 export default function TrackingBox({
   box,
-  tag,
   color,
   name,
   unit,
@@ -11,7 +9,6 @@ export default function TrackingBox({
   highlight = true,
 }: {
   box: number[];
-  tag?: Tag;
   color: string;
   name: string;
   unit: number;
@@ -34,36 +31,17 @@ export default function TrackingBox({
     label += char;
     size += advance;
   }
-  const labelWidth = tag ? 24 * unit : Math.min(width, (size + 14) * unit);
-  const lx = tag ? tag.x - labelWidth / 2 : clamp(x, 0, width - labelWidth),
-    ly = tag
-      ? tag.y - 10 * unit
-      : y > 27 * unit
-        ? y - 25 * unit
-        : y + h + 4 * unit;
-  const corner = Math.min(6 * unit, w / 2, h / 2);
-  const corners = tag
-    ? [
-        corner,
-        w - 2 * corner,
-        2 * corner,
-        h - 2 * corner,
-        2 * corner,
-        w - 2 * corner,
-        2 * corner,
-        h - 2 * corner,
-        corner,
-      ].join(" ")
-    : undefined;
+  const labelWidth = Math.min(width, (size + 14) * unit);
+  const lx = clamp(x, 0, width - labelWidth),
+    ly = y > 27 * unit ? y - 25 * unit : y + h + 4 * unit;
   return (
-    <g opacity={highlight || tag ? 1 : 0.78}>
+    <g opacity={highlight ? 1 : 0.78}>
       <rect
         x={x}
         y={y}
         width={w}
         height={h}
-        rx={tag ? 0 : 2 * unit}
-        strokeDasharray={corners}
+        rx={2 * unit}
         fill="none"
         stroke="#090e10"
         strokeOpacity=".8"
@@ -74,22 +52,12 @@ export default function TrackingBox({
         y={y}
         width={w}
         height={h}
-        rx={tag ? 0 : 2 * unit}
+        rx={2 * unit}
         fill="none"
         stroke={color}
         strokeWidth={2 * unit}
-        strokeDasharray={dashed ? [4 * unit, 3 * unit].join(" ") : corners}
+        strokeDasharray={dashed ? [4 * unit, 3 * unit].join(" ") : undefined}
       />
-      {tag && (
-        <line
-          x1={tag.fromX}
-          y1={tag.fromY}
-          x2={tag.x}
-          y2={tag.y}
-          stroke={color}
-          strokeWidth={1.5 * unit}
-        />
-      )}
       <rect
         x={lx}
         y={ly}
@@ -97,8 +65,6 @@ export default function TrackingBox({
         height={20 * unit}
         rx={4 * unit}
         fill={color}
-        stroke={tag ? "#10151d" : undefined}
-        strokeWidth={unit}
       />
       <text
         x={lx + labelWidth / 2}

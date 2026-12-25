@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { untrackedEditor } from "./limits.browser.mjs";
 import { editorHeaders } from "./manualLimits.browser.mjs";
 
 const version = "x-rc-setup";
@@ -8,9 +7,7 @@ const button = (scope, name) => scope.getByRole("button", { name, exact: true })
 async function editLine(page) {
   const metadata = page.waitForResponse("**/api/videos/*/editor");
   await page.locator(".actRun .actOpen").first().click();
-  await button(page.locator("[data-analysis-desk]"), "All tools").click();
-  await page.locator(".track-menu .pop-btn").click();
-  await page.getByRole("button", { name: /Move the finish line/ }).click();
+  await button(page.locator("[data-analysis-desk]"), "Finish line").click();
   await button(page.getByRole("dialog"), "Clear line").click();
   return metadata;
 }
@@ -19,34 +16,6 @@ async function save(page, label) {
   const response = page.waitForResponse("**/api/videos/*/calibration/finish");
   await button(page, label).click();
   return response;
-}
-
-async function checkPendingOutline(page, url, original) {
-  // A newly mapped source can have a saved outline before the browser sees
-  // the response. Opening Track must wait for that version to arrive.
-  await page.route(url + "/editor", (route) => untrackedEditor(route, true), { times: 1 });
-  const release = Promise.withResolvers();
-  await page.route(url + "/calibration/backfill-limits", async (route) => {
-    const headers = editorHeaders(route);
-    const response = await page.request.put(url + "/calibration", { headers, data: original });
-    try {
-      assert.ok(response.ok());
-      await button(page, "Track").click();
-      await page.locator(".track-above").waitFor();
-      release.resolve(response.headers()[version]);
-    } catch (error) {
-      release.reject(error);
-    } finally {
-      await route.fulfill({ response });
-    }
-  }, { times: 1 });
-  await page.reload();
-  const preview = page.waitForResponse(url + "/overhead");
-  await page.locator(".actRun .actOpen").first().click();
-  const [response, committed] = await Promise.all([preview, release.promise]);
-  assert.equal(response.request().headers()[version], committed);
-  assert.ok(response.ok());
-  await page.locator(".track-above img").waitFor();
 }
 
 export async function checkSetupConflict(page, origin) {
@@ -62,7 +31,7 @@ export async function checkSetupConflict(page, origin) {
     assert.equal(other.url(), loaded.url());
     assert.equal(other.headers()[version], loaded.headers()[version]);
     // Change only the line, keeping the same overhead projection in both windows.
-    const plane = peer.locator(".of-plane");
+    const plane = peer.locator(".of-modal .cal-plane");
     await plane.locator("img").evaluate((img) => img.decode());
     const { width, height } = await plane.boundingBox();
     for (const y of [0.15, 0.4])
@@ -72,7 +41,7 @@ export async function checkSetupConflict(page, origin) {
     const newer = await moved.json();
     assert.notDeepEqual(newer.finish, original.finish);
 
-    const stale = await save(page, "Remove finish line");
+    const stale = await save(page, "Use automatic line");
     assert.equal(stale.status(), 409, "The older window erased the new finish line");
     assert.equal(stale.headers()["x-rc-conflict"], "setup");
     assert.ok(loaded.headers()[version]);
@@ -84,13 +53,14 @@ export async function checkSetupConflict(page, origin) {
       "Calibration changed. Reopen this Run before editing.", { exact: true },
     ).waitFor();
 
-    const retry = await save(page, "Remove finish line");
+    const retry = await save(page, "Use automatic line");
     assert.equal(retry.status(), 409);
     assert.equal(retry.request().headers()[version], loaded.headers()[version]);
     await button(page, "Close finish line").click();
 
     // A preview must not combine the newer projection and the old draft.
     const check = page.waitForResponse(url + "/limits?detect=true");
+    await button(page.locator("[data-analysis-desk]"), "Tracking").click();
     await page.locator("button.track-limits-toggle").click();
     const preview = await check;
     assert.equal(preview.status(), 409);
@@ -105,7 +75,7 @@ export async function checkSetupConflict(page, origin) {
     assert.deepEqual((await reopened.json()).video.calibration, newer);
     assert.equal(reopened.headers()[version], latest);
     const refreshed = page.waitForResponse(url + "/results");
-    const cleared = await save(page, "Remove finish line");
+    const cleared = await save(page, "Use automatic line");
     assert.ok(cleared.ok());
     assert.equal(cleared.request().headers()[version], latest);
     assert.deepEqual((await (await refreshed).json()).calibration.finish, []);
@@ -121,5 +91,4 @@ export async function checkSetupConflict(page, origin) {
     assert.ok(restored.ok());
     assert.deepEqual(await restored.json(), original);
   }
-  await checkPendingOutline(page, url, original);
 }

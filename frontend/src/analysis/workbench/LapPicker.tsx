@@ -1,7 +1,7 @@
-import { vehicleLabel } from "../../VehicleOptions";
-import { memo, type CSSProperties, type Dispatch, type SetStateAction } from "react";
-import { seconds } from "../../lapStats";
-import type { Lap, Row } from "./runRows";
+import { vehicleLabel } from "../../vehicles/VehicleOptions";
+import { memo, type CSSProperties } from "react";
+import { num } from "../../format";
+import type { Row, RunLap } from "../metrics";
 
 export const colors = ["#51c6ff", "#ffab41", "#54ce90", "#ed74ac", "#b39bff", "#e86653"];
 const blockSize = 32;
@@ -11,12 +11,10 @@ const completeBlock = {
   contentVisibility: "auto",
   containIntrinsicBlockSize: `calc(${blockSize} * var(--lap-step) - 4px)`,
 } as const;
-type Select = Dispatch<SetStateAction<Lap[]>>;
 type Block = {
-  laps: Lap[];
-  start: number;
-  selected: Map<string, string>;
-  select: Select;
+  laps: RunLap[];
+  selected: ReadonlyMap<string, string>;
+  toggle: (lap: RunLap) => void;
 };
 
 // At the limit, disable a whole group unless it contains a lap the driver can remove.
@@ -38,25 +36,17 @@ function LapBlock(props: Block) {
 type Buttons = Block & { limited: boolean };
 function sameButtons(a: Buttons, b: Buttons) {
   return (
-    a.select === b.select &&
-    a.start === b.start &&
+    a.toggle === b.toggle &&
     a.laps.length === b.laps.length &&
     a.limited === b.limited &&
     a.laps.every((lap, i) =>
-      lap === b.laps[i] && a.selected.get(lap.id) === b.selected.get(lap.id),
+      lap.id === b.laps[i].id && lap.ordinal === b.laps[i].ordinal && lap.duration === b.laps[i].duration && a.selected.get(lap.id) === b.selected.get(lap.id),
     )
   );
 }
 
-const LapButtons = memo(function LapButtons({ laps, start, selected, select, limited }: Buttons) {
-  function toggle(lap: Lap) {
-    select((prev) => {
-      if (prev.some((x) => x.id === lap.id))
-        return prev.filter((x) => x.id !== lap.id);
-      return prev.length < colors.length ? [...prev, lap] : prev;
-    });
-  }
-  return laps.map((lap, i) => {
+const LapButtons = memo(function LapButtons({ laps, selected, toggle, limited }: Buttons) {
+  return laps.map((lap) => {
     const color = selected.get(lap.id);
     return (
       <button
@@ -66,8 +56,8 @@ const LapButtons = memo(function LapButtons({ laps, start, selected, select, lim
         style={color ? ({ "--lap-color": color } as CSSProperties) : undefined}
         onClick={() => toggle(lap)}
       >
-        Lap {start + i + 1}{" "}
-        <b>{`${lap.estimated ? "≈ " : ""}${seconds(lap.duration)} s`}</b>
+        Lap {lap.ordinal}{" "}
+        <b>{`${lap.estimated ? "≈ " : ""}${num(lap.duration)} s`}</b>
       </button>
     );
   });
@@ -75,32 +65,30 @@ const LapButtons = memo(function LapButtons({ laps, start, selected, select, lim
 
 export const LapPicker = memo(function LapPicker({
   rows,
-  chosen,
-  select,
-}: {
+  selected,
+  toggle,
+  clear,
+}: Pick<Block, "selected" | "toggle"> & {
   rows: Row[];
-  chosen: Lap[];
-  select: Select;
+  clear: () => void;
 }) {
-  const selected = new Map(chosen.map((lap, i) => [lap.id, colors[i]]));
   return (
     <div className="runLaps">
       <div>
         <span>Compare up to six laps</span>{" "}
-        <button onClick={() => select([])}>Clear</button>
+        <button onClick={clear}>Clear</button>
       </div>
       {rows.map((row) => (
-        <section key={row.id}>
+        <section key={row.vehicle_id}>
           <strong translate="no">{vehicleLabel(row.label)}</strong>
-          {Array.from({ length: Math.ceil(row.laps.length / blockSize) }, (_, i) => {
+          {Array.from({ length: Math.ceil(row.runLaps.length / blockSize) }, (_, i) => {
             const start = i * blockSize;
             return (
               <LapBlock
                 key={start}
-                start={start}
-                laps={row.laps.slice(start, start + blockSize)}
+                laps={row.runLaps.slice(start, start + blockSize)}
                 selected={selected}
-                select={select}
+                toggle={toggle}
               />
             );
           })}

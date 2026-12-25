@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from src.core.bird import acceleration
+from src.analysis.metrics import acceleration
 
 
 G = 9.80665

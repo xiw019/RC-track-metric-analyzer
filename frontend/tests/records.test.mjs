@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  lapAt,
-  lapElapsed,
-  crossingElapsed,
-  fastest,
-  lapTable,
-  carPathTable,
-} from "../src/replay/records.ts";
+import { fastest, lapTable } from "../src/replay/records.ts";
 
 const first = {
   lap_number: 1,
@@ -40,19 +33,6 @@ const car = {
     world: null,
   })),
 };
-test("Each clock honors its own lap boundaries and a selected finish", () => {
-  assert.equal(lapAt(car, 40), undefined);
-  assert.equal(lapAt(car, 44), next);
-  assert.equal(lapAt(car, 44, first), first);
-  assert.equal(lapAt(car, 46), next);
-  assert.equal(lapAt(car, 47), undefined);
-  assert.equal(lapElapsed(first, 44, 10), 0.31);
-  assert.equal(lapElapsed(next, 44, 10), 0);
-  assert.equal(crossingElapsed(first, 44, 10), first.lap_time);
-  assert.ok(Math.abs(crossingElapsed(next, 44, 10) - 0.01) < 1e-9);
-  assert.ok(Math.abs(lapElapsed(next, 45, 10) - 0.11) < 1e-9);
-  assert.equal(fastest(car), next);
-});
 test("Fastest keeps the first tied lap object and marks only that row in the CSV", () => {
   const zero = { ...next, lap_number: 0 };
   const tied = { ...next, estimated: false };
@@ -62,28 +42,6 @@ test("Fastest keeps the first tied lap object and marks only that row in the CSV
   const flags = lapTable([entry], 10).trim().split("\r\n").slice(1)
     .map((line) => line.split(",").slice(8, 10));
   assert.deepEqual(flags, [["0", "0"], ["1", "1"], ["0", "0"]]);
-  assert.equal(fastest(entry, 0), tied);
-  assert.equal(fastest({ ...car, laps: [zero] }, 0), undefined);
-});
-test("Trajectory exports retain original frames, blank missed samples and include the selected finish", () => {
-  const rows = carPathTable(car, 10)
-    .trim()
-    .split("\r\n")
-    .slice(1)
-    .map((s) => s.split(","));
-  assert.equal(rows.length, 8);
-  assert.deepEqual(
-    rows.map((r) => r[4]),
-    ["", "1", "1", "1", "2", "2", "", ""],
-  );
-  assert.deepEqual(rows[2].slice(11), ["", "", "", "", ""]);
-  const lap = carPathTable(car, 10, first)
-    .trim()
-    .split("\r\n")
-    .slice(1)
-    .map((s) => s.split(","));
-  assert.equal(lap.length, 4);
-  assert.deepEqual(lap.at(-1).slice(2, 7), ["44", "4.4", "1", "0.31", "0.31"]);
 });
 test("Lap tables separate personal bests, mark estimates and quote spreadsheet names", () => {
   const second = { ...car, id: 3, name: '=7,"test"', laps: [first] };
@@ -93,4 +51,11 @@ test("Lap tables separate personal bests, mark estimates and quote spreadsheet n
   assert.ok(lines[2].endsWith(",1,1,"));
   assert.ok(lines[3].startsWith('3,"\'=7,""test""",'));
   assert.ok(lines[3].endsWith(",1,0,1"));
+});
+
+test("A span without a lap time keeps its bounds in the CSV and is never the best", () => {
+  const entry = { ...car, laps: [first, { ...next, lap_time: null }] };
+  assert.equal(fastest(entry), first);
+  const cells = lapTable([entry], 10).trim().split("\r\n").at(-1).split(",");
+  assert.deepEqual([cells[7], cells[8]], ["", "0"]);
 });
