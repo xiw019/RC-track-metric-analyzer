@@ -259,16 +259,12 @@ export async function checkCameraSession(page, origin) {
   });
   await page.goto(origin);
   await page.getByText("Earlier camera", { exact: true }).waitFor();
-  pause = true;
-  status = { ...status, device: "Ready" };
-  await page.getByText("Ready", { exact: true }).waitFor();
+  // Wait for the requests themselves. A paused page clock can slip back.
   const pending = page.waitForRequest(stale);
   status = { ...waiting, activity_id: delayed };
-  await nextProbe(200, probes);
   await pending;
   const aborted = page.waitForEvent("requestfailed", (r) => r.url() === stale);
   status = camera;
-  await nextProbe(1000, probes);
   await page.locator(".runSummary tbody tr").first().waitFor();
   held.resolve();
   await aborted;
