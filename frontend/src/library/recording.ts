@@ -213,6 +213,7 @@ type Summary = {
   cars: { track: number; name: string; laps: LapFact[] }[];
   fps: number;
   has_finish: boolean;
+  finish_default: boolean;
   damaged_names: boolean;
   assigned: Record<string, { id: string; name: string; number: number }>;
 };
@@ -242,7 +243,7 @@ export async function fetchSavedSummary(owner: ReportOwner, signal?: AbortSignal
   if (!data.assigned || !Array.isArray(data.cars)) throw new Error(mismatchedReport);
   return {
     owner, tracks, setup, key: owner.linkId, revision: tracks.split(":", 1)[0],
-    fps: data.fps, hasFinish: data.has_finish, damagedNames: data.damaged_names, assigned: data.assigned,
+    fps: data.fps, hasFinish: data.has_finish, finishDefault: data.finish_default, damagedNames: data.damaged_names, assigned: data.assigned,
     cars: data.cars.map(({ track, name, laps }) => ({
       id: track, name, laps: laps.map(({ number, duration, estimated, start, end }) =>
         ({ n: number, total: duration, est: estimated, start, end })),

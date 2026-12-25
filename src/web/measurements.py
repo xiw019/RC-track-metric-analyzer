@@ -120,9 +120,8 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | GroundMot
     for car in output['cars']:
         summary = car['summary'] = output['chrono']['cars'][str(car['id'])].pop('summary')
         best = min(car['laps'], key=lambda lap: lap['lap_time'], default=None)
-        speeds = [row['speed'] for row in car['samples'] if row['speed'] is not None]
-        # Read by the current desk. The stored record is car['summary'].
-        car['stats'] = dict(top_speed=max(speeds) if speeds else None,
+        # Read by the current desk. The stored record is car['summary'], and both give the held peak.
+        car['stats'] = dict(top_speed=summary['peak_speed'],
                             best_lap_number=best['lap_number'] if best else None,
                             best_lap_time=best['lap_time'] if best else None,
                             best_lap_estimated=best['estimated'] if best else None,

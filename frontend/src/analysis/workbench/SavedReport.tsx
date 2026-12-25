@@ -47,6 +47,7 @@ export default function SavedReport({ source, sources, back, revision, confirm, 
           {!replay ? "Working…" : revision ? "Saved measurements" : "Original video unavailable. Saved measurements are read-only."}
           {replay?.damagedNames && <span>Some recording names could not be read. Lap times are unchanged.</span>}
           {replay && !replay.hasFinish && <> <span>No finish line is set. Lap times are unavailable.</span></>}
+          {replay?.finishDefault && <> <span>No finish line was set. Laps are timed from a default line at the entry of the longest straight.</span></>}
         </p>
       )}
     </RunWorkbench>

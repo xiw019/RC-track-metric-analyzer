@@ -92,6 +92,7 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual((summary['laps'], summary['best'], summary['distance']), (3, 6.0, 55.5))
         self.assertEqual(summary['ideal'], race['cars']['1']['ideal']['time'])
         self.assertEqual(summary['peak_speed'], race['cars']['1']['top_speed'])
+        self.assertEqual(summary['peak_g'], race['cars']['1']['max_g'])
         speeds = [s['speed'] for s in car['samples'] if s['speed'] is not None]
         self.assertLessEqual(summary['peak_speed'], max(speeds))
         self.assertAlmostEqual(summary['average_speed'], sum(speeds) / len(speeds))

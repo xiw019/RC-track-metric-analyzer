@@ -241,7 +241,10 @@ class ResultService:
             scope = (owner.run_id, source.video_id, current.analysis.id)
             assigned = assigned_vehicles(db, owner.session_id, [scope]).get(source.video_id, {})
         line = current.setup.line
-        return dict(cars=cars, has_finish=bool(line and line.finish), fps=current.analysis.fps,
+        # A stored line means the system chose it for these laps because the setup has none.
+        chosen = current.analysis.finish is not None
+        return dict(cars=cars, has_finish=chosen or bool(line and line.finish), finish_default=chosen,
+                    fps=current.analysis.fps,
                     damaged_names=False, assigned=assigned, link_id=source.video_id,
                     session_id=owner.session_id, run_id=owner.run_id), current.versions
 

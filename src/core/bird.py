@@ -290,7 +290,7 @@ class TrackPlane(FloorProjection):
                               planeKey=self.plane_key,
                               gridOrigin=px([0., 0.] if self.grid or self.fit else self.corners[0]),
                               fit=self.fit,
-                              ppm=ppm, finish=[px(p) for p in (output.get('finish') or {}).get('world') or self.finish],
+                              ppm=ppm, finish=[px(p) for p in self.finish],
                               reference=self.reference,
                               aligned=int(self.in_range.sum()), total=len(self.in_range), source=source, fixed=self.ground.fixed,
                               rectified=bool(self.lens), threshold=THRESHOLD)

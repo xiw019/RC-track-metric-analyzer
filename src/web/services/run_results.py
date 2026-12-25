@@ -3,6 +3,7 @@
 import hashlib
 import json
 
+from ...analysis.metrics import SUMMARY, car_summary
 from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from .practice_identity import history
 from .recording_assignments import assigned_vehicles
@@ -93,6 +94,22 @@ def _car(key, run, *, link, vehicle_id, vehicle, name, review, reason, on_track,
                            missed=lap['missed'], sectors=lap['sectors']) for lap in laps])
 
 
+def _vehicles(cars):
+    """Lap values of each vehicle across all of its rows, by the rule of the stored record.
+
+    A vehicle can have several Stints or recorded tracks. Their laps join in row order.
+    """
+    grouped = {}
+    for car in cars:
+        grouped.setdefault(car['vehicle_id'], []).append(car)
+    vehicles = []
+    for key, rows in grouped.items():
+        summary = car_summary([lap['duration'] for car in rows for lap in car['laps']])
+        vehicles.append(dict(vehicle_id=key, cars=[car['id'] for car in rows],
+                             **{name: summary[name] for name in SUMMARY[:5]}))
+    return vehicles
+
+
 def _live_cars(db, workspace, session, runs):
     rows = history(db, session, runs)
     journal = {}
@@ -160,7 +177,8 @@ def standings(workspace, session):
                 continue
             analysis = index[link][0].id
             entries.extend(_recorded_cars(run, link, analysis, cars[analysis], assignments.get(link, {})))
-    return dict(session_id=session, entries=entries, pending=pending, damaged_names=[])
+    return dict(session_id=session, entries=entries, vehicles=_vehicles(entries), pending=pending,
+                damaged_names=[])
 
 
 def _live_state(db, run):
@@ -232,6 +250,7 @@ def run_metrics(workspace, session, run, *, source=None, service):
     return dict(session_id=session, run_id=run, **state,
                 cars=[dict(id=car['id'], label=car['name'], review=car['review'], on_track=car['on_track'],
                            vehicle_id=car['vehicle_id'], vehicle=car['vehicle'], **car['summary']) for car in cars],
+                vehicles=_vehicles(cars),
                 laps=[dict(id=lap['id'], car=lap['car'], number=lap['number'], duration=lap['duration'],
                            start=lap['start'], estimated=lap['estimated'], missed=lap['missed'],
                            sectors=lap['sectors']) for car in cars for lap in car['laps']])

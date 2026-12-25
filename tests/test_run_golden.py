@@ -95,7 +95,8 @@ def durations(entry):
 
 # The Run metrics contract. A client builds one panel against exactly these names.
 METRICS = {'session_id', 'run_id', 'source', 'open', 'calibrated', 'track_detected', 'finish', 'lap_length',
-           'cars', 'laps'}
+           'cars', 'vehicles', 'laps'}
+VEHICLE = {'vehicle_id', 'cars', *SUMMARY[:5]}
 CAR = {'id', 'label', 'review', 'on_track', 'vehicle_id', 'vehicle', *SUMMARY}
 LAP = {'id', 'car', 'number', 'duration', 'start', 'estimated', 'missed', 'sectors'}
 
@@ -105,6 +106,10 @@ def assert_contract(test, metrics):
     test.assertEqual(set(metrics['finish']), {'placed', 'default'})
     for car in metrics['cars']:
         test.assertEqual(set(car), CAR)
+    for vehicle in metrics['vehicles']:
+        test.assertEqual(set(vehicle), VEHICLE)
+    test.assertEqual(sorted(key for vehicle in metrics['vehicles'] for key in vehicle['cars']),
+                     sorted(car['id'] for car in metrics['cars']))
     for lap in metrics['laps']:
         test.assertEqual(set(lap), LAP)
         test.assertIn(lap['car'], [car['id'] for car in metrics['cars']])
@@ -262,12 +267,18 @@ class DefaultLineTests(unittest.TestCase):
         for (x, y), (wx, wy) in zip(finish['line'], finish['world']):
             self.assertAlmostEqual(wx - 7, (x - 10) * .02, places=4)
             self.assertAlmostEqual(wy - 13.4, (y - 10) * .02, places=4)
-        self.assertEqual(len(report['bird']['finish']), 2)
+        # The map keeps the line of the driver, which the finish editor starts from.
+        self.assertEqual(report['bird']['finish'], [])
         # One full lap fits between two passes of that line. It mixes the two periods of the fixture.
         lap, = metrics['laps']
         self.assertTrue(LAPS[0] < lap['duration'] < LAPS[1])
         self.assertEqual(metrics['cars'][0]['laps'], 1)
         self.assertEqual(report['calibration']['finish'], [])
+        # One held peak for the stored summary, the analysis JSON and the desk. A single sample can exceed it.
+        peak = metrics['cars'][0]['peak_speed']
+        self.assertEqual((report['cars'][0]['stats']['top_speed'], next(iter(report['chrono']['cars'].values()))['top_speed']),
+                         (peak, peak))
+        self.assertGreater(max(s['speed'] for s in report['cars'][0]['samples'] if s['speed'] is not None), peak)
 
         save_setup(store, 'local', link, calibration=dict(plane, finish=FINISH))
         metrics = get(url).json()
@@ -306,6 +317,14 @@ class LiveGoldenTests(unittest.TestCase):
                              [start + sum(laps[:n + 1]) for n in range(len(laps))])
             self.assertEqual(entry['vehicle_id'] == first, shared)
         self.assertEqual(len({e['vehicle_id'] for e in entries}), 3)
+        # The first car drove two Stints. Its Session values join their laps and keep the clean average.
+        shared = [laps for _, laps, same, *_ in STINTS if same]
+        joined = car_summary([lap for laps in shared for lap in laps])
+        vehicle = board['vehicles'][0]
+        self.assertEqual((vehicle['vehicle_id'], vehicle['cars']), (first, [e['id'] for e in entries[:2]]))
+        self.assertEqual({name: vehicle[name] for name in SUMMARY[:5]}, {name: joined[name] for name in SUMMARY[:5]})
+        self.assertEqual((vehicle['laps'], vehicle['best'], vehicle['average']), (3, 2, 2.5))
+        self.assertEqual([v['laps'] for v in board['vehicles']], [3, 1, 0])
         # Recent laps are newest first in commit order. Each Run page lists its own laps oldest first.
         committed = [(run['id'], start, number, lap) for run, (start, laps, *_) in zip(session['runs'], STINTS)
                      for number, lap in enumerate(laps, 1)]
