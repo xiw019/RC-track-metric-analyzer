@@ -63,6 +63,7 @@ export default function GuidedGrid({
         ready={!!overhead}
         failed={!searching && (scanFailed || mapFailed)}
         count={saved.tile_points?.length}
+        limited={!!saved.drive_mask?.outer.length}
       />
       <div className="desk track-desk" data-scanning={searching}>
         {children}

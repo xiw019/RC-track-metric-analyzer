@@ -77,3 +77,37 @@ export async function checkGapScan(page, origin) {
   await outcome.waitFor({ state: "hidden" });
   console.log("First run, missing finder, video preparation and gap scan messages passed.");
 }
+
+// The oval passes close to a narrower outline twice and disappears there.
+export async function checkPartialTrack(page, origin) {
+  const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
+  await page.route("**/api/videos/*/editor", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const { result, video } = json;
+    const rows = result.cars[0].samples;
+    const top = Math.min(...rows.map((row) => row.world[1]));
+    const outer = [[-1, top + 0.3], [9, top + 0.3], [9, 5], [-1, 5]];
+    for (const row of rows) if (row.world[1] < top + 0.3) row.observed = false;
+    result.limits_applied = true;
+    result.calibration.drive_mask = video.calibration.drive_mask = { outer, holes: [] };
+    await route.fulfill({ response, json });
+  });
+  await page.goto(origin);
+  await page.locator(".actRun .actOpen").first().click();
+  const notice = page.getByRole("alert").filter({ hasText: "Part of the track is not covered" });
+  await notice.waitFor();
+  await button("Extend track limits", notice).click();
+  await page.getByRole("heading", { name: "Track limits" }).waitFor();
+  await button("Close track limits").click();
+  await page.locator("nav.stepper").getByRole("button", { name: "Cars" }).click();
+  await notice.waitFor();
+  await button("简体中文").click();
+  await page.getByRole("alert").filter({ hasText: "赛道边界未覆盖全部赛道" })
+    .getByText("车辆在越过赛道边界处丢失", { exact: false }).waitFor();
+  await button("扩大赛道边界").waitFor();
+  await button("English").click();
+  await button("Dismiss", notice).click();
+  await notice.waitFor({ state: "hidden" });
+  console.log("An outline that cuts through the track is explained and leads to the limits editor.");
+}

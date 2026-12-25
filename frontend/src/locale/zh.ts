@@ -129,6 +129,12 @@ export const zh: Readonly<Record<string, string>> = {
   "Lap times and lap counts still work. The overhead map, speed, distance, acceleration and G-force need a track.":
     "圈速和圈数仍可正常使用。俯视赛道图、速度、距离、加速度和 G 值需要先设置赛道。",
   "Set up track manually": "手动设置赛道",
+  "Part of the track is not covered": "赛道边界未覆盖全部赛道",
+  "Cars were lost where they crossed the track limits. Position, speed and distance are missing there, and laps can be missed. Drag the outline over the missing lanes, save it, then choose Track again.":
+    "车辆在越过赛道边界处丢失。该区域缺少位置、速度和距离数据，也可能漏计圈数。请拖动轮廓覆盖缺少的车道并保存，然后点击「重新追踪」。",
+  "Extend track limits": "扩大赛道边界",
+  "The outline must cover every lane. Change it in Track limits.":
+    "轮廓必须覆盖所有车道，可在「赛道边界」中修改。",
   "Track lost or changed. Timing stopped.": "赛道丢失或已变化，计时已停止。",
   "Grid found. Mark the track area in the camera picture.": "已识别网格，请在相机画面上标记赛道范围。",
   "Check the outline and mark the finish line in the camera picture.": "请检查赛道轮廓，并在相机画面上标记终点线。",

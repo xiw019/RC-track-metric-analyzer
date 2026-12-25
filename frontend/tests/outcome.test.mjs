@@ -1,4 +1,4 @@
-import { gapScanNotice, trackingNotice } from "../src/analysis/outcome.ts";
+import { gapScanNotice, limitsCutTrack, trackingNotice } from "../src/analysis/outcome.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -21,4 +21,19 @@ test("A gap scan reports measured frames gained across all cars", () => {
   assert.equal(gapScanNotice(before, { cars: [lap([1, 1, null, 1]), lap([1, 1, 1])] }),
     "Gap scan finished. Recovered 2 of 3 missed frames.");
   assert.equal(gapScanNotice(before, before), "Gap scan finished. Recovered 0 of 3 missed frames.");
+});
+
+test("Repeated losses at the outline mean that it cuts through the track", () => {
+  const outer = [[0, 0], [4, 0], [4, 3], [0, 3]];
+  const result = (...cars) => ({ limits_applied: true, calibration: { drive_mask: { outer, holes: [] } }, cars });
+  const cut = lap([1, 0.05, null, null, 1, 0.05, null, 1]);
+  assert.equal(limitsCutTrack(result(cut)), true);
+  assert.equal(limitsCutTrack(result(lap([1, 0.05, null, 1]))), false, "one crash");
+  assert.equal(limitsCutTrack(result(lap([1.5, null, 1.5, null, 1.5]))), false, "lost inside");
+  assert.equal(limitsCutTrack(result(lap([0.05, 1, 0.05, 1]))), false, "never lost");
+  assert.equal(limitsCutTrack({ ...result(cut), limits_applied: false }), false);
+  // Extending the outline over the lane settles the notice before the next analysis.
+  const wider = { drive_mask: { outer: [[0, -1.4], [4, -1.4], [4, 3], [0, 3]], holes: [] } };
+  assert.equal(limitsCutTrack({ ...result(cut), calibration: wider }), false);
+  assert.equal(limitsCutTrack({ ...result(cut), calibration: null }), false);
 });

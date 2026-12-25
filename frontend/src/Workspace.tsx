@@ -1,6 +1,6 @@
 import { useExclusive } from "./useExclusive";
 import { useEditorFeedback } from "./flow/Feedback";
-import { gapScanNotice, trackingNotice } from "./analysis/outcome";
+import { gapScanNotice, limitsCutTrack, trackingNotice } from "./analysis/outcome";
 import { analysisControls } from "./analysis/engine";
 import { useRecordingPlayback } from "./replay/useRecordingPlayback";
 import { calibrationFrame, type Mode } from "./flow/navigation";
@@ -431,6 +431,10 @@ export default function Workspace({
     task(async () => {
       setDialog({ kind: "limits", view: await source.projection(setup, "/limits?detect=true") });
     });
+  function extendLimits() {
+    switchMode("scale");
+    void openLimits();
+  }
   const sessionData = useMemo(() => {
     if (editing || reportStale) return null;
     return recordingSession(
@@ -553,6 +557,10 @@ export default function Workspace({
     return (
       <Suspense fallback={<p>Opening report…</p>}>
         {feedback.reportBanner}
+        {cutTrack && (
+          <TrackNotice state="partial" source={source.key}
+            extend={locked ? undefined : extendLimits} />
+        )}
         <AnalysisDesk
           // Keep the current player and selection mounted when an edit is cancelled.
           key={revision}
@@ -844,7 +852,7 @@ export default function Workspace({
       )}
       {!job && !trackGuided && (!calibrated || mode === "select") && (
         <TrackNotice
-          state={calibrated ? "recognized" : "missing"}
+          state={!calibrated ? "missing" : cutTrack ? "partial" : "recognized"}
           source={source.key}
           setUp={mode === "scale" ? undefined : () => {
             trackGrid.manual();
@@ -855,6 +863,7 @@ export default function Workspace({
             scanAgain();
           }}
           review={locked ? undefined : adjustGrid}
+          extend={cutTrack && !locked ? extendLimits : undefined}
         />
       )}
       {!job && (mode === "scale" || mode === "finish") && !trackGuided && (

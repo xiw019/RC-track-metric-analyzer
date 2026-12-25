@@ -37,6 +37,10 @@ def recording_overhead(store: RecordingStore, recording: Recording, version: str
             boundary = list(cal.drive_mask.outer) if cal.drive_mask else []
             if suggestion:
                 boundary.extend(suggestion.outer)
+            if suggest:
+                # Leave room to pull the outline over a lane that detection missed.
+                area = np.vstack([plane.corners, *boundary])
+                boundary.extend([area.min(axis=0) - 1, area.max(axis=0) + 1])
             data = {'cars': []}
             plane.render(data, recording.video_id, boundary=boundary)
             recording.verify_current()

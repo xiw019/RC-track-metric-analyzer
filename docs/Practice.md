@@ -108,7 +108,7 @@ The illustrations show Studio 0.4.7. In Mac 0.4.8, select **Choose a race video*
 
 In the guide, drag the blue ring onto the amber cross. You can also select the ring with the keyboard and press Enter. Switch from **Camera** to **Overhead**. The same tile looks smaller in the distance in the camera view and square in the overhead view.
 
-A new import starts **RCP Tile Detection** by itself, once. If **Track not recognized** appears, mark the track below or choose **Try again**. A saved calibration is never scanned again or replaced when you reopen the recording. To revisit the map from analysis, open **Track setup**. Compare a nearby tile and a distant one against the grid. If a square covers two tiles, the speed scale will be wrong even if the grid lines look straight.
+A new import starts **RCP Tile Detection** by itself, once. If **Track not recognized** appears, mark the track below or choose **Try again**. A saved calibration is never scanned again or replaced when you reopen the recording. Check that the outline covers every lane, because tracking ignores cars outside it. If **Part of the track is not covered** appears after tracking, choose **Extend track limits**, drag the outline over the missing lanes, save it and choose **Track again**. To revisit the map from analysis, open **Track setup**. Compare a nearby tile and a distant one against the grid. If a square covers two tiles, the speed scale will be wrong even if the grid lines look straight.
 
 * **Good fit.** Choose **Looks right, choose cars**.
 * **One point misses a seam.** Choose **Adjust the grid**. Drag the point to the crossing. Press Esc during a drag to cancel it. Review the fit and save.

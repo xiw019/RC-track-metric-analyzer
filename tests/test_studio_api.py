@@ -543,6 +543,11 @@ class StudioTests(unittest.TestCase):
                 for n, dimension in enumerate(('width', 'height')):
                     pixel = (point[n] - view['maskOrigin'][n]) * view['ppm']
                     self.assertTrue(0 <= pixel < view[dimension])
+            # A driver can only extend the outline over floor that the editor shows.
+            low = np.asarray(view['maskOrigin'])
+            high = low + np.divide([view['width'], view['height']], view['ppm'])
+            self.assertTrue((low <= np.min(first.outer, axis=0) - 1).all())
+            self.assertTrue((high >= np.max(first.outer, axis=0) + 1).all())
             self.assertEqual(self.client.get(url).json()['calibration']['drive_mask'], manual)
             self.assertEqual(self.client.put(auto, json=cal).json()['drive_mask'], manual)
             removed = self.client.put(url+'/calibration', json=dict(cal, drive_mask=None)).json()
