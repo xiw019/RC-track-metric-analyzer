@@ -22,6 +22,7 @@ _REACH = 4          # crossings within this many tiles predict the next one
 _JUMP = 3           # rails and stickers hide crossings: look this far past them
 _LIMIT = 40         # tiles from the seed in any direction
 _ENOUGH = 20        # crossings. Fewer can fit a floor at a false scale
+_AGREE = 4          # tiles that lead to one lattice end the search
 _MAX_POINTS = 96    # the tile fit accepts at most this many
 
 
@@ -330,6 +331,14 @@ def _seam(patch, usable):
     return offset / _PITCH, (peak - background) / (background + 1.)
 
 
+def _median(values):
+    """np.median of a flat array without its overhead, which dominates on small patches."""
+    half = len(values) // 2
+    if len(values) % 2:
+        return np.partition(values, half)[half]
+    return np.partition(values, (half - 1, half))[half - 1:half + 1].mean()
+
+
 def _crossing(gray, matrix, index, floor):
     """Offset of the seam crossing near an index, in tiles, or None.
 
@@ -345,7 +354,7 @@ def _crossing(gray, matrix, index, floor):
         for rows in (slice(0, half), slice(half, None)):
             for cols in (slice(0, half), slice(half, None)):
                 part = patch[rows, cols]
-                shade[rows, cols] = np.median(part[part > 0]) if (part > 0).any() else 0
+                shade[rows, cols] = _median(part[part > 0]) if (part > 0).any() else 0
         hidden = (np.hypot(gx, gy) > 22) | (np.abs(patch - shade) > 40) | (patch <= 0) | (shade > 215)
     else:
         hidden = (np.hypot(gx, gy) > 22) | (np.abs(patch - floor) > 50) | (patch <= 0)
@@ -353,9 +362,11 @@ def _crossing(gray, matrix, index, floor):
     if usable.mean() < .4:
         return None
     dx, sx = _seam(patch, usable)
+    if sx <= .35 or abs(dx) >= .17:
+        return None
     dy, sy = _seam(patch.T, usable.T)
     quality = min(sx, sy) * math.sqrt(max(sx, sy))
-    if quality > .53 and min(sx, sy) > .35 and max(abs(dx), abs(dy)) < .17:
+    if quality > .53 and sy > .35 and abs(dy) < .17:
         return dx, dy, quality
     return None
 
@@ -707,12 +718,19 @@ def detect_grid(frame, attempts=40, *, dotted=False, cancel=None):
     if not quads:
         return None
     seeds = np.float32([[0, 0], [1, 0], [1, 1], [0, 1]])
-    ranked = []
+    ranked, places, scored = [], [], []
     for quad in quads:
         if cancel is not None and cancel.is_set():
             return None
         quad = _snap(gray, quad / scale)
         if quad is None or not np.all((quad >= 0) & (quad < gray.shape[::-1])):
+            continue
+        # Neighbouring proposals often move onto one tile. They share its score, but each still counts.
+        same = np.flatnonzero(np.abs(np.float32(places) - quad).max(axis=(1, 2)) < 1) if places else ()
+        if len(same):
+            hits, floor = scored[same[0]]
+            if hits >= 4:
+                ranked.append((hits, len(ranked), quad, floor))
             continue
         matrix = cv2.getPerspectiveTransform(seeds, quad)
         try:
@@ -721,10 +739,12 @@ def detect_grid(frame, attempts=40, *, dotted=False, cancel=None):
             continue
         near = np.float64([[i, j] for i in range(-1, 3) for j in range(-1, 3)])
         hits = sum(_sample(gray, matrix.astype(np.float64), tuple(p), floor) is not None for p in near)
+        places.append(quad)
+        scored.append((hits, floor))
         if hits >= 4:
             ranked.append((hits, len(ranked), quad, floor))
     ranked.sort(key=lambda r: (-r[0], r[1]))
-    results = []
+    results, sizes = [], []
     for _, _, quad, floor in ranked[:attempts]:
         if cancel is not None and cancel.is_set():
             return None
@@ -740,6 +760,10 @@ def detect_grid(frame, attempts=40, *, dotted=False, cancel=None):
             results.append(known)
         elif len(known) > len(results[twin]):
             results[twin] = known
+        sizes.append(len(known))
+        best = _winner(results)
+        if best and sum(size > .9 * len(best) for size in sizes) >= _AGREE:
+            break
     # Compare the final candidates directly. A stronger replacement may
     # account for two earlier fragments that did not overlap each other.
     best = _winner(results)
