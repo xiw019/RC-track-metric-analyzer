@@ -67,8 +67,8 @@ class StandingsScaleTests(unittest.TestCase):
             name = f'Camera {index}'
             save_oval(workspace.store, link, dict(car, name=name), video)
             editor = '/api/videos/' + link
-            report = self.client.get(editor + '/results').raise_for_status()
-            tracks = report.headers['X-RC-Tracks']
+            # No report is read in this Session. Laps measured at publication feed the standings.
+            tracks = workspace.store.recording('local', link).tracks_version()
             if action in ('assign', 'clear', 'reanalyse'):
                 url = f'{self.home}/runs/{run.id}/sources/{link}/assignments'
                 vehicles = [target['vehicle_id'], None] if action == 'clear' else [target['vehicle_id']]
@@ -79,7 +79,6 @@ class StandingsScaleTests(unittest.TestCase):
                 # Same track number in a new analysis has no confirmed vehicle.
                 name = 'New measurement'
                 save_oval(workspace.store, link, dict(car, name=name), video)
-                self.client.get(editor + '/results').raise_for_status()
             if action == 'alias':
                 name = 'Renamed'
                 self.client.patch(editor + '/cars/' + str(car['id']), headers={'X-RC-Tracks': tracks},
@@ -101,8 +100,9 @@ class StandingsScaleTests(unittest.TestCase):
         self.assertEqual(len({r['id'] for r in recorded}), len(recorded))
         for row in recorded:
             self.assertEqual(row['vehicle_id'], row['id'] if row['review'] else target['vehicle_id'])
-        self.client.get('/api/videos/' + session.runs[0].sources[0].id + '/results').raise_for_status()
         (workspace.home / 'videos').rename(root / 'offline')
+        for samples in (workspace.home / 'studio').glob('*/tracks-*.json'):
+            samples.unlink()
         self.assertEqual(self.read_board()[0], entries)
         self.assertLessEqual(large, small)
 

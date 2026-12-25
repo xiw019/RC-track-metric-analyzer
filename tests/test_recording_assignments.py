@@ -11,12 +11,12 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from browser_fixture import seed
-from run_fixture import LOCAL, act_as
+from run_fixture import LOCAL, act_as, publish_tracks, saved_source
 from src.web.api import create_api
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_assignments import assigned_vehicles
-from src.web.services.recording_store import RecordingStore, ReportSource
+from src.web.services.recording_store import RecordingStore
 import timed_run
 
 
@@ -33,7 +33,6 @@ class RecordedAssignments(unittest.TestCase):
         self.session, self.run, self.link = self.import_session()
         self.owner = (self.session, self.run, self.link)
         self.url = self.path(*self.owner)
-        self.file = self.ws.home / 'studio' / self.link / 'tracks.json'
         self.live = '/api/practice/' + self.session + '/identities'
 
     def import_session(self):
@@ -46,8 +45,12 @@ class RecordedAssignments(unittest.TestCase):
     def publish(self, link, *cars, end_frame=None):
         if end_frame is None:
             end_frame = self.video['frames'] - 1
-        self.store.atomic_json(self.ws.home / 'studio' / link / 'tracks.json',
-                               dict(video=dict(self.video, id=link), start_frame=0, end_frame=end_frame, cars=cars))
+        return publish_tracks(self.store, 'local', link, dict(
+            video=dict(self.video, id=link), start_frame=0, end_frame=end_frame, cars=list(cars)))
+
+    def samples(self):
+        source = saved_source(self.store, 'local', self.link)
+        return source.tracks_file(source.analysis().id)
 
     @staticmethod
     def path(session, run, link):
@@ -162,7 +165,7 @@ class RecordedAssignments(unittest.TestCase):
             client.patch(f'/api/videos/{self.link}/cars/7', headers={'X-RC-Tracks': version},
                          json={'name': 'Orange'}).raise_for_status()
             after = self.read(client)
-            self.assertNotEqual(after['tracks_version'], version)
+            self.assertEqual(after['tracks_version'], version + ':1')
             self.assertEqual(after['tracks'], linked['tracks'])
             self.assertEqual(self.assigned(after['tracks_version']), self.assigned(version))
             undo = change(revision=1, undo=True)
@@ -170,7 +173,8 @@ class RecordedAssignments(unittest.TestCase):
             self.assertIsNone(self.save(client, after, undo)['tracks'][0]['vehicle'])
 
     def test_recording_first_offline_clear_and_undo_survive_restart_and_reserve_numbers(self):
-        original = self.file.read_bytes()
+        samples = self.samples()
+        original = samples.read_bytes()
         (self.ws.home / 'videos').rename(self.root / 'offline')
         with self.desktop() as client:
             initial = self.read(client)
@@ -182,7 +186,7 @@ class RecordedAssignments(unittest.TestCase):
             car, = result['identities']
             self.assertEqual((car['number'], car['name']), (1, 'Amber'))
             self.assertEqual(self.assigned(version), {7: car})
-            self.assertEqual(self.assigned(version + ':' + 'a' * 64), {7: car})
+            self.assertEqual(self.assigned(version + ':3'), {7: car})
             self.assertEqual(result['tracks'], [dict(id=7, revision=1, vehicle=car['id'], can_undo=True)])
             cleared = self.save(client, result, change(revision=1))
             self.assertEqual(self.assigned(version), {})
@@ -210,7 +214,7 @@ class RecordedAssignments(unittest.TestCase):
             live_id = live['entries'][0]['vehicle_id']
             self.save(client, empty, change(revision=4, vehicle=live_id))
             self.assertEqual(self.assigned(version), {7: dict(id=live_id, name='', number=2)})
-        self.assertEqual(original, self.file.read_bytes())
+        self.assertEqual(original, samples.read_bytes())
 
     def test_only_named_cars_cross_sessions_and_source_history_is_private(self):
         journal = PracticeStore(self.ws, self.session)
@@ -275,21 +279,26 @@ class RecordedAssignments(unittest.TestCase):
             self.assertEqual(self.assigned(fresh['tracks_version']), {})
             self.save(client, first, change(revision=1), status=409)
             self.save(client, fresh, change(undo=True), status=409)
-            load = ReportSource.read_tracks
+            resolve = RecordingStore.report_source
 
-            def replace_after_read(source, **kwargs):
-                data = load(source, **kwargs)
+            def replace_after_resolving(store, *owner):
+                source = resolve(store, *owner)
                 self.publish(self.link, dict(self.car, id=8))
-                return data
+                return source
 
-            with patch.object(ReportSource, 'read_tracks', replace_after_read):
+            # The spans and the write share one snapshot. A rerun just before it is a conflict.
+            with patch.object(RecordingStore, 'report_source', replace_after_resolving):
                 self.save(client, fresh, change(), new_name='Stale', status=409)
-            self.assertEqual(self.read(client)['identities'], first['identities'])
+            replaced = self.read(client)
+            self.assertEqual(replaced['identities'], first['identities'])
+            self.assertEqual(replaced['tracks'], [dict(id=8, revision=0, vehicle=None, can_undo=False)])
 
     def test_only_observed_intervals_can_be_assigned_and_invalid_batches_leave_no_trace(self):
         samples = self.car['samples']
         self.publish(self.link, dict(self.car, samples=[samples[0], dict(samples[1], observed=False)]),
                      dict(self.car, id=8, samples=samples[1:]), dict(self.car, id=9, samples=[]))
+        # The observed bounds were saved with the analysis. Assigning never opens the samples.
+        self.samples().unlink()
         with self.desktop() as client:
             initial = self.read(client)
             self.save(client, initial, change(9), new_name='Empty', status=409)

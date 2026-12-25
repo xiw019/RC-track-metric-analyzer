@@ -18,6 +18,7 @@ from src.web.services.activity_catalogue import CatalogueUnavailable
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.api import create_api
 from src.web.services.recording_store import RecordingStore
+from run_fixture import publish_tracks, save_setup
 
 
 def oval_measurement(store):
@@ -56,11 +57,11 @@ def seed(root: Path):
 
 
 def save_oval(store, view, car, video):
-    store.atomic_json(store.artifact('local', view, 'calibration.json'),
-                      dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
-                           height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
-    store.atomic_json(store.artifact('local', view, 'tracks.json'),
-                      dict(video=dict(video, id=view), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
+    save_setup(store, 'local', view, calibration=dict(
+        points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
+        height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
+    publish_tracks(store, 'local', view,
+                   dict(video=dict(video, id=view), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
 
 
 def measured_run(root, asset, car, video):

@@ -19,8 +19,8 @@ from ...core.tracker_factory import create_tracker
 from ..measurements import matrix_for
 from ..schemas import AnalysisOptions, Calibration, TrackRequest
 from . import job_receipts, media
-from .recording_store import Recording, RecordingStore, SetupChanged
-from .track_publication import publish_tracks
+from .recording_store import Recording, RecordingStore, Setup, SetupChanged
+from .result_service import ResultService
 from .tracking_samples import restore_prefix
 
 _HISTORY_LIMIT = 32
@@ -34,20 +34,17 @@ class _Boundary:
     inputs: ProjectionInputs | None = None
 
     @classmethod
-    def read(cls, recording: Recording):
-        try:
-            cal = recording.calibration()
-            if not cal or not cal.drive_mask or not cal.drive_mask.outer:
-                return cls()
-            # A finish outside the tracking interval can add a motion registration.
-            # Keep that extra frame out of the driving test as well as the comparison.
-            cal = cal.model_copy(update={'finish': [], 'finish_reference': 0, 'limits_checked': False})
-            return cls(cal, ProjectionInputs.read(recording.path, recording.folder, cal.use_grid))
-        except (OSError, ValueError, TypeError, KeyError) as exc:
-            raise SetupChanged() from exc
+    def of(cls, setup: Setup):
+        cal = setup.calibration
+        if not cal or not cal.drive_mask or not cal.drive_mask.outer:
+            return cls()
+        # A finish outside the tracking interval can add a motion registration.
+        # Keep that extra frame out of the driving test as well as the comparison.
+        cal = cal.model_copy(update={'finish': [], 'finish_reference': 0, 'limits_checked': False})
+        return cls(cal, ProjectionInputs(setup.lens))
 
     def verify(self, recording: Recording):
-        if self != self.read(recording):
+        if self != self.of(recording.setup()):
             raise SetupChanged()
 
 
@@ -81,8 +78,9 @@ class _Job:
 class TrackingJobs:
     """Own the queue and its lifetime for one application instance."""
 
-    def __init__(self, store: RecordingStore):
+    def __init__(self, store: RecordingStore, results: ResultService | None = None):
         self.store = store
+        self.results = results or ResultService(store)
         self._job: _Job | None = None
         self._unsaved: dict[tuple[str, str], dict] = {}
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='rc-track')
@@ -201,13 +199,12 @@ class TrackingJobs:
     def detect_frame(self, recording: Recording, frame: int, setup: str | None, locate: Callable) -> dict:
         def verify_locked():
             recording.verify_current()
-            recording.verify_setup(setup)
+            return recording.verify_setup(setup)
 
         def scan():
             # Another scan can occupy the worker while this request waits.
             with self.store.lock:
-                verify_locked()
-                boundary = _Boundary.read(recording)
+                boundary = _Boundary.of(verify_locked())
             allowed = self.tracking_guard(recording, (frame, frame), boundary=boundary)
             return locate((lambda point: allowed(point, frame)) if allowed else None)
 
@@ -249,9 +246,6 @@ class TrackingJobs:
         return drive_guard(plane, cal.drive_mask)
 
     def _publish(self, job: _Job, result, options, offset, allowed, start_at=0):
-        def prepare(candidate):
-            job.output_version = job_receipts.prepare(job.recording, job.id, candidate)
-
         def progress(fraction, message):
             self._progress(job, message, offset + (1 - offset) * fraction)
 
@@ -266,32 +260,42 @@ class TrackingJobs:
             allowed=allowed,
             start_at=start_at,
         )
+        if job.cancel.is_set():
+            self._finish(job, 'cancelled', 'Tracking cancelled')
+            return
+        # Measuring laps can decode video. Readers keep the previous analysis until the commit.
+        job.recording.verify_current()
+        staged = self.results.stage(job.recording, result, job.id)
         with self.store.lock:
             if job.cancel.is_set():
+                staged.discard()
                 self._finish_locked(job, 'cancelled', 'Tracking cancelled')
                 return
-            # Do not retarget a completed analysis if the link changed hands during processing.
-            job.recording.verify_current()
-            job.recording.verify_tracks(job.tracks_version)
-            job.boundary.verify(job.recording)
-            job.recording.folder.mkdir(parents=True, exist_ok=True)
-            publish_tracks(job.recording.tracks_path, result, prepare=prepare)
-            job.progress = 1
-            self._finish_locked(job, 'done', 'Tracking complete')
+            try:
+                # Do not retarget a completed analysis if the link changed hands during processing.
+                job.recording.verify_current()
+                job.boundary.verify(job.recording)
+            except BaseException:
+                staged.discard()
+                raise
+            done = dict(job.snapshot(), status='done', progress=1, message='Tracking complete',
+                        tracks_version=staged.id)
+            self.results.commit(staged, base=job.tracks_version, receipt=done)
+            job.status, job.progress, job.message = done['status'], done['progress'], done['message']
+            job.output_version = staged.id
+            self._job = None
 
     def _execute(self, job: _Job, body: AnalysisOptions):
         try:
             # A frame scan can hold the worker after this job has been admitted.
             recording = job.recording
             recording.verify_current()
-            with self.store.lock:
-                job.boundary.verify(recording)
-                if isinstance(body, TrackRequest):
-                    recording.verify_tracks(job.tracks_version)
+            job.boundary.verify(recording)
             if isinstance(body, TrackRequest):
+                recording.snapshot(expected_tracks=job.tracks_version)
                 self._run_job(job, body)
                 return
-            result = recording.read_tracks(guard=self.store.lock, expected=job.tracks_version)
+            result = recording.read_tracks(expected=job.tracks_version)
             allowed = self.tracking_guard(recording, media.tracked_range(result), boundary=job.boundary)
             self._publish(job, result, body, 0, allowed)
         except Exception as exc:  # noqa: BLE001  Every worker failure must reach the polling client.
@@ -337,7 +341,7 @@ class TrackingJobs:
             'cars': cars,
         }
         if request.keep_prefix:
-            old = recording.read_tracks(guard=self.store.lock, expected=job.tracks_version)
+            old = recording.read_tracks(expected=job.tracks_version)
             restore_prefix(old, result, request.frame, path=path)
         offset = 0.66 if request.rf_detr else 0.85 if request.bidirectional else 1.0
         # Only engines with independent preparation can borrow prefetched frames.
@@ -374,15 +378,12 @@ class TrackingJobs:
             self._check_admission_locked('Another tracking job is running. Wait or cancel it first.')
             # A source may have moved to Trash during request validation.
             recording.verify_current()
-            if expected is None:
-                expected = recording.tracks_version()
-            else:
-                recording.verify_tracks(expected)
-            setup = recording.verify_setup(setup)
+            expected = recording.snapshot(expected_tracks=expected).versions.tracks
+            saved = recording.verify_setup(setup)
             if not detector_ready:
                 raise HTTPException(422, 'RF-DETR Small weights or dependencies are unavailable.')
-            job = _Job(recording, expected, _Boundary.read(recording))
-            job_receipts.admit(recording, job.snapshot(), setup, expected, _HISTORY_LIMIT)
+            job = _Job(recording, expected, _Boundary.of(saved))
+            job_receipts.admit(recording, job.snapshot(), expected, _HISTORY_LIMIT)
             self._executor.submit(self._execute, job, body)
             self._job = job
             return job.snapshot()

@@ -73,7 +73,7 @@ GROUPS = {
     "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment track_limits",
     "metrics": "bird chrono frame_reader g_meter session_laps",
     "api": "studio_api activity activity_api track_library registration analysis_contract "
-           "web_services track_publication export_session api_contract run_golden",
+           "web_services export_session api_contract run_golden",
     "windows": "ai_install payload release windows_upgrade",
 }
 
@@ -122,10 +122,15 @@ RULES = (
      "src/web/routes/track_library.py src/web/services/track_library.py", ACTIVITY),
     ("src/analysis/*.py src/web/measurements.py src/web/services/result_service.py "
      "src/web/routes/exports.py src/web/routes/results.py src/core/bird.py src/core/chrono.py "
-     "src/core/lap_detector.py src/web/services/report_projection.py src/web/services/report_cache.py",
-     RESULTS + " offline_report report_cache report_reopen"),
+     "src/core/lap_detector.py src/web/services/report_projection.py",
+     RESULTS + " offline_report report_reopen"),
     ("src/web/services/recording_store.py src/web/routes/calibration.py src/web/routes/recordings.py",
      "report_reopen"),
+    ("src/web/services/catalogue_schema.py src/web/services/recording_store.py "
+     "src/web/services/result_service.py src/web/services/run_results.py "
+     "src/web/services/job_receipts.py src/web/services/tracking_jobs.py",
+     "report_reopen job_restart run_reorganization run_source_ownership recording_assignments "
+     "standings_scale offline_report web_services"),
     ("src/web/services/recording_store.py src/web/services/activity_catalogue.py "
      "src/web/routes/calibration.py src/core/track_alignment.py", "offline_report"),
     ("src/web/routes/tracking.py src/web/services/tracking_jobs.py",
@@ -146,8 +151,8 @@ RULES = (
      "src/core/mot.py src/core/motion_lock.py src/core/refinement.py src/core/reid.py "
      "src/core/rf_recovery/*.py src/core/traffic.py", GROUPS["tracking"]),
     ("src/web/services/tracking_jobs.py src/web/services/tracking_samples.py "
-     "src/web/services/track_publication.py src/web/routes/tracking.py",
-     "web_services track_publication activity_api " + GROUPS["tracking"]),
+     "src/web/routes/tracking.py",
+     "web_services activity_api " + GROUPS["tracking"]),
     ("src/web/services/recording_store.py src/web/routes/recordings.py "
      "src/web/camera.py src/web/preview.py src/web/routes/calibration.py", GROUPS["api"]),
     ("src/live/*.py src/web/routes/live.py src/web/services/practice_*.py src/domain/practice.py src/domain/livery.py",
@@ -156,7 +161,7 @@ RULES = (
     ("tests/practice_pressure.py tests/pressure_trace.py src/web/services/practice_writer.py "
      "src/web/services/practice_store.py src/live/receiver.py src/live/continuous.py", "pressure_trace practice_pressure"),
     ("tests/run_fixture.py", "studio_api session_laps video_frames analysis_contract track_library "
-     "track_publication review_boundaries web_services"),
+     "review_boundaries web_services"),
     ("export_session.py", "export_session analysis_contract"),
     ("tests/api_contract.txt", "api_contract"),
     ("tests/golden_oval.json", "run_golden"),

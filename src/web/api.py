@@ -39,8 +39,8 @@ def create_api(
     serve_frontend: bool = True,
 ) -> FastAPI:
     store = RecordingStore(Path(data_root or os.environ.get('RC_STUDIO_DATA', ROOT / 'local_data')))
-    queue = TrackingJobs(store)
     results = ResultService(store)
+    queue = TrackingJobs(store, results)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -88,11 +88,11 @@ def create_api(
         # The launcher recognises a running Studio by this exact reply.
         return {'app': 'RC Track Studio', 'desktop': True}
 
-    register_recordings(app, local_owner, store)
+    register_recordings(app, local_owner, store, results)
     register_activities(app, local_owner, store, queue, results)
     live = register_live(app, local_owner, store, queue)
     register_track_library(app, local_owner, store)
-    register_calibration(app, local_owner, store)
+    register_calibration(app, local_owner, store, results)
     register_tracking(app, local_owner, store, queue)
     register_results(app, local_owner, store, queue, results)
     register_exports(app, local_owner, results)

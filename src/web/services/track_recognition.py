@@ -55,11 +55,9 @@ class TrackRecognition:
         return self.library.snapshot(self.owner, self.source)
 
     def recording(self):
-        with self.library.store.lock:
-            self.asset = self._recording()
+        self.asset = self._recording()
         self.bird, query = recording_floor(self.library.store, self.owner, self.asset)
-        with self.library.store.lock:
-            self._validate()
+        self._validate()
         return self.search(query, (self.asset.source_key, self.bird['planeKey']))
 
     def _validate(self):
@@ -180,10 +178,9 @@ class TrackRecognition:
 
     def review_recording(self, token, action):
         self.recording()
-        with self.library.store.lock:
-            self._validate()
-            if action == 'remember':
-                self.remember(self.query, token=token)
-            else:
-                self.decide(token, action == 'confirm')
+        self._validate()
+        if action == 'remember':
+            self.remember(self.query, token=token)
+        else:
+            self.decide(token, action == 'confirm')
         return dict(action=action)

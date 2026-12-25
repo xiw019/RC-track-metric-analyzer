@@ -7,12 +7,12 @@ import cv2
 from fastapi import Depends, FastAPI, Header, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 
-from ...core.bird import file_key, read_optional
 from ...core.lens_calibration import calibrate_video
 from ..camera import camera_info
 from ..preview import frames_match, make_preview, normalise_video, preview_ready
 from ..services import media
 from ..services.recording_store import VIDEO_EXTENSIONS, Recording, RecordingStore, TracksChanged
+from ..services.result_service import ResultService
 
 
 TRACKS_HEADER = 'X-RC-Tracks'
@@ -54,13 +54,9 @@ def editor_recording(user, store: RecordingStore, *, require_source=False):
 
 def recording_info(store: RecordingStore, recording: Recording, headers):
     path, view, meta = recording.analysis_source()
-    folder = recording.folder
-    with store.lock:
-        cal, timing = recording.report_setup()
-        grid = read_optional(folder / 'floor.json')
-        lens = read_optional(folder / 'lens.json')
-        headers[SETUP_HEADER] = recording.setup_version()
-        tracked = recording.tracks_path.is_file()
+    current = recording.snapshot()
+    setup, cal = current.setup, current.setup.calibration
+    headers[SETUP_HEADER] = setup.version
     info = dict(
         id=recording.video_id,
         name=path.name,
@@ -68,17 +64,17 @@ def recording_info(store: RecordingStore, recording: Recording, headers):
         source_start=view.first,
         source_end=view.last,
         calibration=cal.model_dump() if cal else None,
-        timing=timing.model_dump() if timing else None,
-        grid=grid['shape'] if grid and grid.get('file') == file_key(path) else None,
-        lens=lens,
-        tracked=tracked,
+        timing=setup.timing.model_dump() if setup.timing and not cal else None,
+        grid=None,
+        lens=setup.lens,
+        tracked=current.analysis is not None,
         camera=camera_info(path),
     )
     recording.verify_current()
     return info
 
 
-def register_recordings(app: FastAPI, user, store: RecordingStore):
+def register_recordings(app: FastAPI, user, store: RecordingStore, results: ResultService):
     current_user = Depends(user)
     selected = editor_recording(user, store)
 
@@ -120,32 +116,27 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
     @app.head('/api/videos/{video_id}/setup', status_code=204)
     def check_setup(response: Response, recording=selected, version: str | None = setup_header):
         # A suggestion can remain on screen after another window edits the track.
-        with store.lock:
-            recording.verify_current()
-            response.headers[SETUP_HEADER] = recording.verify_setup(version)
+        recording.verify_current()
+        response.headers[SETUP_HEADER] = recording.verify_setup(version).version
 
     @app.get('/api/videos/{video_id}')
     def info(response: Response, recording=selected):
         return recording_info(store, recording, response.headers)
 
-    def reset_mask(recording):
-        cal = recording.calibration()
+    def without_limits(cal):
+        # A new lens changes the floor projection. Detect the limits again.
         if cal and (cal.drive_mask or cal.limits_checked):
-            # A new lens changes the floor projection. Detect the limits again.
-            cal.drive_mask = None
-            cal.limits_checked = False
-            store.atomic_json(recording.folder / 'calibration.json', cal.model_dump())
+            return cal.model_copy(update=dict(drive_mask=None, limits_checked=False))
+        return cal
 
     @app.post('/api/videos/{video_id}/lens')
     def save_lens(file: UploadFile, response: Response, recording=selected, version: str | None = setup_header):
-        path = recording.artifact('lens.json')
         suffix = Path(file.filename or '').suffix.lower()
         if suffix not in VIDEO_EXTENSIONS:
             raise HTTPException(415, 'Choose an MP4, MOV, AVI, MKV, or WebM calibration video.')
-        with store.lock:
-            initial = recording.verify_setup(version)
+        initial = recording.verify_setup(version)
         meta = media.video_metadata(recording.path)
-        temp = path.with_name('cal-' + secrets.token_hex(10) + suffix)
+        temp = recording.artifact('cal-' + secrets.token_hex(10) + suffix)
         try:
             with temp.open('xb') as dst:
                 while chunk := file.file.read(1024 * 1024):
@@ -153,12 +144,9 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
                         raise HTTPException(413, 'The calibration video must be 512 MB or smaller.')
                     dst.write(chunk)
             lens = calibrate_video(temp, meta['width'], meta['height'])
-            with store.lock:
-                recording.verify_current()
-                recording.verify_setup(initial)
-                store.atomic_json(path, lens)
-                reset_mask(recording)
-                response.headers[SETUP_HEADER] = recording.setup_version()
+            saved = results.save_setup(recording, initial.version, lens=lens,
+                                       calibration=without_limits(initial.calibration))
+            response.headers[SETUP_HEADER] = saved.version
             return lens
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -172,12 +160,9 @@ def register_recordings(app: FastAPI, user, store: RecordingStore):
 
     @app.delete('/api/videos/{video_id}/lens')
     def clear_lens(response: Response, recording=selected, version: str | None = setup_header):
-        with store.lock:
-            recording.verify_current()
-            recording.verify_setup(version)
-            (recording.folder / 'lens.json').unlink(missing_ok=True)
-            reset_mask(recording)
-            response.headers[SETUP_HEADER] = recording.setup_version()
+        current = recording.verify_setup(version)
+        saved = results.save_setup(recording, version, lens=None, calibration=without_limits(current.calibration))
+        response.headers[SETUP_HEADER] = saved.version
 
     @app.get('/api/videos/{video_id}/bird/{key}.jpg')
     def bird_image(key: str, recording=selected):

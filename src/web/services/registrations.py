@@ -38,14 +38,12 @@ class RegistrationService:
         return source
 
     def _view(self, expected=None):
-        with self.store.lock:
-            source = self._source(expected)
+        source = self._source(expected)
         revision = self.library.revision(self.owner, self.revision)
         if not revision:
             raise HTTPException(404, 'Layout revision not found.')
         bird = overhead(self.store, self.owner, self.video)
-        with self.store.lock:
-            self._source(source.source_key)
+        self._source(source.source_key)
         return source, revision, bird
 
     def open(self):
@@ -75,7 +73,6 @@ class RegistrationService:
             secrets.token_hex(12), self.session, self.revision, self.video, source.asset_id,
             source.interval, source_key, plane_key, bird['reference'], anchors, checks, alignment,
         )
-        with self.store.lock:
-            self._source(source_key)
-            self.library.append_registration(self.owner, record, previous_id)
+        self._source(source_key)
+        self.library.append_registration(self.owner, record, previous_id)
         return record

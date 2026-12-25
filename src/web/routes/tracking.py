@@ -73,8 +73,7 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
             raise HTTPException(422, 'Keep tracking within the selected Run interval.')
         expected = edit_version(version)
         if body.keep_prefix:
-            saved = (recording.read_tracks(guard=store.lock, expected=expected)
-                     if recording.tracks_path.is_file() else None)
+            saved = recording.read_tracks(expected=expected) if recording.analysis() else None
             if not saved or len(body.cars) != 1 or len(saved['cars']) != 1:
                 raise HTTPException(422, 'Save a track for a single car before resuming.')
             if body.cars[0].id != saved['cars'][0]['id']:
@@ -107,7 +106,7 @@ def register_tracking(app: FastAPI, user, store: RecordingStore, queue: Tracking
     @app.post('/api/videos/{video_id}/recover')
     def detect_gaps(body: AnalysisOptions | None = None, recording=selected,
                     version: str | None = Header(None, alias=TRACKS_HEADER), setup: str | None = setup_header):
-        if not recording.tracks_path.is_file():
+        if not recording.analysis():
             raise HTTPException(404, 'Track the recording first.')
         options = body or AnalysisOptions()
         if not options.rf_detr and not options.bidirectional:

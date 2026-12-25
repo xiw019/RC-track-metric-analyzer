@@ -12,10 +12,12 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from browser_fixture import measured_run, seed
+from run_fixture import publish_tracks
 from src.web.api import create_api
 from src.web.schemas import AnalysisOptions
 from src.web.services.activity_catalogue import ActivityCatalogue
 from src.web.services.recording_store import RecordingStore
+from src.web.services.result_service import ResultService
 from src.web.services.tracking_jobs import TrackingJobs
 
 
@@ -24,13 +26,11 @@ def stop_worker(root, link, point):
     store = RecordingStore(root)
     queue = TrackingJobs(store)
     recording = store.recording('local', link)
-    original = Path.replace
+    commit = ResultService.commit
 
-    def replace(path, target):
-        if target != recording.tracks_path:
-            return original(path, target)
+    def stop(service, staged, **kwargs):
         if point == 'after':
-            original(path, target)
+            commit(service, staged, **kwargs)
         os._exit(73)
 
     def stop_at_entry(queue, job, body):
@@ -43,9 +43,9 @@ def stop_worker(root, link, point):
         execute(queue, job, body)
 
     execute = TrackingJobs._execute
-    with patch.object(TrackingJobs, '_execute', stop_at_entry), patch.object(Path, 'replace', replace), \
+    with patch.object(TrackingJobs, '_execute', stop_at_entry), patch.object(ResultService, 'commit', stop), \
             patch('src.web.services.tracking_jobs.review_gaps'):
-        queue.enqueue(recording, AnalysisOptions(rf_detr=False), setup=recording.setup_version())
+        queue.enqueue(recording, AnalysisOptions(rf_detr=False), setup=recording.setup().version)
         queue._executor.submit(lambda: None).result(timeout=15)
         raise AssertionError('Worker never reached the interruption point.')
 
@@ -68,6 +68,11 @@ class JobRestartTests(unittest.TestCase):
         with patch.dict(os.environ, RC_STUDIO_DATA=str(self.root)):
             app = create_api(serve_frontend=False)
         return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000))
+
+    def standings(self):
+        with self.client() as client:
+            board = client.get(f'/api/activities/{self.session.id}/standings').raise_for_status().json()
+        return [lap['duration'] for entry in board['entries'] for lap in entry['laps']]
 
     def crash(self, point):
         project = Path(__file__).resolve().parents[1]
@@ -98,6 +103,10 @@ class JobRestartTests(unittest.TestCase):
                 self.assertTrue(job['interrupted'])
                 self.assertNotIn('tracks_version', job)
                 self.assertEqual(self.recording.tracks_version(), self.before)
+                # The restart discarded the samples the dead worker had staged.
+                self.assertEqual([path.name for path in self.recording.folder.glob('tracks-*')],
+                                 [f'tracks-{self.before}.json'])
+                self.assertEqual(len(self.standings()), 2)
 
     def test_crash_after_commit_recovers_only_that_exact_generation(self):
         job_id = self.crash('after')
@@ -105,7 +114,10 @@ class JobRestartTests(unittest.TestCase):
         self.assertEqual(job['status'], 'done')
         self.assertEqual(job['tracks_version'], self.recording.tracks_version())
         self.assertNotEqual(job['tracks_version'], self.before)
-        self.store.atomic_json(self.recording.tracks_path, self.recording.read_tracks())
+        self.assertEqual(job['tracks_version'], job_id)
+        # The committed analysis carries its laps. No report read is needed after the restart.
+        self.assertEqual(len(self.standings()), 2)
+        publish_tracks(self.store, 'local', self.link, self.recording.read_tracks())
         changed = self.reopened(job_id)
         self.assertEqual(changed['status'], 'error')
         self.assertEqual(changed['conflict'], 'tracks')
@@ -138,7 +150,7 @@ class JobRestartTests(unittest.TestCase):
         self.addCleanup(queue.shutdown)
         with patch.object(queue._executor, 'submit') as submit:
             job = queue.enqueue(self.recording, AnalysisOptions(rf_detr=False),
-                                setup=self.recording.setup_version())
+                                setup=self.recording.setup().version)
         execute, queued, body = submit.call_args.args
         if cancel:
             queue.cancel('local', job['id'])
@@ -172,7 +184,7 @@ class JobRestartTests(unittest.TestCase):
                                 BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
                     with patch.object(queue._executor, 'submit') as submit:
                         job = queue.enqueue(self.recording, AnalysisOptions(rf_detr=False),
-                                            setup=self.recording.setup_version())
+                                            setup=self.recording.setup().version)
                     execute, queued, body = submit.call_args.args
                     if cancel:
                         queue.cancel('local', job['id'])
@@ -203,13 +215,14 @@ class JobRestartTests(unittest.TestCase):
     def test_checkpoint_failure_blocks_publication_but_not_a_subsequent_retry(self):
         self.run_job(cancel=True)
         with self.catalogue.transaction(write=True) as db:
-            db.execute("""CREATE TRIGGER no_receipt BEFORE UPDATE OF candidate ON tracking_receipts
+            db.execute("""CREATE TRIGGER no_receipt BEFORE INSERT ON analysis
                           BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
         failed = self.run_job()
         self.assertEqual(failed['status'], 'error')
         self.assertEqual(self.reopened(failed['id']), failed)
         self.assertEqual(self.recording.tracks_version(), self.before)
-        self.assertFalse((self.recording.folder / 'previous.json').exists())
+        self.assertEqual([path.name for path in self.recording.folder.glob('tracks-*')],
+                         [f'tracks-{self.before}.json'])
         with self.catalogue.transaction(write=True) as db:
             db.execute('DROP TRIGGER no_receipt')
         self.assertEqual(self.run_job()['status'], 'done')

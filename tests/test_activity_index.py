@@ -105,7 +105,7 @@ class ActivityIndexTests(unittest.TestCase):
             link = run.sources[0].id
             self.assertNotIn(link, (first, asset))
             recording = self.ws.store.recording('local', link)
-            headers = {'X-RC-Setup': recording.setup_version(), 'X-RC-Tracks': recording.tracks_version()}
+            headers = {'X-RC-Setup': recording.setup().version, 'X-RC-Tracks': recording.tracks_version()}
             body = dict(frame=0, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
             # Hold the request at admission so the same snapshot is visible to all three reads.
             with patch('src.web.services.tracking_jobs.TrackingJobs._execute'):

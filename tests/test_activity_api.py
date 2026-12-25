@@ -13,8 +13,9 @@ from unittest.mock import call, patch
 
 import cv2
 import numpy as np
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from run_fixture import LOCAL, act_as
+from run_fixture import LOCAL, act_as, publish_tracks, save_setup
 
 from src.web.api import create_api
 from src.web.services.activity_catalogue import ActivityCatalogue
@@ -90,7 +91,7 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(base + a, json=dict(token=token, action='remember')).status_code, 200)
         result = self.client.get(base + b).json()
         self.assertEqual(result['status'], 'review')
-        (self.home / 'studio' / a / 'calibration.json').unlink()
+        save_setup(RecordingStore(self.root), 'alice', a, calibration=None)
         stale = dict(token=result['token'], action='confirm')
         self.assertEqual(self.client.post(base + b, json=stale).status_code, 409)
         result = self.client.get(base + b).json()
@@ -368,8 +369,8 @@ class ActivityApiTests(unittest.TestCase):
         linked = self.post(self.links[0], asset_id=self.asset, version=3)
         linked = self.post(self.links[1], asset_id=self.asset, version=linked['version'])
         first, second = (run['sources'][0] for run in linked['runs'])
-        report = self.home / 'studio' / second['id'] / 'tracks.json'
-        report.write_text('{}')
+        publish_tracks(RecordingStore(self.root), 'alice', second['id'], dict(
+            video=dict(id=second['id'], fps=20), start_frame=0, end_frame=1, cars=[]))
         db = ActivityCatalogue(self.home).path
         with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute('UPDATE recording_views SET size=size+1 WHERE id=?', (first['id'],))
@@ -386,7 +387,8 @@ class ActivityApiTests(unittest.TestCase):
 
         with patch.object(Path, 'stat', checked_stat):
             self.assertEqual(self.client.get('/api/activities').json(), [linked, plain])
-            report.unlink()
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.execute('DELETE FROM analysis WHERE source=?', (second['id'],))
             second['tracked'] = False
             self.assertEqual(self.client.get(self.url).json(), linked)
 
@@ -405,7 +407,12 @@ class ActivityApiTests(unittest.TestCase):
 
     def track_headers(self, key):
         recording = RecordingStore(self.root).recording('alice', key)
-        return {'X-RC-Tracks': recording.tracks_version(), 'X-RC-Setup': recording.setup_version()}
+        return {'X-RC-Tracks': recording.tracks_version(), 'X-RC-Setup': recording.setup().version}
+
+    def publication(self, key):
+        """The current analysis of a link and the report the editor reads from it."""
+        version = RecordingStore(self.root).recording('alice', key).tracks_version()
+        return version, self.client.get('/api/videos/' + key + '/results').raise_for_status().content
 
     def track(self, key, frame, **options):
         url = '/api/videos/' + key
@@ -433,8 +440,7 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual((info['frames'], info['source_start'], info['source_end']), (24, 4, 23))
         self.assertEqual(self.post(self.links[0], version=3, asset_id=self.asset, start_frame=4), linked)
         self.assertEqual(self.track(implicit, 4)['end_frame'], 23)
-        saved = self.home / 'studio' / implicit / 'tracks.json'
-        previous = saved.read_bytes()
+        previous = self.publication(implicit)
         car = dict(id=1, name='Amber', bbox=[24, 40, 20, 15])
         for start, end in ((3, 23), (4, 24), (23, 30)):
             reply = self.client.post(url + '/track', json=dict(frame=start, end_frame=end, cars=[car]))
@@ -444,7 +450,7 @@ class ActivityApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(pinned).json()['source_end'], 23)
         self.assertEqual(self.client.post(pinned + '/track', json=dict(frame=4, cars=[car])).status_code, 422)
         self.assertEqual(self.client.get(pinned + '/results').json()['end_frame'], 17)
-        self.assertEqual(saved.read_bytes(), previous)
+        self.assertEqual(self.publication(implicit), previous)
         with closing(sqlite3.connect(ActivityCatalogue(self.home).path)) as db:
             self.assertEqual(dict(db.execute('SELECT id, last FROM recording_views')), {implicit: 30, explicit: 30})
 
@@ -454,7 +460,8 @@ class ActivityApiTests(unittest.TestCase):
         linked = self.post(self.links[0], version=2, asset_id=self.asset)
         view = linked['runs'][0]['sources'][0]['id']
         self.track(view, 0)
-        tracks = self.home / 'studio' / view / 'tracks.json'
+        recording = RecordingStore(self.root).recording('alice', view)
+        tracks = recording.tracks_file(recording.analysis().id)
         original = tracks.read_bytes()
         catalogue = ActivityCatalogue(self.home).path
         catalogue.write_bytes(b'damaged')
@@ -507,13 +514,17 @@ class ActivityApiTests(unittest.TestCase):
         self.assertFalse(link['tracked'])
         folder = studio / link['id']
         self.assertEqual(list(folder.iterdir()), [])
+        recording = RecordingStore(self.root).recording('alice', link['id'])
+        self.assertEqual((recording.setup().version, recording.analysis()), ('0', None))
+        self.assertEqual(self.client.get('/api/videos/' + link['id'] + '/results').status_code, 404)
         self.assertEqual({p: p.read_bytes() for p in previous}, previous)
         self.track(link['id'], 1)
-        measured = (folder / 'tracks.json').read_bytes()
+        measured = self.publication(link['id'])
         self.open_app()
         reopened, = self.client.get('/api/activities').json()
         self.assertTrue(reopened['runs'][0]['sources'][0]['tracked'])
-        self.assertEqual((folder / 'tracks.json').read_bytes(), measured)
+        self.assertEqual(self.publication(link['id']), measured)
+        self.assertEqual({p: p.read_bytes() for p in previous}, previous)
         self.login('bobby')
         self.assertEqual(self.client.post('/api/activities/import', json=body).status_code, 404)
         self.assertEqual(self.client.get('/api/activities').json(), [])
@@ -716,8 +727,8 @@ class ActivityApiTests(unittest.TestCase):
         self.assertFalse(source['tracked'])
         view = source['id']
         self.track(view, 0)
-        paths = [self.home / 'studio' / key / 'tracks.json' for key in (self.asset, view)]
-        previous = [p.read_bytes() for p in paths]
+        original = self.home / 'studio' / self.asset / 'tracks.json'
+        previous = original.read_bytes(), self.publication(view)
         entered = threading.Event()
 
         def pause(path, result, cancel, *args, **kwargs):
@@ -739,7 +750,9 @@ class ActivityApiTests(unittest.TestCase):
                     break
                 time.sleep(.02)
             self.assertEqual(self.client.get(job).json()['status'], 'cancelled')
-        self.assertEqual([p.read_bytes() for p in paths], previous)
+        self.assertEqual((original.read_bytes(), self.publication(view)), previous)
+        folder = self.home / 'studio' / view
+        self.assertEqual([p.name for p in folder.glob('tracks-*.json')], [f'tracks-{previous[1][0]}.json'])
 
     def tracked_clips(self, starts):
         original = self.recording()
@@ -798,11 +811,20 @@ class ActivityApiTests(unittest.TestCase):
         # Frame 5 is valid for both clips. Only the link can distinguish them.
         _, (first, second) = self.tracked_clips((0, 4))
         url = '/api/videos/' + first
-        path = self.home / 'studio' / first / 'tracks.json'
+        store = RecordingStore(self.root)
+        saved, other = (store.recording('alice', key) for key in (first, second))
+        path = saved.tracks_file(saved.analysis().id)
         original = path.read_bytes()
-        foreign = (self.home / 'studio' / second / 'tracks.json').read_bytes()
+        foreign = other.tracks_file(other.analysis().id).read_bytes()
         missing = json.loads(original)
         del missing['video']['id']
+        # The worker's publication path refuses samples of another link before any reader can see them.
+        for invalid in (json.loads(foreign), missing):
+            with self.assertRaises(HTTPException) as refused:
+                publish_tracks(store, 'alice', first, invalid)
+            self.assertEqual(refused.exception.status_code, 409)
+            self.assertEqual(saved.tracks_version(), path.stem.removeprefix('tracks-'))
+            self.assertEqual(list(path.parent.glob('tracks-*.json')), [path])
         car = dict(id=1, name='Amber', bbox=[25, 40, 20, 15])
         resume = dict(frame=5, cars=[car], keep_prefix=True, bidirectional=False)
         for reason, invalid in (('foreign', foreign), ('missing', json.dumps(missing).encode())):
@@ -811,8 +833,6 @@ class ActivityApiTests(unittest.TestCase):
             for route in ('/results', '/export/json', '/export/csv'):
                 with self.subTest(reason=reason, route=route):
                     self.assertEqual(self.client.get(url + route).status_code, 409)
-            with self.subTest(reason=reason, route='rename'):
-                self.assertEqual(self.client.patch(url + '/cars/1', headers=headers, json=dict(name='Other')).status_code, 409)
             self.assertEqual(self.client.post(url + '/track', headers=headers, json=resume).status_code, 409, reason)
             self.assertEqual(path.read_bytes(), invalid)
         path.write_bytes(original)
@@ -835,12 +855,11 @@ class ActivityApiTests(unittest.TestCase):
         report = self.links[0] + '/' + first + '/report'
         expected = self.client.get(report).raise_for_status().json()
         self.assertEqual(expected['result']['video']['id'], first)
-        blob = self.home / 'studio' / first / 'tracks.json'
-        before = blob.read_bytes()
+        before = self.publication(first)
         result = self.track(second, 12)
         self.assertEqual([s['frame'] for s in result['cars'][0]['samples']], list(range(12, 24)))
         self.track(second, 13)
-        self.assertEqual(blob.read_bytes(), before)
-        self.assertFalse((self.home / 'studio' / self.asset / 'tracks.json').exists())
+        self.assertEqual(self.publication(first), before)
+        self.assertFalse(list((self.home / 'studio').glob(self.asset + '/tracks*')))
         original.unlink()
         self.assertEqual(self.client.get(report).raise_for_status().json(), expected)

@@ -1,7 +1,6 @@
 """Time the Session standings read path in a fresh catalogue, independent of inference."""
 
 from datetime import date
-import json
 from pathlib import Path
 import sqlite3
 from statistics import median, quantiles
@@ -14,7 +13,6 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.domain.activity import ActivitySession, Run, SourceLink
-from src.web.services import measurement_index
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.recording_store import RecordingStore
 from src.web.services.run_results import standings
@@ -25,27 +23,20 @@ def seed(workspace, count, published):
     runs = tuple(Run(str(i), f'Run {i}', sources=(SourceLink(f'{i:024x}', asset),))
                  for i in range(1, count + 1))
     workspace.catalogue.save(ActivitySession('visit', 'Racing', date(2026, 1, 1), runs=runs))
-    # All views pin the same offline asset. Only the evidence is on disk.
+    links = [run.sources[0].id for run in runs]
+    # Benchmark seeding: all views pin the same offline asset, and each published Run gets
+    # the rows a tracking publication commits. Standings never open the samples file, so
+    # none is written. Without a setup row the laps belong to setup revision 0.
     with workspace.catalogue.transaction(write=True) as db:
         db.executemany("INSERT INTO recording_views VALUES (?,?,'shared.mp4',999,10,0,8999)",
-                       ((run.sources[0].id, asset) for run in runs))
-    reports = []
-    for run in runs:
-        link = run.sources[0].id
-        folder = workspace.home / 'studio' / link
-        folder.mkdir(parents=True)
+                       ((link, asset) for link in links))
         if published:
-            car = dict(id=1, name='Racer', samples=[dict(frame=0), dict(frame=8999)])
-            tracks = dict(video=dict(id=link, fps=30), start_frame=0, end_frame=8999, cars=[car])
-            (folder / 'tracks.json').write_text(json.dumps(tracks), encoding='utf8')
-            reports.append(workspace.store.report_source('tester', 'visit', run.id, link))
-    if published:
-        laps = [dict(number=i, duration=15, start=(i - 1) * 15, end=i * 15, estimated=False)
-                for i in range(1, 21)]
-        facts = dict(cars=[dict(track=1, name='Racer', laps=laps)], fps=30, has_finish=True)
-        with workspace.catalogue.transaction(write=True) as db:
-            for report in reports:
-                measurement_index.publish(db, report, report.report_versions(), json.dumps(facts))
+            db.executemany('INSERT INTO analysis(id, source, fps, laps_setup) VALUES(?,?,30,0)',
+                           ((f'analysis-{link}', link) for link in links))
+            db.executemany("INSERT INTO analysis_track(analysis, track, name, first, last) VALUES(?,1,'Racer',0,8999)",
+                           ((f'analysis-{link}',) for link in links))
+            db.executemany('INSERT INTO lap VALUES(?,1,?,?,15,?,0)',
+                           ((f'analysis-{link}', i, i * 15, (i - 1) * 15) for link in links for i in range(1, 21)))
     return runs
 
 

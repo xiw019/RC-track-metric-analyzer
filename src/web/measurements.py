@@ -59,6 +59,27 @@ def matrix_for(cal: Calibration) -> np.ndarray:
     return matrix
 
 
+def _projector(cal: Calibration | None, plane):
+    if plane:
+        return lambda row, frame: plane.world((row['x'], row['y']), frame)
+    if cal is None:
+        return lambda row, frame: None
+    matrix = matrix_for(cal)
+
+    def project(row, frame):
+        vec = matrix @ np.array([row['x'], row['y'], 1.0])
+        if abs(vec[2]) < 1e-9:
+            return None
+        point = vec[:2] / vec[2] / PIXELS_PER_METRE
+        return point.tolist() if np.all(np.isfinite(point)) else None
+    return project
+
+
+def measure_samples(samples, fps, cal: Calibration | None, plane=None):
+    """Annotate world positions and speeds in place, for a whole track or one stretch of it."""
+    return _measure(samples, fps, _projector(cal, plane), cal is not None)
+
+
 def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | GroundMotion | None = None,
             *, timing: TimingLine | None = None) -> dict:
     """Compute speed and distance from contiguous observations only."""
@@ -66,21 +87,11 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | GroundMot
     output = dict(result, cars=[dict(car, samples=[row.copy() for row in car['samples']])
                                 for car in result['cars']])
     fps = result['video']['fps']
-    matrix = matrix_for(cal) if cal and plane is None else None
+    project = _projector(cal, plane)
     line = cal or timing
     finish = plane.finish if plane else line.finish if line else []
     if timing and not cal:
         output['timing'] = timing.model_dump()
-    def project(row, frame):
-        if plane:
-            return plane.world((row['x'], row['y']), frame)
-        if matrix is None:
-            return None
-        vec = matrix @ np.array([row['x'], row['y'], 1.0])
-        if abs(vec[2]) < 1e-9:
-            return None
-        point = vec[:2] / vec[2] / PIXELS_PER_METRE
-        return point.tolist() if np.all(np.isfinite(point)) else None
     for car in output['cars']:
         speeds, distance = _measure(car['samples'], fps, project, cal is not None)
         laps = []

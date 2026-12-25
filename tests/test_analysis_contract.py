@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from run_fixture import stub_link
+from run_fixture import publish_tracks, save_setup, stub_link
 
 from fastapi.testclient import TestClient
 
@@ -55,7 +55,7 @@ class ContractTests(unittest.TestCase):
         self.key = stub_link(store, 'local')
         self.url = '/api/videos/' + self.key
         tracks = dict(measured(self.key), start_frame=19, end_frame=40)
-        store.atomic_json(store.artifact('local', self.key, 'tracks.json'), tracks)
+        publish_tracks(store, 'local', self.key, tracks)
 
     def test_public_bytes_and_csv_crossings(self):
         result = measured(self.key)

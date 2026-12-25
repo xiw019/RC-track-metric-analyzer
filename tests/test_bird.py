@@ -8,10 +8,10 @@ import cv2
 import numpy as np
 from fastapi import HTTPException
 
-from src.core.bird import TrackPlane, acceleration, file_key
+from src.core.bird import ProjectionInputs, TrackPlane, acceleration, file_key
 from src.domain.activity import SourceLink
 from src.web.services.activity_catalogue import RecordingView, RunRecording
-from src.web.services.recording_store import ReportSource
+from src.web.services.recording_store import ReportSource, Setup
 from src.web.services.report_projection import load_projection, projection_key, save_projection
 from src.web.measurements import analyse, matrix_for
 from src.web.schemas import Calibration
@@ -45,48 +45,53 @@ class ProjectionCoverageTests(unittest.TestCase):
 
     def test_clearing_an_extra_finish_matches_fresh_fixed_camera_registration(self):
         motion = self.align(self.cal)
-        key = projection_key(self.source, self.raw, self.cal)
+        key = projection_key(self.source, self.raw, Setup(calibration=self.cal))
         self.assertFalse(motion.fixed)
-        self.assertTrue(save_projection(self.source, self.raw, self.cal, key, motion))
+        self.assertTrue(save_projection(self.source, key, motion))
         for line in (dict(finish=[]), dict(finish_reference=2), dict(finish_reference=4), dict(finish_reference=7)):
             cal = self.cal.model_copy(update=line)
             fresh = self.align(cal)
-            offline = load_projection(self.source, self.raw, cal)
+            offline = load_projection(self.source, self.raw, Setup(calibration=cal))
             self.assertTrue(offline.fixed)
             np.testing.assert_array_equal(offline.ok, fresh.ok)
             np.testing.assert_array_equal(offline.transforms, fresh.transforms)
             self.assertEqual(offline.finish, fresh.finish)
         newer = self.cal.model_copy(update={'finish_reference': 9})
         with self.assertRaises(HTTPException) as error:
-            load_projection(self.source, self.raw, newer)
+            load_projection(self.source, self.raw, Setup(calibration=newer))
         self.assertEqual(error.exception.status_code, 409)
 
     def test_relabelled_finish_frame_cannot_supply_a_different_registration(self):
         motion = self.align(self.cal)
-        key = projection_key(self.source, self.raw, self.cal)
-        self.assertTrue(save_projection(self.source, self.raw, self.cal, key, motion))
+        key = projection_key(self.source, self.raw, Setup(calibration=self.cal))
+        self.assertTrue(save_projection(self.source, key, motion))
         archive = self.source.folder / 'report-motion.npz'
         with np.load(archive, allow_pickle=False) as stored:
             fields = dict(stored)
         np.savez(archive, **(fields | {'extra': 9}))
         with self.assertRaises(HTTPException) as error:
-            load_projection(self.source, self.raw, self.cal.model_copy(update={'finish_reference': 9}))
+            load_projection(self.source, self.raw, Setup(calibration=self.cal.model_copy(update={'finish_reference': 9})))
         self.assertEqual(error.exception.status_code, 409)
 
-    def test_grid_reference_and_manual_reference_require_different_finish_frames(self):
-        grid = dict(file=file_key(self.video), pixels=self.cal.points, shape=[4, 2],
-                    tiles=[[0, 0], [4, 0], [4, 2], [0, 2]])
-        (self.source.folder / 'floor.json').write_text(json.dumps(grid))
-        for use_grid, reference, other in [(True, 0, 2), (False, 2, 0)]:
-            cal = self.cal.model_copy(update=dict(use_grid=use_grid, finish_reference=reference))
-            motion = self.align(cal)
-            self.assertTrue(motion.fixed)
-            key = projection_key(self.source, self.raw, cal)
-            self.assertTrue(save_projection(self.source, self.raw, cal, key, motion))
-            self.assertEqual(load_projection(self.source, self.raw, cal).finish, motion.finish)
-            with self.assertRaises(HTTPException) as error:
-                load_projection(self.source, self.raw, cal.model_copy(update=dict(finish_reference=other)))
-            self.assertEqual(error.exception.status_code, 409)
+    def test_finish_on_the_reference_frame_needs_no_extra_registration(self):
+        cal = self.cal.model_copy(update=dict(use_grid=False, finish_reference=2))
+        motion = self.align(cal)
+        self.assertTrue(motion.fixed)
+        key = projection_key(self.source, self.raw, Setup(calibration=cal))
+        self.assertTrue(save_projection(self.source, key, motion))
+        self.assertEqual(load_projection(self.source, self.raw, Setup(calibration=cal)).finish, motion.finish)
+        with self.assertRaises(HTTPException) as error:
+            load_projection(self.source, self.raw, Setup(calibration=cal.model_copy(update=dict(finish_reference=0))))
+        self.assertEqual(error.exception.status_code, 409)
+
+    def test_a_changed_lens_cannot_reuse_saved_geometry(self):
+        lens = dict(K=[[500, 0, 100], [0, 500, 50], [0, 0, 1]], D=[0, 0, 0, 0, 0], width=200, height=100)
+        setup = Setup(calibration=self.cal)
+        self.assertTrue(save_projection(self.source, projection_key(self.source, self.raw, setup), self.align(self.cal)))
+        load_projection(self.source, self.raw, setup)
+        with self.assertRaises(HTTPException) as error:
+            load_projection(self.source, self.raw, Setup(calibration=self.cal, lens=lens))
+        self.assertEqual(error.exception.status_code, 409)
 
 
 class BirdTests(unittest.TestCase):
@@ -121,14 +126,13 @@ class BirdTests(unittest.TestCase):
             writer.release()
             cal = Calibration(points=[[50,40],[250,40],[250,140],[50,140]],
                               width=2,height=1,finish=[[150,40],[150,140]])
-            (folder/'floor.json').write_text(json.dumps(dict(
-                pixels=cal.points, tiles=[[0,0],[4,0],[4,2],[0,2]], shape=[4,2],file=file_key(video))))
+            grid = dict(pixels=cal.points, tiles=[[0,0],[4,0],[4,2],[0,2]], shape=[4,2],file=file_key(video))
             matrices = np.tile(np.eye(3),(15,1,1))
             matrices[:,0,2] = -np.arange(15)
             ok = np.ones(15,bool)
             ok[7] = False
             with patch('src.core.bird.align_frames', return_value=(matrices, ok)):
-                plane = TrackPlane(video,folder,cal,matrix_for(cal))
+                plane = TrackPlane(video,folder,cal,matrix_for(cal),inputs=ProjectionInputs(grid=grid))
             raw = dict(video=dict(fps=30),cars=[dict(id=8, samples=[
                 dict(x=150+i,y=90,observed=True,frame=i) for i in range(15)])])
             result = analyse(raw,cal,plane)
@@ -154,12 +158,12 @@ class BirdTests(unittest.TestCase):
             video.touch()
             K = np.array([[500.,0,320],[0,500.,240],[0,0,1]])
             D = np.array([-.11,.012,0.,0.,0.])
-            (folder/'lens.json').write_text(json.dumps(dict(K=K.tolist(), D=D.tolist(), width=640,height=480)))
+            lens = dict(K=K.tolist(), D=D.tolist(), width=640,height=480)
             coords = np.array([[-.5,-.4,1],[.5,-.4,1],[.5,.4,1],[-.5,.4,1],[.2,-.1,1]])
             distorted = cv2.projectPoints(coords,np.zeros(3),np.zeros(3),K,D)[0][:,0]
             cal = Calibration(points=distorted[:4].tolist(),width=1,height=.8)
             with patch('src.core.bird.align_frames',return_value=(np.eye(3)[None],np.array([True]))):
-                plane = TrackPlane(video,folder,cal,matrix_for(cal))
+                plane = TrackPlane(video,folder,cal,matrix_for(cal),inputs=ProjectionInputs(lens))
             self.assertTrue(np.allclose(np.subtract(plane.world(distorted[4],0),plane.world(distorted[0],0)),
                                         [.7,.3],atol=1.e-4))
             world = [plane.world(point, 0) for point in distorted]

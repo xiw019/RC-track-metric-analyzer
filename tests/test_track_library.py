@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from src.web.routes.track_library import register_track_library
 from src.web.services.recording_store import RecordingStore
-from run_fixture import stub_link
+from run_fixture import save_setup, stub_link
 from src.web.services.track_library import TrackLibrary
 
 
@@ -65,21 +65,19 @@ class TrackLibraryTests(unittest.TestCase):
         source = self.store.videos_dir('alice') / 'practice.mp4'
         source.touch()
         key = stub_link(self.store, 'alice')
-        path = self.store.artifact('alice', key, 'calibration.json')
         data = dict(points=OUTER, width=6.5, height=5)
-        self.store.atomic_json(path, data)
+        save_setup(self.store, 'alice', key, calibration=dict(data))
         self.assertEqual(self.client.post(self.revisions, json=dict(video_id=key)).status_code, 422)
         data['drive_mask'] = dict(outer=OUTER, holes=[HOLE])
-        self.store.atomic_json(path, data)
-        before = path.read_bytes()
+        before = save_setup(self.store, 'alice', key, calibration=dict(data))
         track = self.post(self.revisions, dict(video_id=key))
-        self.assertEqual(before, path.read_bytes())
+        self.assertEqual(before, self.store.recording('alice', key).setup())
         first, = track['layouts'][0]['revisions']
         self.assertEqual((first['video_id'], first['outer'], first['holes']), (key, OUTER, [HOLE]))
         self.assertEqual(len(first['calibration_digest']), 64)
         self.assertEqual(first['source_stamp'], [0, source.stat().st_mtime_ns])
         data['drive_mask'] = None
-        self.store.atomic_json(path, data)
+        save_setup(self.store, 'alice', key, calibration=dict(data))
         source.unlink()
         self.assertEqual(self.client.get(LIBRARY).json(), [track])
 
@@ -87,9 +85,8 @@ class TrackLibraryTests(unittest.TestCase):
         source = self.store.videos_dir('alice') / 'practice.mp4'
         source.touch()
         key = stub_link(self.store, 'alice')
-        path = self.store.artifact('alice', key, 'calibration.json')
         data = dict(points=OUTER, width=6.5, height=5, drive_mask=dict(outer=OUTER))
-        self.store.atomic_json(path, data)
+        save_setup(self.store, 'alice', key, calibration=dict(data))
         url = f'{LIBRARY}/sources/{key}'
         self.assertEqual(self.open_library('bob').get(url).status_code, 404)
         draft = self.client.get(url).json()
@@ -98,9 +95,9 @@ class TrackLibraryTests(unittest.TestCase):
         first, = self.post(self.revisions, draft)['layouts'][0]['revisions']
         self.assertEqual(first['source_key'], draft['source_key'])
         self.assertEqual(first['holes'], [HOLE])
-        self.assertFalse(self.store.recording('alice', key).calibration().drive_mask.holes)
-        for change in (lambda: self.store.atomic_json(path, dict(data, width=7)),
-                       lambda: self.store.atomic_json(path.with_name('lens.json'), {})):
+        self.assertFalse(self.store.recording('alice', key).setup().calibration.drive_mask.holes)
+        for change in (lambda: save_setup(self.store, 'alice', key, calibration=dict(data, width=7)),
+                       lambda: save_setup(self.store, 'alice', key, lens={})):
             draft = self.client.get(url).json()
             change()
             self.assertEqual(self.client.post(self.revisions, json=draft).status_code, 409)
@@ -139,7 +136,10 @@ class TrackLibraryTests(unittest.TestCase):
         source = self.store.videos_dir('alice') / 'practice.mp4'
         source.touch()
         key = stub_link(self.store, 'alice')
-        self.store.artifact('alice', key, 'calibration.json').write_bytes(b'{')
+        save_setup(self.store, 'alice', key, calibration=dict(points=OUTER, width=6.5, height=5,
+                                                              drive_mask=dict(outer=OUTER)))
+        with self.store.recording('alice', key).catalogue.transaction(write=True) as db:
+            db.execute("UPDATE setup SET calibration='{' WHERE source=?", (key,))
         self.assertEqual(self.client.post(self.revisions, json=dict(video_id=key)).status_code, 422)
         (self.store.videos_dir('bob') / 'other.mp4').touch()
         other = stub_link(self.store, 'bob')

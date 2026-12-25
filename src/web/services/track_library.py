@@ -196,11 +196,15 @@ class TrackLibrary:
             return self._tracks(db, track_id)[0]
 
     def snapshot(self, owner: str, video_id: str) -> MapSource:
-        """Read under the recording lock. Keep nanosecond timestamps out of JS comparisons."""
+        """Read one setup revision. Keep nanosecond timestamps out of JS comparisons."""
         try:
             recording = self.store.recording(owner, video_id)
             view = recording.view
-            cal = recording.calibration()
+            try:
+                setup = recording.setup()
+            except HTTPException as exc:
+                raise HTTPException(422, 'Check the recording and its calibration.') from exc
+            cal = setup.calibration
             if not cal:
                 raise HTTPException(422, 'Calibrate the track first.')
             stat = recording.path.stat()
@@ -209,10 +213,8 @@ class TrackLibrary:
             interval = (view.first, view.last) if view else None
             asset = view.asset_id if view else video_id
             key = hashlib.sha256(repr((video_id, asset, interval, stamp, digest)).encode())
-            for name in ('lens.json', 'floor.json'):
-                path = recording.folder / name
-                if path.exists() and (name != 'floor.json' or cal.use_grid):
-                    key.update(name.encode() + hashlib.sha256(path.read_bytes()).digest())
+            if setup.lens is not None:
+                key.update(b'lens' + json.dumps(setup.lens, sort_keys=True).encode())
             return MapSource(video_id, key.hexdigest(), digest, stamp, cal.drive_mask, asset, interval)
         except (ValidationError, OSError) as exc:
             raise HTTPException(422, 'Check the recording and its calibration.') from exc
@@ -222,8 +224,7 @@ class TrackLibrary:
                 source_key: str | None = None, base_revision_id: str | None = None) -> DigitalTrack:
         digest = stamp = observation = None
         if video_id:
-            with self.store.lock:
-                source = self.snapshot(owner, video_id)
+            source = self.snapshot(owner, video_id)
             if source_key and source_key != source.source_key:
                 raise HTTPException(409, 'The recording changed. Open the view again.')
             if not source.mask or not source.mask.outer:
@@ -237,9 +238,8 @@ class TrackLibrary:
                 except HTTPException:
                     # A published outline remains useful without a readable frame.
                     observation = None
-                with self.store.lock:
-                    if self.snapshot(owner, video_id).source_key != source_key:
-                        raise HTTPException(409, 'The recording changed. Open the view again.')
+                if self.snapshot(owner, video_id).source_key != source_key:
+                    raise HTTPException(409, 'The recording changed. Open the view again.')
         if not mask.outer:
             raise HTTPException(422, 'A published layout needs an outline.')
         check_islands(mask)
