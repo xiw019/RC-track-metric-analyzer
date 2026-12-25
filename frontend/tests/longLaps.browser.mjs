@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Exercise the production picker with a paged journal and a simulated live camera.
+// Exercise the production picker with a long Run and a simulated live camera.
 export async function checkLongLaps(page, origin) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const [{ id: activity }] = await (await page.request.get(origin + "/api/activities")).json();
@@ -20,15 +20,19 @@ export async function checkLongLaps(page, origin) {
     },
   }));
   await page.route("**/api/live/frame?*", (r) => r.fulfill({ status: 204 }));
-  await page.route(journal + "?after=*", (route) => {
-    const after = Number(new URL(route.request().url()).searchParams.get("after"));
-    const length = Math.min(500, count - after);
-    const laps = Array.from({ length }, (_, i) => ({
-      stint, number: after + i + 1, cursor: after + i + 1, duration: 10,
+  const metrics = origin + "/api/activities/" + activity + "/runs/" + run + "/metrics?source=live";
+  await page.route(metrics, (route) => {
+    const values = { laps: count, last: 10, best: 10, average: 10, consistency: 100, ideal: null, peak_speed: null,
+      average_speed: null, distance: null, peak_g: null, observed: null };
+    const laps = Array.from({ length: count }, (_, i) => ({
+      id: stint + "/" + (i + 1), car: stint, number: i + 1, duration: 10, start: i * 10,
+      estimated: false, missed: null, sectors: null,
     }));
-    return route.fulfill({
-      json: { entries: [{ id: stint, vehicle: 5, name }], laps, more: length === 500 },
-    });
+    return route.fulfill({ json: {
+      session_id: activity, run_id: run, source: "live", open: true, finish: { placed: true, default: false },
+      lap_length: null, laps, vehicles: [{ ...values, vehicle_id: "green", cars: [stint] }],
+      cars: [{ ...values, id: stint, label: name, review: false, on_track: true, vehicle_id: "green", vehicle: 5 }],
+    } });
   });
   await page.route(journal + "/laps/" + stint + "/*", async (route) => {
     const lap = Number(route.request().url().split("/").at(-1));

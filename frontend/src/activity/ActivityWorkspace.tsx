@@ -48,7 +48,7 @@ import ActivityTrash, {
 } from "./ActivityTrash";
 import "./activities.css";
 
-const SavedReport = lazy(() => import("../analysis/workbench/SavedReport"));
+const RunWorkbench = lazy(() => import("../analysis/workbench/RunWorkbench"));
 const RunResults = lazy(() => import("../analysis/workbench/RunResults"));
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
@@ -535,9 +535,9 @@ export default function ActivityWorkspace({
           {view.kind === "results" ? (
             <RunResults key={view.runId} owner={view} readOnly={readOnly} back={() => backToRuns()} />
           ) : (
-            <SavedReport
-              key={view.linkId}
-              source={view}
+            <RunWorkbench
+              owner={view}
+              title={view.title}
               readOnly={readOnly}
               sources={session?.id === view.sessionId
                 ? session.runs.find((run) => run.id === view.runId)?.sources : undefined}
@@ -545,7 +545,9 @@ export default function ActivityWorkspace({
                 backToRuns();
                 if (refresh) refreshCatalogue();
               }}
-            />
+            >
+              <p role="status">Original video unavailable. Saved measurements are read-only.</p>
+            </RunWorkbench>
           )}
         </Suspense>
       )}

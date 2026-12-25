@@ -38,8 +38,6 @@ export type ReportState = {
   follow: boolean;
   boxes: boolean;
   trackLayer: number;
-  sorted: boolean;
-  summaryOpen: boolean;
 };
 
 // React refreshes on a user command. Animation ticks only update the canvas and readouts.
@@ -56,7 +54,7 @@ export function createReport(root: ShadowRoot, input: DeskInput, redraw: () => v
     selection: prior?.selection ?? [],
     q: prior?.position ?? 0,
     page: 1, rate: 0.5, trackLayer: 0, channels: [4, 0],
-    distanceSync: true, follow: true, boxes: true, sorted: false, summaryOpen: false,
+    distanceSync: true, follow: true, boxes: true,
   };
   const desk = createRenderer(root, state, env);
   const [video, reference] = desk.videos;
@@ -128,8 +126,15 @@ export function createReport(root: ShadowRoot, input: DeskInput, redraw: () => v
       display.setUnit(state.unit);
     },
     selectCar(i: number) { state.activeCar = i; render(); },
+    /** Metrics name a car "source/analysis/track" and a lap "car/number". */
+    carIndex: (id: string) => cars.findIndex((car) => id === desk.carId(car)),
+    lapId: ({ car, lap }: LapKey) => desk.carId(cars[car]) + "/" + cars[car].laps[lap].n,
+    lapKey(lap: { car: string; number: number }): LapKey {
+      const car = this.carIndex(lap.car);
+      return { car, lap: cars[car].laps.findIndex((item) => item.n === lap.number) };
+    },
     setLayer(i: number) { state.trackLayer = i; render(); },
-    toggle(key: "summaryOpen" | "sorted" | "distanceSync" | "follow" | "boxes") {
+    toggle(key: "distanceSync" | "follow" | "boxes") {
       state[key] = !state[key];
       render();
     },

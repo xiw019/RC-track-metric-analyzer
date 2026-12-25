@@ -1,5 +1,5 @@
+import type { VehicleSummary } from "../analysis/metrics";
 import type { Vehicle } from "../types";
-import { lapStats } from "../lapStats.ts";
 
 export type Stint = {
   id: string;
@@ -35,6 +35,7 @@ export type Identity = Vehicle & {
 export type Library = {
   entries: Stint[];
   identities: Identity[];
+  vehicles: VehicleSummary[];
   pairs?: { same_car: number; co_visible: number } | null;
 };
 export type Change = {
@@ -110,7 +111,8 @@ export function interrupted(row: Pick<Stint, "reason">) {
   );
 }
 
-type TimedEntry = Pick<Stint, "run" | "vehicle_id" | "reason" | "review" | "laps">;
+type TimedEntry = Pick<Stint, "run" | "vehicle_id" | "reason" | "review">;
+/** The Stints of each car that match the filters. The server supplies their joined lap values. */
 export function compareStints<T extends TimedEntry>(entries: T[], run = "", reviewOnly = false) {
   const cars = new Map<string, { row: T; ordinal: number }[]>();
   entries.forEach((row, i) => {
@@ -120,17 +122,14 @@ export function compareStints<T extends TimedEntry>(entries: T[], run = "", revi
     rows.push({ row, ordinal: i + 1 });
     cars.set(row.vehicle_id, rows);
   });
-  return Array.from(cars, ([id, stints]) => ({
-    id,
-    stints,
-    ...lapStats(stints.map(({ row }) => row)),
-  }));
+  return Array.from(cars, ([id, stints]) => ({ id, stints }));
 }
 
-export function indexLibrary({ entries, identities }: Library) {
+export function indexLibrary({ entries, identities, vehicles }: Library) {
   const byId = new Map(identities.map((car) => [car.id, car]));
+  const values = new Map(vehicles.map((car) => [car.vehicle_id, car]));
   const groups = new Map(
-    compareStints(entries).map(({ id, stints, laps, best }) => {
+    compareStints(entries).map(({ id, stints }) => {
       // Use the first saved crop in this shell, falling back to a video frame.
       let cover: Stint | undefined;
       for (const { row } of stints) {
@@ -141,7 +140,7 @@ export function indexLibrary({ entries, identities }: Library) {
         }
         if (row.photo === "video") cover ??= row;
       }
-      return [id, { laps, best, cover }] as const;
+      return [id, { ...values.get(id)!, cover }] as const;
     }),
   );
   return { byId, groups };

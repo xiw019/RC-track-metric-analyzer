@@ -231,7 +231,7 @@ async function checkFinishRetry({ page, button, recording, telemetry, writes, fr
   await page.route(telemetry, (route) => route.fulfill({
     headers: editorHeaders(route), contentType: "application/json", body: "{",
   }), { times: 1 });
-  await button("Remove finish line").click();
+  await button("Use automatic line").click();
   const refresh = button("Refresh report");
   await refresh.waitFor({ timeout: 5000 });
   assert.equal(await page.locator("dialog[open]").count(), 0);
@@ -245,7 +245,7 @@ async function checkFinishRetry({ page, button, recording, telemetry, writes, fr
   assert.deepEqual(writes.slice(before), [["PUT", new URL(recording).pathname + "/calibration/finish"]]);
   await button("Back to runs", frame).waitFor({ timeout: 5000 });
   await button("Place the line", frame).waitFor({ timeout: 5000 });
-  await frame.locator("#lap0_0").waitFor({ timeout: 5000 });
+  await frame.locator('.metricLaps [data-lap$="/7/1"]').waitFor({ timeout: 5000 });
   assert.equal(await frame.getByText("No complete laps", { exact: true }).count(), 0);
   console.log("Finish-line retry opens the refreshed report without a second save.");
   await checkFinishReturn({ page, frame, button, writes, recording, telemetry });

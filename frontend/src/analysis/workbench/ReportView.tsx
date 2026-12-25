@@ -1,12 +1,17 @@
-import { Fragment, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { Fragment, memo, useMemo, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import type { AnalysisChoice } from "../../activity/model";
 import type { Mode } from "../../flow/navigation";
 import { speedStops, speedTicks, trends } from "../../replay/speedColors.ts";
-import type { Lap, Report } from "./report";
-import { num, sg } from "./format.ts";
+import type { Lap, Report, ReportState } from "./report";
+import { num, sg } from "../../format.ts";
+import { vehicleRows } from "../metrics.ts";
+import TrackMetrics from "../TrackMetrics.tsx";
+import type { useMetrics } from "../useMetrics";
 
 type Props = { desk: Report };
-type Metric = [string, string | number, string?, string?, string?];
+type DeskMetrics = Pick<ReturnType<typeof useMetrics>, "data" | "error" | "reload">;
+type Shown = Props & { metrics?: DeskMetrics };
+type Metric = [string, string, string, string, string];
 
 const color = (value: string) => ({ "--c": value } as CSSProperties);
 const chip = (value: string) => <span className="chip" style={color(value)} />;
@@ -19,7 +24,7 @@ function Head({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
   return <div className="head"><span>{children}</span><small>{sub}</small></div>;
 }
 
-function Metrics({ rows }: { rows: Metric[] }) {
+function Tiles({ rows }: { rows: Metric[] }) {
   return <div className="pace">
     {rows.map(([key, value, unit, color, id]) => <div key={key}>
       <small>{key}</small><strong id={id} style={{ color }}>{value}</strong><i>{unit}</i>
@@ -141,104 +146,66 @@ function Expand() {
   }}>Expand</button>;
 }
 
-function Basic({ desk }: Props) {
-  const { data, laps, activeCar, page, unit } = desk.state;
-  const { cars, duration, frames, fps, hasSpeed } = data;
-  const active = cars[activeCar];
-  const replay = page === 2 && cars.length > 0;
-  const wide = cars.length > 3;
-  const observed = (i: number) => num(cars[i].stats.observed_fraction * 100, 1);
-  const best = (i: number) => num(laps.best[i]);
-  return <main id="main" className="basic" style={{ gridTemplateColumns: "1fr",
-    gridTemplateRows: hasSpeed ? "auto 1fr minmax(132px,25%) auto" : "auto 1fr auto" }}>
-    <Metrics rows={active ? [
-      ["Speed", "—", unit, desk.cols[activeCar], "speed"],
-      ["Peak", hasSpeed ? num(desk.speed(active.peak), 1) : "—", unit],
-      ["Lap", "—", "", desk.W, "nowLap"],
-      ["Best lap", best(activeCar), "s"],
-      ["Observed", observed(activeCar), "%"],
-    ] : [["Duration", num(duration, 1), "s"], ["Frames", frames], ["Frame rate", num(fps, 1), "fps"]]} />
-    <div className="split" style={{ gridTemplateColumns: "1fr 35%", gridTemplateRows: "1fr" }}>
-      {replay ? <div className="split" style={{ gridTemplateColumns: wide ? "1fr 31%" : "1fr 23%", gridTemplateRows: "1fr" }}>
-        <div className="stack"><Head sub="Fading trail　 /　 0.8 s">Camera</Head><figure><canvas id="cam" /></figure></div>
-        <div className="stack"><Head>Car focus</Head>
-          <div className="split" style={{ flex: 1, gridTemplateColumns: wide ? "1fr 1fr" : "1fr",
-            gridTemplateRows: "repeat(" + Math.ceil(cars.length / (wide ? 2 : 1)) + ",1fr)" }}>
-            {cars.map((car, i) => <Camera key={car.id} id={"focus" + i} name={car.name} color={desk.cols[i]} />)}
-          </div>
-        </div>
-      </div> : <div className="stack">
-        <Head sub={num(duration, 1) + " s　 /　 " + num(fps, 1) + " fps"}>Camera</Head>
-        <figure><canvas id="cam" /></figure>
-      </div>}
-      {replay && data.image ? <div className="stack">
-        <Head>Bird’s eye view</Head><figure><canvas id="bird" /></figure>
-      </div> : <div className="stack">
-        <Head>Run report</Head>
-        {cars.length > 0 && <Table tight columns={["Car", "Laps", "Best lap", "Observed"]}>
-          {cars.map((car, i) => <tr key={car.id} className={i === activeCar ? "selectable sel" : "selectable"}
-            style={color(desk.cols[i])} onClick={() => desk.selectCar(i)}>
-            <td>{label(desk, i)}</td><td>{car.laps.length}</td><td>{best(i)}</td><td>{observed(i)}%</td>
-          </tr>)}
-        </Table>}
-        <Head sub={laps.rows.length ? "Select a lap to jump" : ""}>Lap times</Head>
-        <div className="block">{laps.rows.length ? <Table tight columns={["Car", "Lap", "Time", "Missed frames"]}>
-          {laps.rows.map(({ i, j, l }) => <tr key={i + "/" + j} id={"lap" + i + "_" + j}
-            className="selectable" style={color(desk.cols[i])} onClick={() => desk.jumpToLap(i, j)}>
-            <td>{label(desk, i)}</td><td><button aria-label={lapName(desk, i, l)}>{l.n}</button>{l.est ? " ≈" : ""}</td><td>{num(l.total)}</td><td>{l.miss}</td>
-          </tr>)}
-        </Table> : <div className="note">No complete laps</div>}</div>
-      </div>}
-    </div>
-    {hasSpeed && <div className="stack"><Head sub={unit}>Speed</Head><Plot desk={desk} id="chart" /></div>}
-    <div className="detail"><span>{guidance(desk.state)[0]}</span></div>
-  </main>;
+// The desk redraws on a command, so pass the state that changes the panel.
+const Values = memo(function Values({ desk, metrics: { data, error, reload }, selection, activeCar, unit }: Props &
+  Pick<ReportState, "selection" | "activeCar" | "unit"> & { metrics: DeskMetrics }) {
+  const { basic, cars } = desk.state.data;
+  const rows = useMemo(() => (data ? vehicleRows(data) : []), [data]);
+  const selected = useMemo(() => new Map(selection.map((key, slot) => [desk.lapId(key), desk.co(slot)])), [desk, selection]);
+  const actions = useMemo(() => {
+    type Named = Parameters<Report["lapKey"]>[0];
+    const open = basic ? desk.jumpToLap : desk.singleLap;
+    return {
+      color: (id: string) => desk.cols[desk.carIndex(id)],
+      openCar: (row: { cars: string[] }) => desk.selectCar(desk.carIndex(row.cars[0])),
+      openLap(lap: Named) {
+        const key = desk.lapKey(lap);
+        open(key.car, key.lap);
+      },
+      toggleLap: basic ? undefined : (lap: Named) => {
+        const key = desk.lapKey(lap);
+        desk.toggleLap(key.car, key.lap);
+      },
+      placeLine: () => desk.leave("finish"),
+    };
+  }, [desk, basic]);
+  const reference = selection[1] ?? selection[0];
+  if (error || !data) return <section className="trackMetrics" aria-label="Track metrics">
+    <h2>Track metrics</h2>
+    {error ? <p role="alert"><span>{error.message}</span> <button className="flat" onClick={reload}>Retry</button></p>
+      : <p role="status">Working…</p>}
+  </section>;
+  return <TrackMetrics metrics={data} rows={rows} unit={unit} now={desk.clock} active={cars[activeCar] && desk.carId(cars[activeCar])}
+    selected={selected} reference={reference && desk.lapId(reference)} {...actions} />;
+});
+
+function Panel({ desk, metrics }: Shown) {
+  const { selection, activeCar, unit } = desk.state;
+  return metrics && <Values desk={desk} metrics={metrics} selection={selection} activeCar={activeCar} unit={unit} />;
 }
 
-function Summary({ desk, ideal }: Props & { ideal: number[] }) {
-  const { data, laps, summaryOpen, unit } = desk.state;
-  const multi = data.cars.length > 1;
-  const open = multi && summaryOpen;
-  const fastest = laps.order[0];
-  const rows = (open ? laps.order : [fastest]).map((i) => {
-    const car = data.cars[i];
-    const metrics: Metric[] = [
-      ["Timed laps", car.laps.length],
-      ["Best lap", num(laps.best[i]), "s", i === fastest ? desk.A : desk.W],
-      ["Average lap", num(car.average), "s"],
-      ["Ideal lap", num(ideal[i]), "s", desk.G],
-      ["Consistency", num(car.consistency, 1), "%"],
-      ["Peak speed", num(desk.speed(car.peak), 1), unit],
-      ["Average speed", num(desk.speed(car.stats.average_speed), 1), unit],
-      ["Best lap speed", num(desk.speed(data.length! / laps.best[i] * 3.6), 1), unit],
-      ["Distance tracked", num(car.stats.measured_distance, 1), "m"],
-      ["Peak G", num(car.maxG, 2), "g"],
-    ];
-    return { i, metrics };
-  });
-  return <div className="summaryBar"><table className="summaryTable">
-    <thead>
-      <tr>
-        <th className="groupLabel">{multi && !open && "Fastest car"}</th>
-        <th className="groupLabel" colSpan={5}>Lap times</th>
-        <th className="groupLabel" colSpan={5}><span>Speed and distance</span>
-          <span className="summaryTools">
-            <small>Lap length</small><b>{num(data.length, 1)}</b><i>m</i>
-            {multi && <button className="flat summaryToggle" aria-expanded={open} onClick={() => desk.toggle("summaryOpen")}>
-              {open ? <><span>Fastest car only</span> ▴</> : <><span>All cars</span> · {data.cars.length} ▾</>}
-            </button>}
-          </span>
-        </th>
-      </tr>
-      <tr><th>Car</th>{rows[0].metrics.map(([name]) => <th key={name}>{name}</th>)}</tr>
-    </thead>
-    <tbody>{rows.map(({ i, metrics }) => <tr key={i} className={open && i === fastest ? "lead" : ""}>
-      <td>{label(desk, i)}</td>
-      {metrics.map(([name, value, unit, color]) => <td key={name}>
-        <strong style={{ color: color ?? desk.W }}>{value}</strong><i>{unit}</i>
-      </td>)}
-    </tr>)}</tbody>
-  </table></div>;
+function Basic({ desk, metrics }: Shown) {
+  const { data, page, unit } = desk.state;
+  const { cars, duration, fps, hasSpeed } = data;
+  const focus = page === 2 && cars.length > 0;
+  const bird = cars.length > 0 && !!data.image;
+  return <main id="main" className="overview basic">
+    <div className={bird && focus ? "media pair" : bird || focus ? "media solo" : "media"}>
+      <div className="stack">
+        <Head sub={num(duration, 1) + " s　 /　 " + num(fps, 1) + " fps"}>Camera</Head>
+        <figure><canvas id="cam" /></figure>
+      </div>
+      {focus && <div className="stack"><Head>Car focus</Head>
+        <div className="split focusGrid">
+          {cars.map((car, i) => <Camera key={car.id} id={"focus" + i} name={car.name} color={desk.cols[i]} />)}
+        </div>
+      </div>}
+      {bird && <div className="stack"><Head>Bird’s eye view</Head><figure><canvas id="bird" /></figure></div>}
+    </div>
+    <div className="detail"><span>{guidance(desk.state)[0]}</span></div>
+    <Panel desk={desk} metrics={metrics} />
+    {hasSpeed && <div className="stack timeline"><Head sub={unit}>Speed</Head><Plot desk={desk} id="chart" /></div>}
+  </main>;
 }
 
 function selectedSlots(desk: Report) {
@@ -251,41 +218,28 @@ function LapCheck({ desk, i, j, slot }: Props & { i: number; j: number; slot?: n
     onClick={(e) => e.stopPropagation()} onChange={() => desk.toggleLap(i, j)} />;
 }
 
-function Potential({ desk, splits, ideal }: Props & { splits: number[]; ideal: number }) {
+function Potential({ desk }: Props) {
   const { data, activeCar: i } = desk.state;
-  const { laps, consistency } = data.cars[i];
+  const { laps, ideal } = data.cars[i];
   const pb = laps[desk.state.laps.indices[i]];
-  const spread = consistency == null && laps.length > 1
-    ? num(Math.max(...laps.map((lap) => lap.total)) - pb.total) : "—";
   return <div className="stack">
     <Head sub={"Compared with best lap " + pb.n}>{label(desk, i)}　<span>Sector potential</span></Head>
     <div className="sectors"><Table tight columns={["Sector", "Best lap", "Fastest split", "From", "Potential"]}>
-      {splits.map((time, j) => {
-        const k = laps.findIndex((lap) => lap.sec![j] === time);
+      {ideal?.map(({ time, lap }, j) => {
         const delta = pb.sec![j] - time;
-        const inspect = delta > 0.0005 ? () => desk.inspect(j, k) : undefined;
+        const inspect = delta > 0.0005 ? () => desk.inspect(j, laps.findIndex((item) => item.n === lap)) : undefined;
         return <tr key={j} className={inspect && "selectable"} onClick={inspect}>
-          <td>{inspect ? <button>S{j + 1}</button> : "S" + (j + 1)}</td><td>{num(pb.sec![j])}</td><td>{num(time)}</td><td>L{laps[k].n}</td>
+          <td>{inspect ? <button>S{j + 1}</button> : "S" + (j + 1)}</td><td>{num(pb.sec![j])}</td><td>{num(time)}</td><td>L{lap}</td>
           <td>{inspect ? tint(num(delta), desk.A) : "—"}</td>
         </tr>;
       })}
     </Table></div>
-    <Metrics rows={[
-      ["Best lap", num(pb.total), "s"], ["Ideal lap", num(ideal), "s"],
-      ["Potential", num(pb.total - ideal), "s", desk.A],
-      consistency == null ? ["Lap range", spread, "s"] : ["Consistency", num(consistency, 1), "%"],
-    ]} />
   </div>;
 }
 
-function Overview({ desk }: Props) {
-  const slots = selectedSlots(desk);
-  const { data, activeCar, laps, trackLayer, unit, sorted } = desk.state;
-  const splits = data.cars.map((car) =>
-    [0, 1, 2].map((k) => Math.min(...car.laps.map((lap) => lap.sec![k]))));
-  const ideal = splits.map((times) => times.reduce((sum, t) => sum + t, 0));
-  return <main id="main" className="overview" style={{ gridTemplateColumns: "1fr", gridTemplateRows: "auto" }}>
-    <Summary desk={desk} ideal={ideal} />
+function Overview({ desk, metrics }: Shown) {
+  const { data, trackLayer, unit } = desk.state;
+  return <main id="main" className="overview">
     <div className="media overviewMedia">
       <div className="stack"><Head sub={<Expand />}>Recorded video</Head><figure><canvas id="cam" /></figure></div>
       <div className="stack">
@@ -298,58 +252,13 @@ function Overview({ desk }: Props) {
           {trackLayer === 2 && <>{chip(trends.decel.color)}Slowing　 {chip(trends.steady.color)}Steady　 {chip(trends.accel.color)}Acceleration</>}
         </div>
       </div>
-      <div className="stack">
-        <Head sub="Speed">Current cars</Head>
-        <div className="drivers">{data.cars.map((car, i) =>
-          <div key={car.id} className={i === activeCar && data.cars.length > 1 ? "driver on" : "driver"}>
-            <b>{label(desk, i)}</b><strong id={"liveSpeed" + i} /><span id={"liveLap" + i} />
-            <button className="flat" id={"jump" + i} onClick={() => {
-              const lap = desk.lapIndexAt(i);
-              if (lap >= 0) desk.singleLap(i, lap, true);
-            }}>Analyze lap</button>
-          </div>)}</div>
-        <div className="liveG"><canvas id="liveG" /><div className="gRead">
-          <small>Cornering</small><strong id="gLat">—</strong><span id="gTurn" />
-          <small>Braking / acceleration</small><strong id="gLong">—</strong><span id="gPhase" />
-        </div></div>
-      </div>
+      <div className="stack"><Head>G meter</Head><figure><canvas id="liveG" /></figure></div>
     </div>
     <Transport desk={desk} />
+    <Panel desk={desk} metrics={metrics} />
     <div className="overviewTables">
-      <div className="column">
-        <div className="stack">
-          <Head sub={<button className="flat" onClick={() => desk.toggle("sorted")}>
-            {sorted ? "Lap order" : "Sort by time"}
-          </button>}>Lap times</Head>
-          <div className="block"><Table tight columns={["", "Car", "Lap", "Time", "S1", "S2", "S3", "Gap"]}>
-            {(sorted ? laps.byTime() : laps.rows).map(({ i, j, l }) =>
-              <tr key={i + "/" + j} id={"lap" + i + "_" + j} className="selectable"
-                style={color(desk.cols[i])} onClick={() => desk.singleLap(i, j)}>
-                <td><LapCheck desk={desk} i={i} j={j} slot={slots.get(l)} /></td>
-                <td>{label(desk, i)}</td><td><button aria-label={lapName(desk, i, l)}>{lapLabel(l)}</button></td><td><b>{num(l.total)}</b></td>
-                {l.sec!.map((t, k) => <td key={k}>{tint(num(t), t === splits[i][k] ? desk.G : desk.W)}</td>)}
-                <td>{l.total === laps.minimum ? tint("Best", desk.G) : sg(l.total - laps.minimum)}</td>
-              </tr>)}
-          </Table></div>
-          <div className="note">Personal best sector　 ·　 * Gaps　 ·　 ≈ Estimated</div>
-        </div>
-        <div className="stack">
-          <Head sub="Ranked by best lap">Classification</Head>
-          <div className="block"><Table columns={["Car", "Laps", "Best lap", "Gap", "Ideal", "Max " + unit]}>
-            {laps.order.map((i, n) => <tr key={i} className={i === activeCar ? "selectable sel" : "selectable"}
-              style={color(desk.cols[i])} onClick={() => desk.selectCar(i)}>
-              <td>{label(desk, i)}</td><td>{data.cars[i].laps.length}</td>
-              <td>{tint(num(laps.best[i]), n ? desk.W : desk.G)}</td>
-              <td>{n ? sg(laps.best[i] - laps.minimum) : "—"}</td><td>{num(ideal[i])}</td>
-              <td>{num(desk.speed(data.cars[i].peak), 1)}</td>
-            </tr>)}
-          </Table></div>
-        </div>
-      </div>
-      <div className="column">
-        <div className="stack"><Head sub="Time in seconds">Lap progression</Head><figure><canvas id="pacegraph" /></figure></div>
-        <Potential desk={desk} splits={splits[activeCar]} ideal={ideal[activeCar]} />
-      </div>
+      <div className="stack"><Head sub="Time in seconds">Lap progression</Head><figure><canvas id="pacegraph" /></figure></div>
+      <Potential desk={desk} />
     </div>
   </main>;
 }
@@ -409,7 +318,7 @@ function Comparison({ desk }: Props) {
           {tint(num(value(0)), desk.co(0))}
         </button>;
       })}</div>
-      <Metrics rows={metrics} />
+      <Tiles rows={metrics} />
       <div className="stack">
         <Head sub={<div className="tools">{channels.map(([key, name]) => (many || key !== 0) &&
           <button key={key} className={keys.includes(key) ? "flat on" : "flat"} onClick={() => desk.channel(key)}>
@@ -423,7 +332,7 @@ function Comparison({ desk }: Props) {
 
 export type ExportKind = "laps" | "csv" | "json";
 
-export default function ReportView({ desk, library, exportRun }: Props & {
+export default function ReportView({ desk, library, metrics, exportRun }: Shown & {
   library: AnalysisChoice[];
   exportRun?: (kind: ExportKind) => void;
 }) {
@@ -465,7 +374,7 @@ export default function ReportView({ desk, library, exportRun }: Props & {
       </nav>
     </header>
     <Context desk={desk} library={library} />
-    {data.basic ? <Basic desk={desk} /> : page === 1 ? <Overview desk={desk} /> : <Comparison desk={desk} />}
+    {data.basic ? <Basic desk={desk} metrics={metrics} /> : page === 1 ? <Overview desk={desk} metrics={metrics} /> : <Comparison desk={desk} />}
     {data.basic ? <Transport desk={desk} /> : <footer id="foot" />}
   </div>;
 }

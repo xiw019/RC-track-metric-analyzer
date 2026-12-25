@@ -61,10 +61,10 @@ try {
   const review = (page) => page.getByRole("dialog", { name: "Review identity" });
   const car = (page) => review(page).getByRole("combobox");
   const journal = origin + "/api/practice/" + owner.id + "/runs/" + run.id;
+  const metrics = url.replace(/results$/, "metrics?source=");
   const liveReads = [];
   a.on("request", (r) => {
-    if (r.url().startsWith(journal + "?") ||
-        (r.url().startsWith(journal + "/laps/") && /\/\d+$/.test(r.url()))) liveReads.push(r.url());
+    if (r.url().startsWith(journal + "/laps/") && /\/\d+$/.test(r.url())) liveReads.push(r.url());
   });
   for (const page of [a, b]) {
     await button(page, "Car 1").click();
@@ -103,7 +103,7 @@ try {
     assert.deepEqual(await a.locator(".runLegend span").allTextContents(), [label + " 1 · 1", label + " 2 · 1"]);
     await a.keyboard.press("Escape");
     assert.deepEqual(await selected(a).locator("b").allTextContents(), liveSelection);
-    assert.equal(liveReads.length, 2, "Language changes must reuse the journal and both Live traces");
+    assert.equal(liveReads.length, 2, "Language changes must reuse both Live traces");
   }
   await button(b, "简体中文").click();
   await button(b, "核对归属").press("Enter");
@@ -112,7 +112,7 @@ try {
   assert.ok(await narrow.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await button(narrow, "关闭").click();
   await button(b, "English").click();
-  const frontReport = "**/sources/" + front.id + "/summary";
+  const frontReport = metrics + front.id;
   await a.route(frontReport, (route) => route.fulfill({ status: 503,
     json: { detail: "Preview unavailable" } }), { times: 1 });
   await picker(a).selectOption(front.id);
@@ -126,9 +126,9 @@ try {
   assert.equal((await read()).adopted, "live");
   await picker(b).selectOption(side.id);
   await button(b, "Side").waitFor();
-  await b.route(journal + "?after=0", async (route) => {
-    const rows = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...rows, reason: null } });
+  await b.route(metrics + "live", async (route) => {
+    const saved = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...saved, open: true } });
   }, { times: 1 });
   await picker(b).selectOption("live");
   await button(b, "Car 1").click();
@@ -222,6 +222,8 @@ try {
   await button(a, "Overview").click();
   await button(a, "Car 1").waitFor();
   assert.equal(await rows(a).locator("td:nth-child(2)").innerText(), "2");
+  const average = await rows(a).locator("td:nth-child(5)").innerText();
+  assert.match(average, /^\d+\.\d{3}$/);
   await button(a, "Back to runs").click();
   await a.locator(".sessionDashboard > summary").click();
   const summary = a.locator(".dashCar > summary");
@@ -231,6 +233,7 @@ try {
   await button(a, "English").click();
   assert.equal(await summary.count(), 1, "The original Live stints must not be counted again");
   assert.equal(await summary.locator(".dashBest").evaluate((el) => el.lastChild.textContent), "8.001");
+  assert.equal(await summary.locator(":scope > span").last().evaluate((el) => el.lastChild.textContent), average);
   await button(a, "Open run").click();
   await button(a, "Car 1").waitFor();
   await panel(a).locator("summary").click();
@@ -254,7 +257,7 @@ try {
   await a.route(url, async (route) => {
     await route.fulfill({ json: { ...beforeRecovery, publication: "pending" } });
   }, { times: 1 });
-  await a.route(directory.replace("/assignments", "/summary"), (route) =>
+  await a.route(metrics + side.id, (route) =>
     route.fulfill({ status: 503, json: { detail: "Publication temporarily unavailable" } }), { times: 1 });
   await button(a, "Open run").click();
   await a.getByText("Timing summary pending.").waitFor();
@@ -290,6 +293,8 @@ try {
   // The same lock also covers Run data over the editor's mounted player.
   await a.locator(`button[data-link-id="${side.id}"]`).click();
   const desk = a.locator("[data-analysis-desk]");
+  assert.equal(await desk.locator(".runSummary tbody td:nth-child(5)").innerText(), average,
+    "The desk, Run data and the Session dashboard share one average");
   await button(desk, "Run data").click();
   await button(a, "Side").waitFor();
   await panel(a).locator("summary").click();

@@ -1228,12 +1228,12 @@ try {
   await laps.nth(1).click({ timeout: 40000 });
   await home.locator(".runPath path").nth(1).waitFor();
   // A roster refresh must update the legend without clearing the comparison.
-  const summary = "**/api/practice/" + all.activity_id + "/runs/" + all.run_id + "?after=*";
+  const summary = "**/api/activities/" + all.activity_id + "/runs/" + all.run_id + "/metrics?source=live";
   const legend = home.locator(".runLegend span");
   await page.route(summary, async (route) => {
     const response = await route.fetch();
     const data = await response.json();
-    for (const entry of data.entries) entry.name = "New name";
+    for (const car of data.cars) car.label = "New name";
     await route.fulfill({ response, json: data });
   });
   try {
@@ -1259,9 +1259,9 @@ try {
   await button("Lap Analysis").click();
   await laps.nth(1).waitFor();
   const timedRun = await read(
-    "practice/" + capture.activity_id + "/runs/" + all.run_id,
+    "activities/" + capture.activity_id + "/runs/" + all.run_id + "/metrics?source=live",
   );
-  assert.equal(timedRun.reason, "stopped");
+  assert.equal(timedRun.open, false);
   assert.ok(timedRun.laps.length >= 2);
   assert.equal((await read("live")).state, "off");
   console.log("Live admission, comparison during timing and reopening passed.");

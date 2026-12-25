@@ -52,7 +52,7 @@ Studio has two analysis tabs. Screenshots from earlier versions show **Report**,
 
 | Question | Open | Try this |
 | --- | --- | --- |
-| Who set the fastest lap? | **Run overview** | Read **Classification**, then select a row in **Lap times** to replay it. |
+| Who set the fastest lap? | **Run overview** | Compare **Best lap** in **Track metrics**, then select a lap in **Lap times** to replay it. |
 | Did the tracker stay on the right car? | **Run overview** | Watch the tracking boxes through a close pass. Match the car to the overhead view. |
 | Where did I gain or lose time? | **Lap Analysis** | Pick a lap and a **Reference**. Select a sector, then drag across the gap chart. |
 | Did I slow down before the apex? | **Lap Analysis** | Choose a corner and follow speed, acceleration and lateral G through the turn. |

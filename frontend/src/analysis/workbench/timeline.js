@@ -1,10 +1,7 @@
-import { num } from "./format.ts";
+import { num } from "../../format.ts";
 
 export function createTimeline(desk) {
-  const { state, root } = desk;
-  function speedAt(i) {
-    return num(desk.speed(desk.currentSample(i)?.speed), 1);
-  }
+  const { state } = desk;
   function paintTimeline() {
     desk.put(
       "where",
@@ -12,22 +9,11 @@ export function createTimeline(desk) {
     );
     desk.$("slider").value = state.frame;
     if (!state.data.cars.length) return;
-    const speed = speedAt(state.activeCar);
-    desk.put("speed", speed);
-    const j = desk.lapIndexAt(state.activeCar, state.frame);
-    desk.put("nowLap", j < 0 ? "—" : desk.lapsFor(state.activeCar)[j].n);
     if (state.page === 2)
       state.data.cars.forEach((_, i) => {
-        const value = i === state.activeCar ? speed : speedAt(i);
-        desk.put("rfocus" + i, value + " " + state.unit);
+        desk.put("rfocus" + i, num(desk.speed(desk.currentSample(i)?.speed), 1) + " " + state.unit);
       });
     if (desk.$("bird")) desk.overhead("bird");
-    const selected = desk.$("lap" + state.activeCar + "_" + j);
-    const prev = root.querySelector("tr[id^=lap].sel");
-    if (selected !== prev) {
-      prev?.classList.remove("sel");
-      selected?.classList.add("sel");
-    }
     const chart = desk.$("chart");
     if (!chart) return;
     const [ctx, w, h] = desk.setup(chart);

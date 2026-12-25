@@ -2,7 +2,7 @@ import { useResource } from "../useResource";
 import { memo, useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import { api } from "../api";
-import { seconds } from "../lapStats";
+import { num } from "../format";
 import { lapVideoPath, SavedLap } from "./LapVideo";
 import { useCaptureEscape } from "./useCaptureEscape";
 import "./liveReview.css";
@@ -64,10 +64,10 @@ function LapLabel({ lap }: { lap: Lap }) {
         #{lap.vehicle} <span translate="no">{lap.name}</span>
       </b>
       <span>
-        <span>Stint start</span> {seconds(lap.started, 1)} s
+        <span>Stint start</span> {num(lap.started, 1)} s
       </span>
       <span>
-        <span>Lap</span> {lap.number} · <b>{seconds(lap.duration)} s</b>
+        <span>Lap</span> {lap.number} · <b>{num(lap.duration)} s</b>
       </span>
     </>
   );

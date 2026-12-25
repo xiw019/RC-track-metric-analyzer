@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { matchesRevisions, useAssignmentSelection } from "../../vehicleSelection";
 import { useVehicleDirectory } from "../../useVehicleDirectory";
 import { vehicleLabel, vehicleNameInput, VehiclePicker } from "../../VehicleOptions";
 import type { Vehicle } from "../../types";
-import type { RecordedView } from "./runRows";
+import type { ReportOwner } from "../../library/recording";
 
-type Track = { id: number; vehicle: string | null; revision: number; can_undo: boolean };
+type Track = { id: number; name: string; vehicle: string | null; revision: number; can_undo: boolean };
 type Directory = {
   session_id: string;
   run_id: string;
@@ -15,35 +15,17 @@ type Directory = {
   identities: Vehicle[];
 };
 
-function indexVehicles(data?: Directory, initial?: Record<string, Vehicle>) {
-  const rows = new Map<number, Vehicle>();
-  if (!data) {
-    for (const [track, car] of Object.entries(initial ?? {}))
-      rows.set(Number(track), car);
-    return rows;
-  }
-  const vehicles = new Map(data.identities.map((car) => [car.id, car]));
-  for (const track of data.tracks) {
-    const car = track.vehicle && vehicles.get(track.vehicle);
-    if (car) rows.set(track.id, car);
-  }
-  return rows;
-}
-
 // Every view is keyed by the source and report generation. A late read or
 // write from a closed view cannot replace the next recording's directory.
-export function useRecordedVehicles(replay?: RecordedView, readOnly = false, track?: number) {
-  const owner = replay?.owner;
-  const version = replay?.tracks;
+export function useRecordedVehicles(owner: ReportOwner | undefined, version: string | undefined,
+  changed: () => void, readOnly = false, track?: number) {
   const path = owner && version &&
     `/activities/${owner.sessionId}/runs/${owner.runId}/sources/${owner.linkId}/assignments`;
   const summary = useRef<HTMLElement>(null);
-  const initial = replay && "assigned" in replay ? replay.assigned : undefined;
-  const [expanded, request] = useState(!initial);
+  const [expanded, request] = useState(false);
   const requested = expanded || track !== undefined;
   const { data, error: failure, refresh, save: update, busy } =
     useVehicleDirectory<Directory>(path, accept, requested, version);
-  const assigned = useMemo(() => indexVehicles(data, initial), [data, initial]);
 
   function accept(next: Directory) {
     if (!owner || next.session_id !== owner.sessionId || next.run_id !== owner.runId ||
@@ -57,11 +39,11 @@ export function useRecordedVehicles(replay?: RecordedView, readOnly = false, tra
     if (disabled || !selected.length) return;
     const changes = selected.map(({ id, revision }) => ({ track: id, revision, vehicle, undo }));
     const saved = await update("PATCH", { tracks_version: version, changes, new_name: name });
+    if (saved) changed();
     return saved?.tracks;
   }
 
-  const form = (id?: number) => data && replay && <AssignmentForm key={id} data={data} replay={replay}
-    assigned={assigned} track={id} disabled={disabled} save={save} />;
+  const form = (id?: number) => data && <AssignmentForm key={id} data={data} track={id} disabled={disabled} save={save} />;
   const status = failure ? <div role="alert" className="banner warn">
     <span>{failure}</span>
     <button autoFocus disabled={busy} onClick={refresh}>Reload</button>
@@ -76,19 +58,17 @@ export function useRecordedVehicles(replay?: RecordedView, readOnly = false, tra
     </>
   );
   const editor = track !== undefined && <>{status}{form(track)}</>;
-  return { assigned, panel, editor, known: !path || !!initial || !!data, failed: !!failure };
+  return { panel, editor, failed: !!failure };
 }
 
 type Props = {
   data: Directory;
-  replay: RecordedView;
-  assigned: ReturnType<typeof indexVehicles>;
   track?: number;
   disabled: boolean;
   save: (tracks: Track[], vehicle: string | null, name?: string, undo?: boolean) => Promise<Track[] | undefined>;
 };
 
-function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props) {
+function AssignmentForm({ data, disabled, save, track }: Props) {
   const single = track !== undefined;
   const tracks = single ? data.tracks.filter(({ id }) => id === track) : data.tracks;
   // The panel and lap dialog can edit the same track. Each owns its original selection.
@@ -97,7 +77,7 @@ function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props
   const [name, edit] = useState("");
   const stale = !matchesRevisions(latest, revisions);
   const selected = stale ? [] : latest;
-  const aliases = new Map(replay.cars.map((car) => [car.id, car.name]));
+  const vehicles = new Map(data.identities.map((car) => [car.id, car]));
   const create = choice === "new";
   const target = create || data.identities.some((car) => car.id === choice) ? choice : "";
 
@@ -118,8 +98,8 @@ function AssignmentForm({ data, replay, assigned, disabled, save, track }: Props
       <label key={row.id}>
         {!single && <input type="checkbox" checked={revisions.has(row.id)}
           onChange={() => toggle(row)} />}
-        <span translate="no">#{row.id} · {aliases.get(row.id)}</span> →
-        {assigned.has(row.id) ? <b translate="no">{vehicleLabel(assigned.get(row.id))}</b> : <span>Unassigned</span>}
+        <span translate="no">#{row.id} · {row.name}</span> →
+        {row.vehicle ? <b translate="no">{vehicleLabel(vehicles.get(row.vehicle))}</b> : <span>Unassigned</span>}
       </label>
     ))}
     {stale && <div role="alert" className="actBar">

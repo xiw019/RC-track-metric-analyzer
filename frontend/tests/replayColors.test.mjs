@@ -15,7 +15,7 @@ import {
 
 const point = (frame) => ({ frame, observed: true, x: frame, y: 0 });
 const cars = (...speeds) =>
-  speeds.map((top_speed) => ({ stats: { top_speed } }));
+  speeds.map((peak_speed) => ({ summary: { peak_speed } }));
 
 test("The display preference accepts only a known unit", () => {
   assert.equal(displayUnit(), "km/h");

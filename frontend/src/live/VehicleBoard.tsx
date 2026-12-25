@@ -1,4 +1,4 @@
-import { seconds } from "../lapStats";
+import { num } from "../format";
 import { useState, useRef, type DragEvent } from "react";
 import { CarFront, Check, GripVertical, Pencil } from "lucide-react";
 import { Photo } from "./VehiclePhoto";
@@ -104,7 +104,6 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
 
   function target(c: Identity) {
     const group = groups.get(c.id);
-    const best = group?.best ?? Infinity;
     return (
       <div
         key={c.id}
@@ -142,9 +141,9 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
               {c.examples} <span>training photos</span>
             </small>
           )}
-          {isFinite(best) && (
+          {group?.best != null && (
             <small className="vlBest">
-              <span>Best lap</span> {seconds(best)} s
+              <span>Best lap</span> {num(group.best)} s
             </small>
           )}
         </div>

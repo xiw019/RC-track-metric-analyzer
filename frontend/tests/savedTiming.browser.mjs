@@ -80,7 +80,7 @@ export async function checkSavedTiming(page, origin) {
     assert.equal(await search.inputValue(), owner.name);
     assert.deepEqual(reads.splice(0), [
       ["GET", `/api/activities/${owner.id}/runs/${run.id}/results`],
-      ["GET", `/api/practice/${owner.id}/runs/${run.id}`],
+      ["GET", `/api/activities/${owner.id}/runs/${run.id}/metrics`],
     ]);
     await page.goto("about:blank");
   }

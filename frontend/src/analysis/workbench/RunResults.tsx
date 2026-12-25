@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { cameraName, type ReplaySource } from "../../activity/model";
 import RunWorkbench from "./RunWorkbench";
-import SavedReport from "./SavedReport";
 import { useRunWrite } from "./runWrite";
 
 type Owner = { sessionId: string; runId: string; title: string };
@@ -127,16 +126,11 @@ export default function RunResults({ owner, readOnly, back }: {
       </>}
     </div>}
     {warning}
-    {selected?.kind === "live" && (
-      <RunWorkbench title={title} focusBack={onlyLive} source={{ kind: "timing", sessionId, runId }}
-        sources={sources} back={back} confirm={confirm} readOnly={readOnly} />
-    )}
-    {selected?.kind === "recording" && (
-      <SavedReport key={selected.id + "/" + selected.revision} source={{ ...owner, linkId: selected.id }}
-        sources={sources}
-        refresh={reload}
-        onPublished={pending ? reload : undefined}
-        revision={selected.revision} back={back} confirm={confirm} readOnly={readOnly} />
-    )}
+    {selected && <RunWorkbench title={title} owner={{ sessionId, runId, linkId: selected.id }}
+      revision={selected.kind === "recording" ? selected.revision : undefined}
+      focusBack={onlyLive} sources={sources} back={back} confirm={confirm} readOnly={readOnly}
+      refresh={reload} published={pending && selected.kind === "recording" ? reload : undefined}>
+      {selected.kind === "recording" && <p role="status">Saved measurements</p>}
+    </RunWorkbench>}
   </>;
 }

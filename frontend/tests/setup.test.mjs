@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cropForCar, placeCar, placeSelection, selectionTarget } from "../src/analysis/selection.ts";
-import { completedLimits, editorSource, fetchSavedSummary, tracksVersion, withoutLimits } from "../src/library/recording.ts";
+import { completedLimits, editorSource, fetchMetrics, tracksVersion, withoutLimits } from "../src/library/recording.ts";
 import { openRecording } from "../src/library/openRecording.ts";
 import { captureDraft, restoreDraft } from "../src/library/drafts.ts";
 
@@ -301,22 +301,22 @@ test("A draft follows a renamed Run but cannot move with a reassigned link", asy
 
 test("A saved report belongs to the requested Session, Run and source", async (t) => {
   const owner = { sessionId: "s", runId: "r", linkId: "camera" };
-  const report = { session_id: "s", run_id: "r", link_id: "camera", cars: [], assigned: {} };
+  const report = { session_id: "s", run_id: "r", source: "camera", cars: [], vehicles: [], laps: [] };
   let payload = report;
   t.mock.method(globalThis, "fetch", async (path, init) => {
-    assert.equal(path, "/api/activities/s/runs/r/sources/camera/summary");
+    assert.equal(path, "/api/activities/s/runs/r/metrics?source=camera");
     assert.equal(init.method ?? "GET", "GET");
     return Response.json(payload, { headers: { "X-RC-Setup": "setup", "X-RC-Tracks": "tracks" } });
   });
-  assert.deepEqual((await fetchSavedSummary(owner)).owner, owner);
+  assert.deepEqual(await fetchMetrics(owner), { data: report, revision: "tracks.setup" });
   for (const invalid of [
-    { session_id: "other" }, { run_id: "other" }, { link_id: "other" }, { assigned: null },
+    { session_id: "other" }, { run_id: "other" }, { source: "other" }, { laps: null },
   ]) {
     payload = { ...report, ...invalid };
-    await assert.rejects(fetchSavedSummary(owner), /does not match this Run source/);
+    await assert.rejects(fetchMetrics(owner), /does not match this Run source/);
   }
   const controller = new AbortController();
-  const pending = fetchSavedSummary(owner, controller.signal);
+  const pending = fetchMetrics(owner, undefined, controller.signal);
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
 });

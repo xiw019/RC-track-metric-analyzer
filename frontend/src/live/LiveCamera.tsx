@@ -324,7 +324,7 @@ export default function LiveCamera(props: CameraProps) {
   if (!status.run_id) return capture;
   return (
     <RunWorkbench
-      source={{ kind: "timing", sessionId: session.id, runId: status.run_id }}
+      owner={{ sessionId: session.id, runId: status.run_id, linkId: "live" }}
       title={status.run_name ?? session.name}
       focusCapture={!!panel}
       setup={
@@ -334,7 +334,8 @@ export default function LiveCamera(props: CameraProps) {
         !status.tracking &&
         track?.state !== "lost"
       }
-      cars={ended || issue ? undefined : status.cars}
+      live={!ended && !issue}
+      now={ended || issue ? undefined : status.now}
       readOnly={!ended || !!issue}
       back={ended ? back : undefined}
     >

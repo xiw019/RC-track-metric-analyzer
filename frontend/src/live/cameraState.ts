@@ -1,5 +1,6 @@
 import type { Choice, Track } from "./LiveMetric";
 import type { TrackState } from "../TrackNotice";
+import type { Now } from "../analysis/metrics";
 import type { Car, Point } from "../types";
 export type { Point } from "../types";
 export type Box = Car["bbox"];
@@ -55,6 +56,8 @@ export type Status = {
   area: Point[];
   finish: Point[];
   cars: LiveCar[];
+  /** The live reading of each car on track. */
+  now?: Now[];
   unlinked_clips?: string[];
   tracking: boolean;
   error: string;

@@ -31,7 +31,7 @@ export async function checkTrackingReconnect(page, origin) {
   // The first read after completion fails. Retrying must never restart tracking.
   await page.route(result, (route) => route.fulfill({ status: 503 }), { times: 1 });
   await page.getByRole("button", { name: "Refresh report" }).click();
-  await page.locator("[data-analysis-desk]").locator("#lap0_0").waitFor();
+  await page.locator("[data-analysis-desk]").locator('.metricLaps [data-lap$="/7/1"]').waitFor();
   assert.deepEqual(requests, [status, status, status]);
   assert.equal(reads, 3);
 
